@@ -4,10 +4,10 @@
 
 use board_model::{Code, Fields, PluginCode, PluginName, Refusal, RefusalCode};
 use board_plugin::Programs;
-use board_plugin_runtime::{Ended, Limits, Program, Reach, Runtime, Setup};
+use board_plugin_runtime::{Ended, Limits, Reach, Runtime, Setup};
 use serde_json::{Map, Value, json};
 
-use super::load::{Loaded, Shipped, in_board, record_path, refused, shipped_code, source_path};
+use super::load::{Loaded, Shipped, in_board, record_path, refused, shipped_code};
 use super::served::Served;
 use crate::{Host, PluginError};
 
@@ -165,10 +165,8 @@ pub fn run(
         Some(timeout) => Limits::default().with_timeout(timeout),
         None => Limits::default(),
     };
-    let attributes: Vec<&str> = code.programs.iter().map(String::as_str).collect();
-    let program = Program::parse(&source_path(&code.name), &code.source, &limits)
-        .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))?
-        .with_programs(&attributes);
+    let program = super::load::program(host, code, &limits)
+        .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))?;
     let setup = Setup {
         reach: Reach {
             name: code.name.clone(),

@@ -5,7 +5,8 @@
 //! A folder `plugins/<name>/` holding `plugin.json` is a shipped plugin when
 //! board-plugins' feature `<name>` builds no crate. It ships the schema of
 //! each type its manifest lists at `types/<ns>/<kind>/v<n>.schema.json`,
-//! and `main.star` when it offers capabilities. Board reads the manifest
+//! and `main.star` when it offers capabilities, with every other `.star`
+//! file beside it as a module `main.star` may load. Board reads the manifest
 //! itself when it runs; the build reads only what it embeds and checks
 //! that the files and the manifest agree.
 
@@ -161,6 +162,24 @@ fn folder(name: &str, directory: &Path, watched: &mut Vec<PathBuf>) -> Result<St
             ));
         }
     }
+    let code = code(name, (directory, &file), (&manifest, &types), watched)?;
+    Ok(format!(
+        "&board_ops::Folder {{ manifest: {}, schemas: &[{}], code: {code} }}",
+        included(&file)?,
+        schemas.join(", "),
+    ))
+}
+
+/// The `Option<&board_ops::Shipped>` the folder `name` at `directory` ships,
+/// from its manifest `file`: `None` when it lists no capabilities, else
+/// `main.star` with every other `.star` file beside it as a module, each
+/// added to `watched`.
+fn code(
+    name: &str,
+    (directory, file): (&Path, &Path),
+    (manifest, types): (&Value, &[String]),
+    watched: &mut Vec<PathBuf>,
+) -> Result<String, String> {
     let capabilities: Vec<String> = match manifest.get("capabilities") {
         Some(Value::Array(capabilities)) => (capabilities.iter())
             .filter_map(|capability| capability.get("name")?.as_str().map(str::to_owned))
@@ -168,19 +187,31 @@ fn folder(name: &str, directory: &Path, watched: &mut Vec<PathBuf>) -> Result<St
         _ => Vec::new(),
     };
     let source = directory.join("main.star");
-    let code = match (capabilities.is_empty(), source.is_file()) {
-        (true, false) => "None".to_owned(),
-        (true, true) => {
-            return Err(format!(
-                "plugins/{name}/main.star runs no capability, since plugin.json lists none; list them or remove main.star"
-            ));
+    let modules: Vec<PathBuf> = (sorted(directory).into_iter())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "star"))
+        .filter(|path| *path != source)
+        .collect();
+    match (capabilities.is_empty(), source.is_file()) {
+        (true, false) if !modules.is_empty() => {
+            let names: Vec<String> = (modules.iter())
+                .map(|path| {
+                    let file = path.strip_prefix(directory).unwrap_or(path);
+                    format!("plugins/{name}/{}", file.display())
+                })
+                .collect();
+            Err(format!(
+                "{} runs no capability, since plugin.json lists none; list them or remove it",
+                names.join(", ")
+            ))
         }
-        (false, false) => {
-            return Err(format!(
-                "{} lists capabilities, and plugins/{name}/main.star, which runs them, is missing",
-                file.display()
-            ));
-        }
+        (true, false) => Ok("None".to_owned()),
+        (true, true) => Err(format!(
+            "plugins/{name}/main.star runs no capability, since plugin.json lists none; list them or remove main.star"
+        )),
+        (false, false) => Err(format!(
+            "{} lists capabilities, and plugins/{name}/main.star, which runs them, is missing",
+            file.display()
+        )),
         (false, true) => {
             watched.push(source.clone());
             let programs: Vec<String> = match manifest.get("programs") {
@@ -193,23 +224,31 @@ fn folder(name: &str, directory: &Path, watched: &mut Vec<PathBuf>) -> Result<St
                 .get("description")
                 .and_then(Value::as_str)
                 .unwrap_or(name);
+            let mut embedded = Vec::new();
+            for module in &modules {
+                let file = module
+                    .file_name()
+                    .map(|file| file.to_string_lossy().into_owned());
+                watched.push(module.clone());
+                embedded.push(format!(
+                    "({:?}, {})",
+                    file.unwrap_or_default(),
+                    included(module)?
+                ));
+            }
             let mut code = String::from("Some(&board_ops::Shipped {");
             let _ = write!(
                 code,
-                " plugin: {name:?}, source: {}, summary: {summary:?}, capabilities: &{}, types: &{}, programs: &{} }})",
+                " plugin: {name:?}, source: {}, modules: &[{}], summary: {summary:?}, capabilities: &{}, types: &{}, programs: &{} }})",
                 included(&source)?,
+                embedded.join(", "),
                 list(&capabilities),
-                list(&types),
+                list(types),
                 list(&programs),
             );
-            code
+            Ok(code)
         }
-    };
-    Ok(format!(
-        "&board_ops::Folder {{ manifest: {}, schemas: &[{}], code: {code} }}",
-        included(&file)?,
-        schemas.join(", "),
-    ))
+    }
 }
 
 /// `items` as a Rust array of string literals.

@@ -2,12 +2,12 @@
 //! (docs/plugins/starlark.md, Commands).
 
 use board_model::{Code, PluginName, Refusal};
-use board_plugin_runtime::{Limits, Program, Runtime};
+use board_plugin_runtime::{Limits, Runtime};
 use serde_json::{Value, json};
 
 use super::hosting::Hosting;
 use super::load::{
-    Loaded, Origin, Shipped, in_board, record_path, refused, shipped_code, source_path,
+    Loaded, Origin, Shipped, in_board, module_path, record_path, refused, shipped_code, source_path,
 };
 use super::record::copied;
 use crate::plugins::Plugins;
@@ -111,6 +111,25 @@ fn functions(shipped: &[&Shipped], code: &Loaded) -> Result<Vec<String>, Box<Ref
             .collect(),
     };
     Ok(names.iter().map(|name| name.replace('-', "_")).collect())
+}
+
+/// The first of `paths` the board holds a file or a record at.
+fn held_any(host: &dyn Host, paths: &[&str]) -> Result<Option<String>, Box<Refusal>> {
+    let logical = (paths.iter())
+        .map(|path| super::load::path(path).map_err(|refusal| *refusal))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Box::new)?;
+    let read = (host.get_each(&logical)).map_err(|error| Box::new(error.refusal("get")))?;
+    for (path, each) in paths.iter().zip(read) {
+        match each {
+            Err(error) if error.code() == Code::PathNotFound => {}
+            Ok(_) | Err(crate::ReadError::NotARecord { .. }) => {
+                return Ok(Some((*path).to_owned()));
+            }
+            Err(error) => return Err(Box::new(error.refusal("get"))),
+        }
+    }
+    Ok(None)
 }
 
 /// `value` checked against `schema`, or refused with `code`.
@@ -218,24 +237,28 @@ impl Board {
             )
             .into());
         };
-        let held = self.hosting(plugins, name, |host| in_board(host, name.as_str()))?;
-        if held.returned?.is_some() {
+        let (record, source) = (record_path(name.as_str()), source_path(name.as_str()));
+        let mut lines = vec![
+            json!({"path": record, "expect": "none", "record": copied(each.summary, each.plugin)}),
+            json!({"path": source, "expect": "none", "text": each.source}),
+        ];
+        for (file, text) in each.modules {
+            let at = module_path(name.as_str(), file);
+            lines.push(json!({"path": at, "expect": "none", "text": text}));
+        }
+        let paths: Vec<&str> = (lines.iter())
+            .filter_map(|line| line["path"].as_str())
+            .collect();
+        let held = self.hosting(plugins, name, |host| held_any(host, &paths))?;
+        if let Some(path) = held.returned? {
             return Err(refused(
                 Code::PluginCodeExists,
-                format!(
-                    "this board already holds the plugin at {}",
-                    record_path(name.as_str())
-                ),
-                &[("name", json!(name))],
+                format!("this board already holds {path}, which the copy of {name} writes"),
+                &[("name", json!(name)), ("path", json!(path))],
                 None,
             )
             .into());
         }
-        let (record, source) = (record_path(name.as_str()), source_path(name.as_str()));
-        let lines = [
-            json!({"path": record, "expect": "none", "record": copied(each.summary, each.plugin)}),
-            json!({"path": source, "expect": "none", "text": each.source}),
-        ];
         let text = lines
             .iter()
             .map(Value::to_string)
@@ -274,12 +297,10 @@ impl Board {
             let invalid = |message, line| refusal(Code::PluginCodeInvalid, message, line);
             // Source that nests too deep keeps its own code, so its hint
             // says to split the expression rather than to fix a typo.
-            let program = Program::parse(&source_path(name.as_str()), &code.source, &limits)
-                .map_err(|error| {
-                    let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
-                    refusal(code, error.to_string(), error.line())
-                })?
-                .with_programs(&code.programs.iter().map(String::as_str).collect::<Vec<_>>());
+            let program = super::load::program(host, &code, &limits).map_err(|error| {
+                let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
+                refusal(code, error.to_string(), error.line())
+            })?;
             let names: Vec<&str> = wanted.iter().map(String::as_str).collect();
             let missing = (Runtime::board().missing(&program, &names, &limits))
                 .map_err(|error| invalid(error.to_string(), error.line()))?;

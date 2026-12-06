@@ -11,14 +11,19 @@ use board_plugin::Manifest;
 
 use super::*;
 
+mod loads;
+mod markdown;
+
 /// Shipped code that counts the plugin records it can read, stamps a
 /// record in its own data folder (returning output its schema refuses when
 /// asked), relays to `note` and then refuses when
 /// asked, and spins until its deadline, which `linger`'s manifest timeout
 /// raises.
 const SWEEP_SOURCE: &str = "\
+load('tally.star', 'tally')
+
 def sweep(input):
-    return {'count': len(board.records(type = 'board/plugin/v1'))}
+    return {'count': tally(board.records(type = 'board/plugin/v1'))}
 
 def stamp(input):
     board.put('/plugins/sweep/data/stamp', {'$type': 'board/plugin/v1', 'summary': 'Stamped.', 'customises': 'sweep'})
@@ -42,9 +47,13 @@ def linger(input):
     return spin(input)
 ";
 
+/// The sibling `sweep` loads to count what it read.
+const SWEEP_TALLY: &str = "def tally(rows):\n    return len(rows)\n";
+
 static SWEEP: Shipped = Shipped {
     plugin: "sweep",
     source: SWEEP_SOURCE,
+    modules: &[("tally.star", SWEEP_TALLY)],
     summary: "Sweep, as shipped",
     capabilities: &["sweep", "stamp", "relay", "spin", "linger"],
     types: &[],
@@ -143,6 +152,7 @@ macro_rules! sample_file {
 static SAMPLE_CODE: Shipped = Shipped {
     plugin: "sample",
     source: sample_file!("main.star"),
+    modules: &[("words.star", sample_file!("words.star"))],
     summary: "A sample shipped folder that notes what a program printed.",
     capabilities: &["note"],
     types: &["sample/note/v1", "sample/flag/v1"],
@@ -240,6 +250,7 @@ def start(input):
 static RUNNER_CODE: Shipped = Shipped {
     plugin: "runner",
     source: RUNNER_SOURCE,
+    modules: &[],
     summary: "Runs declared programs.",
     capabilities: &[
         "which", "ask", "nap", "wait", "stall", "read", "env", "start",
@@ -812,7 +823,7 @@ fn a_built_in_plugin_runs_its_shipped_code_and_a_remixed_copy_with_a_warning_nam
     assert!(code.message().contains("\n\nBoard-Plugin: sweep@"));
     code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
     let remix = SWEEP_SOURCE.replace(
-        "return {'count': len(board.records(type = 'board/plugin/v1'))}",
+        "return {'count': tally(board.records(type = 'board/plugin/v1'))}",
         "return {'count': 42}",
     );
     assert_ne!(remix, SWEEP_SOURCE);

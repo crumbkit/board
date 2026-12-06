@@ -8,10 +8,10 @@ use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
 use starlark::values::memory_limit::{MemoryLimitExceeded, set_memory_limit};
 use starlark::values::repeat_limit::set_max_repeat_bytes;
-use starlark::values::structs::AllocStruct;
 
 use crate::budget::{Budget, Late, MAX_DEPTH};
 use crate::limits::Limits;
+use crate::loads::Evaluation;
 use crate::program::{CodeError, Program};
 
 /// The builtins a plugin sees, built once and shared by every run.
@@ -109,11 +109,11 @@ impl Default for Runtime {
 }
 
 /// The extensions a plugin gets beside the Starlark standard: `print`,
-/// which a run collects, `json`, `set` and `struct`. None of them reach
-/// files, the environment, processes or the network.
+/// which a run collects, `set` and `struct`, beside the runtime's own
+/// `json`. None of them reach files, the environment, processes or the
+/// network.
 const EXTENSIONS: &[LibraryExtension] = &[
     LibraryExtension::Print,
-    LibraryExtension::Json,
     LibraryExtension::SetType,
     LibraryExtension::StructType,
 ];
@@ -136,6 +136,7 @@ impl Runtime {
     /// [`host`].
     pub fn with(extend: impl FnOnce(&mut GlobalsBuilder)) -> Self {
         let mut builder = GlobalsBuilder::extended_by(EXTENSIONS);
+        crate::json::builtins(&mut builder);
         extend(&mut builder);
         Self {
             globals: builder.build(),
@@ -157,23 +158,28 @@ impl Runtime {
         let _installed = budget.install();
         set_max_repeat_bytes(limits.heap_bytes);
         set_memory_limit(Some(limits.heap_bytes));
+        let evaluation = Evaluation {
+            program,
+            globals: &self.globals,
+            host,
+            printed: &printed,
+            limits,
+            budget: &budget,
+        };
         let result = Module::with_temp_heap(|module| {
+            let siblings = crate::loads::frozen(&evaluation)?;
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(host);
             eval.set_print_handler(&printed);
             eval.set_check_cancelled(Box::new(|| budget.passed()));
+            eval.set_loader(&siblings);
             eval.set_max_callstack_size(limits.stack_frames)
                 .map_err(|error| RunError::Failed {
                     message: error.to_string(),
                     line: None,
                 })?;
-            load(
-                &module,
-                &mut eval,
-                (program, &self.globals),
-                limits,
-                &budget,
-            )?;
+            let main = (program.name(), program.ast());
+            crate::loads::evaluate(&module, &mut eval, &evaluation, main)?;
             let callable = module.get(function).ok_or_else(|| CodeError::Missing {
                 function: function.to_owned(),
             })?;
@@ -208,18 +214,23 @@ impl Runtime {
         set_memory_limit(Some(limits.heap_bytes));
         let host = HostState(());
         let printed = Printed::default();
+        let evaluation = Evaluation {
+            program,
+            globals: &self.globals,
+            host: &host,
+            printed: &printed,
+            limits,
+            budget: &budget,
+        };
         let result = Module::with_temp_heap(|module| {
+            let siblings = crate::loads::frozen(&evaluation)?;
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(&host);
             eval.set_print_handler(&printed);
             eval.set_check_cancelled(Box::new(|| budget.passed()));
-            load(
-                &module,
-                &mut eval,
-                (program, &self.globals),
-                limits,
-                &budget,
-            )?;
+            eval.set_loader(&siblings);
+            let main = (program.name(), program.ast());
+            crate::loads::evaluate(&module, &mut eval, &evaluation, main)?;
             Ok(functions
                 .iter()
                 .filter(|function| {
@@ -232,35 +243,6 @@ impl Runtime {
         });
         set_memory_limit(None);
         result
-    }
-}
-
-/// Evaluates `program`'s module in `module` with `globals`, after setting
-/// `programs` to a frozen struct of each program its plugin declares, under
-/// its attribute, and with static typechecking on, so a function naming an
-/// undeclared program fails here. A failure that no limit explains is the
-/// module failing to load, `board::plugin::code_invalid` at its line.
-fn load<'v>(
-    module: &Module<'v>,
-    eval: &mut Evaluator<'v, '_, '_>,
-    (program, globals): (&Program, &Globals),
-    limits: &Limits,
-    budget: &Budget,
-) -> Result<(), RunError> {
-    let declared = (program.programs().iter()).map(|name| (name.as_str(), name.as_str()));
-    let programs = charged(limits, || module.heap().alloc(AllocStruct(declared)))?;
-    module.set("programs", programs);
-    eval.enable_static_typechecking(true);
-    match eval.eval_module(program.ast(), globals) {
-        Ok(_) => Ok(()),
-        Err(error) => match refused(&error, limits, budget) {
-            RunError::Failed { message, line } => Err(RunError::Code(CodeError::Load {
-                name: program.name().to_owned(),
-                line,
-                message,
-            })),
-            other => Err(other),
-        },
     }
 }
 
@@ -285,7 +267,7 @@ struct NoHost {
 
 /// Each line `print` writes during a run.
 #[derive(Debug, Default)]
-struct Printed(RefCell<Vec<String>>);
+pub(crate) struct Printed(RefCell<Vec<String>>);
 
 impl starlark::PrintHandler for Printed {
     fn println(&self, text: &str) -> starlark::Result<()> {
@@ -297,7 +279,7 @@ impl starlark::PrintHandler for Printed {
 /// `alloc`'s value, or the memory refusal when allocating it passes the
 /// heap cap. Evaluation catches the cap's unwind itself; this catches it
 /// for what the run allocates outside evaluation, such as the input.
-fn charged<'v>(
+pub(crate) fn charged<'v>(
     limits: &Limits,
     alloc: impl FnOnce() -> starlark::values::Value<'v>,
 ) -> Result<starlark::values::Value<'v>, RunError> {
@@ -357,7 +339,7 @@ fn late_error(budget: &Budget, line: Option<usize>) -> RunError {
 }
 
 /// The refusal a Starlark error stands for.
-fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunError {
+pub(crate) fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunError {
     let line = line(error);
     let message = error.without_diagnostic().to_string();
     if budget.deep() {

@@ -31,7 +31,8 @@ pub use crate::conflict::{
 pub use crate::fields::{Fields, Found, Known, Lined};
 pub use crate::flow::flow_version;
 pub use crate::frontmatter::{
-    Feature, FrontmatterError, frontmatter, frontmatter_with_id, frontmatter_without_id,
+    Feature, FrontmatterError, frontmatter, frontmatter_prose, frontmatter_with_id,
+    frontmatter_without_id, render_frontmatter,
 };
 pub use crate::id::{
     BOARD_ID_KEY, BoardId, BoardIdError, ID_CHARS, ID_KEY, IdError, RecordId, record_without_id,

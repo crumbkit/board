@@ -2,6 +2,7 @@
 //! names a `$type` (docs/architecture.md, Records).
 
 use std::fmt;
+use std::fmt::Write as _;
 
 use saphyr_parser::{Event, Parser, ScalarStyle};
 use serde_json::{Map, Number, Value};
@@ -31,6 +32,60 @@ pub(crate) fn split(text: &str) -> Option<(&str, &str)> {
         at += line.len();
     }
     None
+}
+
+/// A Markdown file whose frontmatter holds `record` and whose text after it
+/// is `prose`. `$id` and `$type` come first and the other keys follow in key
+/// order, one line each as `key: <compact JSON>`, which YAML 1.2 reads back
+/// as the same value. A key that is not a plain name is quoted. Comments
+/// and block scalars are not written; a caller that keeps them writes the
+/// whole text itself.
+pub fn render_frontmatter(record: &Map<String, Value>, prose: &str) -> String {
+    let first = [crate::ID_KEY, "$type"];
+    let leading = first.iter().filter_map(|key| record.get_key_value(*key));
+    let rest = record
+        .iter()
+        .filter(|(key, _)| !first.contains(&key.as_str()));
+    let mut text = String::from("---\n");
+    for (key, value) in leading.chain(rest) {
+        let plain = key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '$')
+            && key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_$.-".contains(c))
+            && scalar(key, ScalarStyle::Plain) == Ok(Value::String(key.clone()));
+        let key = if plain {
+            key.clone()
+        } else {
+            Value::String(key.clone()).to_string()
+        };
+        text.push_str(&yaml_safe(&format!("{key}: {value}\n")));
+    }
+    text.push_str("---\n");
+    text.push_str(prose);
+    text
+}
+
+/// `json` with each character YAML does not print, which JSON leaves raw
+/// inside a string, escaped as `\uXXXX`, which both read the same way.
+fn yaml_safe(json: &str) -> String {
+    json.chars()
+        .fold(String::with_capacity(json.len()), |mut safe, c| {
+            if matches!(
+                c,
+                '\u{7f}'..='\u{9f}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}'
+            ) {
+                let _ = write!(safe, "\\u{:04x}", u32::from(c));
+            } else {
+                safe.push(c);
+            }
+            safe
+        })
+}
+
+/// The text after a Markdown file's frontmatter that claims a `$type`, or
+/// `None` when it has no such block.
+pub fn frontmatter_prose(text: &str) -> Option<&str> {
+    claimed(text).map(|(_, prose)| prose)
 }
 
 /// The block and text of [`split`] when the block claims Board's reading by
@@ -280,7 +335,7 @@ fn float(text: &str) -> bool {
 /// The text after a Markdown file's frontmatter, or all of it when it has
 /// no block that claims a `$type`.
 pub(crate) fn body(text: &str) -> &str {
-    claimed(text).map_or(text, |(_, body)| body)
+    frontmatter_prose(text).unwrap_or(text)
 }
 
 /// YAML that JSON cannot hold, which frontmatter refuses.

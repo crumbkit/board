@@ -3,13 +3,15 @@
 //! `/plugins/<name>/plugin` and `/plugins/<name>/main.star`.
 
 use board_model::{Code, Fields, LogicalPath, Object, PluginName, Refusal};
+use board_plugin_runtime::{CodeError, Limits, Program};
 use serde_json::{Value, json};
 
 use super::record::{PluginRecord, copied};
 use crate::Host;
 
 /// The starlark code a built-in plugin ships: the plugin it runs for, its
-/// source, what `board plugin copy` writes in its record, the functions
+/// source, each sibling module its source may load by file name, what
+/// `board plugin copy` writes in its record, the functions
 /// `board plugin check` expects, one for each of the plugin's capabilities,
 /// the plugin's own record types, which its code may write, and the
 /// attribute of each program its manifest declares, which its code names
@@ -18,6 +20,7 @@ use crate::Host;
 pub struct Shipped {
     pub plugin: &'static str,
     pub source: &'static str,
+    pub modules: &'static [(&'static str, &'static str)],
     pub summary: &'static str,
     pub capabilities: &'static [&'static str],
     pub types: &'static [&'static str],
@@ -44,6 +47,9 @@ pub struct Loaded {
     /// plugin declares, and none for a board's copy, since a board's record
     /// declares no programs.
     pub programs: Vec<String>,
+    /// Each sibling module shipped code may load, by file name; a board's
+    /// copy reads its siblings from `/plugins/<name>/` instead.
+    pub modules: Vec<(String, String)>,
 }
 
 /// `/plugins/<name>/plugin`, a plugin's record in a board.
@@ -54,6 +60,51 @@ pub fn record_path(name: &str) -> String {
 /// `/plugins/<name>/main.star`, its starlark source.
 pub fn source_path(name: &str) -> String {
     format!("/plugins/{name}/main.star")
+}
+
+/// `/plugins/<name>/<file>`, a sibling module of its source.
+pub(crate) fn module_path(name: &str, file: &str) -> String {
+    format!("/plugins/{name}/{file}")
+}
+
+/// `code` parsed within `limits`, with each sibling module it loads: the
+/// shipped modules for shipped code, and the files beside the source in
+/// the board for a board's copy.
+pub(crate) fn program(
+    host: &dyn Host,
+    code: &Loaded,
+    limits: &Limits,
+) -> Result<Program, CodeError> {
+    let mut fetch = |file: &str| -> Result<Option<String>, String> {
+        match code.origin {
+            Origin::Shipped => Ok((code.modules.iter())
+                .find(|(each, _)| each == file)
+                .map(|(_, text)| text.clone())),
+            Origin::Board => sibling(host, &module_path(&code.name, file)),
+        }
+    };
+    let attributes: Vec<&str> = code.programs.iter().map(String::as_str).collect();
+    Program::parse_with(&source_path(&code.name), &code.source, limits, &mut fetch)
+        .map(|program| program.with_programs(&attributes))
+}
+
+/// The UTF-8 text of the file at `at`, none when nothing is there, or why
+/// it cannot be read.
+fn sibling(host: &dyn Host, at: &str) -> Result<Option<String>, String> {
+    let at: LogicalPath = at
+        .parse()
+        .map_err(|_| format!("{at} is not a logical path"))?;
+    let read = host
+        .get_each(std::slice::from_ref(&at))
+        .map_err(|error| error.refusal("get").message)?;
+    match read.into_iter().next() {
+        Some(Ok(report)) => String::from_utf8(report.bytes)
+            .map(Some)
+            .map_err(|_| format!("{at} is not UTF-8")),
+        Some(Err(error)) if error.code() == Code::PathNotFound => Ok(None),
+        Some(Err(error)) => Err(error.refusal("get").message),
+        None => Ok(None),
+    }
 }
 
 /// Board's refusal with `code`, naming `fields`, with `hint` in place of the
@@ -141,6 +192,7 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
         source,
         blob,
         programs: Vec::new(),
+        modules: Vec::new(),
     }))
 }
 
@@ -155,6 +207,9 @@ pub fn shipped_code(shipped: &Shipped) -> Loaded {
         blob: None,
         programs: (shipped.programs.iter())
             .map(|attribute| (*attribute).to_owned())
+            .collect(),
+        modules: (shipped.modules.iter())
+            .map(|(file, text)| ((*file).to_owned(), (*text).to_owned()))
             .collect(),
     }
 }

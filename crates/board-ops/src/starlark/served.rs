@@ -85,6 +85,18 @@ fn row(row: &[Value]) -> Value {
     })
 }
 
+/// A Markdown record's whole text and the prose after the frontmatter
+/// that claims its `$type`, or none for a JSON record or text that is not
+/// UTF-8.
+fn markdown(path: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
+    let markdown = std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "md");
+    let text = markdown.then(|| std::str::from_utf8(bytes).ok()).flatten();
+    let prose = text.and_then(board_model::frontmatter_prose);
+    (text.map(str::to_owned), prose.map(str::to_owned))
+}
+
 impl Served<'_> {
     fn get(&self, path: &str) -> Result<Value, Refusal> {
         let at = logical(path)?;
@@ -100,6 +112,7 @@ impl Served<'_> {
                     Object::Blob(blob) => Some(blob.to_string()),
                     Object::Directory => None,
                 };
+                let (text, prose) = markdown(&report.display.to_string(), &report.bytes);
                 Ok(json!({
                     "path": report.display.to_string(),
                     "type": body.get("$type").cloned().unwrap_or(Value::Null),
@@ -107,6 +120,8 @@ impl Served<'_> {
                     "degraded": degraded,
                     "body": body,
                     "blob": blob,
+                    "text": text,
+                    "prose": prose,
                 }))
             }
             // Nothing is there, or a folder is, which holds no record, such
@@ -150,7 +165,8 @@ impl Served<'_> {
 
 /// Who runs the code: the machine, as `ran` records it (its variable, else
 /// the machine's own name), the session the environment names by a valid
-/// `local_` id, and the caller's remote.
+/// `local_` id, the caller's remote, and the board's root as `board -C`
+/// takes it.
 fn context(host: &dyn Host) -> Value {
     let settings = host.settings();
     let variable = |name: &str| {
@@ -170,6 +186,7 @@ fn context(host: &dyn Host) -> Value {
         "machine": crate::machine(&variable, &printed),
         "session": session,
         "remote": remote,
+        "root": host.board_root().map(|root| root.to_string_lossy().into_owned()),
     })
 }
 
