@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A Starlark plugin can offer a capability whose name Starlark reserves,
+  such as `import`. The function that runs it has one more `_`, as in
+  `import_`.
 - The handoff plugin, at 0.2.0, ships as the Starlark folder
   `plugins/handoff/` and writes `handoff/doc/v2`, which replaces
   `handoff/doc/v1`.

@@ -4,7 +4,7 @@
 
 use board_model::{Code, Fields, ObjectId, PluginCode, PluginName, Refusal, RefusalCode};
 use board_plugin::Programs;
-use board_plugin_runtime::{Ended, Limits, Reach, Runtime, Setup};
+use board_plugin_runtime::{Ended, Limits, Reach, Runtime, Setup, function_name};
 use serde_json::{Map, Value, json};
 
 use super::load::{Loaded, Origin, Parsed, Shipped, in_board, record_path, refused, shipped_code};
@@ -206,7 +206,7 @@ fn run_parsed(
         plugin: &code.name,
         programs: offered.programs,
     };
-    let function = function.replace('-', "_");
+    let function = function_name(function);
     let finished = (Runtime::board().serve(
         &parsed.program,
         &function,
