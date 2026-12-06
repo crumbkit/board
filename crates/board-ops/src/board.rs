@@ -326,6 +326,18 @@ impl Board {
         self.types_from(&board.source, |commit| self.read_types(board, commit))
     }
 
+    /// The `$type` of the record `blob` holds at `location`, read with the
+    /// `types` of the board that holds it.
+    pub(crate) fn read_type(
+        &self,
+        root: &mut board_tree::Reader<'_>,
+        location: &board_model::Location,
+        blob: ObjectId,
+    ) -> Option<board_model::RecordType> {
+        let types = self.types_of(&location.board);
+        crate::snapshot::read_type(self.repositories(), root, (location, blob, &types))
+    }
+
     /// [`Board::types_of`] for `source`, a source in `repository` whose
     /// walk listed `entries`, reading its configuration's blob from them so
     /// that no tree is read again.

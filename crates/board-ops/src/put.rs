@@ -21,7 +21,6 @@ use crate::board::{Board, OpenError};
 use crate::check::{CheckError, Detail, Failed, Tally, follow, unresolved};
 use crate::guard::{Change, EffectError, Shape};
 use crate::refs::RefsError;
-use crate::snapshot::read_type;
 use crate::types::TypeError;
 use crate::verdict::{self, Admitted, Fault, SchemaFound};
 
@@ -470,11 +469,7 @@ impl Board {
                 (reference.accepts.as_deref(), reference.local),
                 resolve(&reference.path),
                 |location| match location.object {
-                    Object::Blob(blob) => {
-                        let types = self.types_of(&location.board);
-                        let read = (location, blob, &*types);
-                        Ok(read_type(self.repositories(), root, read))
-                    }
+                    Object::Blob(blob) => Ok(self.read_type(root, location, blob)),
                     Object::Directory => Ok(None),
                 },
             );
