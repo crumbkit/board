@@ -446,8 +446,9 @@ fn a_put_of_a_type_no_enabled_plugin_ships_writes_no_schema() {
     assert_eq!(read(&scenario, NOTE_COPY), shipped(OLD));
 }
 
-#[test]
-fn a_put_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_moves_the_pin_once() {
+/// A board that mounts at `/vendor` a library enabling notes whose note
+/// copy is stale, with the library and the pinned commit.
+fn mounting_stale() -> (Scenario, Scenario, board_model::ObjectId) {
     let library = Scenario::new();
     let files = [
         (
@@ -467,6 +468,12 @@ fn a_put_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_moves_the
         "vendor.json",
         Item::File(&mount_of(&library.path(), commit)),
     );
+    (scenario, library, commit)
+}
+
+#[test]
+fn a_put_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_moves_the_pin_once() {
+    let (scenario, library, commit) = mounting_stale();
     let record = r#"{"$type": "notes/note/v1", "due": "soon"}"#;
     put(&scenario, &SHIPS_DUE, "/vendor/notes/a", record).unwrap();
     let mounted = library.head().unwrap();
@@ -553,4 +560,40 @@ fn a_batch_without_a_schema_line_refreshes_every_stale_schema_of_the_plugin_in_i
     );
     assert_eq!(unstamped(read(&scenario, NOTE_COPY)), shipped(ADDS_DUE));
     assert_eq!(unstamped(read(&scenario, LOG_COPY)), shipped(LOG_SCHEMA));
+}
+
+#[test]
+fn a_batch_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_reports_only_its_records()
+{
+    let (scenario, library, commit) = mounting_stale();
+    let record = json!({"$type": "notes/note/v1", "due": "soon"});
+    let batch = format!(
+        "{}\n{}\n",
+        json!({"path": "/vendor/notes/a", "record": record}),
+        json!({"path": "/vendor/notes/b", "record": record}),
+    );
+    let report = (built(&scenario, &SHIPS_DUE))
+        .put_batch(&mut batch.as_bytes())
+        .unwrap();
+    let shown: Vec<String> = (report.writes.iter())
+        .map(|written| written.display.to_string())
+        .collect();
+    assert_eq!(shown, ["/vendor/notes/a", "/vendor/notes/b"]);
+    let mounted = library.head().unwrap();
+    assert_eq!(mounted.parents, [commit]);
+    assert_eq!(
+        mounted.files.keys().collect::<Vec<_>>(),
+        [
+            ".board/board.json",
+            NOTE_COPY,
+            "notes/a.json",
+            "notes/b.json"
+        ]
+    );
+    let written: Value = serde_json::from_slice(&mounted.files[NOTE_COPY]).unwrap();
+    assert_eq!(unstamped(written), shipped(ADDS_DUE));
+    let root = scenario.head().unwrap();
+    assert_eq!(root.parents, [], "the root commits the pin once");
+    let pin: Value = serde_json::from_slice(&root.files["vendor.json"]).unwrap();
+    assert_eq!(pin["commit"], json!(mounted.id.to_string()));
 }
