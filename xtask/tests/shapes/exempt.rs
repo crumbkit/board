@@ -61,6 +61,7 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 136] = [
     ("github/pull/v1", "/repo", Local, "a GitHub repository name is the github plugin's own identifier"),
     ("github/pull/v1", "/url", UntilAdopted, "Url, when that shape lands"),
     ("notes/repo/v1", "/covers/-", UntilAdopted, "RemotePattern (audit row 43)"),
+    ("lint/lint/v1", "/input/{key}", Local, "a lint's input is any JSON the capability `call` names takes, which that capability's own input schema checks"),
     ("plans/answer/v1", "/answered", UntilAdopted, "Timestamp (audit row 38)"),
     ("plans/answer/v1", "/choice", UntilAdopted, "Slug, when option ids are (audit row 34)"),
     ("plans/answer/v1", "/evidence/entry", UntilAdopted, "Uuid (audit row 17)"),

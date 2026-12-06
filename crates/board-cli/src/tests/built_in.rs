@@ -918,6 +918,7 @@ mod boundary;
 mod evals;
 mod handoff;
 mod init;
+mod lint;
 mod not_enabled;
 mod plans;
 mod projects;
