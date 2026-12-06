@@ -51,6 +51,19 @@ impl Schemas<'_> {
         }
     }
 
+    /// Plans no refresh for the plugin that ships `record_type`, because a
+    /// batch line writes that type's schema: the plugin's stale schemas are
+    /// replaced together or not at all, and the batch's records are checked
+    /// against the board's copies and the batch's schema lines.
+    pub(super) fn hold_back(&mut self, board: &Board, record_type: &RecordType) {
+        if let Some(refresh) = &mut self.refresh {
+            let shipped = (refresh.shipped).get_or_insert_with(|| board.shipped_types());
+            if let Some(&index) = shipped.get(record_type) {
+                refresh.planned.insert(index);
+            }
+        }
+    }
+
     /// `prepared`, then the schema lines the refresh planned, each written
     /// in `view` under `lock` unless one of `prepared` writes its path. The
     /// lines never go stale under the lock, so a write's failures keep

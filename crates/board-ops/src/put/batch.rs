@@ -336,6 +336,11 @@ impl Board {
         let (schema_lines, lines): (Vec<_>, Vec<_>) = lines
             .into_iter()
             .partition(|line| matches!(line, Ok((_, line)) if line.schema_type().is_some()));
+        for record_type in
+            (schema_lines.iter().flatten()).filter_map(|(_, line)| line.schema_type())
+        {
+            schemas.hold_back(self, &record_type);
+        }
         for parsed in schema_lines.into_iter().chain(lines) {
             let (number, line) = match parsed {
                 Ok(parsed) => parsed,

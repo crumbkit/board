@@ -531,10 +531,12 @@ fn a_batch_with_a_schema_line_of_a_shipped_type_writes_records_its_copies_admit_
         .put_batch(&mut with_schema_line(true, "5").as_bytes())
         .unwrap();
     let head = scenario.head().unwrap();
+    // The schema line commits the board's uncommitted copy as it is.
     assert_eq!(
         head.files.keys().collect::<Vec<_>>(),
-        ["logs/a.json", "notes/a.json"]
+        [NOTE_COPY, "logs/a.json", "notes/a.json"]
     );
+    assert_eq!(read(&scenario, NOTE_COPY), shipped(DUE_NUMBER));
     assert_eq!(read(&scenario, LOG_COPY), shipped(OLD_LOG));
 }
 
