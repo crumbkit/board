@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Write as _;
 use std::str::FromStr;
+use std::time::SystemTime;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
@@ -283,13 +284,14 @@ pub enum ForeignError {
 }
 
 impl ForeignRecord {
-    /// The ref to `target`, whose blob was `blob` at `seen`, a time in UTC.
-    pub fn new(target: BoardUri, blob: ObjectId, seen: String) -> Self {
+    /// The ref to `target`, whose blob was `blob` at `seen`, which the
+    /// record holds in UTC to the second, as `from_value` requires.
+    pub fn new(target: BoardUri, blob: ObjectId, seen: SystemTime) -> Self {
         Self {
             tag: ForeignTag,
             target,
             blob,
-            seen,
+            seen: crate::time::utc_seconds(seen),
         }
     }
 
@@ -302,7 +304,12 @@ impl ForeignRecord {
         if !utc {
             return Err(ForeignError::Seen { found: raw.seen });
         }
-        Ok(Self::new(raw.target, blob, raw.seen))
+        Ok(Self {
+            tag: ForeignTag,
+            target: raw.target,
+            blob,
+            seen: raw.seen,
+        })
     }
 
     pub fn target(&self) -> &BoardUri {

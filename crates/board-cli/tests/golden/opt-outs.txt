@@ -165,7 +165,7 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 36 declarations.
+board has 35 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
@@ -230,9 +230,6 @@ text-line: board foreign list
 
 document-name: board foreign seen
   Declares: The command prints board/foreign-seen-report/v2, where its path gives the name foreign-seen.
-
-text-line: board foreign seen
-  Declares: The text prints each row as the line wrote <PATH> | unchanged <PATH>: ... in place of a table row.
 
 document-name: board plugin list
   Declares: The command prints board/plugin-list-report/v2, where its path gives the name plugin-list.

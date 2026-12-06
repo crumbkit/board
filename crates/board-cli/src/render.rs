@@ -68,7 +68,7 @@ pub(crate) const LEAVES: &[Leaf] = &[
     (Leaf::new(&["repo", "add"]).document(REPO_ADD)).effects(ADDS.idempotent()),
     foreign::ADD_LEAF.effects(ADDS.idempotent()),
     foreign::LIST_LEAF.effects(READS),
-    foreign::SEEN_LEAF.effects(CHANGES.per_item()),
+    foreign::SEEN_LEAF.effects(CHANGES.all_or_none().idempotent()),
     plugins::LIST.effects(READS),
     plugins::FIND.effects(READS),
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),

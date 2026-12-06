@@ -2,10 +2,9 @@
 //! seen, and marking the references that reach one.
 
 use std::fmt::Write as _;
+use std::time::SystemTime;
 
-use board_model::{
-    Code, FOREIGN_TYPE, Fields, ForeignRecord, LogicalPath, Object, ObjectId, Refusal, parse_json,
-};
+use board_model::{FOREIGN_TYPE, ForeignRecord, LogicalPath, Object, ObjectId, parse_json};
 use board_types::BatchLine;
 use serde_json::Value;
 
@@ -23,16 +22,13 @@ pub struct Listed {
     pub reading: Reading,
 }
 
-/// What `foreign seen` wrote and refused.
+/// What `foreign seen` wrote.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
     /// Each foreign ref given the target's blob now.
     pub written: Vec<LogicalPath>,
     /// Each foreign ref whose target holds the blob it keeps already.
     pub unchanged: Vec<LogicalPath>,
-    /// Each path refused, with why: not a foreign ref, or a target missing
-    /// or unreachable.
-    pub refused: Vec<(LogicalPath, Refusal)>,
     /// The commit that wrote them, when one did.
     pub commit: Option<ObjectId>,
 }
@@ -84,31 +80,25 @@ impl Foreign<'_> {
         Ok(listed)
     }
 
-    /// Records, at `seen`, a time in UTC, the blob each foreign ref at
-    /// `paths` finds at its target now, in one commit that expects each
-    /// ref as it was read. A path that is no foreign ref, or whose target
-    /// is missing or unreachable, is refused and the others are written.
+    /// Records, at `seen`, the blob each foreign ref at `paths` finds at
+    /// its target now, in one commit that expects each ref as it was read.
+    /// A path that is no foreign ref, or whose target is missing or
+    /// unreachable, refuses the whole call, and nothing is written.
     ///
     /// # Panics
     ///
     /// Never: each batch line holds strings and a JSON value, which always
     /// serialize.
-    pub fn seen(&mut self, paths: &[LogicalPath], seen: &str) -> Result<Seen, ForeignError> {
+    pub fn seen(&mut self, paths: &[LogicalPath], seen: SystemTime) -> Result<Seen, ForeignError> {
         let mut report = Seen::default();
         let mut lines = Vec::new();
         for path in paths {
-            let (record, held) = match self.held(path) {
-                Ok(found) => found,
-                Err(error) => {
-                    report.refused.push((path.clone(), error.refusal()));
-                    continue;
-                }
-            };
+            let (record, held) = self.held(path)?;
             let reading = self.read(&record);
             match (reading.state, reading.now) {
                 (TargetState::Same, _) => report.unchanged.push(path.clone()),
                 (TargetState::Changed, Some(now)) => {
-                    let renewed = ForeignRecord::new(record.target().clone(), now, seen.to_owned());
+                    let renewed = ForeignRecord::new(record.target().clone(), now, seen);
                     lines.push(BatchLine::Record {
                         path: path.to_string(),
                         expect: Some(held.to_string()),
@@ -117,16 +107,12 @@ impl Foreign<'_> {
                     report.written.push(path.clone());
                 }
                 (state, _) => {
-                    let code = reading.why.unwrap_or(Code::ForeignNotFound);
-                    let message = format!(
-                        "the target of {path}, {}, is {}, so there is no blob to record",
-                        record.target(),
-                        state.as_str()
-                    );
-                    let refusal = Refusal::new(code, message, &Fields::default()).with_hint(
-                        format!("fix the target, or add a foreign ref to where it is now with `board foreign add`; `board get {path}` shows the ref"),
-                    );
-                    report.refused.push((path.clone(), refusal));
+                    return Err(ForeignError::Unread {
+                        path: path.clone(),
+                        target: record.target().clone(),
+                        state,
+                        why: reading.why,
+                    });
                 }
             }
         }

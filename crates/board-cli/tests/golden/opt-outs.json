@@ -501,11 +501,6 @@
       "declares": "The command prints board/foreign-seen-report/v2, where its path gives the name foreign-seen."
     },
     {
-      "declaration": "text-line",
-      "applies_to": "board foreign seen",
-      "declares": "The text prints each row as the line wrote <PATH> | unchanged <PATH>: ... in place of a table row."
-    },
-    {
       "declaration": "document-name",
       "applies_to": "board plugin list",
       "declares": "The command prints board/plugin-list-report/v2, where its path gives the name plugin-list."

@@ -324,16 +324,9 @@ Record each target's blob now
 
 - `<PATH>`: Each foreign ref's path, such as /notes/foreign/board-1a2b3c4d. Required. Takes more than one value.
 
-### Columns
+Effects: destructive, idempotent, closed-world.
 
-- `path`: The foreign ref's path.
-- `wrote`: Whether the ref was given its target's blob now; false when the target holds the blob it keeps already.
-
-Effects: destructive, not idempotent, closed-world.
-
-Writes: reports each item and exits 1 when any item fails.
-
-Text: one line per row, `wrote <PATH> | unchanged <PATH>: ...`; --fields prints a table.
+Writes: applies all items or none.
 
 ## `board plugin`
 

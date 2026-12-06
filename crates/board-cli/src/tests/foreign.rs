@@ -224,14 +224,22 @@ fn foreign_list_gives_each_targets_state_changed_lists_only_changed_ones_and_see
     assert_eq!(boards.data(&["foreign", "list", "/projects"]), json!([]));
     let seen = boards.run(&["foreign", "seen", &at]);
     assert_eq!(seen.code, 0, "{}", text(&seen.stderr));
-    assert_eq!(text(&seen.stdout), format!("wrote {at}\n"));
+    let printed = text(&seen.stdout);
+    let commit = (printed.strip_prefix(&format!("wrote {at}\ncommit ")))
+        .and_then(|rest| rest.strip_suffix('\n'))
+        .unwrap_or_else(|| panic!("{printed}"));
+    assert_eq!(commit, boards.board.head().unwrap().id.to_string());
     assert_eq!(boards.data(&["foreign", "list"])[0]["state"], "same");
     let again = boards.data(&["foreign", "seen", &at]);
-    assert_eq!(again, json!([{"path": at, "wrote": false}]));
+    assert_eq!(
+        again,
+        json!({"refs": [{"path": at, "wrote": false}], "commit": null})
+    );
 }
 
 #[test]
-fn foreign_seen_of_a_path_that_is_no_foreign_ref_is_refused_and_the_others_are_written() {
+fn foreign_seen_of_a_path_that_is_no_foreign_ref_refuses_every_path_and_without_it_writes_the_ref()
+{
     let boards = Boards::new();
     let (_, slug) = project();
     let at = format!("/vendor/foreign/{slug}");
@@ -240,13 +248,51 @@ fn foreign_seen_of_a_path_that_is_no_foreign_ref_is_refused_and_the_others_are_w
         "projects/p.json",
         Item::File(r#"{"$type": "lr/project/v1", "title": "renamed"}"#),
     );
-    let seen = boards.run(&["--json", "foreign", "seen", "/projects/p", &at]);
-    assert_eq!(seen.code, 1, "{}", text(&seen.stderr));
-    let report = document(&seen);
-    assert_eq!(report["data"], json!([{"path": at, "wrote": true}]));
-    assert_eq!(report["failures"][0]["index"], 0, "{report}");
-    assert_eq!(report["failures"][0]["code"], "board::ref::wrong_type");
+    let head = boards.board.head().unwrap().id;
+    let seen = boards.run(&["--json", "foreign", "seen", &at, "/projects/p"]);
+    assert_ne!(seen.code, 0, "{}", text(&seen.stdout));
+    assert_eq!(document(&seen)["code"], "board::ref::wrong_type");
+    assert_eq!(boards.board.head().unwrap().id, head);
+    assert_eq!(boards.data(&["foreign", "list"])[0]["state"], "changed");
+    let twin = boards.data(&["foreign", "seen", &at]);
+    assert_eq!(twin["refs"], json!([{"path": at, "wrote": true}]));
+    assert_eq!(
+        twin["commit"],
+        json!(boards.board.head().unwrap().id.to_string())
+    );
     assert_eq!(boards.data(&["foreign", "list"])[0]["state"], "same");
+}
+
+#[test]
+fn foreign_list_puts_a_ref_whose_target_is_missing_first_and_exits_1_and_exits_0_when_every_target_is_there()
+ {
+    let boards = Boards::new();
+    boards.board.write("notes/plan.md", Item::File("# Plan\n"));
+    boards.data(&["foreign", "add", "/projects/p", "--into", "/vendor/tasks/t"]);
+    boards.data(&[
+        "foreign",
+        "add",
+        "/notes/plan.md",
+        "--into",
+        "/vendor/tasks/t",
+    ]);
+    let there = boards.data(&["foreign", "list"]);
+    let states: Vec<&Value> = (there.as_array().unwrap().iter())
+        .map(|row| &row["state"])
+        .collect();
+    assert_eq!(states, [&json!("same"), &json!("same")], "{there}");
+    assert!(there[0]["path"].as_str().unwrap() < there[1]["path"].as_str().unwrap());
+    let removed = boards.run(&["rm", "/notes/plan.md"]);
+    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
+    let listed = boards.run(&["--json", "foreign", "list"]);
+    assert_eq!(listed.code, 1, "{}", text(&listed.stderr));
+    let rows = &document(&listed)["data"];
+    assert_eq!(
+        (&rows[0]["state"], &rows[0]["target"]),
+        (&json!("missing"), &there[1]["target"]),
+        "{rows}"
+    );
+    assert_eq!(rows[1]["state"], "same", "{rows}");
 }
 
 #[test]

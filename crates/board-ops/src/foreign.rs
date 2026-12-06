@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use board_model::{
     BoardUri, Code, Fields, ForeignRecord, LogicalPath, Object, ObjectId, PathError, Refusal,
@@ -105,15 +106,14 @@ pub struct Added {
 
 impl Foreign<'_> {
     /// What a record at `into` stores to name `target`, a path in this
-    /// board, and the foreign ref, recorded at `seen`, a time in UTC, that
-    /// it needs. A record in a mount names a target outside that mount
+    /// board, and the foreign ref, recorded at `seen`, that it needs. A record in a mount names a target outside that mount
     /// through a foreign ref in the mount's own tree; any other record
     /// names it by its path as the record's tree names it.
     pub fn plan(
         &mut self,
         target: &LogicalPath,
         into: &LogicalPath,
-        seen: &str,
+        seen: SystemTime,
     ) -> Result<Planned, ForeignError> {
         let location = (self.board.locate(target)).map_err(|error| refused(target, error))?;
         let Object::Blob(blob) = location.object else {
@@ -143,7 +143,7 @@ impl Foreign<'_> {
             Ok(report) => Some(report.record.ok()),
         };
         let write = match held {
-            None => Some(ForeignRecord::new(uri, blob, seen.to_owned())),
+            None => Some(ForeignRecord::new(uri, blob, seen)),
             Some(value) => {
                 let found = value.and_then(|value| ForeignRecord::from_value(&value).ok());
                 match found {
@@ -173,7 +173,7 @@ impl Foreign<'_> {
         &mut self,
         target: &LogicalPath,
         into: &LogicalPath,
-        seen: &str,
+        seen: SystemTime,
     ) -> Result<Added, ForeignError> {
         let planned = self.plan(target, into, seen)?;
         let commit = match planned.at.as_ref().zip(planned.write.as_ref()) {
@@ -237,7 +237,8 @@ fn refused(target: &LogicalPath, error: ReadError) -> ForeignError {
     }
 }
 
-/// Why a foreign ref was not made, listed or marked seen.
+/// Why a foreign ref was not made or listed, or why no ref was marked
+/// seen.
 #[derive(Debug, thiserror::Error)]
 pub enum ForeignError {
     #[error("the target {target} is not there")]
@@ -259,6 +260,15 @@ pub enum ForeignError {
     },
     #[error("{path} is not a board/foreign/v1 record")]
     NotForeign { path: LogicalPath },
+    #[error("the target of {path}, {target}, is {}, so there is no blob to record", state.as_str())]
+    Unread {
+        path: LogicalPath,
+        target: BoardUri,
+        state: TargetState,
+        /// Board's code for why the target could not be read, or none when
+        /// its board was read and nothing is there.
+        why: Option<Code>,
+    },
     #[error("the foreign ref's path is not a board path: {0}")]
     Path(PathError),
     #[error(transparent)]
@@ -279,6 +289,7 @@ impl ForeignError {
             Self::UnnamedBoard { .. } => Code::ForeignUnnamedBoard,
             Self::Taken { .. } => Code::ForeignTaken,
             Self::NotForeign { .. } => Code::RefWrongType,
+            Self::Unread { why, .. } => why.unwrap_or(Code::ForeignNotFound),
             Self::Path(error) => error.code(),
             Self::Uri(_) => Code::UriInvalid,
             Self::Read(error) => error.code(),
@@ -301,6 +312,9 @@ impl ForeignError {
             )),
             Self::NotForeign { path } => plain().with_hint(format!(
                 "name a foreign ref, such as one `board foreign list` lists; `board get {path}` shows what is there"
+            )),
+            Self::Unread { path, .. } => plain().with_hint(format!(
+                "fix the target, or add a foreign ref to where it is now with `board foreign add`, then mark the others seen again; `board get {path}` shows the ref"
             )),
             Self::Read(error) => error.refusal("foreign"),
             Self::Put(error) => error.refusal(),

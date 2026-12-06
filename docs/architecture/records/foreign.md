@@ -62,17 +62,22 @@ the known boards, then this board and its mounts, as
 
 `board foreign list [<folder>] [--changed]` lists each foreign ref in the
 board and its mounts with `target`, `state`, `at` (the target's path as
-this board names it, or null) and `seen`. `board get` of a ref in Starlark
+this board names it, or null) and `seen`. A ref whose target is
+`missing` or `unreachable` reports a problem: those refs list first, and
+the command exits 1, so it can serve as a check. A `changed` target is
+no problem. `board get` of a ref in Starlark
 adds `foreign: {state, at, now}`, and `board refs` adds ` foreign=<state>`
 to a `from` line that reaches one, with `foreign` in its JSON.
 
 ## Marking seen
 
 `board foreign seen <path>...` records the blob each target holds now, in
-one commit that expects each ref as it was read; a ref changed since then
-is `board::put::stale`. A ref whose target is unchanged is left as it is.
-A path that is no foreign ref (`board::ref::wrong_type`), or whose target
-is missing or unreachable, is refused and the others are written.
+one commit that expects each ref as it was read, and prints that commit;
+a ref changed since then is `board::put::stale`. A ref whose target is
+unchanged is left as it is. A path that is no foreign ref
+(`board::ref::wrong_type`), or whose target is missing
+(`board::foreign::not_found`) or unreachable (Board's code for why),
+refuses the whole command, and nothing is written.
 
 ## Not covered
 

@@ -5,12 +5,12 @@ use std::fmt::Write as _;
 use board_model::{Code, LogicalPath};
 use board_ops::foreign::{Added, Listed, Seen};
 use crumbkit::help::Leaf;
-use crumbkit::{Batch, Document, Line, Listing, Row};
+use crumbkit::{Document, Line, Listing, Problem, Row};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::json;
 
-use super::kit::{Printer, Refused};
+use super::kit::Printer;
 use super::{Answer, said};
 use crate::report::Output;
 use crate::run::Page;
@@ -79,6 +79,12 @@ struct Ref {
 }
 
 impl Ref {
+    /// Whether the target is missing or unreachable; a changed target is
+    /// not lost.
+    fn lost(&self) -> bool {
+        matches!(self.state, "missing" | "unreachable")
+    }
+
     fn of(listed: &Listed) -> Self {
         let reading = &listed.reading;
         let at = reading.at.as_ref().map(ToString::to_string);
@@ -112,6 +118,9 @@ impl Row for Ref {
         "<STATE> <PATH> <TARGET> at <AT> seen <SEEN>",
         |row: &Self| Some(row.line.clone()),
     ));
+    /// A ref whose target is missing or unreachable reports a problem, so
+    /// it lists first and the listing exits 1; a changed target does not.
+    const PROBLEM: Option<Problem<Self>> = Some(Problem::by("state", Self::lost));
 }
 
 const LIST: Document<Listing<Ref>> = Document::new(
@@ -122,62 +131,41 @@ const LIST: Document<Listing<Ref>> = Document::new(
 )
 .when_empty("no foreign ref is listed");
 
-/// `foreign list`: a line per foreign ref, in path order.
+/// `foreign list`: a line per foreign ref, those whose target is missing
+/// or unreachable first (OUTPUT-3), each part in path order.
 pub(crate) fn foreign_list(printer: Printer, listed: &[Listed], page: &Page) -> Output {
-    let rows = listed.iter().map(Ref::of).collect();
+    let mut rows: Vec<Ref> = listed.iter().map(Ref::of).collect();
+    rows.sort_by_key(|row| !row.lost());
     printer.print(LIST, Ok(page.first_of(rows).described("foreign refs")))
 }
 
-/// A foreign ref as `foreign seen` prints it.
-#[derive(Serialize, JsonSchema)]
-struct Marked {
-    /// The foreign ref's path.
-    path: String,
-    /// Whether the ref was given its target's blob now; false when the
-    /// target holds the blob it keeps already.
-    wrote: bool,
-    #[serde(skip)]
-    line: String,
-}
-
-impl Row for Marked {
-    const COLUMNS: &'static [&'static str] = &["path", "wrote"];
-    const LINE: Option<Line<Self>> = Some(Line::new(
-        "wrote <PATH> | unchanged <PATH>: ...",
-        |row: &Self| Some(row.line.clone()),
-    ));
-}
-
-const SEEN: Document<Batch<Marked, Refused>> = Document::new(
-    "board",
+const SEEN: Document<Answer> = super::prose(
     "foreign-seen-report",
-    2,
-    "Each foreign ref given its target's blob now, or left as it was, and each path refused.",
+    "Each foreign ref given its target's blob now, or left as it was, and the commit that wrote them.",
 );
 
-/// `foreign seen`: per path, `wrote <path>` or `unchanged <path>`, or its
-/// refusal. A refused path does not stop the others; the exit code is 1.
+/// `foreign seen`: per path, `wrote <path>` or `unchanged <path>`, then
+/// the commit when one was made.
 pub(crate) fn foreign_seen(printer: Printer, paths: &[LogicalPath], seen: &Seen) -> Output {
-    let mut batch = Batch::new(&["foreign", "seen"], "paths", paths);
+    let mut text = String::new();
+    let mut refs = Vec::new();
     for path in paths {
-        let refused = (seen.refused.iter()).find(|(refused, _)| refused == path);
-        if let Some((_, refusal)) = refused {
-            batch.push(Err(Refused::new(refusal.clone())));
-            continue;
-        }
         let wrote = seen.written.contains(path);
-        let line = if wrote {
-            format!("wrote {path}")
+        if wrote {
+            let _ = writeln!(text, "wrote {path}");
         } else {
-            format!("unchanged {path}: its target holds the blob it keeps")
-        };
-        batch.push(Ok(Marked {
-            path: path.to_string(),
-            wrote,
-            line,
-        }));
+            let _ = writeln!(text, "unchanged {path}: its target holds the blob it keeps");
+        }
+        refs.push(json!({"path": path.to_string(), "wrote": wrote}));
     }
-    printer.print(SEEN, Ok(batch))
+    if let Some(commit) = seen.commit {
+        let _ = writeln!(text, "commit {commit}");
+    }
+    let value = json!({
+        "refs": refs,
+        "commit": seen.commit.map(|commit| commit.to_string()),
+    });
+    printer.print(SEEN, Ok(said(value, text)))
 }
 
 pub(super) const ADD_LEAF: Leaf = Leaf::new(&["foreign", "add"]).document(ADD);

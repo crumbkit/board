@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use board_model::{
     Code, FOREIGN_TYPE, LogicalPath, Object, ObjectId, PluginName, Refusal as BoardRefusal,
-    parse_json, utc_seconds,
+    parse_json,
 };
 use board_plugin::{Programs, Target};
 use board_plugin_runtime::{Ask, Refusal, Serve};
@@ -192,9 +192,9 @@ impl Served<'_> {
                 ..Refusal::default()
             });
         };
-        let seen = utc_seconds(self.host.settings().now);
+        let seen = self.host.settings().now;
         let planned =
-            (foreign.plan(&target, &into, &seen)).map_err(|error| refusal(&error.refusal()))?;
+            (foreign.plan(&target, &into, seen)).map_err(|error| refusal(&error.refusal()))?;
         Ok(json!({
             "path": planned.path.to_string(),
             "foreign": planned.foreign,

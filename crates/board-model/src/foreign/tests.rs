@@ -82,6 +82,15 @@ fn a_foreign_record_reads_from_its_fields_and_writes_them_back() {
 }
 
 #[test]
+fn a_foreign_record_made_at_a_moment_holds_it_in_utc_to_the_second_and_reads_back_the_same() {
+    let at = crate::moment("2026-12-05T11:00:00.75+01:00").unwrap();
+    let blob = ObjectId::from_hex(BLOB).unwrap();
+    let made = ForeignRecord::new(uri("board://crumbkit/board/projects/board"), blob, at);
+    assert_eq!(made.seen(), "2026-12-05T10:00:00Z");
+    assert_eq!(ForeignRecord::from_value(&made.to_value()).unwrap(), made);
+}
+
+#[test]
 fn a_foreign_record_with_a_bad_uri_blob_or_time_or_an_extra_field_is_refused_and_its_twin_reads() {
     let good = record("board://crumbkit/board/projects/board");
     assert!(ForeignRecord::from_value(&good).is_ok());

@@ -12,7 +12,7 @@ board/mount-update-report/v2    output  document  Where a mount moved from and t
 board/repo-add-report/v2        output  document  The repository record's path and remote, whether it was written, and its commit.
 board/foreign-add-report/v2     output  document  The path a record stores for a target, whether it is a foreign ref's, and whether the ref was written, with its commit.
 board/foreign-list-report/v2    output  document  The foreign refs in the board and its mounts, with the state of each target.
-board/foreign-seen-report/v2    output  document  Each foreign ref given its target's blob now, or left as it was, and each path refused.
+board/foreign-seen-report/v2    output  document  Each foreign ref given its target's blob now, or left as it was, and the commit that wrote them.
 board/plugin-list-report/v2     output  document  The installed and enabled plugins.
 board/plugin-find-report/v2     output  document  The installed capabilities, or those that match every filter given.
 board/plugin-enable-report/v2   output  document  What enabling a plugin wrote.

@@ -4,7 +4,6 @@
 
 use std::time::SystemTime;
 
-use board_model::utc_seconds;
 use board_ops::{Board, MAX_LIMIT, Prefix};
 use clap::Subcommand;
 
@@ -65,10 +64,10 @@ Examples:
     },
     /// Record each target's blob now.
     #[command(after_help = "\
-Writes every changed ref in one commit that expects each as it was read.
-A ref whose target is unchanged is left as it is. A path that is not a
-foreign ref, or whose target is missing or unreachable, is refused and
-the others are written; the exit code is then 1.
+Writes every changed ref in one commit that expects each as it was read,
+and prints the commit. A ref whose target is unchanged is left as it is.
+A path that is not a foreign ref, or whose target is missing or
+unreachable, refuses the whole command, and nothing is written.
 
 Examples:
   board foreign seen /notes/foreign/board-1a2b3c4d
@@ -94,7 +93,7 @@ pub(super) fn run(
         Err(refusal) => return render::refused(printer, *refusal),
     };
     let mut foreign = board.foreign(Some(&known), context.cache.as_deref());
-    let now = utc_seconds(SystemTime::now());
+    let now = SystemTime::now();
     match command {
         ForeignCommand::Add { target, into } => {
             let read_both = read(prefix, &target, "foreign add")
@@ -103,7 +102,7 @@ pub(super) fn run(
                 Ok(both) => both,
                 Err(refusal) => return render::refused(printer, *refusal),
             };
-            match foreign.add(&target, &into, &now) {
+            match foreign.add(&target, &into, now) {
                 Ok(added) => render::foreign_add(printer, &added, &into),
                 Err(error) => render::refused(printer, error.refusal()),
             }
@@ -131,7 +130,7 @@ pub(super) fn run(
                 Ok(paths) => paths,
                 Err(refusal) => return render::refused(printer, *refusal),
             };
-            match foreign.seen(&paths, &now) {
+            match foreign.seen(&paths, now) {
                 Ok(seen) => render::foreign_seen(printer, &paths, &seen),
                 Err(error) => render::refused(printer, error.refusal()),
             }

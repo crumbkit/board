@@ -66,6 +66,7 @@ const WHOLE: &[&str] = &[
     "repo add",
     "foreign add",
     "foreign list",
+    "foreign seen",
     "plugin list",
     "plugin find",
     "plugin enable",
