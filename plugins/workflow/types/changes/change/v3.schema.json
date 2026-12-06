@@ -1,5 +1,4 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "changes/change/v3",
   "description": "`changes/change/v3`: one change at `/changes/<name>`, the workflow it follows, the task it does, the step it is at, and the links and notes agents add.",
   "type": "object",

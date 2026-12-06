@@ -113,9 +113,7 @@ fn a_fresh_install_writes_every_skill_with_its_marker_and_a_second_changes_nothi
     assert_eq!(listed["schema"], "board/skills-list-report/v2");
     let names: Vec<String> = states(&listed).into_iter().map(|(name, _)| name).collect();
     assert!(states(&listed).iter().all(|(_, state)| state == "missing"));
-    assert!(
-        names.contains(&"workflow".to_owned()) && names.contains(&"handoff".to_owned())
-    );
+    assert!(names.contains(&"workflow".to_owned()) && names.contains(&"handoff".to_owned()));
 
     let (code, installed) = skills(&home, "install", &[]);
     assert_eq!(code, 0);
@@ -203,7 +201,10 @@ fn a_folder_that_is_not_boards_is_refused_before_any_write_and_moved_aside_with_
     let (code, refused) = skills(&home, "install", &[]);
     assert_eq!(code, 1);
     assert_eq!(refused["code"], "board::skills::not_board");
-    assert_eq!(refused["fields"]["folders"], serde_json::json!(["workflow"]));
+    assert_eq!(
+        refused["fields"]["folders"],
+        serde_json::json!(["workflow"])
+    );
     assert_eq!(refused["fields"]["dir"], "skills");
     assert!(refused["recovery"].to_string().contains("--force"));
     assert!(!path(&home, "skills/evals").exists());
@@ -339,7 +340,10 @@ fn a_copy_of_a_skill_under_another_name_or_a_folder_with_an_unnamed_marker_is_li
     assert_eq!(code, 0);
     assert_eq!(state_of(&installed, "my-workflow"), "kept");
     assert_eq!(state_of(&installed, "older"), "kept");
-    assert_eq!(text(&path(&home, "skills/my-workflow/SKILL.md")), "edited\n");
+    assert_eq!(
+        text(&path(&home, "skills/my-workflow/SKILL.md")),
+        "edited\n"
+    );
     assert_eq!(text(&path(&home, "skills/older/SKILL.md")), "older\n");
 }
 
@@ -457,11 +461,11 @@ fn without_dir_install_writes_into_the_claude_skills_directory_in_home() {
 #[test]
 fn a_folder_named_as_a_skill_in_other_case_is_refused_and_keeps_its_files_and_force_installs() {
     let home = Scenario::new();
-    home.write("skills/Changes/notes.md", Item::File("mine\n"));
+    home.write("skills/Workflow/notes.md", Item::File("mine\n"));
     let (code, refused) = skills(&home, "install", &[]);
     assert_eq!(code, 1);
     assert_eq!(refused["code"], "board::skills::not_board");
-    assert_eq!(text(&path(&home, "skills/Changes/notes.md")), "mine\n");
+    assert_eq!(text(&path(&home, "skills/Workflow/notes.md")), "mine\n");
     assert!(!path(&home, "skills/evals").exists());
 
     // A case-insensitive file system finds the user's folder at the skill's
@@ -479,7 +483,7 @@ fn a_folder_named_as_a_skill_in_other_case_is_refused_and_keeps_its_files_and_fo
             "mine\n"
         );
     } else {
-        assert_eq!(text(&path(&home, "skills/Changes/notes.md")), "mine\n");
+        assert_eq!(text(&path(&home, "skills/Workflow/notes.md")), "mine\n");
     }
 }
 
@@ -567,16 +571,8 @@ fn install_with_plugins_writes_only_their_skills_and_a_narrower_run_leaves_the_o
 }
 
 #[test]
-fn a_built_in_plugin_that_ships_no_skill_selects_none_and_the_installers_list_installs() {
+fn the_installers_list_installs_the_skills_of_the_plugins_it_names() {
     let home = Scenario::new();
-    let (code, installed) = skills(&home, "install", &["--plugins", "tasks,runs"]);
-    assert_eq!(code, 0, "{installed}");
-    assert_eq!(
-        states(&installed),
-        [("tasks".to_owned(), "written".to_owned())]
-    );
-    assert_eq!(folders(&home), ["tasks"]);
-
     let five = "tasks,runs,evals,rules,plans";
     let (code, installed) = skills(&home, "install", &["--plugins", five]);
     assert_eq!(code, 0, "{installed}");

@@ -144,7 +144,12 @@ impl Racing {
         let arguments = std::iter::once(BINARY_NAME)
             .chain(arguments.iter().copied())
             .map(OsString::from);
-        run(arguments, &context, &mut stdin.as_bytes(), &mut Ran::default())
+        run(
+            arguments,
+            &context,
+            &mut stdin.as_bytes(),
+            &mut Ran::default(),
+        )
     }
 
     /// `board --json <arguments>`'s document.
@@ -293,7 +298,10 @@ fn the_rules_plugins_glob_matches_what_sqlite_matches_for_every_pattern_and_text
     let mut texts: Vec<String> = TEXTS.iter().map(|each| (*each).to_owned()).collect();
     texts.extend(strings(&['a', 'b', ']', '-', '^'], 2));
     let table = |each: &[String]| {
-        let rows: Vec<String> = each.iter().map(|text| format!("({})", quoted(text))).collect();
+        let rows: Vec<String> = each
+            .iter()
+            .map(|text| format!("({})", quoted(text)))
+            .collect();
         rows.join(", ")
     };
     let sql = format!(

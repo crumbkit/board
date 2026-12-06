@@ -113,8 +113,7 @@ fn the_output_carries_the_requirement_purpose_summary_and_kind() {
 }
 
 #[test]
-fn an_invalid_rule_applies_to_nothing_and_its_valid_twin_and_one_with_a_dangling_reference_apply()
-{
+fn an_invalid_rule_applies_to_nothing_and_its_valid_twin_and_one_with_a_dangling_reference_apply() {
     let board = board();
     board
         .write("AGENTS.md", "Rules.\n")
@@ -141,8 +140,14 @@ fn a_rule_with_a_malformed_pattern_is_named_in_warnings_and_the_other_rules_are_
     let board = board();
     board
         .write("docs/a.md", "A.\n")
-        .write("rules/broken.json", &rule("R.", &json!({"paths": ["docs/[a.md"]})))
-        .write("rules/kept.json", &rule("R.", &json!({"paths": ["docs/[a]*"]})));
+        .write(
+            "rules/broken.json",
+            &rule("R.", &json!({"paths": ["docs/[a.md"]})),
+        )
+        .write(
+            "rules/kept.json",
+            &rule("R.", &json!({"paths": ["docs/[a]*"]})),
+        );
     let output = board.call("rules.for-path", &["--path", "/docs/a.md"]);
     assert_eq!(output["rules"][0]["rule"], "/rules/kept");
     assert_eq!(output["rules"].as_array().unwrap().len(), 1);
@@ -187,6 +192,9 @@ fn the_repositorys_own_board_holds_the_shipped_rules_schemas() {
         let within = path.strip_prefix(".board/").unwrap();
         let shipped = std::fs::read(root.join("plugins/rules").join(within)).unwrap();
         let copy = std::fs::read(root.join(&path)).unwrap();
-        assert!(copy == shipped, "{path} differs from plugins/rules/{within}");
+        assert!(
+            copy == shipped,
+            "{path} differs from plugins/rules/{within}"
+        );
     }
 }

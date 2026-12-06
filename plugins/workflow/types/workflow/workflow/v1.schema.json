@@ -1,5 +1,4 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "workflow/workflow/v1",
   "description": "`workflow/workflow/v1`: a workflow at `/workflows/<name>`, an ordered list of steps, each with who acts on it and the brief they get.",
   "type": "object",
@@ -53,17 +52,24 @@
       ],
       "additionalProperties": false,
       "description": "One step of a workflow.",
-      "properties": {
-        "name": {
-          "type": "string",
-          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-          "description": "The step's id, unique in the workflow, never `done` or `dropped`.",
-          "not": {
+      "not": {
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
             "enum": [
               "done",
               "dropped"
             ]
           }
+        }
+      },
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "The step's id, unique in the workflow, never `done` or `dropped`."
         },
         "actor": {
           "type": "string",

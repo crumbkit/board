@@ -240,7 +240,10 @@ impl Repository<'_> {
     /// `--verbatim` keeps whitespace, so a change of indentation alone
     /// changes the id. For a binary file git hashes the full blob ids, so
     /// two binary changes to one path differ.
-    pub(crate) fn patch_ids(&self, commits: &[String]) -> Result<HashMap<String, String>, PluginError> {
+    pub(crate) fn patch_ids(
+        &self,
+        commits: &[String],
+    ) -> Result<HashMap<String, String>, PluginError> {
         if commits.is_empty() {
             return Ok(HashMap::new());
         }
@@ -409,7 +412,11 @@ pub(crate) fn at<'a>(host: &'a dyn Host, root: &Path, codes: &'static Codes) -> 
 
 /// The repository whose working tree is at `root`, run with `settings`,
 /// refusing with `codes`.
-pub(crate) fn with<'a>(settings: &'a Settings, root: &Path, codes: &'static Codes) -> Repository<'a> {
+pub(crate) fn with<'a>(
+    settings: &'a Settings,
+    root: &Path,
+    codes: &'static Codes,
+) -> Repository<'a> {
     Repository {
         runner: Runner::Settings(settings),
         codes,

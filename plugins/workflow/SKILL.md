@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: 'Workflows kept as records, and changes that move through their steps. Use it to start work on a task through a workflow, to get the brief for a change''s step, to move a change on, or to list open changes.'
+description: 'Workflows kept as records, and changes that move through their steps. Use it to start a change, to get the brief for its step, to move it on, or to list open changes.'
 ---
 
 # workflow

@@ -86,7 +86,10 @@ fn every_embedded_skill_names_the_plugin_directory_it_was_found_in() {
         let found = own.filter(|own| own.is_file()).unwrap_or(nested);
         assert!(found.is_file(), "{} in plugin {}", skill.name, skill.plugin);
     }
-    let workflow = SKILLS.iter().find(|skill| skill.name == "workflow").unwrap();
+    let workflow = SKILLS
+        .iter()
+        .find(|skill| skill.name == "workflow")
+        .unwrap();
     assert_eq!(workflow.plugin, "workflow");
     let handoff = SKILLS.iter().find(|skill| skill.name == "handoff");
     assert_eq!(handoff.unwrap().plugin, "handoff");

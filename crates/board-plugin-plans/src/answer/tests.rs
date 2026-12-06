@@ -154,12 +154,10 @@ fn a_question_quoted_in_sql_is_read_by_its_own_path() {
     assert_eq!(
         question_sql(path),
         format!(
-            "SELECT 'question' AS kind, q.logical, q.type, q.blob, q.body, {own}, w.logical, w.type \
-             FROM records q LEFT JOIN records w \
-             ON w.logical = substr(q.logical, 1, length(q.logical) - length({own})) \
-             || json_extract(q.body, '$.blocks') \
+            "SELECT 'question' AS kind, q.logical, q.type, q.blob, q.body, {own} \
+             FROM records q \
              WHERE q.logical = '/projects/o''brien/questions/q' \
-             UNION ALL SELECT 'answer', a.logical, a.type, a.blob, a.body, NULL, NULL, NULL \
+             UNION ALL SELECT 'answer', a.logical, a.type, a.blob, a.body, NULL \
              FROM records a, records q \
              WHERE q.logical = '/projects/o''brien/questions/q' \
              AND a.type IN ('plans/answer/v1', 'plans/answer/v2') \

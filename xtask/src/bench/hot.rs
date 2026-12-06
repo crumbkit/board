@@ -131,11 +131,14 @@ pub(crate) fn budgets(docs: &str) -> Result<Vec<Budget>, BenchError> {
 /// one workflow, and the workflow, as files beside its records.
 pub(crate) fn changes() -> Vec<(String, String)> {
     let workflow = json!({"$type": "workflow/workflow/v1", "title": "Development",
-        "steps": [
-            {"name": "plan", "actor": "agent", "brief": "Plan {task}."},
-            {"name": "build", "actor": "agent", "brief": "Build {change}."},
-        ]});
-    let workflow = ("workflows/development.json".to_owned(), workflow.to_string());
+    "steps": [
+        {"name": "plan", "actor": "agent", "brief": "Plan {task}."},
+        {"name": "build", "actor": "agent", "brief": "Build {change}."},
+    ]});
+    let workflow = (
+        "workflows/development.json".to_owned(),
+        workflow.to_string(),
+    );
     (0..CHANGES)
         .map(|change| {
             let record = json!({"$type": "changes/change/v3", "title": format!("Change {change}"),

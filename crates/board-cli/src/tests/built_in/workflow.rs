@@ -16,7 +16,9 @@ const SESSION: (&str, &str) = ("BOARD_SESSION", "local_84ccdcef-4c52");
 
 /// A `tasks/task/v3` titled `title`, with `fields` added to its frontmatter.
 fn task(title: &str, fields: &str) -> String {
-    format!("---\n$type: \"tasks/task/v3\"\ntitle: {title:?}\nstatus: \"open\"\n{fields}---\n\nThe task.\n")
+    format!(
+        "---\n$type: \"tasks/task/v3\"\ntitle: {title:?}\nstatus: \"open\"\n{fields}---\n\nThe task.\n"
+    )
 }
 
 /// A board with the tasks and workflow plugins, the workflow at
@@ -61,7 +63,10 @@ fn start_writes_a_change_named_for_the_tasks_title_at_the_first_step_with_its_li
     assert_eq!(record["task"], "/tasks/fix-the-sync.md");
     assert_eq!(record["step"], "plan");
     assert_eq!(record["links"], json!({"branch": "fix-sync"}));
-    assert!(record["started"].as_str().unwrap().ends_with('Z'), "{record}");
+    assert!(
+        record["started"].as_str().unwrap().ends_with('Z'),
+        "{record}"
+    );
     assert_eq!(
         board.checked("/changes/"),
         BTreeMap::from([("/changes/fix-the-sync".to_owned(), None)])
@@ -117,17 +122,30 @@ fn a_start_whose_task_or_workflow_is_missing_is_refused_writing_nothing_and_both
 }
 
 #[test]
-fn a_workflow_with_no_steps_or_a_repeated_step_is_refused_and_one_with_unique_steps_admitted() {
+fn a_workflow_with_no_steps_a_repeated_step_or_one_named_done_is_refused_and_one_with_unique_steps_admitted()
+ {
     let board = board();
     let step = |name: &str| json!({"name": name, "actor": "agent", "brief": "Do it."});
-    for steps in [json!([]), json!([step("plan"), step("plan")])] {
+    for steps in [
+        json!([]),
+        json!([step("plan"), step("plan")]),
+        json!([step("plan"), step("done")]),
+    ] {
         let workflow = json!({"$type": "workflow/workflow/v1", "title": "Bad", "steps": steps});
         board.write("workflows/bad.json", &workflow.to_string());
         let refused = board.refusal(
             "workflow.start",
-            &["--task", "/tasks/fix-the-sync.md", "--workflow", "/workflows/bad"],
+            &[
+                "--task",
+                "/tasks/fix-the-sync.md",
+                "--workflow",
+                "/workflows/bad",
+            ],
         );
-        assert_eq!(refused["code"], "workflow::start::bad_workflow", "{refused}");
+        assert_eq!(
+            refused["code"], "workflow::start::bad_workflow",
+            "{refused}"
+        );
         assert!(board.checked("/changes/").is_empty(), "{steps}");
     }
     let workflow = json!({"$type": "workflow/workflow/v1", "title": "Good",
@@ -135,7 +153,12 @@ fn a_workflow_with_no_steps_or_a_repeated_step_is_refused_and_one_with_unique_st
     board.write("workflows/bad.json", &workflow.to_string());
     let output = board.call(
         "workflow.start",
-        &["--task", "/tasks/fix-the-sync.md", "--workflow", "/workflows/bad"],
+        &[
+            "--task",
+            "/tasks/fix-the-sync.md",
+            "--workflow",
+            "/workflows/bad",
+        ],
     );
     assert_eq!(output["step"], "plan");
 }
@@ -143,14 +166,31 @@ fn a_workflow_with_no_steps_or_a_repeated_step_is_refused_and_one_with_unique_st
 #[test]
 fn brief_fills_the_placeholders_and_appends_the_task_links_notes_at_the_step_and_next_command() {
     let board = board();
-    start(&board, &["--link", "branch=fix-sync", "--link", "pr=https://example.com/pull/7"]);
+    start(
+        &board,
+        &[
+            "--link",
+            "branch=fix-sync",
+            "--link",
+            "pr=https://example.com/pull/7",
+        ],
+    );
     board.call(
         "workflow.next",
-        &["--change", "/changes/fix-the-sync", "--stay", "--note", "Ana holds it."],
+        &[
+            "--change",
+            "/changes/fix-the-sync",
+            "--stay",
+            "--note",
+            "Ana holds it.",
+        ],
     );
     let output = board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
     assert_eq!(output["brief_line"], "board-brief: /changes/fix-the-sync");
-    assert_eq!((&output["step"], &output["actor"]), (&json!("plan"), &json!("owner")));
+    assert_eq!(
+        (&output["step"], &output["actor"]),
+        (&json!("plan"), &json!("owner"))
+    );
     let at = change(&board, "fix-the-sync")["notes"][0]["at"].clone();
     let expected = format!(
         "board-brief: /changes/fix-the-sync\n\n\
@@ -170,15 +210,27 @@ fn brief_of_a_named_step_gives_that_steps_text_and_actor_and_no_notes_from_anoth
     start(&board, &[]);
     board.call(
         "workflow.next",
-        &["--change", "/changes/fix-the-sync", "--stay", "--note", "At plan."],
+        &[
+            "--change",
+            "/changes/fix-the-sync",
+            "--stay",
+            "--note",
+            "At plan.",
+        ],
     );
     let output = board.call(
         "workflow.brief",
         &["--change", "/changes/fix-the-sync", "--step", "build"],
     );
-    assert_eq!((&output["step"], &output["actor"]), (&json!("build"), &json!("agent")));
+    assert_eq!(
+        (&output["step"], &output["actor"]),
+        (&json!("build"), &json!("agent"))
+    );
     let brief = output["brief"].as_str().unwrap();
-    assert!(brief.contains("\n\nBuild /changes/fix-the-sync.\n\n"), "{brief}");
+    assert!(
+        brief.contains("\n\nBuild /changes/fix-the-sync.\n\n"),
+        "{brief}"
+    );
     assert!(!brief.contains("At plan."), "{brief}");
 }
 
@@ -215,7 +267,10 @@ fn next_to_a_step_done_or_dropped_moves_there_and_to_an_unknown_step_is_refused_
     );
     assert_eq!(refused["code"], "workflow::next::no_step", "{refused}");
     let message = refused["message"].as_str().unwrap();
-    assert!(message.contains("plan, build, review, done or dropped"), "{message}");
+    assert!(
+        message.contains("plan, build, review, done or dropped"),
+        "{message}"
+    );
     assert_eq!(change(&board, "fix-the-sync")["step"], "plan");
     for to in ["review", "build", "dropped"] {
         let output = board.call(
@@ -225,8 +280,14 @@ fn next_to_a_step_done_or_dropped_moves_there_and_to_an_unknown_step_is_refused_
         assert_eq!(output["step"], to);
     }
     start(&board, &["--name", "other"]);
-    let output = board.call("workflow.next", &["--change", "/changes/other", "--to", "done"]);
-    assert_eq!((&output["step"], &output["actor"]), (&json!("done"), &Value::Null));
+    let output = board.call(
+        "workflow.next",
+        &["--change", "/changes/other", "--to", "done"],
+    );
+    assert_eq!(
+        (&output["step"], &output["actor"]),
+        (&json!("done"), &Value::Null)
+    );
 }
 
 #[test]
@@ -253,7 +314,11 @@ fn next_stay_adds_a_note_at_the_current_step_by_the_session_and_leaves_the_step(
     let note = &record["notes"][0];
     assert_eq!(
         (&note["step"], &note["by"], &note["text"]),
-        (&json!("plan"), &json!({"session": SESSION.1}), &json!("Ana holds it."))
+        (
+            &json!("plan"),
+            &json!({"session": SESSION.1}),
+            &json!("Ana holds it.")
+        )
     );
     // Without a session the note names no one.
     board.call(
@@ -277,13 +342,28 @@ fn a_link_that_is_not_key_equals_value_is_refused_and_a_well_formed_one_admitted
     for link in ["no-equals", "Bad Key=x", "key="] {
         let refused = board.refusal(
             "workflow.next",
-            &["--change", "/changes/fix-the-sync", "--stay", "--link", link],
+            &[
+                "--change",
+                "/changes/fix-the-sync",
+                "--stay",
+                "--link",
+                link,
+            ],
         );
-        assert_eq!(refused["code"], "workflow::next::bad_link", "{link}: {refused}");
+        assert_eq!(
+            refused["code"], "workflow::next::bad_link",
+            "{link}: {refused}"
+        );
     }
     board.call(
         "workflow.next",
-        &["--change", "/changes/fix-the-sync", "--stay", "--link", "repo=/repos/board"],
+        &[
+            "--change",
+            "/changes/fix-the-sync",
+            "--stay",
+            "--link",
+            "repo=/repos/board",
+        ],
     );
     assert_eq!(
         change(&board, "fix-the-sync")["links"],
@@ -304,7 +384,10 @@ fn brief_on_a_step_the_workflow_lost_is_refused_naming_the_steps_and_next_to_rec
     assert!(message.contains("design, build, review"), "{message}");
     let refused = board.refusal("workflow.next", &path);
     assert_eq!(refused["code"], "workflow::next::no_step", "{refused}");
-    board.call("workflow.next", &["--change", "/changes/fix-the-sync", "--to", "design"]);
+    board.call(
+        "workflow.next",
+        &["--change", "/changes/fix-the-sync", "--to", "design"],
+    );
     let output = board.call("workflow.brief", &path);
     assert_eq!(output["step"], "design");
 }
@@ -314,7 +397,10 @@ fn a_change_that_is_not_there_is_refused_and_one_that_is_admitted() {
     let board = board();
     for target in ["workflow.brief", "workflow.next"] {
         let refused = board.refusal(target, &["--change", "/changes/gone"]);
-        assert_eq!(refused["code"], format!("{}::no_change", target.replace('.', "::")));
+        assert_eq!(
+            refused["code"],
+            format!("{}::no_change", target.replace('.', "::"))
+        );
     }
     start(&board, &[]);
     board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
@@ -325,7 +411,10 @@ fn list_gives_open_changes_with_step_actor_and_holder_and_with_a_context_only_it
     let board = board();
     board
         .write("projects/a/tasks/under.md", &task("Under", ""))
-        .write("tasks/refers.md", &task("Refers", "refs: [\"/projects/a\"]\n"))
+        .write(
+            "tasks/refers.md",
+            &task("Refers", "refs: [\"/projects/a\"]\n"),
+        )
         .write("tasks/done.md", &task("Done", ""));
     let begin = |task: &str| {
         board.call(
@@ -337,17 +426,29 @@ fn list_gives_open_changes_with_step_actor_and_holder_and_with_a_context_only_it
     begin("/tasks/refers.md");
     begin("/tasks/done.md");
     start(&board, &[]);
-    board.call("workflow.next", &["--change", "/changes/done", "--to", "done"]);
     board.call(
         "workflow.next",
-        &["--change", "/changes/under", "--stay", "--note", "Ana holds it."],
+        &["--change", "/changes/done", "--to", "done"],
+    );
+    board.call(
+        "workflow.next",
+        &[
+            "--change",
+            "/changes/under",
+            "--stay",
+            "--note",
+            "Ana holds it.",
+        ],
     );
     let output = board.call("workflow.list", &[]);
     assert_eq!(output["workflows"], Value::Null);
     let paths: Vec<&str> = (output["changes"].as_array().unwrap().iter())
         .map(|row| row["path"].as_str().unwrap())
         .collect();
-    assert_eq!(paths, ["/changes/fix-the-sync", "/changes/refers", "/changes/under"]);
+    assert_eq!(
+        paths,
+        ["/changes/fix-the-sync", "/changes/refers", "/changes/under"]
+    );
     let under = &output["changes"][2];
     assert_eq!(
         (&under["title"], &under["step"], &under["actor"]),
@@ -404,7 +505,12 @@ fn list_workflows_for_a_context_marks_the_boards_own_then_a_mounted_boards_then_
     for (own, team, local, marked) in [
         (true, true, true, "/workflows/own"),
         (false, true, true, "/boards/team/workflows/team"),
-        (false, false, true, "/boards/team/projects/x/workflows/local"),
+        (
+            false,
+            false,
+            true,
+            "/boards/team/projects/x/workflows/local",
+        ),
     ] {
         let board = board();
         if own {
@@ -419,7 +525,9 @@ fn list_workflows_for_a_context_marks_the_boards_own_then_a_mounted_boards_then_
             .collect();
         assert_eq!(execute, [marked], "{listed:?}");
         assert!(
-            !listed.iter().any(|(path, _)| path == "/workflows/development"),
+            !listed
+                .iter()
+                .any(|(path, _)| path == "/workflows/development"),
             "{listed:?}"
         );
         assert_eq!(listed[0].0, marked, "{listed:?}");
@@ -460,33 +568,141 @@ fn a_board_listing_the_former_names_changes_and_github_reaches_the_workflow_plug
 /// structs generated, and so the schemas that validate every record already
 /// written.
 const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
-    ("workflow", "changes/amendment/v1", "8ee9bc5f79329fc50c3b6ed884a69f834b8c53a5b612be7baf55abd2a8bb1c3e"),
-    ("workflow", "changes/attempt/v1", "2603c28af4a25331480c260cfb41ba664e675c91a940b04a6c766bc24bf20790"),
-    ("workflow", "changes/change/v1", "e8b7a97f45afb84c990e2c16de20206c3e1eaa25cdac482af45c4ff0722fc040"),
-    ("workflow", "changes/change/v2", "d6e18ddcab4292bbf40a3b3c14f74bf2204e779de605f08984bca7cddfcdbf13"),
-    ("workflow", "changes/conformance/v1", "076a5d866f47c130e4f860cee4d680545bb4549ace64811ceeec9029148ea356"),
-    ("workflow", "changes/fix/v1", "a285f9b8b27bb8f3d5d7df222ec2a1657737d47ff7210e43a406e9dd4ab7c78a"),
-    ("workflow", "changes/flow/v1", "6e9e1584ca7422eebcf59def280b77a11ccd3aeda153ffeee02ccdfb8d37d6bb"),
-    ("workflow", "changes/lifecycle/v1", "86c6530a207bae97bd5bcc73ab55ecc6f157133178d6011e063db821e2bb0ebe"),
-    ("workflow", "changes/plan/v1", "620cd749d5cd01077d16452012cac229c0fdddd461e55cd51aa38612862c5242"),
-    ("workflow", "changes/prototype/v1", "92cc0b4297db18ac6af2b272f006a2ea15126e1fec0b2f5af48cd7f5d6393a6e"),
-    ("workflow", "changes/reopen/v1", "737e95f9fc7324cda057f3ef0e6e747833bbb80db7df2e096fa0e48e0687c578"),
-    ("workflow", "changes/settings/v1", "e20d774cf478e65ffc429aca2010351affd90e4a7ffedf2b9167bfc93fffae53"),
-    ("workflow", "changes/stop/v1", "ece43d5aa57e5e9b569a7805d296d7a82739d7b67f32f41ce822f70a83fd8153"),
-    ("workflow", "changes/understanding/v1", "6d1c7e310e65ea21e16127df4e171b68a6238a0c6f57aea046a9520a4df711b0"),
-    ("workflow", "github/issue/v1", "d5a49e2c6f48ecea87a8cf8945e49b7e18834f7c55998426a83098c3dd6b5b56"),
-    ("workflow", "github/issue/v2", "c8bbfed1b15cc16e6eb8aa2c3bd1011eb7addd4f4cbbad89ebc777f269693636"),
-    ("workflow", "github/pull/v1", "e3738c42a21c69dc37970dffd92714c35142015b1f0d977b4d49ef48563651bd"),
-    ("workflow", "github/pull/v2", "9cfe4bb6c39e40387fb1b35fdc2c51abf47a13ccbefa3fd01bf29e9d975b8921"),
-    ("rules", "controls/control/v1", "6a8abbdc8eb1a0e615cf63428a52fd5f0de9cad04edd749b532f4165e2ae754e"),
-    ("rules", "controls/source/v1", "c8ded0e97f8f774d6ed3943c1681f0575a8e6c83ef302bf5dcc691e68562afb6"),
-    ("rules", "rules/group/v1", "a89197e04a3a456f2593f413a05b302e4cedc261b0c7326a02a86d513a51e095"),
-    ("rules", "rules/report/v1", "1d5a86de2c5a1ec1a9821917303d7437f99738ac40ecd3b8253996ceb56e09c6"),
-    ("rules", "rules/report/v2", "367ef42a8e1b0a155d78b03e75426a75f819f093da56e884b2238446e8af83cc"),
-    ("rules", "rules/report/v3", "e92b15239fa88f10b4dcdff513009b4493498c0d37a2b65e72b4a17e655dddb8"),
-    ("rules", "rules/rule/v1", "8f51b2b2a241c18a384342ef7103ebc68a0b48dbeda8ed23d1cdc864f321a0fc"),
-    ("rules", "rules/rule/v2", "582e0b020f8660fdbbbf7ac33f3b9a62da1433950343e6383d7c5519ffc47239"),
-    ("rules", "rules/source/v1", "ceede01b311165ec78ed74187f8c94b323bb9dfd78fe42cf9dca48d2b31e298a"),
+    (
+        "workflow",
+        "changes/amendment/v1",
+        "8ee9bc5f79329fc50c3b6ed884a69f834b8c53a5b612be7baf55abd2a8bb1c3e",
+    ),
+    (
+        "workflow",
+        "changes/attempt/v1",
+        "2603c28af4a25331480c260cfb41ba664e675c91a940b04a6c766bc24bf20790",
+    ),
+    (
+        "workflow",
+        "changes/change/v1",
+        "e8b7a97f45afb84c990e2c16de20206c3e1eaa25cdac482af45c4ff0722fc040",
+    ),
+    (
+        "workflow",
+        "changes/change/v2",
+        "d6e18ddcab4292bbf40a3b3c14f74bf2204e779de605f08984bca7cddfcdbf13",
+    ),
+    (
+        "workflow",
+        "changes/conformance/v1",
+        "076a5d866f47c130e4f860cee4d680545bb4549ace64811ceeec9029148ea356",
+    ),
+    (
+        "workflow",
+        "changes/fix/v1",
+        "a285f9b8b27bb8f3d5d7df222ec2a1657737d47ff7210e43a406e9dd4ab7c78a",
+    ),
+    (
+        "workflow",
+        "changes/flow/v1",
+        "6e9e1584ca7422eebcf59def280b77a11ccd3aeda153ffeee02ccdfb8d37d6bb",
+    ),
+    (
+        "workflow",
+        "changes/lifecycle/v1",
+        "86c6530a207bae97bd5bcc73ab55ecc6f157133178d6011e063db821e2bb0ebe",
+    ),
+    (
+        "workflow",
+        "changes/plan/v1",
+        "620cd749d5cd01077d16452012cac229c0fdddd461e55cd51aa38612862c5242",
+    ),
+    (
+        "workflow",
+        "changes/prototype/v1",
+        "92cc0b4297db18ac6af2b272f006a2ea15126e1fec0b2f5af48cd7f5d6393a6e",
+    ),
+    (
+        "workflow",
+        "changes/reopen/v1",
+        "737e95f9fc7324cda057f3ef0e6e747833bbb80db7df2e096fa0e48e0687c578",
+    ),
+    (
+        "workflow",
+        "changes/settings/v1",
+        "e20d774cf478e65ffc429aca2010351affd90e4a7ffedf2b9167bfc93fffae53",
+    ),
+    (
+        "workflow",
+        "changes/stop/v1",
+        "ece43d5aa57e5e9b569a7805d296d7a82739d7b67f32f41ce822f70a83fd8153",
+    ),
+    (
+        "workflow",
+        "changes/understanding/v1",
+        "6d1c7e310e65ea21e16127df4e171b68a6238a0c6f57aea046a9520a4df711b0",
+    ),
+    (
+        "workflow",
+        "github/issue/v1",
+        "d5a49e2c6f48ecea87a8cf8945e49b7e18834f7c55998426a83098c3dd6b5b56",
+    ),
+    (
+        "workflow",
+        "github/issue/v2",
+        "c8bbfed1b15cc16e6eb8aa2c3bd1011eb7addd4f4cbbad89ebc777f269693636",
+    ),
+    (
+        "workflow",
+        "github/pull/v1",
+        "e3738c42a21c69dc37970dffd92714c35142015b1f0d977b4d49ef48563651bd",
+    ),
+    (
+        "workflow",
+        "github/pull/v2",
+        "9cfe4bb6c39e40387fb1b35fdc2c51abf47a13ccbefa3fd01bf29e9d975b8921",
+    ),
+    (
+        "rules",
+        "controls/control/v1",
+        "6a8abbdc8eb1a0e615cf63428a52fd5f0de9cad04edd749b532f4165e2ae754e",
+    ),
+    (
+        "rules",
+        "controls/source/v1",
+        "c8ded0e97f8f774d6ed3943c1681f0575a8e6c83ef302bf5dcc691e68562afb6",
+    ),
+    (
+        "rules",
+        "rules/group/v1",
+        "a89197e04a3a456f2593f413a05b302e4cedc261b0c7326a02a86d513a51e095",
+    ),
+    (
+        "rules",
+        "rules/report/v1",
+        "1d5a86de2c5a1ec1a9821917303d7437f99738ac40ecd3b8253996ceb56e09c6",
+    ),
+    (
+        "rules",
+        "rules/report/v2",
+        "367ef42a8e1b0a155d78b03e75426a75f819f093da56e884b2238446e8af83cc",
+    ),
+    (
+        "rules",
+        "rules/report/v3",
+        "e92b15239fa88f10b4dcdff513009b4493498c0d37a2b65e72b4a17e655dddb8",
+    ),
+    (
+        "rules",
+        "rules/rule/v1",
+        "8f51b2b2a241c18a384342ef7103ebc68a0b48dbeda8ed23d1cdc864f321a0fc",
+    ),
+    (
+        "rules",
+        "rules/rule/v2",
+        "582e0b020f8660fdbbbf7ac33f3b9a62da1433950343e6383d7c5519ffc47239",
+    ),
+    (
+        "rules",
+        "rules/source/v1",
+        "ceede01b311165ec78ed74187f8c94b323bb9dfd78fe42cf9dca48d2b31e298a",
+    ),
 ];
 
 #[test]
@@ -503,7 +719,8 @@ fn every_schema_board_shipped_before_ships_byte_for_byte_unchanged() {
         );
         let shipped = shipped(plugin);
         assert!(
-            (shipped.iter()).any(|(path, _)| path == &format!(".board/types/{record_type}.schema.json")),
+            (shipped.iter())
+                .any(|(path, _)| path == &format!(".board/types/{record_type}.schema.json")),
             "{plugin} does not ship {record_type}"
         );
     }

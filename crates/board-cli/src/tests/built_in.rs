@@ -370,7 +370,13 @@ fn call_controls_for_path_answers_from_a_warm_index_as_from_a_cold_one_after_a_r
         .write("rules/docs.json", Item::File(&docs_rule("Short docs.")));
     let cache = tempfile::tempdir().unwrap();
     let answer = |cache: Option<&Path>| {
-        let arguments = ["--json", "call", "controls.for-path", "--path", "/docs/a.md"];
+        let arguments = [
+            "--json",
+            "call",
+            "controls.for-path",
+            "--path",
+            "/docs/a.md",
+        ];
         let (output, ran) = cached(board.workdir(), None, cache, &arguments);
         assert_eq!(output.code, 0, "{}", text(&output.stdout));
         assert_eq!(ran.trace.work.get("started"), Some(&0));

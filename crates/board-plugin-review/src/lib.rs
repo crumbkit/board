@@ -205,12 +205,11 @@ pub(crate) fn refusal<const N: usize>(
 
 /// The codes this plugin's capabilities give when git cannot read the
 /// commits they check.
-pub(crate) static GIT_CODES: coverage::git::Codes =
-    coverage::git::Codes {
-        failed: "review::git::failed",
-        unknown: "review::range::unknown",
-        unrelated: "review::range::unrelated",
-    };
+pub(crate) static GIT_CODES: coverage::git::Codes = coverage::git::Codes {
+    failed: "review::git::failed",
+    unknown: "review::range::unknown",
+    unrelated: "review::range::unrelated",
+};
 
 /// `review::board::refused`, for Board's refusal of `board <command>`.
 pub(crate) fn refused(command: &str, refusal: &board_model::Refusal) -> PluginError {

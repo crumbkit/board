@@ -111,8 +111,8 @@ in. `<project>` names what the record concerns, such as the repository
 
 ## A project's plan
 
-- A project keeps its plan in the Markdown body of its project record,
-  `/projects/<project>.md`.
+- A project with no mounted repository keeps its plan in the Markdown body
+  of its project record, `/projects/<project>.md`.
 - The body holds a `## Steps` list only. It lists no decision or question:
   the decisions and questions under `/projects/<project>/` belong to it,
   and `board projects show --path /projects/<project>.md` lists them.

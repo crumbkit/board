@@ -80,8 +80,8 @@ def start(input):
         _refuse("start", "no_task", "no task is at %s" % input["task"], "name the task by its board path, such as /tasks/<name>.md", fields = {"task": input["task"]})
     workflow = _workflow(input["workflow"], "start")
     names = _step_names(workflow)
-    if not names or len(names) != len({name: None for name in names}):
-        _refuse("start", "bad_workflow", "%s must list at least one step and no step name twice; it lists %s" % (input["workflow"], _named(names) or "none"), "fix the workflow's steps", fields = {"workflow": input["workflow"]})
+    if not names or len(names) != len({name: None for name in names}) or [name for name in names if name in FINISHED]:
+        _refuse("start", "bad_workflow", "%s must list at least one step, no step name twice and no step named done or dropped; it lists %s" % (input["workflow"], _named(names) or "none"), "fix the workflow's steps", fields = {"workflow": input["workflow"]})
     title = (task["body"] or {}).get("title") or input["task"].rpartition("/")[2]
     name = input.get("name") or _slug(title)
     path = "/changes/" + name
