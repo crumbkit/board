@@ -14,7 +14,7 @@ boundary = []
 evals = []
 handoff = []
 lint = []
-plans = ["dep:board-plugin-plans"]
+plans = []
 projects = []
 prompts = []
 review = []
@@ -27,7 +27,6 @@ workflow = []
 board-ops.workspace = true
 board-plugin-artifacts = { workspace = true, optional = true }
 board-plugin-autosync = { workspace = true, optional = true }
-board-plugin-plans = { workspace = true, optional = true }
 board-plugin-runs = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }
 

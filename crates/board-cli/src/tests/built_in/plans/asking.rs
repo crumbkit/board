@@ -1,0 +1,467 @@
+//! `plans.ask` files a question from flags alone, unless an open question
+//! that shares a ref or a folder asks the same words, or an answered one
+//! did.
+
+use super::*;
+
+/// A board that commits each put and holds the projects `a` and `b`.
+fn asked_board() -> Fixture {
+    let board = board();
+    board
+        .write("projects/a.md", "# A\n")
+        .write("projects/b.md", "# B\n");
+    board.committing();
+    board
+}
+
+/// What `plans.ask` returns for `words` about `about`, asked with `flags`.
+fn ask(board: &Fixture, words: &str, about: &str, flags: &[&str]) -> Value {
+    let all = [&["--question", words, "--refs", about][..], flags].concat();
+    board.call("plans.ask", &all)
+}
+
+const SESSION: [&str; 2] = ["--session", "local_0a1b"];
+
+/// The record stored at the logical path `path`.
+fn stored(board: &Fixture, path: &str) -> Value {
+    serde_json::from_str(&board.read(&format!("{}.json", &path[1..]))).unwrap()
+}
+
+/// `output`'s `path`.
+fn path(output: &Value) -> &str {
+    output["path"].as_str().unwrap()
+}
+
+#[test]
+fn ask_files_a_question_from_its_flags_alone_at_the_boards_own_questions() {
+    let board = asked_board();
+    board
+        .write("notes/why.md", "Background.\n")
+        .write("tasks/t.md", "# T\n");
+    let output = ask(
+        &board,
+        "Ship it?",
+        "/projects/a",
+        &[
+            "--refs",
+            "/notes/why.md",
+            "--option",
+            "ship=Ship it, as x=y says.",
+            "--option",
+            "wait=Wait a week.",
+            "--recommendation",
+            "ship",
+            "--why",
+            "It is ready.",
+            "--blocks",
+            "/tasks/t.md",
+            "--blocked_work",
+            "The release.",
+            "--note",
+            "Nobody measured it.",
+            "--context_path",
+            "/notes/why.md",
+            "--agent",
+            "orchestrator thread 4",
+            "--program",
+            "codex",
+        ],
+    );
+    assert_eq!(output["outcome"], "filed", "{output}");
+    let at = path(&output);
+    assert!(at.starts_with("/questions/"), "{output}");
+    assert_eq!(
+        output["line"],
+        format!("Filed {at}; the owner sees it in /ask.")
+    );
+    let mut question = stored(&board, at);
+    let asked = question.as_object_mut().unwrap().remove("asked").unwrap();
+    assert!(board_model::moment(asked.as_str().unwrap()).is_some());
+    let minute: String = (asked.as_str().unwrap()[..16].chars())
+        .filter(|each| !"-:".contains(*each))
+        .collect();
+    let id = at.strip_prefix("/questions/").unwrap();
+    let suffix = id.strip_prefix(&format!("{minute}Z-")).unwrap();
+    assert!(
+        suffix.len() == 4 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{id}"
+    );
+    assert_eq!(
+        question,
+        json!({
+            "$type": "plans/question/v2",
+            "question": "Ship it?",
+            // A project named by its folder is stored as its file.
+            "refs": ["/projects/a.md", "/notes/why.md"],
+            "options": [
+                {"id": "ship", "text": "Ship it, as x=y says."},
+                {"id": "wait", "text": "Wait a week."},
+            ],
+            "recommendation": "ship",
+            "why": "It is ready.",
+            "blocks": "/tasks/t.md",
+            "blocked_work": "The release.",
+            "note": "Nobody measured it.",
+            "context_path": "/notes/why.md",
+            "by": {"agent": "orchestrator thread 4", "program": "codex"},
+            "status": "open",
+        })
+    );
+    assert_eq!(board.checked(at), codes(&[(at, None)]));
+    assert!(
+        board.message().contains("Board-Plugin: plans@"),
+        "{}",
+        board.message()
+    );
+    let (paths, listed) = listed(&board, &[]);
+    assert_eq!(paths, [at]);
+    let question = &listed["questions"][0];
+    assert_eq!(
+        (&question["agent"], &question["program"]),
+        (&json!("orchestrator thread 4"), &json!("codex"))
+    );
+    assert_eq!(
+        (question.get("session"), question.get("person")),
+        (None, None)
+    );
+}
+
+#[test]
+fn ask_names_the_callers_session_when_no_flag_names_an_author_and_is_refused_without_one() {
+    let board = asked_board();
+    let flags = [
+        "--json",
+        "call",
+        "plans.ask",
+        "--question",
+        "Ship it?",
+        "--refs",
+        "/projects/a",
+    ];
+    let refused = board.run(&flags);
+    assert_eq!(refused.code, 1);
+    let refusal = json(&refused);
+    assert_eq!(refusal["code"], "plans::ask::no_author", "{refusal}");
+    for flag in ["--session", "--person", "--program", "--agent"] {
+        assert!(
+            refusal["recovery"].to_string().contains(flag),
+            "{flag}: {refusal}"
+        );
+    }
+    assert!(!board.board.workdir().join("questions").exists());
+    let session = [("CLAUDE_CODE_HOST_SESSION_ID", "local_9ba41ad4")];
+    let filed = board.run_inheriting(&flags, "", &session);
+    assert_eq!(filed.code, 0, "{}", text(&filed.stdout));
+    let output = json(&filed)["data"]["output"].clone();
+    assert_eq!(
+        stored(&board, path(&output))["by"],
+        json!({"session": "local_9ba41ad4"})
+    );
+    // A flag that names the author is kept alone.
+    let flags = [&flags[..], &["--person", "ana", "--question", "Now?"][..]].concat();
+    let flags: Vec<&str> = (flags.iter().enumerate())
+        .filter(|(at, _)| ![3, 4].contains(at))
+        .map(|(_, flag)| *flag)
+        .collect();
+    let filed = board.run_inheriting(&flags, "", &session);
+    assert_eq!(filed.code, 0, "{}", text(&filed.stdout));
+    let output = json(&filed)["data"]["output"].clone();
+    assert_eq!(
+        stored(&board, path(&output))["by"],
+        json!({"person": "ana"})
+    );
+}
+
+#[test]
+fn ask_refuses_a_ref_that_names_nothing_or_no_ref_and_files_the_twin_whose_ref_resolves() {
+    let board = asked_board();
+    let head = board.head();
+    let flags = |refs: &[&'static str]| -> Vec<&str> {
+        let refs = refs.iter().flat_map(|path| ["--refs", path]);
+        (["--question", "Ship it?"].into_iter().chain(SESSION))
+            .chain(refs)
+            .collect()
+    };
+    let refused = board.refusal("plans.ask", &flags(&["/projects/a", "/projects/gone"]));
+    assert_eq!(refused["code"], "plans::board::refused", "{refused}");
+    assert_eq!(refused["fields"]["code"], "board::path::not_found");
+    assert!(refused.to_string().contains("/projects/gone"), "{refused}");
+    for none in [&[][..], &["none"]] {
+        let refused = board.refusal("plans.ask", &flags(none));
+        assert_eq!(refused["code"], "board::plugin::bad_input", "{refused}");
+        assert!(refused.to_string().contains("refs"), "{refused}");
+    }
+    assert_eq!(board.head(), head, "nothing was written");
+    let filed = board.call("plans.ask", &flags(&["/projects/a", "/projects/b"]));
+    assert_eq!(filed["outcome"], "filed");
+}
+
+#[test]
+fn ask_refuses_an_option_that_is_not_an_id_and_text_or_repeats_an_id_and_files_its_twin() {
+    let board = asked_board();
+    for bad in [
+        &["ship"][..],
+        &["=Ship it."],
+        &["ship="],
+        &["ship= "],
+        &["ship=Ship it.", "ship=Wait."],
+    ] {
+        let mut flags = vec!["--question", "Ship it?", "--refs", "/projects/a"];
+        flags.extend(SESSION);
+        flags.extend(bad.iter().flat_map(|option| ["--option", option]));
+        let refused = board.refusal("plans.ask", &flags);
+        assert_eq!(
+            refused["code"], "plans::ask::bad_option",
+            "{bad:?}: {refused}"
+        );
+        assert!(
+            refused["recovery"].to_string().contains("--option"),
+            "{refused}"
+        );
+    }
+    assert!(!board.board.workdir().join("questions").exists());
+    let flags = [&SESSION[..], &["--option", "ship=Ship it."]].concat();
+    let filed = ask(&board, "Ship it?", "/projects/a", &flags);
+    assert_eq!(filed["outcome"], "filed");
+}
+
+/// JSON on stdin takes the same names as the flags, and the form `ask`
+/// took before, a `project` beside a question object, is refused.
+#[test]
+fn ask_reads_the_same_fields_on_stdin_and_refuses_a_project_with_a_question_object() {
+    let board = asked_board();
+    let before =
+        json!({"project": "a", "question": {"question": "Ship it?", "by": {"person": "ana"}}});
+    let refused = board.run_with(&["--json", "call", "plans.ask"], &before.to_string());
+    assert_eq!(json(&refused)["code"], "board::plugin::bad_input");
+    let now = json!({"question": "Ship it?", "refs": ["/projects/a"], "person": "ana",
+        "option": ["ship=Ship it."]});
+    let filed = board.run_with(&["--json", "call", "plans.ask"], &now.to_string());
+    assert_eq!(filed.code, 0, "{}", text(&filed.stdout));
+    assert_eq!(json(&filed)["data"]["output"]["outcome"], "filed");
+}
+
+/// `/` is the board itself, which a question stored elsewhere does not
+/// concern, and a `#` names a part of a record and keeps its spelling.
+#[test]
+fn ask_takes_the_board_itself_and_a_part_of_a_record_as_refs() {
+    let board = asked_board();
+    board.write("projects/a/questions/q.json", &open(&json!({})));
+    let whole = ask(&board, "Which way?", "/", &SESSION);
+    assert_eq!(whole["outcome"], "filed", "{whole}");
+    assert_eq!(stored(&board, path(&whole))["refs"], json!(["/"]));
+    let part = ask(&board, "Keep this part?", "/projects/a#a", &SESSION);
+    assert_eq!(
+        stored(&board, path(&part))["refs"],
+        json!(["/projects/a.md#a"])
+    );
+    let again = ask(&board, "Which way?", "/", &["--session", "local_0c2d"]);
+    assert_eq!(
+        (&again["outcome"], &again["path"]),
+        (&json!("merged"), &whole["path"])
+    );
+}
+
+/// A repeat that shares a ref joins the open question, whatever its case
+/// and punctuation, and the same words about something else are a new
+/// question.
+#[test]
+fn a_repeat_about_the_same_ref_is_merged_and_the_same_words_about_another_are_filed() {
+    let board = asked_board();
+    let first = ask(&board, "Ship it, now?", "/projects/a", &SESSION);
+    let again = ask(
+        &board,
+        "ship IT now",
+        "/projects/a.md",
+        &["--session", "local_0c2d"],
+    );
+    assert_eq!(
+        (&again["outcome"], &again["path"]),
+        (&json!("merged"), &first["path"]),
+        "{again}"
+    );
+    assert_eq!(
+        again["line"],
+        format!(
+            "{} already asks this, and its answer reaches you too.",
+            path(&first)
+        )
+    );
+    assert_eq!(
+        stored(&board, path(&first))["also_by"],
+        json!([{"session": "local_0c2d"}])
+    );
+    let (_, output) = listed(&board, &[]);
+    assert_eq!(output["questions"][0]["also_asked"], json!(["local_0c2d"]));
+    let elsewhere = ask(&board, "Ship it, now?", "/projects/b", &SESSION);
+    assert_eq!(elsewhere["outcome"], "filed");
+    assert_ne!(elsewhere["path"], first["path"]);
+    let other = ask(&board, "Ship it later?", "/projects/a", &SESSION);
+    assert_eq!(other["outcome"], "filed");
+}
+
+/// A question filed under a project's folder before questions held refs is
+/// matched by that folder.
+#[test]
+fn a_repeat_of_a_question_stored_under_the_refs_folder_is_merged_and_its_twin_elsewhere_is_filed() {
+    let board = asked_board();
+    board.write("projects/a/questions/q.json", &open(&json!({})));
+    let again = ask(
+        &board,
+        "Which way?",
+        "/projects/a",
+        &["--session", "local_0c2d"],
+    );
+    assert_eq!(
+        (&again["outcome"], &again["path"]),
+        (&json!("merged"), &json!("/projects/a/questions/q"))
+    );
+    let elsewhere = ask(&board, "Which way?", "/projects/b", &SESSION);
+    assert_eq!(elsewhere["outcome"], "filed");
+}
+
+#[test]
+fn the_same_asker_asking_again_changes_nothing_and_another_asker_joins() {
+    for (asker, other) in [
+        (
+            &["--session", "local_0a1b", "--program", "claude-code"][..],
+            &["--session", "local_0c2d"][..],
+        ),
+        (&["--person", "ana"], &["--person", "ben"]),
+        (
+            &["--agent", "lane 1", "--program", "codex"],
+            &["--agent", "lane 2", "--program", "codex"],
+        ),
+    ] {
+        let board = asked_board();
+        let first = ask(&board, "Ship it?", "/projects/a", asker);
+        let head = board.head();
+        let again = ask(&board, "Ship it?", "/projects/a", asker);
+        assert_eq!(
+            (&again["outcome"], &again["path"]),
+            (&json!("merged"), &first["path"])
+        );
+        assert_eq!(board.head(), head, "{asker:?} wrote nothing more");
+        ask(&board, "Ship it?", "/projects/a", other);
+        assert_ne!(board.head(), head, "{other:?} joined");
+        ask(&board, "Ship it?", "/projects/a", other);
+        let also = stored(&board, path(&first))["also_by"].clone();
+        assert_eq!(also.as_array().unwrap().len(), 1, "{also}");
+    }
+}
+
+/// A repeat of two open questions joins the one its asker already asked,
+/// and otherwise the one the owner reads first.
+#[test]
+fn a_repeat_of_two_open_questions_joins_its_askers_own_or_else_the_first() {
+    let board = asked_board();
+    let at = |day: u8, session: &str| {
+        question(
+            "open",
+            &format!("2026-10-0{day}T09:00:00Z"),
+            &json!({"by": {"session": session}}),
+        )
+    };
+    board
+        .write("projects/a/questions/late.json", &at(2, "local_0a1b"))
+        .write("projects/a/questions/early.json", &at(1, "local_0c2d"));
+    let own = ask(&board, "Which way?", "/projects/a", &SESSION);
+    assert_eq!(own["path"], "/projects/a/questions/late");
+    let third = ask(
+        &board,
+        "Which way?",
+        "/projects/a",
+        &["--session", "local_0e3f"],
+    );
+    assert_eq!(third["path"], "/projects/a/questions/early");
+}
+
+#[test]
+fn a_question_already_answered_returns_the_answer_and_its_decisions_and_is_not_filed() {
+    let board = asked_board();
+    let first = ask(
+        &board,
+        "Ship it?",
+        "/projects/a",
+        &["--person", "ana", "--option", "ship=Ship it."],
+    );
+    let question = path(&first);
+    let answered = board.call(
+        "plans.answer",
+        &["--path", question, "--option", "ship", "--words", "Yes."],
+    );
+    let answer = answered["answer"].as_str().unwrap();
+    let decide = |refs: &str, decision: &str| {
+        let flags = [
+            "--decision",
+            decision,
+            "--why",
+            "The owner said so.",
+            "--person",
+            "ana",
+            "--refs",
+            refs,
+        ];
+        path(&board.call("plans.decide", &flags)).to_owned()
+    };
+    let mut decisions = [decide(question, "One."), decide(answer, "Two.")];
+    decide("/projects/a", "Three, about neither.");
+    decisions.sort();
+    let head = board.head();
+    let again = ask(&board, "Ship it", "/projects/a", &SESSION);
+    assert_eq!(
+        again,
+        json!({
+            "outcome": "answered",
+            "path": question,
+            "answer": {"path": answer, "choice": "ship", "words": "Yes."},
+            "decisions": decisions,
+            "line": format!("The owner already answered this at {answer}: Yes."),
+        })
+    );
+    assert_eq!(board.head(), head, "nothing was filed");
+    let elsewhere = ask(&board, "Ship it", "/projects/b", &SESSION);
+    assert_eq!(elsewhere["outcome"], "filed");
+}
+
+/// `ask` writes in the caller's own board, so it joins no question of a
+/// mounted board, which may be one it cannot write.
+#[test]
+fn a_question_in_a_mounted_board_is_not_joined_and_its_twin_in_this_board_is() {
+    let board = asked_board();
+    let (library, commit) = repository(&["plans"], &[("questions/q.json", open(&json!({})))]);
+    mount(&board, "lib.json", &library, commit);
+    let filed = ask(&board, "Which way?", "/lib", &SESSION);
+    assert_eq!(filed["outcome"], "filed", "{filed}");
+    let twin = ask(&board, "Which way?", "/lib", &["--session", "local_0c2d"]);
+    assert_eq!(
+        (&twin["outcome"], &twin["path"]),
+        (&json!("merged"), &filed["path"])
+    );
+}
+
+/// `put --new` names a question's folder from its type, with no `--var`.
+#[test]
+fn put_new_writes_each_plans_record_in_the_boards_own_folder_and_takes_no_project() {
+    let board = board();
+    board.write("questions/q.json", &open(&json!({})));
+    for (folder, record) in [
+        ("/questions/", open(&json!({}))),
+        ("/decisions/", decision(&json!({}))),
+        ("/answers/", answer("/questions/q", &json!({}))),
+    ] {
+        let refused = board.run_with(&["put", "--new", "--var", "project=a"], &record);
+        assert!(
+            text(&refused.stderr).contains("board::put::var_unused"),
+            "{folder}: {}",
+            text(&refused.stderr)
+        );
+        let written = board.run_with(&["put", "--new"], &record);
+        assert_eq!(written.code, 0, "{}", text(&written.stderr));
+        assert!(
+            text(&written.stdout).contains(&format!("wrote {folder}")),
+            "{folder}: {}",
+            text(&written.stdout)
+        );
+    }
+}

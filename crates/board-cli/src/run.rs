@@ -209,7 +209,7 @@ Examples:
   board put /tasks/a < task.json
   board put /tasks/a --expect none < task.json
   board put --new /tasks/ < task.json
-  board put --new --var project=board < question.json
+  board put --new --var suite=lint < run.json
   board get /tasks/a | board put /tasks/b
   board put /notes/plan.md < plan.md
   board put --batch < writes.jsonl")]

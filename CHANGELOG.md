@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
+  in place of the Rust crate `board-plugin-plans`. Records already stored
+  stay where they are and stay valid.
+  - `ask` writes `/questions/<id>`, `decide` writes `/decisions/<id>`, and
+    `answer` writes to `answers/` beside its question. `board put --new`
+    writes the plans types to those folders and takes no
+    `--var project=<project>` for them.
+  - `ask` and `decide` take `--refs`, repeated and at least once, in place of
+    `--project`. It names what the record concerns, such as a repository's
+    mount, a project or `/`, and each must exist.
+  - `open`, `waiting` and `sweep` take `--context <path>` in place of
+    `--path`. A question belongs to a context when its refs name it or when
+    it is stored under its folder.
+  - Every input of `ask` is a flag, with `--option '<id>=<text>'` repeated
+    for each option. A question may name its asker with `--program` and
+    `--agent` alone, and with no author flag it names the calling session.
+    The form that took `project` beside a `question` object is refused, and
+    so are options with `approves`, `clears` or `refs`, `mount` and `asked`.
+  - A repeated question is merged, or its answer returned, when it asks the
+    same words and shares a ref or a folder with the stored one.
+  - `answer` with the same option and words adds an author that the stored
+    answer lacks and returns `outcome: by_added`.
+  - `open` also gives each question's `refs`, `program` and `agent`. A
+    `plans/question/v2` holds `refs`, any `by`, and a `blocks` that names any
+    record.
+  - `sweep` withdraws the questions of the board it runs in, at most 1,000 in
+    one commit, which carries a `Board-Plugin:` trailer and no `Board-Bulk:`
+    trailer. Run `board -C <board> plans sweep` for each mounted board.
+  - `migrate`, `stale`, the line `board get` printed beside a question, the
+    fields `board put` filled in a question or decision, and the warnings
+    `plans::decide::new_project` and `plans::project::no_record` are gone.
+- `projects show` and `projects list` count a decision in `/decisions/` that
+  names the project, and an answer in `/answers/` to a question that belongs
+  to it, with the decisions and answers under the project's folder.
+- The board-plans mod, at 0.9.1, labels a question with the name of the first
+  record its refs name, and with its project folder when it has none.
 - The handoff plugin, at 0.2.0, ships as the Starlark folder
   `plugins/handoff/` and writes `handoff/doc/v2`, which replaces
   `handoff/doc/v1`.

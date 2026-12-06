@@ -11,7 +11,7 @@ use board_plugin::{
 use serde_json::Value;
 
 use crate::Board;
-use crate::host::{HostBoard, Hosted, Memo, PluginError, Reshaped, Settings, Variables};
+use crate::host::{HostBoard, Hosted, Memo, PluginError, Settings, Variables};
 use crate::plugins::{Plugins, SchemaProblem};
 use crate::refresh::Refreshed;
 
@@ -92,26 +92,7 @@ impl Board {
         }
         let newer = self.schemas_held(&chosen)?;
         let _timed = self.timed("plugin.call");
-        let mut reshaped = Vec::new();
-        let input = match &chosen.origin {
-            // A built-in capability may first read a near-miss input as the
-            // shape it takes.
-            Origin::BuiltIn { index, .. } => {
-                board_plugin::parsed(&chosen, input).and_then(|parsed| {
-                    let capability = &chosen.capability().name;
-                    let Reshaped { input, warnings } = (self.built_in.0[*index])
-                        .reshape(capability, parsed)
-                        .map_err(|reason| CallError::Reshape {
-                            plugin: chosen.manifest.name.clone(),
-                            capability: capability.clone(),
-                            reason,
-                        })?;
-                    reshaped = warnings;
-                    board_plugin::admit(&chosen, input)
-                })
-            }
-            Origin::Directory(_) => board_plugin::input(&chosen, input),
-        };
+        let input = board_plugin::input(&chosen, input);
         let mut report = match &chosen.origin {
             Origin::Directory(_) if self.repositories().checkout().is_some() => {
                 return Err(CallFailed::AtCheckout {
@@ -142,10 +123,7 @@ impl Board {
                 self.hosted(&chosen, *index, input?, plugins, memo)?
             }
         };
-        report.warnings.splice(
-            0..0,
-            (chosen.warnings.into_iter()).chain(newer).chain(reshaped),
-        );
+        (report.warnings).splice(0..0, (chosen.warnings.into_iter()).chain(newer));
         Ok(report)
     }
 

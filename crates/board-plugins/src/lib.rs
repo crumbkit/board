@@ -14,8 +14,6 @@ macro_rules! built_in {
             &board_plugin_artifacts::Artifacts,
             #[cfg(feature = "autosync")]
             &board_plugin_autosync::Autosync,
-            #[cfg(feature = "plans")]
-            &board_plugin_plans::Plans,
             #[cfg(feature = "runs")]
             &board_plugin_runs::Runs,
             #[cfg(feature = "tasks")]

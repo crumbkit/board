@@ -45,7 +45,7 @@ needs to know.
 12. No `$schema` key. Draft 2020-12, committed in canonical form.
 13. A type whose records live in one folder may say so at the schema's top
     level in `x-board-folder`, a logical path that ends in `/` and may hold
-    `{name}` placeholders, such as `/projects/{project}/questions/`.
+    `{name}` placeholders, such as `/suites/{suite}/runs/`.
     `board put --new` with no folder writes there
     (architecture/paths/writes.md). It changes no record's validity.
 

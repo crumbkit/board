@@ -5,7 +5,7 @@ ok count disabled
 ok evals 0.2.0 disabled offers about, open
 ok handoff 0.2.0 disabled offers write, show, list
 ok lint 0.1.0 disabled offers run, handoffs
-ok plans 0.1.0 disabled offers open, answer, withdraw, migrate, waiting, sweep, ask, stale, decide
+ok plans 0.2.0 disabled offers open, answer, withdraw, waiting, sweep, ask, decide
 ok projects 0.2.0 disabled offers list, show, new, edit, check
 ok prompts 0.2.0 disabled offers get, list
 ok review 0.3.0 disabled offers run, post, covered

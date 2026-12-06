@@ -7,7 +7,7 @@ pub(crate) const MAX_LINES: usize = 800;
 
 /// The exact number of `#[expect]` attributes in production source. Adding
 /// one means raising this in the same change; removing one means lowering it.
-pub(crate) const EXPECT_COUNT: usize = 35;
+pub(crate) const EXPECT_COUNT: usize = 34;
 
 use std::path::{Component, Path};
 

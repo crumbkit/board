@@ -24,7 +24,7 @@ before anything is written.
 
 `board put --new <folder>/` names the record itself. The name is
 `YYYYMMDDTHHMMZ-xxxx`: the put's UTC minute and four random lowercase hex
-digits, such as `/projects/board/questions/20261030T1405Z-c2e1`. A record's
+digits, such as `/questions/20261030T1405Z-c2e1`. A record's
 meaning goes in its `title` or its type's main text field, never in its name.
 The put is otherwise `board put <folder>/<name> --expect none`, through links
 and mounts too. When a file already holds the name, the put draws a new suffix,
@@ -41,8 +41,8 @@ here. With `--new` the path is the folder, and `--new` takes no `--expect`,
 `board put --new` with no folder writes in the folder the record's type
 declares in its schema's `x-board-folder` (architecture/records/shapes.md).
 Each `--var <name>=<value>` fills the placeholder `{name}` with one path
-segment, so `board put --new --var project=board` writes a
-`plans/question/v1` under `/projects/board/questions/`. A later `--var` of
+segment, so `board put --new --var suite=gates` writes a `runs/run/v1` under
+`/suites/gates/runs/`. A later `--var` of
 the same name wins. The put is refused with `board::put::no_folder` when the
 type declares no folder, `board::put::folder_unfilled` when no `--var` fills a
 placeholder, and `board::put::var_unused` when a `--var` names no placeholder.

@@ -1,314 +1,169 @@
 # plans
 
-A plugin built into Board for the questions an agent session asks the owner, the owner's
-answers, and the decisions sessions record. Each schema's descriptions hold
-the meaning of every field.
+A plugin built into Board for the questions an agent session asks the owner,
+the owner's answers, and the decisions sessions record. Each schema's
+descriptions hold the meaning of every field.
 
 ## Records
 
-Each schema declares its folder, so `board put --new --var project=<project>`
-names a new question or decision there; `plans.ask` files a question and
-`plans.decide` records a decision without building the record by hand. An answer takes its question's id,
-so it is written at its path. Its schema declares its folder too, so
-`put --new` can write an answer that has no question id.
+| Type | Where it is written | What it holds |
+| --- | --- | --- |
+| `plans/question/v2` | `/questions/<id>` | a question, its options and who asked |
+| `plans/answer/v2` | `answers/<id>` beside the question's `questions/`, so `/answers/<id>` | the owner's answer |
+| `plans/decision/v1` | `/decisions/<id>` | what was decided, why and by whom |
 
-- `plans/question/v1` at `/projects/<project>/questions/<id>`. `<id>` is a
-  sortable UTC time and a short suffix, such as `20261024T1830Z-k3`.
-  `question`, `by` (an `Actor` that names the asking session's `local_` id
-  in `session`, or the person who asked without a session in `person`),
-  `asked` and `status` (`open` or `withdrawn`) are required. A `by` that
-  names only a `program` or an `agent` is refused.
-  `options`, `recommendation`, `why`, `blocks`, `blocked_work`, `mount`,
-  `context_path`, `note`, `also_by` and `withdrawn_reason` are optional.
-  `also_by` lists the other askers, as `Actor`s, that `plans.ask` merged
-  into the question. `blocks` is the
-  path of the change or task that cannot proceed until the question is
-  answered.
-  `blocked_work` says what cannot proceed in words, when no change names it or
-  the change needs more detail. A question is answered when a `plans/answer/v1`
-  names it in `question`; answering leaves its status `open`. `board get` of an
-  open question prints one line on stderr that names the answer at the
-  question's id under `answers/`, with its time, choice and first 80 characters
-  of words, or says that nothing is there and to run `board refs <question>`
-  for an answer at another path (docs/architecture/records/get.md, Notes beside
-  a record). A reference is read from the root of the board it is in, so an
-  answer in a mounted board names its question by the question's path in that
-  board. `plans.answer` on a question that already has an answer succeeds when
-  the stored answer has exactly the same option and words, as when an agent
-  retries after a timeout: it writes nothing and returns the stored answer with
-  `outcome: already_answered` and a `line` that says so. Any other answer to a
-  question whose one answer is at the question's id under `answers/` replaces
-  it: the record keeps the new option, words and time, and its `earlier` list
-  holds each answer it replaced, oldest first, with that answer's choice,
-  words, time, `by`, `evidence` and `written_by`. The time is kept in UTC: a
-  time written with another offset, such as `+00:00`, becomes the same moment
-  ending in `Z`. Readers see the newest
-  answer, because it is the record at that path. A question with an answer at
-  another path, or with more than one answer, is refused with
-  `plans::answer::already_answered`, which names the stored answers.
-- `plans/question/v2` at the same path is a `plans/question/v1` whose
-  options may carry three typed fields, which owner checks read in place
-  of the option's text: `approves`, the `changes/plan/v1` revision choosing
-  the option approves; `clears`, a list of `{conformance, difference}`
-  entries naming each UX difference it accepts by its
-  `changes/conformance/v1` record and the difference's `id`; and `refs`, the
-  `changes/understanding/v1`, `changes/flow/v1`, `evals/eval/v1` and
-  `artifacts/version/v1` records it concerns. `plans.ask` writes v2. An
-  option of a v1 question has none of these fields, so an answer to it
-  approves, clears and concerns nothing.
-- `plans/answer/v2` at `/projects/<project>/answers/<id>` answers a question
-  of either version and has the fields of a `plans/answer/v1`;
-  `plans.answer` and the questions pane write it. Board keeps reading v1
-  answers.
-- `plans/answer/v1` at `/projects/<project>/answers/<id>`, with its question's
-  id. `question` references the question; `choice` names an option's `id`, and
-  is left out when the owner's words choose no option; `words` holds the owner's words verbatim; `answered` is when.
-  `by`, optional, is the `Actor` who recorded it. `written_by` names the
-  plugin and hook, or the client and surface, that wrote the answer, such as
-  `plans/pane-answer` or `board-app/phone`.
-- `plans/decision/v1` at `/projects/<project>/decisions/<id>`. `decision`,
-  `why`, `by` (the deciding `Actor`) and `decided` are required;
-  `alternatives`, `refs`, `decides`, `urls`, `review` (`wanted`, or left out
-  when no review is wanted) and `written_by` are optional. `refs` lists
-  board entries the decision concerns, such as an answer; `decides` names
-  the one board entry the decision decides, such as the plan revision it
-  approves or the understanding check it signs off, and the owner's reply
-  to a question is an answer that
-  `plans answer` writes, not a decision; `urls` lists web pages, such as a pull request.
+`<id>` is the UTC minute and four hexadecimal digits, such as
+`20261024T1830Z-4f1c`, and an answer takes its question's id. Each is written
+in the caller's own board. `refs` names the records a question or a decision
+concerns, its context first: a repository's mount, a project, a person's
+record or `/` for the whole board. Records stored elsewhere, such as under
+`/projects/<project>/questions/`, stay there and are read as before.
 
-```json
-{
-  "$type": "plans/decision/v1",
-  "decision": "Ship the plans types unchanged.",
-  "why": "Records already in the personal board must stay valid.",
-  "by": {"session": "local_335a90f9-0c1d-4e2f-8a9b-7c6d5e4f3a2b"},
-  "decided": "2026-10-25T12:00:00Z",
-  "review": "wanted"
-}
-```
+- **Questions.** `status` is `open` or `withdrawn`. A question is answered
+  when an answer names it in `question`, and its status then stays `open`.
+  `by` names who asked, as any `Actor`, and `also_by` the others who asked
+  the same. `blocks` is the record that cannot proceed until the question is
+  answered, and `blocked_work` says so in words. An option may carry
+  `approves`, `clears` and `refs`, which say in typed fields what choosing
+  it approves, accepts and concerns.
+- **Answers.** `choice` names an option's `id` and is left out when the
+  owner's words choose none. `words` holds the owner's words verbatim.
+  `written_by` names the plugin and hook, or the client and surface, that
+  the owner answered through, such as `plans/pane-answer`. `earlier` lists
+  the answers this one replaced, oldest first.
+- **Decisions.** `decides` is the one record the decision decides, such as
+  the plan revision it approves. `review` is `wanted` when the owner should
+  look at it. `why` may be empty only in a stub that a hook wrote, which
+  names itself in `written_by`.
 
-`why` must not be empty, except in a stub that a hook wrote without an agent.
-Such a stub names its plugin and hook in `written_by`, such as
-`runs/pr-create`, and the agent fills in `why` on its next turn.
-
-A decision approves a change's plan only when its `decides` is the plan
-revision it approves and its `refs` name the change; what its words say never decides
-it. An agent that records an approval the owner gave in chat names the
-owner as `person` and quotes the owner's words in `why`:
-
-```json
-{
-  "$type": "plans/decision/v1",
-  "decision": "The owner approves the plan /changes/timeout/plans/1.",
-  "why": "Asked whether he approves the plan, the owner answered \"Approve\".",
-  "decides": "/changes/timeout/plans/1",
-  "refs": ["/changes/timeout"],
-  "by": {"person": "pat", "session": "local_335a90f9-0c1d-4e2f-8a9b-7c6d5e4f3a2b"},
-  "decided": "2026-11-15T22:30:00Z"
-}
-```
-
-## A project's plan
-
-The plugin has no plan record. A project with no mounted repository keeps
-its plan in the Markdown body of its `projects/project/v1` record at
-`/projects/<project>.md`, which `board projects new --name <project>
---title <title> --brief <plan>` writes. Its decisions and questions are the
-records under `/projects/<project>/`, so `board projects show` lists them.
-`board put /projects/<project>.md --expect <blob>` with the new Markdown on
-stdin revises the plan, and git keeps the earlier ones.
-
-On a board that enables projects, `ask` and `decide` warn
-`plans::project::no_record` when `/projects/<project>.md` holds no project
-record, with a hint that names
-`board projects new --name <project> --title '<title>'`, and still write.
+`plans/question/v1` and `plans/answer/v1` are still read. A reference is read
+from the root of the board that holds it, so an answer in a mounted board
+names its question by the question's path in that board. An answer in this
+board may name a mounted question by its path here.
 
 ## Capabilities
 
-`board plans open [--path /projects/<project>] [--limit <n>]` lists the
-questions below the path whose `status` is `open` and that no answer names,
-with their options, recommendation and what each blocks. Each question
-carries `project`, the folder above its `questions/` folder, and `critical`,
-true when `blocks` names a change whose phase is not `done` or `dropped`, or
-a task whose status is `open`. A mounted question's `blocks` is read from its
-own board's root. Each question carries `session` when a session asked it
-and `person` when the asker named a person; a question a person asked
-without a session has no `session`. The questions come grouped by project. Within a project
-the critical ones come first, then the rest, each oldest first. Projects
-come in the order of their first question, so a project holding a critical
-question comes before one that holds none. The limit keeps the first
-ones. It returns at most 100 by default, with `total`, which counts the
-readable ones, and `truncated`. `unreadable` counts
-open questions Board marks degraded or this plugin cannot read. Each question
-also carries `why`, `note`, `mount` and `context_path`, null when the record
-leaves them out.
+Every input is a flag, and JSON on stdin takes the same names.
 
-`board plans waiting [--path /projects/<project>]` counts the questions
-`plans open` lists and returns `total`, `blocking` (how many of them are
-critical), `unreadable` and `line`, one sentence an agent can end its reply
-with, such as "3 questions are waiting for you, 2 of them blocking work. Run
-/ask to answer them." The board-plans mod's Waiting button draws `total`
-and `blocking`, less the questions that block a change its Ready to land
-button counts.
+### ask
 
-`board call plans.ask` with `{"project": "<project>", "question": {...}}` on
-stdin files a question, the record as a `plans/question/v2` holds it, under
-`/projects/<project>/questions/`, open and asked now unless it says when.
-`board plans ask --project <project> --stdin` with the question on stdin
-merges the flag with it; without `--stdin`, Board does not read stdin. The question's fields may also sit at the top level beside
-`project`, as `{"project": "<project>", "question": "<text>", "by": {...}}`:
-when `question` is not an object, every field but `project` is read as the
-question's, `recommended` as `recommendation` unless `recommendation` is
-also given, and a field `plans/question/v2` does not hold is dropped. The
-call's warnings name each field moved or dropped. A flat question without
-`question` text or `by` is refused with `board::plugin::bad_input` naming
-the missing field and each field dropped. It first looks in
-the project for a question that asks the same words, matched as
-`plans.sweep` matches them:
+    board plans ask --question '<text>' --refs /repos/board --option 'ship=Ship it today.' --option 'wait=Wait a week.' --recommendation ship --why '<reason>'
 
-- An open one takes the asker into its `also_by` unless that asker already
-  asked it, and nothing is filed. An asker is matched by session when it
-  names one, and by person otherwise. `outcome` is `merged` and `path`
-  names it.
-- Otherwise, one that an answer names gives `outcome` `answered`, its `path`,
-  the `answer` (`path`, `choice`, `words`) and `decisions`, the decisions
-  whose `refs` name the question or the answer. Nothing is filed.
-- Otherwise the question is filed: `outcome` is `filed` and `path` is new.
+It files a question. `--refs` is repeated, and each must name a record or
+folder that exists; `/projects/garden` is stored as `/projects/garden.md` when
+that file is there. `--blocks`, `--blocked_work`, `--note` and
+`--context_path` fill the fields of their names. `--session`, `--person`,
+`--program` and `--agent` say who asks. With none of them, `by` names the
+session in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`.
 
-Before it reads or writes, `plans.ask` checks each option's typed fields
-against the board: an `approves` must name a `changes/plan/v1`, a `clears`
-entry a `changes/conformance/v1` that lists a difference with that `id`, and
-a `refs` entry a record of one of the four types `refs` takes. It refuses
-with `plans::ask::unread_reference` when Board reads no record at a named
-path, `plans::ask::wrong_reference` when the record is of another type, and
-`plans::ask::unknown_difference` when the conformance record lists no
-difference with that id, and `plans::ask::repeated_difference` when it
-gives that id to more than one difference; each names the field and the
-path, and nothing is written.
+It first looks in this board for a question that asks the same words about
+the same thing. Words match after lower-casing and keeping only letters and
+digits. Two questions are about the same thing when a ref of one is a ref of
+the other, or the folder that holds its `questions/`.
 
-Each output carries `line`, one sentence that says what happened. A
-question its schema refuses, such as one whose `by` names neither a session
-nor a person, is refused with `plans::board::refused`, carrying Board's code,
-before any question is read, and nothing is written. The refusal's text lists
-each refused line with Board's code and the field at fault, such as
-`line 1: board::record::invalid: ... fails its schema at "/by": ...`; with
-`--json` the lines are in `refusals`. A board that enabled plans before
-questions could name a person keeps a schema that requires a session until
-`board plugin enable plans` runs again. When the open question is
-answered or withdrawn before the merge writes, the call is refused with
-`plans::ask::<reason>`, for the reasons `plans.withdraw` gives, and a hint
-to ask again. `plans.open` lists each question's merged sessions in
-`also_asked`.
+| `outcome` | When | `path` |
+| --- | --- | --- |
+| `merged` | an open question matches; the asker joins its `also_by`, unless it already asked | that question |
+| `answered` | an answered question matches; `answer` gives its answer and `decisions` the decisions whose `refs` name either | that question |
+| `filed` | no question matches | the new question |
 
-`board plans decide --project <project> --decision <text> --why <text>
---session <local_ id>` writes a `plans/decision/v1` under
-`/projects/<project>/decisions/`, named as `put --new` names a new record.
-It fills in `$type`, `decided` with the time of the call, and `by` from
-`--session`, `--person` and `--program`. `--decides` names the one board
-path the decision decides. `--alternatives`, `--refs` and
-`--urls` are repeated once for each item, and `--review` given bare records
-`review: wanted`. JSON on stdin with the same property names works too. The
-output gives the `path` written and a `line` that says "Recorded <path>.".
-A call with neither `--session` nor `--person` is refused with
-`plans::decide::no_author`; a missing `--project`, `--decision` or `--why`,
-or a session that is no `local_` id, is refused with
-`board::plugin::bad_input`. A put the board refuses is reported as
-`plans::board::refused` with Board's code. When nothing was under
-`/projects/<project>` before, the decision is still written, and the output
-carries a `warning` with the code `plans::decide::new_project` that names
-the three nearest project names, so a typo shows. Each call writes a new
-decision, so a repeat writes a second one.
+An asker is matched by session, else by person, else by its whole `by`.
 
-`board plans sweep [--path /projects/<project>] [--archived <local_ id>]...
-[--apply true]` withdraws each open question below the path that no longer
-needs the owner, with a reason that starts `plans.sweep:`. Each question is
-withdrawn for the first of these that applies:
+### decide
 
-- `done` or `dropped`: the change or task `blocks` names is done or
-  dropped, and no session or person is in `also_by`. A merged question waits on its
-  later askers' work too, which `blocks` does not name, so it is withdrawn
-  only when it is answered, when every asker is archived, or when a person
-  withdraws it.
-- `archived`: the session that asked and every session in `also_by` are
-  among `archived`. Board knows nothing of sessions, so the caller names
-  the archived ones. A question a person asked without a session, or one
-  a person is merged into, is never withdrawn as `archived`, because no
-  session of that person can be archived.
-- `answered`: a question that an answer names, in the same project, asks
-  the same words. Words match after lower-casing and keeping only letters
-  and digits.
+    board plans decide --decision '<what was chosen>' --why '<the reason>' --refs /repos/board --session <local_ id>
 
-The sweep leaves open a question that repeats another open question,
-because `plans.ask` merges repeats when they are filed.
+It records a decision. `--refs` works as in `ask`. `--alternatives`, `--refs`
+and `--urls` are repeated, `--decides` names one record, and `--review` asks
+the owner to look. `by` comes from `--session`, `--person` and `--program`,
+and needs a session or a person. A repeat records a second decision.
 
-Without `apply` it writes nothing. With it, each question is read again and
-refused with `plans::sweep::<reason>`, for the reasons `plans.withdraw`
-gives, if it was answered or withdrawn since the sweep read it, and nothing
-is written. Otherwise every question of one board is withdrawn in one commit with
-a `Board-Bulk: sweep questions` trailer. A batch may not cross a mount, so
-each mounted board gets its own commit; when one is refused, the refusal
-lists the boards already written in `written`. It returns `withdrawn` (at
-most 100, each with `path`, `kind` and `reason`), `total`, `truncated`,
-`counts` by kind and `remaining`, the open questions left.
+A decision approves a change's plan when its `--decides` is the plan revision
+and its `--refs` name the change. An agent that records an approval the owner
+gave in chat names the owner as `--person` and quotes the owner's words in
+`--why`.
 
-`board plans stale [--days 7] [--task_days 30] [--project board] [--session <local_ id>]
-[--apply true]` lists the work nobody tends and, with `--apply`, asks the owner
-about each item. It lists a change in the plan phase whose route is
-`unowned` (its repository names no code owner, which is how Board records
-a change with no owner), an eval that is planned or running with no verdict, and an open
-task with no `owner`, no `defer` and a kind other than `project`. A change
-or eval is stale after `days` days without activity, a task after
-`task_days`. Activity is the newest of the record's own day (a change's
-`touched` and plan id, the start or finish of an eval's runs, a task's
-`reviewed`) and the newest commit that touched the record's file, or for a
-change any file in its folder, in the repository that holds it. A repository
-git cannot read gives no commit activity. With `--apply`, each item becomes
-the question `Drop <change|eval|task> <path>?` with the options `drop` and
-`keep`, recommending `drop`, filed through `plans.ask`, so an open question
-with the same words takes the session into its `also_by`. An item whose
-question the owner answered is left out and counted in `already_answered`, so
-an answer of `keep` is not asked again. `--apply` needs `--session`, or
-refuses with `plans::stale::no_session`. It never drops anything; the
-owner's answers are acted on afterwards. It returns `items` (at most 100,
-each with `path`, `kind`, `last_activity`, `reason`, `recommendation` and the
-`question` filed), `total`, `truncated`, `counts` by kind, `already_answered`
-and `outcomes`. It reads changes of `changes/change/v2` only.
+### open, waiting
 
-`board plans answer --path <question> --option <id> [--words <text>]
-[--session <local_ id>] [--program <slug>] [--person <slug>] [--agent <name>]
-[--written_by <plugin>/<client>]` records the owner's answer. The Claude
-Code mod's pane, Board.app and the ask skill all answer through it.
-`--option` is one of the question's option ids, or `none` with `--words`; a question with an option whose id is `none` takes
-`--option none` as that option. `--words` defaults to the chosen option's
-text. It writes one commit of two lines: a new `plans/answer/v2` at the
-question's id under `answers/`, answered now, with no `choice` when `none`
-chooses no option, whose `question` names the
-question by its path in the board the answer lands in, and the question with its content unchanged,
-which must still hold the blob the call read. It returns the answer's path,
-the question's path, `choice` (`none` when no option was chosen), `words`
-and `answered`.
+    board plans open --context /repos/board
+    board plans waiting
 
-It writes nothing, and fails with its own code, when the path is not
-`.../questions/<id>` (`plans::answer::not_a_question_path`), nothing there is
-a question (`plans::answer::no_question`), an answer already names the
-question at another path, more than one answer names it, or the answer at
-the question's id does not read as an object
-(`plans::answer::already_answered`), the question's status is not
-`open` (`plans::answer::not_open`), the option is not one of the question's
-(`plans::answer::unknown_option`), or the option is `none` without words
-(`plans::answer::words_needed`). A question, or an answer it replaces,
-changed after the read fails with `plans::board::refused`, carrying Board's
-`board::put::stale`.
+`open` lists the questions that wait: those whose status is `open` and that
+no answer names. `--context` keeps those whose `refs` name that record and
+those stored under its folder. `/projects/garden` and `/projects/garden.md`
+are one context.
 
-`board plans withdraw --path <question> --reason <text>` withdraws a
-question that no longer matters: it rewrites the question with `status:
-"withdrawn"` and the reason in `withdrawn_reason`, if it still holds the blob
-the call read, and returns the question's path and the reason. It refuses
-with `plans::withdraw::<reason>` for the same paths, missing questions,
-answered questions and questions that are not open as `plans.answer` does,
-and writes nothing then. An answer recorded between its read and its put
-does not stop it, so such a question is both answered and withdrawn, and
-`plans.open` does not list it.
+The questions come grouped by `project`, the folder above the question's
+`questions/`, or the first record its refs name when it lies at its board's
+own `/questions/`. Within a project the `critical` ones come first, each
+oldest first, and projects come in the order of their first question. A
+question is critical when `blocks` names a change that is not done or
+dropped, or a task that is open. `limit` keeps the first 100 unless given.
+`unreadable` counts the open questions that Board marks degraded or whose
+fields have another shape.
+
+`waiting` counts what `open` lists, as `total`, `blocking` and `unreadable`,
+and gives `line`, one sentence an agent can end its reply with.
+
+### answer
+
+    board plans answer --path <question> --option <id> --words '<words>'
+
+It records the owner's answer. `--option none` with `--words` chooses no
+option, unless the question offers an option whose id is `none`. `--words`
+is the chosen option's text when left out. The question is put back unchanged
+in the same commit, so an edit made after the read refuses the answer.
+
+- **The same option and words again** write nothing and return `outcome`
+  `already_answered`. When `--session`, `--person`, `--program` or `--agent`
+  names a field that the stored `by` lacks, that field is added and the
+  outcome is `by_added`.
+- **A different answer** replaces the stored one, which moves to `earlier`
+  with its time in UTC.
+- **An answer at another path, or several,** cannot be replaced, so the call
+  is refused.
+
+### withdraw, sweep
+
+    board plans withdraw --path <question> --reason '<why>'
+    board plans sweep --archived <local_ id> --apply
+
+`withdraw` sets a question's status to `withdrawn` and keeps the reason in
+`withdrawn_reason`. An answer recorded between its read and its write does
+not stop it.
+
+`sweep` withdraws each open question of this board, or of `--context`, for
+the first of these kinds that applies. Without `--apply` it only lists them.
+
+| Kind | When |
+| --- | --- |
+| `done`, `dropped` | the change or task `blocks` names has ended, and nobody else is in `also_by` |
+| `archived` | the asker and everyone in `also_by` are sessions that `--archived` names |
+| `answered` | an answered question asks the same words about the same thing, as `ask` matches them |
+
+The withdrawals are one commit of at most 1,000 questions. A commit is one
+board's, so sweep a mounted board from inside it, with
+`board -C <board> plans sweep`.
+
+## Refusals
+
+| Code | Why |
+| --- | --- |
+| `plans::ask::bad_option` | an option is not `<id>=<text>`, or repeats an id |
+| `plans::ask::no_author` | no flag and no environment variable names who asks |
+| `plans::decide::no_author` | neither a session nor a person is given |
+| `plans::answer::unknown_option` | the question does not offer the option |
+| `plans::answer::words_needed` | `none` chooses no option and no words are given |
+| `not_a_question_path` | the path does not end in `/questions/<id>` |
+| `no_question` | nothing at the path is a question |
+| `already_answered` | an answer names the question, and `answer` cannot replace it |
+| `not_open` | the question is withdrawn |
+
+The last four are codes of both `plans::answer` and `plans::withdraw`. A
+refusal of Board's own is `plans::board::refused` with Board's code in
+`fields.code`: `board::path::not_found` for a ref or context that names
+nothing, and `board::put::stale` when a record changed after the call read it.
+Run the command again after `board::put::stale`. A refused call writes nothing.
 
 ## The Claude Code mod
 
@@ -322,39 +177,10 @@ another, and it needs this plugin enabled there.
 [docs/plugins/plans-claude-code.md](../../docs/plugins/plans-claude-code.md)
 explains the design.
 
-## Enabling
-
-Board has the plugin built in, so nothing is installed:
-
-    board plugin enable plans
-
-An older install at `${XDG_DATA_HOME:-$HOME/.local/share}/board/plugins/plans`
-makes `call` and `plugin enable` fail with `board::plugin::duplicate`.
-Remove it; it is usually a symlink to a checkout, so remove the link, not the
-checkout.
-
-`board plugin enable plans` writes the three schemas to `.board/types/plans/`,
-replacing any hand-kept copies, and names the plugin in `.board/board.json`.
-The types stay at v1 and change in place while the plugin has one user; after
-such a change, run `board plugin enable plans` again.
-
 ## Developing
 
-The plugin is the crate `crates/board-plugin-plans`. It generates its record
-schemas and the manifest's input and output schemas from Rust structs with
-schemars. The record schemas are committed in its `types/` directory, and a
-test fails when they differ from what the structs generate; run it with
-`SNAPSHOTS=overwrite` to rewrite them.
-
-This directory keeps the mod. The tests of the plugin through the binary are
-in `crates/board-cli/src/tests/built_in/plans.rs`, which runs the same
-commands in process.
-
-`plans.migrate [--apply true]` rewrites a question whose `blocks` still holds
-words. A value that names one change becomes that change's path, and its words
-move to `blocked_work`. Any other value moves to `blocked_work`. A value that
-is no text, or a question that already holds `blocked_work`, is listed under
-`unread` with `plans::migrate::unread`. Without `--apply` it writes nothing.
-With it, every rewrite lands in one commit whose trailer is `Board-Bulk:
-migrate questions`. It reads only this board's own questions, so each nested
-board runs it itself.
+The plugin is this folder: `plugin.json`, the schemas in `types/`, and
+`main.star` with the modules it loads. `read.star` says which answers name a
+question and which questions belong to a context, `digest.star` orders them,
+and `match.star` says which ask the same. Its tests run through the binary in
+`crates/board-cli/src/tests/built_in/plans.rs` and the folder beside it.

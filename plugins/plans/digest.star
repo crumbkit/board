@@ -1,0 +1,115 @@
+# The open questions in the order the owner reads them, each with what they
+# need to answer it.
+
+load("read.star", "ACTOR", "TREE_CODES", "answers", "fields", "of_context", "project", "questions", "unanswered", "work")
+
+# The fields a question may hold as text or leave out, as `open` lists them.
+TEXTS = ["recommendation", "why", "blocks", "blocked_work", "note", "mount", "context_path"]
+
+def texts(value):
+    return type(value) == "list" and all([type(each) == "string" for each in value])
+
+def actor(value):
+    """Whether `value` names someone in the fields of an Actor alone."""
+    if type(value) != "dict" or any([key not in ACTOR for key in value]):
+        return False
+    return all([each == None or type(each) == "string" for each in value.values()]) and any([each != None for each in value.values()])
+
+def choice(value):
+    """The option `value` with the typed fields that say what choosing it
+    approves, clears and concerns, leaving out an empty one; None when it
+    has another shape, as a mounted board's may."""
+    if type(value) != "dict" or any([key not in ["id", "text", "approves", "clears", "refs"] for key in value]):
+        return None
+    if any([type(value.get(key)) != "string" or value[key] == "" for key in ["id", "text"]]):
+        return None
+    out = {"id": value["id"], "text": value["text"]}
+    if value.get("approves") != None:
+        if type(value["approves"]) != "string":
+            return None
+        out["approves"] = value["approves"]
+    clears = value.get("clears", [])
+    if type(clears) != "list" or not all([type(each) == "dict" and sorted(each) == ["conformance", "difference"] and texts(each.values()) for each in clears]):
+        return None
+    if not texts(value.get("refs", [])):
+        return None
+    for key in ["clears", "refs"]:
+        if value.get(key):
+            out[key] = value[key]
+    return out
+
+def read(row):
+    """The question `row` as `open` lists it, with the row, when it was
+    asked and the state of the work it blocks; None when Board marks it
+    degraded for more than a broken reference, or its body has another
+    shape."""
+    if row["degraded"] != None and row["degraded"] not in TREE_CODES:
+        return None
+    body = fields(row)
+    asked = body.get("asked")
+    when = time.moment(asked) if type(asked) == "string" else None
+    also = body.get("also_by", [])
+    options = body.get("options", [])
+    if when == None or type(body.get("question")) != "string" or not actor(body.get("by")):
+        return None
+    if type(also) != "list" or not all([actor(each) for each in also]) or not texts(body.get("refs", [])):
+        return None
+    if type(options) != "list" or any([body.get(key) != None and type(body[key]) != "string" for key in TEXTS]):
+        return None
+    options = [choice(each) for each in options]
+    if None in options:
+        return None
+    state = work(row)
+    listed = {
+        "path": row["path"],
+        "question": body["question"],
+        "asked": asked,
+        "also_asked": [each["session"] for each in also if each.get("session") != None],
+        "options": options,
+        "refs": body.get("refs", []),
+        "project": project(row),
+        "critical": state == "active",
+    }
+    for key in TEXTS:
+        listed[key] = body.get(key)
+    for key in ACTOR:
+        if body["by"].get(key) != None:
+            listed[key] = body["by"][key]
+    return struct(row = row, listed = listed, when = when, work = state, by = body["by"], also = also)
+
+def first(found):
+    """`found` with the questions that block active work first, each oldest
+    first, then by path."""
+    return sorted(found, key = lambda each: (not each.listed["critical"], each.when, each.listed["path"]))
+
+def digest(found):
+    """`found` grouped by project, the projects in the order of their first
+    question."""
+    projects = {}
+    for each in first(found):
+        projects.setdefault(each.listed["project"], []).append(each)
+    return [each for group in projects.values() for each in group]
+
+def readable(rows):
+    """Each of the questions `rows` that `read` reads, and how many it
+    cannot."""
+    found = [read(row) for row in rows]
+    return [each for each in found if each != None], len([each for each in found if each == None])
+
+def waits(context):
+    """The questions of `context` that wait for the owner, and how many of
+    them cannot be read."""
+    return readable(of_context(unanswered(questions(), answers()), context))
+
+def line(total, blocking, unreadable):
+    """One sentence that says how many questions wait and what to run."""
+    if total == 0 and unreadable == 0:
+        return "No questions are waiting for you."
+    noun, verb, pronoun = ("question", "is", "it") if (total or unreadable) == 1 else ("questions", "are", "them")
+    if total == 0:
+        return "%d %s %s waiting for you but cannot be read. Run `board check` on %s." % (unreadable, noun, verb, pronoun)
+    blocks = ""
+    if blocking:
+        blocks = " and blocks work" if total == 1 else ", %d of them blocking work" % blocking
+    apart = ", and %d more cannot be read" % unreadable if unreadable else ""
+    return "%d %s %s waiting for you%s%s. Run /ask to answer %s." % (total, noun, verb, blocks, apart, pronoun)

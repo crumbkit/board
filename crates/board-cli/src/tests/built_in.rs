@@ -134,7 +134,7 @@ fn an_installed_copy_of_a_built_in_plugin_is_listed_with_its_directory_and_one_u
             assert_eq!(row["code"], "board::plugin::duplicate");
             assert_eq!(row["shadows"], json!(directory.display().to_string()));
             let expected = format!(
-                "degraded board::plugin::duplicate plans 0.1.0 disabled: installed again at {} offers open, answer, withdraw, migrate, waiting, sweep, ask, stale, decide",
+                "degraded board::plugin::duplicate plans 0.2.0 disabled: installed again at {} offers open, answer, withdraw, waiting, sweep, ask, decide",
                 directory.display()
             );
             assert_eq!(line, expected);
@@ -142,7 +142,7 @@ fn an_installed_copy_of_a_built_in_plugin_is_listed_with_its_directory_and_one_u
             assert_eq!((row.get("code"), row.get("shadows")), (None, None));
             assert_eq!(
                 line,
-                "ok plans 0.1.0 disabled offers open, answer, withdraw, migrate, waiting, sweep, ask, stale, decide"
+                "ok plans 0.2.0 disabled offers open, answer, withdraw, waiting, sweep, ask, decide"
             );
         }
     }
@@ -218,14 +218,14 @@ fn questions() -> Scenario {
 }
 
 #[test]
-fn call_plans_open_reads_its_path_flag_from_the_current_directory_and_starts_no_process() {
+fn call_plans_open_reads_its_context_flag_from_the_current_directory_and_starts_no_process() {
     let board = questions();
     let projects = board.workdir().join("projects");
     for (path, expected) in [
         ("a", "/projects/a/questions/q"),
         ("b", "/projects/b/questions/q"),
     ] {
-        let arguments = ["--json", "call", "plans.open", "--path", path];
+        let arguments = ["--json", "call", "plans.open", "--context", path];
         let (output, ran) = built_in(&projects, None, &arguments);
         assert_eq!(output.code, 0, "{}", text(&output.stdout));
         let questions = &json(&output)["data"]["output"]["questions"];
@@ -284,9 +284,9 @@ fn call_plans_open_help_lists_its_input_as_flags() {
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let help = text(&output.stdout);
     for flag in [
-        "--path",
+        "--context",
         "--limit",
-        "The questions under a path whose status is open",
+        "The questions of a context whose status is open",
     ] {
         assert!(help.contains(flag), "{flag}: {help}");
     }

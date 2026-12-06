@@ -1,0 +1,864 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "plans",
+  "version": "0.2.0",
+  "description": "Records a session's decisions, each question for the owner, and the owner's answers. Use it when you choose between options a later session needs to know about, or when work waits on the owner.",
+  "metadata": {
+    "area": "planning"
+  },
+  "types": [
+    "plans/question/v1",
+    "plans/answer/v1",
+    "plans/decision/v1",
+    "plans/question/v2",
+    "plans/answer/v2"
+  ],
+  "capabilities": [
+    {
+      "name": "open",
+      "description": "The questions of a context whose status is open and that no answer names, grouped by project: a project holding a question that blocks active work comes first, and within a project those questions come first, each oldest first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The context whose open questions to list, and how many.",
+        "properties": {
+          "context": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "Only questions of this context, such as /repos/board or /projects/garden: those whose refs name it, and those stored under its folder; every question when left out."
+          },
+          "limit": {
+            "default": 100,
+            "description": "The most questions to return, 1 to 10,000; 100 when left out.",
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "title": "OpenInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "DifferenceRef": {
+            "additionalProperties": false,
+            "description": "One difference a conformance record lists, named by the record and the difference's `id` in it, such as the difference an owner's answer accepts as built.",
+            "properties": {
+              "conformance": {
+                "description": "The conformance record that lists the difference.",
+                "type": "string"
+              },
+              "difference": {
+                "description": "The difference's `id` in that record.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "conformance",
+              "difference"
+            ],
+            "type": "object"
+          },
+          "OpenQuestion": {
+            "additionalProperties": false,
+            "description": "An open question, by path, with what the owner needs to answer it.",
+            "properties": {
+              "also_asked": {
+                "description": "The sessions `plans.ask` merged into the question, each of which waits for its answer too.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "asked": {
+                "type": "string"
+              },
+              "blocked_work": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "blocks": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "context_path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "critical": {
+                "description": "True when `blocks` names a change that is not done or dropped, or a task that is open.",
+                "type": "boolean"
+              },
+              "mount": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "options": {
+                "description": "Each option with the typed fields that say what choosing it approves, clears and concerns, which a `plans/question/v1` option leaves out.",
+                "items": {
+                  "$ref": "#/$defs/TypedOption"
+                },
+                "type": "array"
+              },
+              "path": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string",
+                "description": "The person who asked, when the asker named one, such as a person who asked without a Claude Code session."
+              },
+              "project": {
+                "description": "The folder that holds the question's `questions/` folder, such as `/projects/board`. For a question at its board's own `/questions/`, the first record its refs name, without `.md`, such as `/repos/board`.",
+                "type": "string"
+              },
+              "question": {
+                "type": "string"
+              },
+              "recommendation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "session": {
+                "type": "string",
+                "description": "The session that asked, when the asker named one."
+              },
+              "why": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "program": {
+                "type": "string",
+                "description": "The program that asked, when the asker named one."
+              },
+              "agent": {
+                "type": "string",
+                "description": "The name of the agent that asked, when the asker named one."
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The records the question concerns, its context first, as the question names them from the root of its own board."
+              }
+            },
+            "required": [
+              "path",
+              "question",
+              "asked",
+              "also_asked",
+              "options",
+              "recommendation",
+              "why",
+              "blocks",
+              "blocked_work",
+              "note",
+              "mount",
+              "context_path",
+              "project",
+              "critical",
+              "refs"
+            ],
+            "type": "object"
+          },
+          "TypedOption": {
+            "additionalProperties": false,
+            "description": "One answer the owner may give, with what choosing it means in typed fields. An answer's `choice` and the question's `recommendation` name it by `id`.",
+            "properties": {
+              "approves": {
+                "description": "The revision of a change's plan that choosing this option approves; absent when it approves none.",
+                "type": "string"
+              },
+              "clears": {
+                "description": "Each UX difference choosing this option accepts as built; empty when it clears none.",
+                "items": {
+                  "$ref": "#/$defs/DifferenceRef"
+                },
+                "type": "array"
+              },
+              "id": {
+                "description": "The option's name, unique among the question's options.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "refs": {
+                "description": "The understanding checks, flow drafts, evals and mockup versions the option concerns, whose content a round binds.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text": {
+                "description": "What choosing the option means, in words the owner reads.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "text"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Open questions in digest order: grouped by project, a project holding a critical question first, and within a project the critical questions first, each oldest first.\n\n`total` counts every readable open question of the context and `truncated` says whether the limit left some out. `unreadable` is how many open questions were left out because Board marks them degraded or this plugin cannot read them.",
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/$defs/OpenQuestion"
+            },
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "unreadable": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "questions",
+          "total",
+          "truncated",
+          "unreadable"
+        ],
+        "title": "OpenOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "_meta": {}
+    },
+    {
+      "name": "answer",
+      "description": "Record the owner's answer to an open question, under answers/ beside it. The answer is what marks the question answered; the question's content is left unchanged. The same option and words again write nothing and return outcome already_answered, or by_added when a flag names an author the stored answer lacks, which is added to its by. A different answer replaces the current answer and keeps it in the record's earlier list.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The owner's answer to the question at `path`.",
+        "properties": {
+          "agent": {
+            "description": "The name the agent that writes the answer was given.",
+            "type": "string",
+            "x-board-prose": true
+          },
+          "option": {
+            "description": "The id of the option the owner chose, or none when the owner's words choose no option; a question with an option whose id is none chooses that option.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "The question's logical path, such as /questions/20261024T1830Z-4f1c.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "person": {
+            "description": "The person who writes the answer, such as ana.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          },
+          "program": {
+            "description": "The program that writes the answer, such as board-app.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "session": {
+            "description": "The session that writes the answer, by its local_ id.",
+            "pattern": "^local_[0-9a-f-]+$",
+            "type": "string"
+          },
+          "words": {
+            "description": "The owner's words, verbatim; the chosen option's text when left out, and needed when option none chooses no option.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "written_by": {
+            "description": "The plugin and hook, or the client and surface, that wrote the answer, such as plans/pane-answer or board-app/phone, when the owner answered through it rather than to an agent.",
+            "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "option"
+        ],
+        "title": "AnswerInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The answer as recorded.",
+        "properties": {
+          "answer": {
+            "description": "The answer's path, the question's id under answers/.",
+            "type": "string"
+          },
+          "answered": {
+            "description": "When the answer was recorded, in UTC to the second.",
+            "type": "string"
+          },
+          "choice": {
+            "description": "The chosen option's id, or none.",
+            "type": "string"
+          },
+          "line": {
+            "type": "string",
+            "description": "One line that says the question already had this answer, and which authors were added; left out when the answer was written."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "already_answered",
+              "by_added"
+            ],
+            "description": "`already_answered` when the question already had this answer, with the same option and words, so nothing was written and the other fields are the stored answer's; `by_added` when such a repeat also named an author that the stored answer lacked, which its `by` now holds; left out when the answer was written."
+          },
+          "question": {
+            "description": "The question's path, which the answer now names.",
+            "type": "string"
+          },
+          "words": {
+            "description": "The words recorded.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "question",
+          "choice",
+          "words",
+          "answered"
+        ],
+        "title": "AnswerOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "_meta": {
+        "writes": [
+          "plans/answer/v2"
+        ]
+      }
+    },
+    {
+      "name": "withdraw",
+      "description": "Withdraw an open question that no answer names, with the reason, so that plans.open stops listing it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The question at `path` to withdraw, and why.",
+        "properties": {
+          "path": {
+            "description": "The question's logical path, such as /questions/20261024T1830Z-4f1c.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the question no longer matters, which the question keeps as `withdrawn_reason`.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "title": "WithdrawInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The question as withdrawn.",
+        "properties": {
+          "question": {
+            "description": "The question's path, whose status is now withdrawn.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "The reason recorded.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "reason"
+        ],
+        "title": "WithdrawOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "_meta": {}
+    },
+    {
+      "name": "waiting",
+      "description": "How many questions of a context wait for the owner, and one line that says so, which an agent can end its reply with.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The context whose open questions to count.",
+        "properties": {
+          "context": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "Only questions of this context, such as /repos/board or /projects/garden: those whose refs name it, and those stored under its folder; every question when left out."
+          }
+        },
+        "title": "WaitingInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "How many questions wait, as `plans.open` counts them. The board-plans mod's band draws `total` and `blocking`.",
+        "properties": {
+          "blocking": {
+            "description": "How many of them block a change or task that is still going, the ones `plans.open` marks critical.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "line": {
+            "description": "One sentence that says how many questions wait and what to run.",
+            "type": "string"
+          },
+          "total": {
+            "description": "The readable open questions that no answer names, `plans.open`'s total.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unreadable": {
+            "description": "The open questions Board marks degraded or this plugin cannot read.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "blocking",
+          "unreadable",
+          "line"
+        ],
+        "title": "WaitingOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "_meta": {}
+    },
+    {
+      "name": "sweep",
+      "description": "Withdraw, with a reason, each open question of this board whose blocked change or task is done or dropped, whose asking session and every also_by session are archived, or whose words an answered question about the same record already asked. apply writes the withdrawals in one commit; without it nothing is written. A mounted board's questions are swept from that board, with board -C <board> plans sweep.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Which questions to sweep, and whether to write.",
+        "properties": {
+          "context": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "Only questions of this context, such as /repos/board or /projects/garden: those whose refs name it, and those stored under its folder; every question when left out."
+          },
+          "apply": {
+            "default": false,
+            "description": "Withdraw the questions found, in one commit; without it nothing is written.",
+            "type": "boolean"
+          },
+          "archived": {
+            "default": [],
+            "description": "The `local_` ids of the sessions that are archived. A question is withdrawn when the session that asked it and every session in its `also_by` are among them.",
+            "items": {
+              "pattern": "^local_[0-9a-f-]+$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "title": "SweepInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Withdrawn": {
+            "additionalProperties": false,
+            "description": "A question the sweep withdraws, why, and the reason it records.",
+            "properties": {
+              "kind": {
+                "description": "`done`, `dropped`, `archived` or `answered`.",
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "kind",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "What the sweep withdrew, or would withdraw without `apply`.\n\n`withdrawn` lists at most 100 questions, with `total` and `truncated`. `counts` gives how many of each kind, and `remaining` how many open questions are left.",
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "counts": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "remaining": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "withdrawn": {
+            "items": {
+              "$ref": "#/$defs/Withdrawn"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "withdrawn",
+          "total",
+          "truncated",
+          "counts",
+          "remaining"
+        ],
+        "title": "SweepOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "_meta": {}
+    },
+    {
+      "name": "ask",
+      "description": "File a question for the owner at /questions/<id>, about the records refs names. An open question that asks the same words and shares a ref or a folder takes the asker into its also_by instead, and an answered one gives back its answer and decisions.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "title": "AskInput",
+        "description": "The question to file, the records it concerns and who asks it.",
+        "required": [
+          "question",
+          "refs"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "What the owner is asked.",
+            "minLength": 1
+          },
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "The records the question concerns, its context first, such as /repos/board or /projects/garden; each must exist."
+          },
+          "option": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "An answer the owner may choose, as <id>=<text>, such as 'ship=Ship it today.'"
+          },
+          "recommendation": {
+            "type": "string",
+            "description": "The id of the option you recommend."
+          },
+          "why": {
+            "type": "string",
+            "description": "Why you recommend it."
+          },
+          "blocks": {
+            "type": "string",
+            "description": "The change, task or other record that cannot proceed until the question is answered.",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "blocked_work": {
+            "type": "string",
+            "description": "What cannot proceed, in words, when no record names it or the record needs more detail.",
+            "x-board-prose": true
+          },
+          "note": {
+            "type": "string",
+            "description": "What you did not know, such as details nobody has written down yet."
+          },
+          "context_path": {
+            "type": "string",
+            "description": "A Markdown file in the board that holds long background.",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "session": {
+            "type": "string",
+            "description": "The asking session, by its local_ id; the session that BOARD_SESSION or Claude Code names when no author is given.",
+            "pattern": "^local_[0-9a-f-]+$"
+          },
+          "person": {
+            "type": "string",
+            "description": "The person who asks, such as ana.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$"
+          },
+          "program": {
+            "type": "string",
+            "description": "The program that asks, such as codex.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "agent": {
+            "type": "string",
+            "description": "The name the agent that asks was given.",
+            "minLength": 1,
+            "x-board-prose": true
+          }
+        }
+      },
+      "outputSchema": {
+        "$defs": {
+          "Answer": {
+            "additionalProperties": false,
+            "description": "The owner's answer to the earlier question.",
+            "properties": {
+              "choice": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "words": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "choice",
+              "words"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "What became of the question.\n\n`outcome` is `filed`, `merged` or `answered`, and `path` the question filed, the open question it was merged into, or the earlier question that was answered. `answer` and `decisions` are given only when it was answered. `line` says what happened in one sentence.",
+        "properties": {
+          "answer": {
+            "$ref": "#/$defs/Answer"
+          },
+          "decisions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "line": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "path",
+          "line"
+        ],
+        "title": "AskOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "env": [
+        "BOARD_SESSION",
+        "CLAUDE_CODE_HOST_SESSION_ID"
+      ],
+      "_meta": {
+        "writes": [
+          "plans/question/v2"
+        ]
+      }
+    },
+    {
+      "name": "decide",
+      "description": "Record a decision at /decisions/<id>, about the records refs names, filling in its $type, decided as now, and by from session, person and program. A call that names neither a session nor a person is refused. A repeat records a second decision.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The decision to record, the records it concerns and who made it.",
+        "properties": {
+          "decision": {
+            "description": "What was chosen.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "why": {
+            "description": "The reason for the choice.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "The records the decision concerns, its context first, such as /repos/board, a plan or an answer; each must exist."
+          },
+          "decides": {
+            "type": "string",
+            "description": "The one record the decision decides, such as the plan revision it approves.",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "session": {
+            "description": "The deciding session, by its local_ id; give it, the person, or both.",
+            "pattern": "^local_[0-9a-f-]+$",
+            "type": "string"
+          },
+          "person": {
+            "description": "The person who decided, such as ana; give it only for a decision that person made.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          },
+          "program": {
+            "description": "The program that decided, such as claude-code.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "review": {
+            "default": false,
+            "description": "Whether the owner should look at the decision, recorded as review wanted.",
+            "type": "boolean"
+          },
+          "alternatives": {
+            "default": [],
+            "description": "What was not chosen.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "urls": {
+            "default": [],
+            "description": "The web pages the decision concerns, such as a pull request.",
+            "items": {
+              "format": "uri",
+              "pattern": "^https?://([^/?#@]*@)?[^/?#@:][^/?#@]*([/?#]|$)",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "decision",
+          "why",
+          "refs"
+        ],
+        "title": "DecideInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The decision written. `path` is where, and `line` says so in one sentence.",
+        "properties": {
+          "line": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line"
+        ],
+        "title": "DecideOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "_meta": {
+        "writes": [
+          "plans/decision/v1"
+        ]
+      }
+    }
+  ]
+}

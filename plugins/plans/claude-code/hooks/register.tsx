@@ -8,7 +8,7 @@ import { begin, countCallsForList, end, isDue, REFRESH_MS, schedule, tickIsDue }
 import type { Counted, Schedule } from './refresh'
 import { unseen, whenChanged } from './stamp'
 import type { Seen } from './stamp'
-import { answerText, blocking, countBadge, failure, parseAnswered, parseOpen, parseRows, parseWaiting, plain, project, refused, report, REPORT_LIMIT, REPORT_SQL, WRITTEN_BY } from './plans'
+import { answerText, blocking, countBadge, failure, label, parseAnswered, parseOpen, parseRows, parseWaiting, plain, refused, report, REPORT_LIMIT, REPORT_SQL, WRITTEN_BY } from './plans'
 
 // The mod reads the owner's open questions from Board, draws their count in
 // the band above the prompt and lists them in a pane, where the owner answers
@@ -497,7 +497,7 @@ export const register: Register = (on, options) => {
         {found.questions.map(q => (
           <Box key={q.path} flexDirection="column" marginBottom={1}>
             <Text dimColor>
-              {project(q.path)} · {age(q.asked, now)}
+              {label(q)} · {age(q.asked, now)}
               {blocking(q)}
             </Text>
             <Text>{q.question}</Text>

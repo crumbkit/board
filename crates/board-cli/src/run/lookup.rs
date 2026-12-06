@@ -1,11 +1,10 @@
 //! `board get`, `board ls` and `board refs`: the reads that answer each path
 //! they are given.
 
-use std::cell::RefCell;
 use std::path::Path;
 
 use board_model::{Code, LogicalPath, Refusal};
-use board_ops::{Absent, Asked, At, Board, GetReport, MAX_LIMIT, ReadError};
+use board_ops::{Absent, At, Board, GetReport, MAX_LIMIT, ReadError};
 
 use super::{Given, Page};
 use crate::config::Context;
@@ -31,10 +30,7 @@ pub(super) struct Refs {
 
 /// `get` of `paths`, in the working tree or in the commit `at` names, with
 /// each attachment's bytes when `fetch` is set, passing each refusal
-/// through `behind`. Each record a built-in plugin's note names is kept, and
-/// the paths beside them are read in one more read at the same commit, for
-/// the lines on stderr (docs/architecture/records/get.md, Notes beside a
-/// record).
+/// through `behind`.
 ///
 /// `get` of one path in the working tree that is a folder prints the
 /// folder's `ls` listing, read through the index kept under `cache`, with a
@@ -47,19 +43,10 @@ pub(super) fn get(
     fetch: bool,
     behind: &dyn Fn(Refusal) -> Refusal,
 ) -> Output {
-    let asked: RefCell<Vec<Asked>> = RefCell::new(Vec::new());
-    let kept = |path: &LogicalPath, answer: Result<GetReport, ReadError>| {
-        if let Ok(report) = &answer
-            && let Some(record) = board.asked(path, report)
-        {
-            asked.borrow_mut().push(record);
-        }
-        match answer {
-            Ok(report) if fetch => board.fetched(report),
-            answer => answer,
-        }
+    let fetched = |answer: Result<GetReport, ReadError>| match answer {
+        Ok(report) if fetch => board.fetched(report),
+        answer => answer,
     };
-    let notes = || board.noted(at, &asked.borrow());
     match at {
         None if paths.len() == 1 => {
             let answers: Result<Vec<_>, _> =
@@ -70,31 +57,16 @@ pub(super) fn get(
             {
                 return folder(board, printer, cache, asked, behind);
             }
-            let answers = answers.map(|each| {
-                paths
-                    .iter()
-                    .zip(each)
-                    .map(|(path, answer)| kept(path, answer))
-            });
-            render::get(printer, paths, answers, behind, notes)
+            let answers = answers.map(|each| each.into_iter().map(fetched));
+            render::get(printer, paths, answers, behind)
         }
         None => {
-            let answers = (board.get_each(paths)).map(|each| {
-                paths
-                    .iter()
-                    .zip(each)
-                    .map(|(path, answer)| kept(path, answer))
-            });
-            render::get(printer, paths, answers, behind, notes)
+            let answers = (board.get_each(paths)).map(|each| each.map(fetched));
+            render::get(printer, paths, answers, behind)
         }
         Some(at) => {
-            let answers = (board.get_each_at(at, paths)).map(|each| {
-                paths
-                    .iter()
-                    .zip(each)
-                    .map(|(path, answer)| kept(path, answer))
-            });
-            render::get(printer, paths, answers, behind, notes)
+            let answers = (board.get_each_at(at, paths)).map(|each| each.map(fetched));
+            render::get(printer, paths, answers, behind)
         }
     }
 }
