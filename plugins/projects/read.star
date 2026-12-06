@@ -3,7 +3,10 @@
 # tree that `parent` links make.
 
 TYPE = "projects/project/v1"
+
+# A project lists v3 root tasks only; the trees below them hold both formats.
 TASK = "tasks/task/v3"
+TASK_V2 = "tasks/task/v2"
 
 # The codes of a record that Board reads whole although one of its
 # references is broken, as board_plugin::shape::TREE_CODES lists them.
