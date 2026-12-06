@@ -42,19 +42,38 @@ fn cached_with(
     arguments: &[&str],
     stdin: &[u8],
 ) -> (Output, Ran) {
+    let environment = environment(path, inherited);
+    ran_in(directory, data, cache, environment, arguments, stdin)
+}
+
+/// The environment of a Board whose `PATH` is `path` and that inherited
+/// `inherited`.
+fn environment(path: &str, inherited: &[(&str, &str)]) -> board_plugin::Environment {
+    board_plugin::Environment {
+        path: Some(path.into()),
+        inherited: (inherited.iter())
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
+        ..board_plugin::Environment::default()
+    }
+}
+
+/// [`cached_with`] with the whole `environment` Board runs with.
+fn ran_in(
+    directory: &Path,
+    data: Option<&Scenario>,
+    cache: Option<&Path>,
+    environment: board_plugin::Environment,
+    arguments: &[&str],
+    stdin: &[u8],
+) -> (Output, Ran) {
     let context = Context {
         start: directory.to_path_buf(),
         home: None,
         cache: cache.map(Path::to_path_buf),
         plugins: data.map(|data| data.workdir().join("plugins")),
         boards: None,
-        environment: board_plugin::Environment {
-            path: Some(path.into()),
-            inherited: (inherited.iter())
-                .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-                .collect(),
-            ..board_plugin::Environment::default()
-        },
+        environment,
         terminal: false,
         built_in: board_plugins::BUILT_IN,
     };
@@ -459,6 +478,8 @@ struct Fixture {
     board: Scenario,
     cache: tempfile::TempDir,
     path: String,
+    /// The Board a plugin's `board` program runs, which a test sets.
+    binary: Option<OsString>,
 }
 
 impl Fixture {
@@ -471,6 +492,7 @@ impl Fixture {
             board,
             cache: tempfile::tempdir().unwrap(),
             path: PATH.to_owned(),
+            binary: None,
         };
         for plugin in plugins {
             let enabled = fixture.run(&["plugin", "enable", plugin]);
@@ -555,6 +577,20 @@ impl Fixture {
         (schema, stamped)
     }
 
+    /// The environment the fixture's Board runs with. The Board a plugin
+    /// runs reads no config and keeps its index in the fixture's cache, never
+    /// in the developer's.
+    fn environment(&self, inherited: &[(&str, &str)]) -> board_plugin::Environment {
+        let mut environment = environment(&self.path, inherited);
+        if let Some(binary) = &self.binary {
+            let home = self.cache.path().join("home").into_os_string();
+            environment.binary = Some(binary.clone());
+            environment.cache = Some(home.clone());
+            environment.config = Some(home);
+        }
+        environment
+    }
+
     /// Runs `board` in the board's root with its cache.
     fn run(&self, arguments: &[&str]) -> Output {
         self.run_with(arguments, "")
@@ -574,12 +610,11 @@ impl Fixture {
         stdin: &str,
         inherited: &[(&str, &str)],
     ) -> Output {
-        cached_with(
+        ran_in(
             self.board.workdir(),
             None,
             Some(self.cache.path()),
-            &self.path,
-            inherited,
+            self.environment(inherited),
             arguments,
             stdin.as_bytes(),
         )
@@ -604,12 +639,11 @@ impl Fixture {
             .chain(flags.iter().copied())
             .collect();
         let cache = (!cold).then(|| self.cache.path());
-        let (output, ran) = cached_with(
+        let (output, ran) = ran_in(
             self.board.workdir(),
             None,
             cache,
-            &self.path,
-            &[],
+            self.environment(&[]),
             &arguments,
             b"",
         );

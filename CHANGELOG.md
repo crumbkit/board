@@ -156,14 +156,26 @@
 - The `rules` plugin keeps only `rules.for-path`, which lists the
   `rules/rule/v1` and `v2` records whose `applies_to` names a path or whose
   GLOB `paths` match it, and names a rule with a malformed pattern in
-  `warnings`. `rules.check`, `evaluate`, `for-paths`, `for-stage`, `owed`,
-  `report` and `migrate` are gone, with the rules mod.
+  `warnings`. It matches the file a path leads to through a link, and a
+  JSON file with and without `.json`. An `applies_to` that names a file
+  through a link lists the rule only when the file is asked through that
+  link. A board's rule at `/rules/<mount name>/<rest>` no longer hides the
+  mounted repository's `/rules/<rest>`, and `checker`, `show` and `shadows`
+  are gone from the output. `controls/control/v1` records apply to no path.
+  `rules.check`, `evaluate`, `for-paths`, `for-stage`, `owed`, `report` and
+  `migrate` are gone, with the rules mod.
 - The changes, github, rules and workflow Rust crates, the github plugin's
   push, pull request, merge and CI capabilities, the board-changes,
   board-github, board-rules and board-workflow mods, the changes skills
   (among them `understanding-check`) and the skill workflows are removed.
   `plans answer` no longer attaches an answer to the change its question
-  blocks.
+  blocks. Nothing writes or refreshes `github/pull` and `github/issue`
+  records, and stored ones stay readable. Nothing moves a mount to the merged
+  commit after a merge; run `board mount update`.
+- A question that blocks a `changes/change/v3` is critical in `plans.open`
+  while the change is at a step of its workflow, and `plans.sweep` withdraws
+  it once the change is `done` or `dropped`. `plans.stale` never raises such
+  a change.
 - A shipped plugin's `plugin.json` can declare `programs`, and its starlark
   code runs each with `board.run(programs.<name>, ...)`. The code fills only
   the typed placeholders a declaration gives, no shell runs, and a misspelt

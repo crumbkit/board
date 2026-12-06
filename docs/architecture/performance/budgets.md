@@ -165,7 +165,8 @@ run is killed, counts as far too slow.
 `cargo xtask bench --hot` times each row of this table in process on the
 generated board, which for these rows also enables the tasks, plans,
 rules, workflow and runs plugins and holds 100 open changes at the first
-step of one workflow.
+step of one workflow. `rules.for-path` runs `board`, so the bench first
+builds one in release.
 Each row runs once unjudged, then 10 times, and reports its p50 and p90
 against the row's budgets. It only reports, and exits 0 whatever the times. A call
 that Board refuses is reported as an error with its code, and judged by

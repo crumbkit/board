@@ -5,6 +5,10 @@
 WORKFLOW = "workflow/workflow/v1"
 CHANGE = "changes/change/v3"
 FINISHED = ["done", "dropped"]
+
+# A reference that does not resolve degrades a record without making its
+# other fields wrong, so such a record is still listed.
+DANGLING = "board::ref::"
 NAME_LENGTH = 60
 
 def _refuse(capability, reason, message, hint = None, fields = None):
@@ -53,17 +57,40 @@ def _step_names(workflow):
 def _named(names):
     return ", ".join(names)
 
+def _row(path):
+    """The record at `path` as `board.records` gives it, with the `board`
+    that `board.get` leaves out, or None."""
+    found = board.get(path)
+    if found == None:
+        return None
+    literal = "".join(["[" + c + "]" if c in "*?[" else c for c in found["path"].elems()])
+    for row in board.records(glob = literal):
+        return row
+    return None
+
+def _here(record, path):
+    """`path`, which `record` names from the root of the board that holds
+    it, from this board's root."""
+    return path if record["board"] in ("/", None) else record["board"] + path
+
+def _actor(workflow, step):
+    """Who acts on `step` of `workflow`, a person by their path here; None
+    without a step."""
+    if step == None:
+        return None
+    actor = step["actor"]
+    return _here(workflow, actor) if actor.startswith("/") else actor
+
 def _workflow(path, capability):
     """The workflow at `path`, refusing when none reads there."""
-    found = board.get(path)
+    found = _row(path)
     if found == None or found["type"] != WORKFLOW or found["body"] == None:
         _refuse(capability, "no_workflow", "no %s is at %s" % (WORKFLOW, path), "name a workflow such as /workflows/<name>; `board workflow list --workflows` lists them", fields = {"workflow": path})
     return found
 
 def _read_change(path, capability):
-    """The change at `path` as `board.get` gives it, refusing when none
-    reads there."""
-    found = board.get(path)
+    """The change at `path`, refusing when none reads there."""
+    found = _row(path)
     if found == None or found["type"] != CHANGE or found["body"] == None:
         _refuse(capability, "no_change", "no %s is at %s" % (CHANGE, path), "list the open changes with `board workflow list`", fields = {"change": path})
     return found
@@ -99,7 +126,7 @@ def start(input):
     if links:
         record["links"] = links
     board.put(path, record, expect = "none")
-    return {"change": path, "step": names[0], "actor": _step(workflow, names[0])["actor"]}
+    return {"change": path, "step": names[0], "actor": _actor(workflow, _step(workflow, names[0]))}
 
 def brief(input):
     path = input["change"]
@@ -108,19 +135,20 @@ def brief(input):
     name = input.get("step") or change["step"]
     if name in FINISHED:
         _refuse("brief", "finished", "%s is %s, so no step has a brief" % (path, name), "start a new change with `board workflow start`", fields = {"change": path})
-    workflow = _workflow(change["workflow"], "brief")
+    workflow = _workflow(_here(found, change["workflow"]), "brief")
     step = _step(workflow, name)
     if step == None:
         names = _step_names(workflow)
-        _refuse("brief", "no_step", "%s has no step %s; its steps are %s" % (change["workflow"], name, _named(names)), "move the change to one with `board workflow next --change %s --to <step>`" % path, fields = {"change": path, "step": name})
+        _refuse("brief", "no_step", "%s has no step %s; its steps are %s" % (workflow["path"], name, _named(names)), "move the change to one with `board workflow next --change %s --to <step>`" % path, fields = {"change": path, "step": name})
     links = change.get("links", {})
-    values = {"task": change["task"], "change": path, "step": name}
+    task = _here(found, change["task"])
+    values = {"task": task, "change": path, "step": name}
     values.update(links)
     text = step["brief"]
     for key, value in values.items():
         text = text.replace("{" + key + "}", value)
     line = "board-brief: " + path
-    parts = [line, text, "Task: %s, %s" % (change["task"], change["title"])]
+    parts = [line, text, "Task: %s, %s" % (task, change["title"])]
     if links:
         parts.append("Links:\n" + "\n".join(["- %s: %s" % (key, links[key]) for key in sorted(links)]))
     notes = [note for note in change.get("notes", []) if note["step"] == name]
@@ -131,7 +159,7 @@ def brief(input):
         "brief_line": line,
         "change": path,
         "step": name,
-        "actor": step["actor"],
+        "actor": _actor(workflow, step),
         "brief": "\n\n".join(parts) + "\n",
     }
 
@@ -143,7 +171,7 @@ def _move(found, input):
     here = change["step"]
     if here in FINISHED:
         _refuse("next", "finished", "%s is %s and moves no further" % (path, here), "start a new change with `board workflow start`", fields = {"change": path})
-    workflow = _workflow(change["workflow"], "next")
+    workflow = _workflow(_here(found, change["workflow"]), "next")
     names = _step_names(workflow)
     to = input.get("to")
     stay = input.get("stay", False)
@@ -153,11 +181,11 @@ def _move(found, input):
         to = here
     elif to == None:
         if here not in names:
-            _refuse("next", "no_step", "%s has no step %s, so it has no next step; its steps are %s" % (change["workflow"], here, _named(names)), "move the change with `board workflow next --change %s --to <step>`" % path, fields = {"change": path, "step": here})
+            _refuse("next", "no_step", "%s has no step %s, so it has no next step; its steps are %s" % (workflow["path"], here, _named(names)), "move the change with `board workflow next --change %s --to <step>`" % path, fields = {"change": path, "step": here})
         at = names.index(here)
         to = names[at + 1] if at + 1 < len(names) else "done"
     elif to not in names and to not in FINISHED:
-        _refuse("next", "no_step", "%s has no step %s; give %s or dropped" % (change["workflow"], to, _named(names + ["done"])), "name one of the workflow's steps with --to", fields = {"change": path, "step": to})
+        _refuse("next", "no_step", "%s has no step %s; give %s or dropped" % (workflow["path"], to, _named(names + ["done"])), "name one of the workflow's steps with --to", fields = {"change": path, "step": to})
     links = _links(input.get("link", []), "next")
     if links:
         merged = dict(change.get("links", {}))
@@ -171,8 +199,7 @@ def _move(found, input):
         change["notes"] = change.get("notes", []) + [note]
     change["step"] = to
     board.put(path, change, expect = found["blob"])
-    step = _step(workflow, to)
-    return {"change": path, "from": here, "step": to, "actor": step["actor"] if step != None else None}
+    return {"change": path, "from": here, "step": to, "actor": _actor(workflow, _step(workflow, to))}
 
 def next(input):
     return _move(_read_change(input["change"], "next"), input)
@@ -194,17 +221,6 @@ def _referenced(record, context, under, pointer = ""):
                 return True
     return False
 
-def _row(path):
-    """The record at `path` as `board.records` gives it, with the `board`
-    that `board.get` leaves out, or None."""
-    found = board.get(path)
-    if found == None:
-        return None
-    literal = "".join(["[" + c + "]" if c in "*?[" else c for c in found["path"].elems()])
-    for row in board.records(glob = literal):
-        return row
-    return None
-
 def _holder(change):
     notes = [note for note in change.get("notes", []) if note["step"] == change["step"]]
     if not notes:
@@ -212,55 +228,83 @@ def _holder(change):
     last = notes[-1]
     return {"at": last["at"], "by": last.get("by"), "text": last["text"]}
 
+def _refused(found):
+    """Whether the schema of the record `found` refuses it, so it may lack
+    any field."""
+    degraded = found["degraded"]
+    return found["body"] == None or (degraded != None and not degraded.startswith(DANGLING))
+
+def _warnings(records):
+    """A warning for each of `records`, which their schemas refuse."""
+    return [{
+        "path": each["path"],
+        "message": "Board cannot read it as a %s (%s), so it is left out; `board check %s` says why" % (each["type"], each["degraded"], each["path"]),
+    } for each in records]
+
 def _changes(context):
+    """The open changes of `context`, and a warning for each change, and
+    each workflow of an open one, that its schema refuses."""
     rows = []
     workflows = {}
+    refused = []
     for found in board.records(type = CHANGE):
-        change = found["body"]
-        if change == None or change["step"] in FINISHED:
+        if _refused(found):
+            refused.append(found)
             continue
-        task = change["task"]
+        change = found["body"]
+        if change["step"] in FINISHED:
+            continue
+        task = _here(found, change["task"])
         if context != None and task != context and not task.startswith(context + "/"):
             row = _row(task)
             if row == None or not _referenced(row, context, True):
                 continue
-        if change["workflow"] not in workflows:
-            workflows[change["workflow"]] = board.get(change["workflow"])
-        workflow = workflows[change["workflow"]]
-        step = _step(workflow, change["step"]) if workflow != None and workflow["body"] != None else None
+        path = _here(found, change["workflow"])
+        if path not in workflows:
+            workflow = _row(path)
+            if workflow != None and _refused(workflow):
+                refused.append(workflow)
+                workflow = None
+            workflows[path] = workflow
+        workflow = workflows[path]
+        step = _step(workflow, change["step"]) if workflow != None else None
         rows.append({
             "path": found["path"],
             "title": change["title"],
-            "workflow": change["workflow"],
+            "workflow": path,
             "task": task,
             "step": change["step"],
-            "actor": step["actor"] if step != None else None,
+            "actor": _actor(workflow, step),
             "holder": _holder(change),
         })
-    return rows
+    return rows, _warnings(refused)
 
 def _rank(found, context):
     """Where a workflow comes in the execute order: the board's own first,
-    then a mounted board's, then one stored under the context."""
+    then a mounted board's, the context's own when it is one, then one
+    stored under the context."""
     if found["board"] == "/":
         return 0
-    if found["path"].startswith(context + "/"):
+    if found["board"] != context and found["path"].startswith(context + "/"):
         return 2
     return 1
 
 def _workflows(context):
-    found = [each for each in board.records(type = WORKFLOW) if each["body"] != None]
+    """The workflows of `context`, and a warning for each one that its
+    schema refuses."""
+    stored = board.records(type = WORKFLOW)
+    warnings = _warnings([each for each in stored if _refused(each)])
+    found = [each for each in stored if not _refused(each)]
     if context == None:
         return [{
             "path": each["path"],
             "title": each["body"]["title"],
             "steps": _step_names(each),
             "execute": each["body"].get("execute", False),
-        } for each in found]
+        } for each in found], warnings
     kept = []
     for each in found:
-        stored = each["path"].startswith(context + "/")
-        if stored or _referenced(each, context, False, "/applies_to/"):
+        if each["path"].startswith(context + "/") or _referenced(each, context, False, "/applies_to/"):
             kept.append((_rank(each, context), each["path"], each))
     kept = sorted(kept, key = lambda row: (row[0], row[1]))
     marked = None
@@ -275,12 +319,14 @@ def _workflows(context):
     } for _, path, each in kept]
     if marked != None:
         rows = [row for row in rows if row["execute"]] + [row for row in rows if not row["execute"]]
-    return rows
+    return rows, warnings
 
 def list(input):
     context = input.get("context")
     if context != None:
         context = context.rstrip("/") or "/"
     if input.get("workflows", False):
-        return {"changes": None, "workflows": _workflows(context)}
-    return {"changes": _changes(context), "workflows": None}
+        workflows, warnings = _workflows(context)
+        return {"changes": None, "workflows": workflows, "warnings": warnings}
+    changes, warnings = _changes(context)
+    return {"changes": changes, "workflows": None, "warnings": warnings}

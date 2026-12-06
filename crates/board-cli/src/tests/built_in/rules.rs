@@ -4,9 +4,11 @@
 
 use super::*;
 
-/// A board that enables rules.
+/// A board that enables rules, whose `board` program is the built binary.
 fn board() -> Fixture {
-    Fixture::enabling(&["rules"])
+    let mut board = Fixture::enabling(&["rules"]);
+    board.binary = Some(crate::tests::help::binary().into());
+    board
 }
 
 /// A `rules/rule/v2` record with `requirement` and `fields`.
@@ -86,30 +88,166 @@ fn a_rule_applies_to_what_its_applies_to_names_and_to_what_its_patterns_match() 
     assert_eq!(applying(&board, "/docs/new.md"), ["/rules/docs"]);
 }
 
+/// `board`, which enables rules, with a board mounted at /boards/team that
+/// holds `files`.
+fn mounting(board: &Fixture, files: &[(&str, String)]) -> Scenario {
+    let (repository, commit) = super::repository(&["rules"], files);
+    mount(board, "boards/team.json", &repository, commit);
+    repository
+}
+
+/// An obligation says what left it owed, by its path here, and how to close
+/// it, and a standing rule says neither, even when it names `owed_by`.
 #[test]
-fn the_output_carries_the_requirement_purpose_summary_and_kind() {
+fn the_output_carries_each_field_and_what_an_obligation_owes_and_how_to_close_it() {
     let board = board();
-    board.write("AGENTS.md", "Rules.\n").write(
-        "rules/agents.json",
-        &rule(
-            "Stay short.",
-            &json!({"applies_to": ["/AGENTS.md"], "summary": "Short.", "kind": "obligation"}),
-        ),
+    let owed = json!({"applies_to": ["/AGENTS.md"], "summary": "Short.", "kind": "obligation",
+        "owed_by": "/decisions/d"});
+    let standing = json!({"applies_to": ["/AGENTS.md"], "owed_by": "/decisions/d"});
+    board
+        .write("AGENTS.md", "Rules.\n")
+        .write("rules/owed.json", &rule("Stay short.", &owed))
+        .write("rules/standing.json", &rule("Stay.", &standing));
+    let _team = mounting(
+        &board,
+        &[
+            ("AGENTS.md", "Rules.\n".to_owned()),
+            ("rules/owed.json", rule("Stay short.", &owed)),
+        ],
     );
+    let row = |rule: &str, owed_by: &str| {
+        json!({
+            "rule": rule,
+            "requirement": "Stay short.",
+            "purpose": "A test.",
+            "summary": "Short.",
+            "kind": "obligation",
+            "owed_by": owed_by,
+            "close": format!("Once the work this obligation names is committed, delete it with \
+                `board rm {rule} -m '<message naming the work>'`; merging the work does not clear it."),
+        })
+    };
     let output = board.call("rules.for-path", &["--path", "/AGENTS.md"]);
     assert_eq!(
         output,
         json!({
-            "rules": [{
-                "rule": "/rules/agents",
-                "requirement": "Stay short.",
+            "rules": [row("/rules/owed", "/decisions/d"), {
+                "rule": "/rules/standing",
+                "requirement": "Stay.",
                 "purpose": "A test.",
-                "summary": "Short.",
-                "kind": "obligation",
+                "summary": null,
+                "kind": "standing",
+                "owed_by": null,
+                "close": null,
             }],
             "warnings": [],
         })
     );
+    let output = board.call("rules.for-path", &["--path", "/boards/team/AGENTS.md"]);
+    let mounted = row("/boards/team/rules/owed", "/boards/team/decisions/d");
+    assert_eq!(output["rules"], json!([mounted]));
+}
+
+/// A JSON file's logical path leaves out `.json`, which a pattern may hold,
+/// so either spelling lists a rule of each kind, and a file that is no JSON
+/// file matches no `.json` pattern.
+#[test]
+fn a_json_file_is_matched_by_its_logical_path_and_by_its_files_name() {
+    let board = board();
+    board
+        .write("data/x.json", r#"{"a": 1}"#)
+        .write("data/LICENSE", "Text.\n")
+        .write(
+            "rules/glob.json",
+            &rule("R.", &json!({"paths": ["data/*.json"]})),
+        )
+        .write(
+            "rules/named.json",
+            &rule("R.", &json!({"applies_to": ["/data/x"]})),
+        )
+        .write(
+            "rules/mounted.json",
+            &rule("R.", &json!({"paths": ["boards/team/flows/*.json"]})),
+        );
+    let _team = mounting(
+        &board,
+        &[
+            ("flows/f.json", r#"{"a": 1}"#.to_owned()),
+            (
+                "rules/flows.json",
+                rule("R.", &json!({"paths": ["flows/*.json"]})),
+            ),
+        ],
+    );
+    for path in ["/data/x", "/data/x.json"] {
+        assert_eq!(
+            applying(&board, path),
+            ["/rules/glob", "/rules/named"],
+            "{path}"
+        );
+    }
+    assert_eq!(applying(&board, "/data/LICENSE"), Vec::<String>::new());
+    for path in ["/boards/team/flows/f", "/boards/team/flows/f.json"] {
+        let expected = ["/boards/team/rules/flows", "/rules/mounted"];
+        assert_eq!(applying(&board, path), expected, "{path}");
+    }
+    // A JSON file not written yet, by either name.
+    for path in ["/data/new", "/data/new.json"] {
+        assert_eq!(applying(&board, path), ["/rules/glob"], "{path}");
+    }
+    assert_eq!(applying(&board, "/data/new.md"), Vec::<String>::new());
+}
+
+#[test]
+fn a_file_asked_through_a_link_is_matched_as_the_file_it_leads_to_and_one_elsewhere_is_not() {
+    let board = board();
+    let link = |to: &str| json!({"$type": "board/mount/v1", "path": to}).to_string();
+    board
+        .write("data/n.md", "N.\n")
+        .write("other/n.md", "N.\n")
+        .write("alias.json", &link("/data"))
+        .write("one.json", &link("/data/n.md"))
+        .write(
+            "rules/glob.json",
+            &rule("R.", &json!({"paths": ["data/*.md"]})),
+        )
+        .write(
+            "rules/named.json",
+            &rule("R.", &json!({"applies_to": ["/data/n.md"]})),
+        )
+        .write(
+            "rules/via.json",
+            &rule("R.", &json!({"applies_to": ["/alias/n.md"]})),
+        );
+    assert_eq!(
+        applying(&board, "/alias/n.md"),
+        ["/rules/glob", "/rules/named", "/rules/via"]
+    );
+    for path in ["/data/n.md", "/one"] {
+        assert_eq!(
+            applying(&board, path),
+            ["/rules/glob", "/rules/named"],
+            "{path}"
+        );
+    }
+    // A file not written yet is where the link would put it.
+    assert_eq!(applying(&board, "/alias/new.md"), ["/rules/glob"]);
+    assert_eq!(applying(&board, "/other/n.md"), Vec::<String>::new());
+}
+
+#[test]
+fn a_path_in_a_mount_board_cannot_read_is_refused_with_why_and_one_outside_it_is_answered() {
+    let board = board();
+    board
+        .write("docs/a.md", "A.\n")
+        .write("rules/docs.json", &rule("R.", &json!({"paths": ["*.md"]})));
+    let (repository, _) = super::repository(&["rules"], &[]);
+    let gone = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+    mount(&board, "boards/team.json", &repository, gone);
+    let refused = board.refusal("rules.for-path", &["--path", "/boards/team/a.md"]);
+    assert_eq!(refused["code"], "rules::path::not_resolved");
+    assert_eq!(refused["fields"]["code"], "board::mount::commit_missing");
+    assert_eq!(applying(&board, "/docs/a.md"), ["/rules/docs"]);
 }
 
 #[test]

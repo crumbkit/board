@@ -66,9 +66,16 @@ each step, and when it `started`.
 - `list --workflows [--context <path>]` lists the workflows. With a context,
   only those whose `applies_to` names it or that are stored under it, and
   `execute` marks the one that runs it: the board's own record first, then
-  a mounted board's, then one stored under the context.
+  a mounted board's, then one stored under the context. When the context is
+  a mounted board, that board's own workflow comes before one in a
+  repository mounted inside it.
+- Either `list` leaves out a change or a workflow that its schema refuses
+  and names it in `warnings`. A record whose only fault is a reference that
+  does not resolve is still listed.
 
 A mounted board's record names paths from that board's root, so its
-reference reaches the context below the board's mount. A record that names
+reference reaches the context below the board's mount, a mounted change
+follows the workflow and the task of its own board, and a person who acts on
+a mounted workflow's step is given by the path here. A record that names
 a target outside its board through a foreign ref reaches the target's path
 in this board.

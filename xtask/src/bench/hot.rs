@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use board_model::{LogicalPath, PluginName};
 use board_ops::{Board, Expect, Plugins};
-use board_plugin::Target;
+use board_plugin::{Environment, Target};
 use serde_json::{Value, json};
 
-use super::{BenchError, failed, sample};
+use super::{BenchError, against, failed, sample};
 
 /// The suite each run is a run of.
 pub(crate) const SUITE: &str = "/suites/board-speed-ci";
@@ -175,11 +175,31 @@ pub(crate) fn enable(root: &Path) -> Result<(), BenchError> {
 /// row times is the one the bench generated.
 fn input(command: &str) -> &'static str {
     match command {
-        "rules.for-path" => r#"{"path": "/todo/tasks/t0.md"}"#,
+        FOR_PATH => r#"{"path": "/todo/tasks/t0.md"}"#,
         "tasks.available" => r#"{"repo": "/"}"#,
         "workflow.brief" => r#"{"change": "/changes/c0"}"#,
         _ => "{}",
     }
+}
+
+/// The capability that runs the running Board's `get` and `refs`.
+const FOR_PATH: &str = "rules.for-path";
+
+/// What the plugins run with: for [`FOR_PATH`], a release `board` it builds
+/// from this workspace, keeping its index under `cache`, and nothing when
+/// no row needs one.
+fn environment(budgets: &[Budget], cache: &Path) -> Result<Environment, BenchError> {
+    if !budgets.iter().any(|budget| budget.command == FOR_PATH) {
+        return Ok(Environment::default());
+    }
+    let binary = against::build(Path::new(crate::ROOT))?;
+    let binary = std::path::absolute(binary).map_err(|error| failed(&error))?;
+    Ok(Environment {
+        binary: Some(binary.into()),
+        cache: Some(cache.into()),
+        config: Some(cache.into()),
+        ..Environment::default()
+    })
 }
 
 /// Times each of `budgets` on the board at `root`, with its index in a new
@@ -193,6 +213,7 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
     let (sample, _) = sample(&checked)?;
     let plugins = Plugins {
         cache: Some(warm.path()),
+        environment: environment(budgets, warm.path())?,
         ..Plugins::default()
     };
     let mut puts = 0_usize;

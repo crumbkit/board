@@ -249,7 +249,7 @@
     },
     {
       "name": "list",
-      "description": "The open changes, each with its step, who acts on it and the latest note at that step; with --context, only those whose task sits under the context or references it. With --workflows, the workflows instead, with --context only those whose applies_to names the context or that are stored under it, the execute one marked: the board's own first, then a mounted board's, then the repository's own.",
+      "description": "The open changes, each with its step, who acts on it and the latest note at that step; with --context, only those whose task sits under the context or references it. With --workflows, the workflows instead, with --context only those whose applies_to names the context or that are stored under it, the execute one marked: the board's own first, then a mounted board's, then the repository's own. A change or workflow that its schema refuses is left out and named in warnings.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -270,7 +270,8 @@
         "type": "object",
         "required": [
           "changes",
-          "workflows"
+          "workflows",
+          "warnings"
         ],
         "additionalProperties": false,
         "properties": {
@@ -376,6 +377,26 @@
                 "execute": {
                   "type": "boolean",
                   "description": "Whether it is the execute workflow: with --context the first by precedence that sets execute, else its own execute."
+                }
+              }
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "description": "Each change or workflow left out because its schema refuses it.",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "message"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
                 }
               }
             }

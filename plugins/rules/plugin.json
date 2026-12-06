@@ -23,7 +23,7 @@
   "capabilities": [
     {
       "name": "for-path",
-      "description": "Every rules/rule/v1 or v2 whose applies_to names the path or one of whose paths, SQLite GLOB patterns from the root of the board that holds the rule, matches it. A rule whose pattern is malformed is left out and named in warnings.",
+      "description": "Every rules/rule/v1 or v2 whose applies_to names the path or one of whose paths, SQLite GLOB patterns from the root of the board that holds the rule, matches it. A path through a link is matched as the file it leads to, and a JSON file with and without its .json. A rule whose pattern is malformed is left out and named in warnings.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -56,7 +56,9 @@
                 "requirement",
                 "purpose",
                 "summary",
-                "kind"
+                "kind",
+                "owed_by",
+                "close"
               ],
               "additionalProperties": false,
               "properties": {
@@ -80,6 +82,20 @@
                 "kind": {
                   "type": "string",
                   "description": "standing or obligation."
+                },
+                "owed_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The record of what left an obligation owed, by its path; null when it names none and for a standing rule."
+                },
+                "close": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "How to close an obligation; null for a standing rule."
                 }
               }
             }
@@ -113,5 +129,34 @@
         "openWorldHint": false
       }
     }
-  ]
+  ],
+  "programs": {
+    "get": {
+      "program": "board",
+      "args": [
+        "get",
+        "--json",
+        "--fields",
+        "location",
+        {
+          "name": "path",
+          "kind": "path"
+        }
+      ]
+    },
+    "refs": {
+      "program": "board",
+      "args": [
+        "refs",
+        "--missing",
+        "--json",
+        "--limit",
+        "1",
+        {
+          "name": "path",
+          "kind": "path"
+        }
+      ]
+    }
+  }
 }

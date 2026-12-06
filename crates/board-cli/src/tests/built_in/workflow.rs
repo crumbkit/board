@@ -628,6 +628,213 @@ fn a_mounted_workflow_and_task_reach_a_context_outside_the_mount_through_a_forei
     }
 }
 
+/// A board that mounts another at /boards/team, each with its own workflow
+/// at /workflows/development. The team's change /changes/team-change is at
+/// the team's first step.
+fn board_with_a_teams_change() -> (Fixture, Scenario) {
+    let board = board();
+    let workflow = json!({"$type": "workflow/workflow/v1", "title": "Team", "steps": [
+        {"name": "plan", "actor": "/people/ana", "brief": "The team plans {task}."},
+        {"name": "ship", "actor": "agent", "brief": "The team ships."},
+    ]});
+    let change = json!({"$type": "changes/change/v3", "title": "Team change",
+        "workflow": "/workflows/development", "task": "/projects/x/tasks/t.md",
+        "step": "plan", "started": "2026-12-05T00:00:00Z"});
+    let (repository, commit) = repository(
+        &["tasks", "workflow"],
+        &[
+            ("people/ana.md", "# Ana\n".to_owned()),
+            ("projects/x/tasks/t.md", task("Team change", "")),
+            ("workflows/development.json", workflow.to_string()),
+            ("changes/team-change.json", change.to_string()),
+        ],
+    );
+    mount(&board, "boards/team.json", &repository, commit);
+    (board, repository)
+}
+
+/// A record names paths from the root of the board that holds it, so a
+/// mounted change follows its own board's workflow and not the one at the
+/// same path here, and a change here still follows the one here.
+#[test]
+fn brief_and_list_read_a_mounted_changes_workflow_task_and_actor_from_its_own_board() {
+    let (board, _team) = board_with_a_teams_change();
+    let path = "/boards/team/changes/team-change";
+    let task = "/boards/team/projects/x/tasks/t.md";
+    let output = board.call("workflow.brief", &["--change", path]);
+    assert_eq!(output["actor"], "/boards/team/people/ana");
+    let brief = output["brief"].as_str().unwrap();
+    assert!(
+        brief.contains(&format!("The team plans {task}.")),
+        "{brief}"
+    );
+    assert!(brief.contains(&format!("Task: {task}, ")), "{brief}");
+
+    start(&board, &[]);
+    let own = board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
+    assert_eq!(own["actor"], "owner");
+
+    let team = json!({"path": path, "title": "Team change",
+        "workflow": "/boards/team/workflows/development", "task": task,
+        "step": "plan", "actor": "/boards/team/people/ana", "holder": null});
+    let output = board.call("workflow.list", &[]);
+    assert_eq!(output["changes"][0], team);
+    assert_eq!(output["changes"][1]["actor"], "owner");
+    for (context, changes) in [
+        ("/boards/team/projects/x", json!([team])),
+        ("/projects/x", json!([])),
+    ] {
+        let output = board.call("workflow.list", &["--context", context]);
+        assert_eq!(output["changes"], changes, "{context}");
+    }
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test checks out the mounted board's commit with git"
+)]
+fn next_moves_a_mounted_change_through_its_own_boards_steps_and_refuses_a_step_only_this_board_has()
+{
+    let (board, team) = board_with_a_teams_change();
+    // A write through the mount needs the team's working tree to hold its
+    // commit, and a git identity to commit as.
+    let checked_out = std::process::Command::new("git")
+        .args(["reset", "--quiet", "--hard"])
+        .current_dir(team.identified().workdir())
+        .status()
+        .unwrap();
+    assert!(checked_out.success());
+    let path = "/boards/team/changes/team-change";
+    let refused = board.refusal("workflow.next", &["--change", path, "--to", "build"]);
+    assert_eq!(refused["code"], "workflow::next::no_step");
+    let message = refused["message"].as_str().unwrap();
+    assert!(
+        message.contains("/boards/team/workflows/development has no step build; give plan, ship"),
+        "{message}"
+    );
+    let moved = board.call("workflow.next", &["--change", path]);
+    assert_eq!(
+        moved,
+        json!({"change": path, "from": "plan", "step": "ship", "actor": "agent"})
+    );
+    let written = &team.head().unwrap().files["changes/team-change.json"];
+    let written: Value = serde_json::from_slice(written).unwrap();
+    assert_eq!(written["step"], "ship");
+    assert_eq!(written["workflow"], "/workflows/development");
+}
+
+/// The actor of a mounted workflow's step is a path from that board's root,
+/// whichever board holds the change.
+#[test]
+fn a_change_here_that_follows_a_mounted_workflow_names_its_actor_by_the_path_here() {
+    let (board, _team) = board_with_a_teams_change();
+    let started = board.call(
+        "workflow.start",
+        &[
+            "--task",
+            "/tasks/fix-the-sync.md",
+            "--workflow",
+            "/boards/team/workflows/development",
+        ],
+    );
+    assert_eq!(started["actor"], "/boards/team/people/ana");
+    let path = "/changes/fix-the-sync";
+    let brief = board.call("workflow.brief", &["--change", path]);
+    assert_eq!(brief["actor"], "/boards/team/people/ana");
+    let stayed = board.call("workflow.next", &["--change", path, "--stay"]);
+    assert_eq!(stayed["actor"], "/boards/team/people/ana");
+    let moved = board.call("workflow.next", &["--change", path]);
+    assert_eq!(moved["actor"], "agent");
+}
+
+#[test]
+fn list_names_a_record_its_schema_refuses_in_warnings_and_lists_the_others_and_one_that_dangles() {
+    let board = board();
+    start(&board, &[]);
+    let change = |fields: Value| {
+        record(
+            json!({"$type": "changes/change/v3", "title": "C", "task": "/tasks/fix-the-sync.md",
+                "workflow": "/workflows/development", "started": "2026-12-05T00:00:00Z"}),
+            &fields,
+        )
+    };
+    board
+        .write("changes/no-step.json", &change(json!({})))
+        .write(
+            "changes/dangles.json",
+            &change(json!({"step": "plan", "task": "/tasks/gone.md"})),
+        )
+        .write(
+            "changes/on-broken.json",
+            &change(json!({"step": "do", "workflow": "/workflows/broken"})),
+        )
+        .write(
+            "workflows/broken.json",
+            r#"{"$type": "workflow/workflow/v1", "steps": [{"actor": "agent"}]}"#,
+        )
+        .write("workflows/dangles.json", &executing("D", &["/gone"]));
+    let listed = |output: &Value, kind: &str| -> Vec<String> {
+        (output[kind].as_array().unwrap().iter())
+            .map(|row| row["path"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let output = board.call("workflow.list", &[]);
+    assert_eq!(
+        listed(&output, "changes"),
+        [
+            "/changes/dangles",
+            "/changes/fix-the-sync",
+            "/changes/on-broken"
+        ]
+    );
+    assert_eq!(output["changes"][2]["actor"], Value::Null);
+    assert_eq!(
+        listed(&output, "warnings"),
+        ["/changes/no-step", "/workflows/broken"]
+    );
+    for flags in [
+        vec!["--workflows"],
+        vec!["--workflows", "--context", "/workflows"],
+    ] {
+        let output = board.call("workflow.list", &flags);
+        let mut paths = listed(&output, "workflows");
+        paths.sort();
+        assert_eq!(paths, ["/workflows/dangles", "/workflows/development"]);
+        assert_eq!(listed(&output, "warnings"), ["/workflows/broken"]);
+    }
+    board.delete("changes/no-step.json");
+    board.delete("changes/on-broken.json");
+    board.delete("workflows/broken.json");
+    assert_eq!(board.call("workflow.list", &[])["warnings"], json!([]));
+}
+
+/// For a context that is a mounted board, that board's own workflow comes
+/// before one in a repository mounted inside it, which is marked once the
+/// board has none.
+#[test]
+fn a_mounted_boards_own_workflow_is_marked_before_one_in_a_repository_mounted_inside_it() {
+    for (own, marked) in [
+        (true, "/boards/team/workflows/dev"),
+        (false, "/boards/team/repos/app/workflows/app"),
+    ] {
+        let board = board();
+        let (app, at) = repository(
+            &["workflow"],
+            &[("workflows/app.json", executing("App", &[]))],
+        );
+        let mut files = vec![("repos/app.json", mount_of(&app.path(), at))];
+        if own {
+            files.push(("workflows/dev.json", executing("Dev", &[])));
+        }
+        let (team, commit) = repository(&["workflow"], &files);
+        mount(&board, "boards/team.json", &team, commit);
+        let listed = workflows(&board, &["--context", "/boards/team"]);
+        assert_eq!(listed[0], (marked.to_owned(), true), "{listed:?}");
+        assert_eq!(listed.len(), if own { 2 } else { 1 }, "{listed:?}");
+    }
+}
+
 #[test]
 fn a_board_listing_the_former_names_changes_and_github_reaches_the_workflow_plugin() {
     let board = Fixture::enabling(&[]);

@@ -1089,6 +1089,62 @@ fn the_query_reads_a_blocked_change_as_active_until_it_is_done_or_dropped() {
     assert_eq!(work, expected);
 }
 
+/// A `changes/change/v3` holds `step`, a step of its workflow or `done` or
+/// `dropped`, in place of the phase of an earlier version. A question that
+/// blocks one at a step is critical, and `plans.sweep` offers to withdraw
+/// only a question whose change has ended. A `phase` in a v3 record is no
+/// state of it.
+#[test]
+fn a_question_blocking_a_v3_change_is_critical_at_any_step_and_swept_once_the_change_ends() {
+    let change = |fields: Value| {
+        let mut change = json!({"$type": "changes/change/v3", "title": "Work"});
+        (change.as_object_mut().unwrap()).extend(fields.as_object().unwrap().clone());
+        Value::String(change.to_string())
+    };
+    let blocking = |name: &str| {
+        body(
+            "2026-10-01T09:00:00Z",
+            &json!({"blocks": format!("/changes/{name}")}),
+        )
+    };
+    let (_scenario, board) = plans_board(&[
+        ("changes/done", change(json!({"step": "done"}))),
+        ("changes/dropped", change(json!({"step": "dropped"}))),
+        ("changes/going", change(json!({"step": "write-it"}))),
+        ("changes/stepless", change(json!({"phase": "build"}))),
+        ("projects/a/questions/done", blocking("done")),
+        ("projects/a/questions/dropped", blocking("dropped")),
+        ("projects/a/questions/going", blocking("going")),
+        ("projects/a/questions/stepless", blocking("stepless")),
+    ]);
+    let at = |name: &str| format!("/projects/a/questions/{name}");
+    assert_eq!(
+        work_of(&board),
+        [
+            (at("done"), json!("done")),
+            (at("dropped"), json!("dropped")),
+            (at("going"), json!("active")),
+            (at("stepless"), Value::Null),
+        ]
+    );
+    let call = |target: &str| {
+        let target: Target = target.parse().unwrap();
+        let report = board.call(&target, b"{}", &Plugins::default()).unwrap();
+        report.output
+    };
+    let listed =
+        |output: &Value, kind: &str| -> Vec<Value> { output[kind].as_array().unwrap().clone() };
+    let critical: Vec<Value> = (listed(&call("plans.open"), "questions").into_iter())
+        .filter(|question| question["critical"] == json!(true))
+        .map(|question| question["path"].clone())
+        .collect();
+    assert_eq!(critical, [json!(at("going"))]);
+    let swept: Vec<Value> = (listed(&call("plans.sweep"), "withdrawn").into_iter())
+        .map(|question| question["path"].clone())
+        .collect();
+    assert_eq!(swept, [json!(at("done")), json!(at("dropped"))]);
+}
+
 /// A task is a Markdown file whose frontmatter is the record. An open task
 /// is active, and a done or dropped one is given as it is.
 #[test]

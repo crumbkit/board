@@ -12,7 +12,8 @@ that states a requirement on some files and why it exists.
 
 Run `board rules for-path --path <file>` in the board that holds or mounts
 the file, with the file's board path, such as `/repos/app/src/main.rs`.
-Follow each rule it lists. A rule named in `warnings` has a malformed
+Follow each rule it lists. When one is an obligation your work settles, do
+what its `close` says. A rule named in `warnings` has a malformed
 pattern; tell the person who owns it.
 
 ## Write a rule
