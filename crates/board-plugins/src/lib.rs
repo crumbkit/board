@@ -18,8 +18,6 @@ macro_rules! built_in {
             &board_plugin_boundary::Boundary,
             #[cfg(feature = "changes")]
             &board_plugin_changes::Changes,
-            #[cfg(feature = "evals")]
-            &board_plugin_evals::Evals,
             #[cfg(feature = "github")]
             &board_plugin_github::Github,
             #[cfg(feature = "handoff")]
@@ -28,8 +26,6 @@ macro_rules! built_in {
             &board_plugin_plans::Plans,
             #[cfg(feature = "projects")]
             &board_plugin_projects::Projects,
-            #[cfg(feature = "prompts")]
-            &board_plugin_prompts::Prompts,
             #[cfg(feature = "rules")]
             &board_plugin_rules::Rules,
             #[cfg(feature = "runs")]
