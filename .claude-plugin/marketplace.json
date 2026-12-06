@@ -5,10 +5,6 @@
   },
   "plugins": [
     {
-      "name": "board-rules",
-      "source": "./plugins/rules/claude-code"
-    },
-    {
       "name": "board-runs",
       "source": "./plugins/runs/claude-code"
     },
@@ -21,16 +17,8 @@
       "source": "./plugins/artifacts/claude-code"
     },
     {
-      "name": "board-changes",
-      "source": "./plugins/changes/claude-code"
-    },
-    {
       "name": "board-handoff",
       "source": "./plugins/handoff/claude-code"
-    },
-    {
-      "name": "board-workflow",
-      "source": "./plugins/workflow/claude-code"
     }
   ],
   "description": "Claude Code mods of Board and its plugins."

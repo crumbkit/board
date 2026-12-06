@@ -1,9 +1,0 @@
-{
-  "name": "board-rules",
-  "version": "0.10.0",
-  "description": "Names the board rules on each Claude Code session's repository, and gives a rule's requirement before an edit of a file it covers lands.",
-  "types": "./types/index.d.ts",
-  "author": {
-    "name": "crumbkit"
-  }
-}

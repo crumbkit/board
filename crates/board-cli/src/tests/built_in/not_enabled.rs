@@ -155,21 +155,6 @@ fn a_call_refused_in_a_linked_worktree_names_the_known_board_that_mounts_it_and_
 }
 
 #[test]
-fn a_github_push_refused_in_a_linked_worktree_names_the_known_board_and_pushes_nothing() {
-    let worktree = Worktree::new();
-    let mounts = worktree.mounting(&["github"]);
-    worktree.list(&[&mounts]);
-    let refused = worktree.run(&["github", "push"]);
-    let failure = not_enabled(&refused, "github");
-    let hint = failure["recovery"]["text"].as_str().unwrap();
-    let through = format!("`board --board {} call github.push`", mounts.path());
-    assert!(hint.contains(&through), "{hint}");
-    assert!(!hint.contains("plugin enable"), "{hint}");
-    // No plugin process ran, so no git push did.
-    assert_eq!(failure.get("stderr"), None, "{failure}");
-}
-
-#[test]
 fn two_known_boards_that_mount_the_repository_and_enable_the_plugin_are_both_named() {
     let worktree = Worktree::new();
     let (one, two) = (worktree.mounting(&["plans"]), worktree.mounting(&["plans"]));

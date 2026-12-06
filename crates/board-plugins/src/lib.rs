@@ -14,22 +14,14 @@ macro_rules! built_in {
             &board_plugin_artifacts::Artifacts,
             #[cfg(feature = "autosync")]
             &board_plugin_autosync::Autosync,
-            #[cfg(feature = "changes")]
-            &board_plugin_changes::Changes,
-            #[cfg(feature = "github")]
-            &board_plugin_github::Github,
             #[cfg(feature = "handoff")]
             &board_plugin_handoff::Handoff,
             #[cfg(feature = "plans")]
             &board_plugin_plans::Plans,
-            #[cfg(feature = "rules")]
-            &board_plugin_rules::Rules,
             #[cfg(feature = "runs")]
             &board_plugin_runs::Runs,
             #[cfg(feature = "tasks")]
             &board_plugin_tasks::Tasks,
-            #[cfg(feature = "workflow")]
-            &board_plugin_workflow::Workflow,
             $($folder,)*
         ])
     };

@@ -70,10 +70,8 @@ gives, which reads the path with `Host::get_each` and is otherwise
 `ensure`.
 
 `github/pull/v2` and `github/issue/v2` name their repository this way, in
-`repository` (plugins/github/README.md). `github ref`, `pr-create` and
-`issue-create` add the line to the batch that writes the pull or issue
-record, and `github migrate --apply` adds it to the batch of the first type
-that names the repository.
+`repository`. The workflow plugin ships their schemas so stored records
+stay valid, and no capability writes them.
 
 `board repo add <remote>` writes the record from any remote form, and
 `board repo add --from <dir>` reads the origin of the clone that holds the

@@ -39,7 +39,6 @@ filter = '''
     test(=tests::recoveries::every_hint_leads_within_three_hops_to_success_or_advice_and_changes_no_shared_board)
   | test(=tests::recoveries::every_refusal_has_a_twin_one_word_apart_that_succeeds)
   | test(=tests::consistency::a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_a_sequence)))
-| (package(board-plugin-rules) & test(=for_paths::tests::seven_hundred_patterns_in_distinct_folders_give_the_answer_the_per_path_reading_gave))
 | (binary_id(xtask::bench) & test(=bench_hot_times_each_budgeted_command_on_a_board_with_open_changes_and_prints_a_ci_run))
 '''
 priority = 50
@@ -103,7 +102,6 @@ filter = '''
     test(=tests::recoveries::every_hint_leads_within_three_hops_to_success_or_advice_and_changes_no_shared_board)
   | test(=tests::recoveries::every_refusal_has_a_twin_one_word_apart_that_succeeds)
   | test(=tests::consistency::a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_a_sequence)))
-| (package(board-plugin-rules) & test(=for_paths::tests::seven_hundred_patterns_in_distinct_folders_give_the_answer_the_per_path_reading_gave))
 | (binary_id(xtask::bench) & test(=bench_hot_times_each_budgeted_command_on_a_board_with_open_changes_and_prints_a_ci_run))
 '''
 priority = 0

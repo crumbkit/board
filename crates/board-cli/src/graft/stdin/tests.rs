@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::listed;
 
-/// A schema shaped like `changes.plan`'s input: two flags and three
+/// A schema shaped like a plan-writing capability's input: two flags and three
 /// properties that go only on stdin, one of them through a `$ref`.
 fn plan_like() -> Value {
     json!({

@@ -14,11 +14,6 @@ const SHIPPED_DOCS: &[(&str, &str, &str)] = &[("evals", "plugins/runs/README.md"
 /// skill sends its reader to.
 const GUIDE: &str = "guide";
 
-/// A skill's default workflow, beside its SKILL.md. The workflow plugin
-/// compiles it in and an agent reaches it only through `board workflow
-/// for-skill`, so no installed skill folder holds it.
-const WORKFLOW: &str = "workflow.json";
-
 /// A file a skill ships: its path within the skill and its path on disk.
 pub(crate) type Shipped = (PathBuf, PathBuf);
 
@@ -33,8 +28,7 @@ pub(crate) type Found = (String, String, PathBuf, Vec<Shipped>);
 /// each leaf `guide::leaves` finds under its `guide/` directory as
 /// `guide/<path>`, and the
 /// plugin's rows of `SHIPPED_DOCS`; a skill in
-/// `plugins/<plugin>/skills/<skill>/` ships every file in its directory but
-/// its `workflow.json`.
+/// `plugins/<plugin>/skills/<skill>/` ships every file in its directory.
 /// A row of `SHIPPED_DOCS` whose document is missing fails the build.
 pub(crate) fn found(
     plugins: &Path,
@@ -78,7 +72,6 @@ pub(crate) fn found(
             let files = files
                 .into_iter()
                 .map(|file| (file.strip_prefix(&skill).unwrap_or(&file).to_owned(), file))
-                .filter(|(within, _)| within != Path::new(WORKFLOW))
                 .collect();
             found.push((
                 skill_name.into_owned(),

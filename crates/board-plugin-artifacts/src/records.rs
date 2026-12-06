@@ -88,6 +88,7 @@ impl Accepts for Work {
     const TYPES: &'static [&'static str] = &[
         "changes/change/v1",
         "changes/change/v2",
+        "changes/change/v3",
         "tasks/task/v2",
         "tasks/task/v3",
     ];

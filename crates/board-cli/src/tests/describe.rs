@@ -793,7 +793,7 @@ fn a_boolean_flag_is_described_with_an_optional_true_or_false_value() {
 
 #[test]
 fn a_string_array_input_of_a_built_in_capability_is_a_flag_that_takes_many_values() {
-    let (board, data) = enabling(r#""tasks", "changes""#);
+    let (board, data) = enabling(r#""tasks", "workflow""#);
     let (rows, ..) = capability_rows(&board, &data);
     let flag = |path: &str, name: &str| -> Option<Value> {
         let arguments = row(&rows, path)["arguments"].as_array().unwrap();
@@ -803,8 +803,8 @@ fn a_string_array_input_of_a_built_in_capability_is_a_flag_that_takes_many_value
         ("board call tasks.add", "--after"),
         ("board call tasks.add", "--contexts"),
         ("board call tasks.add", "--refs"),
-        ("board call changes.plan", "--paths"),
-        ("board call changes.plan", "--uses"),
+        ("board call workflow.start", "--link"),
+        ("board call workflow.next", "--link"),
     ] {
         let found = flag(path, name).unwrap_or_else(|| panic!("no {name} on {path}"));
         assert_eq!(found["many"], true, "{path} {name}");
@@ -813,7 +813,4 @@ fn a_string_array_input_of_a_built_in_capability_is_a_flag_that_takes_many_value
         flag("board call tasks.add", "--title").unwrap()["many"],
         false
     );
-    for name in ["--considered", "--owed"] {
-        assert!(flag("board call changes.plan", name).is_none(), "{name}");
-    }
 }

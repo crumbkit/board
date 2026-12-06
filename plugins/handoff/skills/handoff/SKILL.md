@@ -7,11 +7,13 @@ description: 'Hand work off so nothing lives only in a session, and keep typed h
 
 ## Steps
 
-The steps of a handoff are this skill's workflow, which a board may
-replace with its own at `/flows/skills/handoff`. The `board-workflow` mod
-adds them to the session when this skill loads, naming where they came
-from. Without the mod, `board workflow for-skill --skill handoff` prints
-them.
+### A worker hands off
+
+Hand off now, before any other work, so nothing lives only in this session. 1. Commit and push every branch in each checkout you or your agents used, unfinished work included as a draft pull request or a branch named `wip-<topic>`. Then `git status --short` and `git log @{u}..` must print nothing in each checkout; name in your record anything you could not push, and why. 2. Record state in the board that owns the work: plans, decisions, questions, reviews and runs as their own records, and the status and next step in the change record, or in the task when there is no change. Where `board plugin list` shows handoff enabled, write the handoff record with `board handoff write`. 3. Send the lead one line that names a board path and the command that resumes it, and nothing else: `handoff: <board path> — resume: <command>`. State belongs in the board, never in the line. When no lead exists, such as a session that works alone, give the line to the person who started the session. 4. End your last message with the line `READY TO ARCHIVE`. A worker that waits on the owner hands off first and says in its board record what it waits on.
+
+### The lead collects
+
+Keep one lead handoff record that describes the state now: each worker's one-line handoff, what waits on the owner, what lands next, and the standing instructions a new lead needs. Where `board plugin list` shows handoff enabled, write it with `board handoff write --kind handoff --subject /projects/lead --role lead`. Rewrite the whole record each time a worker reports, a pull request lands or the owner decides something; never append a dated update. Keep it within 8,000 bytes: what landed stays in git history and in the change, pull request and decision records, and the record keeps only what a new lead acts on. Before you accept a worker's handoff, check that `git ls-remote origin <branch>` returns the head its record states for each branch it names, and send back a worker whose check fails. End the record with one line that a new lead can be given to take over.
 
 ## Records
 
@@ -23,7 +25,7 @@ role is `current`; the ones it replaced are `superseded` and name it in
 
 The `board handoff` commands work only in a board whose `board plugin list`
 shows `handoff` enabled. Elsewhere they are refused with
-`board::plugin::not_enabled`; record state there as the workflow's steps
+`board::plugin::not_enabled`; record state there as the steps above
 say, without a handoff record. Enabling the plugin is the owner's step, so
 never run `board plugin enable handoff` yourself.
 
@@ -44,7 +46,7 @@ never run `board plugin enable handoff` yourself.
 ### Write one
 
 Write with `board handoff write` only where `board plugin list` shows
-`handoff` enabled; otherwise record state as the workflow's steps say.
+`handoff` enabled; otherwise record state as the steps above say.
 
 ```bash
 board handoff write --kind handoff --subject /projects/lead --role lead \

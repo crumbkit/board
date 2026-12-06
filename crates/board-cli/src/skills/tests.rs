@@ -60,7 +60,7 @@ fn every_skill_directory_under_plugins_is_embedded_in_a_build_with_every_feature
     }
     let embedded: BTreeSet<String> = SKILLS.iter().map(|skill| skill.name.to_owned()).collect();
     assert_eq!(embedded, found);
-    assert!(found.contains("understanding-check") && found.contains("changes"));
+    assert!(found.contains("handoff") && found.contains("workflow"));
 }
 
 #[test]
@@ -69,19 +69,9 @@ fn a_plugins_own_skill_embeds_its_skill_and_readme_and_a_skills_folder_embeds_it
         let skill = SKILLS.iter().find(|skill| skill.name == name).unwrap();
         skill.files.iter().map(|(path, _)| *path).collect()
     };
-    assert_eq!(
-        files("changes"),
-        [
-            "SKILL.md",
-            "README.md",
-            "guide/build.md",
-            "guide/land.md",
-            "guide/owner.md",
-            "guide/plan.md"
-        ]
-    );
-    assert_eq!(files("github"), ["SKILL.md", "README.md"]);
-    assert_eq!(files("understanding-check"), ["SKILL.md"]);
+    assert_eq!(files("workflow"), ["SKILL.md", "README.md"]);
+    assert_eq!(files("rules"), ["SKILL.md", "README.md"]);
+    assert_eq!(files("handoff"), ["SKILL.md"]);
 }
 
 #[test]
@@ -96,12 +86,13 @@ fn every_embedded_skill_names_the_plugin_directory_it_was_found_in() {
         let found = own.filter(|own| own.is_file()).unwrap_or(nested);
         assert!(found.is_file(), "{} in plugin {}", skill.name, skill.plugin);
     }
-    let changes = SKILLS.iter().find(|skill| skill.name == "changes").unwrap();
-    assert_eq!(changes.plugin, "changes");
-    let check = SKILLS
+    let workflow = SKILLS
         .iter()
-        .find(|skill| skill.name == "understanding-check");
-    assert_eq!(check.unwrap().plugin, "changes");
+        .find(|skill| skill.name == "workflow")
+        .unwrap();
+    assert_eq!(workflow.plugin, "workflow");
+    let handoff = SKILLS.iter().find(|skill| skill.name == "handoff");
+    assert_eq!(handoff.unwrap().plugin, "handoff");
 }
 
 #[test]

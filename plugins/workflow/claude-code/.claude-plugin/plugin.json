@@ -1,8 +1,0 @@
-{
-  "name": "board-workflow",
-  "version": "0.1.1",
-  "description": "Adds the workflow that goes with a skill, from board workflow for-skill, to a Claude Code session when the skill loads: the board's own copy, else the default Board ships.",
-  "author": {
-    "name": "crumbkit"
-  }
-}

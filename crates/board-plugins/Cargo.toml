@@ -11,31 +11,25 @@ rust-version.workspace = true
 artifacts = ["dep:board-plugin-artifacts"]
 autosync = ["dep:board-plugin-autosync"]
 boundary = []
-changes = ["dep:board-plugin-changes"]
 evals = []
-github = ["dep:board-plugin-github"]
 handoff = ["dep:board-plugin-handoff"]
 plans = ["dep:board-plugin-plans"]
 projects = []
 prompts = []
 review = []
-rules = ["dep:board-plugin-rules"]
+rules = []
 runs = ["dep:board-plugin-runs"]
 tasks = ["dep:board-plugin-tasks"]
-workflow = ["dep:board-plugin-workflow"]
+workflow = []
 
 [dependencies]
 board-ops.workspace = true
 board-plugin-artifacts = { workspace = true, optional = true }
 board-plugin-autosync = { workspace = true, optional = true }
-board-plugin-changes = { workspace = true, optional = true }
-board-plugin-github = { workspace = true, optional = true }
 board-plugin-handoff = { workspace = true, optional = true }
 board-plugin-plans = { workspace = true, optional = true }
-board-plugin-rules = { workspace = true, optional = true }
 board-plugin-runs = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }
-board-plugin-workflow = { workspace = true, optional = true }
 
 [build-dependencies]
 serde_json.workspace = true
