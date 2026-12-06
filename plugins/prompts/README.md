@@ -108,8 +108,10 @@ an eval's evidence, is not counted.
 - `prompts::prompt::outside_scope`: the prompt is in a mount, or reached
   through one, and not in the board's own tree.
 - `prompts::prompt::not_prompt`: the record is not a valid
-  `prompts/prompt/v1` under a `prompts/` directory. `fields.code` holds
-  Board's code for it, and `board check <path>` says what is wrong.
+  `prompts/prompt/v1` under a `prompts/` directory, or the file is one Board
+  cannot read as a record, such as one whose frontmatter does not parse.
+  `fields.code` holds Board's code for it, and `board check <path>` says what
+  is wrong.
 - `prompts::runs_in::invalid`: the rendered `runs_in` is not an `owner/name`,
   or not an absolute path without a `..` segment. `fields.inputs` names the
   inputs it used.

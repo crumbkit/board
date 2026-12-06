@@ -214,6 +214,20 @@ def _in_prompts(path):
     """Whether a folder of `path`, not the file itself, is named `prompts`."""
     return "prompts" in path.split("/")[:-1]
 
+def _not_prompt(path, at, kind, code):
+    """Refuse `path` as no valid prompt, naming its type and Board's code."""
+    refuse(
+        "prompts::prompt::not_prompt",
+        "{} is not a valid {} under a prompts/ directory (type {}, code {}); run `board check {}` to see what is wrong".format(
+            path,
+            PROMPT,
+            kind or "none",
+            code or "none",
+            at,
+        ),
+        fields = {"path": path, "code": code},
+    )
+
 def get(input):
     path = input["path"]
     at = "/" + path.lstrip("/")
@@ -225,6 +239,11 @@ def get(input):
             fields = {"path": path},
         )
     rows = [row for row in board.records(glob = _glob_literal(at)) if row["path"] == at]
+    if not rows and found["degraded"] != None:
+        # Board indexes a file it cannot read as a record, such as one whose
+        # frontmatter does not parse, as a plain file, so the records view
+        # has no row for it. Wherever it is, it is no prompt.
+        _not_prompt(path, at, None, found["degraded"])
     if not rows or rows[0]["repo"] != "worktree":
         refuse(
             "prompts::prompt::outside_scope",
@@ -234,17 +253,7 @@ def get(input):
     row = rows[0]
     code = row["degraded"]
     if row["type"] != PROMPT or (code != None and code not in TREE_CODES) or not _in_prompts(at):
-        refuse(
-            "prompts::prompt::not_prompt",
-            "{} is not a valid {} under a prompts/ directory (type {}, code {}); run `board check {}` to see what is wrong".format(
-                path,
-                PROMPT,
-                row["type"] or "none",
-                code or "none",
-                at,
-            ),
-            fields = {"path": path, "code": code},
-        )
+        _not_prompt(path, at, row["type"], code)
     record = row["body"]
     declared = record.get("inputs") or {}
     given = input.get("inputs") or {}

@@ -260,6 +260,29 @@ fn a_file_outside_a_prompts_directory_or_not_a_valid_prompt_is_refused_naming_it
 }
 
 #[test]
+fn a_prompts_file_whose_frontmatter_does_not_parse_is_not_a_prompt_and_a_parsing_one_is_admitted() {
+    let board = board();
+    board
+        .write("prompts/good.md", &prompt("Good", "", &json!({})))
+        .write(
+            "prompts/broken.md",
+            "---\n$type: prompts/prompt/v1\na: 1\na: 2\n---\nBody.\n",
+        );
+    let empty = json!({});
+    assert_eq!(get_code(&board, &given("/prompts/good.md", &empty)), None);
+    let refused = get_refusal(&board, &given("/prompts/broken.md", &empty));
+    assert_eq!(refused["code"], "prompts::prompt::not_prompt");
+    assert_eq!(refused["fields"]["code"], "board::frontmatter::parse");
+    assert_eq!(refused["fields"]["path"], "/prompts/broken.md");
+    let message = refused["message"].as_str().unwrap();
+    assert!(
+        message.contains("board::frontmatter::parse")
+            && message.contains("run `board check /prompts/broken.md`"),
+        "{message}"
+    );
+}
+
+#[test]
 fn a_prompt_in_a_mount_is_outside_scope_and_the_same_prompt_in_the_boards_tree_is_admitted() {
     let board = board();
     mounted(&board, "notes", &[("prompts/review-pr.md", review())]);
