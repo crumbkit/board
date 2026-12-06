@@ -26,6 +26,20 @@
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
+- A record in a mount can name a target outside the mount through a
+  foreign ref: a `board/foreign/v1` record at `/foreign/<slug>` in the
+  mount's tree that holds the target's board URI, its blob and when that
+  blob was seen. `board foreign add <target> --into <path>` prints the path
+  the record stores and writes the ref once. `board foreign list` gives
+  each ref's target as `same`, `changed`, `missing` or `unreachable`; a
+  missing or unreachable target lists first and the command exits 1.
+  `board foreign seen` records each target's blob now and prints the
+  commit; one path it cannot mark refuses the whole command. `board refs`
+  adds ` foreign=<state>` to a `from` line that reaches a ref. In
+  Starlark, `board.foreign(target, into)` queues the ref, and `board.get`
+  and `board.refs` give its state. A refused add is
+  `board::foreign::not_found`, `folder`, `unnamed_board` or `taken`.
+  Nothing needs running in a board to use them.
 - Board refreshes a built-in plugin's schemas in a board when a release
   changes or adds them: a call of the plugin, or a put of a record of one of
   its types, writes each absent or stale copy, stamped with the running

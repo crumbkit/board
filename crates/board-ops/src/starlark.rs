@@ -23,6 +23,7 @@ pub use load::{
     Loaded, Origin as CodeOrigin, Shipped, in_board, record_path, shipped_code, source_path, writes,
 };
 pub use record::{Capability as CodeCapability, PluginRecord};
+pub(crate) use run::MOUNTS;
 pub use run::{Offered, Ran, run, run_shipped};
 
 #[cfg(test)]

@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "description": "A foreign ref: its target, the target's blob when it was made or last\nmarked seen, and when that was.",
+  "properties": {
+    "$type": {
+      "const": "board/foreign/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "blob": {
+      "description": "The target's git blob when the ref was made or last marked seen.",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "type": "string"
+    },
+    "seen": {
+      "description": "When `blob` was recorded, in UTC, such as `2026-12-05T10:00:00Z`.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "target": {
+      "description": "The record or file referred to, as a board and a path in it, such\nas `board://~05h8xgjwbwbkphmq0aqfj1kzy6/projects/board`.",
+      "pattern": "^board://",
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "target",
+    "blob",
+    "seen"
+  ],
+  "title": "Foreign",
+  "type": "object"
+}
