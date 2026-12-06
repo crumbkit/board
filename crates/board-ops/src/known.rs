@@ -46,7 +46,7 @@ struct RawKnown {
         skip_serializing_if = "Option::is_none"
     )]
     day_start: Option<String>,
-    /// The argv of the agent `changes.run` starts, such as `["claude",
+    /// The argv of the model agent a plugin starts, such as `["claude",
     /// "-p"]`, which the `BOARD_AGENT` variable overrides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent: Option<Vec<String>>,

@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "changes/change/v3",
+  "description": "`changes/change/v3`: one change at `/changes/<name>`, the workflow it follows, the task it does, the step it is at, and the links and notes agents add.",
+  "type": "object",
+  "required": [
+    "$type",
+    "title",
+    "workflow",
+    "task",
+    "step",
+    "started"
+  ],
+  "properties": {
+    "$type": {
+      "type": "string",
+      "const": "changes/change/v3",
+      "description": "The record's type."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "x-board-prose": true,
+      "description": "The task's title when the change started."
+    },
+    "workflow": {
+      "type": "string",
+      "format": "board-ref",
+      "x-board-type": "workflow/workflow/v1",
+      "description": "The workflow the change follows."
+    },
+    "task": {
+      "type": "string",
+      "format": "board-ref",
+      "x-board-type": [
+        "tasks/task/v2",
+        "tasks/task/v3"
+      ],
+      "description": "The task the change does."
+    },
+    "step": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "The step the change is at, or `done` or `dropped`."
+    },
+    "links": {
+      "type": "object",
+      "description": "Links agents add, such as a branch, a pull request or a repository, by a key such as `branch`.",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "x-board-prose": true,
+        "description": "The link."
+      }
+    },
+    "notes": {
+      "type": "array",
+      "description": "Notes agents add, oldest first.",
+      "items": {
+        "$ref": "#/$defs/Note"
+      }
+    },
+    "started": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "When the change started."
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Note": {
+      "type": "object",
+      "required": [
+        "at",
+        "step",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "A note an agent added at a step.",
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$",
+          "description": "When the note was added."
+        },
+        "step": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "The step the change was at."
+        },
+        "by": {
+          "$ref": "#/$defs/Actor",
+          "description": "Who added it, when the session is known."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "x-board-prose": true,
+          "description": "The note."
+        }
+      }
+    },
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  }
+}

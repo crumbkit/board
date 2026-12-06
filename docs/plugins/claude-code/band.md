@@ -1,52 +1,25 @@
 # The band above the prompt
 
 This file holds detail for docs/plugins/claude-code.md. It says what the
-band above the Claude Code prompt shows and how two mods draw it together.
+band above the Claude Code prompt shows and how mods draw it together.
 
 The band is one row of badges, which wraps on a narrow terminal:
 
-`Home work Board personal | [Rules 5] [Ready to land 3] [Waiting 8 · 5 blocking]`
+`[Ready to land 3] [Waiting 8 · 5 blocking]`
 
 A badge with nothing to show is left out. When every badge is left out, the
 band draws nothing. While a survey holds the band, no mod draws in it.
 
 ## Badges
 
-- **State badges**, from `board-rules`. Each is a dim label and its value
-  drawn as a chip, and none can be pressed. The owner lists them in an optional file,
-  `~/.config/board/badges.json` (or under `$XDG_CONFIG_HOME`), such as
-  `{"badges": [{"label": "Home", "argv": ["home-name", "--short"]}]}`.
-  Without the file there are none. A file that cannot be read or is
-  malformed shows one red badge naming the file and the problem, such as
-  `has no badges list` or `entry 2 needs a label and an argv of strings`. Each
-  command runs once as the session starts, in the session's directory, with
-  the same PATH as the mods' board calls and 2 seconds to finish. The first
-  line of its standard output is the value. A command that fails, times out
-  or prints nothing shows no badge, and the debug log says why. After
-  them comes the built-in **Board** badge: `personal` when the session's
-  directory is in the board that `personal` in `config.json` names, or a
-  repository it mounts, else the
-  name of the directory of the board that holds it. The mod reads that
-  board from `board --json ls / --limit 1` at the repository root, because
-  `rules.check` does not report its board. With no such board, it is
-  left out. A session in a repository the mod has checked before shows the
-  name it remembered, and the configured badges and the Board badge are read
-  again in the background.
-- **Rules button**, from `board-rules`: `Rules <n>`, the number of
-  rules `rules.check` returned. It opens a pane that lists them as
-  standing rules, obligations owed and budgets, each with its path and
-  requirement. A rule with no checker is marked described. The pane ends by saying that editing a file adds a reminder
-  for each rule on that file the session was not told about. A failed
-  check shows the button in red with its code, such as `Rules:
-  rules::rule::degraded`. While a first check is still running, the button
-  shows `Rules …`.
 - **Ready to land button**, from `board-plans`: `Ready to land <n>`, in
   green, the changes `board --json call changes.ready` lists. Each is built
   and reviewed and waits only on a check from the owner, or is done and
   still owes him a recheck. With none, no button is drawn. It reads beside
   each refresh without holding it, one read at a time, for up to 20
-  seconds. On a board with no changes plugin, or one whose plugin has no
-  `ready` capability, there is no button and no error, and the mod stops
+  seconds. No plugin Board ships offers `changes.ready` since the workflow plugin
+  replaced the changes plugin, so Board refuses the call with
+  `board::plugin::no_capability`; then there is no button and no error, and the mod stops
   asking until it loads again. A failed read keeps the last count and
   turns the button red: `Ready to land <n>: the last read failed`, with
   `<n>` 0 when no read has worked.
@@ -87,26 +60,24 @@ band draws nothing. While a survey holds the band, no mod draws in it.
 
 The mods share nothing but the band. Claude Code asks each plugin that hooks
 `AbovePrompt` for a row of its own, names that plugin in `e.plugin`, and
-stacks the rows. Each mod's `ui.render` hook matches every plugin and draws
-its part into the row of each of the two mods, so every Board row holds the
-whole band. Each mod also hooks `AbovePromptList`, the stacking step. Of the
-rows that hold a band, a Box keyed `board-band`, it keeps the one with the
-most parts; every other row passes unchanged. This needs Claude Code 2.1.325 or later, the first to name the
-plugin.
+stacks the rows. A mod's `ui.render` hook matches every plugin and draws its
+part into the row of each Board mod, so every Board row holds the whole band.
+Each mod also hooks `AbovePromptList`, the stacking step. Of the rows that
+hold a band, a Box keyed `board-band`, it keeps the one with the most parts;
+every other row passes unchanged. This needs Claude Code 2.1.325 or later,
+the first to name the plugin.
 
 Within a row, each hook reads the parts of the hooks beneath it from the
-tree `next(e)` returns. A part is a Box keyed `band:<slot>`. The
-row is the Box keyed `board-band`, the first child of the band's column.
-Each mod adds its parts to that row, sorts the parts by key, puts a dim `|`
-between sections, and returns the whole band. The row is therefore the same
-whichever mod runs first, and a mod that is not installed adds nothing. A
-line that is not a badge follows the
-row. A tree beneath that is not a band, such as another plugin's, is kept as
-a line after the row.
+tree `next(e)` returns. A part is a Box keyed `band:<slot>`. The row is the
+Box keyed `board-band`, the first child of the band's column. Each mod adds
+its parts to that row, sorts the parts by key, puts a dim `|` between
+sections, and returns the whole band. A line that is not a badge follows
+the row. A tree beneath that is not a band, such as another plugin's, is
+kept as a line after the row.
 
-The slots, in order, are `a1-state`, `b2-controls`, `b3-ready` and
-`b3-waiting`; the letter is the section. Each of the two mods, `board-plans`
-and `board-rules`, keeps an identical copy of `hooks/band.ts`, which holds
-this logic, because a mod installs alone. The `mods` workflow fails when a
-copy differs from the plans mod's, and the plans mod's `tests/band.test.ts`
-tests the logic.
+The plans mod draws the slots `b3-ready` and `b3-waiting`; the letter is the
+section. `board-plans` is the only Board mod that draws in the band, and its
+`hooks/band.ts` holds this logic. A mod that draws in the band later keeps an
+identical copy, because a mod installs alone, and the `mods` workflow fails
+when a copy differs from the plans mod's. The plans mod's
+`tests/band.test.ts` tests the logic.

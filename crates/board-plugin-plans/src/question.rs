@@ -42,19 +42,14 @@ pub(crate) const NAMED: &str = concat!(
     "))"
 );
 
-/// The question at `path`, with its path in its own board and the logical
-/// path and type of the record its `blocks` names, and every answer that
-/// names it, at any id, with its body. `blocks` is read from the root of the
-/// question's own board, as `plans.open` reads it.
+/// The question at `path`, with its path in its own board, and every answer
+/// that names it, at any id, with its body.
 pub(crate) fn question_sql(path: &str) -> String {
     let path = literal(path);
     format!(
-        "SELECT 'question' AS kind, q.logical, q.type, q.blob, q.body, {OWN_PATH}, w.logical, w.type \
-         FROM records q LEFT JOIN records w \
-         ON w.logical = substr(q.logical, 1, length(q.logical) - length({OWN_PATH})) \
-         || json_extract(q.body, '$.blocks') \
-         WHERE q.logical = {path} \
-         UNION ALL SELECT 'answer', a.logical, a.type, a.blob, a.body, NULL, NULL, NULL \
+        "SELECT 'question' AS kind, q.logical, q.type, q.blob, q.body, {OWN_PATH} \
+         FROM records q WHERE q.logical = {path} \
+         UNION ALL SELECT 'answer', a.logical, a.type, a.blob, a.body, NULL \
          FROM records a, records q \
          WHERE q.logical = {path} AND a.type IN ('{}', '{}') AND {NAMES}",
         ANSWER_TYPES[0], ANSWER_TYPES[1]
@@ -71,9 +66,6 @@ pub(crate) struct Asked {
     pub(crate) fields: Map<String, Value>,
     /// Each answer that names the question.
     pub(crate) answers: Vec<Named>,
-    /// The logical path and type of the record the question's `blocks`
-    /// names, when the board holds one there.
-    pub(crate) work: Option<(String, String)>,
 }
 
 /// An answer that names a question, as the question's read found it.
@@ -150,14 +142,12 @@ pub(crate) fn read(host: &dyn Host, call: &str, path: &str) -> Result<Asked, Plu
             Some(Named { path, blob, fields })
         })
         .collect();
-    let text = |at: usize| own.get(at).and_then(Value::as_str);
-    let work = text(1).zip(text(2));
+    let own = own.first().and_then(Value::as_str);
     Ok(Asked {
         blob: blob.clone(),
-        own: text(0).unwrap_or(path).to_owned(),
+        own: own.unwrap_or(path).to_owned(),
         fields,
         answers,
-        work: work.map(|(path, kind)| (path.to_owned(), kind.to_owned())),
     })
 }
 

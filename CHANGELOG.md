@@ -8,7 +8,26 @@
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
-  capabilities from `main.star`. No plugin ships this way yet.
+  capabilities from `main.star`.
+- The `workflow` plugin now keeps workflows as `workflow/workflow/v1`
+  records, each a list of steps with an actor and a brief, and changes as
+  `changes/change/v3` records that move through them. `workflow.start`,
+  `workflow.brief`, `workflow.next` and `workflow.list` replace the changes
+  plugin's capabilities; there are no flows, phases, gates, land checks,
+  runs or mods. The plugin answers to its former names `changes` and
+  `github` and ships every `changes/*` and `github/*` schema unchanged, so
+  existing records still validate.
+- The `rules` plugin keeps only `rules.for-path`, which lists the
+  `rules/rule/v1` and `v2` records whose `applies_to` names a path or whose
+  GLOB `paths` match it, and names a rule with a malformed pattern in
+  `warnings`. `rules.check`, `evaluate`, `for-paths`, `for-stage`, `owed`,
+  `report` and `migrate` are gone, with the rules mod.
+- The changes, github, rules and workflow Rust crates, the github plugin's
+  push, pull request, merge and CI capabilities, the board-changes,
+  board-github, board-rules and board-workflow mods, the changes skills
+  (among them `understanding-check`) and the skill workflows are removed.
+  `review covered` no longer takes `--change`, and `plans answer` no longer
+  attaches an answer to the change its question blocks.
 - A shipped plugin's `plugin.json` can declare `programs`, and its starlark
   code runs each with `board.run(programs.<name>, ...)`. The code fills only
   the typed placeholders a declaration gives, no shell runs, and a misspelt

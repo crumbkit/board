@@ -253,25 +253,6 @@ fn a_version_has_either_a_copy_with_its_hash_or_none_and_no_hash() {
     assert!(schema.validate(&version(&json!({"copy": "all"}))).is_err());
 }
 
-/// The brief line's pattern and parser in `text`: the `BRIEF` line, and
-/// `briefOf` from its doc comment to its closing brace.
-fn brief_parser(text: &str) -> String {
-    let pattern = (text.lines())
-        .find(|line| line.starts_with("const BRIEF = "))
-        .unwrap();
-    let start = text.find("/**\n * The change `text` names as").unwrap();
-    let length = text[start..].find("\n}\n").unwrap() + 2;
-    format!("{pattern}\n{}", &text[start..start + length])
-}
-
-#[test]
-fn the_artifacts_mod_reads_the_brief_line_with_the_write_guards_parser() {
-    let guard = include_str!("../../../plugins/changes/claude-code/hooks/guard.ts");
-    let artifacts = include_str!("../../../plugins/artifacts/claude-code/hooks/brief.ts");
-    assert_eq!(brief_parser(artifacts), brief_parser(guard));
-    assert!(brief_parser(guard).contains("export function briefOf"));
-}
-
 #[test]
 fn an_artifact_is_a_claude_ai_link_an_account_and_a_time_with_its_zone() {
     let schema = schema(ArtifactRecord::TYPE);

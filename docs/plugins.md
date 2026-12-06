@@ -200,8 +200,8 @@ with `board::plugin::too_deep`.
 
 Each plugin that the board Board runs as enables is also a command:
 `board tasks available` runs exactly what
-`board call tasks.available` runs. A manifest's `"alias": "gh"` adds a
-second word, so board gh pr-create runs `board call github.pr-create`. A
+`board call tasks.available` runs. A manifest's `"alias": "t"` adds a
+second word, so board t available runs `board call tasks.available`. A
 mounted board's plugins provide none. A built-in plugin's name runs as
 `board call` even when not enabled, so its refusal shows. `board -h`
 names up to six plugins; `board tasks -h` lists capabilities.
@@ -230,5 +230,4 @@ A new plugin is a built-in crate, never a Python program
 ([plugins/built-in/writing.md](plugins/built-in/writing.md)). Each `plugins/<name>/` README describes its records and
 capabilities.
 [plugins/claude-code.md](plugins/claude-code.md) covers Claude Code mods,
-with [the rules mod](plugins/rules-claude-code.md) and
-[the plans mod](plugins/plans-claude-code.md).
+with [the plans mod](plugins/plans-claude-code.md).

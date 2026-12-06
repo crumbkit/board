@@ -1014,7 +1014,7 @@ fn installing_skills(starts: &mut Starts) {
     let lines = [
         (
             Code::SkillsNotBoard,
-            "skills/changes/notes.md",
+            "skills/workflow/notes.md",
             "skills",
             "--force",
         ),

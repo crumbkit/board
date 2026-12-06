@@ -42,8 +42,7 @@ in. `<project>` names what the record concerns, such as the repository
    `--urls` for each web page, such as a pull request. Give `--decides`
    with the one board path the decision decides, such as the plan revision
    it approves or the understanding check it signs off. Record the owner's
-   reply to a question, such as the one `changes ask` files, with
-   `plans answer`, never as a decision. Add `--review` when
+   reply to a question with `plans answer`, never as a decision. Add `--review` when
    the owner should look at it. JSON on stdin with the same names, such as
    `{"project": "<project>", "decision": "...", "alternatives": ["..."]}`,
    works too. When the project held nothing before, the decision is still
@@ -51,10 +50,8 @@ in. `<project>` names what the record concerns, such as the repository
    a typo, record it again under the right name and remove the first with
    `board rm`.
 
-   A change's owner checks count an answer with `written_by` or
-   `by.person`, and a decision with `by.person` that no hook wrote. A decision approves a change's
-   plan only when its `--decides` is the plan revision it approves and its
-   `--refs` name the change.
+   A decision approves a change's plan when its `--decides` is the plan
+   revision it approves and its `--refs` name the change.
    When the owner approves in chat, record his approval with his name as
    `--person` and his words, quoted, in `--why`:
 
@@ -62,10 +59,6 @@ in. `<project>` names what the record concerns, such as the repository
 
    Set `--person` only for a decision the owner made. A decision you make
    yourself names your `--session` or `--program`.
-3. When the decision belongs to a change, attach it:
-
-       board -C <board> changes attach --path /changes/<name> --ref /projects/<project>/decisions/<id>
-
 ## Questions and answers
 
 1. When only the owner can answer and the work cannot go on without the
@@ -118,11 +111,8 @@ in. `<project>` names what the record concerns, such as the repository
 
 ## A project's plan
 
-A change's plan is a `changes/plan/v1` that `changes.plan` writes. A
-project with no mounted repository has no change, so it has no such record.
-
-- A project with no mounted repository keeps its plan in the Markdown body
-  of its project record, `/projects/<project>.md`.
+- A project keeps its plan in the Markdown body of its project record,
+  `/projects/<project>.md`.
 - The body holds a `## Steps` list only. It lists no decision or question:
   the decisions and questions under `/projects/<project>/` belong to it,
   and `board projects show --path /projects/<project>.md` lists them.

@@ -6,7 +6,7 @@ use board_scenario::Scenario;
 use serde_json::{Map, Value, json};
 
 use crate::Review;
-use board_plugin_changes::covered::git;
+use crate::coverage::git;
 
 /// Settings that run git from `/usr/bin` or `/bin`, started in `caller`.
 fn settings(caller: Option<&Scenario>) -> Settings {

@@ -345,22 +345,21 @@ fn call_evals_about_help_lists_its_input_as_flags() {
     }
 }
 
-/// A control in `/controls/docs` that limits `docs/*.md` to `max` words.
-fn docs_budget(max: u64) -> String {
-    let control = json!({
-        "$type": "controls/control/v1",
-        "requirement": "Short docs.",
+/// A rule at `/rules/docs` on `docs/*.md` that says `requirement`.
+fn docs_rule(requirement: &str) -> String {
+    let rule = json!({
+        "$type": "rules/rule/v2",
+        "requirement": requirement,
         "purpose": "A test.",
         "paths": ["docs/*.md"],
-        "rule": {"check": "budget", "unit": "words", "max": max},
     });
-    control.to_string()
+    rule.to_string()
 }
 
-/// The rules plugin's former name and an old record, as a board that has not
-/// migrated holds and calls them.
+/// The rules plugin's former name, as a board that has not migrated calls
+/// it.
 #[test]
-fn call_controls_check_answers_from_a_warm_index_as_from_a_cold_one_after_a_control_changes() {
+fn call_controls_for_path_answers_from_a_warm_index_as_from_a_cold_one_after_a_rule_changes() {
     let board = Scenario::new();
     let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
     board.write(".board/board.json", Item::File(config));
@@ -368,23 +367,21 @@ fn call_controls_check_answers_from_a_warm_index_as_from_a_cold_one_after_a_cont
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     board
         .write("docs/a.md", Item::File("one two three"))
-        .write("controls/docs.json", Item::File(&docs_budget(9)));
+        .write("rules/docs.json", Item::File(&docs_rule("Short docs.")));
     let cache = tempfile::tempdir().unwrap();
     let answer = |cache: Option<&Path>| {
-        let arguments = ["--json", "call", "controls.check", "--path", "/docs"];
+        let arguments = ["--json", "call", "controls.for-path", "--path", "/docs/a.md"];
         let (output, ran) = cached(board.workdir(), None, cache, &arguments);
         assert_eq!(output.code, 0, "{}", text(&output.stdout));
         assert_eq!(ran.trace.work.get("started"), Some(&0));
         json(&output)["data"]["output"].clone()
     };
     let before = answer(Some(cache.path()));
-    assert_eq!(before["measured"][0]["used"], 3);
-    board
-        .write("docs/b.md", Item::File("four"))
-        .write("controls/docs.json", Item::File(&docs_budget(8)));
+    assert_eq!(before["rules"][0]["requirement"], "Short docs.");
+    board.write("rules/docs.json", Item::File(&docs_rule("Shorter docs.")));
     let warm = answer(Some(cache.path()));
     assert_ne!(warm, before, "the change is seen");
-    assert_eq!(warm["measured"][0]["max"], 8);
+    assert_eq!(warm["rules"][0]["requirement"], "Shorter docs.");
     assert_eq!(warm, answer(None));
 }
 
@@ -851,9 +848,7 @@ fn uncommitted() -> Scenario {
 mod artifacts;
 mod autosync;
 mod boundary;
-mod changes;
 mod evals;
-mod github;
 mod handoff;
 mod init;
 mod not_enabled;

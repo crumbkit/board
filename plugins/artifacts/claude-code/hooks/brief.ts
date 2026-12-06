@@ -1,15 +1,12 @@
-// The brief line and its parser are the changes write guard's, copied from
-// plugins/changes/claude-code/hooks/guard.ts, since a mod cannot import from
-// outside its own folder. A test of the artifacts crate checks that the two
-// copies stay the same, so the guard and this mod agree on which change a
-// builder works on.
+// The brief line names the change a builder works on, as `workflow.brief`
+// prints it.
 
 const BRIEF = /^board-brief:\s*(\/changes\/\S+)$/
 
 /**
  * The change `text` names as `board-brief: /changes/<name>`, or null. The
  * first non-empty line is either that line or `{`, which opens the JSON
- * object `changes.brief` prints; its `brief_line` field then holds the line.
+ * object `workflow.brief` prints; its `brief_line` field then holds the line.
  */
 export function briefOf(text: string): string | null {
   const lines = text.split('\n')

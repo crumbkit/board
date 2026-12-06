@@ -48,19 +48,7 @@ in.
    `range`: `board put` fills `patch_ids`, the patch id of each commit in
    the range that has one, oldest first, as `review.run` records them.
 
-4. When the review belongs to a change, attach the report:
-
-       board -C <board> changes attach --path /changes/<name> --ref /reviews/<id>/report
-
-   The change's review gate needs an attached report whose range ends at
-   the change's head, whose verdict is not `changes`, and which has no high
-   finding. The gate also refuses a diff that edits files outside the
-   plan's paths. After you fix findings, record the new head with
-   `board -C <board> changes attach --path /changes/<name> --head <commit>`
-   and review it again under a new id, with `follows` naming the last
-   report.
-
-5. When the review belongs to a change, read the plan's Failure paths,
+4. When the review belongs to a change, read the plan's Failure paths,
    Consumers and Lifecycle sections and check them against the code. File
    each gap as a finding with `severity`, `text`, `file` and `line`.
    - For each Failure paths row, find the code that leaves the stated state
@@ -78,9 +66,7 @@ comments a report on a pull request once the personal board's boundary
 passes the comment. On `review::boundary::refused` nothing was posted:
 change the report's text that the boundary names, or the rule, and post
 again.
-`board -C <board> review covered --base <commit> --change /changes/<name>`
-checks that the reports the change attaches cover every commit from the
-merge base to the change's head, read from the clone its mount reads.
-Without `--change`, it checks the reports committed in the board's own
-repository against the commits there. The plugin's README.md
+`board -C <board> review covered --base <commit>` checks the reports
+committed in the board's own repository against the commits from the merge
+base to HEAD. The plugin's README.md
 gives every field, and how to review a record instead of commits.

@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::GIT_CODES;
 use crate::records::ReportRecord;
-use board_plugin_changes::covered::git;
+use crate::coverage::git;
 
 pub(crate) static FILLS: [Fill; 1] = [Fill {
     record_type: ReportRecord::TYPE,

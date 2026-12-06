@@ -114,7 +114,7 @@ fn a_fresh_install_writes_every_skill_with_its_marker_and_a_second_changes_nothi
     let names: Vec<String> = states(&listed).into_iter().map(|(name, _)| name).collect();
     assert!(states(&listed).iter().all(|(_, state)| state == "missing"));
     assert!(
-        names.contains(&"changes".to_owned()) && names.contains(&"understanding-check".to_owned())
+        names.contains(&"workflow".to_owned()) && names.contains(&"handoff".to_owned())
     );
 
     let (code, installed) = skills(&home, "install", &[]);
@@ -135,7 +135,7 @@ fn a_fresh_install_writes_every_skill_with_its_marker_and_a_second_changes_nothi
         );
         assert!(path(&home, &format!("skills/{name}/SKILL.md")).is_file());
     }
-    assert!(path(&home, "skills/changes/README.md").is_file());
+    assert!(path(&home, "skills/workflow/README.md").is_file());
 
     let (code, again) = skills(&home, "install", &[]);
     assert_eq!(code, 0);
@@ -153,12 +153,12 @@ fn an_edited_skill_is_listed_stale_and_install_restores_it() {
     home.write("skills/evals/SKILL.md", Item::File("edited\n"));
     let (_, listed) = skills(&home, "list", &[]);
     assert_eq!(state_of(&listed, "evals"), "stale");
-    assert_eq!(state_of(&listed, "changes"), "current");
+    assert_eq!(state_of(&listed, "workflow"), "current");
 
     let (code, installed) = skills(&home, "install", &[]);
     assert_eq!(code, 0);
     assert_eq!(state_of(&installed, "evals"), "updated");
-    assert_eq!(state_of(&installed, "changes"), "unchanged");
+    assert_eq!(state_of(&installed, "workflow"), "unchanged");
     assert_eq!(text(&skill), shipped);
     let leftovers = std::fs::read_dir(path(&home, "skills")).unwrap().flatten();
     let hidden: Vec<_> = leftovers
@@ -170,7 +170,7 @@ fn an_edited_skill_is_listed_stale_and_install_restores_it() {
 #[test]
 fn list_names_each_state_and_changes_nothing() {
     let home = Scenario::new();
-    home.write("skills/changes/notes.md", Item::File("mine\n"))
+    home.write("skills/workflow/notes.md", Item::File("mine\n"))
         .write(
             "skills/evals/.board-skill",
             Item::File("board 0.0.0 evals\n"),
@@ -181,7 +181,7 @@ fn list_names_each_state_and_changes_nothing() {
         .write("skills/unrelated/SKILL.md", Item::File("mine\n"));
     let (code, listed) = skills(&home, "list", &[]);
     assert_eq!(code, 0);
-    assert_eq!(state_of(&listed, "changes"), "not_board");
+    assert_eq!(state_of(&listed, "workflow"), "not_board");
     assert_eq!(state_of(&listed, "evals"), "stale");
     assert_eq!(state_of(&listed, "old"), "retired");
     assert_eq!(state_of(&listed, "tasks"), "missing");
@@ -192,30 +192,30 @@ fn list_names_each_state_and_changes_nothing() {
     skills(&home, "install", &["--force"]);
     home.write("skills/tasks", Item::Deleted);
     let (_, listed) = skills(&home, "list", &[]);
-    assert_eq!(state_of(&listed, "changes"), "current");
+    assert_eq!(state_of(&listed, "workflow"), "current");
     assert_eq!(state_of(&listed, "tasks"), "missing");
 }
 
 #[test]
 fn a_folder_that_is_not_boards_is_refused_before_any_write_and_moved_aside_with_force() {
     let home = Scenario::new();
-    home.write("skills/changes/notes.md", Item::File("mine\n"));
+    home.write("skills/workflow/notes.md", Item::File("mine\n"));
     let (code, refused) = skills(&home, "install", &[]);
     assert_eq!(code, 1);
     assert_eq!(refused["code"], "board::skills::not_board");
-    assert_eq!(refused["fields"]["folders"], serde_json::json!(["changes"]));
+    assert_eq!(refused["fields"]["folders"], serde_json::json!(["workflow"]));
     assert_eq!(refused["fields"]["dir"], "skills");
     assert!(refused["recovery"].to_string().contains("--force"));
     assert!(!path(&home, "skills/evals").exists());
-    assert!(!path(&home, "skills/changes/SKILL.md").exists());
+    assert!(!path(&home, "skills/workflow/SKILL.md").exists());
 
     let (code, admitted) = skills(&home, "install", &["--force"]);
     assert_eq!(code, 0);
-    assert_eq!(state_of(&admitted, "changes"), "written");
-    assert!(!path(&home, "skills/changes/notes.md").exists());
-    assert!(path(&home, "skills/changes/.board-skill").is_file());
+    assert_eq!(state_of(&admitted, "workflow"), "written");
+    assert!(!path(&home, "skills/workflow/notes.md").exists());
+    assert!(path(&home, "skills/workflow/.board-skill").is_file());
     let (name, shown) = backed_up(&admitted);
-    let stamp = name.strip_prefix(".board-backups/changes-").unwrap();
+    let stamp = name.strip_prefix(".board-backups/workflow-").unwrap();
     assert!(stamp.len() == 16 && stamp.ends_with('Z'), "{name}");
     assert_eq!(shown, format!("skills/{name}"));
     let top: Vec<String> = std::fs::read_dir(path(&home, "skills"))
@@ -224,7 +224,7 @@ fn a_folder_that_is_not_boards_is_refused_before_any_write_and_moved_aside_with_
         .filter(|entry| !entry.starts_with('.'))
         .collect();
     assert!(
-        top.iter().all(|entry| !entry.contains("changes-")),
+        top.iter().all(|entry| !entry.contains("workflow-")),
         "a backup sits where agents load skills: {top:?}"
     );
     assert_eq!(
@@ -256,15 +256,15 @@ fn a_symlink_at_a_skills_name_is_refused_and_with_force_the_link_alone_is_moved_
     let home = Scenario::new();
     let checkout = Scenario::new();
     checkout.write("SKILL.md", Item::File("from a checkout\n"));
-    home.write("skills/changes", Item::Symlink(&checkout.path()));
+    home.write("skills/workflow", Item::Symlink(&checkout.path()));
     let (code, refused) = skills(&home, "install", &[]);
     assert_eq!(code, 1);
     assert_eq!(refused["code"], "board::skills::not_board");
 
     let (code, admitted) = skills(&home, "install", &["--force"]);
     assert_eq!(code, 0);
-    assert_eq!(state_of(&admitted, "changes"), "written");
-    let link = std::fs::symlink_metadata(path(&home, "skills/changes")).unwrap();
+    assert_eq!(state_of(&admitted, "workflow"), "written");
+    let link = std::fs::symlink_metadata(path(&home, "skills/workflow")).unwrap();
     assert!(link.is_dir() && !link.file_type().is_symlink());
     assert_eq!(
         text(&checkout.workdir().join("SKILL.md")),
@@ -318,28 +318,28 @@ fn board_no_longer_ships_the_flow_skill_and_install_removes_an_installed_copy() 
     assert_eq!(code, 0);
     assert_eq!(state_of(&installed, "flow"), "removed");
     assert!(!path(&home, "skills/flow").exists());
-    assert!(path(&home, "skills/changes/SKILL.md").is_file());
+    assert!(path(&home, "skills/workflow/SKILL.md").is_file());
 }
 
 #[test]
 fn a_copy_of_a_skill_under_another_name_or_a_folder_with_an_unnamed_marker_is_listed_and_kept() {
     let home = Scenario::new();
     skills(&home, "install", &[]);
-    let shipped = text(&path(&home, "skills/changes/.board-skill"));
-    home.write("skills/my-changes/.board-skill", Item::File(&shipped))
-        .write("skills/my-changes/SKILL.md", Item::File("edited\n"))
+    let shipped = text(&path(&home, "skills/workflow/.board-skill"));
+    home.write("skills/my-workflow/.board-skill", Item::File(&shipped))
+        .write("skills/my-workflow/SKILL.md", Item::File("edited\n"))
         .write("skills/older/.board-skill", Item::File("board 0.0.0\n"))
         .write("skills/older/SKILL.md", Item::File("older\n"));
     let (code, listed) = skills(&home, "list", &[]);
     assert_eq!(code, 0);
-    assert_eq!(state_of(&listed, "my-changes"), "copy");
+    assert_eq!(state_of(&listed, "my-workflow"), "copy");
     assert_eq!(state_of(&listed, "older"), "copy");
 
     let (code, installed) = skills(&home, "install", &[]);
     assert_eq!(code, 0);
-    assert_eq!(state_of(&installed, "my-changes"), "kept");
+    assert_eq!(state_of(&installed, "my-workflow"), "kept");
     assert_eq!(state_of(&installed, "older"), "kept");
-    assert_eq!(text(&path(&home, "skills/my-changes/SKILL.md")), "edited\n");
+    assert_eq!(text(&path(&home, "skills/my-workflow/SKILL.md")), "edited\n");
     assert_eq!(text(&path(&home, "skills/older/SKILL.md")), "older\n");
 }
 
@@ -347,40 +347,40 @@ fn a_copy_of_a_skill_under_another_name_or_a_folder_with_an_unnamed_marker_is_li
 fn a_folder_with_an_unnamed_marker_at_a_skills_name_is_refused_and_one_naming_the_skill_is_updated()
 {
     let home = Scenario::new();
-    home.write("skills/changes/.board-skill", Item::File("board 0.0.0\n"))
-        .write("skills/changes/SKILL.md", Item::File("mine\n"));
+    home.write("skills/workflow/.board-skill", Item::File("board 0.0.0\n"))
+        .write("skills/workflow/SKILL.md", Item::File("mine\n"));
     let (_, listed) = skills(&home, "list", &[]);
-    assert_eq!(state_of(&listed, "changes"), "not_board");
+    assert_eq!(state_of(&listed, "workflow"), "not_board");
     let (code, refused) = skills(&home, "install", &[]);
     assert_eq!(code, 1);
     assert_eq!(refused["code"], "board::skills::not_board");
-    assert_eq!(text(&path(&home, "skills/changes/SKILL.md")), "mine\n");
+    assert_eq!(text(&path(&home, "skills/workflow/SKILL.md")), "mine\n");
 
     home.write(
-        "skills/changes/.board-skill",
-        Item::File("board 0.0.0 changes\n"),
+        "skills/workflow/.board-skill",
+        Item::File("board 0.0.0 workflow\n"),
     );
     let (code, installed) = skills(&home, "install", &[]);
     assert_eq!(code, 0, "{installed}");
-    assert_eq!(state_of(&installed, "changes"), "updated");
-    let marker = text(&path(&home, "skills/changes/.board-skill"));
-    assert!(marker.trim_end().ends_with(" changes"), "{marker}");
+    assert_eq!(state_of(&installed, "workflow"), "updated");
+    let marker = text(&path(&home, "skills/workflow/.board-skill"));
+    assert!(marker.trim_end().ends_with(" workflow"), "{marker}");
 }
 
 #[test]
 fn a_folder_whose_marker_names_another_skill_at_a_skills_name_is_not_boards() {
     let home = Scenario::new();
     home.write(
-        "skills/changes/.board-skill",
+        "skills/workflow/.board-skill",
         Item::File("board 0.0.0 evals\n"),
     )
-    .write("skills/changes/SKILL.md", Item::File("mine\n"));
+    .write("skills/workflow/SKILL.md", Item::File("mine\n"));
     let (_, listed) = skills(&home, "list", &[]);
-    assert_eq!(state_of(&listed, "changes"), "not_board");
+    assert_eq!(state_of(&listed, "workflow"), "not_board");
     let (code, refused) = skills(&home, "install", &[]);
     assert_eq!(code, 1);
     assert_eq!(refused["code"], "board::skills::not_board");
-    assert_eq!(text(&path(&home, "skills/changes/SKILL.md")), "mine\n");
+    assert_eq!(text(&path(&home, "skills/workflow/SKILL.md")), "mine\n");
 }
 
 /// `skills list --dir skills` in `home`, which must exit within ten
@@ -411,26 +411,26 @@ fn listed_in_time(home: &Scenario, name: &str) -> String {
 #[test]
 fn a_marker_that_is_a_fifo_or_a_symlink_is_not_boards_and_a_regular_marker_is() {
     let home = Scenario::new();
-    home.write("skills/changes/SKILL.md", Item::File("mine\n"));
-    let marker = path(&home, "skills/changes/.board-skill");
+    home.write("skills/workflow/SKILL.md", Item::File("mine\n"));
+    let marker = path(&home, "skills/workflow/.board-skill");
     let made = Command::new("mkfifo").arg(&marker).status().unwrap();
     assert!(made.success());
-    assert_eq!(listed_in_time(&home, "changes"), "not_board");
+    assert_eq!(listed_in_time(&home, "workflow"), "not_board");
 
-    home.write("skills/changes/.board-skill", Item::Deleted)
-        .write("elsewhere", Item::File("board 0.0.0 changes\n"))
+    home.write("skills/workflow/.board-skill", Item::Deleted)
+        .write("elsewhere", Item::File("board 0.0.0 workflow\n"))
         .write(
-            "skills/changes/.board-skill",
+            "skills/workflow/.board-skill",
             Item::Symlink("../../elsewhere"),
         );
-    assert_eq!(listed_in_time(&home, "changes"), "not_board");
+    assert_eq!(listed_in_time(&home, "workflow"), "not_board");
 
-    home.write("skills/changes/.board-skill", Item::Deleted)
+    home.write("skills/workflow/.board-skill", Item::Deleted)
         .write(
-            "skills/changes/.board-skill",
-            Item::File("board 0.0.0 changes\n"),
+            "skills/workflow/.board-skill",
+            Item::File("board 0.0.0 workflow\n"),
         );
-    assert_eq!(listed_in_time(&home, "changes"), "stale");
+    assert_eq!(listed_in_time(&home, "workflow"), "stale");
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn a_directory_that_cannot_be_read_is_refused_and_one_that_can_is_admitted() {
     assert_eq!(refused["fields"]["dir"], "file");
     let (code, _) = board(&home, &["skills", "install", "--dir", "fresh"]);
     assert_eq!(code, 0);
-    assert!(path(&home, "fresh/changes/SKILL.md").is_file());
+    assert!(path(&home, "fresh/workflow/SKILL.md").is_file());
 }
 
 #[test]
@@ -451,7 +451,7 @@ fn without_dir_install_writes_into_the_claude_skills_directory_in_home() {
     let home = Scenario::new();
     let (code, _) = board(&home, &["skills", "install"]);
     assert_eq!(code, 0);
-    assert!(path(&home, ".claude/skills/changes/.board-skill").is_file());
+    assert!(path(&home, ".claude/skills/workflow/.board-skill").is_file());
 }
 
 #[test]
@@ -467,11 +467,11 @@ fn a_folder_named_as_a_skill_in_other_case_is_refused_and_keeps_its_files_and_fo
     // A case-insensitive file system finds the user's folder at the skill's
     // own name, so --force moves it to a backup; a case-sensitive one
     // leaves it beside Board's.
-    let insensitive = path(&home, "skills/changes").exists();
+    let insensitive = path(&home, "skills/workflow").exists();
     let (code, admitted) = skills(&home, "install", &["--force"]);
     assert_eq!(code, 0);
-    assert_eq!(state_of(&admitted, "changes"), "written");
-    assert!(path(&home, "skills/changes/.board-skill").is_file());
+    assert_eq!(state_of(&admitted, "workflow"), "written");
+    assert!(path(&home, "skills/workflow/.board-skill").is_file());
     if insensitive {
         let (name, _) = backed_up(&admitted);
         assert_eq!(
@@ -485,16 +485,16 @@ fn a_folder_named_as_a_skill_in_other_case_is_refused_and_keeps_its_files_and_fo
 
 #[test]
 fn a_leftover_scratch_folder_without_a_marker_is_cleared_and_never_listed() {
-    for scratch in [".changes.board-new", ".changes.board-old"] {
+    for scratch in [".workflow.board-new", ".workflow.board-old"] {
         let home = Scenario::new();
         home.write(&format!("skills/{scratch}/notes.md"), Item::File("left\n"));
         let (_, listed) = skills(&home, "list", &[]);
         assert!(!states(&listed).iter().any(|(name, _)| name == scratch));
         let (code, installed) = skills(&home, "install", &[]);
         assert_eq!(code, 0, "{installed}");
-        assert_eq!(state_of(&installed, "changes"), "written");
+        assert_eq!(state_of(&installed, "workflow"), "written");
         assert!(!path(&home, &format!("skills/{scratch}")).exists());
-        assert!(path(&home, "skills/changes/.board-skill").is_file());
+        assert!(path(&home, "skills/workflow/.board-skill").is_file());
     }
 }
 
@@ -569,7 +569,7 @@ fn install_with_plugins_writes_only_their_skills_and_a_narrower_run_leaves_the_o
 #[test]
 fn a_built_in_plugin_that_ships_no_skill_selects_none_and_the_installers_list_installs() {
     let home = Scenario::new();
-    let (code, installed) = skills(&home, "install", &["--plugins", "tasks,workflow"]);
+    let (code, installed) = skills(&home, "install", &["--plugins", "tasks,runs"]);
     assert_eq!(code, 0, "{installed}");
     assert_eq!(
         states(&installed),
@@ -691,31 +691,12 @@ fn files_below(home: &Scenario, relative: &str) -> Vec<String> {
 }
 
 #[test]
-fn install_writes_the_changes_skill_s_guide_leaves_beside_its_skill() {
-    let home = Scenario::new();
-    let (code, _) = skills(&home, "install", &[]);
-    assert_eq!(code, 0);
-    let installed = files_below(&home, "skills/changes");
-    for leaf in ["plan", "build", "owner", "land"] {
-        let leaf = format!("guide/{leaf}.md");
-        assert!(installed.contains(&leaf), "{leaf} in {installed:?}");
-        let shipped = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/changes/");
-        assert_eq!(
-            text(&path(&home, &format!("skills/changes/{leaf}"))),
-            text(&Path::new(shipped).join(&leaf))
-        );
-    }
-    let skill = text(&path(&home, "skills/changes/SKILL.md"));
-    assert!(skill.contains("guide/plan.md"), "{skill}");
-}
-
-#[test]
 fn a_plugin_with_no_guide_folder_installs_its_skill_and_readme_alone() {
     let home = Scenario::new();
     let (code, _) = skills(&home, "install", &[]);
     assert_eq!(code, 0);
     assert_eq!(
-        files_below(&home, "skills/github"),
+        files_below(&home, "skills/rules"),
         [".board-skill", "README.md", "SKILL.md"]
     );
 }

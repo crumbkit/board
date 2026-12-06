@@ -71,7 +71,6 @@ fn every_input_property_carries_a_sentence_that_says_what_it_means() {
         described,
         [
             "covered.base",
-            "covered.change",
             "covered.head",
             "post.pr",
             "post.report",

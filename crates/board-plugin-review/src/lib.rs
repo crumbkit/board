@@ -5,6 +5,7 @@
 //! command goes through `git`.
 
 mod boundary;
+mod coverage;
 mod covered;
 mod fill;
 mod post;
@@ -25,10 +26,6 @@ use records::{BriefRecord, ReportRecord};
 
 /// The plugin's name, which its codes start with.
 const PLUGIN: &str = "review";
-/// The record type of a change, which the changes plugin owns, and the
-/// severities that shut its review gate, so an attached report with one
-/// never covers.
-use board_plugin_changes::CHANGE_TYPES;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Review;
@@ -92,10 +89,7 @@ const CAPABILITIES: [Capability; 3] = [
         name: "covered",
         description: "The reports in the board's own tree that cover every commit from the \
             merge base of a base and a head to the head, each by a report's range or patch ids, \
-            after skipping commits that only add review records. With --change, the reports the \
-            change attaches, the commits of the clone its mount reads from the branch it follows \
-            when --base is left out, and the commits the review gate accepts without a report, \
-            as the land gate counts them. A report asking for changes covers only in a chain \
+            after skipping commits that only add review records. A report asking for changes covers only in a chain \
             whose last report approves the head. Fails when a commit is uncovered.",
         run: covered::covered,
         input: input::<covered::Input>,
@@ -211,12 +205,11 @@ pub(crate) fn refusal<const N: usize>(
 
 /// The codes this plugin's capabilities give when git cannot read the
 /// commits they check.
-pub(crate) static GIT_CODES: board_plugin_changes::covered::git::Codes =
-    board_plugin_changes::covered::git::Codes {
+pub(crate) static GIT_CODES: coverage::git::Codes =
+    coverage::git::Codes {
         failed: "review::git::failed",
         unknown: "review::range::unknown",
         unrelated: "review::range::unrelated",
-        mount: "review::mount::not_found",
     };
 
 /// `review::board::refused`, for Board's refusal of `board <command>`.

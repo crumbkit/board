@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::records::{BriefRecord, Cost, Finding, ReportRecord, Severity, Verdict};
-use board_plugin_changes::covered::git;
+use crate::coverage::git;
 
 use crate::{GIT_CODES, PLUGIN, read_record, refusal, refused, root, rows};
 

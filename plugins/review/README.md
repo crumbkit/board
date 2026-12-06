@@ -6,8 +6,7 @@ A Board plugin for code review, built into Board as
 change, and records what it found as a report. A brief can instead name a
 record pinned by its blob, such as a plan, and the agent reviews that record.
 `review.post` comments a report on a pull request. `review.covered` checks that a committed report covers a pull
-request's commits, so CI can require a review of each pull request, or that
-the reports a change attaches cover the commits of the repository it changes.
+request's commits, so CI can require a review of each pull request.
 
 ## Records
 
@@ -168,12 +167,11 @@ subagent, and commit it.
 - If gh posted but the report could not be written, posting again posts a
   second comment.
 
-`board review covered [--base <commit>] [--head <commit>] [--change <path>]`:
+`board review covered --base <commit> [--head <commit>]`:
 
 - Checks each commit from the merge base of `--base` and the head to the head.
-  `--base` is required without `--change`, so CI cannot check the tip alone.
-  With `--change` it defaults to the branch the change's mount follows. The
-  head is HEAD by default.
+  `--base` is required, so CI cannot check the tip alone. The head is HEAD
+  by default.
 - A commit that only adds briefs and reports, or only sets, changes or
   removes a report's `source`, needs no report, so committing one leaves the
   head covered. Each added file must be a `review/brief/v1` at
@@ -190,50 +188,7 @@ subagent, and commit it.
   commit in the range. A review of two commits, where the second undoes part
   of the first, then does not cover the first alone. This refines
   plan/review.md.
-- Without `--change`, only reports committed at HEAD in the board's own tree
-  count. A report changed on disk, or reached through a mount, is ignored.
-- With `--change`, such as `--change /changes/fix-sync`, the call checks the
-  `changes/change/v1` or `changes/change/v2` there, as a personal board
-  checks a mounted repository.
-  - Only the reports the change's plans attach in `records` count, read as Board
-    reads them, committed or not. A report attached twice counts once. A
-    report need not be at `/reviews/<id>/report`. The call counts reports
-    as the changes plugin's `review-covered` land check does, through the
-    same code: a report asking for changes never covers, and neither does
-    one with a critical or high finding, a finding with no severity, or a
-    severity Board does not know. The earlier `review.covered` skipped a
-    finding with no severity; it now blocks.
-    A chain of reports linked by `follows` whose last report approves
-    the head with no such finding covers every range in the chain. The
-    review gate also needs a report whose range ends at the change's head;
-    this call instead needs every commit from the merge base to the head
-    covered. When a commit is uncovered, the refusal names the range still
-    to review, counts the reports that ask for changes, and then the others
-    that hold a blocking finding.
-  - A commit no report covers still passes when the review gate's rules
-    admit it: a fix commit that an attached `changes/fix/v1` names whose
-    report has only low findings, a clean merge of the branch the mount
-    follows, or a commit that edits only the paths
-    `/rules/{repo}/record-paths` lists or the lifecycle record's Markdown
-    doc. A fix commit counts only on the first-parent chain after the head
-    of the report its fix record answers, and only before the first commit
-    that a report with a critical, high or medium finding (or a finding with
-    no severity) reviews. A report of that kind at the same head as the
-    answered report ends the fix round at once, so every commit after it
-    needs a report of its own. The output lists each such commit in
-    `allowed`, with `by` saying which rule admitted it.
-  - With `--change` the call trusts the board's working tree, as the gate
-    does, so CI keeps calling it without `--change`.
-  - The commits are read from the clone that the change's `mount`, such as
-    `/repos/<name>`, reads its pinned commit from. Fetch the commits there.
-  - No commit is skipped as review-only, since the reports live in the board,
-    not in the mounted repository.
-  - The head is the change's `head`, unless `--head` names another.
-  - Fails with `review::change::not_found` when no readable change is at the
-    path, `review::change::no_head` when neither the change nor `--head`
-    names a head, and `review::mount::not_found` when the change's `mount`
-    is not a mount's root, such as a path in the board's own tree or a file
-    in a mounted repository.
+- Only reports committed at HEAD in the board's own tree count. A report changed on disk, or reached through a mount, is ignored.
 - Returns the head, the merge base, the number of commits skipped and checked,
   and the reports that cover them.
 - Fails with `review::head::uncovered`, which lists the first uncovered
@@ -271,8 +226,7 @@ both with `board::plugin::duplicate`.
 
 `crates/board-cli/src/tests/built_in/review.rs` and its modules run the
 `board` binary in process against a board in a git repository. They are the
-former pytest suite: briefs, runs, subjects, posting and coverage, including
-coverage of a change's mounted repository. They start a stand-in agent
+former pytest suite: briefs, runs, subjects, posting and coverage. They start a stand-in agent
 script, never a model, and a stand-in gh, never GitHub. The crate's own
 tests check that the committed schemas are what the record structs generate,
 which are the bytes the Python plugin shipped. No test signs in to a model.

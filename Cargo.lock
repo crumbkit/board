@@ -326,25 +326,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-changes"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-plugin-github",
- "board-repos",
- "board-scenario",
- "board-tree",
- "board-validate",
- "regex",
- "schemars",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "board-plugin-evals"
 version = "0.0.0"
 dependencies = [
@@ -357,21 +338,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "board-plugin-github"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-validate",
- "regex",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -440,35 +406,10 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
- "board-plugin-changes",
  "board-scenario",
  "schemars",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "board-plugin-rules"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-plugin-boundary",
- "board-plugin-github",
- "board-plugin-plans",
- "board-plugin-review",
- "board-plugin-runs",
- "board-scenario",
- "board-validate",
- "pulldown-cmark",
- "regex",
- "regex-syntax",
- "schemars",
- "serde",
- "serde_json",
- "sha2",
- "toml",
 ]
 
 [[package]]
@@ -515,19 +456,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-workflow"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugins"
 version = "0.0.0"
 dependencies = [
@@ -535,18 +463,14 @@ dependencies = [
  "board-plugin-artifacts",
  "board-plugin-autosync",
  "board-plugin-boundary",
- "board-plugin-changes",
  "board-plugin-evals",
- "board-plugin-github",
  "board-plugin-handoff",
  "board-plugin-plans",
  "board-plugin-projects",
  "board-plugin-prompts",
  "board-plugin-review",
- "board-plugin-rules",
  "board-plugin-runs",
  "board-plugin-tasks",
- "board-plugin-workflow",
  "serde_json",
  "tempfile",
  "toml",

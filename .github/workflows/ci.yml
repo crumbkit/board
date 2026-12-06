@@ -174,7 +174,7 @@ jobs:
       - run: runuser -u tester -- env PATH="$PATH" bin/test rust -E "$TESTS" --partition "hash:${PARTITION}/3"
         env:
           PARTITION: ${{ matrix.partition }}
-          TESTS: package(board-plugin-github) | package(board-tree) | (package(board-cli) & test(/^tests::built_in::(github|changes|review)::/))
+          TESTS: package(board-tree) | (package(board-cli) & test(/^tests::built_in::review::/))
 
   supply-chain:
     runs-on: ubuntu-24.04

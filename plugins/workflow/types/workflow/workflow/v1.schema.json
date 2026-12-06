@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workflow/workflow/v1",
+  "description": "`workflow/workflow/v1`: a workflow at `/workflows/<name>`, an ordered list of steps, each with who acts on it and the brief they get.",
+  "type": "object",
+  "required": [
+    "$type",
+    "title",
+    "steps"
+  ],
+  "properties": {
+    "$type": {
+      "type": "string",
+      "const": "workflow/workflow/v1",
+      "description": "The record's type."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "x-board-prose": true,
+      "description": "The workflow's name for people."
+    },
+    "applies_to": {
+      "type": "array",
+      "description": "The records the workflow applies to, such as a project or a repository's mount.",
+      "items": {
+        "type": "string",
+        "format": "board-ref"
+      }
+    },
+    "execute": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether it is the execute workflow of the records it applies to."
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The steps in order; a change moves through them one at a time.",
+      "items": {
+        "$ref": "#/$defs/Step"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Step": {
+      "type": "object",
+      "required": [
+        "name",
+        "actor",
+        "brief"
+      ],
+      "additionalProperties": false,
+      "description": "One step of a workflow.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "The step's id, unique in the workflow, never `done` or `dropped`.",
+          "not": {
+            "enum": [
+              "done",
+              "dropped"
+            ]
+          }
+        },
+        "actor": {
+          "type": "string",
+          "pattern": "^(agent|owner|/\\S+)$",
+          "description": "Who acts on the step: `agent`, `owner`, or a person's record by its board path. A board path here is not a typed reference, because Board refuses a reference inside a union."
+        },
+        "brief": {
+          "type": "string",
+          "minLength": 1,
+          "x-board-prose": true,
+          "description": "The text the actor gets. `{task}`, `{change}`, `{step}` and `{<link key>}` are filled in."
+        }
+      }
+    }
+  }
+}

@@ -224,12 +224,12 @@ const LONGEST_PLUGINS: [&str; 10] = [
     "artifacts",
     "autosync",
     "boundary",
-    "changes",
     "handoff",
     "projects",
     "prompts",
     "review",
     "rules",
+    "tasks",
     "workflow",
 ];
 
@@ -248,7 +248,7 @@ fn the_root_page_fits_its_budget_on_a_board_whose_plugin_line_is_longest() {
     let help = run(arguments, &context, &mut &b""[..], &mut Ran::default());
     assert_eq!(help.code, 0, "{}", text(&help.stderr));
     let page = text(&help.stdout);
-    let line = "Plugins: artifacts, autosync, boundary, changes, handoff, projects and 4 more;";
+    let line = "Plugins: artifacts, autosync, boundary, handoff, projects, prompts and 4 more;";
     assert!(page.contains(line), "{page}");
     let bytes = u64::try_from(page.len()).unwrap();
     assert!(
