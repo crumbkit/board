@@ -19,7 +19,7 @@ projects = []
 prompts = []
 review = []
 rules = []
-runs = ["dep:board-plugin-runs"]
+runs = []
 tasks = ["dep:board-plugin-tasks"]
 workflow = []
 
@@ -28,7 +28,6 @@ board-ops.workspace = true
 board-plugin-artifacts = { workspace = true, optional = true }
 board-plugin-autosync = { workspace = true, optional = true }
 board-plugin-plans = { workspace = true, optional = true }
-board-plugin-runs = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }
 
 [build-dependencies]
