@@ -22,10 +22,15 @@ harmful plugins out of a board.
 A plugin is reviewed before its code reaches a board, and Board does not
 check for a review when the code runs. Board's own plugins are
 reviewed in their pull request. Before an agent writes or
-changes a board's `/plugins/<name>/plugin` or `main.star`, it puts a brief at
-`/reviews/plugin-<name>-<blob8>/brief` whose `subject` pins
-`/plugins/<name>/main.star` at the blob it will write, and runs `board
-review run`, which starts a reviewer with no other context. The review
+changes a board's `/plugins/<name>/plugin`, `main.star` or a module
+`main.star` loads, it puts a brief at `/reviews/plugin-<name>-<blob8>/brief`,
+where `<blob8>` is the first 8 characters of the code blob it will write
+([starlark.md](../starlark.md), Writes). The code blob covers `main.star` and
+every module it loads, so editing any one of them needs a new review. The
+brief's `subject` pins `/plugins/<name>/main.star` at the blob it will
+write, and its `focus` names each module `main.star` loads with that
+module's blob, because a brief's subject pins one record. The agent then
+runs `board review run`, which starts a reviewer with no other context. The review
 checks that the code does what the record's summary says, that its `writes`
 and `board.call` targets are what that needs, that it changes or deletes no
 record it should not, that nothing works around a limit or the protected

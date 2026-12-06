@@ -35,7 +35,7 @@ Review keeps harmful plugins out of a board. Board does not check for a review w
 | State | Meaning | Owner | Enters on | Leaves on |
 | --- | --- | --- | --- | --- |
 | drafted | An agent has the new or changed record and source, not yet in the board | the writing agent | `board plugin copy` then an edit, or a new plugin | a brief is written |
-| briefed | `/reviews/plugin-<name>-<blob8>/brief` pins the source at the blob to be written | the writing agent | `board put` of the brief | `board review run` |
+| briefed | `/reviews/plugin-<name>-<blob8>/brief`, named after the first 8 characters of the code blob to be written, pins `main.star` at its blob in `subject` and names each module it loads with its blob in `focus` | the writing agent | `board put` of the brief | `board review run` |
 | reported | A reviewer with no other context wrote `/reviews/plugin-<name>-<blob8>/report` | review plugin | `board review run` finishes | approve: written; changes: drafted again |
 | written | The agent wrote the record and source, naming the report in its commit message | the writing agent | an approving report | an edit, which starts a new draft |
 
@@ -47,7 +47,7 @@ Board's own plugins skip this machine: their source is reviewed in their pull re
 2. A panic inside starlark on the worker thread other than the memory unwind is caught when the thread is joined and reported as `board::plugin::run_failed`; nothing is written. A panic during parsing or `board plugin check`, on the caller's thread, ends that one board command with nothing written. Fault test: `a_panic_inside_a_builtin_is_refused_as_failed_and_writes_nothing` in `crates/board-plugin-runtime/src/serve/tests.rs`.
 3. A crash during the commit leaves one commit or none, as for every put. An output the schema refuses is refused before the commit. Fault tests: `two_lines_of_one_batch_that_give_one_id_are_refused_and_write_nothing` in `crates/board-ops/src/put/tests/id.rs`, and `run_refuses_output_its_schema_refuses_before_it_commits_and_commits_output_it_admits` and `refuse_ends_the_run_with_the_plugins_own_code_and_nothing_it_queued_is_written` in `crates/board-cli/src/tests/plugin_starlark.rs`.
 4. `board plugin copy` writes the record and the source in one batch with expect none, so a crash leaves both or neither, and a second copy over an existing one is refused. Fault test: `copy_writes_the_shipped_code_once_and_refuses_unknown_code_or_a_second_copy` in `crates/board-cli/src/tests/plugin_starlark.rs`.
-5. A crash between the review report and the agent's write leaves the report and no plugin change; the agent writes again from the same blob, which the report still covers. A crash after the write and before anything else leaves the plugin written and reviewed. No fault test: Board runs no code in this step.
+5. A crash between the review report and the agent's write leaves the report and no plugin change; the agent writes again from the same code blob, which the report still covers. An edit to any module the code loads changes the code blob and so needs a new brief and report. A crash after the write and before anything else leaves the plugin written and reviewed. No fault test: Board runs no code in this step.
 
 ## Invariants
 

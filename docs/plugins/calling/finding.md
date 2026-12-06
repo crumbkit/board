@@ -14,7 +14,9 @@ or `--fields` asks for the table. It exits 1 on a broken install
 (`board::plugin::bad_manifest`), an enabled name not installed
 (`not_installed`), or an enabled plugin's schema that the board lacks
 (`schema_missing`) or holds differently (`schema_differs`), naming the file,
-or a built-in plugin also installed (`duplicate`), naming it in `shadows`.
+a built-in plugin also installed (`duplicate`), naming it in `shadows`, or
+a board's copy whose starlark code does not parse or loads a module that is
+missing (`board::plugin::code_invalid`), which lists no `blob`.
 `board plugin find [--capability <name>] [--meta <key>=<value>]…` lists the
 capabilities of working plugins, a line each with its description. Each filter
 narrows the list to the capabilities that match it; with none, it lists them all.
