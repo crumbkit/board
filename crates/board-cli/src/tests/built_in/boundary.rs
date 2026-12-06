@@ -87,6 +87,20 @@ impl Checked {
         self
     }
 
+    /// A `PATH` that holds no program at all: one empty directory of the
+    /// test's own, so no rg is found whatever the machine has installed in
+    /// `/usr/bin` or `/bin`. `board.run` starts programs without a shell.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test makes an empty directory to stand for a PATH with no rg"
+    )]
+    fn without_rg(&self) -> String {
+        let empty = self.files.path().join("no-programs");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
+        empty.display().to_string()
+    }
+
     /// `board --json call boundary.check` with `text` going `to`: its exit
     /// code and its one document.
     fn check(&self, to: &str, text: &str) -> (u8, Value) {
@@ -257,8 +271,7 @@ fn a_pattern_that_does_not_compile_refuses_as_cannot_run_and_one_that_does_passe
 #[test]
 fn a_path_without_rg_refuses_as_cannot_run_and_one_with_rg_passes() {
     let mut checked = octo();
-    checked.board.path = PATH.to_owned();
-    assert!(!Path::new("/usr/bin/rg").exists() && !Path::new("/bin/rg").exists());
+    checked.board.path = checked.without_rg();
     let (code, refused) = checked.check("github:octo/board", "clean text");
     assert_eq!(code, 1, "{refused}");
     assert_eq!(refused["code"], "boundary::check::cannot_run");
@@ -290,7 +303,7 @@ fn a_program_named_rg_that_exits_1_without_ripgreps_answer_refuses_and_ripgrep_p
 fn an_invalid_entry_under_boundaries_refuses_before_any_program_runs_and_a_valid_one_passes() {
     let mut checked = octo();
     // No rg: a refusal that came after a program ran would be cannot_run.
-    checked.board.path = PATH.to_owned();
+    checked.board.path = checked.without_rg();
     let v1 = json!({"$type": "boundary/boundary/v1", "to": "github:octo/*"});
     checked.board.write("boundaries/old.json", &v1.to_string());
     let broken = json!({"$type": "boundary/boundary/v2", "to": [], "says": "x", "patterns": "/p"});

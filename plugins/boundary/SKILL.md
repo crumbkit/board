@@ -41,7 +41,11 @@ Each passes unchecked on a machine with no Board config file.
 - `gh` sits ahead of gh on `PATH`. It checks the arguments, and the files
   or stdin they name, of `pr`, `issue` and `release` writes and of `api`
   calls that write, then runs the next gh on `PATH` with the same
-  arguments. Reads such as `gh pr view` pass through.
+  arguments. Reads such as `gh pr view` pass through. It checks for the
+  repository of each pull request or issue URL among the arguments and
+  for `--repo` or `GH_REPO`, refusing when a URL and `--repo` disagree;
+  with neither `--repo` nor `GH_REPO`, it checks for every GitHub remote
+  of the checkout. An `api graphql` write needs `GH_REPO`.
 
 Install both, once per machine:
 
@@ -54,6 +58,16 @@ Install both, once per machine:
 `~/.local/bin` must come before gh's own directory on `PATH`. With
 `core.hooksPath` set, git runs no other hook from a checkout's
 `.git/hooks/`; copy a pass-through like the end of `pre-push` for each
-other hook a checkout needs. Neither script stops `git push --no-verify`,
+other hook a checkout needs.
+
+A checkout's own `core.hooksPath`, which husky and similar hook managers
+set, overrides the global one, and git then never runs this hook there,
+with no message. This lists such checkouts under `~/Code`:
+
+    for checkout in ~/Code/*/ ~/Code/*/*/; do git -C "$checkout" config --local --get core.hooksPath > /dev/null 2>&1 && echo "$checkout"; done
+
+In each, make that folder's `pre-push` run
+`~/.config/board/hooks/pre-push "$@"` first, handing on its stdin, or
+unset the checkout's setting. Neither script stops `git push --no-verify`,
 the web UI or a gh reached by its full path. README.md gives the record's
 fields.

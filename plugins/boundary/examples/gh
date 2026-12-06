@@ -60,11 +60,39 @@ done
 
 text=$(mktemp) || exit 1
 stdin=$(mktemp) || exit 1
-trap 'rm -f "$text" "$stdin"' EXIT
+destinations=$(mktemp) || exit 1
+trap 'rm -f "$text" "$stdin" "$destinations"' EXIT
 read_stdin=
 
+# The owner/repo, in lower case, that a GitHub URL names, with anything
+# after the repository dropped when `rest` is given; empty when the URL is
+# not GitHub's, and `?` when it mentions GitHub in a form this script
+# cannot read, such as an ssh host alias.
+repository() {
+  case $1 in
+    https://github.com/* | http://github.com/*) path=${1#*://github.com/} ;;
+    https://*@github.com/*) path=${1#https://*@github.com/} ;;
+    git@github.com:*) path=${1#git@github.com:} ;;
+    ssh://git@github.com/*) path=${1#ssh://git@github.com/} ;;
+    github.com/*) path=${1#github.com/} ;;
+    *[Gg][Ii][Tt][Hh][Uu][Bb]*) echo '?'; return ;;
+    *) return ;;
+  esac
+  if [ -n "${2:-}" ]; then
+    path=$(printf '%s' "$path" | cut -d/ -f1-2)
+  fi
+  path=${path%/}
+  path=${path%.git}
+  case $path in
+    */*/* | /* | */ | *:* | *@*) echo '?' ;;
+    ?*/?*) printf '%s\n' "$path" | tr '[:upper:]' '[:lower:]' ;;
+    *) echo '?' ;;
+  esac
+}
+
 # Every argument, then the text of each file a flag names; `-` and `@-`
-# are stdin, which is kept to hand on to gh.
+# are stdin, which is kept to hand on to gh. An argument that is a pull
+# request or issue URL names the repository gh writes to.
 repo=${GH_REPO:-}
 endpoint=
 previous=
@@ -86,6 +114,9 @@ for argument in "$@"; do
     --repo=*) repo=${argument#--repo=} ;;
     --body-file=* | --notes-file=* | --input=*) file=${argument#*=} ;;
     --field=*=@*) file=${argument#*=@} ;;
+    http://github.com/*/*/pull/* | http://github.com/*/*/issues/* | https://github.com/*/*/pull/* | https://github.com/*/*/issues/*)
+      repository "$argument" rest >> "$destinations"
+      ;;
   esac
   if [ "$command" = api ] && [ -z "$endpoint" ] && [ "$argument" != api ]; then
     case $argument in -*) ;; *) case $previous in -*) ;; *) endpoint=$argument ;; esac ;; esac
@@ -100,36 +131,56 @@ for argument in "$@"; do
   previous=$argument
 done
 
-# Where the write goes: --repo, GH_REPO, an api endpoint under repos/,
-# else the checkout's origin.
-if [ -z "$repo" ]; then
-  case $endpoint in
-    repos/*/*) case $endpoint in repos/\{owner\}/*) ;; *) repo=$(printf '%s' "$endpoint" | cut -d/ -f2-3) ;; esac ;;
-    /repos/*/*) case $endpoint in /repos/\{owner\}/*) ;; *) repo=$(printf '%s' "$endpoint" | cut -d/ -f3-4) ;; esac ;;
-  esac
-fi
-if [ -z "$repo" ]; then
-  repo=$(git remote get-url origin 2> /dev/null) || repo=
-fi
-repo=${repo#https://github.com/}
-repo=${repo#git@github.com:}
-repo=${repo#ssh://git@github.com/}
-repo=${repo#github.com/}
-repo=${repo%/}
-repo=${repo%.git}
-case $repo in
-  */*/* | "" | *:*)
-    echo "gh: cannot tell which GitHub repository this write goes to, so it is refused; pass --repo <owner>/<repo>" >&2
-    exit 1
-    ;;
-esac
-to=github:$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')
+cannot_tell() {
+  echo "gh: cannot tell which GitHub repository this write goes to, so it is refused; $1" >&2
+  exit 1
+}
 
-jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
-  board --personal call boundary.check --stdin > /dev/null || {
-    echo "gh: the boundary refused this write to $to; gh did not run" >&2
-    exit 1
-  }
+# Where the write goes: each pull request or issue URL among the
+# arguments, and --repo, GH_REPO or an api endpoint under repos/. With
+# none of the last three, every GitHub remote of the checkout, because gh
+# may pick an upstream remote or `gh repo set-default` over origin.
+case $endpoint in
+  graphql | /graphql)
+    [ -n "$repo" ] || cannot_tell "a GraphQL write names its target by ID; set GH_REPO=<owner>/<repo>"
+    ;;
+  repos/\{owner\}/* | /repos/\{owner\}/*) ;;
+  repos/*/*) [ -n "$repo" ] || repo=$(printf '%s' "$endpoint" | cut -d/ -f2-3) ;;
+  /repos/*/*) [ -n "$repo" ] || repo=$(printf '%s' "$endpoint" | cut -d/ -f3-4) ;;
+esac
+if [ -n "$repo" ]; then
+  case $repo in
+    *://* | *@* | github.com/*) named=$(repository "$repo") ;;
+    *) named=$(repository "https://github.com/$repo") ;;
+  esac
+  case $named in '' | '?') cannot_tell "pass --repo <owner>/<repo>" ;; esac
+  while read -r url; do
+    if [ "$url" != "$named" ]; then
+      echo "gh: the URL names $url and --repo or GH_REPO names $named; they disagree, so this write is refused" >&2
+      exit 1
+    fi
+  done < "$destinations"
+  printf '%s\n' "$named" >> "$destinations"
+else
+  for remote in $(git remote 2> /dev/null); do
+    repository "$(git remote get-url "$remote")" >> "$destinations"
+  done
+fi
+if grep -qx '?' "$destinations"; then
+  cannot_tell "a URL or remote mentions GitHub in a form this wrapper cannot read; pass --repo <owner>/<repo>"
+fi
+if ! [ -s "$destinations" ]; then
+  cannot_tell "pass --repo <owner>/<repo>"
+fi
+
+for repo in $(sort -u "$destinations"); do
+  to=github:$repo
+  jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
+    board --personal call boundary.check --stdin > /dev/null || {
+      echo "gh: the boundary refused this write to $to; gh did not run" >&2
+      exit 1
+    }
+done
 if [ -n "$read_stdin" ]; then
   exec "$next" "$@" < "$stdin"
 fi

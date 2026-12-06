@@ -89,7 +89,7 @@ jobs:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.partition == 1 }}
       # boundary.check runs ripgrep, and its tests need it on PATH.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep
+      - run: bin/install-rg
       - run: bin/test rust --partition "hash:${PARTITION}/6"
         env:
           PARTITION: ${{ matrix.partition }}

@@ -16,21 +16,40 @@ text=$(mktemp) || exit 1
 trap 'rm -f "$refs" "$text" "$text.diff"' EXIT
 cat > "$refs"
 
-# The repository a GitHub URL names, as github:<owner>/<repo> in lower case.
+# The repository a GitHub URL names, as github:<owner>/<repo> in lower
+# case. A URL that mentions GitHub in a form not read here, such as an ssh
+# host alias, leaves `to` empty and sets `unread`.
 case $url in
   https://github.com/*) path=${url#https://github.com/} ;;
+  https://*@github.com/*) path=${url#https://*@github.com/} ;;
   git@github.com:*) path=${url#git@github.com:} ;;
   ssh://git@github.com/*) path=${url#ssh://git@github.com/} ;;
+  *[Gg][Ii][Tt][Hh][Uu][Bb]*) path='?' ;;
   *) path= ;;
 esac
 path=${path%/}
 path=${path%.git}
 to=
-if [ -n "$path" ]; then
-  to=github:$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
-fi
+unread=
+case $path in
+  "") ;;
+  */*/* | /* | */ | *:* | *@* | "?") unread=1 ;;
+  ?*/?*) to=github:$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]') ;;
+  *) unread=1 ;;
+esac
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/board/config.json
+if [ -n "$unread" ] && [ -f "$config" ]; then
+  echo "pre-push: cannot tell which GitHub repository $url is, so the push is refused; push to https://github.com/<owner>/<repo> or edit this hook" >&2
+  exit 1
+fi
+# The remote-tracking refs that hold what the remote already has: the
+# remote's own, or every remote's when git pushes to a URL, not a remote.
+if git remote get-url "$remote" > /dev/null 2>&1; then
+  known=--remotes=$remote
+else
+  known=--remotes
+fi
 if [ -n "$to" ] && [ -f "$config" ]; then
   for program in board jq git; do
     if ! command -v "$program" > /dev/null 2>&1; then
@@ -48,7 +67,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # A new branch, or a remote commit this checkout lacks, sends what no
     # remote-tracking ref of the remote has.
     if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
-      set -- "$local_sha^{commit}" --not "--remotes=$remote"
+      set -- "$local_sha^{commit}" --not "$known"
     else
       set -- "$remote_sha..$local_sha^{commit}"
     fi
