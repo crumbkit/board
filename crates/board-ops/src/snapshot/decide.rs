@@ -8,8 +8,7 @@ use std::convert::Infallible;
 use board_index::{IndexError, Reached, Resolved, ValidationFact, Writer};
 use board_model::{
     Board, Change, Classified, Code, Content, Digest, Kind, Location, LogicalPath, Object,
-    ObjectId, REPO_TYPE, REPOSITORY_TYPE, RecordType, Repo, RepositoryRecord, Role, Source,
-    classify,
+    ObjectId, REPO_TYPE, REPOSITORY_TYPE, RecordType, Repo, RepositoryRecord, Role, Source, Types,
 };
 use board_tree::{
     Contents, Entry, GitError, Mounted, Reader, Refused, Repositories, ResolveError, Status, latest,
@@ -127,6 +126,7 @@ impl Decisions {
         self.decided += 1;
         let fact = decide.facts.get(&entry.path);
         let role = Role::of(&entry.path);
+        let typed = fact.and_then(|indexed| indexed.reading.typed.clone());
         let kind = match (role, fact) {
             (None, _) | (Some(Role::Markdown), None) => Kind::File,
             (Some(_), Some(fact)) => fact.fact.kind,
@@ -194,6 +194,7 @@ impl Decisions {
             blob: entry.blob,
             size: entry.size,
             role,
+            typed,
             schema: schema.and_then(|(_, found)| found.ok()),
             kind,
             code,
@@ -228,7 +229,8 @@ const READ_AGAIN: &str = "changed or could not be read; run the command again";
 
 /// What deciding the status of a source's entries reads.
 pub(super) struct Decide<'a> {
-    pub(super) repositories: &'a Repositories,
+    /// The board deciding, which knows each board's `types`.
+    pub(super) board: &'a crate::Board,
     /// The mounted source being decided; `None` for the root's.
     pub(super) mounted: Option<&'a Mounted<Facts>>,
     pub(super) writer: &'a Writer,
@@ -396,7 +398,7 @@ impl Decide<'_> {
                 source: Source::Commit(mounted.commit),
             },
             None => Board {
-                repository: self.repositories.root().path().to_path_buf(),
+                repository: self.board.repository().path().to_path_buf(),
                 source: Source::WorkingTree,
             },
         };
@@ -559,7 +561,7 @@ impl Decide<'_> {
     /// The bytes of `blob` at `location`, read in its own board.
     fn read(&self, location: &Location, blob: ObjectId) -> Result<Option<Contents>, GitError> {
         let root = &mut self.reader.borrow_mut();
-        let read = latest(self.repositories.read(root, location, blob));
+        let read = latest(self.board.repositories().read(root, location, blob));
         self.failed.set(self.failed.get() || read.is_err());
         read
     }
@@ -600,9 +602,10 @@ impl Decide<'_> {
     }
 
     /// The `$type` of the record at `location`: from the facts the refresh
-    /// loaded when the entry at its path holds the same blob, else from the
-    /// index when it holds the blob, or read in its own board. A fact is
-    /// about content, so it holds wherever the blob is.
+    /// loaded when the entry at its path holds the same blob read the same
+    /// way, else from the index when it holds the blob in that reading, or
+    /// read in its own board. A fact is about content and how its board's
+    /// `types` read it, so it holds wherever the blob is read that way.
     pub(super) fn record_type(
         &self,
         location: &Location,
@@ -615,15 +618,17 @@ impl Decide<'_> {
         let Object::Blob(blob) = location.object else {
             return Ok(None);
         };
-        let Some(role) = Role::of(&location.path) else {
+        let types = self.board.types_of(&location.board);
+        let Some(reading) = types.reading(&location.path) else {
             return Ok(None);
         };
-        let own = (self.facts.get(&location.path)).filter(|indexed| indexed.blob == blob);
+        let own = (self.facts.get(&location.path))
+            .filter(|indexed| indexed.blob == blob && indexed.reading == reading);
         let fact = match own {
             Some(indexed) => indexed.fact.clone(),
-            None => match self.writer.blob(blob, role)? {
+            None => match self.writer.blob(blob, &reading)? {
                 Some(fact) => fact,
-                None => return Ok(self.read_type(location, blob)),
+                None => return Ok(self.read_type(location, blob, &types)),
             },
         };
         Ok(match fact.code {
@@ -632,8 +637,8 @@ impl Decide<'_> {
         })
     }
 
-    fn read_type(&self, location: &Location, blob: ObjectId) -> Option<RecordType> {
-        type_of(&location.path, &self.read(location, blob).ok()??)
+    fn read_type(&self, location: &Location, blob: ObjectId, types: &Types) -> Option<RecordType> {
+        type_of(types, &location.path, &self.read(location, blob).ok()??)
     }
 }
 
@@ -645,20 +650,21 @@ pub(super) fn board(mounted: &Mounted<Facts>) -> Board {
     }
 }
 
-/// The `$type` of the record at `location`, read in its own board.
+/// The `$type` of the record at `location`, read in its own board, whose
+/// `types` are `types`.
 pub(crate) fn read_type(
     repositories: &Repositories,
     root: &mut Reader<'_>,
-    location: &Location,
-    blob: ObjectId,
+    (location, blob, types): (&Location, ObjectId, &Types),
 ) -> Option<RecordType> {
     let contents = latest(repositories.read(root, location, blob)).ok()??;
-    type_of(&location.path, &contents)
+    type_of(types, &location.path, &contents)
 }
 
-/// The `$type` of the record `contents` hold at `path`.
-fn type_of(path: &str, contents: &Contents) -> Option<RecordType> {
-    match classify(path, Some(&contents.bytes)) {
+/// The `$type` of the record `contents` hold at `path`, in a board whose
+/// `types` are `types`.
+fn type_of(types: &Types, path: &str, contents: &Contents) -> Option<RecordType> {
+    match board_model::classify_in(types, path, Some(&contents.bytes)) {
         Classified {
             content: Content::Record { record_type, .. } | Content::Pointer { record_type, .. },
             code: None,

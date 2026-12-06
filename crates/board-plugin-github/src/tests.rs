@@ -181,10 +181,7 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
             "release-create",
             "merge",
             "ci",
-            "install-hook",
-            "pre-push",
-            "migrate",
-            "covers"
+            "migrate"
         ]
     );
     let declared: Vec<(Value, Value)> = (super::manifest()["capabilities"].as_array())
@@ -193,26 +190,7 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
         .map(|capability| (capability["name"].clone(), capability["env"].clone()))
         .collect();
     let gh = json!(["GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR"]);
-    let send = json!([
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GH_CONFIG_DIR",
-        "BOARD_RULES_AGENT",
-        "ANTHROPIC_API_KEY",
-        "CLAUDE_CODE_OAUTH_TOKEN",
-        "SSH_AUTH_SOCK"
-    ]);
-    let pre_push = json!([
-        "GH_CONFIG_DIR",
-        "BOARD_RULES_AGENT",
-        "ANTHROPIC_API_KEY",
-        "CLAUDE_CODE_OAUTH_TOKEN",
-        "SSH_AUTH_SOCK",
-        "BOARD_GITHUB_PUSH_URL",
-        "BOARD_GITHUB_PASSED",
-        "GIT_SSH_COMMAND",
-        "GIT_SSH"
-    ]);
+    let send = json!(["GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "SSH_AUTH_SOCK"]);
     let expected = [
         ("ref", gh.clone()),
         ("push", send.clone()),
@@ -224,15 +202,12 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
         ("release-create", send.clone()),
         ("merge", send),
         ("ci", gh),
-        ("install-hook", Value::Null),
-        ("pre-push", pre_push),
         ("migrate", Value::Null),
-        ("covers", json!(["GIT_SSH_COMMAND", "GIT_SSH"])),
     ]
     .map(|(name, env)| (json!(name), env));
     assert_eq!(declared, expected);
-    assert_eq!(super::manifest()["capabilities"][1]["timeout"], 2400);
-    assert_eq!(super::manifest()["capabilities"][6]["timeout"], 2400);
+    assert_eq!(super::manifest()["capabilities"][1]["timeout"], 600);
+    assert_eq!(super::manifest()["capabilities"][6]["timeout"], 600);
     assert_eq!(super::manifest()["capabilities"][7]["timeout"], 3600);
     assert_eq!(super::manifest()["description"], skill_description());
 }
@@ -353,7 +328,7 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_ref_is_admitted() {
     assert_eq!(
         refused.message,
         "github offers no capability fetch; it offers ref, push, pr-create, pr-edit, comment, \
-         issue-create, tag, release-create, merge, ci, install-hook, pre-push, migrate, covers"
+         issue-create, tag, release-create, merge, ci, migrate"
     );
     let held = json!({
         "$type": "github/issue/v2",

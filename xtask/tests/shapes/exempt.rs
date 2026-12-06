@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 136] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 135] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -46,10 +46,9 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 136] = [
     ("autosync/board/v1", "/origins/-", Local, "a git remote URL in any form git takes, which only autosync compares once normalised"),
     ("autosync/board/v1", "/path", Local, "a directory on the owner's Mac, absolute or under the home, which only autosync opens"),
     ("autosync/board/v1", "/signature", Local, "SSH signature armor, which only the signing owner names"),
-    ("boundary/crossing/v1", "/action", Local, "the action that sends content names itself, and only boundaries match it"),
-    ("boundary/crossing/v1", "/to", Local, "a destination is named by the action that sends to it, and only boundaries match it"),
-    ("boundary/crossing/v1", "/verdicts/-/part", Local, "a part is named by the action that sends it, and only boundaries match it"),
-    ("boundary/crossing/v1", "/verdicts/-/rule", UntilAdopted, "a reference to the rule, once crossings no longer hold the checker under rule (PR 8 of /changes/control-becomes-rule)"),
+    ("boundary/boundary/v2", "/except/-", Local, "a destination entry names where text goes, matched only by the boundary check"),
+    ("boundary/boundary/v2", "/patterns", Local, "an absolute path on the owner's machine, which only the boundary check reads"),
+    ("boundary/boundary/v2", "/to/-", Local, "a destination entry names where text goes, matched only by the boundary check"),
     ("controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     ("evals/eval/v1", "/conclusion", UntilAdopted, "Prose"),
     ("evals/eval/v1", "/mounts/-", UntilAdopted, "Ref<Mount> (audit row 25)"),

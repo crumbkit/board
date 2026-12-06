@@ -5,17 +5,17 @@
 use std::convert::Infallible;
 
 use board_model::{Location, LogicalPath, Object, RecordType};
-use board_tree::{Reader, Repositories, ResolveError};
+use board_tree::{Reader, ResolveError};
 use board_validate::{Reference, Schema};
 use serde_json::Value;
 
+use crate::Board;
 use crate::check::follow;
-use crate::snapshot::read_type;
 
-/// What a needs check follows a record's references with: a resolver of
-/// the working tree and the root repository's reader.
+/// What a needs check follows a record's references with: the board, a
+/// resolver of the working tree and the root repository's reader.
 pub(super) struct Following<'f, 'r, R> {
-    pub(super) repositories: &'f Repositories,
+    pub(super) board: &'f Board,
     pub(super) resolve: &'f mut R,
     pub(super) root: &'f mut Reader<'r>,
 }
@@ -56,15 +56,16 @@ impl<R: FnMut(&LogicalPath) -> Result<Location, ResolveError>> Following<'_, '_,
         failure.is_some()
     }
 
-    /// The `$type` of the record at `location`. A mounted board's root is
-    /// reached through its mount, whose record is what a reference to
-    /// `/repos/<name>` names, as `board check` reads it.
+    /// The `$type` of the record at `location`, read with the `types` of
+    /// the board that holds it. A mounted board's root is reached through
+    /// its mount, whose record is what a reference to `/repos/<name>`
+    /// names, as `board check` reads it.
     fn type_at(&mut self, location: &Location) -> Option<RecordType> {
         if let (true, Some(mount)) = (location.path.is_empty(), location.pointers.last()) {
             return self.type_at(mount);
         }
         match location.object {
-            Object::Blob(blob) => read_type(self.repositories, self.root, location, blob),
+            Object::Blob(blob) => self.board.read_type(self.root, location, blob),
             Object::Directory => None,
         }
     }

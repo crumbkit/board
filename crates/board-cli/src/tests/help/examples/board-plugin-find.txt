@@ -8,10 +8,7 @@ autosync.run disabled Sync every board with a record, one at a time: check its o
 autosync.status disabled Print each board's last result from this Mac's status file. It writes nothing.
 autosync.install disabled Write and load the launchd agent that runs `board --personal autosync run` every 300 seconds, or --interval, and at load. --dry-run prints its plist.
 autosync.uninstall disabled Unload the launchd agent and delete its plist.
-boundary.check disabled Check content against every boundary that matches where it goes, and record the crossing in the personal board. Fails naming each failing rule, part and line.
-boundary.covers disabled Name the boundaries that cover an action to a destination from a checkout, checking nothing and writing nothing.
-boundary.verify disabled Whether a passing crossing exists for a digest, or for given content.
-boundary.record disabled Add what the destination returned, such as a URL, to a passing crossing.
+boundary.check disabled Check text against the pattern file of every boundary under /boundaries/ that covers the destination. Refuses naming each boundary, line and match; writes nothing.
 changes.start disabled Create a change in the first phase of its flow, its plan to fill in and, unless one is named, its task; point the change at the stored version of its flow, writing that version when the board lacks it; set its route from CODEOWNERS and its check suite; record the open tasks, decisions and evals on the mount; and return them with the repository's owners, contributing docs and obligations.
 changes.next disabled The change's flow and phase, each check of its gate as pass or missing with who can pass it and the remedy, whom it waits on, and what to do now. It first records a route the change lacks from CODEOWNERS, and a head it lacks from the caller's checkout of the mount on a branch of its own, and lists them in filled; it writes nothing else. With `through`, a phase of the flow, `ahead` lists the checks of each later phase up to it, each judged pass or missing where the plan or the change record already settles it and later otherwise.
 changes.attach disabled Add a reference to a record the change produced, which the plan the change names keeps, or set its task, route, head commit, check suite, ticket or pull request.
@@ -39,19 +36,16 @@ changes.plan-amend disabled Write a new plan version that only adds text under t
 evals.about disabled The evals that name a subject, or that name a repository's mount or live in it, whatever their status, here and in mounted boards.
 evals.open disabled The evals not concluded or abandoned, here and in mounted boards.
 github.ref disabled Write the record of a pull request or issue, asking gh which it is and its title, or report the record already there without asking.
-github.push disabled Push the branch checked out to origin, once the boundary passes its name and each commit it would send.
-github.pr-create disabled Push the branch checked out and open a pull request from it, once the boundary passes the commits, title and body in one check, write the pull request's record and attach it to its change.
-github.pr-edit disabled Change a pull request's title or body, once the boundary passes the new text.
-github.comment disabled Comment on a pull request or issue, once the boundary passes the comment.
-github.issue-create disabled Open an issue, once the boundary passes its title and body, and write the issue's record.
-github.tag disabled Create a new annotated tag on GitHub at a commit on the default branch, once the boundary passes its name, message, tagger and target; refuse a tag that exists, which it never moves or deletes.
-github.release-create disabled Publish a GitHub release of a tag GitHub has, with every file in a directory as an asset, once the boundary passes its tag, title, notes and asset names; it drafts the release, uploads the files, then publishes it, and a rerun resumes the draft.
-github.merge disabled Squash-merge a pull request at its head commit, once the change it lands passes its land gate and the boundary passes the commit's subject and body, then move the change to its next phase and its repository's mount to the merged commit.
+github.push disabled Push the branch checked out to origin.
+github.pr-create disabled Push the branch checked out and open a pull request from it, write the pull request's record and attach it to its change.
+github.pr-edit disabled Change a pull request's title or body.
+github.comment disabled Comment on a pull request or issue.
+github.issue-create disabled Open an issue and write the issue's record.
+github.tag disabled Create a new annotated tag on GitHub at a commit on the default branch; refuse a tag that exists, which it never moves or deletes.
+github.release-create disabled Publish a GitHub release of a tag GitHub has, with every file in a directory as an asset; it drafts the release, uploads the files, then publishes it, and a rerun resumes the draft.
+github.merge disabled Squash-merge a pull request at its head commit, once the change it lands passes its land gate, then move the change to its next phase and its repository's mount to the merged commit.
 github.ci disabled Read the check runs, check suites and commit statuses GitHub reports for a change's head and, when every one passed, write a run of the change's suite and attach the run to the change; refuse and write nothing while one is pending, after one failed, or when no check run succeeded.
-github.install-hook disabled Print the command that installs a git pre-push hook in the checkout, which has the boundary check what each push sends; refuse when a different pre-push hook is there. It writes nothing.
-github.pre-push disabled Run by the pre-push hook: check the refs git pushes as github.push checks a push, and refuse when the boundary refuses or the check cannot run.
 github.migrate disabled List each github/pull/v1 and github/issue/v1 record and the v2 record and repository record that replace it; with --apply, rewrite them at the same paths and write the missing repository records, one commit per type.
-github.covers disabled Name the boundaries that cover a git push or gh write from the checkout, and where it goes, checking nothing and writing nothing.
 handoff.write disabled Write a handoff, research report, retro or role state about any record as a current record under /handoffs, and mark each record --supersedes names superseded in the same commit.
 handoff.show disabled Print the newest current record of a kind for a subject, and a role when given, with its body, and list every other current one.
 handoff.list disabled List the current records, by subject, kind and role, in this board and its mounts; --all adds the superseded ones.

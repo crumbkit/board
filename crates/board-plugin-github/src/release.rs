@@ -1,7 +1,6 @@
 //! `release-create`: a GitHub release of a tag GitHub has, published only
-//! once the boundary passes its tag, title, notes and asset names and every
-//! file is uploaded to its draft. A rerun resumes the draft it finds, and
-//! publishes it with the title and notes just checked.
+//! once every file is uploaded to its draft. A rerun resumes the draft it
+//! finds, and publishes it with the title and notes just given.
 
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -15,8 +14,7 @@ use serde_json::{Value, json};
 
 use crate::gh;
 use crate::git::error;
-use crate::parts::Parts;
-use crate::send::{Delivered, Origin, origin, output};
+use crate::send::{Origin, origin, output};
 
 /// How long one `gh release upload` may run.
 const UPLOAD: Duration = Duration::from_mins(10);
@@ -31,8 +29,7 @@ static NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[0-9A-Za-z][0-9A-Za-z._+-]*$").expect("the pattern is a constant")
 });
 
-/// Publish a GitHub release of a tag GitHub has, once the boundary passes
-/// it.
+/// Publish a GitHub release of a tag GitHub has.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ReleaseCreateInput")]
@@ -58,9 +55,6 @@ pub(crate) struct ReleaseCreateInput {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ReleaseCreateOutput")]
 pub(crate) struct Released {
-    digest: String,
-    crossing: String,
-    note: Option<String>,
     sent: String,
     tag: String,
     assets: Vec<String>,
@@ -82,8 +76,7 @@ struct Uploaded {
 }
 
 /// Drafts the release, uploads every file to it, then publishes
-/// it, once the tag is on GitHub, no published release has it and the
-/// boundary passes the tag, title, notes and asset names.
+/// it, once the tag is on GitHub and no published release has it.
 pub(crate) fn release_create(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let ReleaseCreateInput {
         tag,
@@ -108,13 +101,6 @@ pub(crate) fn release_create(host: &dyn Host, input: &Value) -> Result<Value, Pl
     if let Some(stray) = (uploaded.iter()).find(|there| !names.contains(&there.name)) {
         return Err(stray_asset(&tag, &stray.name));
     }
-    let parts = Parts::from([
-        ("release.tag".to_owned(), tag.clone()),
-        ("release.title".to_owned(), title.clone()),
-        ("release.notes".to_owned(), notes.clone()),
-        ("release.assets".to_owned(), names.join("\n")),
-    ]);
-    let passed = place.check("release-create", &parts)?;
     let at = Some(place.top.as_path());
     let content = ["--title", &title, "--notes-file", "-"];
     if !resumed {
@@ -133,26 +119,17 @@ pub(crate) fn release_create(host: &dyn Host, input: &Value) -> Result<Value, Pl
         let at = directory.as_deref();
         gh::send_within(host, &arguments, "", "gh release upload", at, UPLOAD)?;
     }
-    // A resumed draft may hold a title and notes the boundary never checked.
+    // A resumed draft may hold an earlier title and notes.
     let publish = [["--draft=false"].as_slice(), &content].concat();
     let arguments = release("edit", &tag, &repository, &publish);
     let printed = gh::send(host, &arguments, &notes, "gh release edit", at)?;
-    let url = (printed.split_whitespace())
+    let sent = (printed.split_whitespace())
         .rfind(|word| word.starts_with("https://"))
         .map_or_else(
             || format!("https://github.com/{repository}/releases/tag/{tag}"),
             str::to_owned,
         );
-    let Delivered {
-        digest,
-        crossing,
-        note,
-        sent,
-    } = place.sent(passed, url)?;
     Ok(output(&Released {
-        digest,
-        crossing,
-        note,
         sent,
         tag,
         assets: names,
@@ -187,14 +164,14 @@ fn tagged(host: &dyn Host, repository: &str, tag: &str) -> Result<(), PluginErro
 }
 
 /// `github::release::stray_asset` for a file `name` on the draft of `tag`
-/// that the directory --assets names does not hold, which the boundary
-/// never checked.
+/// that the directory --assets names does not hold, which would be
+/// published unasked.
 fn stray_asset(tag: &str, name: &str) -> PluginError {
     error(
         "github::release::stray_asset",
         format!(
             "the draft release of {tag} holds {name}, which the --assets directory does not \
-             hold, so the boundary never checked it and nothing was published; delete {name} \
+             hold, so it would be published unasked and nothing was published; delete {name} \
              from the draft on GitHub, or add the file to the directory, and run the command \
              again"
         ),

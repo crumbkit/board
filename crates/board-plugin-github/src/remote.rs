@@ -2,7 +2,6 @@
 //! git URL by: which URLs reach GitHub, which repository they name, and
 //! which cannot be read.
 
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -243,62 +242,6 @@ pub(crate) fn repository(host: &dyn Host, at: &Path) -> Result<(String, String),
         ));
     }
     Ok(matched)
-}
-
-/// How a write leaves the checkout, which decides the URLs it goes to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Via {
-    /// `git push`, which goes to the remote's push URLs, else its URLs.
-    Push,
-    /// gh, which goes where the remote's fetch URL points.
-    Gh,
-}
-
-/// The GitHub destinations, `github:<owner>/<repo>` in lower case and
-/// sorted, of a push git makes to `remote` at `url`. Git names the remote,
-/// or the URL it was given in its place, and the URL it pushes to, after any
-/// rewrite. Each is read, and so are the remote's push URLs as configured,
-/// else its URLs. A gh write goes where the fetch URL points, so with
-/// [`Via::Gh`] only the remote's URLs are read. A URL that could reach
-/// GitHub but cannot be read is `github::remote::unknown`, so the hook
-/// fails closed.
-pub(crate) fn destinations(
-    host: &dyn Host,
-    at: &Path,
-    remote: &str,
-    url: &str,
-    via: Via,
-) -> Result<Vec<String>, PluginError> {
-    let listed = |key: String| {
-        let ran = run(host, at, &["config", "--get-all", &key], "");
-        (ran.stdout.split_whitespace())
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    let mut configured = if via == Via::Push {
-        listed(format!("remote.{remote}.pushurl"))
-    } else {
-        Vec::new()
-    };
-    if configured.is_empty() {
-        configured = listed(format!("remote.{remote}.url"));
-    }
-    let named: Vec<&str> = if configured.is_empty() {
-        vec![url, remote]
-    } else {
-        [url]
-            .into_iter()
-            .chain(configured.iter().map(String::as_str))
-            .collect()
-    };
-    let resolver = resolver(host, at);
-    let mut found = BTreeSet::new();
-    for each in named.into_iter().filter(|each| !each.is_empty()) {
-        if let Some((owner, repo)) = github_repository(each, &resolver)? {
-            found.insert(format!("github:{owner}/{repo}"));
-        }
-    }
-    Ok(found.into_iter().collect())
 }
 
 #[cfg(test)]

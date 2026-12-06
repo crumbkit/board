@@ -122,7 +122,8 @@ fn approving() -> String {
 }
 
 /// A repository on main with one commit, whose own board enables review,
-/// the owner's personal board, the stand-in agent and the stand-in gh.
+/// the owner's personal board, which enables no plugin, the stand-in agent
+/// and the stand-in gh.
 struct Repo {
     board: Scenario,
     agent: Scenario,

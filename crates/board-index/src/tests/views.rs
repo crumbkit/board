@@ -39,6 +39,7 @@ fn entries(source: &Source) -> Vec<Resolved> {
         blob: Some(blob(object)),
         size: Some(2),
         role: Some(role),
+        typed: None,
         schema: (kind == Kind::Record).then(|| blob(SCHEMA)),
         kind,
         code: None,
@@ -64,7 +65,7 @@ fn entries(source: &Source) -> Vec<Resolved> {
 fn view(kept: &[bool]) -> View {
     let writer = Index::fall_back().unwrap().write().unwrap();
     writer
-        .put_blob(blob(RECORD), Role::Json, &record())
+        .put_blob(blob(RECORD), &Reading::untyped(Role::Json), &record())
         .unwrap();
     let body = canonical_json(&serde_json::json!({"$type": "test/task/v1"}));
     writer.put_body(blob(RECORD), &body).unwrap();
@@ -79,7 +80,7 @@ fn view(kept: &[bool]) -> View {
         .put_validation(blob(RECORD), blob(SCHEMA), &valid)
         .unwrap();
     writer
-        .put_blob(blob(NOTES), Role::Markdown, &markdown())
+        .put_blob(blob(NOTES), &Reading::untyped(Role::Markdown), &markdown())
         .unwrap();
     unreached(&writer, &body, &valid);
     let key = Digest::of(b"tree");
@@ -104,17 +105,19 @@ fn view(kept: &[bool]) -> View {
 /// which no entry holds as a record, and the links of a Markdown file no
 /// entry holds.
 fn unreached(writer: &Writer, body: &Canonical, valid: &ValidationFact) {
-    writer.put_blob(blob(GONE), Role::Json, &record()).unwrap();
+    writer
+        .put_blob(blob(GONE), &Reading::untyped(Role::Json), &record())
+        .unwrap();
     writer.put_body(blob(GONE), body).unwrap();
     writer
         .put_validation(blob(RECORD), blob(OTHER), valid)
         .unwrap();
     writer
-        .put_blob(blob(RECORD), Role::Markdown, &markdown())
+        .put_blob(blob(RECORD), &Reading::untyped(Role::Markdown), &markdown())
         .unwrap();
     writer.put_body(blob(NOTES), body).unwrap();
     writer
-        .put_blob(blob(LOST), Role::Markdown, &markdown())
+        .put_blob(blob(LOST), &Reading::untyped(Role::Markdown), &markdown())
         .unwrap();
 }
 

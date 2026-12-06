@@ -1,49 +1,136 @@
 ---
 name: boundary
-description: 'Checks content, such as a pull request body, against the boundary rules for its destination before it leaves a checkout. Use it before you send anything a boundary may cover.'
+description: 'Documents what must not reach a destination, and checks text against it. Use it before you send text a boundary may cover, such as a commit or a pull request body.'
 ---
 
 # boundary
 
-Check content before it leaves the checkout you work in.
+A boundary record says what must not reach a destination, such as
+`github:octo/*`, and names a pattern file outside the board.
+`boundary.check` runs ripgrep with that file over the text you give it.
+Board enforces nothing: the owner's scripts do, such as the example
+pre-push hook and gh wrapper below.
 
-## When
+## Check text
 
-Before you send text that a boundary may cover, check it: a commit message,
-a diff, a pull request title or body, a comment or an issue. An action that
-sends content, such as a capability of another plugin, may check it for you.
-Then follow that action's refusal the same way.
+    jq -Rs '{to: "github:octo/board", text: .}' < message.txt | board --personal call boundary.check --stdin
 
-## Steps
+On `boundary::check::failed`, the message names each boundary, line and
+matched text, the first 20, and `fields.findings` holds them all. Remove or
+reword each match and check again. When a pattern misreads the text, tell
+the owner which boundary matched; only the owner edits a pattern file.
 
-1. Check the content. Name the action that will send it, the destination,
-   the checkout's path in the personal board, and each part:
+`boundary::check::cannot_run` means rg is not on `PATH`, the pattern file is
+missing, or a pattern does not compile. `boundary::boundary::invalid` means
+an entry under `/boundaries/` is not a valid `boundary/boundary/v2`. Both
+refuse the text: a check that cannot run never passes. Ask the owner to fix
+the record or file. A destination no boundary covers passes with a `note`.
 
-       echo '{"action": "github.pr-create", "to": "github:octo/board", "from": "/repos/board", "parts": {"pr.title": "<title>", "pr.body": "<body>"}}' | board --personal boundary check
+## Enforce it
 
-   Leave out `from` for a checkout no board mounts. The output names the
-   boundaries that matched, every verdict and the crossing it wrote. A
-   `note` says when nothing was checked.
-2. On `boundary::check::failed`, read the message or `fields.failures`.
-   Each failure names a rule, a part, a line and the text at fault.
-   Remove or reword quoted matches, shorten parts over budget, and follow
-   each `rewrite`. Then check again. The refusal's hint, which starts
-   `Next:`, says the same.
-   On `boundary::boundary::invalid`, a boundary in the personal board is
-   broken or misplaced, and the hint says how to fix each one. A
-   boundary is a record the owner keeps, so ask before you change one.
-   A failed check has no override. When a rule misreads the content, tell
-   the owner which rule and part failed; the owner changes the rule.
-3. Send only content that passed. After sending, record what the
-   destination returned:
+The plugin ships two example scripts in `plugins/boundary/examples/` of
+the Board repository. They guard against an agent or a person sending
+text to the wrong repository by mistake, through ordinary gh and git
+settings; they are no defence against someone who sets out to get around
+them. Where they cannot tell which repository a push or a write goes to,
+they refuse it. Each calls `board --personal call boundary.check --stdin`
+and refuses when it refuses, or when board, jq or git is missing. Each
+passes unchecked on a machine with no Board config file.
 
-       board --personal boundary record --digest <digest> --result <url>
+Both read a GitHub URL in every spelling gh reads: any case, `www.` or
+another name under github.com, port 443 or 22, a user name, and the
+https, http, ssh, git+ssh and `git@host:path` forms. They resolve an ssh
+host alias with `ssh -G`, as gh does, and refuse a URL whose host ssh
+cannot resolve or whose path is not `owner/repo`.
 
-4. To ask whether content passed, such as in a hook, run
-   `board --personal boundary verify --digest <digest>`, or pass the
-   action, destination and parts on stdin. It reports not passed when other
-   boundaries match now, but it misses an edited check or rule; run `check`
-   when that matters.
+- `pre-push` maps the URL that git pushes to onto
+  `github:<owner>/<repo>` and checks what each pushed ref sends:
+  `branch:`, `email:` and `name:` lines for authors and committers,
+  commit and tag messages, and each diff's added lines, which start with
+  `+`, including the lines a merge adds, a root commit's lines and files
+  git calls binary. A new branch sends what no remote of the same
+  repository already holds, or its whole history when the checkout has
+  no such remote; a remote counts only when its fetch URL and every push
+  URL name the target. A ref deletion sends nothing. It then runs the
+  checkout's own `.git/hooks/pre-push`.
+- `gh` sits ahead of gh on `PATH`. A short list of reads runs unchecked
+  when its command and subcommand are the first two arguments: `pr view`,
+  `list`, `diff`, `checks` and `status`; `issue view`, `list` and
+  `status`; `repo view`; `run view`, `list` and `watch`; `auth status`;
+  and `api` with no field, no input and no method but GET. A first
+  argument that is not one of gh's own commands, such as an alias or an
+  extension, is refused. Every other call counts as a write, including an
+  alias such as `pr new`. The wrapper checks a write's arguments, and each
+  body, notes, input, release asset or gist file they name (stdin is read
+  and handed on to gh), against every repository the call may reach: each
+  `--repo` or `-R` in any spelling, `GH_REPO`, each GitHub URL, an `api`
+  endpoint under `repos/`, each argument shaped like `owner/repo`, the
+  fetch and push URLs of every remote of the checkout, and the repository
+  gh itself says the checkout's calls go to (`gh repo view`), which covers
+  `gh repo set-default`. A `content` field sent to the contents or git
+  blobs API is decoded from base64 before it is checked. It refuses a
+  write when it finds no repository, gh cannot say where a call that names
+  none goes, it cannot read a remote, a named file or base64 content, a
+  pull request or issue URL disagrees with `--repo`, or an `api` write's
+  endpoint names no repository. It refuses `pr create --fill` in every
+  form and `release create --notes-from-tag`, because gh copies their
+  text from commits and tags, and a gist file pattern, which gh expands
+  itself. An `api graphql` write needs `GH_REPO`. Outside a checkout, a
+  call off the list that names no repository, such as `gh auth login`, is
+  refused; run it with gh's full path.
 
-Never edit a crossing by hand. The plugin's README.md gives the records'
-fields and how boundaries match.
+Install both, once per machine:
+
+    mkdir -p ~/.config/board/hooks ~/.local/bin
+    cp plugins/boundary/examples/pre-push ~/.config/board/hooks/pre-push
+    cp plugins/boundary/examples/gh ~/.local/bin/gh
+    chmod +x ~/.config/board/hooks/pre-push ~/.local/bin/gh
+    git config --global core.hooksPath ~/.config/board/hooks
+
+`~/.local/bin` must come before gh's own directory on `PATH`. With
+`core.hooksPath` set, git runs no other hook from a checkout's
+`.git/hooks/`; copy a pass-through like the end of `pre-push` for each
+other hook a checkout needs.
+
+A checkout's own `core.hooksPath`, which husky and similar hook managers
+set, overrides the global one, and git then never runs this hook there,
+with no message. This lists such checkouts under `~/Code`:
+
+    for checkout in ~/Code/*/ ~/Code/*/*/; do git -C "$checkout" config --local --get core.hooksPath > /dev/null 2>&1 && echo "$checkout"; done
+
+In each, make that folder's `pre-push` run
+`~/.config/board/hooks/pre-push "$@"` first, handing on its stdin, or
+unset the checkout's setting. README.md gives the record's fields.
+
+## Known limits
+
+The scripts do not catch these:
+
+- `git push --no-verify`, the web UI, and a gh reached by its full path.
+- Text typed into gh's prompts or editor. An agent has no terminal.
+- `gh secret set` and `gh variable set` reading a value from stdin or a
+  file (`-f`, `--env-file`), and `gh workflow run --json` reading inputs
+  from stdin.
+- A pull request from a fork, which brings the fork's commits into the
+  base repository after the hook checked them against the fork.
+- A remote URL GitHub redirects after a rename or transfer, which the
+  hook checks under its old name. The wrapper also checks the new name,
+  because gh answers with it.
+- An `api graphql` write, which is checked only against `GH_REPO`
+  because it names its target by ID, and base64 content inside one.
+- A repository on a host other than github.com, such as `GH_HOST`, and an
+  ssh alias whose host name is one of GitHub's IP addresses.
+- An ssh host alias defined only in a config file that `core.sshCommand`
+  or `GIT_SSH_COMMAND` names, such as `ssh -F <file>`. `ssh -G` reads only
+  the default config, so both scripts read the alias as a host other than
+  GitHub and check nothing for it.
+- Content stored with Git LFS. The hook reads the pointer files git
+  pushes, never the content git-lfs uploads.
+- A file read by a flag the wrapper does not know, such as `--template`.
+- Bytes that are not UTF-8, which jq replaces before the check, so a
+  pattern that spans them may miss.
+- The repository gh picks when it prompts: the wrapper asks gh with
+  prompts off.
+
+The wrapper's list of gh's own commands is gh 2.103's, so it refuses a
+command a later gh adds until the list names it.

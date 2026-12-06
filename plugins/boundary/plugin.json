@@ -1,0 +1,45 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "boundary",
+  "version": "0.2.0",
+  "description": "Documents what must not reach a destination, and checks text against it. Use it before you send text a boundary may cover, such as a commit or a pull request body.",
+  "metadata": {"area": "governance"},
+  "types": ["boundary/boundary/v2"],
+  "capabilities": [
+    {
+      "name": "check",
+      "description": "Check text against the pattern file of every boundary under /boundaries/ that covers the destination. Refuses naming each boundary, line and match; writes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["to", "text"],
+        "properties": {
+          "to": {"type": "string", "minLength": 1, "description": "Where the text goes, such as github:octo/board."},
+          "text": {"type": "string", "description": "The text that would leave, such as a commit message, a diff or a pull request body."}
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["boundaries", "note"],
+        "properties": {
+          "boundaries": {"type": "array", "items": {"type": "string"}, "description": "The boundaries that covered the destination and passed the text, by their paths."},
+          "note": {"type": ["string", "null"], "description": "Why nothing was checked, or null."}
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {}
+    }
+  ],
+  "programs": {
+    "rg": {
+      "program": "rg",
+      "args": ["--json", "--no-config", "--text", "--file", {"name": "patterns", "kind": "path"}, "-"]
+    }
+  }
+}

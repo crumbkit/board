@@ -1,6 +1,5 @@
-//! `tag` and `release-create`: a new tag and a published release reach
-//! GitHub only after the boundary passes what they send, a tag is never
-//! moved, and a release is published only once every file is uploaded.
+//! `tag` and `release-create`: a tag is never moved, and a release is
+//! published only once every file is uploaded.
 //!
 //! The stub gh answers each run by the first rule whose pattern matches its
 //! arguments, and keeps each run's arguments and stdin, so a test sees
@@ -10,7 +9,7 @@
     reason = "the tests write their stub's rules and asset files outside any board"
 )]
 
-use super::desk::{Desk, digest, executable, put_bytes, put_file};
+use super::desk::{Desk, executable, put_bytes, put_file};
 use super::*;
 
 /// The stub gh. Each run appends its arguments, joined by spaces, as one
@@ -162,7 +161,7 @@ fn wrote(desk: &Desk) -> bool {
 }
 
 #[test]
-fn tag_posts_the_tag_object_and_the_ref_with_the_checked_parts_and_records_the_crossing() {
+fn tag_posts_the_tag_object_and_the_ref() {
     let desk = desk();
     taggable(&desk);
     let target = desk.head();
@@ -186,14 +185,6 @@ fn tag_posts_the_tag_object_and_the_ref_with_the_checked_parts_and_records_the_c
     );
     let reference: Value = serde_json::from_str(&stdin(&desk, 5)).unwrap();
     assert_eq!(reference, json!({"ref": "refs/tags/v1.0.0", "sha": OBJECT}));
-    let parts = json!({
-        "tag.message": "Widgets 1.0",
-        "tag.name": TAG,
-        "tag.tagger_email": "ada@example.com",
-        "tag.tagger_name": "Ada",
-        "tag.target": target,
-    });
-    assert_eq!(result["digest"], json!(digest("github.tag", &parts)));
     assert_eq!(
         (
             &result["sent"],
@@ -205,11 +196,7 @@ fn tag_posts_the_tag_object_and_the_ref_with_the_checked_parts_and_records_the_c
     );
     let note = result["note"].as_str().unwrap();
     assert!(note.contains("git fetch origin tag v1.0.0"), "{note}");
-    let crossing = desk.record(result["crossing"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        (&crossing["action"], &crossing["result"]),
-        (&json!("github.tag"), &json!(TAG_URL))
-    );
+    assert_eq!(result.get("crossing"), None, "{result}");
 }
 
 #[test]
@@ -407,26 +394,6 @@ fn a_checkout_with_no_tagger_email_is_refused_before_gh_runs_and_one_with_it_is_
 }
 
 #[test]
-fn a_boundary_refusing_the_tag_message_stops_the_tag_before_any_write_and_a_clean_one_is_sent() {
-    let desk = desk();
-    desk.refuse(&["tag.message"], "github.tag");
-    taggable(&desk);
-    let target = desk.head();
-    let (ran, document) = desk.call("tag", &tag_flags(&target, "For acme-123"));
-    assert_eq!(
-        code_of((ran, document.clone())),
-        "github::boundary::refused"
-    );
-    assert_eq!(document["fields"]["code"], "boundary::check::failed");
-    assert_eq!(log(&desk), reads(&target));
-    assert!(!wrote(&desk));
-    reset(&desk);
-    taggable(&desk);
-    let result = desk.output("tag", &tag_flags(&target, "Widgets 1.0"));
-    assert_eq!(result["sent"], TAG_URL);
-}
-
-#[test]
 fn tag_runs_no_git_that_walks_history_and_runs_as_many_git_commands_after_more_commits() {
     let desk = desk();
     let git = desk.bin().join("git");
@@ -509,7 +476,7 @@ fn publish(title: &str) -> String {
 }
 
 #[test]
-fn release_create_drafts_uploads_each_file_then_publishes_and_records_the_crossing() {
+fn release_create_drafts_uploads_each_file_then_publishes() {
     let desk = desk();
     releasable(&desk);
     let dist = dist(&desk);
@@ -531,16 +498,6 @@ fn release_create_drafts_uploads_each_file_then_publishes_and_records_the_crossi
     assert_eq!(stdin(&desk, 6), "It turns.");
     let dist = dist.canonicalize().unwrap();
     assert_eq!((pwd(&desk, 4), pwd(&desk, 5)), (dist.clone(), dist));
-    let parts = json!({
-        "release.assets": "SHA256SUMS\nwidgets.dmg",
-        "release.notes": "It turns.",
-        "release.tag": TAG,
-        "release.title": "Widgets 1.0",
-    });
-    assert_eq!(
-        result["digest"],
-        json!(digest("github.release-create", &parts))
-    );
     assert_eq!(
         (
             &result["sent"],
@@ -555,11 +512,7 @@ fn release_create_drafts_uploads_each_file_then_publishes_and_records_the_crossi
             &json!(false)
         )
     );
-    let crossing = desk.record(result["crossing"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        (&crossing["action"], &crossing["result"]),
-        (&json!("github.release-create"), &json!(TAG_URL))
-    );
+    assert_eq!(result.get("crossing"), None, "{result}");
 }
 
 #[test]
@@ -761,7 +714,7 @@ fn a_draft_file_of_the_same_name_and_size_is_replaced_by_the_file_in_the_directo
 }
 
 #[test]
-fn a_draft_holding_a_file_the_assets_lack_is_refused_and_one_without_it_is_published_as_checked() {
+fn a_draft_holding_a_file_the_assets_lack_is_refused_and_one_without_it_is_published_as_given() {
     let desk = desk();
     dist(&desk);
     // A draft made elsewhere, with its own notes and a file Board never saw.
@@ -769,7 +722,7 @@ fn a_draft_holding_a_file_the_assets_lack_is_refused_and_one_without_it_is_publi
         json!({
             "isDraft": true,
             "name": "Old title",
-            "body": "Notes nobody checked.",
+            "body": "Old notes.",
             "assets": assets,
         })
         .to_string()
@@ -814,41 +767,4 @@ fn an_asset_directory_whose_path_holds_a_hash_uploads_each_file_by_its_bare_name
         .position(|line| line.starts_with("release upload"));
     assert_eq!(ran[at.unwrap()], upload("widgets.dmg"));
     assert_eq!(pwd(&desk, at.unwrap() + 1), dist.canonicalize().unwrap());
-}
-
-#[test]
-fn a_boundary_refusing_an_asset_name_stops_the_release_before_the_draft_and_a_clean_one_is_sent() {
-    let desk = desk();
-    desk.refuse(&["release.assets"], "github.release-create");
-    releasable(&desk);
-    let dist = dist(&desk);
-    put_file(&dist.join("acme-123.txt"), "x");
-    let (ran, document) = desk.call("release-create", &RELEASE_FLAGS);
-    assert_eq!(
-        code_of((ran, document.clone())),
-        "github::boundary::refused"
-    );
-    assert!(!wrote(&desk));
-    std::fs::remove_file(dist.join("acme-123.txt")).unwrap();
-    assert_eq!(
-        desk.output("release-create", &RELEASE_FLAGS)["sent"],
-        TAG_URL
-    );
-}
-
-#[test]
-fn covers_names_the_boundary_on_tag_and_release_create_and_none_on_push() {
-    let desk = desk();
-    desk.refuse(&["*"], "github.tag");
-    let covered = |action: &str| {
-        let (ran, document) = desk.call_at(None, true, "covers", &["--action", action], &[]);
-        assert_eq!(ran.code, 0, "{document}");
-        document["data"]["output"]["covered"].clone()
-    };
-    let octo = json!([{"to": "github:octo/widgets", "boundaries": ["/boundaries/octo"]}]);
-    assert_eq!(covered("tag"), octo);
-    assert_eq!(covered("push"), json!([]));
-    desk.refuse(&["*"], "github.release-create");
-    assert_eq!(covered("release-create"), octo);
-    assert_eq!(covered("tag"), json!([]));
 }

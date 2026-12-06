@@ -7,7 +7,6 @@ members = [
     "crates/board-plugin",
     "crates/board-plugin-artifacts",
     "crates/board-plugin-autosync",
-    "crates/board-plugin-boundary",
     "crates/board-plugin-changes",
     "crates/board-plugin-runtime",
     "crates/board-plugin-github",
@@ -49,7 +48,6 @@ board-repos = { path = "crates/board-repos", version = "0.0.0" }
 board-search = { path = "crates/board-search", version = "0.0.0" }
 board-plugin-artifacts = { path = "crates/board-plugin-artifacts", version = "0.0.0" }
 board-plugin-autosync = { path = "crates/board-plugin-autosync", version = "0.0.0" }
-board-plugin-boundary = { path = "crates/board-plugin-boundary", version = "0.0.0" }
 board-plugin-changes = { path = "crates/board-plugin-changes", version = "0.0.0" }
 board-plugin-runtime = { path = "crates/board-plugin-runtime", version = "0.0.0" }
 board-plugin-github = { path = "crates/board-plugin-github", version = "0.0.0" }

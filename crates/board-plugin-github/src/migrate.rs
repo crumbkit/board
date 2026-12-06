@@ -365,7 +365,7 @@ fn elsewhere(host: &dyn Host, paths: &[String]) -> Result<Vec<Elsewhere>, Plugin
         let command = match answer {
             Ok(report) => format!(
                 "board -C {} github migrate --apply",
-                crate::hook::quoted(&report.location.board.repository.display())
+                crate::quoted(&report.location.board.repository.display())
             ),
             Err(_) => "board github migrate --apply, in the board that holds it".to_owned(),
         };

@@ -8,7 +8,7 @@ use board_ops::{Host, PluginError, Run};
 use board_plugin::child::Exited;
 use serde_json::{Map, Value};
 
-use crate::git::{MODEL_VARIABLES, tail, unfinished};
+use crate::git::{tail, unfinished};
 
 /// How long gh may run.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(20);
@@ -128,8 +128,7 @@ pub(crate) fn exit(
         deadline,
         added: &[],
     };
-    (host.run_hiding(&run, &MODEL_VARIABLES))
-        .map_err(|error| unsent(named, &unfinished(&error, deadline)))
+    (host.run_hiding(&run, &[])).map_err(|error| unsent(named, &unfinished(&error, deadline)))
 }
 
 /// The object GitHub answers `gh api --method POST <endpoint>` with `body`,
