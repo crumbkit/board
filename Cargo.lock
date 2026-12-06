@@ -348,19 +348,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-handoff"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-plans"
 version = "0.0.0"
 dependencies = [
@@ -463,7 +450,6 @@ dependencies = [
  "board-plugin-autosync",
  "board-plugin-changes",
  "board-plugin-github",
- "board-plugin-handoff",
  "board-plugin-plans",
  "board-plugin-rules",
  "board-plugin-runs",

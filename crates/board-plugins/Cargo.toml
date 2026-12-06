@@ -14,7 +14,7 @@ boundary = []
 changes = ["dep:board-plugin-changes"]
 evals = []
 github = ["dep:board-plugin-github"]
-handoff = ["dep:board-plugin-handoff"]
+handoff = []
 lint = []
 plans = ["dep:board-plugin-plans"]
 projects = []
@@ -31,7 +31,6 @@ board-plugin-artifacts = { workspace = true, optional = true }
 board-plugin-autosync = { workspace = true, optional = true }
 board-plugin-changes = { workspace = true, optional = true }
 board-plugin-github = { workspace = true, optional = true }
-board-plugin-handoff = { workspace = true, optional = true }
 board-plugin-plans = { workspace = true, optional = true }
 board-plugin-rules = { workspace = true, optional = true }
 board-plugin-runs = { workspace = true, optional = true }
