@@ -156,8 +156,12 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,
     # and --root a root commit's diff whatever log.showRoot says.
-    git log -p --cc --root --text --format= --no-color --no-ext-diff --no-textconv "$@" > "$text.diff" || exit 1
-    grep -aE '^[ +]*[+]' "$text.diff" >> "$text"
+    # --no-renames shows a rename as a deletion and an addition, so the
+    # new path is read from its +++ line, and the diff --git and diff --cc
+    # headers hold the path of a new file that adds no line, such as an
+    # empty one; core.quotePath=false prints a non-ASCII path as itself.
+    git -c core.quotePath=false log -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" > "$text.diff" || exit 1
+    grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
     jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |

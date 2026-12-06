@@ -1,6 +1,7 @@
 //! The example pre-push hook with a remote whose push URL is another
 //! repository, an ssh host alias, files git shows as binary, a root
-//! commit a user's setting hides, and commit names.
+//! commit a user's setting hides, commit names, and paths of renamed
+//! and empty files.
 
 use super::*;
 
@@ -120,6 +121,45 @@ fn an_author_or_committer_name_that_matches_refuses_and_a_clean_one_passes() {
             ran.status.code(),
             Some(i32::from(refuses)),
             "{variable}={name}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_pure_rename_into_a_matching_path_refuses_and_one_into_a_clean_path_passes() {
+    for (to, refuses) in [("acme-123.txt", true), ("widgets.txt", false)] {
+        let machine = Machine::new();
+        let base = machine.commit("a.txt", "fine\n", "Add a file", "a@example.com");
+        machine.git(&["mv", "a.txt", to]);
+        machine.git(&[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=a@example.com",
+            "commit",
+            "-qm",
+            "Rename a file",
+        ]);
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(ran.status.code(), Some(i32::from(refuses)), "{to}: {ran:?}");
+    }
+}
+
+#[test]
+fn a_new_empty_file_at_a_matching_path_refuses_and_one_at_a_clean_path_passes() {
+    for (file, refuses) in [
+        ("customers/acme-123/.gitkeep", true),
+        ("customers/widgets/.gitkeep", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = machine.commit(file, "", "Add a folder", "a@example.com");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{file}: {ran:?}"
         );
     }
 }
