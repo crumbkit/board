@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::write_temporary;
+use super::replace;
 
 /// Writes `bytes` to the file `name` in `directory`, which need not be in
 /// any working tree, as [`crate::Repository::write_file`] writes: through a
@@ -14,12 +14,6 @@ use super::write_temporary;
 pub fn write_outside(directory: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     fs::create_dir_all(directory)?;
     let target = directory.join(name);
-    let temporary = directory.join(format!(".{name}.board-tmp"));
-    let written =
-        write_temporary(&temporary, &target, bytes).and_then(|()| fs::rename(&temporary, &target));
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temporary);
-        return Err(error);
-    }
+    replace(&target, bytes)?;
     Ok(target)
 }

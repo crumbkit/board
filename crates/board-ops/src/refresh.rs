@@ -229,15 +229,15 @@ impl Board {
             let expect = match Self::held(reader, record_type, shipped, running)? {
                 Held::Absent => Expect::Absent,
                 // A copy that differs only in its folder admits the same
-                // records, so no record can need it.
-                Held::Annotated => Expect::Any,
+                // records, and one that is not JSON admits none, so no
+                // record can need either.
+                Held::Annotated | Held::Unparsed(_) => Expect::Any,
                 Held::Other => {
                     if let Some(copy) = copy(reader, record_type)? {
                         copies.push((record_type.clone(), copy, compile()?));
                     }
                     Expect::Any
                 }
-                Held::Unparsed(_) => Expect::Any,
                 Held::Same(_) | Held::Linked | Held::Newer(_) => continue,
             };
             let schema = stamp(shipped, running);

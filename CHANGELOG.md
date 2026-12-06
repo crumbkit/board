@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The board-handoff mod, at 0.1.6, tells a session to hand off when an
+  account usage window reaches 97%, as the removed params value did. Since
+  the params plugin went it had used its built-in 85%.
 - Board refreshes a built-in plugin's schemas in a board when a release
   changes or adds them: a call of the plugin, or a put of a record of one of
   its types, writes each absent or stale copy, stamped with the running

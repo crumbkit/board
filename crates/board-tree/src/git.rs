@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use board_model::{Code, Fields, LogicalPath, MAX_RECORD_BYTES, ObjectId, RecordId, Source};
 use gix::object::tree::EntryKind;
 
+use crate::lexical::lexical;
 use crate::symlink::Refused;
 use crate::tree::{Indexed, Kind, RawEntry, Tree};
 
@@ -74,17 +75,7 @@ fn absolute(base: &Path, url: &str) -> String {
     if url.contains("://") || scp || url.starts_with('~') || Path::new(url).is_absolute() {
         return url.to_owned();
     }
-    let mut path = base.to_path_buf();
-    for part in Path::new(url).components() {
-        match part {
-            std::path::Component::ParentDir => {
-                path.pop();
-            }
-            std::path::Component::Normal(name) => path.push(name),
-            _ => {}
-        }
-    }
-    path.to_string_lossy().into_owned()
+    lexical(&base.join(url)).to_string_lossy().into_owned()
 }
 
 /// A git repository opened for reading.

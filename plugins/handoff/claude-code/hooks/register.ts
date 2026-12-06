@@ -14,7 +14,7 @@ type Trigger = { key: string; why: string; resetsAt?: string | undefined; at: st
 type Session = { cwd: string; asked: string[]; status: 'asked' | 'handed-off'; line?: string }
 
 // The limits every session uses.
-export const DEFAULTS: Limits = { contextTokens: 280_000, usage: 85 }
+export const DEFAULTS: Limits = { contextTokens: 280_000, usage: 97 }
 // The key a context crossing is asked under. 0.1.1 and earlier used `context` for a share of the window, which load() drops.
 const CONTEXT = 'context-tokens'
 const POLL_MS = 30_000

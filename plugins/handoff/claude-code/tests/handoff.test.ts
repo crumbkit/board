@@ -18,7 +18,7 @@ const whole = { stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 type Shares = { tokens?: number; usage?: number } | 'refused' | 'throws'
 
 /** Stands in for `board`, the disk under `STATE` and the session's prompt submission. A write to a path in `failing` throws. */
-function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 280_000, usage: 85 }, disk = new Map<string, string>(), failing = new Set<string>()) {
+function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 280_000, usage: 97 }, disk = new Map<string, string>(), failing = new Set<string>()) {
   const me = typeof who === 'string' ? { id: who } : who
   const submitted: string[] = []
   const logs: string[] = []
@@ -102,9 +102,27 @@ test('a session below both shares is left alone', async ($, on) => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
-  await $.session.measure(usage(279_999, 84.9, 5))
+  await $.session.measure(usage(279_999, 96.9, 5))
   expect(submitted).toEqual([])
   expect(disk.size).toBe(0)
+})
+
+test('the share is 97%: a usage window at 96.9% does not prompt, and one at 97% prompts once and leaves a trigger', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk, submitted } = host(on, 's1')
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure(usage(10_000, 10, 96.9))
+  expect(submitted).toEqual([])
+  expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
+
+  await $.session.measure(usage(10_000, 10, 97))
+
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toMatch(/the seven_day usage limit is 97% used/)
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!).key).toBe('seven_day@2026-11-24T00:00:00Z')
 })
 
 test('a usage window at its share makes the session hand off once and leaves a trigger for the other sessions', async ($, on) => {
@@ -114,16 +132,16 @@ test('a usage window at its share makes the session hand off once and leaves a t
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
 
-  await $.session.measure(usage(10_000, 86))
-  await $.session.measure(usage(10_000, 87))
+  await $.session.measure(usage(10_000, 97))
+  await $.session.measure(usage(10_000, 98))
 
   expect(submitted).toHaveLength(1)
-  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 86% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 97% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })
 })
 
 test('every other running session on the account is told within one poll of the trigger', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 86% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 97% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($, '/work/b')
@@ -131,7 +149,7 @@ test('every other running session on the account is told within one poll of the 
   await clock.advance(30_000)
 
   expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toMatch(/five_hour usage limit is 86% used/)
+  expect(submitted[0]).toMatch(/five_hour usage limit is 97% used/)
   await clock.advance(30_000)
   expect(submitted).toHaveLength(1)
   expect(JSON.parse(disk.get(`${STATE}/sessions/s2.json`)!)).toMatchObject({ cwd: '/work/b', asked: [`five_hour@${RESET}`] })
@@ -199,7 +217,7 @@ test('a usage window that crosses after the context limit did still leaves its t
   await $.session.measure(usage(300_000))
   expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
 
-  await $.session.measure(usage(300_000, 90))
+  await $.session.measure(usage(300_000, 98))
 
   expect(submitted).toHaveLength(1)
   expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!).key).toBe(`five_hour@${RESET}`)
@@ -245,7 +263,7 @@ test('a session is told again for a later window after it handed off, and its ne
   await start($)
   await $.session.measure(usage(300_000))
   await $.turn.complete({ answer: 'handoff: /a', durationMs: 1, isAborted: false, turnId: 't' } as never)
-  await $.session.measure(usage(300_000, 90))
+  await $.session.measure(usage(300_000, 98))
   expect(submitted).toHaveLength(2)
   await $.turn.complete({ answer: 'handoff: /b', durationMs: 1, isAborted: false, turnId: 't' } as never)
   expect(JSON.parse(disk.get(`${STATE}/sessions/s1.json`)!).line).toContain('# handoff: /b')
@@ -332,7 +350,7 @@ test('a usage reset that puts the window back under its share stops telling new 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
   expect(submitted).toHaveLength(1)
 
   await $.session.measure(usage(10_000, 10, 41))
@@ -350,20 +368,20 @@ test('a session whose window fell back under its share is told again when it cro
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
   await $.session.measure(usage(10_000, 10, 41))
   expect(JSON.parse(disk.get(`${STATE}/sessions/s1.json`)!).asked).toEqual([])
 
   await clock.advance(60_000)
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
 
   expect(submitted).toHaveLength(2)
-  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 86% used', resetsAt: SEVEN, at: '2026-11-19T09:01:00Z' })
+  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:01:00Z' })
 })
 
 test('a reading under the share leaves a trigger for another window alone, and writes nothing when there is no trigger', async ($, on) => {
   mock.clock(on, { now: NOW })
-  const five = JSON.stringify({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 86% used', resetsAt: RESET, at: '2026-11-19T08:00:00Z' })
+  const five = JSON.stringify({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 97% used', resetsAt: RESET, at: '2026-11-19T08:00:00Z' })
   const disk = new Map([[`${STATE}/trigger.json`, five]])
   const { submitted } = host(on, 's1', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -400,7 +418,7 @@ test('a trigger left before the fix is cleared by a reading of its window under 
 
 test('a trigger that cannot be cleared is logged and does not stop the measure', async ($, on) => {
   mock.clock(on, { now: NOW })
-  const live = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 86% used', resetsAt: SEVEN, at: '2026-11-19T08:00:00Z' })
+  const live = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T08:00:00Z' })
   const disk = new Map([[`${STATE}/trigger.json`, live]])
   const { logs } = host(on, 's1', undefined, disk, new Set([`${STATE}/trigger.json`]))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -421,17 +439,17 @@ test('a reading just under the share, from a session whose usage lags, does not 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
   const written = disk.get(`${STATE}/trigger.json`)
 
   who.id = 's2'
-  await $.session.measure(usage(10_000, 10, 84))
+  await $.session.measure(usage(10_000, 10, 96))
   who.id = 's3'
   await clock.advance(30_000)
 
   expect(disk.get(`${STATE}/trigger.json`)).toBe(written)
   expect(submitted).toHaveLength(2)
-  expect(submitted[1]).toMatch(/seven_day usage limit is 86% used/)
+  expect(submitted[1]).toMatch(/seven_day usage limit is 97% used/)
 })
 
 test('a reading well under the share from another session clears the crossing for every idle session', async ($, on) => {
@@ -441,7 +459,7 @@ test('a reading well under the share from another session clears the crossing fo
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
 
   who.id = 's2'
   await $.session.measure(usage(10_000, 10, 41))
@@ -458,7 +476,7 @@ test('an idle session told before a reset is told again when the window crosses 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
   who.id = 's3'
   await clock.advance(30_000)
   expect(submitted).toHaveLength(2)
@@ -470,7 +488,7 @@ test('an idle session told before a reset is told again when the window crosses 
   expect(JSON.parse(disk.get(`${STATE}/sessions/s3.json`)!).asked).toEqual([])
 
   who.id = 's1'
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
   who.id = 's3'
   await clock.advance(30_000)
   expect(submitted).toHaveLength(4)
@@ -482,7 +500,7 @@ test('a second measurement under the share after a clear leaves the trigger as i
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
   await $.session.measure(usage(10_000, 10, 41))
   const cleared = disk.get(`${STATE}/trigger.json`)
 
@@ -498,10 +516,10 @@ test('a session told about seven_day usage is still told when it reaches the con
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
-  await $.session.measure(usage(10_000, 10, 86))
+  await $.session.measure(usage(10_000, 10, 97))
   expect(submitted).toHaveLength(1)
 
-  await $.session.measure(usage(280_000, 10, 86))
+  await $.session.measure(usage(280_000, 10, 97))
 
   expect(submitted).toHaveLength(2)
   expect(submitted[1]).toMatch(/its context holds 280,000 tokens/)
@@ -510,7 +528,7 @@ test('a session told about seven_day usage is still told when it reaches the con
 
 test('a live seven_day trigger does not tell a session whose own seven_day reading is 41%, and tells a session with no reading', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const live = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 86% used', resetsAt: SEVEN, at: '2026-11-19T08:00:00Z' })
+  const live = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T08:00:00Z' })
   const who = { id: 's1' }
   // The trigger cannot be cleared, so it stays live and only the session's own reading can keep it from telling s1.
   const disk = new Map([[`${STATE}/trigger.json`, live]])
@@ -526,7 +544,7 @@ test('a live seven_day trigger does not tell a session whose own seven_day readi
   who.id = 's2'
   await clock.advance(30_000)
   expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toMatch(/seven_day usage limit is 86% used/)
+  expect(submitted[0]).toMatch(/seven_day usage limit is 97% used/)
 })
 
 test('a session whose own reading under the share is older than a fresh trigger is told', async ($, on) => {
@@ -538,12 +556,12 @@ test('a session whose own reading under the share is older than a fresh trigger 
   await start($)
   await $.session.measure(usage(10_000, 10, 41))
 
-  // Another session crosses 86% after this session's 41% reading, so its trigger is newer than the reading.
+  // Another session crosses 97% after this session's 41% reading, so its trigger is newer than the reading.
   await clock.advance(10_000)
-  disk.set(`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 86% used', resetsAt: SEVEN, at: '2026-11-19T09:00:10Z' }))
+  disk.set(`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:00:10Z' }))
   await clock.advance(20_000)
 
   expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toMatch(/seven_day usage limit is 86% used/)
+  expect(submitted[0]).toMatch(/seven_day usage limit is 97% used/)
 })
 

@@ -663,7 +663,7 @@ fn originated(url: &str) -> Scenario {
 /// The board a URI names among `xdg`'s known boards, and the record's path,
 /// or the refusal.
 fn by_uri(uri: &str, xdg: &Scenario) -> Result<(PathBuf, String), Box<Refusal>> {
-    let (root, path) = known(xdg)?.by_uri(uri, None)?;
+    let (root, path) = known(xdg)?.by_uri_from(uri, None, None, None)?;
     Ok((root, path.to_string()))
 }
 

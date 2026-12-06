@@ -476,29 +476,22 @@ fn a_directory_named_json_is_matched_by_its_name_and_a_json_file_or_symlink_by_i
 }
 
 #[test]
-fn board_refuses_the_call_when_its_control_schema_is_wider_and_answers_with_the_shipped_one() {
+fn board_replaces_a_wider_control_schema_that_no_control_needs_and_answers_with_the_shipped_one() {
     let board = board();
     board.write("AGENTS.md", "Rules.\n").write(
         "controls/kept.json",
         &control("R.", &json!({"applies_to": ["/AGENTS.md"]})),
     );
     assert_eq!(applying(&board, "/AGENTS.md"), ["/controls/kept"]);
-    board.call("rules.check", &[]);
+    let checked = board.call("rules.check", &[]);
     let schema = ".board/types/controls/control/v1.schema.json";
-    let mut widened: Value = serde_json::from_str(&board.read(schema)).unwrap();
+    let (shipped, _) = board.unstamped(schema);
+    let mut widened = shipped.clone();
     widened["additionalProperties"] = json!(true);
     board.write(schema, &widened.to_string());
-    for (target, flags) in [
-        ("rules.for-path", &["--path", "/AGENTS.md"][..]),
-        ("rules.check", &[]),
-    ] {
-        let refused = board.refusal(target, flags);
-        assert_eq!(
-            refused["code"], "board::plugin::schema_differs",
-            "{refused}"
-        );
-        assert_eq!(refused["fields"]["schema"], schema);
-    }
+    assert_eq!(applying(&board, "/AGENTS.md"), ["/controls/kept"]);
+    assert_eq!(board.unstamped(schema), (shipped, true));
+    assert_eq!(board.call("rules.check", &[]), checked);
 }
 
 #[test]

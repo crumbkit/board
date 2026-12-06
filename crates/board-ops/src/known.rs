@@ -10,7 +10,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use board_model::{Code, Fields, LogicalPath, PathError, PluginName, Refusal};
-use board_tree::{Checkout, Matched, Place};
+use board_tree::{Checkout, Matched, Place, lexical};
 
 use crate::checkout::Refused;
 use serde::{Deserialize, Serialize};
@@ -440,22 +440,6 @@ pub fn entered(start: &Path, directories: &[OsString]) -> Result<PathBuf, Box<Re
         ));
     }
     Ok(start)
-}
-
-/// `path` with each `.` left out and each `..` taking out the name before
-/// it, without reading the file system.
-fn lexical(path: &Path) -> PathBuf {
-    let mut kept = PathBuf::new();
-    for component in path.components() {
-        match component {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir if kept.file_name().is_some() => {
-                kept.pop();
-            }
-            component => kept.push(component),
-        }
-    }
-    kept
 }
 
 /// `root` read against the directory of `file`, the known boards file.

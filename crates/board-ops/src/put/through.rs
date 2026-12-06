@@ -204,11 +204,7 @@ impl Board {
                     // A removal is refused through a mount, so no removal and
                     // no absent path is here.
                     Checked::Here(prepared, _, _, numbers) => {
-                        let by_number: HashMap<usize, &Crossing> = crossings
-                            .iter()
-                            .map(|crossing| (crossing.number, crossing))
-                            .collect();
-                        let crossed = numbers.iter().map(|number| by_number[number]).collect();
+                        let crossed = by_number(crossings, &numbers);
                         (message(&prepared, 0), prepared, crossed)
                     }
                     Checked::Through(..) => return Err(refuse(&first.path, Through::Nested)),
@@ -274,6 +270,14 @@ impl Board {
             message,
         })
     }
+}
+
+/// The crossing of each batch line in `numbers`, in their order.
+fn by_number<'a>(crossings: &'a [Crossing], numbers: &[usize]) -> Vec<&'a Crossing> {
+    let by_number: HashMap<usize, &Crossing> = (crossings.iter())
+        .map(|crossing| (crossing.number, crossing))
+        .collect();
+    numbers.iter().map(|number| by_number[number]).collect()
 }
 
 /// A put to `path` through the mount at `mount` refused for `why`.

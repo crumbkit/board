@@ -287,14 +287,7 @@ impl Repository {
         };
         let directory = target.parent().unwrap_or(self.path()).to_path_buf();
         fs::create_dir_all(&directory).map_err(io(&directory))?;
-        let name = target
-            .file_name()
-            .map_or_default(|name| name.to_string_lossy().into_owned());
-        let temporary = directory.join(format!(".{name}.board-tmp"));
-        let written = write_temporary(&temporary, &target, bytes)
-            .and_then(|()| fs::rename(&temporary, &target));
-        if let Err(source) = written {
-            let _ = fs::remove_file(&temporary);
+        if let Err(source) = replace(&target, bytes) {
             return Err(WriteError::Io {
                 path: target,
                 source,
@@ -540,6 +533,24 @@ impl Repository {
         stop::at(Stop::BranchMoved);
         Ok(staged.commit)
     }
+}
+
+/// Writes `bytes` to the file `target` so that a kill leaves the old file or
+/// the new one: to the temporary file `.<name>.board-tmp` beside it, fsynced,
+/// then renamed into place. A failed step removes the temporary file. The
+/// directory must exist, and the caller fsyncs it when it needs the rename
+/// to survive a power loss.
+fn replace(target: &Path, bytes: &[u8]) -> io::Result<()> {
+    let name = target
+        .file_name()
+        .map_or_default(|name| name.to_string_lossy().into_owned());
+    let temporary = target.with_file_name(format!(".{name}.board-tmp"));
+    let written =
+        write_temporary(&temporary, target, bytes).and_then(|()| fs::rename(&temporary, target));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// Writes and fsyncs the temporary file, with the target's permissions when
