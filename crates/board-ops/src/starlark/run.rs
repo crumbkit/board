@@ -2,7 +2,7 @@
 //! that commits what it queued in one put whose commit names the plugin,
 //! and the refusal it ends with.
 
-use board_model::{Code, Fields, PluginCode, PluginName, Refusal, RefusalCode};
+use board_model::{Code, Fields, ObjectId, PluginCode, PluginName, Refusal, RefusalCode};
 use board_plugin::Programs;
 use board_plugin_runtime::{Ended, Limits, Reach, Runtime, Setup};
 use serde_json::{Map, Value, json};
@@ -73,8 +73,11 @@ fn clock(host: &dyn Host) -> Value {
 /// `ended` as Board's refusal, or as the plugin's own when the code
 /// refused with a code under its name. A code under another name is
 /// `board::plugin::bad_output`, keeping the code in `fields.code`, since a
-/// plugin refuses only with its own codes.
-fn ended(code: &Loaded, ended: &Ended) -> Refusal {
+/// plugin refuses only with its own codes. `blob` is the code blob of the
+/// parsed code, which the `Board-Plugin:` trailer names; a parse refusal
+/// has none, since the modules `main.star` loads are unknown until it
+/// parses.
+fn ended(code: &Loaded, blob: Option<&ObjectId>, ended: &Ended) -> Refusal {
     let mut fields = Map::new();
     let plugin = code.name.parse::<PluginName>().ok();
     if plugin.is_none() {
@@ -83,8 +86,8 @@ fn ended(code: &Loaded, ended: &Ended) -> Refusal {
     if let Some(line) = ended.line() {
         fields.insert("line".to_owned(), json!(line));
     }
-    if let Some(blob) = &code.blob {
-        fields.insert("blob".to_owned(), json!(blob));
+    if let Some(blob) = blob {
+        fields.insert("blob".to_owned(), json!(blob.to_string()));
     }
     let at = (ended.line()).map_or_else(String::new, |line| format!(" (line {line})"));
     let message = format!("{ended}{at}");
@@ -160,7 +163,7 @@ fn limits(offered: &Offered<'_>) -> Limits {
 /// `code` parsed within `limits`, or the refusal its parse ends with.
 fn parse(host: &dyn Host, code: &Loaded, limits: &Limits) -> Result<Parsed, Box<Refusal>> {
     super::load::program(host, code, limits)
-        .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))
+        .map_err(|error| Box::new(ended(code, None, &Ended::Run(error.into()))))
 }
 
 /// Runs `code`'s `function` with `input`, and commits what it queued in
@@ -212,7 +215,7 @@ fn run_parsed(
         limits,
         &mut served,
     ))
-    .map_err(|error| Box::new(ended(code, &error)))?;
+    .map_err(|error| Box::new(ended(code, Some(&parsed.blob), &error)))?;
     for line in &finished.printed {
         let message = format!("the plugin {} printed: {line}", code.name);
         warn(host, Code::PluginPrinted, message);
