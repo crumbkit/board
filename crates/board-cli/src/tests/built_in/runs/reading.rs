@@ -94,6 +94,10 @@ fn a_run_the_plugin_cannot_read_is_unreadable_and_its_twin_counts() {
             json!({"started": "2026-10-01T09:00Z"}),
         ),
         (
+            json!({"started": "2026-10-01T09:00:60Z"}),
+            json!({"started": "2026-10-01T09:00:59Z"}),
+        ),
+        (
             json!({"finished": "2026-10-01"}),
             json!({"finished": "2026-10-01T09:05:00Z"}),
         ),

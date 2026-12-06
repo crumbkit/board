@@ -24,13 +24,16 @@ def _time(text):
     """The second an RFC 3339 `text` names, its fraction of a second to six
     digits, and the time as both capabilities print it: the fraction only
     when it is not zero, and `Z` for a zero offset. None for any other
-    value. Another form `time.moment` reads, such as a time without seconds,
+    value, and for a leap second, which `time.moment` reads as the second
+    before it. Another form `time.moment` reads, such as a time without seconds,
     which only a mounted board's own schema admits, prints in UTC."""
     at = time.moment(text) if type(text) == "string" else None
     if at == None:
         return None
     local, zone = (text[:-1], "Z") if text[-1] in "Zz" else (text[:-6], text[-6:])
     whole, _, fraction = local.partition(".")
+    if whole.endswith(":60"):
+        return None
     if len(whole) != len("2026-10-01T09:00:00"):
         return at, "", time.utc(at)
     fraction = (fraction + "000000")[:6]
