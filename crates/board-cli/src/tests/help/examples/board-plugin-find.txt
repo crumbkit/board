@@ -46,10 +46,9 @@ github.release-create disabled Publish a GitHub release of a tag GitHub has, wit
 github.merge disabled Squash-merge a pull request at its head commit, once the change it lands passes its land gate, then move the change to its next phase and its repository's mount to the merged commit.
 github.ci disabled Read the check runs, check suites and commit statuses GitHub reports for a change's head and, when every one passed, write a run of the change's suite and attach the run to the change; refuse and write nothing while one is pending, after one failed, or when no check run succeeded.
 github.migrate disabled List each github/pull/v1 and github/issue/v1 record and the v2 record and repository record that replace it; with --apply, rewrite them at the same paths and write the missing repository records, one commit per type.
-handoff.write disabled Write a handoff, research report, retro or role state beside its subject as the current record, and mark the record it replaces superseded in the same commit.
-handoff.show disabled Print the current record of a kind for a subject, and a role when given, with its body.
-handoff.list disabled List the current records, by subject, kind and role; --all adds the superseded ones.
-handoff.adopt disabled Give existing Markdown files the handoff frontmatter where they lie, keeping each body byte for byte; the newest handoff per subject and role becomes current. --dry_run only prints.
+handoff.write disabled Write a handoff, research report, retro or role state about any record as a current record under /handoffs, and mark each record --supersedes names superseded in the same commit.
+handoff.show disabled Print the newest current record of a kind for a subject, and a role when given, with its body, and list every other current one.
+handoff.list disabled List the current records, by subject, kind and role, in this board and its mounts; --all adds the superseded ones.
 plans.open disabled The questions under a path whose status is open and that no answer names, grouped by project: a project holding a question that blocks active work comes first, and within a project those questions come first, each oldest first.
 plans.answer disabled Record the owner's answer to an open question. The answer is what marks the question answered; the question's content is left unchanged. The same option and words again succeed with outcome already_answered and write nothing. A different answer replaces the current answer and keeps it in the record's earlier list.
 plans.withdraw disabled Withdraw an open question that no answer names, with the reason, so that plans.open stops listing it.

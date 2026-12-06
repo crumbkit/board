@@ -1,0 +1,15 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "lead",
+  "version": "0.1.0",
+  "description": "Lead one context in a board: give each step to whoever acts on it, record choices and questions, and hand off there. Use it for /lead, \"lead <context>\", \"tick <repository>\" or a resume line.",
+  "metadata": {
+    "area": "planning"
+  },
+  "needs": [
+    "tasks",
+    "plans",
+    "handoff",
+    "workflow"
+  ]
+}

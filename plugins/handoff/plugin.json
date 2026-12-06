@@ -1,0 +1,403 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "handoff",
+  "version": "0.2.0",
+  "description": "Hand work off so nothing lives only in a session, and keep typed handoff, research, retro and role-state records. Use it when a session finishes, stops, nears a limit or is asked to hand off.",
+  "metadata": {
+    "area": "planning"
+  },
+  "types": [
+    "handoff/doc/v2"
+  ],
+  "capabilities": [
+    {
+      "name": "write",
+      "description": "Write a handoff, research report, retro or role state about any record as a current record under /handoffs, and mark each record --supersedes names superseded in the same commit.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "title": "WriteInput",
+        "description": "The record to write.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "handoff",
+              "research",
+              "retro",
+              "role-state"
+            ],
+            "type": "string",
+            "description": "What the record is: handoff, research, retro or role-state."
+          },
+          "subject": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The record it concerns, such as /projects/lead, a mount point such as /repos/notes, or a record in a mounted board."
+          },
+          "role": {
+            "enum": [
+              "lead",
+              "orchestrator",
+              "asker",
+              "assistant",
+              "worker"
+            ],
+            "type": "string",
+            "description": "The role whose handoff or state it holds; role-state needs one."
+          },
+          "title": {
+            "description": "What the record is about.",
+            "minLength": 1,
+            "type": "string",
+            "x-board-prose": true
+          },
+          "body": {
+            "type": "string",
+            "x-board-prose": true,
+            "description": "The Markdown body. A body that opens with a `---` line is refused, since the plugin writes the frontmatter."
+          },
+          "supersedes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "Each record this one replaces, such as each current handoff the writer read; repeat it for several. A record already superseded may be named again."
+          },
+          "session": {
+            "description": "The session that writes it, by its local_ id; `BOARD_SESSION` or\nClaude Code's session when left out.",
+            "pattern": "^local_[0-9a-f-]+$",
+            "type": "string"
+          },
+          "program": {
+            "description": "The program that writes it, such as claude-code.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "person": {
+            "description": "The person who writes it, such as ana.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          },
+          "agent": {
+            "description": "The name the agent that writes it was given.",
+            "type": "string",
+            "x-board-prose": true
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "title": "WriteOutput",
+        "description": "The record written, the records it superseded, and each warning.",
+        "required": [
+          "path",
+          "superseded",
+          "warnings"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The new record's path, under /handoffs."
+          },
+          "superseded": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "Each record this write marked superseded, as --supersedes named them."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each warning, its code first, such as handoff::write::over_budget."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "env": [
+        "BOARD_SESSION",
+        "CLAUDE_CODE_HOST_SESSION_ID"
+      ],
+      "_meta": {}
+    },
+    {
+      "name": "show",
+      "description": "Print the newest current record of a kind for a subject, and a role when given, with its body, and list every other current one.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "title": "ShowInput",
+        "description": "The record to show.",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The record the handoffs concern, such as /projects/lead."
+          },
+          "role": {
+            "enum": [
+              "lead",
+              "orchestrator",
+              "asker",
+              "assistant",
+              "worker"
+            ],
+            "type": "string",
+            "description": "The role, such as lead; the record with no role when left out."
+          },
+          "kind": {
+            "enum": [
+              "handoff",
+              "research",
+              "retro",
+              "role-state"
+            ],
+            "type": "string",
+            "description": "The kind; handoff when left out."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "title": "ShowOutput",
+        "description": "The newest current record, with its body, and every other current one.",
+        "$defs": {
+          "Actor": {
+            "additionalProperties": false,
+            "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+            "minProperties": 1,
+            "properties": {
+              "agent": {
+                "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+                "type": "string",
+                "x-board-prose": true
+              },
+              "person": {
+                "description": "The person who acted, such as `ana`, or their email address.",
+                "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+                "type": "string"
+              },
+              "program": {
+                "description": "The program that acted, such as `claude-code` or `codex`.",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "type": "string"
+              },
+              "session": {
+                "description": "The Claude Code session's `local_` id.",
+                "pattern": "^local_[0-9a-f-]+$",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "kind",
+          "subject",
+          "role",
+          "by",
+          "written",
+          "body",
+          "also_current"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The subject as the record holds it, from the root of the board that holds the record."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "written": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "description": "The Markdown after the frontmatter, byte for byte."
+          },
+          "also_current": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "Every other current record for the same subject, kind and role, newest first. Several current records are normal, as when two sessions handed off at once; read each."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {}
+    },
+    {
+      "name": "list",
+      "description": "List the current records, by subject, kind and role, in this board and its mounts; --all adds the superseded ones.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "title": "ListInput",
+        "description": "Which records to list.",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "Only records about this record, such as /projects/lead, wherever they are stored, in this board or a mounted one."
+          },
+          "kind": {
+            "enum": [
+              "handoff",
+              "research",
+              "retro",
+              "role-state"
+            ],
+            "type": "string",
+            "description": "Only records of this kind."
+          },
+          "role": {
+            "enum": [
+              "lead",
+              "orchestrator",
+              "asker",
+              "assistant",
+              "worker"
+            ],
+            "type": "string",
+            "description": "Only records of this role."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Add the superseded records."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "title": "ListOutput",
+        "description": "The records, by subject, kind and role, newest first within each.",
+        "$defs": {
+          "Row": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "One record.",
+            "required": [
+              "path",
+              "kind",
+              "subject",
+              "role",
+              "title",
+              "written",
+              "status",
+              "superseded_by"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "written": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "superseded_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Every record that superseded it, or an empty list."
+              }
+            }
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Row"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {}
+    }
+  ]
+}
