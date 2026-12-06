@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::attachment::ATTACHMENT_TYPE;
 use crate::code::Code;
 use crate::conflict::CONFLICT_TYPE;
+use crate::foreign::FOREIGN_TYPE;
 use crate::frontmatter::frontmatter;
 use crate::id::{RecordId, take_id};
 use crate::json::{JsonError, parse_commented_json, parse_json};
@@ -67,6 +68,7 @@ impl RecordType {
                 | PLUGIN_TYPE
                 | ATTACHMENT_TYPE
                 | CONFLICT_TYPE
+                | FOREIGN_TYPE
                 | REPO_TYPE
                 | REPOSITORY_TYPE
         )
