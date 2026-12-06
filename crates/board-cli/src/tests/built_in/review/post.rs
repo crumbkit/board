@@ -1,5 +1,5 @@
-//! `review.post` has the personal board's boundary check the comment,
-//! posts the whole comment with the stand-in gh, and records where it went.
+//! `review.post` posts the whole comment with the stand-in gh and records
+//! where it went in the report's `source`.
 
 use super::*;
 
@@ -59,42 +59,6 @@ impl Repo {
 
     fn gh_file(&self, name: &str) -> String {
         std::fs::read_to_string(self.bin.workdir().join(name)).unwrap()
-    }
-
-    /// A rule in the personal board that refuses `acme-` and three digits,
-    /// and a boundary on o's repositories that lists only the actions
-    /// `github.*`, as every real boundary does, and checks comments against
-    /// it.
-    fn guarded(&self) {
-        let personal = &self.personal;
-        personal.write("private/names.txt", "acme-\\d{3}\n");
-        let rule = json!({
-            "$type": "controls/control/v1",
-            "requirement": "A test.",
-            "purpose": "A test.",
-            "rule": {"check": "pattern", "file": "/private/names.txt", "quote": "match-only"},
-        });
-        personal.write("controls/names.json", &rule.to_string());
-        let boundary = json!({
-            "$type": "boundary/boundary/v1",
-            "to": "github:o/*",
-            "actions": ["github.*"],
-            "checks": [{"control": "/controls/names", "parts": ["comment.body"]}],
-        });
-        personal.write("boundaries/o.json", &boundary.to_string());
-    }
-
-    /// The crossings the personal board holds.
-    fn crossings(&self) -> Vec<Value> {
-        let directory = self.personal.board.workdir().join("crossings");
-        std::fs::read_dir(directory).map_or_else(
-            |_| Vec::new(),
-            |entries| {
-                (entries.map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap()))
-                    .map(|text| serde_json::from_str(&text).unwrap())
-                    .collect()
-            },
-        )
     }
 }
 
@@ -211,41 +175,26 @@ fn a_pull_request_that_is_not_a_github_pull_request_url_is_refused_and_one_that_
 }
 
 #[test]
-fn a_post_whose_comment_the_boundary_refuses_sends_nothing_and_one_it_passes_posts_and_records_the_crossing()
+fn a_post_whose_report_changed_while_gh_ran_warns_with_the_comment_and_an_unchanged_one_records_it()
  {
     let repo = Repo::new();
-    repo.guarded();
-    let private = json!({"findings": [{"severity": "low", "text": "Ask acme-123."}]});
-    repo.reported(&private);
-    let (code, refused) = repo.post();
-    assert_eq!(code, 1, "{refused}");
-    assert_eq!(refused["code"], "review::boundary::refused", "{refused}");
-    assert_eq!(refused["fields"]["code"], "boundary::check::failed");
-    assert_eq!(repo.gh_calls(), 0);
+    repo.reported(&json!({}));
+    let file = repo.root().join("reviews/r1/report.json");
+    let changed = record(report(), &json!({"verdict": "comment"}));
+    repo.bin.write(
+        "gh-before.sh",
+        Item::File(&format!("printf '%s' '{changed}' > '{}'\n", file.display())),
+    );
+    let ran = repo.run(
+        &["--json", "call", "review.post", "--report", "/reviews/r1/report", "--pr", PR],
+        &[],
+    );
+    assert_eq!(ran.code, 1, "{}", text(&ran.stdout));
+    let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert!(shown.contains(COMMENT_URL), "{shown}");
     assert_eq!(repo.get("/reviews/r1/report").get("source"), None);
-    repo.reported(&json!({}));
-    let (code, posted) = repo.post();
-    assert_eq!(code, 0, "{posted}");
-    assert_eq!(posted, json!({"comment": COMMENT_URL, "posted": true}));
-    assert_eq!(repo.gh_calls(), 1);
-    let passed: Vec<Value> = (repo.crossings().into_iter())
-        .filter(|crossing| crossing.get("result").is_some())
-        .collect();
-    assert_eq!(passed.len(), 1, "{passed:?}");
-    assert_eq!(passed[0]["action"], "github.comment");
-    assert_eq!(passed[0]["to"], "github:o/r");
-    assert_eq!(passed[0]["result"], COMMENT_URL);
-}
-
-#[test]
-fn a_post_whose_personal_board_has_no_boundary_sends_nothing_and_one_with_the_boundary_posts() {
-    let repo = Repo::without_boundary();
-    repo.reported(&json!({}));
-    let (code, refused) = repo.post();
-    assert_eq!(code, 1, "{refused}");
-    assert_eq!(refused["code"], "review::board::refused", "{refused}");
-    assert_eq!(repo.gh_calls(), 0);
-    let repo = Repo::new();
+    repo.bin.write("gh-before.sh", Item::Deleted);
     repo.reported(&json!({}));
     repo.posted();
+    assert_eq!(repo.get("/reviews/r1/report")["source"], COMMENT_URL);
 }

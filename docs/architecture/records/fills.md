@@ -19,17 +19,11 @@ top-level field. A fill never replaces a field the record holds.
 | `plans/question/v1` | `status` | `open` |
 | `plans/decision/v1` | `by` | `{"session": <id>}` |
 | `plans/decision/v1` | `decided` | the put's time |
-| `review/report/v1` | `patch_ids` | each commit of `range` that has a diff, oldest first, as `review.run` records them |
 
 The session is `BOARD_SESSION`, or else `CLAUDE_CODE_HOST_SESSION_ID`. Each
 is used only when it is `local_` then lowercase hex and `-`, so an invalid
 `BOARD_SESSION` does not hide a valid host session. With neither, `by` stays
 absent. A subagent's put names its host's session.
-
-The patch ids are read with git in the directory the put started in. When
-that directory lacks a commit of `range`, the field stays absent, and the
-refusal names the commit and says to run the put from a checkout that holds
-it, or to give `patch_ids`.
 
 A fill that cannot run leaves its field absent. When the check still admits
 the record, the put prints `warning: <path>: could not fill <pointer>: <why>`;
@@ -64,6 +58,6 @@ message names the fields dropped.
 Nothing on disk changes before `written`. A batch takes every line through
 `checked` before it writes any, so it still writes all or nothing. A kill
 during `filled` or `dropped` leaves the board as it was. A fill that fails,
-such as a git failure or timeout in the `patch_ids` fill, leaves its field
-absent and never refuses by itself; the check decides, and the put's warning
+such as a session fill with no session, leaves its field absent and never
+refuses by itself; the check decides, and the put's warning
 or refusal says why the fill did not run.

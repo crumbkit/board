@@ -1,7 +1,8 @@
-//! `review.run` reviews a brief's range with the stand-in agent and records
-//! a report beside the brief. The Python tests of the agent's deadline, its
-//! signals and its escaped children are board-plugin's child tests and
-//! board-ops's agent tests, which start every process a built-in runs.
+//! `review.run` reviews a brief's range, read with git in `--checkout`, with
+//! the stand-in agent and records a report beside the brief. The tests of
+//! the agent's deadline, its signals and its escaped children are
+//! board-plugin's child tests and board-ops's agent tests, which start every
+//! program a plugin runs.
 
 use std::path::PathBuf;
 
@@ -52,7 +53,7 @@ fn fix_sync(repo: &Repo) -> String {
 
 /// The code of a refused run of `brief`, after checking it wrote no report.
 fn failed(repo: &Repo, brief: &str, extra: &[(&str, &str)]) -> Value {
-    let (code, document) = repo.call_with("run", &["--brief", brief], extra);
+    let (code, document) = repo.review_with(brief, extra);
     assert_eq!(code, 1, "{document}");
     let report = format!(
         "{}report.json",
@@ -70,7 +71,7 @@ fn a_run_writes_the_report_beside_the_brief() {
     let low = json!({"severity": "low", "text": "Name the loop."});
     let finding: Value = serde_json::from_str(FINDING).unwrap();
     repo.answers(&answer("changes", &json!([finding, low])), 0);
-    let (code, output) = repo.call("run", &["--brief", &brief]);
+    let (code, output) = repo.review(&brief);
     assert_eq!(code, 0, "{output}");
     assert_eq!(
         output,
@@ -84,12 +85,10 @@ fn a_run_writes_the_report_beside_the_brief() {
     assert_eq!(report["patch_ids"], json!(expected));
     assert_eq!(report["brief"], brief);
     assert_eq!(report["findings"], json!([finding, low]));
-    assert_eq!(
-        (&report["verdict"], &report["by"]),
-        (&json!("changes"), &json!({"program": "sh"}))
-    );
-    assert!(report["cost"]["seconds"].as_f64().unwrap() >= 0.0);
-    assert_eq!(report["cost"].get("input_tokens"), None);
+    // Plain text names no reviewer and no cost; only Claude Code's envelope
+    // does.
+    assert_eq!(report["verdict"], "changes");
+    assert_eq!((report.get("by"), report.get("cost")), (None, None));
     let mut written: Vec<String> = std::fs::read_dir(repo.root().join("reviews/fix-sync"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -119,7 +118,7 @@ fn patch_ids_are_the_ones_the_plans_per_commit_command_gives() {
         .collect();
     assert_eq!(expected.len(), commits.split_whitespace().count() - 1);
     let brief = repo.brief("ids", &format!("{base}..{head}"), &json!({}));
-    assert_eq!(repo.call("run", &["--brief", &brief]).0, 0);
+    assert_eq!(repo.review(&brief).0, 0);
     assert_eq!(
         repo.get("/reviews/ids/report")["patch_ids"],
         json!(expected)
@@ -132,7 +131,7 @@ fn two_binary_changes_to_one_path_get_different_patch_ids_and_one_change_on_two_
     let base = repo.git(&["rev-parse", "HEAD"]);
     let ids = |name: &str, from: &str, to: &str| {
         let brief = repo.brief(name, &format!("{from}..{to}"), &json!({}));
-        assert_eq!(repo.call("run", &["--brief", &brief]).0, 0);
+        assert_eq!(repo.review(&brief).0, 0);
         repo.get(&format!("/reviews/{name}/report"))["patch_ids"].clone()
     };
     let first = repo.commit("src/image.bin", "\0one\0");
@@ -153,10 +152,10 @@ fn the_agent_reads_the_focus_questions_and_diff_and_a_briefs_follows_passes_to_t
     let repo = Repo::new();
     let (base, head) = changed(&repo);
     let range = format!("{base}..{head}");
-    let (_, first) = repo.call("run", &["--brief", &repo.brief("one", &range, &json!({}))]);
+    let (_, first) = repo.review(&repo.brief("one", &range, &json!({})));
     let fields = json!({"questions": ["Does it stop?"], "follows": first["report"]});
     let brief = repo.brief("two", &range, &fields);
-    let (code, output) = repo.call("run", &["--brief", &brief]);
+    let (code, output) = repo.review(&brief);
     assert_eq!(code, 0, "{output}");
     let prompt = repo.prompt();
     for expected in [
@@ -173,8 +172,8 @@ fn the_agent_reads_the_focus_questions_and_diff_and_a_briefs_follows_passes_to_t
 fn a_second_run_of_a_reviewed_brief_is_refused_and_a_brief_that_follows_it_runs() {
     let repo = Repo::new();
     let brief = fix_sync(&repo);
-    let (_, first) = repo.call("run", &["--brief", &brief]);
-    let (code, document) = repo.call("run", &["--brief", &brief]);
+    let (_, first) = repo.review(&brief);
+    let (code, document) = repo.review(&brief);
     assert_eq!(
         (code, &document["code"], &document["fields"]["report"]),
         (1, &json!("review::report::exists"), &first["report"])
@@ -196,11 +195,13 @@ fn a_second_run_of_a_reviewed_brief_is_refused_and_a_brief_that_follows_it_runs(
 }
 
 #[test]
-fn claudes_json_envelope_gives_the_answer_and_tokens_and_the_reviewer_is_the_program() {
+fn claudes_json_envelope_gives_the_answer_seconds_and_tokens_and_names_claude_code() {
     let repo = Repo::new();
     let brief = fix_sync(&repo);
     let envelope = json!({
         "type": "result",
+        "is_error": false,
+        "duration_ms": 2500,
         "result": approving(),
         "usage": {
             "input_tokens": 10,
@@ -211,17 +212,82 @@ fn claudes_json_envelope_gives_the_answer_and_tokens_and_the_reviewer_is_the_pro
         "modelUsage": {"claude-test-model": {}},
     });
     repo.answers(&envelope.to_string(), 0);
-    let (code, output) = repo.call("run", &["--brief", &brief]);
+    let (code, output) = repo.review(&brief);
     assert_eq!(code, 0, "{output}");
     let report = repo.get("/reviews/fix-sync/report");
-    assert_eq!(report["by"], json!({"program": "sh"}));
+    assert_eq!(report["by"], json!({"program": "claude-code"}));
     assert_eq!(
-        (
-            &report["cost"]["input_tokens"],
-            &report["cost"]["output_tokens"]
-        ),
-        (&json!(115), &json!(40))
+        report["cost"],
+        json!({"seconds": 2.5, "input_tokens": 115, "output_tokens": 40})
     );
+}
+
+#[test]
+fn a_range_brief_without_a_checkout_is_refused_before_the_agent_and_one_with_it_runs() {
+    let repo = Repo::new();
+    let brief = fix_sync(&repo);
+    let (code, refused) = repo.call("run", &["--brief", &brief]);
+    assert_eq!(
+        (code, &refused["code"]),
+        (1, &json!("review::checkout::missing")),
+        "{refused}"
+    );
+    assert!(!repo.agent.workdir().join("prompt.txt").exists());
+    assert_eq!(repo.review(&brief).0, 0);
+}
+
+#[test]
+fn a_range_in_a_mounted_repository_is_refused_in_the_boards_root_and_runs_in_its_checkout() {
+    let repo = Repo::new();
+    let (library, _) = library(&[("src/lib.rs", "fn one() {}\n")]);
+    identify(library.workdir());
+    let base = git(library.workdir(), &["rev-parse", "HEAD"]);
+    library.write("src/lib.rs", Item::File("fn two() {}\n"));
+    let head = commit_all(library.workdir(), "two");
+    let brief = repo.brief("library", &format!("{base}..{head}"), &json!({}));
+    assert_eq!(failed(&repo, &brief, &[])["code"], "review::range::unknown");
+    let checkout = library.workdir().display().to_string();
+    let (code, output) = repo.call("run", &["--brief", &brief, "--checkout", &checkout]);
+    assert_eq!(code, 0, "{output}");
+    assert_eq!(output["range"], format!("{base}..{head}"));
+    assert!(repo.prompt().contains("+fn two() {}"), "{}", repo.prompt());
+}
+
+#[test]
+fn a_report_another_writer_put_while_the_agent_ran_is_kept_and_an_unraced_run_writes() {
+    let repo = Repo::new();
+    let brief = fix_sync(&repo);
+    let other = r#"{"$type": "review/report/v1", "range": "RANGE", "patch_ids": [], "findings": [], "verdict": "comment", "by": {"person": "a-person"}}"#;
+    let range = repo.get("/reviews/fix-sync/brief")["range"].clone();
+    let other = other.replace("RANGE", range.as_str().unwrap());
+    let report = repo.root().join("reviews/fix-sync/report.json");
+    repo.agent.write(
+        "before.sh",
+        Item::File(&format!("printf '%s' '{other}' > '{}'\n", report.display())),
+    );
+    let (code, refused) = repo.review(&brief);
+    assert_eq!(code, 1, "{refused}");
+    assert_eq!(repo.get("/reviews/fix-sync/report")["verdict"], "comment");
+    repo.agent.write("before.sh", Item::Deleted);
+    let raced = repo.brief("fix-sync-2", range.as_str().unwrap(), &json!({}));
+    let (code, output) = repo.review(&raced);
+    assert_eq!((code, &output["verdict"]), (0, &json!("approve")), "{output}");
+}
+
+#[test]
+fn a_diff_larger_than_board_keeps_is_refused_before_the_agent_and_a_smaller_one_runs() {
+    let repo = Repo::new();
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    // More than the 16 MiB of stdout Board keeps of a program.
+    let large = "a line of a large generated file\n".repeat(600_000);
+    let head = repo.commit("src/large.txt", &large);
+    let brief = repo.brief("large", &format!("{base}..{head}"), &json!({}));
+    let refused = failed(&repo, &brief, &[]);
+    assert_eq!(refused["code"], "review::range::too_large", "{refused}");
+    assert!(!repo.agent.workdir().join("prompt.txt").exists());
+    let small = repo.commit("src/small.txt", "small\n");
+    let fits = repo.brief("small", &format!("{head}..{small}"), &json!({}));
+    assert_eq!(repo.review(&fits).0, 0);
 }
 
 #[test]
@@ -229,7 +295,7 @@ fn the_agent_sees_the_variables_the_manifest_names_and_not_others() {
     let repo = Repo::new();
     let brief = fix_sync(&repo);
     let extra = [("ANTHROPIC_API_KEY", "test-key"), ("OTHER_SECRET", "x")];
-    let (code, output) = repo.call_with("run", &["--brief", &brief], &extra);
+    let (code, output) = repo.review_with(&brief, &extra);
     assert_eq!(code, 0, "{output}");
     let seen = repo.agent_file("env.txt");
     assert!(
@@ -254,7 +320,7 @@ fn git_does_not_see_the_model_credentials_that_the_agent_sees() {
         ("ANTHROPIC_API_KEY", "test-key"),
         ("CLAUDE_CODE_OAUTH_TOKEN", "test-token"),
     ];
-    let (code, output) = repo.call_with("run", &["--brief", &brief], &extra);
+    let (code, output) = repo.review_with(&brief, &extra);
     assert_eq!(code, 0, "{output}");
     let agent = repo.agent_file("env.txt");
     let git = std::fs::read_to_string(repo.bin.workdir().join("git-env.txt")).unwrap();
@@ -276,7 +342,7 @@ fn a_brief_that_is_not_there_is_refused_and_one_that_is_runs() {
     let brief = fix_sync(&repo);
     let refused = failed(&repo, "/reviews/missing/brief", &[]);
     assert_eq!(refused["code"], "review::brief::not_found");
-    assert_eq!(repo.call("run", &["--brief", &brief]).0, 0);
+    assert_eq!(repo.review(&brief).0, 0);
 }
 
 #[test]
@@ -286,7 +352,7 @@ fn a_range_git_cannot_resolve_is_refused_and_one_it_can_runs() {
     let bad = repo.brief("bad", &format!("{}..{head}", "0".repeat(40)), &json!({}));
     assert_eq!(failed(&repo, &bad, &[])["code"], "review::range::unknown");
     let good = repo.brief("good", &format!("{base}..{head}"), &json!({}));
-    assert_eq!(repo.call("run", &["--brief", &good]).0, 0);
+    assert_eq!(repo.review(&good).0, 0);
 }
 
 #[test]
@@ -309,7 +375,7 @@ fn a_range_of_names_or_options_is_invalid_and_one_of_full_commit_ids_runs() {
     }
     assert!(!written.exists());
     let good = repo.brief("good", &format!("{base}..{head}"), &json!({}));
-    assert_eq!(repo.call("run", &["--brief", &good]).0, 0);
+    assert_eq!(repo.review(&good).0, 0);
 }
 
 #[test]
@@ -323,7 +389,7 @@ fn an_agent_that_fails_is_refused_and_one_that_succeeds_runs() {
         (&json!("review::agent::failed"), &json!(3))
     );
     repo.answers(&approving(), 0);
-    assert_eq!(repo.call("run", &["--brief", &brief]).0, 0);
+    assert_eq!(repo.review(&brief).0, 0);
 }
 
 #[test]
@@ -361,7 +427,7 @@ fn an_answer_without_a_valid_verdict_and_findings_is_refused_and_a_valid_one_run
         &answer("approve", &json!([{"severity": "low", "text": "x"}])),
         0,
     );
-    assert_eq!(repo.call("run", &["--brief", &brief]).0, 0);
+    assert_eq!(repo.review(&brief).0, 0);
 }
 
 #[test]
@@ -371,7 +437,7 @@ fn an_agent_that_cannot_start_is_refused_and_one_that_can_runs() {
     let missing = json!([repo.agent.workdir().join("no-such-agent")]).to_string();
     let refused = failed(&repo, &brief, &[("BOARD_REVIEW_AGENT", &missing)]);
     assert_eq!(refused["code"], "review::agent::not_started");
-    assert_eq!(repo.call("run", &["--brief", &brief]).0, 0);
+    assert_eq!(repo.review(&brief).0, 0);
 }
 
 #[test]
@@ -384,7 +450,7 @@ fn an_agent_variable_unset_or_not_an_array_of_strings_is_refused_and_one_that_is
         let refused = failed(&repo, &brief, &[("BOARD_REVIEW_AGENT", value)]);
         assert_eq!(refused["code"], "review::agent::invalid", "{value}");
     }
-    assert_eq!(repo.call("run", &["--brief", &brief]).0, 0);
+    assert_eq!(repo.review(&brief).0, 0);
 }
 
 #[test]
@@ -413,10 +479,7 @@ fn the_readmes_agent_with_an_empty_argument_runs_and_one_with_an_empty_program_i
     let refused = failed(&repo, &brief, &[("BOARD_REVIEW_AGENT", &empty)]);
     assert_eq!(refused["code"], "review::agent::invalid");
     let named = serde_json::to_string(&example).unwrap();
-    let (code, output) = repo.call_with(
-        "run",
-        &["--brief", &brief],
-        &[("BOARD_REVIEW_AGENT", &named)],
+    let (code, output) = repo.review_with(&brief, &[("BOARD_REVIEW_AGENT", &named)],
     );
     assert_eq!(code, 0, "{output}");
     let recorded = std::fs::read_to_string(argv).unwrap();
@@ -436,7 +499,7 @@ fn an_agent_named_in_the_boards_tree_is_never_started() {
         "review::agent::not_set"
     );
     assert!(!marker.exists());
-    assert_eq!(repo.call("run", &["--brief", &brief]).0, 0);
+    assert_eq!(repo.review(&brief).0, 0);
 }
 
 #[test]
@@ -453,7 +516,7 @@ fn a_brief_reached_through_a_mount_is_refused_and_one_in_the_boards_own_tree_run
         "review::brief::not_found"
     );
     repo.commit("reviews/own/brief.json", &brief);
-    assert_eq!(repo.call("run", &["--brief", "/reviews/own/brief"]).0, 0);
+    assert_eq!(repo.review("/reviews/own/brief").0, 0);
 }
 
 #[test]
@@ -466,7 +529,7 @@ fn a_base_that_moved_after_the_branch_point_is_replaced_by_the_merge_base() {
     let moved = repo.commit("src/later.rs", "fn later() {}\n");
     repo.git(&["checkout", "-q", "change"]);
     let brief = repo.brief("fix-sync", &format!("{moved}..{head}"), &json!({}));
-    let (code, output) = repo.call("run", &["--brief", &brief]);
+    let (code, output) = repo.review(&brief);
     assert_eq!(code, 0, "{output}");
     assert_eq!(output["range"], format!("{point}..{head}"));
     let prompt = repo.prompt();
@@ -482,7 +545,7 @@ fn the_agent_starts_in_an_empty_directory_away_from_the_boards_mcp_servers() {
         ".mcp.json",
         r#"{"mcpServers": {"tasks": {"command": "tasks-server"}}}"#,
     );
-    let (code, output) = repo.call("run", &["--brief", &brief]);
+    let (code, output) = repo.review(&brief);
     assert_eq!(code, 0, "{output}");
     let listed = repo.agent_file("directory.txt");
     let mut lines = listed.lines();

@@ -2,13 +2,35 @@
 
 ## Unreleased
 
+- The review plugin is a shipped folder whose Starlark code keeps
+  `review.run`, `review.post` and `review.covered`, and its briefs and
+  reports keep their types.
+  - `review.run` reads a range's commits with git in `--checkout <dir>`, so
+    a change to a mounted repository can be reviewed; a range brief without
+    it is refused with `review::checkout::missing`. A diff over 16 MiB is
+    refused with `review::range::too_large`. The report records `by` and
+    `cost` only from Claude Code's JSON envelope, and a subject Board reads
+    no record at, such as a Markdown file with no `$type`, is
+    `review::subject::not_found`.
+  - `review.post` no longer asks the boundary plugin to check the comment.
+    When setting `source` is refused after gh posted, a warning still names
+    the comment.
+  - `review.covered` takes `--checkout <dir> --base <commit> [--head
+    <commit>]` in place of `--change`, and counts every readable report in
+    the board or its mounts. A report asking for changes or with a high
+    finding covers only in a `follows` chain whose last report approves the
+    head. Commits that only add review records are no longer skipped, and
+    the output has no `skipped` or `allowed`.
+  - `board put` no longer fills a report's `patch_ids`; the review skill
+    gives the `git log` line that prints them.
+
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
-  capabilities from `main.star`. No plugin ships this way yet.
+  capabilities from `main.star`. The review plugin ships this way.
 - A shipped plugin's `plugin.json` can declare `programs`, and its starlark
   code runs each with `board.run(programs.<name>, ...)`. The code fills only
   the typed placeholders a declaration gives, no shell runs, and a misspelt
