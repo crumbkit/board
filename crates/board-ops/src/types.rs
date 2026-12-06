@@ -226,6 +226,20 @@ pub(crate) enum Held {
     Unparsed(JsonError),
 }
 
+impl Held {
+    /// What writing the shipped schema over this copy expects to find
+    /// there, as `board plugin enable` and a refresh write it: no file when
+    /// the copy is absent, any file when it differs, and `None` when it
+    /// needs no write because it is equal, linked or stamped newer.
+    pub(crate) fn expect(&self) -> Option<Expect> {
+        match self {
+            Self::Absent => Some(Expect::Absent),
+            Self::Annotated | Self::Other | Self::Unparsed(_) => Some(Expect::Any),
+            Self::Same(_) | Self::Linked | Self::Newer(_) => None,
+        }
+    }
+}
+
 /// A batch's schema line that wrote nothing.
 #[derive(Debug, thiserror::Error)]
 pub enum TypeError {

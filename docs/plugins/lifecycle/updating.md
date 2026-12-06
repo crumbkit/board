@@ -22,13 +22,22 @@ differs. A copy stamped by a newer Board is left, and a call still warns
 
 A record in the board's own tree needs the older copy when the copy admits
 it and the shipped schema refuses it, as `board check` judges a record.
-Board finds such records through the index. While one exists, Board
-replaces none of the plugin's schemas:
+That includes a reference the shipped schema adds or narrows, such as an
+`x-board-type` that no longer names the type of the record it leads to,
+when `board check` would fail it under the shipped schema and not under
+the copy. Board finds such records through the index. While one exists,
+Board replaces none of the plugin's schemas, so a refresh never makes a
+valid record invalid:
 
 - a call refuses `schema_differs` with the first 10 paths in
   `fields.needed_by` and their count in `fields.needed`; edit those records
   until the shipped schema admits them, and the next call refreshes;
 - a put goes on against the board's copy.
+
+When the refresh cannot finish, because the index cannot be read or a
+schema's path cannot be written here, the call or put that started it is
+refused with that error and writes nothing; `board check`, then running
+the command again, recovers.
 
 The refresh holds the board's put lock and reads the copies again under it,
 so of two calls only one writes. On a call it commits alone as

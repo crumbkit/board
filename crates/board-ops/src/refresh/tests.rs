@@ -350,9 +350,9 @@ fn a_batch_whose_removal_is_stale_names_the_removals_line_and_writes_no_schema()
 #[test]
 fn a_batch_of_a_shipped_type_and_a_removal_writes_the_refreshed_schema_in_its_commit() {
     let scenario = enabling(&[(NOTE_COPY, OLD), ("notes/gone.md", "gone\n")]);
-    let held = scenario.blob("gone\n");
+    let gone = scenario.blob("gone\n");
     (built(&scenario, &SHIPS_DUE))
-        .put_batch(&mut writes_and_removes(&held.to_string()).as_bytes())
+        .put_batch(&mut writes_and_removes(&gone.to_string()).as_bytes())
         .unwrap();
     let head = scenario.head().unwrap();
     assert_eq!(

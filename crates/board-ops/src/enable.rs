@@ -124,16 +124,17 @@ impl Board {
         let reader = &mut self.repository().reader();
         let running = &self.running.version;
         for (record_type, shipped) in &found.schemas {
-            let expect = match Self::held(reader, record_type, shipped, running)? {
-                Held::Same(_) | Held::Linked => continue,
-                Held::Absent => Expect::Absent,
-                // No older Board downgrades a board.
-                Held::Newer(release) => return Err(EnableError::newer(name, record_type, release)),
-                Held::Annotated | Held::Other | Held::Unparsed(_) => {
-                    replaced.push(record_type.schema_path());
-                    Expect::Any
-                }
+            let held = Self::held(reader, record_type, shipped, running)?;
+            // No older Board downgrades a board.
+            if let Held::Newer(release) = held {
+                return Err(EnableError::newer(name, record_type, release));
+            }
+            let Some(expect) = held.expect() else {
+                continue;
             };
+            if expect == Expect::Any {
+                replaced.push(record_type.schema_path());
+            }
             let path = schema_at(record_type).map_err(|_| EnableError::Schema {
                 name: name.clone(),
                 record_type: record_type.clone(),
