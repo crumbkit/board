@@ -26,8 +26,6 @@ macro_rules! built_in {
             &board_plugin_plans::Plans,
             #[cfg(feature = "projects")]
             &board_plugin_projects::Projects,
-            #[cfg(feature = "review")]
-            &board_plugin_review::Review,
             #[cfg(feature = "rules")]
             &board_plugin_rules::Rules,
             #[cfg(feature = "runs")]
