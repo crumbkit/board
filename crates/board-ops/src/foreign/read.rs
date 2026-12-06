@@ -132,7 +132,8 @@ impl Foreign<'_> {
         // the location may name no path in this board: read it where it is.
         let shown = (location.display_path()).unwrap_or_else(LogicalPath::root);
         let mut view = self.board.working_view().ok()?;
-        let report = read_at(&mut view, location.clone(), &shown, true).ok()?;
+        let types = self.board.types_of(&location.board);
+        let report = read_at(&mut view, (location.clone(), &types), &shown, true).ok()?;
         self.of_value(&report.record.ok()?)
     }
 

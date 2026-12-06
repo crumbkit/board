@@ -85,7 +85,7 @@ kind and a status.
 
 | Kind | What it is |
 | --- | --- |
-| record | a `.json` file whose top-level object has a `$type` string, or [typed Markdown](architecture/records/frontmatter.md); `.board/board.json` is one |
+| record | a `.json` file whose top-level object has a `$type` string, [typed Markdown](architecture/records/frontmatter.md), or a file the board's `types` [type by its path](architecture/records/typing.md); `.board/board.json` is one |
 | pointer | a record of type `board/mount/v1` (a link or a mount), or a `board/repo/v1` record with a `checkout` (a mount) |
 | schema | a file under `.board/types/` ending `.schema.json` |
 | json | any other `.json` file |
@@ -112,7 +112,8 @@ reads as that file (docs/architecture/paths/symlinks.md). A submodule is degrade
 ```
 
 `store`, when set, is where `put --file` sends a large or binary file, as
-[architecture/attachments.md](architecture/attachments.md) says.
+[architecture/attachments.md](architecture/attachments.md) says. `types`
+gives files a type by their path ([architecture/records/typing.md](architecture/records/typing.md)).
 
 ## Records
 

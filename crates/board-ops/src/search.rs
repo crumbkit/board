@@ -405,6 +405,7 @@ WITH {found}e AS (
     FROM resolved AS e
     LEFT JOIN main.blobs AS o
         ON o.blob = CASE WHEN e.role IS NOT NULL THEN e.blob END AND o.role = e.role
+            AND o.typed = e.typed
     WHERE e.logical IS NOT NULL
 ), r AS (
     SELECT e.path, e.type, b.body, {prose} AS prose{flags},

@@ -18,10 +18,11 @@ checked against `.board/types/<type>.schema.json` as a JSON record is. The
 record's value is the frontmatter alone; the body, the text after the
 closing line, is not part of it.
 
-A Markdown record always names its `$type`. Board does not infer a type from
-a file's directory, because the index stores each file's parse result by its
-content and role, so the same bytes read the same way at any path. A plugin that wants the untyped Markdown files under a directory
-finds them with SQL on `entries`.
+Outside the paths its board's `types` match, a Markdown record names its own
+`$type`. architecture/records/typing.md says how a pattern types a file, whose
+frontmatter Board then reads whether or not a line claims a type. A plugin
+that wants the untyped Markdown files under a directory finds them with SQL
+on `entries`.
 
 A malformed `$type` is `record::bad_type`, as in JSON, and so is a claimed
 block that is not a mapping with a top-level `$type` key. A `board/*` type in

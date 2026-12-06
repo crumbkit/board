@@ -3,7 +3,7 @@
 
 use board_index::{BlobFact, Index, Rows, View};
 use board_model::{
-    Change, Code, Kind, Location, Object, ObjectId, POINTER_TYPE, Role, Source, Stat,
+    Change, Code, Kind, Location, Object, ObjectId, POINTER_TYPE, Reading, Role, Source, Stat,
 };
 use board_scenario::{Item, Scenario};
 use board_tree::{Cache, Entry, Status};
@@ -582,7 +582,7 @@ fn only_a_pointer_without_a_code_is_followed_as_a_mount() {
     let blob = ObjectId::from_hex("0123456789abcdef0123456789abcdef01234567").unwrap();
     let indexed = |kind, code| Indexed {
         blob,
-        role: Role::Json,
+        reading: Reading::untyped(Role::Json),
         fact: BlobFact {
             kind,
             record_type: None,
@@ -590,6 +590,7 @@ fn only_a_pointer_without_a_code_is_followed_as_a_mount() {
             code,
             reason: None,
             links: Vec::new(),
+            mapped: false,
         },
         validation: None,
     };
@@ -623,7 +624,7 @@ fn a_pointer_the_index_does_not_hold_is_read_as_the_pointer_type_and_a_record_as
     let writer = index.write().unwrap();
     let facts = std::collections::HashMap::new();
     let decide = Decide {
-        repositories: board.repositories(),
+        board: &board,
         writer: &writer,
         listed: &[],
         facts: &facts,
@@ -661,7 +662,7 @@ fn a_record_whose_validation_the_index_lacks_cannot_be_checked_and_one_it_holds_
     let writer = index.write().unwrap();
     let facts = std::collections::HashMap::new();
     let decide = Decide {
-        repositories: board.repositories(),
+        board: &board,
         writer: &writer,
         listed: &[],
         facts: &facts,
@@ -677,7 +678,7 @@ fn a_record_whose_validation_the_index_lacks_cannot_be_checked_and_one_it_holds_
     let blob = ObjectId::from_hex("0123456789abcdef0123456789abcdef01234567").unwrap();
     let record = |validation| Indexed {
         blob,
-        role: Role::Json,
+        reading: Reading::untyped(Role::Json),
         fact: BlobFact {
             kind: Kind::Record,
             record_type: Some("lr/task/v1".parse().unwrap()),
@@ -685,6 +686,7 @@ fn a_record_whose_validation_the_index_lacks_cannot_be_checked_and_one_it_holds_
             code: None,
             reason: None,
             links: Vec::new(),
+            mapped: false,
         },
         validation,
     };

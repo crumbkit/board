@@ -6,7 +6,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use board_model::{
-    Canonical, Change, Code, Kind, LogicalPath, ObjectId, RecordId, RecordType, Role, Source, Text,
+    Canonical, Change, Code, Kind, LogicalPath, ObjectId, Reading, RecordId, RecordType, Role,
+    Source, Text,
 };
 use board_tree::{MountPoint, TreeRow, TreeRows};
 use rusqlite::types::{ToSqlOutput, ValueRef};
@@ -15,7 +16,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionState, params};
 use crate::open::{Index, IndexError, Storage};
 use crate::schema::{COUNTED, KEPT, PRUNE, PRUNES, REACHED};
 
-/// What parsing one blob in one role found. For a schema, the code includes
+/// What parsing one blob in one reading found. For a schema, the code includes
 /// whether it compiles.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlobFact {
@@ -30,6 +31,10 @@ pub struct BlobFact {
     /// For a Markdown file, the destination of each link that names a board
     /// path, as written and in order.
     pub links: Vec<String>,
+    /// Whether the board's `types` gave the record its `$type`, so it takes
+    /// no `$id` unless it holds one (docs/architecture/records/typing.md).
+    /// False for a file that names its own `$type`.
+    pub mapped: bool,
 }
 
 /// What checking one record blob against one schema blob found.
@@ -80,6 +85,8 @@ pub struct Resolved {
     pub blob: Option<ObjectId>,
     pub size: Option<u64>,
     pub role: Option<Role>,
+    /// The type the board's `types` give the entry's path.
+    pub typed: Option<RecordType>,
     /// The schema blob a record was checked against.
     pub schema: Option<ObjectId>,
     pub kind: Kind,
@@ -179,18 +186,22 @@ impl Writer {
         &self.index.connection
     }
 
-    pub fn blob(&self, blob: ObjectId, role: Role) -> Result<Option<BlobFact>, IndexError> {
+    pub fn blob(&self, blob: ObjectId, reading: &Reading) -> Result<Option<BlobFact>, IndexError> {
         self.blobs_read.set(self.blobs_read.get() + 1);
         let mut fact = self
             .connection()
             .prepare_cached(
-                "SELECT kind, type, code, reason, id FROM main.blobs WHERE blob = ?1 AND role = ?2",
+                "SELECT kind, type, code, reason, id, mapped FROM main.blobs
+                 WHERE blob = ?1 AND role = ?2 AND typed = ?3",
             )?
-            .query_row(params![blob.to_string(), role.as_str()], |row| fact(row, 0))
+            .query_row(
+                params![blob.to_string(), reading.role.as_str(), reading.typed_str()],
+                |row| fact(row, 0),
+            )
             .optional()?
             .flatten();
         if let Some(fact) = &mut fact
-            && role == Role::Markdown
+            && reading.role == Role::Markdown
         {
             fact.links = self
                 .connection()
@@ -203,20 +214,28 @@ impl Writer {
         Ok(fact)
     }
 
-    pub fn put_blob(&self, blob: ObjectId, role: Role, fact: &BlobFact) -> Result<(), IndexError> {
+    pub fn put_blob(
+        &self,
+        blob: ObjectId,
+        reading: &Reading,
+        fact: &BlobFact,
+    ) -> Result<(), IndexError> {
         self.connection()
             .prepare_cached(
-                "INSERT OR REPLACE INTO main.blobs (blob, role, kind, type, code, reason, id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT OR REPLACE INTO main.blobs
+                 (blob, role, typed, kind, type, code, reason, id, mapped)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?
             .execute(params![
                 blob.to_string(),
-                role.as_str(),
+                reading.role.as_str(),
+                reading.typed_str(),
                 fact.kind.as_str(),
                 fact.record_type.as_ref().map(RecordType::as_str),
                 fact.code.map(Code::as_str),
                 fact.reason,
                 fact.id.as_ref().map(RecordId::as_str),
+                fact.mapped,
             ])?;
         for (ordinal, link) in (0_i64..).zip(&fact.links) {
             self.connection()
@@ -643,6 +662,7 @@ pub(crate) fn fact(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Optio
         code,
         reason: row.get(at + 3)?,
         links: Vec::new(),
+        mapped: row.get(at + 5)?,
     }))
 }
 

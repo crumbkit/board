@@ -13,6 +13,7 @@ mod markdown;
 mod moved;
 mod repos;
 mod symlinks;
+mod typing;
 pub(crate) mod verdicts;
 
 const CONFIG: &str = r#"{"$type": "board/config/v1"}"#;
@@ -849,9 +850,12 @@ fn get_returns_the_blob_of_the_bytes_it_read_when_the_file_changed_after_resolut
     let (changed, unchanged) = (locate("/work/a"), locate("/work/b"));
     scenario.write("work/a.json", Item::File(&new));
     let mut view = board.repositories().snapshot().unwrap();
+    let types = board_model::Types::default();
+    let changed = (changed, &types);
     let changed = crate::read::read_at(&mut view, changed, &path("/work/a"), true).unwrap();
     assert_eq!(changed.location.object, Object::Blob(scenario.blob(&new)));
     assert_eq!(changed.bytes, new.as_bytes());
+    let unchanged = (unchanged, &types);
     let unchanged = crate::read::read_at(&mut view, unchanged, &path("/work/b"), true).unwrap();
     assert_eq!(unchanged.location.object, Object::Blob(scenario.blob(&old)));
 }
