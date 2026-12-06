@@ -57,4 +57,5 @@ hint adds that the clone may be behind and names
 Both `not_found` and `ambiguous` name any board that could not be opened,
 and any board whose mounts could not be read.
 
-A URI names no commit, is not stored in records, and has no link handler.
+A URI names no commit and has no link handler. A foreign ref stores one in
+its `target` (architecture/records/foreign.md); no other record does.

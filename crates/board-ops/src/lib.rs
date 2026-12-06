@@ -10,6 +10,7 @@ mod call;
 mod check;
 mod checkout;
 mod enable;
+pub mod foreign;
 mod get_note;
 pub mod gitleaks;
 mod guard;

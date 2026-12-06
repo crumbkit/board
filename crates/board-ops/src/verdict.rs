@@ -4,8 +4,8 @@
 
 use board_model::{
     ATTACHMENT_TYPE, Attachment, CONFIG_TYPE, CONFLICT_TYPE, Classified, Code, Conflict, Content,
-    Fields, MANIFEST_TYPE, REPOSITORY_TYPE, RecordId, RecordType, RepositoryError,
-    RepositoryRecord, Role, takes_id,
+    FOREIGN_TYPE, Fields, ForeignRecord, MANIFEST_TYPE, REPOSITORY_TYPE, RecordId, RecordType,
+    RepositoryError, RepositoryRecord, Role, takes_id,
 };
 use board_plugin::{Manifest, ManifestError};
 use board_tree::Refused;
@@ -146,6 +146,11 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
         Content::Record {
             record_type, value, ..
         } if record_type.as_str() == CONFLICT_TYPE => Conflict::from_value(value)
+            .map(|_| None)
+            .map_err(|_| Fault::Code(Code::RecordInvalid)),
+        Content::Record {
+            record_type, value, ..
+        } if record_type.as_str() == FOREIGN_TYPE => ForeignRecord::from_value(value)
             .map(|_| None)
             .map_err(|_| Fault::Code(Code::RecordInvalid)),
         _ => Ok(None),

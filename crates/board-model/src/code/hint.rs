@@ -650,6 +650,18 @@ fn generic(code: Code) -> &'static str {
         Code::UriReadOnly => {
             "write in the clone of the board the URI names, with -C and the record's path; a URI is only read"
         }
+        Code::ForeignNotFound => {
+            "name a record or a file that is there; `board ls` lists a folder, and paths leave out `.json`"
+        }
+        Code::ForeignFolder => {
+            "name a record or a file inside the folder; a foreign ref's target is a file, whose blob it keeps"
+        }
+        Code::ForeignUnnamedBoard => {
+            "give the board's repository an origin remote with `git remote add origin <url>`, so a URI can name the board"
+        }
+        Code::ForeignTaken => {
+            "look at the record at the foreign ref's path with board get; if it is not needed, remove it with board rm and run foreign add again"
+        }
         Code::CliUsage => {
             "run `board --help` for the commands, or `board <command> --help` for one command's arguments"
         }
