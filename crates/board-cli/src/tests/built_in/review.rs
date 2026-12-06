@@ -1,15 +1,15 @@
-//! The review plugin through the binary, against real git repositories: a
-//! repository that is its own board and enables review, the owner's
-//! personal board, which takes the plugin's asks, a stand-in agent and a
-//! stand-in gh. These were the plugin's pytest suite.
+//! The review plugin's shipped folder through the binary, against real git
+//! repositories: a repository that is its own board, enables review and is
+//! the checkout git reads, a stand-in agent and a stand-in gh.
 //!
-//! The stand-in agent writes the prompt it reads to `prompt.txt`, its
-//! environment to `env.txt` and its directory and what is in it to
-//! `directory.txt`, prints `answer.txt` and exits with the code in
-//! `exit.txt`, so no test runs a model. The stand-in gh is first on the
-//! plugin's `PATH`. It records its arguments in `gh-argv.txt`, its stdin in
-//! `gh-stdin.txt` and each run in `gh-calls.txt`, and prints a comment's
-//! URL, so no test reaches GitHub.
+//! The stand-in agent runs `before.sh` beside it when there is one, writes
+//! the prompt it reads to `prompt.txt`, its environment to `env.txt` and its
+//! directory and what is in it to `directory.txt`, prints `answer.txt` and
+//! exits with the code in `exit.txt`, so no test runs a model. The stand-in gh is first on the
+//! plugin's `PATH`. It records its arguments in `gh-argv.txt` and its stdin
+//! in `gh-stdin.txt`, runs `gh-before.sh` beside it when there is one,
+//! records each run in `gh-calls.txt`, and prints a comment's URL, so no
+//! test reaches GitHub.
 
 use super::*;
 
@@ -20,6 +20,7 @@ mod subject;
 
 const AGENT: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
+[ -f "$here/before.sh" ] && sh "$here/before.sh"
 cat > "$here/prompt.txt"
 env > "$here/env.txt"
 { pwd; ls -A; } > "$here/directory.txt"
@@ -35,6 +36,7 @@ const GH: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
 printf '%s\n' "$@" > "$here/gh-argv.txt"
 cat > "$here/gh-stdin.txt"
+[ -f "$here/gh-before.sh" ] && sh "$here/gh-before.sh"
 echo call >> "$here/gh-calls.txt"
 code="$(cat "$here/gh-exit.txt" 2>/dev/null || echo 0)"
 if [ "$code" != 0 ]; then echo "HTTP 502: Bad Gateway" >&2; else cat "$here/gh-url.txt" 2>/dev/null || echo "https://github.com/o/r/pull/7#issuecomment-1"; fi
@@ -120,8 +122,8 @@ fn approving() -> String {
 }
 
 /// A repository on main with one commit, whose own board enables review,
-/// the owner's personal board with controls and boundary enabled, the
-/// stand-in agent and the stand-in gh.
+/// the owner's personal board, which enables no plugin, the stand-in agent
+/// and the stand-in gh.
 struct Repo {
     board: Scenario,
     agent: Scenario,
@@ -131,21 +133,11 @@ struct Repo {
 
 impl Repo {
     fn new() -> Self {
-        Self::with_personal(&["controls", "boundary"])
-    }
-
-    /// [`Repo::new`] whose personal board enables no plugin, so it has no
-    /// boundary to check a comment.
-    fn without_boundary() -> Self {
-        Self::with_personal(&[])
-    }
-
-    fn with_personal(plugins: &[&str]) -> Self {
         let repo = Self {
             board: Scenario::new(),
             agent: Scenario::new(),
             bin: Scenario::new(),
-            personal: Personal::enabling(plugins),
+            personal: Personal::enabling(&[]),
         };
         let root = repo.root();
         git(root, &["symbolic-ref", "HEAD", "refs/heads/main"]);
@@ -164,6 +156,11 @@ impl Repo {
 
     fn root(&self) -> &Path {
         self.board.workdir()
+    }
+
+    /// The board's root as `--checkout` takes it.
+    fn checkout(&self) -> String {
+        self.root().display().to_string()
     }
 
     /// Writes a fixture file at `path` under the board's root.
@@ -251,6 +248,26 @@ impl Repo {
     /// its output or its failure.
     fn call(&self, capability: &str, flags: &[&str]) -> (u8, Value) {
         self.call_with(capability, flags, &[])
+    }
+
+    /// `review.run` of `brief`, reading its range in the board's root.
+    fn review(&self, brief: &str) -> (u8, Value) {
+        self.review_with(brief, &[])
+    }
+
+    fn review_with(&self, brief: &str, extra: &[(&str, &str)]) -> (u8, Value) {
+        let checkout = self.checkout();
+        self.call_with("run", &["--brief", brief, "--checkout", &checkout], extra)
+    }
+
+    /// `review.covered` of the board's root with `flags`.
+    fn covers(&self, flags: &[&str]) -> (u8, Value) {
+        let checkout = self.checkout();
+        let flags: Vec<&str> = ["--checkout", checkout.as_str()]
+            .into_iter()
+            .chain(flags.iter().copied())
+            .collect();
+        self.call("covered", &flags)
     }
 
     fn call_with(&self, capability: &str, flags: &[&str], extra: &[(&str, &str)]) -> (u8, Value) {

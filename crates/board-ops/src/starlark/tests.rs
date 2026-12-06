@@ -58,6 +58,7 @@ fn a_plugins_record_and_source_sit_side_by_side_under_its_folder() {
 static SWEEP: Shipped = Shipped {
     plugin: "sweep",
     source: "def sweep(input):\n    return {}\n",
+    modules: &[],
     summary: "Sweep, as shipped",
     capabilities: &["sweep"],
     types: &["sweep/note/v1"],
@@ -81,12 +82,38 @@ fn shipped_code_writes_its_plugins_own_types_and_a_board_plugin_only_the_types_i
 fn records_select_by_type_folder_and_glob_with_each_value_quoted() {
     assert_eq!(
         served::records_sql(Some("a/b/v1"), Some("/x/"), Some("/x/*'y")),
-        "SELECT logical, type, source, code, body, blob FROM records WHERE logical IS NOT NULL \
+        "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL \
          AND type = 'a/b/v1' AND logical GLOB '/x/*' AND logical GLOB '/x/*''y' ORDER BY logical"
     );
     assert_eq!(
         served::records_sql(None, None, None),
-        "SELECT logical, type, source, code, body, blob FROM records WHERE logical IS NOT NULL \
-         ORDER BY logical"
+        "SELECT logical, type, source, code, body, blob, path FROM records \
+         WHERE logical IS NOT NULL ORDER BY logical"
     );
+}
+
+#[test]
+fn a_records_row_names_the_mount_of_its_board_and_a_row_reached_another_way_names_none() {
+    let row = |logical: &str, path: &str| {
+        served::row(&[
+            json!(logical),
+            json!("a/b/v1"),
+            json!("worktree"),
+            Value::Null,
+            Value::Null,
+            json!("0a"),
+            json!(path),
+        ])["board"]
+            .clone()
+    };
+    assert_eq!(row("/tasks/a.md", "tasks/a.md"), json!("/"));
+    assert_eq!(
+        row("/repos/notes/tasks/a.md", "tasks/a.md"),
+        json!("/repos/notes")
+    );
+    assert_eq!(
+        row("/repos/notes/plans/d", "plans/d.json"),
+        json!("/repos/notes")
+    );
+    assert_eq!(row("/crew/d", "projects/team/d.json"), Value::Null);
 }

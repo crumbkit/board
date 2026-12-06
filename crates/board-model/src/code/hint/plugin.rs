@@ -11,7 +11,7 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
             "run `board plugin enable {plugin}`, which writes the schemas the plugin ships and adds it to `plugins` in `.board/board.json`"
         ),
         Code::PluginSchemaDiffers => format!(
-            "run `board plugin enable {plugin}`, which replaces the board's copy of the plugin's schemas"
+            "Board replaces a built-in plugin's schemas itself on the plugin's next call unless a record needs the board's copy; for a plugin installed in a plugins directory, run `board plugin enable {plugin}`, which replaces the board's copy"
         ),
         Code::PluginSchemaNewer => format!(
             "a newer Board wrote the board's copy of the {plugin} plugin's schema; install that Board or a later one"
@@ -29,7 +29,7 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
             if plugin.as_str() == "runs"
                 && matches!(capability()?.as_str(), "run" | "record") =>
         {
-            "the runs plugin reads suite runs and does not write them. Write the run as a `runs/run/v1` on stdin to `board put --new --var suite=<name>`, which prints its path, then attach it to its change with `board changes attach --path /changes/<name> --ref <path>`".to_owned()
+            "the runs plugin reads suite runs and does not write them. Write the run as a `runs/run/v1` on stdin to `board put --new --var suite=<name>`, which prints its path, then link it from its change with `board workflow next --change /changes/<name> --stay --link run=<path>`".to_owned()
         }
         Code::PluginBadInput => format!(
             "give the input as the flags that `board call {plugin}.{0} -h` lists, or as JSON on stdin that matches the capability's `inputSchema`; `board plugin find --capability {0} --json` shows the schema",

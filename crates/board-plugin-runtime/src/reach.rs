@@ -21,13 +21,19 @@ pub enum ReachError {
         record_type: String,
         declared: String,
     },
+    /// Markdown text whose frontmatter claims no `$type`, which only the
+    /// plugin's own data folder holds.
+    #[error(
+        "{name} writes Markdown that claims no $type only under its own /plugins/{name}/data/; {path} is outside it"
+    )]
+    Untyped { name: String, path: String },
 }
 
 impl ReachError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Path { .. } => "board::plugin::protected",
-            Self::Type { .. } => "board::plugin::undeclared_write",
+            Self::Type { .. } | Self::Untyped { .. } => "board::plugin::undeclared_write",
         }
     }
 
@@ -36,6 +42,9 @@ impl ReachError {
         match self {
             Self::Path { .. } => "read and write records outside .board/, /effects/ and /orders/",
             Self::Type { .. } => "declare the type in the writes of the plugin's record",
+            Self::Untyped { .. } => {
+                "give the frontmatter a $type the plugin writes, or write under the plugin's /plugins/<name>/data/"
+            }
         }
     }
 }
@@ -111,6 +120,20 @@ impl Reach {
             } else {
                 self.writes.join(", ")
             },
+        })
+    }
+
+    /// Whether the plugin may write Markdown at `path` whose frontmatter
+    /// claims no `$type`: only under its own data folder. `board.get` reads
+    /// no such file back, so the code holds no blob to `expect` for it.
+    pub fn write_untyped(&self, path: &str) -> Result<(), ReachError> {
+        self.read(path)?;
+        if self.own(path) {
+            return Ok(());
+        }
+        Err(ReachError::Untyped {
+            name: self.name.clone(),
+            path: path.to_owned(),
         })
     }
 

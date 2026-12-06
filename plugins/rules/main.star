@@ -96,25 +96,18 @@ def _glob(pattern, text):
     tokens = _tokens(pattern)
     return tokens != None and _matches(tokens, text)
 
-def _roots(row):
-    """The folders a rule's paths are written from: the root for the
-    board's own rule, and for a mounted board's rule each folder above it,
-    since Board does not tell plugin code where a board is mounted."""
-    if row["repo"] == "worktree":
-        return [""]
-    parts = row["path"].split("/")[1:-1]
-    return ["/" + "/".join(parts[:end]) for end in range(1, len(parts) + 1)]
-
 def _applies(row, rule, path):
-    for root in _roots(row):
-        for target in rule.get("applies_to", []):
-            if root + target == path:
-                return True
-        if path.startswith(root + "/"):
-            within = path[len(root) + 1:]
-            for pattern in rule.get("paths", []):
-                if _glob(pattern, within):
-                    return True
+    """Whether `rule` reaches `path`. A rule names paths from the root of
+    the board that holds it, which `row["board"]` mounts."""
+    root = "" if row["board"] in ("/", None) else row["board"]
+    if not path.startswith(root + "/"):
+        return False
+    within = path[len(root):]
+    if within in rule.get("applies_to", []):
+        return True
+    for pattern in rule.get("paths", []):
+        if _glob(pattern, within[1:]):
+            return True
     return False
 
 def for_path(input):

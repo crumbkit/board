@@ -201,3 +201,21 @@ fn a_board_whose_ids_are_on_refuses_writes_by_every_board_built_without_ids_and_
     let since = min_board.gate(&running("0.1.9+0000000", IDS_SINCE));
     assert!(since.is_none(), "{since:?}");
 }
+
+#[test]
+fn the_same_record_bytes_at_a_typed_and_an_untyped_path_list_each_path_once() {
+    let scenario = crate::tests::board();
+    let config =
+        r#"{"$type": "board/config/v1", "types": [{"paths": ["docs/*"], "type": "lr/task/v1"}]}"#;
+    scenario
+        .write(".board/board.json", Item::File(config))
+        .write("docs/a.json", Item::File(&with_id(ONE)))
+        .write("tasks/a.json", Item::File(&with_id(ONE)));
+    assert_eq!(
+        found(&scenario, &[ONE]),
+        [(
+            ONE.to_owned(),
+            vec!["/docs/a".to_owned(), "/tasks/a".to_owned()]
+        )]
+    );
+}

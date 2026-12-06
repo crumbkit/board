@@ -14,20 +14,10 @@ macro_rules! built_in {
             &board_plugin_artifacts::Artifacts,
             #[cfg(feature = "autosync")]
             &board_plugin_autosync::Autosync,
-            #[cfg(feature = "boundary")]
-            &board_plugin_boundary::Boundary,
-            #[cfg(feature = "evals")]
-            &board_plugin_evals::Evals,
             #[cfg(feature = "handoff")]
             &board_plugin_handoff::Handoff,
             #[cfg(feature = "plans")]
             &board_plugin_plans::Plans,
-            #[cfg(feature = "projects")]
-            &board_plugin_projects::Projects,
-            #[cfg(feature = "prompts")]
-            &board_plugin_prompts::Prompts,
-            #[cfg(feature = "review")]
-            &board_plugin_review::Review,
             #[cfg(feature = "runs")]
             &board_plugin_runs::Runs,
             #[cfg(feature = "tasks")]

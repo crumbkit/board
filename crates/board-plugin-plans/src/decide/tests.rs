@@ -282,8 +282,9 @@ fn a_repeat_of_the_same_call_writes_a_second_decision() {
     assert_ne!(first["path"], second["path"]);
 }
 
-/// A put the board refuses, here into a board whose schema for decisions
-/// refuses every one, is reported with the plans code and Board's code, as
+/// A put the board refuses, here into a board whose schema for decisions,
+/// stamped by a newer Board so that no refresh replaces it, refuses every
+/// one, is reported with the plans code and Board's code, as
 /// `plans.ask` reports it, and nothing is written. The twin, whose board
 /// keeps the shipped schema, is written.
 #[test]
@@ -298,7 +299,7 @@ fn a_put_the_board_refuses_is_reported_with_boards_code_and_its_twin_is_written(
             *host.between.borrow_mut() = Some(Box::new(move || {
                 there.write(
                     ".board/types/plans/decision/v1.schema.json",
-                    Item::File(r#"{"not": {}}"#),
+                    Item::File(r#"{"not": {}, "x-board-release": "999.0.0"}"#),
                 );
             }));
         }

@@ -104,16 +104,6 @@ impl Lookup<'_> {
 }
 
 impl KnownBoards {
-    /// [`KnownBoards::by_uri_from`] with no start directory and the default
-    /// cache.
-    pub fn by_uri(
-        &self,
-        uri: &str,
-        home: Option<&Path>,
-    ) -> Result<(PathBuf, LogicalPath), Box<Refusal>> {
-        self.by_uri_from(uri, home, None, None)
-    }
-
     /// The root of the one board whose origin, in its stored form, is the
     /// longest that begins what follows `board://` in `uri` and ends at a
     /// `/`, and the record's path, the rest of the URI. The boards listed

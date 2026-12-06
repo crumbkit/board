@@ -5,8 +5,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use board_model::{Code, Fields, Refusal};
+use board_tree::lexical;
 
-use super::{KnownBoards, against, lexical};
+use super::{KnownBoards, against};
 
 /// What naming a board as the personal one does to the known boards file.
 #[derive(Debug)]

@@ -77,7 +77,31 @@ const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its or
 /// No built-in plugin ships starlark code, so `plugin copy` has nothing to
 /// copy; `plugin_starlark.rs` registers a shipped plugin and copies it.
 const NO_SHIPPED_CODE: &str = "no built-in plugin ships starlark code, so the copy refuses; plugin_starlark.rs copies a shipped plugin it registers";
+/// A foreign ref holds the time it was written, so the commit that writes
+/// it differs on each run; tests/foreign.rs runs these on a board with a
+/// mount.
+const STAMPED: &str = "a foreign ref holds the time it was written, so the commit the run prints differs on each run and no golden output can pin it; tests/foreign.rs runs it on a board with a mount";
 const ALLOW: &[Allow] = &[
+    Allow::example(
+        "foreign add",
+        &["/projects/board", "--into", "/notes/tasks/fix"],
+        STAMPED,
+    ),
+    Allow::example(
+        "foreign add",
+        &["/notes/plan.md", "--into", "/notes/tasks/fix", "--json"],
+        STAMPED,
+    ),
+    Allow::example("foreign seen", &["/notes/foreign/board-1a2b3c4d"], STAMPED),
+    Allow::example(
+        "foreign seen",
+        &[
+            "/notes/foreign/board-1a2b3c4d",
+            "/notes/foreign/plan-9f8e7d6c",
+            "--json",
+        ],
+        STAMPED,
+    ),
     Allow::example("repo add", &["--from", "."], LOCAL_ORIGIN),
     Allow::example("mount add", &["/team", "~/team-board"], NO_HOME),
     Allow::example(

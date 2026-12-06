@@ -177,32 +177,33 @@ def _move(found, input):
 def next(input):
     return _move(_read_change(input["change"], "next"), input)
 
-def _mount_prefixes(path):
-    """Each folder above `path`, deepest last, except the root: where a
-    mounted board that holds `path` may be mounted."""
-    parts = path.split("/")[1:-1]
-    return ["/" + "/".join(parts[:end]) for end in range(1, len(parts) + 1)]
-
-def _reaches(record, target, context, under):
-    """Whether `target`, a reference `record` holds, names `context`, or
-    with `under` sits under it. A record in a mounted board names paths
-    from that board's root, which Board does not give plugin code, so its
-    target is also tried below each folder above the record."""
-    places = [target]
-    if record["repo"] != "worktree":
-        places += [prefix + target for prefix in _mount_prefixes(record["path"])]
-    for place in places:
-        if place == context or (under and place.startswith(context + "/")):
-            return True
-    return False
-
-def _referenced(record, context, under, pointer = None):
+def _referenced(record, context, under, pointer = ""):
+    """Whether a reference `record` holds at a pointer that starts with
+    `pointer` names `context`, or with `under` sits under it. A record names
+    paths from the root of the board that holds it, and a target outside
+    that board through a foreign ref, whose `at` is the target's path here."""
+    root = "" if record["board"] in ("/", None) else record["board"]
     for out in board.refs(record["path"])["from"]:
-        if pointer != None and not out["pointer"].startswith(pointer):
+        if not out["pointer"].startswith(pointer):
             continue
-        if _reaches(record, out["target"], context, under):
-            return True
+        places = [root + out["target"]]
+        if out["foreign"] != None and out["foreign"]["at"] != None:
+            places.append(out["foreign"]["at"])
+        for place in places:
+            if place == context or (under and place.startswith(context + "/")):
+                return True
     return False
+
+def _row(path):
+    """The record at `path` as `board.records` gives it, with the `board`
+    that `board.get` leaves out, or None."""
+    found = board.get(path)
+    if found == None:
+        return None
+    literal = "".join(["[" + c + "]" if c in "*?[" else c for c in found["path"].elems()])
+    for row in board.records(glob = literal):
+        return row
+    return None
 
 def _holder(change):
     notes = [note for note in change.get("notes", []) if note["step"] == change["step"]]
@@ -220,8 +221,8 @@ def _changes(context):
             continue
         task = change["task"]
         if context != None and task != context and not task.startswith(context + "/"):
-            got = board.get(task)
-            if got == None or not _referenced(got, context, True):
+            row = _row(task)
+            if row == None or not _referenced(row, context, True):
                 continue
         if change["workflow"] not in workflows:
             workflows[change["workflow"]] = board.get(change["workflow"])
@@ -241,7 +242,7 @@ def _changes(context):
 def _rank(found, context):
     """Where a workflow comes in the execute order: the board's own first,
     then a mounted board's, then one stored under the context."""
-    if found["repo"] == "worktree":
+    if found["board"] == "/":
         return 0
     if found["path"].startswith(context + "/"):
         return 2

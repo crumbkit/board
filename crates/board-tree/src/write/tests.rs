@@ -349,3 +349,27 @@ fn a_temporary_file_that_is_a_fifo_is_written_without_asking_to_flush_it() {
     .unwrap();
     assert_eq!(reading.join().unwrap(), b"bytes");
 }
+
+#[test]
+fn a_replaced_file_holds_the_new_bytes_keeps_its_permissions_and_leaves_no_temporary_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let scenario = board_scenario::Scenario::new();
+    scenario.write("t.json", board_scenario::Item::File("old"));
+    let target = scenario.workdir().join("t.json");
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+    replace(&target, b"new").unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"new");
+    let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    assert!(!scenario.workdir().join(".t.json.board-tmp").exists());
+}
+
+#[test]
+fn a_replace_that_cannot_rename_leaves_the_target_and_removes_its_temporary_file() {
+    let scenario = board_scenario::Scenario::new();
+    scenario.write("d/kept.json", board_scenario::Item::File("{}"));
+    let target = scenario.workdir().join("d");
+    replace(&target, b"new").unwrap_err();
+    assert!(scenario.workdir().join("d/kept.json").exists());
+    assert!(!scenario.workdir().join(".d.board-tmp").exists());
+}

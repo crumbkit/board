@@ -98,6 +98,10 @@ pub enum Ask {
         arguments: serde_json::Map<String, Value>,
         stdin: Option<String>,
     },
+    /// `board.foreign`: what a record at `into` stores to name `target`.
+    /// Answered with `{path, foreign, written, line}`, where `line` is the
+    /// `put --batch` line of the foreign ref to write, or null.
+    Foreign { target: String, into: String },
     /// `board.context()` without `name`, which the run adds:
     /// `machine`, `session` and `remote`. It is asked only when the code
     /// calls `board.context()`, since finding the machine may run a program.

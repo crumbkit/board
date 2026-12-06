@@ -212,7 +212,7 @@ const URI: &str = "a command given a board:// URI gives it; an entry is named by
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 110] = [
+pub const NOT_CHECKED: [(Code, &str); 114] = [
     (Code::IdChanged, PUT),
     (Code::ConfigBoardIdChanged, PUT),
     (Code::IdTaken, PUT),
@@ -232,6 +232,22 @@ pub const NOT_CHECKED: [(Code, &str); 110] = [
     (
         Code::MountNoRemote,
         "only repo add --from gives it, to a clone with no origin; check reads no clone's origin",
+    ),
+    (
+        Code::ForeignNotFound,
+        "only foreign add gives it, before any write; a reference to nothing is checked as board::ref::dangling",
+    ),
+    (
+        Code::ForeignFolder,
+        "only foreign add gives it, before any write; check reads no foreign ref's target",
+    ),
+    (
+        Code::ForeignUnnamedBoard,
+        "only foreign add gives it, to a board with no id and no origin; check names no board by URI",
+    ),
+    (
+        Code::ForeignTaken,
+        "only foreign add gives it, before any write; a foreign ref is checked by its schema alone",
     ),
     (
         Code::CommitNotFound,

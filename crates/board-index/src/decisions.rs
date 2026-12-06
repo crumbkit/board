@@ -3,7 +3,9 @@
 //! (docs/architecture/performance/warm/decisions.md), and the views that show
 //! what one run decided.
 
-use board_model::{Change, Code, Digest, Kind, LogicalPath, Mount, ObjectId, Role, Source};
+use board_model::{
+    Change, Code, Digest, Kind, LogicalPath, Mount, ObjectId, RecordType, Role, Source,
+};
 use board_tree::{Held, Probed};
 use rusqlite::{OptionalExtension, params};
 
@@ -18,6 +20,7 @@ type Columns<'r> = (
     Option<String>,
     Option<i64>,
     Option<&'static str>,
+    &'r str,
     Option<String>,
     &'static str,
     Option<&'static str>,
@@ -30,6 +33,7 @@ fn columns(entry: &Resolved) -> Columns<'_> {
         entry.blob.map(|blob| blob.to_string()),
         entry.size.map(u64::cast_signed),
         entry.role.map(Role::as_str),
+        entry.typed.as_ref().map_or("", RecordType::as_str),
         entry.schema.map(|schema| schema.to_string()),
         entry.kind.as_str(),
         entry.code.map(Code::as_str),
@@ -63,15 +67,15 @@ impl Decided {
         fill.execute_batch(RESOLVED)?;
         let mut statement = fill.prepare_cached(
             "INSERT INTO temp.fresh
-             (source, path, logical, blob, size, role, schema, kind, code, change)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             (source, path, logical, blob, size, role, typed, schema, kind, code, change)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )?;
         for entry in &self.entries {
-            let (path, logical, blob, size, role, schema, kind, code) = columns(entry);
+            let (path, logical, blob, size, role, typed, schema, kind, code) = columns(entry);
             let source = source_name(&entry.source);
             let change = entry.change.as_str();
             statement.execute(params![
-                source, path, logical, blob, size, role, schema, kind, code, change
+                source, path, logical, blob, size, role, typed, schema, kind, code, change
             ])?;
         }
         drop(statement);
@@ -232,14 +236,14 @@ impl Writer {
         let key = key.hex();
         let mut statement = self.connection().prepare_cached(
             "INSERT OR REPLACE INTO main.decided
-             (key, path, logical, blob, size, role, schema, kind, code, detail, change)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             (key, path, logical, blob, size, role, typed, schema, kind, code, detail, change)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         )?;
         for (entry, detail) in entries {
-            let (path, logical, blob, size, role, schema, kind, code) = columns(entry);
+            let (path, logical, blob, size, role, typed, schema, kind, code) = columns(entry);
             let change = (entry.source == Source::WorkingTree).then(|| entry.change.as_str());
             statement.execute(params![
-                key, path, logical, blob, size, role, schema, kind, code, detail, change
+                key, path, logical, blob, size, role, typed, schema, kind, code, detail, change
             ])?;
         }
         Ok(())

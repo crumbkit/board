@@ -8,13 +8,9 @@ autosync.run disabled Sync every board with a record, one at a time: check its o
 autosync.status disabled Print each board's last result from this Mac's status file. It writes nothing.
 autosync.install disabled Write and load the launchd agent that runs `board --personal autosync run` every 300 seconds, or --interval, and at load. --dry-run prints its plist.
 autosync.uninstall disabled Unload the launchd agent and delete its plist.
-boundary.check disabled Check content against every boundary that matches where it goes, and record the crossing in the personal board. Fails naming each failing rule, part and line.
-boundary.covers disabled Name the boundaries that cover an action to a destination from a checkout, checking nothing and writing nothing.
-boundary.verify disabled Whether a passing crossing exists for a digest, or for given content.
-boundary.record disabled Add what the destination returned, such as a URL, to a passing crossing.
+boundary.check disabled Check text against the pattern file of every boundary under /boundaries/ that covers the destination. Refuses naming each boundary, line and match; writes nothing.
 evals.about disabled The evals that name a subject, or that name a repository's mount or live in it, whatever their status, here and in mounted boards.
 evals.open disabled The evals not concluded or abandoned, here and in mounted boards.
-evals.migrate disabled Move each eval's decision text to informs, and set decision to the one decision record of this board that names the eval in its refs, when there is one. apply writes every line in one commit with a Board-Bulk trailer; without it nothing is written.
 handoff.write disabled Write a handoff, research report, retro or role state beside its subject as the current record, and mark the record it replaces superseded in the same commit.
 handoff.show disabled Print the current record of a kind for a subject, and a role when given, with its body.
 handoff.list disabled List the current records, by subject, kind and role; --all adds the superseded ones.
@@ -28,17 +24,16 @@ plans.sweep disabled Withdraw, with a reason, each open question whose blocked c
 plans.ask disabled File a question for the owner under /projects/<project>/questions/, unless an open question in the project asks the same words, which then takes the asker into its also_by, or a question answered in the project asked them, whose answer and decisions are returned instead.
 plans.stale disabled List the changes in plan with no owner, the evals planned or running with no verdict, and the open tasks with no owner that show no activity for more than days (7), or task_days (30) for a task. apply asks the owner about each with a drop-or-keep question through plans.ask, as session; without it nothing is written.
 plans.decide disabled Record a decision under /projects/<project>/decisions/, filling in its $type, decided as now, and by from session, person and program. A call that names neither a session nor a person is refused. A project that held nothing before is still written to, with a warning that names the three nearest projects. A repeat records a second decision.
-projects.list disabled Each project in this board and the boards it mounts, with its board, status and reason, parent, realm, repositories, counts and last activity.
-projects.show disabled One project with its ancestors, children, repositories and their mounts, task trees, waiting questions, decisions, answers and other records; a section Board cannot fill is {unavailable: <code>}.
-projects.new disabled Write a project at /projects/<name>.md with a one-line README.md in its tasks, decisions, questions, evals and skills folders, in one commit.
+projects.list disabled Each project in this board and the boards it mounts, each realm then its sub-projects depth first, with its board, depth, status and reason, parent, realm, repositories, counts and last activity.
+projects.show disabled One project with its ancestors and brief, its sub-projects, its repositories, the trees of its root tasks and of every task under its folder or naming it, then its waiting questions, decisions, answers and every other record under its folder or naming it.
+projects.new disabled Write a project at /projects/<name>.md with its brief as the body.
 projects.edit disabled Set a project's title, status and reason, parent, repositories or root tasks, keeping its body as it is.
 projects.check disabled List folders under /projects/ with no project record, v2 project tasks, listed tasks that have a parent, tasks two projects list and parent cycles; exits 1 when it lists any.
-projects.migrate disabled Propose a project record for each v2 project task and pointer under /projects/, store the proposal with --out, and apply an edited one with --plan <path> --yes, one bulk commit per repository.
-prompts.get disabled Read one prompt at its pin and render its body and runs_in with the input values given on stdin.
-prompts.list disabled List the prompts in the board's own tree and the marked repos the caller's remote chooses, at their pins, by repo then title.
-review.run disabled Review the range or pinned record a brief names with the agent the BOARD_REVIEW_AGENT variable names, and write the report beside the brief.
-review.post disabled Comment a report on a GitHub pull request with gh once the personal board's boundary passes the comment, and set the report's source to the comment's URL. A report whose source is set is skipped.
-review.covered disabled The reports in the board's own tree that cover every commit from the merge base of a base and a head to the head, each by a report's range or patch ids, after skipping commits that only add review records. A report asking for changes covers only in a chain whose last report approves the head. Fails when a commit is uncovered.
+prompts.get disabled Read one prompt in the board's own tree and render its body and runs_in with the input values given on stdin.
+prompts.list disabled List the prompts in the board's own tree by title.
+review.run disabled Review the range or pinned record a brief names with the agent the BOARD_REVIEW_AGENT variable names, and write the report beside the brief. A range is read with git in --checkout.
+review.post disabled Comment a report on a GitHub pull request with gh and set the report's source to the comment's URL. A report whose source is set is skipped.
+review.covered disabled Whether readable review reports in the board or its mounts cover every commit from the merge base of a base and a head to the head, read with git in --checkout, each by a report's range, its patch ids, or a follows chain whose last report approves the head. Fails when a commit is uncovered.
 rules.for-path disabled Every rules/rule/v1 or v2 whose applies_to names the path or one of whose paths, SQLite GLOB patterns from the root of the board that holds the rule, matches it. A rule whose pattern is malformed is left out and named in warnings.
 runs.latest disabled The latest full run of a clean revision of a suite, with its outcome, measures, failed cases and age, or null when no run qualifies.
 runs.trend disabled One measure of a suite, or of one of its cases, over its full runs of clean revisions, newest first.

@@ -2471,6 +2471,7 @@ mod credential;
 mod describe;
 mod directory;
 mod flags;
+mod foreign;
 mod get;
 mod help;
 mod hints;

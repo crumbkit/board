@@ -332,7 +332,10 @@ impl Board {
             return false;
         };
         let record = (self.locate_in(view, logical).ok())
-            .and_then(|location| read_at(view, location, logical, true).ok())
+            .and_then(|location| {
+                let types = self.types_of(&location.board);
+                read_at(view, (location, &types), logical, true).ok()
+            })
             .and_then(|report| report.record.ok());
         let kind = record
             .as_ref()

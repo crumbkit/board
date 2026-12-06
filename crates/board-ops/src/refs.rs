@@ -35,6 +35,9 @@ pub struct Outgoing {
     /// the run asked for none, when the reference resolves to nothing, and
     /// past the run's limit.
     pub fields: Option<Fielded>,
+    /// The state of the target's own target, when the target is a foreign
+    /// ref and the run asked for it ([`crate::foreign::Foreign::mark`]).
+    pub foreign: Option<crate::foreign::Reading>,
 }
 
 /// One record or Markdown file that makes references to the object,
@@ -312,24 +315,26 @@ impl Answering<'_> {
             self.board.trace.borrow_mut().count("target_changed", 1);
             Code::RefsTargetChanged
         };
-        let record =
-            match location.object {
-                Object::Blob(blob) if walked != Some(Some(blob)) => Err(changed()),
-                _ => read_at(&mut self.view, location.clone(), target, false).map_err(|error| {
-                    match error {
-                        ReadError::Git {
-                            source: GitError::Changed { .. },
-                        } => changed(),
-                        error => error.code(),
-                    }
-                }),
+        let record = match location.object {
+            Object::Blob(blob) if walked != Some(Some(blob)) => Err(changed()),
+            _ => {
+                let types = self.board.types_of(&location.board);
+                let read = (location.clone(), &*types);
+                read_at(&mut self.view, read, target, false)
             }
-            .and_then(|report| {
-                report.record.map_err(|refusal| match refusal.code {
-                    RefusalCode::Board(code) => code,
-                    RefusalCode::Plugin(_) => Code::RecordNotARecord,
-                })
-            });
+            .map_err(|error| match error {
+                ReadError::Git {
+                    source: GitError::Changed { .. },
+                } => changed(),
+                error => error.code(),
+            }),
+        }
+        .and_then(|report| {
+            report.record.map_err(|refusal| match refusal.code {
+                RefusalCode::Board(code) => code,
+                RefusalCode::Plugin(_) => Code::RecordNotARecord,
+            })
+        });
         match record {
             Ok(record) => Fielded {
                 values: Some(
@@ -365,6 +370,7 @@ fn answer(
             location: referenced.reached.location.clone(),
             status: referenced.reached.code.map_or(Status::Ok, Status::Degraded),
             fields: None,
+            foreign: None,
         })
         .collect();
     let mut to: BTreeMap<(String, String), Incoming> = BTreeMap::new();

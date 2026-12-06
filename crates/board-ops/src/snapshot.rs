@@ -214,6 +214,7 @@ impl Board {
             &mut Indexing {
                 writer,
                 work: &mut work,
+                board: self,
             },
             (self.build, need.reads_kept()),
             scope,
@@ -448,7 +449,7 @@ impl Board {
         resolver: &'d mut board_tree::Resolver<'_, '_>,
     ) -> Decide<'d> {
         Decide {
-            repositories: self.repositories(),
+            board: self,
             mounted: None,
             writer,
             listed: entries,
@@ -521,7 +522,7 @@ impl Board {
         let in_commit = (self.repositories()).in_commit(&repository, mounted.commit)?;
         let mut in_commit = in_commit.knowing(plain);
         let decide = Decide {
-            repositories: self.repositories(),
+            board: self,
             mounted: Some(mounted),
             writer,
             listed: entries,
@@ -685,10 +686,12 @@ type Mounts = board_tree::Reached<Facts>;
 /// physical path, with that board's route.
 type Cycles = HashMap<(Source, String), LogicalPath>;
 
-/// The index as the cache a walk through mounts reads and fills.
+/// The index as the cache a walk through mounts reads and fills, reading
+/// each mounted board's files as its own `types` say.
 struct Indexing<'w> {
     writer: &'w Writer,
     work: &'w mut Refreshed,
+    board: &'w Board,
 }
 
 // A cache read that fails counts as a miss: the index is disposable.
@@ -719,10 +722,10 @@ impl Cache for Indexing<'_> {
         // Each walk asks for its facts once.
         self.work.walked += 1;
         let mut kept = Kept::default();
+        let types = self.board.types_listed(repository, source, entries);
         let mut facts = facts(
             self.writer,
-            repository,
-            source,
+            (repository, source, &types),
             entries,
             self.work,
             &mut kept,

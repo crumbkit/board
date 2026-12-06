@@ -1,6 +1,6 @@
 //! The evals plugin through the binary, with runs enabled beside it: what
-//! `evals.about` and `evals.open` list, and what the shipped schema admits.
-//! These were the plugin's pytest parity suite.
+//! `evals.about` and `evals.open` list, what the shipped schema admits, and
+//! what the shipped folder's manifest and skill say.
 
 use super::*;
 
@@ -187,7 +187,7 @@ fn a_record_of_another_type_or_one_the_schema_refuses_is_not_an_eval() {
 }
 
 #[test]
-fn board_refuses_the_call_when_its_eval_schema_is_looser_and_answers_with_the_shipped_one() {
+fn board_replaces_a_looser_eval_schema_that_no_eval_needs_and_answers_with_the_shipped_one() {
     let board = board();
     let ruled = json!({"status": "concluded", "verdict": "refuted"});
     board.write("evals/ruled.json", &eval("Ruled?", &ruled));
@@ -195,18 +195,44 @@ fn board_refuses_the_call_when_its_eval_schema_is_looser_and_answers_with_the_sh
         paths(&board, "about", &["--subject", "o/gix"]),
         ["/evals/ruled"]
     );
-    let path = ".board/types/evals/eval/v1.schema.json";
-    let mut loosened: Value = serde_json::from_str(&board.read(path)).unwrap();
-    let schema = loosened.as_object_mut().unwrap();
-    schema.remove("if");
-    schema.remove("then");
-    board.write(path, &loosened.to_string());
+    let (shipped, _) = board.unstamped(LOOSENED);
+    loosen(&board);
+    assert_eq!(
+        paths(&board, "about", &["--subject", "o/gix"]),
+        ["/evals/ruled"]
+    );
+    assert_eq!(board.unstamped(LOOSENED), (shipped, true));
+}
+
+#[test]
+fn board_refuses_the_call_naming_a_concluded_eval_with_no_verdict_that_only_the_looser_schema_admits()
+ {
+    let board = board();
+    loosen(&board);
+    let open = json!({"status": "concluded"});
+    board.write("evals/open.json", &eval("Open?", &open));
     let refused = board.refusal("evals.about", &["--subject", "o/gix"]);
     assert_eq!(
         refused["code"], "board::plugin::schema_differs",
         "{refused}"
     );
-    assert_eq!(refused["fields"]["schema"], path);
+    assert_eq!(refused["fields"]["schema"], LOOSENED);
+    assert_eq!(refused["fields"]["needed_by"], json!(["/evals/open"]));
+    assert_eq!(refused["fields"]["needed"], 1);
+    assert!(board.unstamped(LOOSENED).0.get("if").is_none());
+}
+
+/// The board's copy of the eval schema.
+const LOOSENED: &str = ".board/types/evals/eval/v1.schema.json";
+
+/// Loosens the board's copy of the eval schema so that a concluded eval
+/// needs no verdict.
+fn loosen(board: &Fixture) {
+    let (mut loosened, _) = board.unstamped(LOOSENED);
+    let schema = loosened.as_object_mut().unwrap();
+    schema.remove("if");
+    schema.remove("then");
+    board.write(LOOSENED, &loosened.to_string());
 }
 
 #[test]
@@ -976,104 +1002,6 @@ fn an_eval_whose_decision_is_prose_is_invalid_and_its_twins_with_informs_or_a_de
     );
 }
 
-/// The evals the migration tests hold, and the decisions that name them.
-fn evals_to_migrate(board: &Fixture) {
-    board
-        .write("projects/a/decisions/d1.json", &decision(&["/evals/named"]))
-        .write("projects/a/decisions/d2.json", &decision(&["/evals/both"]))
-        .write("projects/a/decisions/d3.json", &decision(&["/evals/both"]))
-        .write(
-            "evals/words.json",
-            &eval("W?", &json!({"decision": "Whether it merges."})),
-        )
-        .write(
-            "evals/named.json",
-            &eval("N?", &json!({"decision": "Whether it ships."})),
-        )
-        .write(
-            "evals/both.json",
-            &eval("B?", &json!({"decision": "Which one."})),
-        )
-        .write("evals/none.json", &eval("O?", &json!({})))
-        .write(
-            "evals/typed.json",
-            &eval("T?", &json!({"decision": "/projects/a/decisions/d1"})),
-        )
-        .write("evals/number.json", &eval("U?", &json!({"decision": 5})))
-        .write(
-            "evals/held.json",
-            &eval("H?", &json!({"decision": "New.", "informs": "Old."})),
-        );
-}
-
-fn stored_eval(board: &Fixture, name: &str) -> Value {
-    serde_json::from_str(&board.read(&format!("evals/{name}.json"))).unwrap()
-}
-
-#[test]
-fn evals_migrate_lists_what_it_would_do_and_writes_nothing_without_apply() {
-    let board = with_decisions();
-    evals_to_migrate(&board);
-    board.committing();
-    let before = board.head();
-    let dry = board.call("evals.migrate", &[]);
-    assert_eq!(dry["applied"], false);
-    assert_eq!(
-        dry["rewritten"],
-        json!(["/evals/both", "/evals/named", "/evals/words"])
-    );
-    assert_eq!((&dry["total"], &dry["referenced"]), (&json!(3), &json!(1)));
-    assert_eq!(
-        dry["several"],
-        json!([{
-            "path": "/evals/both",
-            "decisions": ["/projects/a/decisions/d2", "/projects/a/decisions/d3"],
-        }])
-    );
-    let unread = dry["unread"].as_array().unwrap();
-    assert_eq!(unread[0]["path"], "/evals/held");
-    assert_eq!(unread[1]["path"], "/evals/number");
-    assert_eq!(unread[1]["code"], "evals::migrate::unread");
-    assert_eq!(board.head(), before);
-}
-
-#[test]
-fn evals_migrate_with_apply_writes_one_bulk_commit_and_a_second_apply_writes_nothing() {
-    let board = with_decisions();
-    evals_to_migrate(&board);
-    board.committing();
-    let before = board.head();
-    let applied = board.call("evals.migrate", &["--apply", "true"]);
-    assert_eq!(
-        (&applied["applied"], &applied["total"]),
-        (&json!(true), &json!(3))
-    );
-    assert_eq!(board.board.head().unwrap().parents, [before]);
-    assert!(
-        board.message().ends_with("\n\nBoard-Bulk: migrate evals"),
-        "{}",
-        board.message()
-    );
-    let words = stored_eval(&board, "words");
-    assert_eq!(words.get("decision"), None);
-    assert_eq!(words["informs"], "Whether it merges.");
-    let named = stored_eval(&board, "named");
-    assert_eq!(named["decision"], "/projects/a/decisions/d1");
-    assert_eq!(named["informs"], "Whether it ships.");
-    let both = stored_eval(&board, "both");
-    assert_eq!(both.get("decision"), None);
-    assert_eq!(both["informs"], "Which one.");
-    assert_eq!(stored_eval(&board, "number")["decision"], 5);
-    let checked = board.checked("/evals/");
-    for name in ["words", "named", "both", "none", "typed"] {
-        assert_eq!(checked[&format!("/evals/{name}")], None, "{name}");
-    }
-    let head = board.head();
-    let again = board.call("evals.migrate", &["--apply", "true"]);
-    assert_eq!(again["total"], 0);
-    assert_eq!(board.head(), head);
-}
-
 /// The `evals/eval/v1` record in the fenced `json` block under SKILL.md's
 /// "An eval in a board with no mounts", the one an agent copies.
 fn skill_example() -> Value {
@@ -1130,4 +1058,337 @@ fn about_and_open_read_an_eval_alike_when_it_holds_an_id() {
     board.write("evals/a.json", &eval("Is gix faster?", &json!({})));
     board.reads_alike_with_ids(&["evals/a.json"], "evals.about", &["--subject", "o/gix"]);
     board.reads_alike_with_ids(&["evals/a.json"], "evals.open", &[]);
+}
+
+/// A bare name matches an `owner/name` subject by its name, as it did
+/// before subjects named repositories, and never a board path's last part.
+#[test]
+fn a_bare_name_matches_a_repository_subject_by_its_name_and_not_a_paths_last_part() {
+    let board = board();
+    board
+        .write(
+            "evals/a.json",
+            &eval("A?", &json!({"subjects": ["clap-rs/clap"]})),
+        )
+        .write(
+            "evals/b.json",
+            &eval("B?", &json!({"subjects": ["/repos/clap"]})),
+        )
+        .write(
+            "evals/c.json",
+            &eval("C?", &json!({"subjects": ["o/clapper"]})),
+        );
+    assert_eq!(paths(&board, "about", &["--subject", "CLAP"]), ["/evals/a"]);
+    assert_eq!(
+        paths(&board, "about", &["--subject", "clap-rs/clap"]),
+        ["/evals/a"]
+    );
+    assert_eq!(
+        paths(&board, "about", &["--subject", "/repos/clap"]),
+        ["/evals/b"]
+    );
+}
+
+/// Starlark's `lower` folds every letter, so a board-path subject that
+/// differs only in a non-ASCII letter's case matches, and a different
+/// letter does not.
+#[test]
+fn a_board_path_subject_matches_ignoring_the_case_of_a_non_ascii_letter() {
+    let board = board();
+    board.write(
+        "evals/a.json",
+        &eval("A?", &json!({"subjects": ["/topics/Äpfel"]})),
+    );
+    for asked in ["/topics/äpfel", "/TOPICS/ÄPFEL"] {
+        assert_eq!(paths(&board, "about", &["--subject", asked]), ["/evals/a"]);
+    }
+    assert_eq!(
+        paths(&board, "about", &["--subject", "/topics/apfel"]),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn an_eval_degraded_by_a_reference_is_listed_and_its_twin_degraded_by_its_own_content_is_not() {
+    let board = board();
+    board
+        .write(
+            "evals/dangling.json",
+            &eval("D?", &json!({"suites": ["/suites/gone"]})),
+        )
+        .write(
+            "evals/invalid.json",
+            &eval("I?", &json!({"suites": ["/suites/gone"], "colour": "red"})),
+        );
+    let checked = board.checked("/evals/");
+    assert_eq!(
+        checked["/evals/dangling"].as_deref(),
+        Some("board::ref::dangling")
+    );
+    assert_eq!(checked["/evals/invalid"].as_deref(), INVALID);
+    assert_eq!(paths(&board, "open", &[]), ["/evals/dangling"]);
+    assert_eq!(
+        paths(&board, "about", &["--subject", "o/gix"]),
+        ["/evals/dangling"]
+    );
+}
+
+/// The shipped eval schema with every property admitting any value and
+/// none required, so a mounted board holding it admits evals the plugin
+/// cannot read.
+fn loose_schema() -> String {
+    let (_, shipped) = shipped("evals").remove(0);
+    let mut schema: Value = serde_json::from_str(&shipped).unwrap();
+    let object = schema.as_object_mut().unwrap();
+    for key in ["required", "additionalProperties", "if", "then"] {
+        object.remove(key);
+    }
+    for property in object["properties"].as_object_mut().unwrap().values_mut() {
+        *property = json!({});
+    }
+    board_model::canonical_json(&schema).as_str().to_owned()
+}
+
+/// A board mounting at `/repos/loose` a repository whose eval schema
+/// admits anything, holding `evals` by name, and the repository, which
+/// must outlive the board's calls.
+fn loosely_mounted(evals: &[(String, Value)]) -> (Fixture, Scenario) {
+    let board = board();
+    let config = json!({"$type": "board/config/v1", "plugins": ["evals", "runs"]}).to_string();
+    let schemas: Vec<(String, String)> = (shipped("evals").into_iter())
+        .map(|(path, _)| (path, loose_schema()))
+        .chain(shipped("runs"))
+        .collect();
+    let files: Vec<(String, String)> = (evals.iter())
+        .map(|(name, fields)| {
+            let mut eval = json!({
+                "$type": "evals/eval/v1",
+                "question": "Q?",
+                "subjects": ["o/gix"],
+                "status": "planned",
+            });
+            for (key, value) in fields.as_object().unwrap() {
+                eval[key] = value.clone();
+            }
+            (format!("evals/{name}.json"), eval.to_string())
+        })
+        .collect();
+    let mut tree: Vec<(&str, &str)> = vec![(".board/board.json", &config)];
+    tree.extend(schemas.iter().map(|(p, t)| (p.as_str(), t.as_str())));
+    tree.extend(files.iter().map(|(p, t)| (p.as_str(), t.as_str())));
+    let repository = Scenario::new();
+    let commit = repository.commit(&tree);
+    mount(&board, "repos/loose.json", &repository, commit);
+    (board, repository)
+}
+
+/// Each misshapen field beside a well-formed twin of the same field.
+fn twins() -> Vec<(Value, Value)> {
+    vec![
+        (json!({"question": null}), json!({"question": ""})),
+        (json!({"question": 5}), json!({"question": "5"})),
+        (json!({"subjects": []}), json!({"subjects": ["o/gix"]})),
+        (
+            json!({"subjects": ["o/gix", 5]}),
+            json!({"subjects": ["o/gix", "5"]}),
+        ),
+        (json!({"subjects": "o/gix"}), json!({"subjects": ["o/gix"]})),
+        (json!({"status": 5}), json!({"status": "running"})),
+        (json!({"status": null}), json!({"status": "planned"})),
+        (json!({"verdict": 5}), json!({"verdict": "refuted"})),
+        (json!({"decision": 5}), json!({"decision": "/d"})),
+        (json!({"informs": ["Pick."]}), json!({"informs": "Pick."})),
+        (
+            json!({"mounts": "/repos/loose"}),
+            json!({"mounts": ["/repos/loose"]}),
+        ),
+    ]
+}
+
+#[test]
+fn a_misshapen_eval_is_left_out_and_its_well_formed_twin_is_listed() {
+    let twins = twins();
+    let evals: Vec<(String, Value)> = (twins.iter().enumerate())
+        .flat_map(|(n, (misshapen, twin))| {
+            [
+                (format!("{n}-misshapen"), misshapen.clone()),
+                (format!("{n}-twin"), twin.clone()),
+            ]
+        })
+        .collect();
+    let (board, _repository) = loosely_mounted(&evals);
+    let listed = paths(&board, "about", &["--mount", "/repos/loose"]);
+    let expected: Vec<String> = (0..twins.len())
+        .map(|n| format!("/repos/loose/evals/{n}-twin"))
+        .collect();
+    let mut sorted = expected.clone();
+    sorted.sort();
+    assert_eq!(listed, sorted);
+}
+
+/// A mounted board can hold a status and a verdict this Board does not
+/// know. `about` and `open` list that eval with both as written, as they
+/// list its twin holding known values; `open` lists it because it is not
+/// known to be concluded or abandoned.
+#[test]
+fn an_eval_with_a_status_and_verdict_this_board_does_not_know_is_listed_as_written_like_its_twin() {
+    for (status, verdict) in [("running", "refuted"), ("paused", "mixed")] {
+        let (board, _repository) = loosely_mounted(&[(
+            "l".to_owned(),
+            json!({"status": status, "verdict": verdict}),
+        )]);
+        for (target, flags) in [
+            ("evals.about", &["--mount", "/repos/loose"][..]),
+            ("evals.open", &[]),
+        ] {
+            let listed = &board.call(target, flags)["evals"];
+            assert_eq!(listed.as_array().unwrap().len(), 1, "{target}: {listed}");
+            assert_eq!(listed[0]["path"], "/repos/loose/evals/l");
+            assert_eq!(listed[0]["status"], status);
+            assert_eq!(listed[0]["verdict"], verdict);
+        }
+    }
+}
+
+#[test]
+fn a_limit_written_as_a_decimal_whole_number_is_read_as_that_number() {
+    let board = board();
+    for name in ["a", "b", "c"] {
+        board.write(&format!("evals/{name}.json"), &eval("A?", &json!({})));
+    }
+    for (target, input) in [
+        ("evals.open", r#"{"limit": 2.0}"#),
+        ("evals.about", r#"{"subject": "o/gix", "limit": 2.0}"#),
+    ] {
+        let output = board.run_with(&["--json", "call", target, "--stdin"], input);
+        assert_eq!(output.code, 0, "{target}: {}", text(&output.stdout));
+        let answered = &json(&output)["data"]["output"];
+        assert_eq!(answered["evals"].as_array().unwrap().len(), 2, "{answered}");
+        assert_eq!(
+            (&answered["total"], &answered["truncated"]),
+            (&json!(3), &json!(true))
+        );
+    }
+}
+
+#[test]
+fn evals_offers_no_migrate_and_still_answers_open() {
+    let board = board();
+    let refused = board.refusal("evals.migrate", &[]);
+    assert_eq!(refused["code"], "board::plugin::no_capability", "{refused}");
+    assert_eq!(
+        board.call("evals.open", &[]),
+        json!({"evals": [], "total": 0, "truncated": false})
+    );
+}
+
+/// The shipped folder's manifest.
+fn manifest() -> Value {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/evals/plugin.json"
+    );
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The `description` of SKILL.md's frontmatter, a single-quoted YAML
+/// scalar on one line.
+fn skill_description() -> String {
+    let skill = include_str!("../../../../../plugins/evals/SKILL.md");
+    let line = (skill.lines())
+        .find_map(|line| line.strip_prefix("description: "))
+        .unwrap();
+    let quoted = line.strip_prefix('\'').unwrap().strip_suffix('\'').unwrap();
+    quoted.replace("''", "'")
+}
+
+#[test]
+fn the_shipped_manifest_offers_about_and_open_needs_runs_and_describes_the_plugin_as_its_skill_does()
+ {
+    let manifest = manifest();
+    assert_eq!(manifest["name"], "evals");
+    assert_eq!(manifest["types"], json!(["evals/eval/v1"]));
+    assert_eq!(manifest["needs"], json!(["runs"]));
+    let names: Vec<&str> = (manifest["capabilities"].as_array().unwrap().iter())
+        .map(|capability| capability["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["about", "open"]);
+    assert_eq!(manifest["description"], skill_description());
+    for capability in manifest["capabilities"].as_array().unwrap() {
+        let input = &capability["inputSchema"];
+        for (name, property) in input["properties"].as_object().unwrap() {
+            let description = property["description"].as_str().unwrap();
+            assert!(description.ends_with('.'), "{name}: {description}");
+        }
+        assert_eq!(capability["annotations"]["readOnlyHint"], true);
+    }
+}
+
+/// `text` with each run of whitespace made one space, so a phrase matches
+/// across the line breaks of wrapped prose.
+fn unwrapped(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn the_skill_and_readme_say_a_concluded_eval_that_covers_the_question_is_cited_and_not_retested() {
+    let skill = unwrapped(include_str!("../../../../../plugins/evals/SKILL.md"));
+    let readme = unwrapped(include_str!("../../../../../plugins/evals/README.md"));
+    for text in [&skill, &readme] {
+        for phrase in [
+            "a concluded eval with a `supported` or `refuted` verdict",
+            "for the same subjects and versions",
+            "path and verdict",
+            "nothing new",
+            "names the earlier one in its `question`",
+            "whether the verdict changed",
+            "When the earlier verdict is `inconclusive`",
+            "follow-up eval",
+            "a new, narrower eval that names the earlier one in its `question`",
+        ] {
+            assert!(text.contains(phrase), "no {phrase:?} in {text}");
+        }
+    }
+    assert!(skill.contains("Never edit the earlier eval."), "{skill}");
+    assert!(readme.contains("never edits the earlier eval."), "{readme}");
+    assert!(!skill.contains("follow step 6"), "{skill}");
+    let lookup = skill.find("look for earlier evals").unwrap();
+    let settled = skill.find("for the same subjects and versions").unwrap();
+    let write = skill.find("2. Run the remaining steps").unwrap();
+    assert!(lookup < settled && settled < write, "{skill}");
+}
+
+#[test]
+fn the_skill_works_in_a_board_with_no_mounts_and_gives_only_subjects_the_schema_admits() {
+    let skill = unwrapped(include_str!("../../../../../plugins/evals/SKILL.md"));
+    for phrase in [
+        "## When the board mounts repositories",
+        "lists no `repos` directory mounts no repositories",
+        "skip this section",
+        "leave `mounts` out",
+        "## An eval in a board with no mounts",
+    ] {
+        assert!(skill.contains(phrase), "no {phrase:?} in {skill}");
+    }
+    assert!(!skill.contains("such as `crumbkit` or `clap`"), "{skill}");
+    let limit = skill
+        .find("When the board mounts the repository you are in")
+        .unwrap();
+    let mount = skill.find("about --mount").unwrap();
+    assert!(limit < mount, "{skill}");
+
+    let board = board();
+    let step = &skill[skill.find("2. Run the remaining steps").unwrap()..];
+    let start = step.find("Each subject is").unwrap();
+    let sentence = &step[start..start + step[start..].find(". ").unwrap()];
+    let examples: Vec<&str> = sentence.split('`').skip(1).step_by(2).collect();
+    assert!(examples.len() >= 2, "{sentence}");
+    for (n, example) in examples.iter().enumerate() {
+        let concluded =
+            json!({"subjects": [example], "status": "concluded", "verdict": "supported"});
+        board.write(&format!("evals/{n}.json"), &eval("Q?", &concluded));
+    }
+    for (path, code) in board.checked("/evals/") {
+        assert_eq!(code, None, "{path}");
+    }
 }

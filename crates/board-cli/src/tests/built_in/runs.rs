@@ -881,25 +881,34 @@ fn migrate_with_apply_writes_one_bulk_commit_keeping_each_field_and_a_second_app
 }
 
 #[test]
-fn migrate_is_refused_before_writing_when_the_stored_schema_has_no_kind_and_admitted_once_enabled()
-{
+fn migrate_first_replaces_a_stored_schema_with_no_kind_in_a_commit_of_its_own_and_then_writes_the_kinds()
+ {
     let board = suites_to_migrate();
     let held = ".board/types/runs/suite/v1.schema.json";
-    let mut old: Value = serde_json::from_str(&board.read(held)).unwrap();
+    let (shipped, _) = board.unstamped(held);
+    let mut old = shipped.clone();
     old["properties"].as_object_mut().unwrap().remove("kind");
     board.write(held, &old.to_string());
     board.committing();
     let before = board.head();
-    let refused = board.refusal("runs.migrate", &["--apply", "true"]);
-    assert_eq!(
-        refused["code"], "board::plugin::schema_differs",
-        "{refused}"
-    );
-    assert_eq!(board.head(), before);
-    let enabled = board.run(&["plugin", "enable", "runs"]);
-    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
     let applied = board.call("runs.migrate", &["--apply", "true"]);
     assert_eq!(applied["total"], 8);
+    let migrated = board.board.head().unwrap();
+    assert!(migrated.message.ends_with("\n\nBoard-Bulk: migrate suites"));
+    assert_eq!(
+        board.subjects(3),
+        [
+            "board put --batch (8 records)",
+            "Refresh the runs plugin's schemas",
+            "fixture"
+        ]
+        .map(str::to_owned)
+    );
+    assert_ne!(migrated.parents, [before]);
+    assert_eq!(board.unstamped(held), (shipped, true));
+    for (path, code) in board.checked("/suites/") {
+        assert_eq!(code, None, "{path}");
+    }
 }
 
 #[test]

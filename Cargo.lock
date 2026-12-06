@@ -208,6 +208,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "unicode-general-category",
 ]
 
 [[package]]
@@ -313,34 +314,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-boundary"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "board-plugin-evals"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
- "board-validate",
- "proptest",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-handoff"
 version = "0.0.0"
 dependencies = [
@@ -364,49 +337,6 @@ dependencies = [
  "board-validate",
  "bolero",
  "proptest",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "board-plugin-projects"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-repos",
- "board-tree",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "board-plugin-prompts"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-repos",
- "regex",
- "schemars",
- "serde",
- "serde_json",
- "unicode-general-category",
-]
-
-[[package]]
-name = "board-plugin-review"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
  "schemars",
  "serde",
  "serde_json",
@@ -462,13 +392,8 @@ dependencies = [
  "board-ops",
  "board-plugin-artifacts",
  "board-plugin-autosync",
- "board-plugin-boundary",
- "board-plugin-evals",
  "board-plugin-handoff",
  "board-plugin-plans",
- "board-plugin-projects",
- "board-plugin-prompts",
- "board-plugin-review",
  "board-plugin-runs",
  "board-plugin-tasks",
  "serde_json",

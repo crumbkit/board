@@ -25,17 +25,16 @@ in.
 
        echo '{"$type": "review/brief/v1", "range": "<base>..<head>", "focus": "<what to check first>"}' | board -C <board> put /reviews/<id>/brief
 
-2. Run the review:
+2. Run the review, passing the absolute path of a checkout that holds the
+   range's commits, such as the repository you changed:
 
-       board -C <board> review run --brief /reviews/<id>/brief
+       board -C <board> review run --brief /reviews/<id>/brief --checkout "$PWD"
 
    It gives the brief and the diff to the agent that `BOARD_REVIEW_AGENT`
-   names and writes the report at `/reviews/<id>/report`. It reads the
-   commits from the git repository that holds the board, so for a change to
-   a mounted repository it fails with `review::range::unknown`. When it
-   fails with that code or a `review::agent::` code, have a reviewer that
-   has not seen the change, such as a fresh subagent, review the diff, and
-   write its report in step 3.
+   names and writes the report at `/reviews/<id>/report`. A brief of a
+   subject needs no `--checkout`. When it fails with a `review::agent::`
+   code, have a reviewer that has not seen the change, such as a fresh
+   subagent, review the diff, and write its report in step 3.
 3. Write the report, a `review/report/v1`, whenever a review ran outside
    `review.run`, including one that found nothing:
 
@@ -43,10 +42,12 @@ in.
 
    Each finding has `severity` (`high`, `medium` or `low`) and `text`, and
    `file` and `line` when it is about one place. `verdict` is `approve`,
-   `changes` or `comment`. `by` names the reviewer. Run the put in the
-   repository that holds the range's commits, with full commit ids in
-   `range`: `board put` fills `patch_ids`, the patch id of each commit in
-   the range that has one, oldest first, as `review.run` records them.
+   `changes` or `comment`. `by` names the reviewer. `range` holds full
+   commit ids, and `patch_ids` the patch id of each commit in the range
+   that has one, oldest first, as `review.run` records them. In the
+   repository that holds the range, this line prints them:
+
+       git log --reverse -p --diff-algorithm=myers --full-index --no-renames --no-ext-diff --no-textconv <base>..<head> | git patch-id --verbatim | cut -d' ' -f1
 
 4. When the review belongs to a change, read the plan's Failure paths,
    Consumers and Lifecycle sections and check them against the code. File
@@ -62,11 +63,11 @@ in.
      crash point, and that the landed `doc` matches the record.
 
 `board -C <board> review post --report /reviews/<id>/report --pr <url>`
-comments a report on a pull request once the personal board's boundary
-passes the comment. On `review::boundary::refused` nothing was posted:
-change the report's text that the boundary names, or the rule, and post
-again.
-`board -C <board> review covered --base <commit>` checks the reports
-committed in the board's own repository against the commits from the merge
-base to HEAD. The plugin's README.md
+comments a report on a pull request with gh and sets the report's `source`
+to the comment's URL. A gh wrapper the owner installed may refuse it; then
+nothing was posted, so change the text the refusal names and post again.
+`board -C <board> review covered --checkout "$PWD" --base <commit> [--head <commit>]`
+checks that readable reports in the board or its mounts cover every commit
+from the merge base to the head, read in the checkout. It is evidence for
+an audit or a workflow step; no gate reads it. The plugin's README.md
 gives every field, and how to review a record instead of commits.

@@ -146,9 +146,9 @@ from another board, such as a team board's lead:
 
 1. Write a request in your own words, as docs/guide/exchange.md describes:
    one subject line, a body under 800 words, and no path from this board.
-2. Check it with `board --personal boundary check`, action
-   `exchange.request`. When no boundary covers it, write nothing and ask
-   the owner a question here instead.
+2. Check it with `board --personal call boundary.check`, `to` naming the
+   other board, as docs/guide/exchange.md shows. When no boundary covers
+   it, write nothing and ask the owner a question here instead.
 3. Write the request at `/exchange/<role>/<id>.md` in the other board, then
    your copy at `/exchange/sent/<id>.md` in the task's own repository.
 4. Name the copy on the waiting task:

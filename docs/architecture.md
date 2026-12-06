@@ -86,7 +86,7 @@ kind and a status.
 
 | Kind | What it is |
 | --- | --- |
-| record | a `.json` file whose top-level object has a `$type` string, or [typed Markdown](architecture/records/frontmatter.md); `.board/board.json` is one |
+| record | a `.json` file whose top-level object has a `$type` string, [typed Markdown](architecture/records/frontmatter.md), or a file the board's `types` [type by its path](architecture/records/typing.md); `.board/board.json` is one |
 | pointer | a record of type `board/mount/v1` (a link or a mount), or a `board/repo/v1` record with a `checkout` (a mount) |
 | schema | a file under `.board/types/` ending `.schema.json` |
 | json | any other `.json` file |
@@ -113,7 +113,8 @@ reads as that file (docs/architecture/paths/symlinks.md). A submodule is degrade
 ```
 
 `store`, when set, is where `put --file` sends a large or binary file, as
-[architecture/attachments.md](architecture/attachments.md) says.
+[architecture/attachments.md](architecture/attachments.md) says. `types`
+gives files a type by their path ([architecture/records/typing.md](architecture/records/typing.md)).
 
 ## Records
 
@@ -163,7 +164,9 @@ dropped when the reference resolves, as in a Markdown link. Board finds referenc
 and local `$ref`. A schema that marks one under any other keyword that
 applies subschemas, or behind a `$dynamicRef`, is `schema::invalid`.
 [records/shapes.md](architecture/records/shapes.md) gives the shape every
-record schema keeps. A string that is not a logical path is
+record schema keeps. A record in a mount names a target outside the mount
+through a foreign ref ([records/foreign.md](architecture/records/foreign.md)).
+A string that is not a logical path is
 `ref::malformed`. `check` reports the first failing reference in document
 order: `ref::dangling`, or,
 when the schema names types, `ref::wrong_type` for anything but a record of one

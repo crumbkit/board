@@ -48,6 +48,7 @@ board-validate.workspace = true
 crumbkit-test.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
+unicode-general-category.workspace = true
 
 [build-dependencies]
 jiff.workspace = true

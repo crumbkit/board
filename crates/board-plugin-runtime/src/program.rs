@@ -1,14 +1,17 @@
-use starlark::syntax::{AstModule, Dialect};
+use starlark::syntax::AstModule;
 
 use crate::limits::Limits;
+use crate::loads::{DIALECT, Sibling};
 
-/// A plugin's starlark source that parsed: no `load`, within the source
-/// limit, with the attributes of the programs its plugin declares, which
-/// the run sets as the frozen struct `programs`.
+/// A plugin's starlark source that parsed, with each sibling module it
+/// loads, all within the source limit together, and the attributes of the
+/// programs its plugin declares, which the run sets as the frozen struct
+/// `programs`.
 #[derive(Clone, Debug)]
 pub struct Program {
     name: String,
     ast: AstModule,
+    siblings: Vec<Sibling>,
     programs: Vec<String>,
 }
 
@@ -25,6 +28,14 @@ pub enum CodeError {
     },
     #[error("{name} does not parse: {message}")]
     Syntax {
+        name: String,
+        line: Option<usize>,
+        message: String,
+    },
+    /// A `load` names no `.star` file beside the module, a file the
+    /// folder does not hold, or one that closes a cycle.
+    #[error("{name} cannot load a module: {message}")]
+    Module {
         name: String,
         line: Option<usize>,
         message: String,
@@ -49,15 +60,30 @@ impl CodeError {
     /// The 1-based line the error is on, when it has one.
     pub fn line(&self) -> Option<usize> {
         match self {
-            Self::Syntax { line, .. } | Self::Load { line, .. } => *line,
+            Self::Syntax { line, .. } | Self::Load { line, .. } | Self::Module { line, .. } => {
+                *line
+            }
             Self::TooLarge { .. } | Self::Missing { .. } => None,
         }
     }
 }
 
 impl Program {
-    /// Parses `source`, which `name` names in errors and tracebacks.
+    /// Parses `source`, which `name` names in errors and tracebacks. Its
+    /// folder holds no sibling, so a `load` fails.
     pub fn parse(name: &str, source: &str, limits: &Limits) -> Result<Self, CodeError> {
+        Self::parse_with(name, source, limits, &mut |_| Ok(None))
+    }
+
+    /// Parses `source` as [`Program::parse`] does, with each sibling it
+    /// loads read by `fetch` by its bare file name: its text, none when the
+    /// folder holds no such file, or why it could not be read.
+    pub fn parse_with(
+        name: &str,
+        source: &str,
+        limits: &Limits,
+        fetch: &mut dyn FnMut(&str) -> Result<Option<String>, String>,
+    ) -> Result<Self, CodeError> {
         if source.len() > limits.source_bytes {
             return Err(CodeError::TooLarge {
                 name: name.to_owned(),
@@ -65,21 +91,20 @@ impl Program {
                 limit: limits.source_bytes,
             });
         }
-        let dialect = Dialect {
-            enable_load: false,
-            ..Dialect::Standard
-        };
-        AstModule::parse(name, source.to_owned(), &dialect)
-            .map(|ast| Self {
-                name: name.to_owned(),
-                ast,
-                programs: Vec::new(),
-            })
-            .map_err(|error| CodeError::Syntax {
+        let ast = AstModule::parse(name, source.to_owned(), &DIALECT).map_err(|error| {
+            CodeError::Syntax {
                 name: name.to_owned(),
                 line: crate::run::line(&error),
                 message: error.without_diagnostic().to_string(),
-            })
+            }
+        })?;
+        let siblings = crate::loads::resolve((name, &ast, source.len()), limits, fetch)?;
+        Ok(Self {
+            name: name.to_owned(),
+            ast,
+            siblings,
+            programs: Vec::new(),
+        })
     }
 
     /// This program with `programs`, the attributes of the programs its
@@ -104,5 +129,10 @@ impl Program {
 
     pub(crate) fn ast(&self) -> AstModule {
         self.ast.clone()
+    }
+
+    /// Each sibling it loads, dependencies first.
+    pub(crate) fn siblings(&self) -> &[Sibling] {
+        &self.siblings
     }
 }

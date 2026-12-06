@@ -32,6 +32,12 @@ complete refresh left it, and the next run decides each reference again.
 `put` refuses before it writes, so a write refused as unreadable leaves the
 tree unchanged and can be sent again once the mount reads.
 
+A reference reaches only its own tree. A record in a mount that needs a
+target outside the mount names a foreign ref in its own tree instead, which
+holds the target's board URI and blob; `board refs` marks a `from` line
+that reaches one with ` foreign=<state>`
+([foreign.md](foreign.md)).
+
 Invariants: Board reports `board::ref::dangling` only when it has read the
 place where the target would be. `put` and `check` give the same code for
 the same reference. `rules.for-path` never treats a rule degraded only

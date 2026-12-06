@@ -1,0 +1,235 @@
+# What belongs to a project: the trees of the root tasks it lists, every
+# record under its folder, and every record anywhere whose references name
+# it. `list` counts these and `show` lists them.
+
+load("read.star", "TASK", "TREE_CODES", "logical", "walk")
+
+QUESTIONS = ["plans/question/v1", "plans/question/v2"]
+ANSWERS = ["plans/answer/v1", "plans/answer/v2"]
+DECISION = "plans/decision/v1"
+
+def text(body, key):
+    value = body.get(key) if type(body) == "dict" else None
+    return value if type(value) == "string" else None
+
+def utc(value):
+    """`value`, a time at any offset, in UTC to the second, or None when it
+    is no time."""
+    if type(value) != "string":
+        return None
+    at = time.moment(value)
+    return time.utc(at) if at != None else None
+
+def scan():
+    """What every project's sections read once: each v3 task with its
+    children by title, and each question that an answer names."""
+    tasks = {}
+    for row in board.records(type = TASK):
+        body = row["body"] if type(row["body"]) == "dict" else {}
+        parent = text(body, "parent")
+        tasks[row["path"]] = {
+            "title": text(body, "title"),
+            "status": text(body, "status"),
+            "owner": body.get("owner") if type(body.get("owner")) == "dict" else None,
+            "due": text(body, "due"),
+            "parent": logical(row["board"], parent) if parent != None else None,
+            "code": unread(row),
+        }
+    children = {}
+    for path in sorted(tasks, key = lambda each: (tasks[each]["title"] or "", each)):
+        parent = tasks[path]["parent"]
+        if parent in tasks and parent != path:
+            children.setdefault(parent, []).append(path)
+    answered = {}
+    for kind in ANSWERS:
+        for row in board.records(type = kind):
+            question = text(row["body"], "question")
+            if question != None:
+                answered[logical(row["board"], question)] = True
+    return {"tasks": tasks, "children": children, "answered": answered}
+
+def task_row(tasks, path, depth, parent):
+    task = tasks[path]
+    return {
+        "path": path,
+        "title": task["title"],
+        "status": task["status"],
+        "depth": depth,
+        "parent": parent,
+        "code": task["code"],
+        "claimed_by": task["owner"],
+        "due": task["due"],
+    }
+
+def broken(path, code):
+    """A root task that cannot be read."""
+    return {
+        "path": path,
+        "title": None,
+        "status": None,
+        "depth": 0,
+        "parent": None,
+        "code": code,
+        "claimed_by": None,
+        "due": None,
+    }
+
+def tree_rows(scanned, listed, belonging):
+    """The rows of each listed root's tree, each a (path, code) pair, then of
+    each task in `belonging` that no other of them sits under, each with
+    its subtree. A task is listed once, where it first appears."""
+    tasks = scanned["tasks"]
+    rows = []
+    seen = {}
+    for path, code in listed:
+        if path in seen:
+            continue
+        if code != None or path not in tasks:
+            seen[path] = True
+            rows.append(broken(path, code or "projects::task::unreadable"))
+            continue
+        for at, depth, parent in walk([path], scanned["children"], seen):
+            rows.append(task_row(tasks, at, depth, parent if depth > 0 else None))
+    for path in sorted(belonging):
+        if path in seen or under(tasks, path, belonging):
+            continue
+        for at, depth, parent in walk([path], scanned["children"], seen):
+            rows.append(task_row(tasks, at, depth, parent if depth > 0 else None))
+    return rows
+
+def under(tasks, path, belonging):
+    """Whether a task above the one at `path` is in `belonging`."""
+    at = tasks[path]["parent"]
+    passed = {}
+    for _ in range(len(tasks)):
+        if at == None or at not in tasks or at in passed:
+            return False
+        if at in belonging:
+            return True
+        passed[at] = True
+        at = tasks[at]["parent"]
+    return False
+
+def unread(row):
+    """Board's code for a record it cannot read, or None for one it reads
+    whole, as it reads a record whose only fault is a broken reference."""
+    code = row["degraded"]
+    return code if code not in TREE_CODES else None
+
+def gather(scanned, held):
+    """Everything that belongs to the project `held`, in sections."""
+    body = held["body"]
+    folder = held["path"][:-len(".md")]
+    refs = board.refs(held["path"])
+    outgoing = {each["pointer"]: each for each in refs["from"] if not each["link"]}
+    listed = []
+    for index, stored in enumerate(body.get("tasks", [])):
+        out = outgoing.get("/tasks/%d" % index)
+        listed.append((logical(held["board"], stored), out["code"] if out != None else None))
+    found = {}
+    for row in board.records(under = folder):
+        found[row["path"]] = {"type": row["type"], "body": row["body"], "pointers": [], "member": True, "code": unread(row)}
+    for incoming in refs["to"]:
+        path = incoming["path"]
+        if path == None or path == held["path"]:
+            continue
+        if path in found:
+            found[path]["pointers"] = incoming["pointers"]
+            continue
+        if path in scanned["tasks"]:
+            found[path] = {"type": TASK, "body": None, "pointers": incoming["pointers"], "member": False, "code": None}
+            continue
+        record = board.get(path)
+        found[path] = {
+            "type": record["type"] if record != None else None,
+            "body": record["body"] if record != None else None,
+            "pointers": incoming["pointers"],
+            "member": False,
+            "code": unread(record) if record != None else None,
+        }
+    gathered = sections(scanned, held, listed, found)
+    gathered["outgoing"] = outgoing
+    return gathered
+
+def sections(scanned, held, listed, found):
+    tasks = {}
+    questions = []
+    decisions = []
+    answers = []
+    records = []
+    stamps = []
+    for path in sorted(found):
+        each = found[path]
+        kind = each["type"]
+        body = each["body"] if type(each["body"]) == "dict" else {}
+        if each["member"] and (kind in QUESTIONS or kind in ANSWERS or kind == DECISION):
+            stamp = utc(body.get("decided") or body.get("answered") or body.get("asked"))
+            if stamp != None:
+                stamps.append(stamp)
+        if kind == "projects/project/v1" and not each["member"]:
+            continue
+        elif kind == TASK:
+            tasks[path] = True
+        elif kind in QUESTIONS and body.get("status") == "open" and text(body, "question") != None and path not in scanned["answered"]:
+            questions.append(question_row(path, body))
+        elif kind == DECISION and each["member"]:
+            decisions.append({
+                "path": path,
+                "decision": text(body, "decision"),
+                "decided": text(body, "decided"),
+                "by": body.get("by") if type(body.get("by")) == "dict" else None,
+                "utc": utc(body.get("decided")),
+            })
+        elif kind in ANSWERS and each["member"] and text(body, "words") != None and utc(body.get("answered")) != None:
+            answers.append({
+                "path": path,
+                "question": text(body, "question"),
+                "option": text(body, "choice"),
+                "text": text(body, "words"),
+                "answered": utc(body.get("answered")),
+            })
+        else:
+            records.append({"path": path, "type": kind, "pointers": each["pointers"], "code": each["code"]})
+    for answer in answers:
+        asked = answer["question"]
+        record = board.get(logical(held["board"], asked)) if asked != None and asked.startswith("/") else None
+        answer["question"] = text(record["body"], "question") if record != None and record["type"] in QUESTIONS else None
+    decisions = sorted(decisions, key = lambda each: each["utc"] or "", reverse = True)
+    for decision in decisions:
+        decision.pop("utc")
+    return {
+        "tasks": tree_rows(scanned, listed, tasks),
+        "listed": listed,
+        "questions": sorted(questions, key = lambda each: (each["asked"] or "", each["path"])),
+        "decisions": decisions,
+        "answers": sorted(answers, key = lambda each: each["answered"], reverse = True),
+        "records": records,
+        "last_activity": max(stamps) if stamps else None,
+    }
+
+def question_row(path, body):
+    by = body.get("by") if type(body.get("by")) == "dict" else {}
+    return {
+        "path": path,
+        "question": text(body, "question"),
+        "asked": text(body, "asked"),
+        "session": text(by, "session"),
+        "person": text(by, "person"),
+        "options": body.get("options", []),
+        "recommendation": text(body, "recommendation"),
+        "why": text(body, "why"),
+        "blocks": text(body, "blocks"),
+    }
+
+def counts(gathered, children):
+    rows = gathered["tasks"]
+    return {
+        "children": children,
+        "tasks": len(gathered["listed"]),
+        "tasks_open": len([row for row in rows if row["status"] != None and row["status"] not in ["done", "dropped"]]),
+        "tasks_done": len([row for row in rows if row["status"] == "done"]),
+        "questions": len(gathered["questions"]),
+        "decisions": len(gathered["decisions"]),
+        "answers": len(gathered["answers"]),
+        "records": len(gathered["records"]),
+    }

@@ -888,6 +888,29 @@ board repo add --from .
   fails with board::mount::no_remote
   hint
 
+board foreign add /projects/zz --into /vendor/tasks/t
+  fails with board::foreign::not_found
+  run board ls /projects
+    exits 0
+
+board foreign add /projects --into /vendor/tasks/t
+  fails with board::foreign::folder
+  run board ls /projects
+    exits 0
+
+board foreign add /projects/p --into /vendor/tasks/t
+  fails with board::foreign::unnamed_board
+  hint
+
+board foreign add /projects/p --into /vendor/tasks/t
+  fails with board::foreign::taken
+  run board get /vendor/foreign/p-f02bbfae
+    exits 0
+  run board rm /vendor/foreign/p-f02bbfae
+    fails with board::put::through_mount
+    run board mount update /vendor
+      exits 0
+
 board put /projects/i
   fails with board::id::changed
   run board get /projects/i
@@ -912,7 +935,7 @@ board put /.board/board
 board plugin check --name absent
   fails with board::plugin::code_missing
   run board plugin list
-    exits 0
+    fails with board::plugin::code_invalid
 
 board plugin check --name broken
   fails with board::plugin::code_invalid

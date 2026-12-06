@@ -79,7 +79,7 @@ refusal's `fields.offered` lists the capabilities the plugin offers, and
 its hint says to run `board plugin find` to see which plugin offers the
 word. `runs run` and `runs record` get a hint that a suite run is a
 `runs/run/v1` written with `board put --new --var suite=<name>` and
-attached with `board changes attach --ref`.
+linked from its change with `board workflow next --stay --link`.
 
 ## Renamed plugins
 

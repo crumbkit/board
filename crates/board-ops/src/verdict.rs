@@ -4,8 +4,8 @@
 
 use board_model::{
     ATTACHMENT_TYPE, Attachment, CONFIG_TYPE, CONFLICT_TYPE, Classified, Code, Conflict, Content,
-    Fields, MANIFEST_TYPE, REPOSITORY_TYPE, RecordId, RecordType, RepositoryError,
-    RepositoryRecord, Role, takes_id,
+    FOREIGN_TYPE, Fields, ForeignRecord, MANIFEST_TYPE, REPOSITORY_TYPE, Reading, RecordId,
+    RecordType, RepositoryError, RepositoryRecord, takes_id,
 };
 use board_plugin::{Manifest, ManifestError};
 use board_tree::Refused;
@@ -83,18 +83,18 @@ impl Fault {
         }
     }
 
-    /// Why a blob with `bytes`, read in `role`, fails, when Board can say
+    /// Why a blob with `bytes`, read in `reading`, fails, when Board can say
     /// more than the code:
     /// the parser's message, which this parses `bytes` again for, that a
     /// schema is in the reserved namespace, the only schema `judge` refuses
     /// by its code, or the fault's own.
-    pub(crate) fn reason(&self, role: Role, bytes: Option<&[u8]>) -> Option<String> {
+    pub(crate) fn reason(&self, reading: &Reading, bytes: Option<&[u8]>) -> Option<String> {
         match self {
             Self::Code(Code::SchemaInvalid) => Some(
                 "is in the namespace Board reserves, board, so a board cannot define a schema in it"
                     .to_owned(),
             ),
-            Self::Code(_) => Some(format!("is invalid: {}", role.parse_error(bytes?)?.1)),
+            Self::Code(_) => Some(format!("is invalid: {}", reading.parse_error(bytes?)?.1)),
             fault => Some(format!("is invalid: {fault}")),
         }
     }
@@ -146,6 +146,11 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
         Content::Record {
             record_type, value, ..
         } if record_type.as_str() == CONFLICT_TYPE => Conflict::from_value(value)
+            .map(|_| None)
+            .map_err(|_| Fault::Code(Code::RecordInvalid)),
+        Content::Record {
+            record_type, value, ..
+        } if record_type.as_str() == FOREIGN_TYPE => ForeignRecord::from_value(value)
             .map(|_| None)
             .map_err(|_| Fault::Code(Code::RecordInvalid)),
         _ => Ok(None),

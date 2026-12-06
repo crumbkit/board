@@ -147,7 +147,9 @@ Then Board:
 
 1. checks that the board holds each schema the plugin ships, as `plugin list`
    does (`schema_missing`, `schema_differs`), so a record Board admits is one
-   the plugin's own schema admits;
+   the plugin's own schema admits; for a built-in plugin it first refreshes
+   the board's absent or stale copies unless a record needs the older copy
+   ([plugins/lifecycle/updating.md](plugins/lifecycle/updating.md));
 2. validates it against `inputSchema` (`board::plugin::bad_input`);
 3. starts `run` in the plugin's directory (a program whose name holds `/` is
    found from there, any other through `PATH`), with an environment holding only

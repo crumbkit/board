@@ -6,7 +6,9 @@ mod code;
 mod conflict;
 mod fields;
 mod flow;
+mod foreign;
 mod frontmatter;
+mod glob;
 mod id;
 mod json;
 mod location;
@@ -21,6 +23,7 @@ mod repo;
 mod stage;
 mod stat;
 mod time;
+mod typing;
 
 pub use crate::app::{BINARY_NAME, DISPLAY_NAME};
 pub use crate::attachment::{ATTACHMENT_TYPE, Attachment, Digest, media_type};
@@ -30,9 +33,15 @@ pub use crate::conflict::{
 };
 pub use crate::fields::{Fields, Found, Known, Lined};
 pub use crate::flow::flow_version;
-pub use crate::frontmatter::{
-    Feature, FrontmatterError, frontmatter, frontmatter_with_id, frontmatter_without_id,
+pub use crate::foreign::{
+    BoardUri, FOREIGN, FOREIGN_TYPE, ForeignError, ForeignRecord, UriError, foreign_path,
+    foreign_schema, slug,
 };
+pub use crate::frontmatter::{
+    Feature, FrontmatterError, frontmatter, frontmatter_prose, frontmatter_with_id,
+    frontmatter_without_id, render_frontmatter,
+};
+pub use crate::glob::glob;
 pub use crate::id::{
     BOARD_ID_KEY, BoardId, BoardIdError, ID_CHARS, ID_KEY, IdError, RecordId, record_without_id,
     take_id, takes_id, with_id,
@@ -63,3 +72,4 @@ pub use crate::repo::{
 pub use crate::stage::{AgentKind, Stage, UnknownName};
 pub use crate::stat::{Change, Stat};
 pub use crate::time::{Placed, Wall, Zone, moment, utc, utc_seconds};
+pub use crate::typing::{Glob, Reading, TypeName, Types, classify_in};

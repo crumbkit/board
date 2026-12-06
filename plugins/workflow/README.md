@@ -68,6 +68,7 @@ each step, and when it `started`.
   `execute` marks the one that runs it: the board's own record first, then
   a mounted board's, then one stored under the context.
 
-A mounted board's record names paths from that board's root, and Board does
-not tell plugin code where a board is mounted, so the plugin also tries such
-a reference below each folder above the record.
+A mounted board's record names paths from that board's root, so its
+reference reaches the context below the board's mount. A record that names
+a target outside its board through a foreign ref reaches the target's path
+in this board.

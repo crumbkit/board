@@ -1,6 +1,6 @@
 # Writing a built-in plugin
 
-This file holds detail for docs/plugins/built-in.md. `artifacts`, `autosync`, `boundary`,
+This file holds detail for docs/plugins/built-in.md. `artifacts`, `autosync`,
 `changes`, `evals`, `github`, `handoff`, `plans`, `projects`, `prompts`, `review`, `rules`, `runs`,
 `tasks` and `workflow` are built-in crates; `controls`, now `rules`, shows a Python plugin
 ported in #48 with its output, messages and codes unchanged then.

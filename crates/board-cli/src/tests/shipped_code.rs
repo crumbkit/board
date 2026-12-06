@@ -23,6 +23,7 @@ def race(input):
     return _move(stale, input)
 "
     ),
+    modules: &[],
     summary: "The workflow plugin, with a racing capability.",
     capabilities: &["start", "brief", "next", "list", "race"],
     types: &["workflow/workflow/v1", "changes/change/v3"],
@@ -40,6 +41,7 @@ def table(input):
     return {'matched': [pair for pair in input['pairs'] if _glob(pair[0], pair[1])]}
 "
     ),
+    modules: &[],
     summary: "The rules plugin's matcher.",
     capabilities: &["table"],
     types: &[],

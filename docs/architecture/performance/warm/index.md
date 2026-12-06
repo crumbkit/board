@@ -54,7 +54,8 @@ alter, and the states of each.
   table and the links table once each, in key order. It sorts the rows'
   blobs and matches them against the blobs table in that order, so it
   hashes no key and seeks no blob. It keeps the fact of each row's blob in
-  the role its path gives it, and that blob's links.
+  the role its path gives it, under each type the index read it as, and
+  that blob's links.
 - The load copies only what it must out of each row. A row's paths share
   one string, and a logical path that the file's own path gives is not
   copied. The walk and the sync find a row by its path in path order.

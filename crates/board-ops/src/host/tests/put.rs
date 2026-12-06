@@ -324,13 +324,14 @@ fn a_put_through_a_board_the_host_opens_elsewhere_is_scanned_for_credentials() {
     assert!(!exists(&elsewhere, "notes/a.json"));
 }
 
-/// `fixture` putting `lines` as the starlark code of the plugin `sweep` with `source`.
+/// `fixture` putting `lines` as the starlark code of the plugin `sweep`
+/// whose code manifest has the blob of `source`.
 fn tracing(lines: Vec<Value>, source: &'static str) -> Fixture {
     answering(
         "fixture",
         Box::new(move |host| {
             let name = "sweep".parse().unwrap();
-            match host.put_traced(&lines, &name, source.as_bytes()) {
+            match host.put_traced(&lines, &name, &host.blob_id(source.as_bytes())) {
                 Ok(report) => Ok(json!({"count": report.writes.len()})),
                 Err(error) => Err(PluginError::board_refused(
                     "fixture",
@@ -343,7 +344,7 @@ fn tracing(lines: Vec<Value>, source: &'static str) -> Fixture {
 }
 
 #[test]
-fn a_built_ins_traced_put_commits_with_the_starlark_plugins_name_and_source_blob_and_a_plain_put_without()
+fn a_built_ins_traced_put_commits_with_the_starlark_plugins_name_and_code_blob_and_a_plain_put_without()
  {
     let scenario = notes();
     let mut board = open(&scenario);

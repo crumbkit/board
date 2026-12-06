@@ -509,6 +509,23 @@ impl Fixture {
         }
     }
 
+    /// The subject lines of the last `count` commits, newest first.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test reads the board's history with git log"
+    )]
+    fn subjects(&self, count: usize) -> Vec<String> {
+        let done = std::process::Command::new("git")
+            .args(["log", "--format=%s", &format!("-{count}")])
+            .current_dir(self.board.workdir())
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+        (String::from_utf8(done.stdout).unwrap().lines())
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// The id of the commit the board stands on.
     fn head(&self) -> ObjectId {
         self.board.head().unwrap().id
@@ -526,6 +543,16 @@ impl Fixture {
     /// The text of the file at `path` from the board's root.
     fn read(&self, path: &str) -> String {
         std::fs::read_to_string(self.board.workdir().join(path)).unwrap()
+    }
+
+    /// The board's copy of a schema at `path`, without the release stamp
+    /// a refresh adds, and whether it carried one.
+    fn unstamped(&self, path: &str) -> (Value, bool) {
+        let mut schema: Value = serde_json::from_str(&self.read(path)).unwrap();
+        let stamped = (schema.as_object_mut().unwrap())
+            .remove("x-board-release")
+            .is_some();
+        (schema, stamped)
     }
 
     /// Runs `board` in the board's root with its cache.

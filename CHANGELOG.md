@@ -2,13 +2,142 @@
 
 ## Unreleased
 
+- The projects plugin is written in Starlark and ships as the folder
+  `plugins/projects/`. A record belongs to a project when it sits under
+  `/projects/<name>/` or when any of its references names the project.
+  `show` gives the project with its ancestors and brief, its sub-projects,
+  its repositories, the trees of its root tasks and then of every task
+  that belongs to it, its waiting questions (now also those that name it
+  from another folder), its decisions and answers, and in `records` every
+  other record that belongs to it with the `pointers` that name the
+  project. `list` gives each realm and then its sub-projects depth first,
+  with each row's `depth`. Both read records directly, so they no longer
+  need the tasks and plans plugins enabled, and no section is
+  `{unavailable: <code>}`; `counts` are numbers, never null. `new` writes
+  the project record alone, with no placeholder files, and gives `path`.
+  `edit` writes the frontmatter as Board renders a record, one
+  `key: <JSON>` line per field, and keeps the body.
+- The projects plugin no longer offers `migrate` or the
+  `projects/proposal/v1` type, and `show` no longer gives the `changes`
+  and `evals` sections, a repository's `mounts`, a task's `summary`, or a
+  Markdown file that is no record among `records`. A pointer at
+  `/projects/<name>` no longer keeps `new` from taking the name.
+- `board tasks migrate --yes`'s refusal of project tasks says to migrate
+  them with Board 0.1.12 or older, whose `board projects migrate` turns
+  each into a project record, since this Board no longer offers it.
+- Each `board.records` row gives `board`, the mount of the board that
+  holds the record, `/` for this board, and each reference in
+  `board.refs`'s `from` gives `code`, Board's code for a broken reference.
+- The review plugin is a shipped folder whose Starlark code keeps
+  `review.run`, `review.post` and `review.covered`, and its briefs and
+  reports keep their types.
+  - `review.run` reads a range's commits with git in `--checkout <dir>`, so
+    a change to a mounted repository can be reviewed; a range brief without
+    it is refused with `review::checkout::missing`. A diff over 16 MiB is
+    refused with `review::range::too_large`. The report records `by` and
+    `cost` only from Claude Code's JSON envelope, and a subject Board reads
+    nothing at, such as a JSON file with no `$type`, is
+    `review::subject::not_found`. A JSON subject reaches the agent as its
+    body on one line, not the file's text, so finding line numbers no longer
+    name its lines. A `--checkout` that is missing or holds no repository
+    is `review::git::failed`.
+  - `review.post` no longer asks the boundary plugin to check the comment.
+    When setting `source` is refused after gh posted, a warning still names
+    the comment.
+  - `review.covered` takes `--checkout <dir> --base <commit> [--head
+    <commit>]` in place of `--change`, and counts every readable report in
+    the board or its mounts. A report asking for changes or with a high
+    finding covers only in a `follows` chain whose last report approves the
+    head. Commits that only add review records are no longer skipped, and
+    the output has no `skipped` or `allowed`.
+  - `board put` no longer fills a report's `patch_ids`; the review skill
+    gives the `git log` line that prints them.
+- The prompts plugin, at 0.2.0, ships as the Starlark folder
+  `plugins/prompts/`, and reads prompts only from the board's own tree.
+  `prompts.get` refuses a prompt in a mount, or reached through one, with
+  `prompts::prompt::outside_scope`, and no longer returns `repo` or
+  `source`. `prompts.list` takes no `--repo` or `--remote`, lists the
+  board's prompts by title, and no longer returns `repos`,
+  `origin_unread` or each prompt's `repo`. The `prompts/repos/v1` type,
+  which let a board admit a mount's prompts, is gone; no board held one.
+  A message shows a value as JSON where it showed it as Python would.
+  `list` no longer counts a file under `prompts/` whose frontmatter does
+  not parse, since it is no record; `board check` still reports it.
+- The evals plugin ships as the folder `plugins/evals/`, with its
+  capabilities in starlark, and its Rust crate is gone. `evals.about` and
+  `evals.open` answer as before, with the same input and output and the same
+  `evals/eval/v1` schema, so stored evals stay valid. A subject now matches
+  ignoring the case of every letter, so `/topics/äpfel` finds an eval
+  naming `/topics/Äpfel`; before, only ASCII letters folded. `evals.migrate`
+  is removed, since no board holds an eval left to migrate; a call of it is
+  refused with `board::plugin::no_capability`. The plugin's manifest names
+  `runs` in `needs`, so `board plugin list` warns when a board enables evals
+  without runs.
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
+- A record in a mount can name a target outside the mount through a
+  foreign ref: a `board/foreign/v1` record at `/foreign/<slug>` in the
+  mount's tree that holds the target's board URI, its blob and when that
+  blob was seen. `board foreign add <target> --into <path>` prints the path
+  the record stores and writes the ref once. `board foreign list` gives
+  each ref's target as `same`, `changed`, `missing` or `unreachable`; a
+  missing or unreachable target lists first and the command exits 1.
+  `board foreign seen` records each target's blob now and prints the
+  commit; one path it cannot mark refuses the whole command. `board refs`
+  adds ` foreign=<state>` to a `from` line that reaches a ref. In
+  Starlark, `board.foreign(target, into)` queues the ref, and `board.get`
+  and `board.refs` give its state. A refused add is
+  `board::foreign::not_found`, `folder`, `unnamed_board` or `taken`.
+  Nothing needs running in a board to use them.
+- Board refreshes a built-in plugin's schemas in a board when a release
+  changes or adds them: a call of the plugin, or a put of a record of one of
+  its types, writes each absent or stale copy, stamped with the running
+  release. A call commits the refresh alone as `Refresh the <plugin>
+  plugin's schemas`; a put adds it to its own commit. While a record in the
+  board admits only the older copy, nothing is replaced and the call
+  refuses `board::plugin::schema_differs` naming those records in
+  `fields.needed_by` and their count in `fields.needed`; editing them lets
+  the next call refresh. A copy a newer Board stamped is left.
+- The boundary plugin is a shipped Starlark folder that only documents a
+  boundary and checks text against it. A `boundary/boundary/v2` record
+  under `/boundaries/` names the destinations it covers (`to`, `except`),
+  says what must not reach them, and gives the absolute path of a pattern
+  file outside the board. `boundary.check` takes `to` and `text` and runs
+  ripgrep with each covering boundary's file over the text. A match refuses
+  with `boundary::check::failed`, naming each boundary, line and matched
+  text. A missing rg or pattern file, a pattern that does not compile, or
+  any answer that is not ripgrep's refuses with
+  `boundary::check::cannot_run`, and an entry under `/boundaries/` that is
+  not a valid v2 refuses with `boundary::boundary::invalid`, so a check
+  that cannot run never passes. It writes nothing. The plugin ships an
+  example git pre-push hook and gh wrapper that call it, in
+  `plugins/boundary/examples/`; its skill says how to install them. The
+  wrapper checks every gh call that is not on its short list of reads
+  against every repository the call may reach, and refuses one when it
+  cannot tell where the call goes. Both scripts guard against sending to
+  the wrong repository by mistake, not against someone who sets out to
+  get around them, and the skill lists what they do not catch.
+- Board no longer enforces boundaries. `review.post` posts without a check,
+  and the example pre-push hook and gh wrapper replace the github plugin's
+  checks. The `boundary/boundary/v1` and `boundary/crossing/v1` schemas are
+  gone, along with `boundary.covers`, `boundary.verify` and
+  `boundary.record`; a board that still holds such records sees them as
+  `board::record::unknown_type`.
+- `.board/board.json` can list `types`: path patterns, each a SQLite GLOB
+  from the board's root, with the record type the files they match get.
+  A matched Markdown file is a record of its frontmatter, read whether or
+  not it names a `$type`, and a matched JSON object is a record of its
+  fields; a file that names its own `$type` keeps it. `get`, `query` and
+  starlark's `board.records` see the type in `$type`. A mounted board types
+  its own files, and the root's patterns do not reach into mounts. A typed
+  file takes no `$id` unless it holds one. The index format changes, so the
+  first run after the upgrade rebuilds it.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
-  capabilities from `main.star`.
+  capabilities from `main.star`. The boundary, evals, projects, prompts,
+  review, rules and workflow plugins ship this way.
 - The `workflow` plugin now keeps workflows as `workflow/workflow/v1`
   records, each a list of steps with an actor and a brief, and changes as
   `changes/change/v3` records that move through them. `workflow.start`,
@@ -26,8 +155,8 @@
   push, pull request, merge and CI capabilities, the board-changes,
   board-github, board-rules and board-workflow mods, the changes skills
   (among them `understanding-check`) and the skill workflows are removed.
-  `review covered` no longer takes `--change`, and `plans answer` no longer
-  attaches an answer to the change its question blocks.
+  `plans answer` no longer attaches an answer to the change its question
+  blocks.
 - A shipped plugin's `plugin.json` can declare `programs`, and its starlark
   code runs each with `board.run(programs.<name>, ...)`. The code fills only
   the typed placeholders a declaration gives, no shell runs, and a misspelt
@@ -49,6 +178,24 @@
 - `plugin.json` can list `needs`, the plugins a plugin needs enabled.
   `board plugin list` and `board plugin enable` warn with
   `board::plugin::needs_missing` while the board enables none of them.
+- Starlark code reads and writes Markdown records. `board.get` gives a
+  Markdown record's whole `text` and its `prose` after the frontmatter, and
+  `board.put(path, record = None, text = None, expect = None)` writes a
+  JSON record, a whole Markdown file as given, or a record as a Markdown
+  file's frontmatter with text after it. Text that claims no `$type` may be
+  written only under the plugin's own `/plugins/<name>/data/`.
+- `board.context()` gives `root`, the board's path as `board -C` takes it.
+- A starlark module can `load` another `.star` file of its own plugin by
+  its bare name. A shipped folder ships every `.star` file in it, and
+  `board plugin copy` and `board plugin check` handle each one. A `load` of
+  a missing file, a cycle, or a name with a `/` is
+  `board::plugin::code_invalid` at its line. The `Board-Plugin:` trailer,
+  the `board::plugin::customised` warning and `board plugin list` name one
+  code blob over `main.star` and every module it loads, so editing only a
+  module changes it. A board's copy that does not parse lists its problem
+  in `board plugin list` in place of a blob.
+- `json.decode(text, default = ...)` returns `default` for text that is not
+  JSON instead of failing the run.
 
 - Board no longer signs anything. The changes gates count the owner's
   answer to a change's approval question, and a decision that names the

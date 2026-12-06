@@ -14,13 +14,13 @@ board mount add      Mount a local clone at a path that holds nothing yet
 board mount update   Advance the mount at a path, which is not followed, to its `follow` ref
 board repo           Work with repository records
 board repo add       Write a repository's record under /repositories, once
+board foreign        Work with foreign refs to targets outside a mount
+board foreign add    Make a foreign ref to a target outside a record's tree
+board foreign list   List foreign refs and the state of each target
+board foreign seen   Record each target's blob now
 board plugin         Work with plugins
 board plugin list    List the installed plugins, their capabilities and whether this board enables them
 board plugin find    List the installed plugins' capabilities, or those that match every filter
 board plugin enable  Enable an installed plugin: write the schemas it ships, then name it in .board/board.json
 board plugin copy    Copy a built-in plugin's starlark code into the board to customise it
 board plugin check   Check that a plugin's starlark code parses and defines each capability
-board plugin run     Run a capability of a board's own plugin
-board call           Call a plugin's capability
-board query          Run one read-only SQL statement over the index
-board search         Find the records a query matches

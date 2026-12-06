@@ -64,15 +64,21 @@ A `concluded` eval without a verdict is not valid, so neither lists it.
 
 Both take an optional `limit`, 1 to 100 (default 100), and return
 `{"evals": [...], "total": n, "truncated": bool}`. Each eval is its `path`,
-`question`, `subjects`, `status`, `verdict` and `decision`, ordered by path.
-Board checks the limit before the plugin runs. Case folding covers ASCII
-letters only, as SQLite's `lower` does.
+`question`, `subjects`, `status`, `verdict`, `decision` and `informs`,
+ordered by path. Board checks the limit before the plugin runs, and reads a
+whole number written as a decimal, such as `5.0`. A subject matches ignoring
+case. A bare name, such as `clap`, also matches a repository subject by its
+name, such as `clap-rs/clap`, but never a board path's last part. Case
+folding covers every letter, so a board-path subject such as
+`/topics/Äpfel` matches `/topics/äpfel`.
 
-Each capability reads every eval with one query over the `records` view and
-filters them in Rust. It lists an eval whose only fault is a dangling or
+Each capability reads every eval with `board.records` and filters them in
+`main.star`. It lists an eval whose only fault is a dangling or
 wrong-typed reference, and leaves out one that Board marks degraded for any
 other reason. It also leaves out an eval that a board's own looser schema
-admits but the plugin cannot read.
+admits but the plugin cannot read: one without a text `question`, a
+non-empty list of text `subjects` and a text `status`, or whose `verdict`,
+`decision`, `informs` or `mounts` has the wrong type.
 
 An agent runs `about` before it tests. When a concluded eval with a
 `supported` or `refuted` verdict covers the agent's question for the same
@@ -88,7 +94,7 @@ the same.
 
 ## Across repositories
 
-The query reads the `records` view, which includes every mounted board, so
+`board.records` reads every mounted board's records too, so
 the capabilities answer across repositories without knowing about mounts. A
 board that mounts no repository holds its evals without `mounts`, naming
 each repository in `subjects` as `owner/name`. `about --subject` and `open`
@@ -131,23 +137,15 @@ tests something. Link the directory into the agent's skills to install it:
 
 ## Developing
 
-The plugin is the crate `crates/board-plugin-evals`. It generates the
-manifest's input and output schemas from Rust structs with schemars, and
-generates the eval schema from `EvalRecord` in `src/records.rs`. Its `types/`
-directory holds that schema as a committed golden, which a test compares with
-what the struct generates.
+The plugin is the folder `plugins/evals/`, which Board builds in.
+`plugin.json` is its manifest, with each capability's input and output
+schemas written as JSON. `main.star` holds `about` and `open` in starlark,
+and `types/evals/eval/v1.schema.json` is the eval schema. The manifest
+`needs` the runs plugin, whose suites and runs an eval names.
 
-This directory keeps `SKILL.md`. The tests of the plugin through the binary are
-in `crates/board-cli/src/tests/built_in/evals.rs`, which runs the same
+The tests of the plugin through the binary are in
+`crates/board-cli/src/tests/built_in/evals.rs`, which runs the same
 commands in process.
 
 `informs` is the choice an eval informs, in words. `decision` is the path of
 the `plans/decision/v1` it informed, set when that decision is recorded.
-
-`evals.migrate [--apply true]` moves each `decision` text to `informs`. When
-exactly one decision of this board names the eval in `refs`, `decision`
-references it; when several do, `several` lists them and `decision` is left
-out. A value that is no text, or an eval that already holds `informs`, is
-listed under `unread` with `evals::migrate::unread`. Without `--apply` it
-writes nothing. With it, every rewrite lands in one commit whose trailer is
-`Board-Bulk: migrate evals`. Each nested board runs it itself.

@@ -41,6 +41,5 @@ a file that does not exist yet by the path it will have.
   that does not resolve still applies.
 - A rule with a pattern whose `[` no `]` closes is left out and named in
   `warnings`, since SQLite would match nothing with it.
-- A mounted board's rule names paths from that board's root. Board does not
-  tell plugin code where a board is mounted, so the plugin matches such a
-  rule's patterns and references below each folder above the rule.
+- A mounted board's rule names paths from that board's root, so it applies
+  only to paths below that board's mount.

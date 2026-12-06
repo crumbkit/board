@@ -178,8 +178,15 @@ fn a_mounted_boards_rule_matches_its_patterns_and_references_from_its_own_root()
         applying(&board, "/boards/team/repos/app/AGENTS.md"),
         ["/boards/team/rules/team"]
     );
-    // From the root, the team's pattern names another place.
-    assert_eq!(applying(&board, "/repos/app/main.rs"), Vec::<String>::new());
+    // From the root, or from a folder above or inside the team's board, the
+    // team's pattern names another place.
+    for elsewhere in [
+        "/repos/app/main.rs",
+        "/boards/repos/app/main.rs",
+        "/boards/team/rules/repos/app/main.rs",
+    ] {
+        assert_eq!(applying(&board, elsewhere), Vec::<String>::new());
+    }
 }
 
 /// The repository's own board holds a copy of each schema the plugin

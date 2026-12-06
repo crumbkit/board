@@ -11,7 +11,7 @@ use crate::board::{Board, read_config};
 use crate::put::{Prepared, PutError, Removal};
 
 /// The configuration's path in a board's working tree.
-const CONFIG_FILE: &str = ".board/board.json";
+pub(crate) const CONFIG_FILE: &str = ".board/board.json";
 
 #[cfg(test)]
 thread_local! {

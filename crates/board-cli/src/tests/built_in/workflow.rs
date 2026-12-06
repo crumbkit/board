@@ -543,6 +543,91 @@ fn list_workflows_for_a_context_marks_the_boards_own_then_a_mounted_boards_then_
     );
 }
 
+/// A mounted board's `applies_to` names paths from the mounted board's
+/// root, and never from a folder above or inside it.
+#[test]
+fn a_mounted_workflow_applies_below_its_own_mount_alone() {
+    let board = board();
+    let (repository, commit) = repository(
+        &["workflow"],
+        &[("workflows/team.json", executing("Team", &["/projects/x"]))],
+    );
+    mount(&board, "boards/team.json", &repository, commit);
+    let listed = workflows(&board, &["--context", "/boards/team/projects/x"]);
+    assert_eq!(listed, [("/boards/team/workflows/team".to_owned(), true)]);
+    for elsewhere in [
+        "/projects/x",
+        "/boards/projects/x",
+        "/boards/team/workflows/projects/x",
+    ] {
+        assert_eq!(workflows(&board, &["--context", elsewhere]), []);
+    }
+}
+
+/// A mounted board names a record outside it through a foreign ref, which
+/// reaches the context its target is at.
+#[test]
+fn a_mounted_workflow_and_task_reach_a_context_outside_the_mount_through_a_foreign_ref() {
+    const ID: &str = "05h8xgjwbwbkphmq0aqfj1kzy6";
+    let board = board();
+    board
+        .write(
+            ".board/board.json",
+            &json!({
+                "$type": "board/config/v1",
+                "commit_on_put": false,
+                "min_board": {"version": "0.0.0", "board_id": ID},
+                "plugins": ["tasks", "workflow"],
+            })
+            .to_string(),
+        )
+        .write("projects/x.md", "# X\n")
+        .write("projects/y.md", "# Y\n");
+    let target: board_model::BoardUri = format!("board://~{ID}/projects/x.md").parse().unwrap();
+    let stored = format!("/foreign/{}", board_model::slug(&target));
+    let foreign = json!({
+        "$type": "board/foreign/v1",
+        "target": target,
+        "blob": "0".repeat(40),
+        "seen": "2026-12-01T09:00:00Z",
+    });
+    let (repository, commit) = repository(
+        &["tasks", "workflow"],
+        &[
+            (&format!("{}.json", &stored[1..]), foreign.to_string()),
+            ("workflows/team.json", executing("Team", &[&stored])),
+            (
+                "tasks/refers.md",
+                task("Refers", &format!("refs: [{stored:?}]\n")),
+            ),
+        ],
+    );
+    mount(&board, "boards/team.json", &repository, commit);
+    board.call(
+        "workflow.start",
+        &[
+            "--task",
+            "/boards/team/tasks/refers.md",
+            "--workflow",
+            "/workflows/development",
+        ],
+    );
+    for (context, workflow, changes) in [
+        ("/projects/x.md", vec!["/boards/team/workflows/team"], 1),
+        ("/projects/y.md", vec![], 0),
+    ] {
+        let listed = workflows(&board, &["--context", context]);
+        let paths: Vec<&str> = listed.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(paths, workflow, "{context}");
+        let output = board.call("workflow.list", &["--context", context]);
+        assert_eq!(
+            output["changes"].as_array().unwrap().len(),
+            changes,
+            "{output}"
+        );
+    }
+}
+
 #[test]
 fn a_board_listing_the_former_names_changes_and_github_reaches_the_workflow_plugin() {
     let board = Fixture::enabling(&[]);
