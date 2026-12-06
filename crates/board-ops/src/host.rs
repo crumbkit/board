@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use board_model::{
-    CapabilityName, Fields, LogicalPath, PluginName, RecordId, RecordType, Refusal, Source,
+    CapabilityName, Fields, LogicalPath, ObjectId, PluginName, RecordId, RecordType, Refusal,
+    Source,
 };
 use board_plugin::child::{Exited, ProcessError};
 use board_plugin::{CallReport, Manifest, Target};
@@ -120,15 +121,20 @@ pub trait Host {
     fn put_bulk(&self, lines: &[Value], _bulk: &crate::Bulk) -> Result<PutReport, PutError> {
         self.put(lines)
     }
+    /// The blob git gives `bytes` in this host's board. A host with no
+    /// repository, as a test's, gives git's default SHA-1 blob.
+    fn blob_id(&self, bytes: &[u8]) -> ObjectId {
+        board_tree::default_blob_id(bytes)
+    }
     /// Writes `lines` as [`Host::put`] does, as the starlark code of the
-    /// plugin `name` whose source is `source`: the commit carries the trailer
-    /// `Board-Plugin: <name>@<blob>`, the blob of `source`. A host that
+    /// plugin `name` whose code manifest has the blob `code`: the commit
+    /// carries the trailer `Board-Plugin: <name>@<code>`. A host that
     /// makes no commit, as a test's does, writes as [`Host::put`] does.
     fn put_traced(
         &self,
         lines: &[Value],
         _name: &PluginName,
-        _source: &[u8],
+        _code: &ObjectId,
     ) -> Result<PutReport, PutError> {
         self.put(lines)
     }
@@ -145,16 +151,16 @@ pub trait Host {
     /// it.
     fn call(&self, target: &Target, input: &Value) -> Result<CallReport, Box<Refusal>>;
     /// Calls `target` as [`Host::call`] does, for the starlark code of the
-    /// plugin `name` whose source is `source`: each commit the call causes
-    /// carries the trailer `Board-Plugin: <name>@<blob>`, unless a plugin it
-    /// reaches traces its own. A host that makes no commit, as a test's
-    /// does, calls as [`Host::call`] does.
+    /// plugin `name` whose code manifest has the blob `code`: each commit
+    /// the call causes carries the trailer `Board-Plugin: <name>@<code>`,
+    /// unless a plugin it reaches traces its own. A host that makes no
+    /// commit, as a test's does, calls as [`Host::call`] does.
     fn call_traced(
         &self,
         target: &Target,
         input: &Value,
         _name: &PluginName,
-        _source: &[u8],
+        _code: &ObjectId,
     ) -> Result<CallReport, Box<Refusal>> {
         self.call(target, input)
     }
@@ -375,18 +381,21 @@ impl Host for Hosted<'_> {
         self.put_marked(lines, Some(bulk))
     }
 
+    fn blob_id(&self, bytes: &[u8]) -> ObjectId {
+        self.board.repository().blob_id(bytes)
+    }
+
     fn put_traced(
         &self,
         lines: &[Value],
         name: &PluginName,
-        source: &[u8],
+        code: &ObjectId,
     ) -> Result<PutReport, PutError> {
         self.memo.forget();
         let (mut board, text) = self.batch_of(lines, None)?;
-        let blob = board.repository().blob_id(source);
         board.mark_traced(crate::PluginTrailer {
             name: name.clone(),
-            blob,
+            blob: *code,
         });
         board.put_batch(&mut text.as_bytes())
     }
@@ -408,13 +417,12 @@ impl Host for Hosted<'_> {
         target: &Target,
         input: &Value,
         name: &PluginName,
-        source: &[u8],
+        code: &ObjectId,
     ) -> Result<CallReport, Box<Refusal>> {
         let mut board = self.again().map_err(|error| Box::new(opened(&error)))?;
-        let blob = board.repository().blob_id(source);
         board.mark_traced(crate::PluginTrailer {
             name: name.clone(),
-            blob,
+            blob: *code,
         });
         self.call_on(&board, target, input)
     }

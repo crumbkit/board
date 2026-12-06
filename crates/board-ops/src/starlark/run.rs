@@ -7,7 +7,7 @@ use board_plugin::Programs;
 use board_plugin_runtime::{Ended, Limits, Reach, Runtime, Setup};
 use serde_json::{Map, Value, json};
 
-use super::load::{Loaded, Shipped, in_board, record_path, refused, shipped_code};
+use super::load::{Loaded, Origin, Parsed, Shipped, in_board, record_path, refused, shipped_code};
 use super::served::Served;
 use crate::{Host, PluginError};
 
@@ -149,24 +149,46 @@ fn warn(host: &dyn Host, code: Code, message: String) {
     host.warn(&Refusal::new(code, message, &Fields::default()));
 }
 
-/// Runs `code`'s `function` with `input`, and commits what it
-/// queued in one put whose commit names the plugin and the blob of its
-/// source. It writes only the types [`super::writes`] gives, and its own
-/// `/plugins/<name>/data/`. Each line it printed is a warning. The output
-/// is checked against `offered`'s schema before the commit, so an output the
-/// schema refuses leaves nothing written.
+/// The limits of a run that `offered` asks for.
+fn limits(offered: &Offered<'_>) -> Limits {
+    match offered.timeout {
+        Some(timeout) => Limits::default().with_timeout(timeout),
+        None => Limits::default(),
+    }
+}
+
+/// `code` parsed within `limits`, or the refusal its parse ends with.
+fn parse(host: &dyn Host, code: &Loaded, limits: &Limits) -> Result<Parsed, Box<Refusal>> {
+    super::load::program(host, code, limits)
+        .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))
+}
+
+/// Runs `code`'s `function` with `input`, and commits what it queued in
+/// one put whose commit names the plugin and the blob of its code manifest
+/// (docs/plugins/starlark.md, Writes). It writes only the types
+/// [`super::writes`] gives, and its own `/plugins/<name>/data/`. Each line
+/// it printed is a warning. The output is checked against `offered`'s
+/// schema before the commit, so an output the schema refuses leaves nothing
+/// written.
 pub fn run(
     host: &dyn Host,
     (code, shipped): (&Loaded, &[&Shipped]),
-    (function, input): (&str, &Value),
+    call: (&str, &Value),
     offered: Offered<'_>,
 ) -> Result<Ran, Box<Refusal>> {
-    let limits = match offered.timeout {
-        Some(timeout) => Limits::default().with_timeout(timeout),
-        None => Limits::default(),
-    };
-    let program = super::load::program(host, code, &limits)
-        .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))?;
+    let limits = limits(&offered);
+    let parsed = parse(host, code, &limits)?;
+    run_parsed(host, (code, &parsed, shipped), call, offered, &limits)
+}
+
+/// [`run`], with `code` already parsed as `parsed`.
+fn run_parsed(
+    host: &dyn Host,
+    (code, parsed, shipped): (&Loaded, &Parsed, &[&Shipped]),
+    (function, input): (&str, &Value),
+    offered: Offered<'_>,
+    limits: &Limits,
+) -> Result<Ran, Box<Refusal>> {
     let setup = Setup {
         reach: Reach {
             name: code.name.clone(),
@@ -177,14 +199,20 @@ pub fn run(
     };
     let mut served = Served {
         host,
-        traced: (code.name.parse().ok()).map(|name| (name, code.source.as_bytes())),
+        traced: (code.name.parse().ok()).map(|name| (name, parsed.blob)),
         plugin: &code.name,
         programs: offered.programs,
     };
     let function = function.replace('-', "_");
-    let finished =
-        (Runtime::board().serve(&program, &function, input, setup, &limits, &mut served))
-            .map_err(|error| Box::new(ended(code, &error)))?;
+    let finished = (Runtime::board().serve(
+        &parsed.program,
+        &function,
+        input,
+        setup,
+        limits,
+        &mut served,
+    ))
+    .map_err(|error| Box::new(ended(code, &error)))?;
     for line in &finished.printed {
         let message = format!("the plugin {} printed: {line}", code.name);
         warn(host, Code::PluginPrinted, message);
@@ -204,7 +232,7 @@ pub fn run(
                 Some("name a plugin by a slug, such as tasks"),
             ))
         })?;
-        (host.put_traced(&finished.writes, &name, code.source.as_bytes()))
+        (host.put_traced(&finished.writes, &name, &parsed.blob))
             .map_err(|error| Box::new(error.refusal()))?;
     }
     Ok(Ran {
@@ -236,9 +264,9 @@ fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
 }
 
 /// Runs `shipped`'s capability `capability` with `input`: from the board's
-/// copy when the board holds one, warning that it does and naming its blob,
-/// else from the shipped source. A built-in
-/// plugin whose [`crate::Plugin::starlark`] gives `shipped` calls this from
+/// copy when the board holds one, warning that it does and naming the blob
+/// of its code manifest, else from the shipped source. A built-in plugin
+/// whose [`crate::Plugin::starlark`] gives `shipped` calls this from
 /// its `call`, with the capability's `timeout` and output schema from its
 /// manifest in `offered`.
 pub fn run_shipped(
@@ -249,19 +277,19 @@ pub fn run_shipped(
 ) -> Result<Value, PluginError> {
     let plugin = shipped.plugin;
     let ran = (|| {
-        let code = match in_board(host, plugin)? {
-            Some(copy) => {
-                let message = format!(
-                    "{plugin} runs the board's copy at {} (blob {})",
-                    record_path(plugin),
-                    copy.blob.as_deref().unwrap_or("unknown"),
-                );
-                warn(host, Code::PluginCustomised, message);
-                copy
-            }
-            None => shipped_code(shipped),
-        };
-        run(host, (&code, &[shipped]), (capability, input), offered)
+        let code = in_board(host, plugin)?.unwrap_or_else(|| shipped_code(shipped));
+        let limits = limits(&offered);
+        let parsed = parse(host, &code, &limits)?;
+        if code.origin == Origin::Board {
+            let message = format!(
+                "{plugin} runs the board's copy at {} (blob {})",
+                record_path(plugin),
+                parsed.blob,
+            );
+            warn(host, Code::PluginCustomised, message);
+        }
+        let call = (capability, input);
+        run_parsed(host, (&code, &parsed, &[shipped]), call, offered, &limits)
     })();
     ran.map(|ran| ran.output)
         .map_err(|refusal| as_plugins(plugin, *refusal))

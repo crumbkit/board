@@ -68,3 +68,64 @@ fn a_boards_own_plugin_loads_its_siblings_and_a_missing_one_is_refused_at_its_li
     assert_eq!(ran["output"], json!({"count": 2}));
     code.json(&["plugin", "check", "--name", "count"]).unwrap();
 }
+
+/// The blob the head commit's `Board-Plugin: sweep@<blob>` trailer names.
+fn traced(code: &Code) -> String {
+    let message = code.message();
+    let (_, blob) = (message.rsplit_once("Board-Plugin: sweep@")).expect("a traced commit");
+    blob.trim().to_owned()
+}
+
+/// Calls `sweep.stamp` on a board without its stamp, so the call commits,
+/// and gives what it warned.
+fn stamp(code: &Code) -> String {
+    if code.exists("plugins/sweep/data/stamp.json") {
+        let removed = code.run(&["rm", "/plugins/sweep/data/stamp", "-m", "unstamp"]);
+        assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
+    }
+    let stamped = code.run(&["--json", "call", "sweep.stamp"]);
+    assert_eq!(stamped.code, 0, "{}", text(&stamped.stderr));
+    text(&stamped.stderr)
+}
+
+#[test]
+fn editing_only_a_sibling_changes_the_traced_blob_and_an_unchanged_copy_keeps_the_shipped_one() {
+    let code = Code::new();
+    stamp(&code);
+    let shipped = code.code_blob(&[("main.star", SWEEP_SOURCE), ("tally.star", SWEEP_TALLY)]);
+    assert_eq!(traced(&code), shipped);
+    assert_eq!(code.listed("sweep"), json!(shipped));
+    code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
+    let warned = stamp(&code);
+    assert_eq!(traced(&code), shipped);
+    assert!(warned.contains(&format!("(blob {shipped})")), "{warned}");
+    assert_eq!(code.listed("sweep"), json!(shipped));
+    let tally = "def tally(rows):\n    return 1 + len(rows)\n";
+    code.write("plugins/sweep/tally.star", tally);
+    let warned = stamp(&code);
+    let edited = code.code_blob(&[("main.star", SWEEP_SOURCE), ("tally.star", tally)]);
+    assert_ne!(edited, shipped);
+    assert_eq!(traced(&code), edited);
+    assert!(warned.contains(&format!("(blob {edited})")), "{warned}");
+    assert_eq!(code.listed("sweep"), json!(edited));
+}
+
+#[test]
+fn a_boards_plugin_whose_load_is_missing_lists_its_problem_without_a_blob_and_with_the_module_lists_both_files()
+ {
+    let code = Code::new();
+    let main = "load('helpers.star', 'ONE')\n\ndef count(input):\n    return {'count': ONE}\n";
+    code.count("count", &[], main);
+    let row = |name: &str| {
+        let listed = code.json(&["plugin", "list"]).unwrap_err();
+        let rows = listed["data"].as_array().unwrap().clone();
+        rows.into_iter().find(|row| row["name"] == name).unwrap()
+    };
+    let missing = row("count");
+    assert_eq!(missing["code"], "board::plugin::code_invalid", "{missing}");
+    assert_eq!(missing.get("blob"), None, "{missing}");
+    let helpers = "ONE = 1\n";
+    code.write("plugins/count/helpers.star", helpers);
+    let blob = code.code_blob(&[("main.star", main), ("helpers.star", helpers)]);
+    assert_eq!(code.listed("count"), json!(blob));
+}

@@ -2,7 +2,9 @@
 //! built-in plugin, or copied or written into the board at
 //! `/plugins/<name>/plugin` and `/plugins/<name>/main.star`.
 
-use board_model::{Code, Fields, LogicalPath, Object, PluginName, Refusal};
+use std::fmt::Write as _;
+
+use board_model::{Code, Fields, LogicalPath, Object, ObjectId, PluginName, Refusal};
 use board_plugin_runtime::{CodeError, Limits, Program};
 use serde_json::{Value, json};
 
@@ -67,25 +69,75 @@ pub(crate) fn module_path(name: &str, file: &str) -> String {
     format!("/plugins/{name}/{file}")
 }
 
+/// A plugin's code, parsed, and the blob of its code manifest, which the
+/// `Board-Plugin:` trailer, the `board::plugin::customised` warning and
+/// `board plugin list` name.
+pub(crate) struct Parsed {
+    pub(crate) program: Program,
+    pub(crate) blob: ObjectId,
+}
+
 /// `code` parsed within `limits`, with each sibling module it loads: the
 /// shipped modules for shipped code, and the files beside the source in
-/// the board for a board's copy.
+/// the board for a board's copy. Blobs use the board's hash.
 pub(crate) fn program(
     host: &dyn Host,
     code: &Loaded,
     limits: &Limits,
-) -> Result<Program, CodeError> {
+) -> Result<Parsed, CodeError> {
+    let mut beside = |file: &str| sibling(host, &module_path(&code.name, file));
+    parsed(code, limits, &mut beside, &|bytes| host.blob_id(bytes))
+}
+
+/// The blob of `shipped`'s code manifest under `blob_id`, as `board plugin
+/// list` shows shipped code; none when the code does not parse, which the
+/// shipped plugin's own tests rule out.
+pub(crate) fn shipped_blob(
+    shipped: &Shipped,
+    blob_id: &dyn Fn(&[u8]) -> ObjectId,
+) -> Option<ObjectId> {
+    let code = shipped_code(shipped);
+    let parsed = parsed(&code, &Limits::default(), &mut |_| Ok(None), blob_id);
+    parsed.ok().map(|parsed| parsed.blob)
+}
+
+/// `code` parsed, reading a board's copy's siblings with `beside`, and the
+/// blob of its code manifest: one line `<blob> <file>` for `main.star` and
+/// for each module it loads, directly or through another, in file-name
+/// order, each blob given by `blob_id`. A module the source does not load
+/// is left out, since it cannot change what runs.
+fn parsed(
+    code: &Loaded,
+    limits: &Limits,
+    beside: &mut dyn FnMut(&str) -> Result<Option<String>, String>,
+    blob_id: &dyn Fn(&[u8]) -> ObjectId,
+) -> Result<Parsed, CodeError> {
+    let mut files = vec![("main.star".to_owned(), blob_id(code.source.as_bytes()))];
     let mut fetch = |file: &str| -> Result<Option<String>, String> {
-        match code.origin {
+        let text = match code.origin {
             Origin::Shipped => Ok((code.modules.iter())
                 .find(|(each, _)| each == file)
                 .map(|(_, text)| text.clone())),
-            Origin::Board => sibling(host, &module_path(&code.name, file)),
+            Origin::Board => beside(file),
+        };
+        if let Ok(Some(text)) = &text {
+            files.push((file.to_owned(), blob_id(text.as_bytes())));
         }
+        text
     };
     let attributes: Vec<&str> = code.programs.iter().map(String::as_str).collect();
-    Program::parse_with(&source_path(&code.name), &code.source, limits, &mut fetch)
-        .map(|program| program.with_programs(&attributes))
+    let program = Program::parse_with(&source_path(&code.name), &code.source, limits, &mut fetch)?
+        .with_programs(&attributes);
+    files.sort();
+    files.dedup();
+    let mut manifest = String::new();
+    for (file, blob) in &files {
+        let _ = writeln!(manifest, "{blob} {file}");
+    }
+    Ok(Parsed {
+        program,
+        blob: blob_id(manifest.as_bytes()),
+    })
 }
 
 /// The UTF-8 text of the file at `at`, none when nothing is there, or why

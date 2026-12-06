@@ -1,8 +1,8 @@
 //! `board plugin list`'s blobs, and `board plugin copy`, `check` and `run`
 //! (docs/plugins/starlark.md, Commands).
 
-use board_model::{Code, PluginName, Refusal};
-use board_plugin_runtime::{Limits, Runtime};
+use board_model::{Code, ObjectId, PluginName, Refusal};
+use board_plugin_runtime::{CodeError, Limits, Runtime};
 use serde_json::{Value, json};
 
 use super::hosting::Hosting;
@@ -18,7 +18,8 @@ use crate::{Board, Host, Limit};
 pub struct StarlarkPlugin {
     pub name: String,
     pub origin: Origin,
-    /// The blob of its source: the board's copy, else the shipped source.
+    /// The blob of its code manifest: the board's copy's, else the shipped
+    /// code's; none when the copy does not parse.
     pub blob: Option<String>,
     /// The built-in plugin it customises.
     pub customises: Option<String>,
@@ -132,6 +133,14 @@ fn held_any(host: &dyn Host, paths: &[&str]) -> Result<Option<String>, Box<Refus
     Ok(None)
 }
 
+/// Why the board's copy of `name` lists no blob: its code does not parse,
+/// so the modules it loads are unknown.
+fn unparsed(name: &str, error: &CodeError) -> Refusal {
+    let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
+    let fields = [("name", json!(name)), ("line", json!(error.line()))];
+    refused(code, error.to_string(), &fields, None)
+}
+
 /// `value` checked against `schema`, or refused with `code`.
 pub(super) fn admitted(
     schema: &Value,
@@ -157,9 +166,9 @@ impl Board {
             .collect()
     }
 
-    /// The blob git gives `source`.
-    fn blob_of(&self, source: &str) -> String {
-        self.repository().blob_id(source.as_bytes()).to_string()
+    /// The blob git gives `bytes` in this board.
+    fn blob_of(&self, bytes: &[u8]) -> ObjectId {
+        self.repository().blob_id(bytes)
     }
 
     /// Each plugin with starlark code: the board's own and its copies, then
@@ -178,13 +187,20 @@ impl Board {
                     .and_then(|rest| rest.strip_suffix("/plugin"))
                     .unwrap_or_default();
                 rows.push(match in_board(host, name) {
-                    Ok(Some(copy)) => StarlarkPlugin {
-                        name: name.to_owned(),
-                        origin: Origin::Board,
-                        blob: copy.blob,
-                        customises: copy.record.customises,
-                        problem: None,
-                    },
+                    Ok(Some(copy)) => {
+                        let parsed = super::load::program(host, &copy, &Limits::default());
+                        let (blob, problem) = match parsed {
+                            Ok(parsed) => (Some(parsed.blob.to_string()), None),
+                            Err(error) => (None, Some(Box::new(unparsed(name, &error)))),
+                        };
+                        StarlarkPlugin {
+                            name: name.to_owned(),
+                            origin: Origin::Board,
+                            blob,
+                            customises: copy.record.customises,
+                            problem,
+                        }
+                    }
                     Ok(None) => continue,
                     Err(problem) => StarlarkPlugin {
                         name: name.to_owned(),
@@ -203,7 +219,8 @@ impl Board {
                 rows.push(StarlarkPlugin {
                     name: each.plugin.to_owned(),
                     origin: Origin::Shipped,
-                    blob: Some(self.blob_of(each.source)),
+                    blob: super::load::shipped_blob(each, &|bytes| self.blob_of(bytes))
+                        .map(|blob| blob.to_string()),
                     customises: Some(each.plugin.to_owned()),
                     problem: None,
                 });
@@ -297,10 +314,12 @@ impl Board {
             let invalid = |message, line| refusal(Code::PluginCodeInvalid, message, line);
             // Source that nests too deep keeps its own code, so its hint
             // says to split the expression rather than to fix a typo.
-            let program = super::load::program(host, &code, &limits).map_err(|error| {
-                let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
-                refusal(code, error.to_string(), error.line())
-            })?;
+            let program = super::load::program(host, &code, &limits)
+                .map(|parsed| parsed.program)
+                .map_err(|error| {
+                    let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
+                    refusal(code, error.to_string(), error.line())
+                })?;
             let names: Vec<&str> = wanted.iter().map(String::as_str).collect();
             let missing = (Runtime::board().missing(&program, &names, &limits))
                 .map_err(|error| invalid(error.to_string(), error.line()))?;

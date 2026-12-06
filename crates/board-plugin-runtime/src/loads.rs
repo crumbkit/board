@@ -200,10 +200,7 @@ pub(crate) fn frozen<T: 'static>(run: &Evaluation<'_, T>) -> Result<Frozen, RunE
         let module = Module::with_temp_heap(|module| {
             {
                 let mut eval = Evaluator::new(&module);
-                eval.extra = Some(run.host);
-                eval.set_print_handler(run.printed);
-                eval.set_check_cancelled(Box::new(|| run.budget.passed()));
-                eval.set_loader(&frozen);
+                prepare(&mut eval, run, &frozen)?;
                 evaluate(
                     &module,
                     &mut eval,
@@ -219,6 +216,27 @@ pub(crate) fn frozen<T: 'static>(run: &Evaluation<'_, T>) -> Result<Frozen, RunE
         frozen.0.insert(sibling.file.clone(), module);
     }
     Ok(frozen)
+}
+
+/// Sets what every evaluator of a run shares, whichever module it
+/// evaluates: the host state, the print handler, the deadline's cancel
+/// check, the loader of the frozen siblings, and the call stack of
+/// `limits.stack_frames`, so code runs the same in `main.star` and in a
+/// sibling.
+pub(crate) fn prepare<'a, T: 'static>(
+    eval: &mut Evaluator<'_, 'a, '_>,
+    run: &'a Evaluation<'a, T>,
+    loader: &'a Frozen,
+) -> Result<(), RunError> {
+    eval.extra = Some(run.host);
+    eval.set_print_handler(run.printed);
+    eval.set_check_cancelled(Box::new(|| run.budget.passed()));
+    eval.set_loader(loader);
+    eval.set_max_callstack_size(run.limits.stack_frames)
+        .map_err(|error| RunError::Failed {
+            message: error.to_string(),
+            line: None,
+        })
 }
 
 /// Evaluates the module `ast`, named `name`, in `module`, after setting

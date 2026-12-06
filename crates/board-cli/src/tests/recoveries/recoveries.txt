@@ -912,7 +912,7 @@ board put /.board/board
 board plugin check --name absent
   fails with board::plugin::code_missing
   run board plugin list
-    exits 0
+    fails with board::plugin::code_invalid
 
 board plugin check --name broken
   fails with board::plugin::code_invalid

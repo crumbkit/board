@@ -32,8 +32,10 @@ pub(crate) fn plugin_list(printer: Printer, report: &PluginListReport, page: &Pa
 /// the JSON keeps the order it had when each row was a JSON object.
 #[derive(Serialize, JsonSchema)]
 struct Listed {
-    /// The git blob of the plugin's starlark source: the board's copy, else
-    /// the source Board ships; left out for a plugin without starlark code.
+    /// The git blob of the plugin's starlark code manifest, which lists the
+    /// blob of `main.star` and of each module it loads: the board's copy's,
+    /// else the shipped code's; left out for a plugin without starlark code
+    /// or whose copy does not parse.
     #[serde(skip_serializing_if = "Option::is_none")]
     blob: Option<String>,
     /// An installed plugin's capabilities, each as an MCP Tool object.

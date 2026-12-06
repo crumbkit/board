@@ -41,7 +41,11 @@
   its bare name. A shipped folder ships every `.star` file in it, and
   `board plugin copy` and `board plugin check` handle each one. A `load` of
   a missing file, a cycle, or a name with a `/` is
-  `board::plugin::code_invalid` at its line.
+  `board::plugin::code_invalid` at its line. The `Board-Plugin:` trailer,
+  the `board::plugin::customised` warning and `board plugin list` name one
+  code blob over `main.star` and every module it loads, so editing only a
+  module changes it. A board's copy that does not parse lists its problem
+  in `board plugin list` in place of a blob.
 - `json.decode(text, default = ...)` returns `default` for text that is not
   JSON instead of failing the run.
 

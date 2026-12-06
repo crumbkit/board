@@ -19,7 +19,8 @@ whichever it is.
   `/plugins/<name>/plugin`, a `board/plugin/v1` record that `customises`
   the plugin, `/plugins/<name>/main.star` and each module beside it. Calls
   of that plugin then
-  run the copy, warning with `board::plugin::customised` and its blob.
+  run the copy, warning with `board::plugin::customised` and its code
+  blob (Writes, below).
   Removing `/plugins/<name>/` restores the shipped code.
 - **A board's own plugin.** A record that lists `capabilities` instead,
   each with its `input` and `output` schemas and `read_only`, runs through
@@ -135,10 +136,24 @@ which types a plugin may write, and how the review runs.
 The queued writes commit once the function returns, as one `board put
 --batch` through `Host::put_traced`: the same checks, expects and refusals,
 one commit or nothing. The commit message ends with the trailer
-`Board-Plugin: <name>@<blob>`, the blob of the source that made the writes,
-so every write traces to the plugin version that made it. The output schema
-is checked before this commit. A run that ends any other way writes nothing
-it queued.
+`Board-Plugin: <name>@<blob>`, the code blob of the code that made the
+writes, so every write traces to the plugin version that made it. The output
+schema is checked before this commit. A run that ends any other way writes
+nothing it queued.
+
+The code blob is the git blob of a manifest that lists `main.star` and
+every module it loads, directly or through another. The manifest has one
+line `<blob> <file>` for each file, the file's own git blob and its name,
+in file-name order, each line ending in a newline. A module in the folder
+that nothing loads is left out, since it cannot change what runs. Editing
+any loaded module therefore changes the code blob, and an unchanged copy
+of shipped code has the shipped code's blob. `board plugin list` and the
+`board::plugin::customised` warning name the same value. In a folder that
+holds `main.star` and the one module `helpers.star`, this gives it:
+
+```sh
+for f in helpers.star main.star; do echo "$(git hash-object "$f") $f"; done | git hash-object --stdin
+```
 
 A capability the code calls with `board.call` is not part of that commit.
 It runs and commits at once, and its commits carry the calling plugin's
@@ -150,7 +165,7 @@ refused after the call, the called capability's commit stays.
 
 | Command | Does |
 | --- | --- |
-| `board plugin list` | gives each plugin with starlark code the blob of its source |
+| `board plugin list` | gives each plugin with starlark code its code blob (Writes); a board's copy that does not parse lists its problem and no blob, since the modules it loads are unknown |
 | `board plugin copy --name <name>` | copies a built-in plugin's shipped code and every module into the board in one batch; refused with `code_exists`, writing nothing, when the board holds any file the copy writes, and `code_missing` when no built-in plugin ships it |
 | `board plugin check --name <name>` | parses the code and every module it loads and checks it defines a function for each capability, naming the line of a syntax error or a failed `load` |
 | `board plugin run --name <name> --capability <c> [--input '<json>']` | runs a board's own plugin, with the input `{}` when left out; a copy that customises a plugin shipping no starlark code is `code_invalid`, as `plugin check` refuses it, and a copy of shipped code is `run_customised`, since `board call` runs it |

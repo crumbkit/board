@@ -4,7 +4,9 @@
 
 use std::fmt::Write as _;
 
-use board_model::{Code, LogicalPath, Object, PluginName, Refusal as BoardRefusal, parse_json};
+use board_model::{
+    Code, LogicalPath, Object, ObjectId, PluginName, Refusal as BoardRefusal, parse_json,
+};
 use board_plugin::{Programs, Target};
 use board_plugin_runtime::{Ask, Refusal, Serve};
 use serde_json::{Value, json};
@@ -12,11 +14,12 @@ use serde_json::{Value, json};
 use crate::{Absent, Host, Limit, literal};
 
 /// Answers a plugin's asks through `host`. A call the code makes is
-/// traced as `traced`'s plugin and source, when its name is a plugin name,
-/// so each commit the call causes carries the code's trailer.
+/// traced as `traced`'s plugin and the blob of its code manifest, when its
+/// name is a plugin name, so each commit the call causes carries the code's
+/// trailer.
 pub(crate) struct Served<'a> {
     pub(crate) host: &'a dyn Host,
-    pub(crate) traced: Option<(PluginName, &'a [u8])>,
+    pub(crate) traced: Option<(PluginName, ObjectId)>,
     /// The plugin the code runs as, which names an agent's refusals.
     pub(crate) plugin: &'a str,
     /// The programs its manifest declares, which `board.run` starts.
@@ -217,7 +220,7 @@ impl Serve for Served<'_> {
                     ..Refusal::default()
                 })?;
                 let called = match &self.traced {
-                    Some((name, source)) => self.host.call_traced(&target, &input, name, source),
+                    Some((name, code)) => self.host.call_traced(&target, &input, name, code),
                     None => self.host.call(&target, &input),
                 };
                 called

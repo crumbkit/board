@@ -475,6 +475,28 @@ impl Code {
         self.board.head().unwrap().message
     }
 
+    /// The blob of a plugin's code manifest holding `files`, each a file
+    /// name and its text: one line `<blob> <file>` for each, in file-name
+    /// order, as docs/plugins/starlark.md (Writes) forms it.
+    fn code_blob(&self, files: &[(&str, &str)]) -> String {
+        let mut lines: Vec<String> = (files.iter())
+            .map(|(file, text)| format!("{} {file}\n", self.board.blob(text)))
+            .collect();
+        lines.sort_by(|a, b| {
+            a.split_once(' ')
+                .unwrap()
+                .1
+                .cmp(b.split_once(' ').unwrap().1)
+        });
+        self.board.blob(&lines.concat()).to_string()
+    }
+
+    /// The blob of `sweep`'s code manifest with `main` as its source and
+    /// the shipped `tally.star` it loads.
+    fn sweep_blob(&self, main: &str) -> String {
+        self.code_blob(&[("main.star", main), ("tally.star", SWEEP_TALLY)])
+    }
+
     /// The `blob` `board plugin list` gives the plugin `name`.
     fn listed(&self, name: &str) -> Value {
         let listed = self.json(&["plugin", "list"]).unwrap();
@@ -522,15 +544,12 @@ impl Code {
 #[test]
 fn list_shows_shipped_code_with_its_blob_and_a_boards_own_plugin_beside_it() {
     let code = Code::new();
-    assert_eq!(
-        code.listed("sweep"),
-        json!(code.board.blob(SWEEP_SOURCE).to_string())
-    );
+    assert_eq!(code.listed("sweep"), json!(code.sweep_blob(SWEEP_SOURCE)));
     let source = "def count(input):\n    return {'count': 1}\n";
     code.count("count", &[], source);
     assert_eq!(
         code.listed("count"),
-        json!(code.board.blob(source).to_string())
+        json!(code.code_blob(&[("main.star", source)]))
     );
     let listed = code.json(&["plugin", "list"]).unwrap();
     let names: Vec<&str> = (listed.as_array().unwrap().iter())
@@ -562,15 +581,9 @@ fn a_remix_of_shipped_code_lists_its_own_blob_and_restoring_the_source_lists_the
     code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
     let remix = format!("{SWEEP_SOURCE}# remixed\n");
     code.write("plugins/sweep/main.star", &remix);
-    assert_eq!(
-        code.listed("sweep"),
-        json!(code.board.blob(&remix).to_string())
-    );
+    assert_eq!(code.listed("sweep"), json!(code.sweep_blob(&remix)));
     code.write("plugins/sweep/main.star", SWEEP_SOURCE);
-    assert_eq!(
-        code.listed("sweep"),
-        json!(code.board.blob(SWEEP_SOURCE).to_string())
-    );
+    assert_eq!(code.listed("sweep"), json!(code.sweep_blob(SWEEP_SOURCE)));
 }
 
 #[test]
@@ -631,7 +644,7 @@ def count(input):
     assert!(
         code.message().ends_with(&format!(
             "\n\nBoard-Plugin: count@{}",
-            code.board.blob(source)
+            code.code_blob(&[("main.star", source)])
         )),
         "{}",
         code.message()
@@ -833,7 +846,7 @@ fn a_built_in_plugin_runs_its_shipped_code_and_a_remixed_copy_with_a_warning_nam
     assert_eq!(json(&swept)["data"]["output"], json!({"count": 42}));
     let stderr = text(&swept.stderr);
     assert!(stderr.contains("board::plugin::customised"), "{stderr}");
-    let blob = code.board.blob(&remix).to_string();
+    let blob = code.sweep_blob(&remix);
     assert!(stderr.contains(&format!("(blob {blob})")), "{stderr}");
 }
 
@@ -912,7 +925,7 @@ fn a_write_through_a_call_from_starlark_carries_the_callers_trailer_and_a_direct
     assert!(
         code.message().ends_with(&format!(
             "\n\nBoard-Plugin: sweep@{}",
-            code.board.blob(SWEEP_SOURCE)
+            code.sweep_blob(SWEEP_SOURCE)
         )),
         "{}",
         code.message()

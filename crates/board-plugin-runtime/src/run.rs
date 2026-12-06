@@ -169,15 +169,7 @@ impl Runtime {
         let result = Module::with_temp_heap(|module| {
             let siblings = crate::loads::frozen(&evaluation)?;
             let mut eval = Evaluator::new(&module);
-            eval.extra = Some(host);
-            eval.set_print_handler(&printed);
-            eval.set_check_cancelled(Box::new(|| budget.passed()));
-            eval.set_loader(&siblings);
-            eval.set_max_callstack_size(limits.stack_frames)
-                .map_err(|error| RunError::Failed {
-                    message: error.to_string(),
-                    line: None,
-                })?;
+            crate::loads::prepare(&mut eval, &evaluation, &siblings)?;
             let main = (program.name(), program.ast());
             crate::loads::evaluate(&module, &mut eval, &evaluation, main)?;
             let callable = module.get(function).ok_or_else(|| CodeError::Missing {
@@ -225,10 +217,7 @@ impl Runtime {
         let result = Module::with_temp_heap(|module| {
             let siblings = crate::loads::frozen(&evaluation)?;
             let mut eval = Evaluator::new(&module);
-            eval.extra = Some(&host);
-            eval.set_print_handler(&printed);
-            eval.set_check_cancelled(Box::new(|| budget.passed()));
-            eval.set_loader(&siblings);
+            crate::loads::prepare(&mut eval, &evaluation, &siblings)?;
             let main = (program.name(), program.ast());
             crate::loads::evaluate(&module, &mut eval, &evaluation, main)?;
             Ok(functions

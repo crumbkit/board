@@ -26,7 +26,10 @@ these.
 `text` form writes every byte as given, so a comment or a key order in the
 frontmatter survives; the reach check reads the text's `$type`, and text
 that claims none may be written only under the plugin's own
-`/plugins/<name>/data/`. The `record` with `text` form writes `$id` and
+`/plugins/<name>/data/`. Code cannot read such text back: `board.get`
+gives None for Markdown that claims no `$type`, so the code gets no blob
+for it, and a later write of the same file can only pass `expect` as
+`none` or `any`. The `record` with `text` form writes `$id` and
 `$type` first and every other key in key order, one per line as
 `key: <compact JSON>`, quoting a key that is not a plain name; YAML 1.2
 reads each line back as the same value, and comments and block scalars are
