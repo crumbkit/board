@@ -205,6 +205,23 @@ pub(crate) fn enabling(plugins: &[&str], files: &[(&str, &str)]) -> (Scenario, R
     (scenario, host)
 }
 
+/// The review plugin's shipped folder, whose schemas the report tests read.
+/// Its code is left out: these tests only enable it.
+const REVIEW: board_ops::Folder = board_ops::Folder {
+    manifest: include_str!("../../../../plugins/review/plugin.json"),
+    schemas: &[
+        (
+            "review/brief/v1",
+            include_str!("../../../../plugins/review/types/review/brief/v1.schema.json"),
+        ),
+        (
+            "review/report/v1",
+            include_str!("../../../../plugins/review/types/review/report/v1.schema.json"),
+        ),
+    ],
+    code: None,
+};
+
 /// [`enabling`] over `scenario`, a repository that may already hold
 /// commits.
 pub(crate) fn enabling_in(
@@ -220,7 +237,7 @@ pub(crate) fn enabling_in(
         &board_plugin_runs::Runs,
         &board_plugin_github::Github,
         &board_plugin_plans::Plans,
-        &board_plugin_review::Review,
+        &REVIEW,
     ]);
     for plugin in plugins {
         (board.plugin_enable(None, None, &plugin.parse().unwrap(), &[])).unwrap();

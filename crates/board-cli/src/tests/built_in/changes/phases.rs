@@ -3310,11 +3310,10 @@ fn land_misses_with_the_reason_when_the_clone_cannot_be_read_and_passes_when_it_
     covered_status(&board, "pass");
 }
 
-/// The review gate, the land gate and `review.covered --change` read one
-/// rule: a fix of a medium finding with no recheck fails all three, and a
-/// recheck passes all three.
+/// The review gate and the land gate read one rule: a fix of a medium
+/// finding with no recheck fails both, and a recheck passes both.
 #[test]
-fn the_review_gate_the_land_gate_and_review_covered_agree_on_one_fixture() {
+fn the_review_gate_and_the_land_gate_agree_on_one_fixture() {
     let board = Changes::enabling(&["changes", "rules", "review"]);
     let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
     // Enabling review writes its own report schema, whose `by` is an object
@@ -3345,15 +3344,11 @@ fn the_review_gate_the_land_gate_and_review_covered_agree_on_one_fixture() {
             .clone();
         landing_at(board, &fix, records);
         let land = covered_check(board)["status"].clone();
-        let covered = board.run(
-            &["--json", "call", "review.covered", "--change", CHANGE],
-            "",
-        );
-        (review, land, covered.code)
+        (review, land)
     };
     assert_eq!(
         verdicts(&board, &["/r/1", record]),
-        (json!("missing"), json!("missing"), 1)
+        (json!("missing"), json!("missing"))
     );
     board.write(
         "r/2.json",
@@ -3361,6 +3356,6 @@ fn the_review_gate_the_land_gate_and_review_covered_agree_on_one_fixture() {
     );
     assert_eq!(
         verdicts(&board, &["/r/1", record, "/r/2"]),
-        (json!("pass"), json!("pass"), 0)
+        (json!("pass"), json!("pass"))
     );
 }

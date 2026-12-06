@@ -1,5 +1,5 @@
-//! `review.post` posts the whole comment with the stand-in gh and sets
-//! the report's source to where it went. It checks no boundary.
+//! `review.post` posts the whole comment with the stand-in gh and records
+//! where it went in the report's `source`. It checks no boundary.
 
 use super::*;
 
@@ -184,5 +184,38 @@ fn a_post_checks_no_boundary_and_posts_with_a_personal_board_that_enables_none()
     assert_eq!(posted, json!({"comment": COMMENT_URL, "posted": true}));
     assert_eq!(repo.gh_calls(), 1);
     assert!(repo.gh_file("gh-stdin.txt").contains("Ask acme-123."));
+    assert_eq!(repo.get("/reviews/r1/report")["source"], COMMENT_URL);
+}
+
+#[test]
+fn a_post_whose_report_changed_while_gh_ran_warns_with_the_comment_and_an_unchanged_one_records_it()
+{
+    let repo = Repo::new();
+    repo.reported(&json!({}));
+    let file = repo.root().join("reviews/r1/report.json");
+    let changed = record(report(), &json!({"verdict": "comment"}));
+    repo.bin.write(
+        "gh-before.sh",
+        Item::File(&format!("printf '%s' '{changed}' > '{}'\n", file.display())),
+    );
+    let ran = repo.run(
+        &[
+            "--json",
+            "call",
+            "review.post",
+            "--report",
+            "/reviews/r1/report",
+            "--pr",
+            PR,
+        ],
+        &[],
+    );
+    assert_eq!(ran.code, 1, "{}", text(&ran.stdout));
+    let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert!(shown.contains(COMMENT_URL), "{shown}");
+    assert_eq!(repo.get("/reviews/r1/report").get("source"), None);
+    repo.bin.write("gh-before.sh", Item::Deleted);
+    repo.git(&["checkout", "--", "reviews/r1/report.json"]);
+    repo.posted();
     assert_eq!(repo.get("/reviews/r1/report")["source"], COMMENT_URL);
 }

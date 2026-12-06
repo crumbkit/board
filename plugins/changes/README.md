@@ -1127,7 +1127,7 @@ evaluated by kind:
 | `planned-rule-paths` | `rules.for-paths` on the plan's paths reaches none of the rules in `rules`; `when` says which plans the check asks this of |
 | `flow-valid` | at least one `changes/flow/v1` is attached, and each can run and gives a `remedy` to every check whose actor is the owner or a reviewer; the detail lists each problem with its phase and check id |
 | `exists` | something is at `path`, its placeholders filled; a placeholder with no value yet leaves it missing |
-| `covered` | the attached review reports cover every commit from the merge base with the branch the mount follows to `head`, as `review.covered --change` counts them; the detail and the remedy name the range still to review and at most 20 uncovered commits |
+| `covered` | the attached review reports cover every commit from the merge base with the branch the mount follows to `head`; the detail and the remedy name the range still to review and at most 20 uncovered commits |
 
 A `rule-paths` or `planned-rule-paths` check whose rules the board
 does not hold passes, and its detail says that no such rule exists. When
