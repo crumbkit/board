@@ -1228,3 +1228,18 @@ fn a_version_has_either_a_copy_with_its_hash_or_none_and_no_hash() {
         ],
     );
 }
+
+#[test]
+fn record_writes_an_artifact_whose_versions_alone_are_there_and_set_refuses_it_until_then() {
+    let board = board();
+    board.write(
+        "artifacts/A/versions/1.json",
+        &version("2026-10-31T18:20:00Z", &json!({"version": "1"})),
+    );
+    let set = ["--path", "/artifacts/A", "--shows", "The plan."];
+    let failure = board.refusal("artifacts.set", &set);
+    assert_eq!(failure["code"], "artifacts::artifact::not_found");
+    let output = given(&board, "record", &json!({"url": A, "account": ACCOUNT}));
+    assert_eq!(output["created"], true);
+    board.call("artifacts.set", &set);
+}

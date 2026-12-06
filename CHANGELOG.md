@@ -9,9 +9,11 @@
     or folder, such as a project or a research note. Before, only a change
     or a task was valid there, and any other artifact was degraded with
     `board::ref::wrong_type`. Board refreshes the schema in each board.
-  - `list --subject` with a link to a folder no longer finds the artifacts
-    that name the folder by its own path. A link to a record still finds
-    the record's artifacts.
+  - `list --subject` finds a folder's artifacts only by the path they name
+    it by, and no longer through a link to the folder. A link to a record
+    still finds the record's artifacts.
+  - `record` writes the artifact record again when only the folder of its
+    versions is left. Before, it was refused.
   - A `--path`, `--subject`, `--decision` or `--supersedes` that the plugin
     must read under `/orders/`, `/effects/` or `.board/` is refused with
     `artifacts::board::refused` carrying `board::plugin::protected`.

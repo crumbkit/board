@@ -82,8 +82,8 @@ first. `--account`, `--state` and `--area` keep the artifacts with that
 value. `--subject <path>` keeps those whose `subject` names the path or
 reaches it, which `board refs` decides, so a link to a change finds its
 artifacts too, and a subject that holds nothing any more still finds the
-artifacts that name it. A folder finds the artifacts that name it by its own
-path, and a link to a folder finds none.
+artifacts that name it. A folder is found only by the path the
+artifact names it by, and not through a link to it.
 `--unfiled true` keeps those with no subject or no `shows`. `--limit` is 1 to
 200 (50 by default). `total` counts every artifact that matched, `truncated`
 says whether the limit left some out, and `unreadable` counts the records
