@@ -185,8 +185,8 @@ fn each_spelling_of_a_file_or_a_folder_is_written_as_the_one_that_is_there_and_a
 fn a_deleted_subject_still_lists_its_handoffs_and_one_no_handoff_names_is_refused() {
     let board = board();
     let written = board.handoff(&flags(&about("/tasks/fix.md", "Fix", "f\n")));
-    std::fs::remove_file(board.board.workdir().join("tasks/fix.md")).unwrap();
-    board.committing();
+    let removed = board.run(&["rm", "/tasks/fix.md", "--leave-dangling"]);
+    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
     assert_eq!(
         current(&board, "/tasks/fix.md"),
         sorted(&[&written["path"]])
