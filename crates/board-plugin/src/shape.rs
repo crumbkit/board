@@ -421,7 +421,7 @@ macro_rules! patterned {
 }
 
 mod host;
-pub use host::{HostPath, host_path};
+pub use host::HostPath;
 mod program;
 pub use program::ProgramName;
 
@@ -760,38 +760,6 @@ fn absent_not_null(schema: &mut Schema) {
                 }
             }
         }
-    }
-}
-
-/// An object's `schema` that also admits each required field of `renamed`,
-/// a `(name, former)` pair, under the name it had before a rename, as a
-/// serde alias reads it, and requires exactly one of the two. The former
-/// name gets the field's own schema in `properties`, where Board searches
-/// references, so a reference keeps its type. A former name must not be
-/// the name of another field. Used with `#[schemars(transform)]` until
-/// every board has migrated.
-pub fn or_former_names(schema: &mut Schema, renamed: &[(&str, &str)]) {
-    let Some(object) = schema.as_object_mut() else {
-        return;
-    };
-    let mut either = Vec::new();
-    for (name, former) in renamed {
-        let Some(property) = (object.get("properties").and_then(|all| all.get(*name))).cloned()
-        else {
-            continue;
-        };
-        if let Some(Value::Object(properties)) = object.get_mut("properties") {
-            properties.insert((*former).to_owned(), property);
-        }
-        if let Some(Value::Array(required)) = object.get_mut("required") {
-            required.retain(|each| each != name);
-        }
-        either.push(json!({"oneOf": [{"required": [name]}, {"required": [former]}]}));
-    }
-    if let Some(Value::Array(all)) = object.get_mut("allOf") {
-        all.extend(either);
-    } else if !either.is_empty() {
-        object.insert("allOf".to_owned(), Value::from(either));
     }
 }
 
