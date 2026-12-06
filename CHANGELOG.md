@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A Starlark plugin's refusal names in `fields.blob` the code blob that
+  the `Board-Plugin:` trailer, the `board::plugin::customised` warning and
+  `board plugin list` name, which covers `main.star` and every module it
+  loads. Before, it named `main.star`'s own blob, and only for a board's
+  copy, so an edit to a loaded module left it unchanged. Shipped code's
+  refusals now carry the blob too. A refusal because the code does not
+  parse names no blob, as `board plugin list` lists such a copy.
 - The projects plugin is written in Starlark and ships as the folder
   `plugins/projects/`. A record belongs to a project when it sits under
   `/projects/<name>/` or when any of its references names the project.
