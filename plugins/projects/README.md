@@ -69,7 +69,10 @@ nothing. Each path is a logical path in this board, such as
   - `decisions` and `answers` give those under the folder, newest first;
     an answer carries its question's text.
   - `records` gives every other record that belongs to the project, with
-    its `type` and the `pointers` that name the project.
+    its `type`, the `pointers` that name the project, and `code`, Board's
+    code for a record under the folder that it cannot read, else null.
+    Board indexes the references of a record that passes its schema only,
+    so a record outside the folder that it cannot read is not listed.
 - `counts` holds `children`, `tasks` (the root tasks listed),
   `tasks_open` and `tasks_done` over the task section, `questions`,
   `decisions`, `answers` and `records`. `last_activity` is the latest
@@ -88,8 +91,8 @@ nothing. Each path is a logical path in this board, such as
   `cycles`. With any finding it is refused with `projects::check::found`
   and exits 1.
 
-`new` and `edit` refuse, writing nothing, a name a project holds, a
-parent that is not a project in this board or that makes a cycle, a
+`new` and `edit` refuse, writing nothing, a name a project or a JSON
+record at `/projects/<name>` holds, a parent that is not a project in this board or that makes a cycle, a
 repository that is not a `board/repo/v2` record in this board, and a root
 task that is not a `tasks/task/v3` in this board, has a parent or another
 project lists.

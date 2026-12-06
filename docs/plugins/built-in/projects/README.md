@@ -43,7 +43,8 @@ neither `tasks` nor `plans` enabled.
 check and `expect` guard it. `new` writes the record with its brief as
 the body and `expect = "none"`. `edit` writes the frontmatter again with
 `expect` set to the blob it read and keeps the body as it is. The plugin
-checks what the schema cannot see first: a free name, a parent that
+checks what the schema cannot see first: a name that no project file
+and no JSON record at `/projects/<name>` holds, a parent that
 exists in this board and makes no cycle, repositories that are
 `board/repo/v2` records in this board, and root tasks that are local v3
 tasks with no parent and no other project. `check` reports what blocks a

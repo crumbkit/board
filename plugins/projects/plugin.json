@@ -644,7 +644,8 @@
               "required": [
                 "path",
                 "type",
-                "pointers"
+                "pointers",
+                "code"
               ],
               "properties": {
                 "path": {
@@ -663,10 +664,16 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               }
             },
-            "description": "Every other record under its folder or naming it, with the pointers that name it."
+            "description": "Every other record under its folder or naming it, with the pointers that name it and Board's code for one it cannot read."
           },
           "counts": {
             "type": "object",
@@ -755,7 +762,7 @@
             "type": "string"
           },
           "parent": {
-            "description": "The project this one is part of, by its name or record path, such as `home`.",
+            "description": "The project this one is part of, by its record path, such as /projects/home.md.",
             "format": "board-path",
             "pattern": "^/",
             "type": "string"
@@ -828,7 +835,7 @@
         "description": "The project and the fields to set; a field left out keeps its value,\nand `reason` goes when the status leaves paused or dropped.",
         "properties": {
           "parent": {
-            "description": "The project it is part of, by its name or record path.",
+            "description": "The project it is part of, by its record path, such as /projects/home.md.",
             "format": "board-path",
             "pattern": "^/",
             "type": "string"

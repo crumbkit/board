@@ -12,9 +12,15 @@ def project_path(name):
     return "/projects/%s.md" % name
 
 def free(name):
-    """Refuses `name` when this board holds a project file of that name."""
-    path = project_path(name)
-    if board.get(path) != None:
+    """Refuses `name` when this board holds a project file of that name or
+    a JSON record at `/projects/<name>`. The code cannot see a pointer
+    there: `board.get` follows it, giving None for a folder it mounts and
+    refusing with Board's own code when its target is missing."""
+    path = None
+    for held in [project_path(name), "/projects/%s" % name]:
+        if path == None and board.get(held) != None:
+            path = held
+    if path != None:
         refuse(
             "projects::name::taken",
             "the project name %s is taken: %s is already there" % (name, path),
@@ -23,14 +29,11 @@ def free(name):
         )
 
 def parent(found, given, within):
-    """`given`, a project's name or record path, as the record path of a
-    project in this board's own tree; refused as `projects::parent::not_found`
-    when no such project is there, and as `projects::parent::cycle` when it
-    is `within` or lies under it."""
-    if "/" in given:
-        path = (given[:-len(".md")] if given.endswith(".md") else given) + ".md"
-    else:
-        path = project_path(given)
+    """`given`, a project's record path with or without `.md`, as the record
+    path of a project in this board's own tree; refused as
+    `projects::parent::not_found` when no such project is there, and as
+    `projects::parent::cycle` when it is `within` or lies under it."""
+    path = (given[:-len(".md")] if given.endswith(".md") else given) + ".md"
     held = found["projects"].get(path)
     if held == None or held["board"] != "/":
         refuse(

@@ -114,9 +114,9 @@ fn a_decision_outside_the_folder_that_names_the_project_is_among_its_records_wit
         output["records"],
         json!([
             {"path": "/projects/board/questions/answered", "type": "plans/question/v1",
-                "pointers": []},
+                "pointers": [], "code": null},
             {"path": "/projects/home/decisions/shared", "type": "plans/decision/v1",
-                "pointers": ["/refs/0"]},
+                "pointers": ["/refs/0"], "code": null},
         ]),
         "{output}"
     );
@@ -149,6 +149,61 @@ fn a_root_task_whose_reference_is_broken_is_one_row_with_the_references_code_and
             (&json!("/tasks/gone.md"), &json!("board::ref::dangling")),
             (&json!("/tasks/track.md"), &Value::Null),
         ],
+        "{output}"
+    );
+}
+
+#[test]
+fn a_record_under_the_folder_that_board_cannot_read_carries_its_code_a_sound_one_has_none_and_an_unread_referrer_is_not_found()
+ {
+    let boards = Boards::new();
+    let decision = |refs: &str, sound: bool| {
+        let decided = if sound {
+            json!("2026-10-05T09:00:00Z")
+        } else {
+            json!(5)
+        };
+        json!({"$type": "plans/decision/v1", "decision": "Share the plugin",
+            "why": "Two projects", "by": {"session": "local_0a1b"}, "decided": decided,
+            "refs": [refs]})
+        .to_string()
+    };
+    boards
+        .personal
+        .write(
+            "projects/board/broken.md",
+            &project("Broken", "active", &json!({"reason": "Not paused"})),
+        )
+        .write(
+            "projects/home/decisions/broken.json",
+            &decision("/projects/board.md", false),
+        )
+        .write(
+            "projects/home/decisions/sound.json",
+            &decision("/projects/board.md", true),
+        );
+    let output = boards.board();
+    let rows: Vec<(&str, bool)> = (output["records"].as_array().unwrap().iter())
+        .map(|row| {
+            let code = &row["code"];
+            assert!(code.is_null() || code.is_string(), "{row}");
+            (row["path"].as_str().unwrap(), code.is_string())
+        })
+        .collect();
+    assert!(
+        rows.contains(&("/projects/board/broken.md", true)),
+        "{output}"
+    );
+    // Board indexes the references of a record that passes its schema
+    // only, so `board.refs` cannot name a referrer it cannot read.
+    assert!(
+        !rows
+            .iter()
+            .any(|(path, _)| *path == "/projects/home/decisions/broken"),
+        "{output}"
+    );
+    assert!(
+        rows.contains(&("/projects/home/decisions/sound", false)),
         "{output}"
     );
 }

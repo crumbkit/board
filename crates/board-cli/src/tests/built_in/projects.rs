@@ -700,7 +700,7 @@ fn show_gives_waiting_questions_without_answered_ones_decisions_and_the_other_re
         output["records"],
         json!([
             {"path": "/projects/board/questions/answered", "type": "plans/question/v1",
-                "pointers": []},
+                "pointers": [], "code": null},
         ])
     );
     assert_eq!(output["last_activity"], "2026-10-04T09:00:00Z");

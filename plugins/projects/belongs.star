@@ -27,14 +27,13 @@ def scan():
     for row in board.records(type = TASK):
         body = row["body"] if type(row["body"]) == "dict" else {}
         parent = text(body, "parent")
-        code = row["degraded"]
         tasks[row["path"]] = {
             "title": text(body, "title"),
             "status": text(body, "status"),
             "owner": body.get("owner") if type(body.get("owner")) == "dict" else None,
             "due": text(body, "due"),
             "parent": logical(row["board"], parent) if parent != None else None,
-            "code": code if code not in TREE_CODES else None,
+            "code": unread(row),
         }
     children = {}
     for path in sorted(tasks, key = lambda each: (tasks[each]["title"] or "", each)):
@@ -111,6 +110,12 @@ def under(tasks, path, belonging):
         at = tasks[at]["parent"]
     return False
 
+def unread(row):
+    """Board's code for a record it cannot read, or None for one it reads
+    whole, as it reads a record whose only fault is a broken reference."""
+    code = row["degraded"]
+    return code if code not in TREE_CODES else None
+
 def gather(scanned, held):
     """Everything that belongs to the project `held`, in sections."""
     body = held["body"]
@@ -123,7 +128,7 @@ def gather(scanned, held):
         listed.append((logical(held["board"], stored), out["code"] if out != None else None))
     found = {}
     for row in board.records(under = folder):
-        found[row["path"]] = {"type": row["type"], "body": row["body"], "pointers": [], "member": True}
+        found[row["path"]] = {"type": row["type"], "body": row["body"], "pointers": [], "member": True, "code": unread(row)}
     for incoming in refs["to"]:
         path = incoming["path"]
         if path == None or path == held["path"]:
@@ -132,11 +137,16 @@ def gather(scanned, held):
             found[path]["pointers"] = incoming["pointers"]
             continue
         if path in scanned["tasks"]:
-            found[path] = {"type": TASK, "body": None, "pointers": incoming["pointers"], "member": False}
+            found[path] = {"type": TASK, "body": None, "pointers": incoming["pointers"], "member": False, "code": None}
             continue
         record = board.get(path)
-        if record != None:
-            found[path] = {"type": record["type"], "body": record["body"], "pointers": incoming["pointers"], "member": False}
+        found[path] = {
+            "type": record["type"] if record != None else None,
+            "body": record["body"] if record != None else None,
+            "pointers": incoming["pointers"],
+            "member": False,
+            "code": unread(record) if record != None else None,
+        }
     gathered = sections(scanned, held, listed, found)
     gathered["outgoing"] = outgoing
     return gathered
@@ -179,7 +189,7 @@ def sections(scanned, held, listed, found):
                 "answered": utc(body.get("answered")),
             })
         else:
-            records.append({"path": path, "type": kind, "pointers": each["pointers"]})
+            records.append({"path": path, "type": kind, "pointers": each["pointers"], "code": each["code"]})
     for answer in answers:
         asked = answer["question"]
         record = board.get(logical(held["board"], asked)) if asked != None and asked.startswith("/") else None

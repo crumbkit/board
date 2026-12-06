@@ -110,12 +110,19 @@ fn each_refusal_of_new_writes_nothing_and_its_admitted_twin_is_written() {
             "tasks/v2.md",
             "---\n$type: tasks/task/v2\ntitle: Old\nstatus: open\n---\n",
         )
-        .write("tasks/free.md", &task("Free", "open", &json!({})));
+        .write("tasks/free.md", &task("Free", "open", &json!({})))
+        .write(
+            "projects/crew.json",
+            &json!({"$type": "plans/decision/v1", "decision": "Crew it", "why": "A name",
+                "by": {"session": "local_0a1b"}, "decided": "2026-10-05T09:00:00Z"})
+            .to_string(),
+        );
     board_git(&boards, &["add", "-A"]);
     board_git(&boards, &["commit", "-qm", "more"]);
     let cases = [
         (json!({"name": "Web Site"}), json!({}), "board::"),
         (json!({"name": "board"}), json!({}), "projects::name::taken"),
+        (json!({"name": "crew"}), json!({}), "projects::name::taken"),
         (
             json!({"parent": "/projects/gone.md"}),
             json!({"parent": "/projects/home.md"}),
@@ -173,6 +180,23 @@ fn each_refusal_of_new_writes_nothing_and_its_admitted_twin_is_written() {
         assert_eq!(output["path"], format!("/projects/{name}.md"), "{twin}");
         assert_eq!(commits(&boards), before + 1, "{twin}");
     }
+}
+
+#[test]
+fn new_takes_a_name_whose_folder_holds_only_this_boards_own_records() {
+    let boards = committing();
+    boards.personal.write(
+        "projects/lead/decisions/kept.json",
+        &json!({"$type": "plans/decision/v1", "decision": "Keep it", "why": "It works",
+            "by": {"session": "local_0a1b"}, "decided": "2026-10-05T09:00:00Z"})
+        .to_string(),
+    );
+    board_git(&boards, &["add", "-A"]);
+    board_git(&boards, &["commit", "-qm", "folder"]);
+    let before = commits(&boards);
+    let output = boards.call("new", &json!({"name": "lead", "title": "Lead"}));
+    assert_eq!(output["path"], "/projects/lead.md", "{output}");
+    assert_eq!(commits(&boards), before + 1);
 }
 
 #[test]
