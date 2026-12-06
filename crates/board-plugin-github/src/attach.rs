@@ -5,13 +5,12 @@
 use std::path::Path;
 
 use board_model::LogicalPath;
-use board_ops::{GetReport, Host};
+use board_ops::{GetReport, Host, PluginError};
 use board_plugin::Target;
 use serde_json::{Value, json};
 
-use crate::crossing;
-use crate::hook::quoted;
 use crate::merge::own;
+use crate::quoted;
 
 /// Why pr-create attached the pull request to no change, and the change
 /// the attach command names: one named or read, or none when it found no
@@ -112,7 +111,7 @@ fn attached(
         if let Some(phase @ ("done" | "dropped")) = text("phase") {
             return Err(unnamed(format!("the change at {path} is {phase}")));
         }
-        let mount = crossing::mount(board, top).map_err(|error| unnamed(error.message))?;
+        let mount = mount(board, top).map_err(|error| unnamed(error.message))?;
         if text("mount") != mount.as_deref() {
             return Err(unnamed(format!(
                 "the change at {path} is on {}, not on this checkout's mount {}",
@@ -134,4 +133,15 @@ fn attached(
             why: format!("{} ({})", refusal.message, refusal.code.as_str()),
             change: Some(path.to_owned()),
         })
+}
+
+/// The checkout's path in `board`, or none when the board mounts it no
+/// place or more than one.
+pub(crate) fn mount(board: &dyn Host, top: &Path) -> Result<Option<String>, PluginError> {
+    let places = (board.places(top))
+        .map_err(|refusal| PluginError::board_refused("github", "refs", &refusal))?;
+    Ok(match places.as_slice() {
+        [place] => Some(place.to_string()),
+        _ => None,
+    })
 }

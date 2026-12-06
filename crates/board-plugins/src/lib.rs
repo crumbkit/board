@@ -14,8 +14,6 @@ macro_rules! built_in {
             &board_plugin_artifacts::Artifacts,
             #[cfg(feature = "autosync")]
             &board_plugin_autosync::Autosync,
-            #[cfg(feature = "boundary")]
-            &board_plugin_boundary::Boundary,
             #[cfg(feature = "changes")]
             &board_plugin_changes::Changes,
             #[cfg(feature = "github")]

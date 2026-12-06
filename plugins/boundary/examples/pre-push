@@ -1,0 +1,74 @@
+#!/bin/sh
+# An example git pre-push hook that has `boundary.check` read what a push
+# to GitHub sends (plugins/boundary/SKILL.md). Install it as the pre-push
+# hook of every checkout with core.hooksPath; it then runs the checkout's
+# own .git/hooks/pre-push. Edit it to suit: Board enforces nothing.
+#
+# git runs it as `pre-push <remote> <url>`, with one line per ref on stdin:
+# `<local ref> <local sha> <remote ref> <remote sha>`.
+set -u
+
+remote=$1
+url=$2
+zero=0000000000000000000000000000000000000000
+refs=$(mktemp) || exit 1
+text=$(mktemp) || exit 1
+trap 'rm -f "$refs" "$text" "$text.diff"' EXIT
+cat > "$refs"
+
+# The repository a GitHub URL names, as github:<owner>/<repo> in lower case.
+case $url in
+  https://github.com/*) path=${url#https://github.com/} ;;
+  git@github.com:*) path=${url#git@github.com:} ;;
+  ssh://git@github.com/*) path=${url#ssh://git@github.com/} ;;
+  *) path= ;;
+esac
+path=${path%/}
+path=${path%.git}
+to=
+if [ -n "$path" ]; then
+  to=github:$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
+fi
+
+config=${XDG_CONFIG_HOME:-$HOME/.config}/board/config.json
+if [ -n "$to" ] && [ -f "$config" ]; then
+  for program in board jq git; do
+    if ! command -v "$program" > /dev/null 2>&1; then
+      echo "pre-push: $program is not on PATH, so the push to $to was not checked and is refused" >&2
+      exit 1
+    fi
+  done
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    # A deletion sends nothing.
+    [ "$local_sha" = "$zero" ] && continue
+    printf 'branch: %s\n' "${remote_ref#refs/heads/}" >> "$text"
+    if [ "$(git cat-file -t "$local_sha")" = tag ]; then
+      git cat-file tag "$local_sha" >> "$text" || exit 1
+    fi
+    # A new branch, or a remote commit this checkout lacks, sends what no
+    # remote-tracking ref of the remote has.
+    if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
+      set -- "$local_sha^{commit}" --not "--remotes=$remote"
+    else
+      set -- "$remote_sha..$local_sha^{commit}"
+    fi
+    git log --format='email: %ae%nemail: %ce%n%B' "$@" >> "$text" || exit 1
+    git log -p --format= --no-color --no-ext-diff --no-textconv "$@" > "$text.diff" || exit 1
+    grep '^+' "$text.diff" >> "$text"
+  done < "$refs"
+  if [ -s "$text" ]; then
+    jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
+      board --personal call boundary.check --stdin > /dev/null || {
+        echo "pre-push: the boundary refused the push to $to; nothing was pushed" >&2
+        exit 1
+      }
+  fi
+fi
+
+# The checkout's own hook, which core.hooksPath would otherwise skip.
+own=$(git rev-parse --git-common-dir)/hooks/pre-push
+if [ -x "$own" ] && ! [ "$own" -ef "$0" ]; then
+  "$own" "$remote" "$url" < "$refs"
+  exit $?
+fi
+exit 0

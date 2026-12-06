@@ -25,10 +25,6 @@
       "source": "./plugins/changes/claude-code"
     },
     {
-      "name": "board-github",
-      "source": "./plugins/github/claude-code"
-    },
-    {
       "name": "board-handoff",
       "source": "./plugins/handoff/claude-code"
     },

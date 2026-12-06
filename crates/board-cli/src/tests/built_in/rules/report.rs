@@ -320,19 +320,10 @@ fn a_whole_clone_counts_the_commits_since_the_run_and_a_depth_1_clone_says_the_r
 }
 
 #[test]
-fn a_mounted_repository_s_report_gives_body_targets_the_judging_suite_and_the_owing_pull_request() {
-    let board = Fixture::enabling(&["rules", "runs", "boundary", "github"]);
+fn a_mounted_repository_s_report_gives_the_judging_suite_and_the_owing_pull_request_and_reaches_no_rule_without_paths()
+ {
+    let board = Fixture::enabling(&["rules", "runs", "github"]);
     let body = json!({"$type": "rules/rule/v1", "requirement": "No names.", "purpose": "A test."});
-    let boundary = |rule: &str, from: &str| {
-        json!({
-            "$type": "boundary/boundary/v1",
-            "to": "github:*",
-            "from": [from],
-            "actions": ["github.pr-create"],
-            "checks": [{"rule": rule, "parts": ["pr.*"]}],
-        })
-        .to_string()
-    };
     let owed = json!({
         "checker": {"check": "version", "at_least": "1.0", "capture": "version = \"([0-9.]+)\""},
         "kind": "obligation",
@@ -345,14 +336,6 @@ fn a_mounted_repository_s_report_gives_body_targets_the_judging_suite_and_the_ow
         .write(
             "rules/rust/pinned.json",
             &imposed("Pin a release.", &["repos/app/Cargo.toml"], &owed),
-        )
-        .write(
-            "boundaries/app.json",
-            &boundary("/rules/pr/names", "/repos/app"),
-        )
-        .write(
-            "boundaries/other.json",
-            &boundary("/rules/pr/elsewhere", "/repos/other"),
         )
         .write(
             "suites/review.json",
@@ -382,21 +365,14 @@ fn a_mounted_repository_s_report_gives_body_targets_the_judging_suite_and_the_ow
         .collect();
     assert_eq!(
         rows,
-        [
-            (
-                &json!("/rules/pr/names"),
-                &json!("written"),
-                &json!(["body"])
-            ),
-            (
-                &json!("/rules/rust/pinned"),
-                &json!("within"),
-                &json!(["file"])
-            ),
-        ],
+        [(
+            &json!("/rules/rust/pinned"),
+            &json!("within"),
+            &json!(["file"])
+        )],
         "{report}"
     );
-    let pinned = &report["rules"][1];
+    let pinned = &report["rules"][0];
     assert_eq!(
         pinned["pins"],
         json!([{"file": "/Cargo.toml", "line": 1, "found": "1.9.8"}])
@@ -413,7 +389,7 @@ fn a_mounted_repository_s_report_gives_body_targets_the_judging_suite_and_the_ow
     );
     assert_eq!(
         report["drift"]["not_reached"],
-        json!(["/rules/pr/elsewhere"])
+        json!(["/rules/pr/elsewhere", "/rules/pr/names"])
     );
     assert_eq!(report["refused"], json!([]), "{report}");
     shown(&board, "rules/report/v3").validate(&report).unwrap();

@@ -10,7 +10,7 @@ rust-version.workspace = true
 [features]
 artifacts = ["dep:board-plugin-artifacts"]
 autosync = ["dep:board-plugin-autosync"]
-boundary = ["dep:board-plugin-boundary"]
+boundary = []
 changes = ["dep:board-plugin-changes"]
 evals = []
 github = ["dep:board-plugin-github"]
@@ -28,7 +28,6 @@ workflow = ["dep:board-plugin-workflow"]
 board-ops.workspace = true
 board-plugin-artifacts = { workspace = true, optional = true }
 board-plugin-autosync = { workspace = true, optional = true }
-board-plugin-boundary = { workspace = true, optional = true }
 board-plugin-changes = { workspace = true, optional = true }
 board-plugin-github = { workspace = true, optional = true }
 board-plugin-handoff = { workspace = true, optional = true }

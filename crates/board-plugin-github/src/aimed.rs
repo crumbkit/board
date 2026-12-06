@@ -2,8 +2,8 @@
 //! name a pull request or commit by number or head alone and send it to the
 //! repository of the checkout Board started in. Each is told which
 //! repository it means, by a change whose mount checks one out or by
-//! `--repo`, and a checkout of any other repository is refused before the
-//! boundary check and before anything reaches GitHub.
+//! `--repo`, and a checkout of any other repository is refused before
+//! anything reaches GitHub.
 
 use std::path::{Path, PathBuf};
 
@@ -11,8 +11,8 @@ use board_model::{LogicalPath, PluginCode, PluginName, Refusal};
 use board_ops::{Absent, Host, PluginError};
 use serde_json::{Map, json};
 
-use crate::hook::quoted;
 use crate::merge::{own, recorded_change};
+use crate::quoted;
 use crate::remote;
 use crate::repin::Mount;
 

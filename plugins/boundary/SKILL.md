@@ -1,49 +1,59 @@
 ---
 name: boundary
-description: 'Checks content, such as a pull request body, against the boundary rules for its destination before it leaves a checkout. Use it before you send anything a boundary may cover.'
+description: 'Documents what must not reach a destination, and checks text against it. Use it before you send text a boundary may cover, such as a commit or a pull request body.'
 ---
 
 # boundary
 
-Check content before it leaves the checkout you work in.
+A boundary record says what must not reach a destination, such as
+`github:octo/*`, and names a pattern file outside the board.
+`boundary.check` runs ripgrep with that file over the text you give it.
+Board enforces nothing: the owner's scripts do, such as the example
+pre-push hook and gh wrapper below.
 
-## When
+## Check text
 
-Before you send text that a boundary may cover, check it: a commit message,
-a diff, a pull request title or body, a comment or an issue. An action that
-sends content, such as a capability of another plugin, may check it for you.
-Then follow that action's refusal the same way.
+    jq -Rs '{to: "github:octo/board", text: .}' < message.txt | board --personal call boundary.check --stdin
 
-## Steps
+On `boundary::check::failed`, the message names each boundary, line and
+matched text, the first 20, and `fields.findings` holds them all. Remove or
+reword each match and check again. When a pattern misreads the text, tell
+the owner which boundary matched; only the owner edits a pattern file.
 
-1. Check the content. Name the action that will send it, the destination,
-   the checkout's path in the personal board, and each part:
+`boundary::check::cannot_run` means rg is not on `PATH`, the pattern file is
+missing, or a pattern does not compile. `boundary::boundary::invalid` means
+an entry under `/boundaries/` is not a valid `boundary/boundary/v2`. Both
+refuse the text: a check that cannot run never passes. Ask the owner to fix
+the record or file. A destination no boundary covers passes with a `note`.
 
-       echo '{"action": "github.pr-create", "to": "github:octo/board", "from": "/repos/board", "parts": {"pr.title": "<title>", "pr.body": "<body>"}}' | board --personal boundary check
+## Enforce it
 
-   Leave out `from` for a checkout no board mounts. The output names the
-   boundaries that matched, every verdict and the crossing it wrote. A
-   `note` says when nothing was checked.
-2. On `boundary::check::failed`, read the message or `fields.failures`.
-   Each failure names a rule, a part, a line and the text at fault.
-   Remove or reword quoted matches, shorten parts over budget, and follow
-   each `rewrite`. Then check again. The refusal's hint, which starts
-   `Next:`, says the same.
-   On `boundary::boundary::invalid`, a boundary in the personal board is
-   broken or misplaced, and the hint says how to fix each one. A
-   boundary is a record the owner keeps, so ask before you change one.
-   A failed check has no override. When a rule misreads the content, tell
-   the owner which rule and part failed; the owner changes the rule.
-3. Send only content that passed. After sending, record what the
-   destination returned:
+The plugin ships two example scripts in `plugins/boundary/examples/` of
+the Board repository. Each calls `board --personal call boundary.check
+--stdin` and refuses when it refuses, or when board, jq or git is missing.
+Each passes unchecked on a machine with no Board config file.
 
-       board --personal boundary record --digest <digest> --result <url>
+- `pre-push` maps a GitHub remote to `github:<owner>/<repo>` and checks
+  what each pushed ref sends: `branch:` and `email:` lines, commit and tag
+  messages, and each diff's added lines, which start with `+`. A ref
+  deletion sends nothing. It then runs the checkout's own
+  `.git/hooks/pre-push`.
+- `gh` sits ahead of gh on `PATH`. It checks the arguments, and the files
+  or stdin they name, of `pr`, `issue` and `release` writes and of `api`
+  calls that write, then runs the next gh on `PATH` with the same
+  arguments. Reads such as `gh pr view` pass through.
 
-4. To ask whether content passed, such as in a hook, run
-   `board --personal boundary verify --digest <digest>`, or pass the
-   action, destination and parts on stdin. It reports not passed when other
-   boundaries match now, but it misses an edited check or rule; run `check`
-   when that matters.
+Install both, once per machine:
 
-Never edit a crossing by hand. The plugin's README.md gives the records'
-fields and how boundaries match.
+    mkdir -p ~/.config/board/hooks ~/.local/bin
+    cp plugins/boundary/examples/pre-push ~/.config/board/hooks/pre-push
+    cp plugins/boundary/examples/gh ~/.local/bin/gh
+    chmod +x ~/.config/board/hooks/pre-push ~/.local/bin/gh
+    git config --global core.hooksPath ~/.config/board/hooks
+
+`~/.local/bin` must come before gh's own directory on `PATH`. With
+`core.hooksPath` set, git runs no other hook from a checkout's
+`.git/hooks/`; copy a pass-through like the end of `pre-push` for each
+other hook a checkout needs. Neither script stops `git push --no-verify`,
+the web UI or a gh reached by its full path. README.md gives the record's
+fields.

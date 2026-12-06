@@ -1,0 +1,136 @@
+#!/bin/sh
+# An example gh wrapper that has `boundary.check` read what a gh write to
+# GitHub sends (plugins/boundary/SKILL.md). Put it in a directory ahead of
+# gh on PATH. It checks every argument, and each file or stdin a write
+# reads its text from, of `pr`, `issue`, `release` and `api` writes, then
+# runs the next gh on PATH with the same arguments. Edit it to suit: Board
+# enforces nothing.
+set -u
+
+# The next gh on PATH that is not this script.
+next=
+IFS_was=$IFS
+IFS=:
+for directory in $PATH; do
+  if [ -x "$directory/gh" ] && ! [ "$directory/gh" -ef "$0" ]; then
+    next=$directory/gh
+    break
+  fi
+done
+IFS=$IFS_was
+if [ -z "$next" ]; then
+  echo "gh: no other gh is on PATH" >&2
+  exit 127
+fi
+
+# Whether this call writes: the commands below, and `api` with a method
+# other than GET or with fields or input, which make gh POST.
+command=${1:-}
+verb=${2:-}
+writes=
+case "$command $verb" in
+  "pr create" | "pr edit" | "pr comment" | "pr review" | "pr merge" | "pr close" | "pr reopen") writes=1 ;;
+  "issue create" | "issue edit" | "issue comment" | "issue close" | "issue reopen") writes=1 ;;
+  "release create" | "release edit") writes=1 ;;
+  api*)
+    previous=
+    for argument in "$@"; do
+      case $previous in
+        -X | --method) case $argument in GET | get) ;; *) writes=1 ;; esac ;;
+      esac
+      case $argument in
+        --method=GET | --method=get | -XGET | -Xget) ;;
+        --method=?* | -X?*) writes=1 ;;
+        -f | -F | -f?* | -F?* | --field | --field=* | --raw-field | --raw-field=* | --input | --input=*) writes=1 ;;
+      esac
+      previous=$argument
+    done
+    ;;
+esac
+config=${XDG_CONFIG_HOME:-$HOME/.config}/board/config.json
+if [ -z "$writes" ] || ! [ -f "$config" ]; then
+  exec "$next" "$@"
+fi
+for program in board jq git; do
+  if ! command -v "$program" > /dev/null 2>&1; then
+    echo "gh: $program is not on PATH, so this write was not checked and is refused" >&2
+    exit 1
+  fi
+done
+
+text=$(mktemp) || exit 1
+stdin=$(mktemp) || exit 1
+trap 'rm -f "$text" "$stdin"' EXIT
+read_stdin=
+
+# Every argument, then the text of each file a flag names; `-` and `@-`
+# are stdin, which is kept to hand on to gh.
+repo=${GH_REPO:-}
+endpoint=
+previous=
+for argument in "$@"; do
+  printf '%s\n' "$argument" >> "$text"
+  file=
+  case "$previous" in
+    -R | --repo) repo=$argument ;;
+    --body-file | --notes-file | --input) file=$argument ;;
+    -F)
+      case $command in
+        api) case $argument in *=@*) file=${argument#*=@} ;; esac ;;
+        *) file=$argument ;;
+      esac
+      ;;
+    --field) case $argument in *=@*) file=${argument#*=@} ;; esac ;;
+  esac
+  case $argument in
+    --repo=*) repo=${argument#--repo=} ;;
+    --body-file=* | --notes-file=* | --input=*) file=${argument#*=} ;;
+    --field=*=@*) file=${argument#*=@} ;;
+  esac
+  if [ "$command" = api ] && [ -z "$endpoint" ] && [ "$argument" != api ]; then
+    case $argument in -*) ;; *) case $previous in -*) ;; *) endpoint=$argument ;; esac ;; esac
+  fi
+  if [ "$file" = - ]; then
+    cat > "$stdin"
+    cat "$stdin" >> "$text"
+    read_stdin=1
+  elif [ -n "$file" ]; then
+    cat "$file" >> "$text" || exit 1
+  fi
+  previous=$argument
+done
+
+# Where the write goes: --repo, GH_REPO, an api endpoint under repos/,
+# else the checkout's origin.
+if [ -z "$repo" ]; then
+  case $endpoint in
+    repos/*/*) case $endpoint in repos/\{owner\}/*) ;; *) repo=$(printf '%s' "$endpoint" | cut -d/ -f2-3) ;; esac ;;
+    /repos/*/*) case $endpoint in /repos/\{owner\}/*) ;; *) repo=$(printf '%s' "$endpoint" | cut -d/ -f3-4) ;; esac ;;
+  esac
+fi
+if [ -z "$repo" ]; then
+  repo=$(git remote get-url origin 2> /dev/null) || repo=
+fi
+repo=${repo#https://github.com/}
+repo=${repo#git@github.com:}
+repo=${repo#ssh://git@github.com/}
+repo=${repo#github.com/}
+repo=${repo%/}
+repo=${repo%.git}
+case $repo in
+  */*/* | "" | *:*)
+    echo "gh: cannot tell which GitHub repository this write goes to, so it is refused; pass --repo <owner>/<repo>" >&2
+    exit 1
+    ;;
+esac
+to=github:$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')
+
+jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
+  board --personal call boundary.check --stdin > /dev/null || {
+    echo "gh: the boundary refused this write to $to; gh did not run" >&2
+    exit 1
+  }
+if [ -n "$read_stdin" ]; then
+  exec "$next" "$@" < "$stdin"
+fi
+exec "$next" "$@"

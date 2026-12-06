@@ -324,6 +324,10 @@ pub(crate) struct FileOver {
 #[schemars(inline)]
 pub(crate) enum Target {
     File,
+    #[expect(
+        dead_code,
+        reason = "the report no longer reads boundaries, but rules/report/v3 keeps the value reports written before then hold"
+    )]
     Body,
 }
 

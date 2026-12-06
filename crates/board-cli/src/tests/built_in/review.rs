@@ -120,8 +120,8 @@ fn approving() -> String {
 }
 
 /// A repository on main with one commit, whose own board enables review,
-/// the owner's personal board with controls and boundary enabled, the
-/// stand-in agent and the stand-in gh.
+/// the owner's personal board, which enables no plugin, the stand-in agent
+/// and the stand-in gh.
 struct Repo {
     board: Scenario,
     agent: Scenario,
@@ -131,21 +131,11 @@ struct Repo {
 
 impl Repo {
     fn new() -> Self {
-        Self::with_personal(&["controls", "boundary"])
-    }
-
-    /// [`Repo::new`] whose personal board enables no plugin, so it has no
-    /// boundary to check a comment.
-    fn without_boundary() -> Self {
-        Self::with_personal(&[])
-    }
-
-    fn with_personal(plugins: &[&str]) -> Self {
         let repo = Self {
             board: Scenario::new(),
             agent: Scenario::new(),
             bin: Scenario::new(),
-            personal: Personal::enabling(plugins),
+            personal: Personal::enabling(&[]),
         };
         let root = repo.root();
         git(root, &["symbolic-ref", "HEAD", "refs/heads/main"]);

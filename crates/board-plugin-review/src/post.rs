@@ -1,5 +1,4 @@
-//! `post`: comment a report on a pull request with gh, once the personal
-//! board's boundary passes the comment.
+//! `post`: comment a report on a pull request with gh.
 
 use std::time::Duration;
 
@@ -10,24 +9,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::boundary;
 use crate::records::{ReportRecord, Severity, Verdict};
 use crate::{PLUGIN, read_record, refusal, refused};
 
 /// What `post` passes on: gh's token, or the directory that holds its
-/// login, and the variables the boundary's judged rules read.
-pub(crate) const ENV: [&str; 6] = [
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GH_CONFIG_DIR",
-    "BOARD_RULES_AGENT",
-    "ANTHROPIC_API_KEY",
-    "CLAUDE_CODE_OAUTH_TOKEN",
-];
-/// How long `post` may take, in seconds: the boundary's 1,800 for its
-/// check, as the github plugin's sending actions allow, then one
-/// `gh pr comment`.
-pub(crate) const TIMEOUT: u64 = 1860;
+/// login.
+pub(crate) const ENV: [&str; 3] = ["GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR"];
+/// How long `post` may take, in seconds: one `gh pr comment` and the
+/// report's write.
+pub(crate) const TIMEOUT: u64 = 60;
 /// How long gh may run: 40 seconds, well within the capability's timeout,
 /// so the plugin can report a stopped gh.
 const GH_TIMEOUT: Duration = Duration::from_secs(40);
@@ -62,12 +52,11 @@ pub(crate) struct Output {
     pub(crate) posted: bool,
 }
 
-/// Have the personal board's boundary check the comment, post it with
-/// `gh pr comment`, set the report's `source` and record the comment's URL
-/// on the crossing.
+/// Post the comment with `gh pr comment` and set the report's `source`.
 ///
 /// A report whose `source` is set has been posted, or came from GitHub, so
-/// it is skipped. A comment the boundary refuses is not posted.
+/// it is skipped. Board checks no boundary here; the owner's gh wrapper
+/// does, when one is installed (plugins/boundary/SKILL.md).
 pub(crate) fn post(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let given: Input = PluginError::read_input(PLUGIN, "post", input)?;
     let (path, pr) = (given.report, given.pr);
@@ -89,20 +78,10 @@ pub(crate) fn post(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         return Ok(output(source.clone(), false));
     }
     let text = comment(&path, &pr, &report);
-    let personal = boundary::personal(host)?;
-    let digest = boundary::check(&*personal, &pr, &text)?;
     let url = gh(host, &pr, &text)?;
     body["source"] = json!(url);
     let line = json!({"path": path, "expect": blob, "record": body});
     (host.put(&[line])).map_err(|error| refused("put --batch", &error.refusal()))?;
-    boundary::record(&*personal, &digest, &url).map_err(|mut error| {
-        error.message = format!(
-            "the comment was posted at {url} and the report's source set, but its crossing \
-             was not recorded: {}",
-            error.message
-        );
-        error
-    })?;
     Ok(output(url, true))
 }
 

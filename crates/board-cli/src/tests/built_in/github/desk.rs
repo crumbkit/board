@@ -1,5 +1,5 @@
 //! The desk the sending actions' tests run at: a personal board with
-//! controls, boundary and github enabled, named in a known boards file, a
+//! github enabled, named in a known boards file, a
 //! checkout it mounts at /repos/widgets whose origin names GitHub, and a
 //! stub gh first on `PATH`.
 //!
@@ -30,12 +30,6 @@ fn gh_sending() -> String {
 /// The remote a checkout names. Its own config sends git to a local bare
 /// repository in its place.
 pub(super) const ORIGIN: &str = "https://github.com/Octo/Widgets.git";
-/// A pattern a test's control refuses, and the control's path in the
-/// personal board.
-const PRIVATE: &str = r"acme-\d{3}";
-pub(super) const NAMES: &str = "/controls/names";
-/// The destination every check of the checkout names.
-pub(super) const TO: &str = "github:octo/widgets";
 
 pub(super) struct Desk {
     /// Holds the home, the checkout, the remote, the stub gh and the cache.
@@ -81,10 +75,12 @@ impl Desk {
             "commit": head,
         });
         desk.write("repos/widgets.json", &mount.to_string());
-        for plugin in ["controls", "boundary", "github"] {
-            let enabled = desk.run_in(desk.personal.workdir(), &["plugin", "enable", plugin], &[]);
-            assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
-        }
+        let enabled = desk.run_in(
+            desk.personal.workdir(),
+            &["plugin", "enable", "github"],
+            &[],
+        );
+        assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
         desk
     }
 
@@ -243,26 +239,6 @@ impl Desk {
         stdout.trim().to_owned()
     }
 
-    /// A raw `git push` in the checkout, as a shell would run it, so its
-    /// hook finds board: its exit code and stderr.
-    pub(super) fn push(&self, arguments: &[&str], extra: &[(&str, &str)]) -> (i32, String) {
-        self.push_in(&self.checkout(), arguments, extra)
-    }
-
-    pub(super) fn push_in(
-        &self,
-        at: &Path,
-        arguments: &[&str],
-        extra: &[(&str, &str)],
-    ) -> (i32, String) {
-        let arguments: Vec<&str> = ["push", "-q"]
-            .into_iter()
-            .chain(arguments.iter().copied())
-            .collect();
-        let (code, _, stderr) = self.process("git", at, &arguments, extra);
-        (code, stderr)
-    }
-
     /// Commits `message` in the checkout, changing `file` to `text`, or to
     /// the message when none is given, and returns the commit's full SHA.
     pub(super) fn commit_to(&self, message: &str, file: &str, text: Option<&str>) -> String {
@@ -399,56 +375,6 @@ impl Desk {
         record_in(&self.personal, path)
     }
 
-    /// A control that refuses [`PRIVATE`], and a boundary on octo's
-    /// repositories that checks `parts` of `actions` against it.
-    pub(super) fn refuse(&self, parts: &[&str], actions: &str) {
-        self.write("private/names.txt", &format!("{PRIVATE}\n"));
-        let control = json!({
-            "$type": "controls/control/v1",
-            "requirement": "A test.",
-            "purpose": "A test.",
-            "rule": {"check": "pattern", "file": "/private/names.txt", "quote": "match-only"},
-        });
-        self.write(&format!("{NAMES}.json"), &control.to_string());
-        let boundary = json!({
-            "$type": "boundary/boundary/v1",
-            "to": "github:octo/*",
-            "actions": [actions],
-            "checks": [{"control": NAMES, "parts": parts}],
-        });
-        self.write("boundaries/octo.json", &boundary.to_string());
-    }
-
-    /// A judged control on `parts` of every github action, and a stub agent
-    /// in the desk's home that reads its prompt, runs `script` and then
-    /// answers with no findings. Returns the agent's argv as
-    /// `BOARD_RULES_AGENT` takes it, naming a model so verdicts are kept.
-    pub(super) fn judged(&self, parts: &[&str], script: &str) -> String {
-        self.write("rubrics/plain.md", "Write plainly.\n");
-        let control = json!({
-            "$type": "controls/control/v1",
-            "requirement": "A test.",
-            "purpose": "A test.",
-            "rule": {"check": "judged", "rubric": "/rubrics/plain.md"},
-        });
-        self.write("controls/plain.json", &control.to_string());
-        let boundary = json!({
-            "$type": "boundary/boundary/v1",
-            "to": "github:*",
-            "actions": ["github.*"],
-            "checks": [{"control": "/controls/plain", "parts": parts}],
-        });
-        self.write("boundaries/octo.json", &boundary.to_string());
-        let agent = self.home().join("agent");
-        let findings = r#"{"findings": []}"#;
-        put_file(
-            &agent,
-            &format!("#!/bin/sh\ncat > /dev/null\n{script}\necho '{findings}'\n"),
-        );
-        executable(&agent);
-        json!([agent.display().to_string(), "--model", "stub-model-1"]).to_string()
-    }
-
     /// Makes the stub gh print `answer`, as JSON unless it is text, and
     /// `stderr`, and exit with `code`.
     pub(super) fn gh_answers(&self, answer: &Value, code: u8, stderr: &str) {
@@ -487,13 +413,6 @@ impl Desk {
             .map(str::to_owned)
             .collect()
     }
-}
-
-/// The digest of content sent to [`TO`], as the boundary's README defines
-/// it.
-pub(super) fn digest(action: &str, parts: &Value) -> String {
-    let content = json!({"action": action, "parts": parts, "to": TO});
-    board_model::Digest::of(content.to_string().as_bytes()).to_string()
 }
 
 /// The record at the logical `path` in `board`'s working tree, or `None`.

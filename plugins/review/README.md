@@ -142,24 +142,15 @@ subagent, and commit it.
   and the report it follows. A footer names the report and the pull request.
   Every `@` is followed by a zero-width joiner, so text an agent wrote from an
   untrusted diff mentions no one.
-- Has `boundary.check` in the personal board check the comment, as the
-  part `comment.body` of the action `github.comment` to
-  `github:<owner>/<repo>` in lower case, the action and part the github
-  plugin's `comment` uses, so a boundary that lists `github.*` checks it.
-  A comment the boundary refuses
-  fails with `review::boundary::refused`, which carries the boundary's
-  message, fields and hint, with its code in `fields.code`, and gh does not
-  run. A personal board that is not named, or that does not enable the
-  boundary plugin, fails with `review::board::refused`. The boundary's
-  judged rules read `BOARD_RULES_AGENT`, `ANTHROPIC_API_KEY` and
-  `CLAUDE_CODE_OAUTH_TOKEN` when Board has them.
+- Checks no boundary. A gh wrapper ahead of gh on `PATH`, such as the
+  boundary plugin's example (plugins/boundary/SKILL.md), checks the comment
+  before gh sends it.
 - Runs `gh pr comment <url> --body-file -` with the comment on
   stdin, then sets the report's `source` to the URL gh printed, and returns
   it as `comment` with `posted: true`. gh reads its login from its own
   config, or `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` when Board has
   them. Commit the report afterwards; `review.covered` skips a commit that
-  only sets, changes or removes a report's `source`. Last, it records the
-  comment's URL on the crossing with `boundary.record`.
+  only sets, changes or removes a report's `source`.
 - Fails with `review::gh::failed` when gh cannot start, runs past 40
   seconds, exits non-zero, or prints something other than a comment URL on
   the pull request. The message carries gh's stderr. The report is

@@ -1,0 +1,47 @@
+{
+  "additionalProperties": false,
+  "description": "`boundary/boundary/v2`: what must not reach a destination, checked by `boundary.check` against a pattern file kept outside the board.\n\nBoundaries live under `/boundaries/`. A destination entry matches without case, and a trailing `*` matches any rest.",
+  "properties": {
+    "$type": {
+      "const": "boundary/boundary/v2",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "except": {
+      "description": "Destinations under `to` that it leaves out, in the same form.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "patterns": {
+      "description": "The absolute path of the pattern file on this machine, one ripgrep regular expression per line.",
+      "pattern": "^/",
+      "type": "string"
+    },
+    "says": {
+      "description": "What must not reach the destination, for people.",
+      "minLength": 1,
+      "type": "string",
+      "x-board-prose": true
+    },
+    "to": {
+      "description": "The destinations it covers, such as github:octo/*.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "$type",
+    "to",
+    "says",
+    "patterns"
+  ],
+  "title": "BoundaryRecord",
+  "type": "object"
+}

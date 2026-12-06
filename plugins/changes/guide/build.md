@@ -52,7 +52,7 @@ board -C <board> github pr-create --change /changes/<name> \
   --title '<title>' --body "$(cat <board>/changes/<name>/pr.md)"
 ```
 
-It pushes through the boundary check, opens the pull request and attaches
+It pushes, opens the pull request and attaches
 it. When its output has `change_note`, run the command the note gives.
 Record any other GitHub issue or pull request with `board -C <board> github
 ref --ref <owner>/<repo>#<number>` and attach it with `--ticket` or

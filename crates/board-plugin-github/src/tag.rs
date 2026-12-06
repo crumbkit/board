@@ -1,5 +1,5 @@
 //! `tag`: a new annotated tag on GitHub at a commit on the default branch,
-//! made through GitHub's git data API once the boundary passes it. It never
+//! made through GitHub's git data API. It never
 //! moves or deletes a tag, and runs no git command that reads history.
 
 use std::path::Path;
@@ -11,15 +11,14 @@ use serde_json::{Value, json};
 
 use crate::gh;
 use crate::git::{error, run};
-use crate::parts::Parts;
-use crate::send::{Delivered, origin, output};
+use crate::send::{origin, output};
 
 /// The compare statuses that put the target on the default branch.
 const MERGED: [&str; 2] = ["behind", "identical"];
 /// What gh prints when GitHub refuses a ref because it exists.
 const REF_EXISTS: &str = "Reference already exists";
 
-/// Create a new annotated tag on GitHub, once the boundary passes it.
+/// Create a new annotated tag on GitHub.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "TagInput")]
@@ -40,23 +39,20 @@ pub(crate) struct TagInput {
 }
 
 /// The tag made: `sent` is its page on GitHub, `object` the tag object's
-/// SHA.
+/// SHA, and `note` how the checkout gets the tag.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "TagOutput")]
 pub(crate) struct Tagged {
-    digest: String,
-    crossing: String,
-    note: Option<String>,
+    note: String,
     sent: String,
     name: String,
     target: String,
     object: String,
 }
 
-/// Creates the tag, once the ref is free, the target is on the default
-/// branch and the boundary passes the tag's name, message, tagger and
-/// target.
+/// Creates the tag, once the ref is free and the target is on the default
+/// branch.
 pub(crate) fn tag(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let TagInput {
         name,
@@ -101,14 +97,6 @@ pub(crate) fn tag(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
             json!({"name": name, "target": target, "branch": branch, "status": status}),
         ));
     }
-    let parts = Parts::from([
-        ("tag.name".to_owned(), name.clone()),
-        ("tag.message".to_owned(), message.clone()),
-        ("tag.tagger_name".to_owned(), tagger_name.clone()),
-        ("tag.tagger_email".to_owned(), tagger_email.clone()),
-        ("tag.target".to_owned(), target.clone()),
-    ]);
-    let passed = place.check("tag", &parts)?;
     let body = json!({
         "tag": name,
         "message": message,
@@ -134,21 +122,12 @@ pub(crate) fn tag(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     if gh::post(host, &refs, &reference, Some(REF_EXISTS))?.is_none() {
         return Err(exists(&name, fields));
     }
-    let url = format!(
+    let sent = format!(
         "https://github.com/{}/releases/tag/{name}",
         place.repository()
     );
-    let Delivered {
-        digest,
-        crossing,
-        note,
-        sent,
-    } = place.sent(passed, url)?;
-    let fetch = format!("The checkout gets the tag with `git fetch origin tag {name}`.");
-    let note = Some(note.map_or(fetch.clone(), |note| format!("{note} {fetch}")));
+    let note = format!("The checkout gets the tag with `git fetch origin tag {name}`.");
     Ok(output(&Tagged {
-        digest,
-        crossing,
         note,
         sent,
         name,

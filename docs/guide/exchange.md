@@ -68,27 +68,27 @@ Before the sender writes anything, it checks the message against the
 boundaries in the owner's personal board:
 
 ```sh
-board --personal boundary covers --action exchange.request --to board:team --from /repos/notes
-echo '{"action": "exchange.request", "to": "board:team", "from": "/repos/notes",
-       "parts": {"subject": "<subject>", "body": "<body>"}}' | board --personal boundary check
+printf '%s\n\n%s\n' "<subject>" "<body>" | jq -Rs '{to: "board:team", text: .}' |
+  board --personal call boundary.check --stdin
 ```
 
-A reply uses the action `exchange.reply`. When no boundary covers the action,
-the sender writes nothing and records a `plans/question/v1` for the owner.
-When the check fails, the sender rewrites the text and checks again.
+A reply is checked the same way. When the output's `boundaries` is empty,
+no boundary covers the other board: the sender writes nothing and records a
+`plans/question/v1` for the owner. When the check refuses, the sender
+rewrites the text and checks again.
 
-The receiver checks a request with the action `exchange.receive` before it
-acts on it. When that check fails, the receiver replies `declined`, gives the
-refusal code, and quotes none of the request.
+The receiver checks a request the same way, with `to` naming its own
+board, before it acts on it. When that check refuses, the receiver replies
+`declined`, gives the refusal code, and quotes none of the request.
 
-A sample boundary that covers every exchange action with the team board:
+A sample boundary that covers the team board:
 
 ```json
 {
-  "$type": "boundary/boundary/v1",
-  "to": "board:team",
-  "actions": ["exchange.*"],
-  "checks": [{"rule": "/rules/boundary/no-private-names", "parts": ["*"]}]
+  "$type": "boundary/boundary/v2",
+  "to": ["board:team"],
+  "says": "No private names reach the team board.",
+  "patterns": "/Users/me/.config/board/boundaries/team.txt"
 }
 ```
 
@@ -107,7 +107,7 @@ write the copy again with the same id.
 
 ## The task that waits
 
-The task that waits on the crossing names the copies in its `refs`, which
+The task that waits on the exchange names the copies in its `refs`, which
 name files in the task's own repository only:
 
 ```sh
