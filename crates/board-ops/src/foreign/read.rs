@@ -215,8 +215,7 @@ impl Foreign<'_> {
             let (view, memory) = self.board.decided(self.cache)?;
             (self.board).run_within(&view, memory, MOUNTS, usize::MAX, None, INNER_QUERY_TIME)
         })
-        .map(|report| report.rows)
-        .unwrap_or_default();
+        .map_or_default(|report| report.rows);
         (rows.iter())
             .filter_map(|row| row.first()?.as_str()?.parse::<LogicalPath>().ok())
             .filter_map(|mount| {
