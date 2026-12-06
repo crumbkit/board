@@ -121,6 +121,15 @@
   refused with `board::plugin::no_capability`. The plugin's manifest names
   `runs` in `needs`, so `board plugin list` warns when a board enables evals
   without runs.
+- Board ships a lint plugin, a Starlark folder, that reports what in a
+  board needs tidying and refuses nothing. A board turns a lint on with a
+  `lint/lint/v1` record under `/lints/` naming the capability that runs it,
+  and `board call lint.run` lists each lint with its findings, or with why
+  it could not run. The first lint, `lint.handoffs`, finds a handoff over
+  8,000 bytes or with three or more dated headings. `board check` still
+  reports dangling references.
+- A record field can name a capability as `<plugin>.<capability>` with the
+  shared `CapabilityTarget` shape.
 - A record in a mount can name a target outside the mount through a
   foreign ref: a `board/foreign/v1` record at `/foreign/<slug>` in the
   mount's tree that holds the target's board URI, its blob and when that
