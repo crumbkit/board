@@ -11,7 +11,7 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
             "run `board plugin enable {plugin}`, which writes the schemas the plugin ships and adds it to `plugins` in `.board/board.json`"
         ),
         Code::PluginSchemaDiffers => format!(
-            "run `board plugin enable {plugin}`, which replaces the board's copy of the plugin's schemas"
+            "Board replaces a built-in plugin's schemas itself on the plugin's next call unless a record needs the board's copy; for a plugin installed in a plugins directory, run `board plugin enable {plugin}`, which replaces the board's copy"
         ),
         Code::PluginSchemaNewer => format!(
             "a newer Board wrote the board's copy of the {plugin} plugin's schema; install that Board or a later one"

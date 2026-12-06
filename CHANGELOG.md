@@ -30,6 +30,15 @@
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
+- Board refreshes a built-in plugin's schemas in a board when a release
+  changes or adds them: a call of the plugin, or a put of a record of one of
+  its types, writes each absent or stale copy, stamped with the running
+  release. A call commits the refresh alone as `Refresh the <plugin>
+  plugin's schemas`; a put adds it to its own commit. While a record in the
+  board admits only the older copy, nothing is replaced and the call
+  refuses `board::plugin::schema_differs` naming those records in
+  `fields.needed_by` and their count in `fields.needed`; editing them lets
+  the next call refresh. A copy a newer Board stamped is left.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its

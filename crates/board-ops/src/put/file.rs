@@ -61,10 +61,11 @@ impl Board {
         }
         let lock = self.repositories().lock(wait)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
-        let schemas = &mut Schemas::default();
+        let schemas = &mut Schemas::refreshing();
         let prepared = self.prepare_file(&lock, &mut view, schemas, path, expect, bytes)?;
         let message = format!("{BINARY_NAME} put {path}");
-        self.write_all(lock, &[prepared], &[], &message)
+        let prepared = schemas.beside(&lock, &mut view, vec![prepared])?;
+        self.write_all(lock, &prepared, &[], &message)
             .map_err(Failure::one)
     }
 

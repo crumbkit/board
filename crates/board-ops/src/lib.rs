@@ -25,6 +25,7 @@ mod plugins;
 mod put;
 mod query;
 mod read;
+mod refresh;
 mod refs;
 pub mod repo;
 mod search;
@@ -73,6 +74,7 @@ pub use crate::put::{
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};
+pub use crate::refresh::{NEEDED_LISTED, Needed, RefreshFailed};
 pub use crate::refs::{Absent, Fielded, Incoming, Missing, Outgoing, RefsError, RefsReport};
 pub use crate::search::{
     Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, TITLE_CHARS, compile,
