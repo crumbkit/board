@@ -65,7 +65,10 @@ program, `board query --json --all <sql>`, whose `sql` is a `pattern`
 placeholder matching `SELECT\s[^;]*`, because a Markdown file is not a
 record, so `board.records` cannot see its size or text, while the index's
 `entries.size` and `texts.body` can. `texts.body` holds the first 64 KiB of
-a file, so a dated heading past that is not counted.
+a file, so a dated heading past that is not counted. `entries.size` is null
+for a broken link, a file Board cannot read and a file a mounted partial
+clone has not fetched; such a handoff gets one finding that says it was not
+checked, and the others are still checked.
 
 ## Failures
 
@@ -77,6 +80,7 @@ a file, so a dated heading past that is not counted.
 | call | the capability is not enabled, or refuses | its entry carries the refusal's code and message; the run goes on |
 | call | a lint returns no `findings` list of `{path, says}` | its entry's failure is `lint::run::bad_findings` |
 | program | `board query` refuses lint.handoffs' SQL, or does not start | lint.handoffs refuses with `lint::query::failed` and the query's failure; lint.run reports it in that lint's entry |
+| check | the index does not know a handoff's size | lint.handoffs gives a finding that says the handoff was not checked, and checks the others |
 | program | the glob would put `;` in the SQL | Board refuses the placeholder with `board::plugin::program_input` before any process starts, which reaches lint.run as `lint::board::refused` |
 | run | `--lint` names no lint record | `lint::run::unknown_lint`, before any lint runs |
 | run | the call passes its ceiling | `run_deadline`, with no output; run one lint with `--lint` |

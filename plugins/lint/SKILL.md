@@ -60,4 +60,6 @@ A plugin that ships a lint says in its own skill which record to write.
 (8,000 by default), and one with at least `dated_headings` headings that
 carry a date written as `YYYY-MM-DD` (3 by default), which is how a handoff
 written as dated history reads. `glob` chooses the handoffs, an SQLite GLOB
-of logical paths, `/projects/*/handoff.md` by default.
+of logical paths, `/projects/*/handoff.md` by default. A handoff whose size
+Board does not know, such as a broken link, gets a finding that says it was
+not checked.

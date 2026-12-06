@@ -138,6 +138,42 @@ fn handoffs_finds_a_handoff_over_its_budget_or_with_three_dated_headings_and_not
     );
 }
 
+/// A handoff whose size the index does not know, here a link to nothing, is
+/// found as not checked, and the handoff over its budget after it is still
+/// found. Its twin, a link to a handoff within the budget, is not found.
+#[test]
+fn handoffs_says_a_handoff_of_unknown_size_is_not_checked_and_still_finds_the_others() {
+    let board = board();
+    board
+        .write("projects/fits/handoff.md", &handoff(&["# Fits"], 8_000))
+        .write("projects/over/handoff.md", &handoff(&["# Over"], 8_001));
+    let links = [
+        ("projects/gone/handoff.md", "missing.md"),
+        ("projects/linked/handoff.md", "../fits/handoff.md"),
+    ];
+    for (path, target) in links {
+        board.board.write(path, Item::Symlink(target));
+    }
+    let findings = json!([
+        {
+            "path": "/projects/gone/handoff.md",
+            "says": "was not checked, because Board does not know its size: its link is broken, or Board cannot read the file or has not fetched it",
+        },
+        {
+            "path": "/projects/over/handoff.md",
+            "says": "holds 8,001 bytes, over its budget of 8,000",
+        },
+    ]);
+    assert_eq!(
+        board.linted("lint.handoffs", &[]),
+        json!({"findings": findings})
+    );
+    board.write("lints/handoffs.json", &lint("lint.handoffs", &json!({})));
+    let ran = board.linted("lint.run", &[]);
+    assert_eq!(ran["failed"], 0, "{ran}");
+    assert_eq!(ran["lints"][0]["findings"], findings);
+}
+
 /// The input sets the glob and both limits, and a handoff found on both
 /// counts gives one finding for each.
 #[test]

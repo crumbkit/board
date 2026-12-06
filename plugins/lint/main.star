@@ -5,6 +5,8 @@
 
 LINT_TYPE = "lint/lint/v1"
 
+UNKNOWN_SIZE = "was not checked, because Board does not know its size: its link is broken, or Board cannot read the file or has not fetched it"
+
 NO_LINTS = "No lint is on: write a lint/lint/v1 record under /lints/ that names a lint's capability, such as lint.handoffs."
 
 def run(input):
@@ -124,6 +126,9 @@ def handoffs(input):
     findings = []
     for row in json.decode(out["stdout"])["data"]:
         path, size, text = row[0], row[1], row[2]
+        if size == None:
+            findings.append({"path": path, "says": UNKNOWN_SIZE})
+            continue
         if size > max_bytes:
             findings.append({
                 "path": path,
