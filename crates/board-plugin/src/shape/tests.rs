@@ -242,6 +242,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
         [
             "Actor",
             "BoardId",
+            "CapabilityTarget",
             "CodeName",
             "CommitName",
             "Date",
@@ -531,6 +532,44 @@ fn the_program_name_type_refuses_and_admits_exactly_what_its_schema_does() {
     // The manifest's `board_plugin::ProgramName` is this type.
     let manifest: crate::ProgramName = "git".parse::<ProgramName>().unwrap();
     assert_eq!(manifest.to_string(), "git");
+}
+
+/// A capability target is `<plugin>.<capability>`, as `board call` names
+/// one, with each name in lowercase letters, digits and `-`.
+#[test]
+fn a_capability_target_not_naming_a_plugin_and_capability_is_refused_and_its_twin_is_admitted() {
+    let code = refusal_of::<CapabilityTarget>();
+    let invalid = Some(board_model::Code::RecordInvalid);
+    for (refused, admitted) in TARGET_CASES {
+        assert_eq!((refused, code(json!(refused))), (refused, invalid));
+        assert_eq!((admitted, code(json!(admitted))), (admitted, None));
+    }
+}
+
+/// Each capability target the shape refuses, beside a twin it admits.
+const TARGET_CASES: [(&str, &str); 6] = [
+    ("lint", "lint.handoffs"),
+    ("lint.", "tasks.available"),
+    (".handoffs", "reading-list.due"),
+    ("Lint.handoffs", "v2.run"),
+    ("lint.handoffs.extra", "lint.run"),
+    ("lint.hand_offs", "a.b"),
+];
+
+/// `board call` and `board.call` parse a target with `call::Target`, which
+/// refuses and admits what the shape's schema does.
+#[test]
+fn the_call_target_parser_refuses_and_admits_exactly_what_the_capability_target_schema_does() {
+    for (refused, admitted) in TARGET_CASES {
+        assert!(
+            refused.parse::<crate::call::Target>().is_err(),
+            "{refused:?}"
+        );
+        assert!(
+            admitted.parse::<crate::call::Target>().is_ok(),
+            "{admitted:?}"
+        );
+    }
 }
 
 /// A repository is `owner/name`, as GitHub names it.

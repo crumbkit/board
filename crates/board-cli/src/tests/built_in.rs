@@ -856,6 +856,7 @@ mod evals;
 mod github;
 mod handoff;
 mod init;
+mod lint;
 mod not_enabled;
 mod plans;
 mod projects;

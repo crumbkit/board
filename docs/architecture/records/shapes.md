@@ -119,7 +119,7 @@ Built-in plugins generate schemas from structs with schemars, through
   out. Both are always inlined.
 - `Prose`, `Date`, `Timestamp`, `Url`, `Digest`, `Glob`, `LogicalGlob`, `Summary`,
   `SessionId`, `Slug`, `Person`, `ObjectId`, `CommitName`, `CodeName`, `DottedVersion`, `Remote`, `Repository`, `Subject`, `TypeName`,
-  `PathKey`, `PathTemplate`, `Pattern`, `ProgramName` and `HostPath` are shared string
+  `PathKey`, `PathTemplate`, `Pattern`, `ProgramName`, `CapabilityTarget` and `HostPath` are shared string
   shapes, and `Actor` and `Pinned` are shared object shapes. A `String` field takes one with
   `#[schemars(with = "Prose")]`, and a `urls` field with `#[schemars(with = "Vec<Url>")]`. `Digest` is `sha256:` and 64
   lowercase hex digits, such as an effect's id in a record. `Glob` is an SQLite GLOB pattern, which a
@@ -141,7 +141,9 @@ Built-in plugins generate schemas from structs with schemars, through
   expression in Rust's regex syntax, which only its reader compiles.
   `ProgramName` is a program a plugin declares: a file name `PATH` finds,
   such as `git`, other than `.` and `..`, or an absolute path other than
-  `/`; a manifest parses its `program` through the same type. `Remote` is a
+  `/`; a manifest parses its `program` through the same type. `CapabilityTarget`
+  is a capability as `board call` names it, `<plugin>.<capability>`, such as
+  `lint.handoffs`. `Remote` is a
   repository's identity form, as a `board/repo/v2` record holds it, such as
   `crumbkit/board` or `gitlab.com/example-org/app`.
 - `Actor` is who wrote or acted: `{session, program, person, agent}`, each part
