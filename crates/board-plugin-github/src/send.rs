@@ -1,23 +1,20 @@
-//! The actions that send content to GitHub: each collects its parts, has
-//! the boundary check them, and sends only on a pass. README.md names every
-//! part, so a boundary's globs can name them.
+//! The actions that send content to GitHub. Board checks no boundary
+//! here; the owner's pre-push hook and gh wrapper do, when installed
+//! (plugins/boundary/SKILL.md).
 
 use std::path::PathBuf;
 
-use board_ops::{Host, PluginError};
+use board_ops::{Elsewhere, Host, PluginError};
 use board_plugin::shape::Repository;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::aimed::{self, Aim};
-use crate::attach::attach;
-use crate::crossing::{self, Passed};
+use crate::attach::{attach, mount};
 use crate::gh;
 use crate::git;
-use crate::hook::{Handed, Pushing};
 use crate::objects::{Kind, Object, write};
-use crate::parts::{Parts, Skipped, push_parts};
 use crate::remote;
 
 /// Where a call sends from and to: the personal board, the checkout's root,
@@ -35,31 +32,6 @@ impl Origin<'_> {
     /// The repository as gh names it, such as octo/widgets.
     pub(crate) fn repository(&self) -> String {
         format!("{}/{}", self.owner, self.repo)
-    }
-
-    /// The destination the boundary matches, in lower case.
-    fn to(&self) -> String {
-        format!("github:{}", self.repository())
-    }
-
-    /// The boundary's check of the parts of `github.<action>`.
-    pub(crate) fn check(&self, action: &str, parts: &Parts) -> Result<Passed, PluginError> {
-        self.crossed(action, parts)
-    }
-
-    fn crossed(&self, action: &str, parts: &Parts) -> Result<Passed, PluginError> {
-        let action = format!("github.{action}");
-        let to = self.to();
-        let from = self.mount.as_deref();
-        crossing::check(&*self.personal, &action, &to, from, parts)
-    }
-
-    /// Records `result` on the crossing, and returns the output every action
-    /// shares.
-    pub(crate) fn sent(&self, passed: Passed, result: String) -> Result<Delivered, PluginError> {
-        crossing::record(&*self.personal, &passed.digest, &result)
-            .map_err(|error| sent_already(&result, error))?;
-        Ok(Delivered::of(passed, result))
     }
 
     /// Number `number` in the checkout's repository.
@@ -81,8 +53,8 @@ pub(crate) fn origin(host: &dyn Host) -> Result<Origin<'_>, PluginError> {
 /// [`origin`] for the checkout whose root is `top`.
 fn origin_at(host: &dyn Host, top: PathBuf) -> Result<Origin<'_>, PluginError> {
     let (owner, repo) = remote::repository(host, &top)?;
-    let personal = crossing::personal(host)?;
-    let mount = crossing::mount(&*personal, &top)?;
+    let personal = personal(host)?;
+    let mount = mount(&*personal, &top)?;
     Ok(Origin {
         host,
         personal,
@@ -93,30 +65,20 @@ fn origin_at(host: &dyn Host, top: PathBuf) -> Result<Origin<'_>, PluginError> {
     })
 }
 
-/// The crossing the boundary passed, and what GitHub returned for what was
-/// sent.
-///
-/// `note` says why nothing was checked, when no boundary covered the
-/// content. `sent` is what GitHub returned, also recorded on the crossing.
+/// The personal board, which merge reads a change's gate and the mount
+/// from, or `github::board::refused` when none is named or it cannot be
+/// opened.
+fn personal(host: &dyn Host) -> Result<Box<dyn Host + '_>, PluginError> {
+    host.board(&Elsewhere::Personal)
+        .map_err(|refusal| PluginError::board_refused("github", "--personal", &refusal))
+}
+
+/// What GitHub returned for what was sent.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "SentOutput")]
 pub(crate) struct Delivered {
-    pub(crate) digest: String,
-    pub(crate) crossing: String,
-    pub(crate) note: Option<String>,
     pub(crate) sent: String,
-}
-
-impl Delivered {
-    fn of(passed: Passed, sent: String) -> Self {
-        Self {
-            digest: passed.digest,
-            crossing: passed.crossing,
-            note: passed.note,
-            sent,
-        }
-    }
 }
 
 /// The branch pushed and the commits sent, oldest first; `sent` is git's
@@ -125,15 +87,9 @@ impl Delivered {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PushOutput")]
 pub(crate) struct Pushed {
-    digest: String,
-    crossing: String,
-    note: Option<String>,
     sent: String,
     branch: String,
     commits: Vec<String>,
-    /// The binary files left out of the diffs checked, because their bytes
-    /// are not text.
-    binary_skipped: Vec<Skipped>,
 }
 
 /// The pushed branch and the pull request opened from it; `sent` is its URL
@@ -143,13 +99,9 @@ pub(crate) struct Pushed {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PrCreateOutput")]
 pub(crate) struct Opened {
-    digest: String,
-    crossing: String,
-    note: Option<String>,
     sent: String,
     branch: String,
     commits: Vec<String>,
-    binary_skipped: Vec<Skipped>,
     number: u64,
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -163,21 +115,15 @@ pub(crate) struct Opened {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "IssueCreateOutput")]
 pub(crate) struct Filed {
-    digest: String,
-    crossing: String,
-    note: Option<String>,
     sent: String,
     number: u64,
     path: String,
 }
 
-/// What a push left: the check that passed, the branch, the commits and
-/// git's line.
+/// What a push left: the branch, the commits and git's line.
 struct Push {
-    passed: Passed,
     branch: String,
     commits: Vec<String>,
-    binary_skipped: Vec<Skipped>,
     line: String,
 }
 
@@ -190,91 +136,60 @@ fn branched(host: &dyn Host) -> Result<(Origin<'_>, String, String), PluginError
     Ok((origin_at(host, top)?, branch, head))
 }
 
-/// Checks the commits a push of `head` to `branch` would send, with `extra`
-/// parts, then pushes the commit checked. git's line is recorded at once,
-/// so the crossing says the commits left even when a later step fails.
+/// Pushes `head` to `branch` on origin and makes it the branch's upstream.
+/// `pr_create` says what was left undone when tracking fails after the
+/// push.
 fn pushed(
     place: &Origin<'_>,
     branch: String,
     head: &str,
-    action: Pushing,
-    extra: Parts,
+    pr_create: bool,
 ) -> Result<Push, PluginError> {
     let (host, top) = (place.host, &place.top);
     let have = git::advertised(host, top, "origin")?;
-    let (commits, mut parts, binary_skipped) = push_parts(host, top, &branch, head, &have)?;
-    parts.extend(extra.clone());
-    let passed = place
-        .check(action.capability(), &parts)
-        .map_err(|mut refusal| {
-            // So the person sees what was not scanned beside what failed.
-            refusal.fields.insert(
-                "binary_skipped".to_owned(),
-                serde_json::to_value(&binary_skipped).unwrap_or_default(),
-            );
-            refusal
-        })?;
-    let handed = Handed {
-        digest: passed.digest.clone(),
-        action,
-        parts: extra,
-    };
-    let line = git::push(host, top, &branch, head, &handed)?;
-    let pushed_already = |error| {
-        let lead = match action {
-            Pushing::Push => {
-                format!("{head} was already pushed to {branch} on origin, so do not push it again")
-            }
-            Pushing::PrCreate => format!(
+    let commits = git::outgoing(host, top, head, &have)?;
+    let line = git::push(host, top, &branch, head)?;
+    git::track(host, top, &branch).map_err(|error| {
+        let lead = if pr_create {
+            format!(
                 "{head} was pushed to {branch} on origin, but the pull request was not opened; \
                  run pr-create again to open it"
-            ),
+            )
+        } else {
+            format!("{head} was already pushed to {branch} on origin, so do not push it again")
         };
         after_sent(&lead, &line, error)
-    };
-    crossing::record(&*place.personal, &passed.digest, &line).map_err(pushed_already)?;
-    git::track(host, top, &branch).map_err(pushed_already)?;
+    })?;
     Ok(Push {
-        passed,
         branch,
         commits,
-        binary_skipped,
         line,
     })
 }
 
-/// Push the branch checked out to origin, once the boundary passes the
-/// commits it would send.
+/// Push the branch checked out to origin.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PushInput")]
 pub(crate) struct PushInput {}
 
-/// Pushes the branch checked out, once the boundary passes its name and
-/// each commit it would send.
+/// Pushes the branch checked out.
 pub(crate) fn push(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let PushInput {} = PluginError::read_input("github", "push", input)?;
     let (place, branch, head) = branched(host)?;
     let Push {
-        passed,
         branch,
         commits,
-        binary_skipped,
         line,
-    } = pushed(&place, branch, &head, Pushing::Push, Parts::new())?;
+    } = pushed(&place, branch, &head, false)?;
     Ok(output(&Pushed {
-        digest: passed.digest,
-        crossing: passed.crossing,
-        note: passed.note,
         sent: line,
         branch,
         commits,
-        binary_skipped,
     }))
 }
 
-/// Push the branch checked out and open a pull request from it, once the
-/// boundary passes both.
+/// Push the branch checked out and open a pull request from it.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PrCreateInput")]
@@ -296,8 +211,8 @@ pub(crate) struct PrCreateInput {
     change: Option<String>,
 }
 
-/// Pushes the branch and opens a pull request from it, once the boundary
-/// passes the commits, title and body, then attaches it to its change.
+/// Pushes the branch and opens a pull request from it, then attaches it to
+/// its change.
 pub(crate) fn pr_create(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let PrCreateInput {
         title,
@@ -307,17 +222,9 @@ pub(crate) fn pr_create(host: &dyn Host, input: &Value) -> Result<Value, PluginE
         change,
     } = PluginError::read_input("github", "pr-create", input)?;
     let (place, branch, head) = branched(host)?;
-    let extra = Parts::from([
-        ("pr.title".to_owned(), title.clone()),
-        ("pr.body".to_owned(), body.clone()),
-    ]);
     let Push {
-        passed,
-        branch,
-        commits,
-        binary_skipped,
-        ..
-    } = pushed(&place, branch, &head, Pushing::PrCreate, extra)?;
+        branch, commits, ..
+    } = pushed(&place, branch, &head, true)?;
     let repository = place.repository();
     let mut arguments: Vec<String> = ["pr", "create", "--repo", &repository, "--head", &branch]
         .into_iter()
@@ -348,24 +255,14 @@ pub(crate) fn pr_create(host: &dyn Host, input: &Value) -> Result<Value, PluginE
     };
     let (path, _) = write(host, &place.object(number), Kind::Pull, Some(&title))
         .map_err(|error| sent_already(&url, error))?;
-    let Delivered {
-        digest,
-        crossing,
-        note,
-        sent,
-    } = place.sent(passed, url)?;
     let (change, change_note) = match attach(host, &place.top, change.as_deref(), &branch, &path) {
         Ok(change) => (Some(change), None),
         Err(note) => (None, Some(note)),
     };
     Ok(output(&Opened {
-        digest,
-        crossing,
-        note,
-        sent,
+        sent: url,
         branch,
         commits,
-        binary_skipped,
         number,
         path,
         change,
@@ -373,8 +270,7 @@ pub(crate) fn pr_create(host: &dyn Host, input: &Value) -> Result<Value, PluginE
     }))
 }
 
-/// Change a pull request's title or body, once the boundary passes the new
-/// text.
+/// Change a pull request's title or body.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PrEditInput")]
@@ -401,8 +297,7 @@ pub(crate) struct PrEditInput {
     repo: Option<String>,
 }
 
-/// Changes a pull request's title or body, once the boundary passes the new
-/// text.
+/// Changes a pull request's title or body.
 pub(crate) fn pr_edit(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let PrEditInput {
         number,
@@ -415,21 +310,17 @@ pub(crate) fn pr_edit(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let aim = Aim::new(change.as_deref(), repo.as_deref());
     aimed::guard(host, "pr-edit", aim, &place.repository())?;
     let mut fields = serde_json::Map::new();
-    let mut parts = Parts::new();
     for (name, text) in [("title", title), ("body", body)] {
         if let Some(text) = text {
-            parts.insert(format!("pr.{name}"), text.clone());
             fields.insert(name.to_owned(), Value::from(text));
         }
     }
-    let passed = place.check("pr-edit", &parts)?;
     let endpoint = format!("repos/{}/pulls/{number}", place.repository());
-    let (_, url) = gh::send_json(host, "PATCH", &endpoint, &Value::Object(fields))?;
-    Ok(output(&place.sent(passed, url)?))
+    let (_, sent) = gh::send_json(host, "PATCH", &endpoint, &Value::Object(fields))?;
+    Ok(output(&Delivered { sent }))
 }
 
-/// Comment on a pull request or issue, once the boundary passes the
-/// comment.
+/// Comment on a pull request or issue.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "CommentInput")]
@@ -453,8 +344,7 @@ pub(crate) struct CommentInput {
     repo: Option<String>,
 }
 
-/// Comments on a pull request or issue, once the boundary passes the
-/// comment.
+/// Comments on a pull request or issue.
 pub(crate) fn comment(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let CommentInput {
         number,
@@ -465,14 +355,12 @@ pub(crate) fn comment(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let place = origin(host)?;
     let aim = Aim::new(change.as_deref(), repo.as_deref());
     aimed::guard(host, "comment", aim, &place.repository())?;
-    let parts = Parts::from([("comment.body".to_owned(), body.clone())]);
-    let passed = place.check("comment", &parts)?;
     let endpoint = format!("repos/{}/issues/{number}/comments", place.repository());
-    let (_, url) = gh::send_json(host, "POST", &endpoint, &json!({"body": body}))?;
-    Ok(output(&place.sent(passed, url)?))
+    let (_, sent) = gh::send_json(host, "POST", &endpoint, &json!({"body": body}))?;
+    Ok(output(&Delivered { sent }))
 }
 
-/// Open an issue in the checkout's repository, once the boundary passes it.
+/// Open an issue in the checkout's repository.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "IssueCreateInput")]
@@ -484,17 +372,11 @@ pub(crate) struct IssueCreateInput {
     body: String,
 }
 
-/// Opens an issue, once the boundary passes its title and body, and writes
-/// its record.
+/// Opens an issue and writes its record.
 pub(crate) fn issue_create(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let IssueCreateInput { title, body } =
         PluginError::read_input("github", "issue-create", input)?;
     let place = origin(host)?;
-    let parts = Parts::from([
-        ("issue.title".to_owned(), title.clone()),
-        ("issue.body".to_owned(), body.clone()),
-    ]);
-    let passed = place.check("issue-create", &parts)?;
     let endpoint = format!("repos/{}/issues", place.repository());
     let body = json!({"title": title, "body": body});
     let (answer, url) = gh::send_json(host, "POST", &endpoint, &body)?;
@@ -506,17 +388,8 @@ pub(crate) fn issue_create(host: &dyn Host, input: &Value) -> Result<Value, Plug
     };
     let (path, _) = write(host, &place.object(number), Kind::Issue, Some(&title))
         .map_err(|error| sent_already(&url, error))?;
-    let Delivered {
-        digest,
-        crossing,
-        note,
-        sent,
-    } = place.sent(passed, url)?;
     Ok(output(&Filed {
-        digest,
-        crossing,
-        note,
-        sent,
+        sent: url,
         number,
         path,
     }))

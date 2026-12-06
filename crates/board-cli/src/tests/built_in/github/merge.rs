@@ -1,6 +1,6 @@
-//! `merge`: gh squash-merges only after the change's land gate and the
-//! boundary pass, and the change then moves to done once GitHub says the
-//! pull request merged.
+//! `merge`: gh squash-merges only after the change's land gate passes,
+//! and the change then moves to done once GitHub says the pull request
+//! merged.
 
 use super::desk::{Desk, record_in};
 use super::*;
@@ -205,11 +205,7 @@ fn merge_of_a_change_in_land_squash_merges_its_head_and_moves_the_change_to_done
         )
     );
     assert_eq!(desk.record(CHANGE).unwrap()["phase"], "done");
-    let crossing = desk.record(result["crossing"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        (&crossing["action"], &crossing["result"]),
-        (&json!("github.merge"), &json!(PULL_URL))
-    );
+    assert_eq!(result.get("crossing"), None, "{result}");
 }
 
 /// A change in land whose plan closes the attached open task
@@ -265,7 +261,7 @@ fn merge_leaves_the_change_in_land_when_the_plan_no_longer_closes_an_open_task_a
 }
 
 #[test]
-fn a_merge_github_only_queued_records_the_crossing_and_leaves_the_change_in_land() {
+fn a_merge_github_only_queued_leaves_the_change_in_land() {
     let desk = Desk::new();
     change(&desk, "land", HEAD, TESTED);
     pulls(&desk, false);
@@ -279,8 +275,6 @@ fn a_merge_github_only_queued_records_the_crossing_and_leaves_the_change_in_land
         (&json!(PULL_URL), &json!(true), None)
     );
     assert_eq!(desk.record(CHANGE).unwrap()["phase"], "land");
-    let crossing = desk.record(result["crossing"].as_str().unwrap()).unwrap();
-    assert_eq!(crossing["result"], PULL_URL);
 }
 
 #[test]
@@ -319,42 +313,6 @@ fn merge_of_a_change_before_land_is_refused_and_runs_no_gh() {
         (&json!("github::merge::gate"), &json!("review"))
     );
     assert_eq!(desk.gh_calls(), 0);
-}
-
-#[test]
-fn merge_with_a_private_subject_or_body_is_refused_and_a_clean_one_is_sent() {
-    let desk = Desk::new();
-    desk.refuse(&["pr.*"], "github.*");
-    for (subject, body, part) in [
-        ("Fix acme-123", "Levers lift.", "pr.merge.subject"),
-        ("Add a lever", "For acme-123.", "pr.merge.body"),
-    ] {
-        let (ran, document) = desk.call(
-            "merge",
-            &merging(subject, body, &["--head", HEAD, "--repo", REPO]),
-        );
-        assert_eq!(ran.code, 1, "{document}");
-        assert_eq!(document["code"], "github::boundary::refused");
-        let parts: Vec<&Value> = (document["fields"]["failures"].as_array().unwrap().iter())
-            .map(|failure| &failure["part"])
-            .collect();
-        assert_eq!(parts, [&json!(part)]);
-    }
-    assert_eq!(desk.gh_calls(), 0);
-    pulls(&desk, true);
-    desk.gh_answers(&json!(""), 0, "");
-    let result = desk.output(
-        "merge",
-        &merging(
-            "Add a lever",
-            "Levers lift.",
-            &["--head", HEAD, "--repo", REPO],
-        ),
-    );
-    assert_eq!(
-        (&result["sent"], result.get("phase")),
-        (&json!(PULL_URL), None)
-    );
 }
 
 #[test]
@@ -476,11 +434,6 @@ fn merge_run_in_a_board_the_personal_board_mounts_lands_that_boards_change() {
     let argv = desk.gh_file("gh-merge-argv.txt");
     assert!(argv.lines().any(|line| line == HEAD), "{argv}");
     assert_eq!(record_in(&team, CHANGE).unwrap()["phase"], "done");
-    let crossing = desk.record(result["crossing"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        (&crossing["action"], &crossing["result"]),
-        (&json!("github.merge"), &json!(PULL_URL))
-    );
 }
 
 #[test]
@@ -787,33 +740,6 @@ fn a_gate_refusal_hint_names_each_missing_checks_remedy() {
     assert_eq!(ran.code, 1, "{document}");
     assert_eq!(document["code"], "github::merge::gate");
     assert_eq!(document["recovery"]["text"], json!(remedies.join("; ")));
-}
-
-#[test]
-fn a_defaulted_subject_or_body_that_fails_the_boundary_is_refused_and_a_clean_one_merges() {
-    let desk = Desk::new();
-    change(&desk, "land", HEAD, TESTED);
-    desk.refuse(&["pr.*"], "github.*");
-    for (title, body, part) in [
-        ("Fix acme-123", "Levers lift.", "pr.merge.subject"),
-        ("Add a lever", "For acme-123.", "pr.merge.body"),
-    ] {
-        desk.gh_also(&format!(
-            "if [ \"$1\" = api ]; then printf '%s' '{{\"merged\":true,\"title\":\"{title}\",\"body\":\"{body}\"}}'; exit 0; fi\n\
-             echo merge >> \"$here/gh-merges.txt\""
-        ));
-        let (ran, document) = desk.call("merge", &["--change", CHANGE]);
-        assert_eq!(ran.code, 1, "{document}");
-        assert_eq!(document["code"], "github::boundary::refused");
-        let parts: Vec<&Value> = (document["fields"]["failures"].as_array().unwrap().iter())
-            .map(|failure| &failure["part"])
-            .collect();
-        assert_eq!(parts, [&json!(part)]);
-    }
-    assert_eq!(merges(&desk), 0);
-    pulls(&desk, true);
-    desk.gh_answers(&json!(""), 0, "");
-    assert_eq!(desk.output("merge", &["--change", CHANGE])["phase"], "done");
 }
 
 #[test]

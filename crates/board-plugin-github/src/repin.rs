@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::{Map, json};
 
 use crate::git;
-use crate::hook::quoted;
+use crate::quoted;
 
 /// The code of every warning this module gives.
 const CODE: &str = "github::merge::mount";

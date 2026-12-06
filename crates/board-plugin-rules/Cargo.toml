@@ -28,9 +28,8 @@ toml.workspace = true
 [dev-dependencies]
 # The tests run runs.latest, which a zero rule calls, in process.
 board-plugin-runs.workspace = true
-# The report tests read boundaries, pull requests and decisions, whose
-# schemas these ship; review reports' schemas come from plugins/review.
-board-plugin-boundary.workspace = true
+# The report tests read pull requests and decisions, whose schemas these
+# ship; review reports' schemas come from plugins/review.
 board-plugin-plans.workspace = true
 board-scenario.workspace = true
 

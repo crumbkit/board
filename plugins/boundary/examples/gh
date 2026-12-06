@@ -1,0 +1,583 @@
+#!/bin/sh
+# An example gh wrapper that has `boundary.check` read what a gh call
+# sends to GitHub (plugins/boundary/SKILL.md). Put it in a directory ahead
+# of gh on PATH. It guards against sending text to the wrong repository by
+# mistake through ordinary gh and git settings; it is no defence against
+# someone who sets out to get around it. A call on the short list of reads
+# below runs at once. Every other call counts as a write: the wrapper
+# checks its arguments, and each file or stdin they name as a body, against
+# every GitHub repository the call may reach, including the one gh itself
+# says the checkout's calls go to, then runs the next gh on PATH with the
+# same arguments. It refuses a write when it cannot tell where the write
+# goes or cannot read what it sends. Edit it to suit: Board enforces
+# nothing.
+set -u
+set -f
+
+newline='
+'
+tab='	'
+
+# The next gh on PATH that is not this script.
+next=
+IFS_was=$IFS
+IFS=:
+for directory in $PATH; do
+  if [ -x "$directory/gh" ] && ! [ "$directory/gh" -ef "$0" ]; then
+    next=$directory/gh
+    break
+  fi
+done
+IFS=$IFS_was
+if [ -z "$next" ]; then
+  echo "gh: no other gh is on PATH" >&2
+  exit 127
+fi
+
+# Whether the call is a read: the command and subcommand are the first
+# two arguments and on the list below, or the call is `api` with no
+# field or input and no method but GET. Flags before the subcommand, an
+# alias such as `pr new` and anything not listed count as writes.
+reads() {
+  case $# in 0) return 0 ;; esac
+  case $1 in help | --help | -h) return 0 ;; esac
+  case "$1 ${2:-}" in
+    "--version " | "version ") return 0 ;;
+    "pr view" | "pr list" | "pr diff" | "pr checks" | "pr status") return 0 ;;
+    "issue view" | "issue list" | "issue status") return 0 ;;
+    "repo view" | "run view" | "run list" | "run watch" | "auth status") return 0 ;;
+    "api "*) ;;
+    *) return 1 ;;
+  esac
+  method=
+  for argument in "$@"; do
+    if [ "$method" = next ]; then
+      method=$argument
+      case $method in GET | get) ;; *) return 1 ;; esac
+    fi
+    case $argument in
+      --field* | --raw-field* | --input*) return 1 ;;
+      --method) method=next ;;
+      --method=*) case ${argument#*=} in GET | get) ;; *) return 1 ;; esac ;;
+      --*) ;;
+      -?*)
+        # A cluster of short flags, such as -iXPOST: -f and -F send a
+        # field, and -X takes the rest, or the next argument, as the
+        # method. A value attached to another letter is read as more
+        # flags, which can only make the call a write.
+        rest=${argument#-}
+        while [ -n "$rest" ]; do
+          letter=${rest%"${rest#?}"}
+          rest=${rest#?}
+          case $letter in
+            f | F) return 1 ;;
+            X)
+              if [ -z "$rest" ]; then
+                method=next
+              else
+                case ${rest#=} in GET | get) ;; *) return 1 ;; esac
+              fi
+              break
+              ;;
+          esac
+        done
+        ;;
+    esac
+  done
+  [ "$method" != next ]
+}
+
+config=${XDG_CONFIG_HOME:-$HOME/.config}/board/config.json
+if reads "$@" || ! [ -f "$config" ]; then
+  exec "$next" "$@"
+fi
+
+# gh's own commands, as gh 2.103 lists them. An alias or an extension
+# runs something this wrapper cannot see, so any other first argument is
+# refused.
+case $1 in
+  agent-task | alias | api | at | attestation | auth | browse | cache | codespace | completion | config | copilot | cs | discussion | ext | extension | extensions | gist | gpg-key | issue | label | licenses | org | pr | preview | project | release | repo | rs | ruleset | run | search | secret | skill | ssh-key | status | variable | workflow) ;;
+  *)
+    echo "gh: '$1' is not one of gh's own commands, so it may be an alias or an extension whose sends this wrapper cannot read, and it is refused; run the gh command it stands for, or add it to the list in this wrapper" >&2
+    exit 1
+    ;;
+esac
+command=$1
+
+for program in board jq git; do
+  if ! command -v "$program" > /dev/null 2>&1; then
+    echo "gh: $program is not on PATH, so this write was not checked and is refused" >&2
+    exit 1
+  fi
+done
+
+text=$(mktemp) || exit 1
+stdin=$(mktemp) || exit 1
+destinations=$(mktemp) || exit 1
+urls=$(mktemp) || exit 1
+trap 'rm -f "$text" "$stdin" "$destinations" "$urls"' EXIT
+read_stdin=
+
+cannot_tell() {
+  echo "gh: cannot tell which GitHub repository this write goes to, so it is refused; $1" >&2
+  exit 1
+}
+
+# `?` when the text mentions GitHub, so it may name a repository this
+# script cannot read; nothing otherwise.
+mentions() {
+  case $1 in *[Gg][Ii][Tt][Hh][Uu][Bb]*) echo '?' ;; esac
+}
+
+# The owner/repo, in lower case, that a GitHub URL names, in any spelling
+# gh reads: an http, https, git, ssh, git+ssh, ssh+git or git+https URL,
+# or an scp-style [user@]host:path, with the scheme and host in any case,
+# any user, port 22 or 443, and a host of github.com or any name under it,
+# as gh reads www.github.com. An ssh host is first resolved as
+# `ssh -G <host>` resolves an alias, as gh does. With `rest`, the path may
+# go on past the repository, as in a pull request URL. Prints nothing for
+# another host, and `?` for a URL that mentions GitHub in a form not read
+# here, an ssh host that cannot be resolved, or a path that is not
+# owner/repo.
+repository() {
+  case $1 in
+    *://*)
+      scheme=$(printf '%s' "${1%%://*}" | tr '[:upper:]' '[:lower:]')
+      address=${1#*://}
+      host=${address%%/*}
+      case $address in */*) path=${address#*/} ;; *) path= ;; esac
+      ;;
+    *:*)
+      scheme=scp
+      host=${1%%:*}
+      path=${1#*:}
+      case $host in '' | */*) mentions "$1"; return ;; esac
+      ;;
+    *) mentions "$1"; return ;;
+  esac
+  host=${host##*@}
+  port=
+  case $host in *:*) port=${host##*:}; host=${host%:*} ;; esac
+  case $scheme in
+    ssh | git+ssh | ssh+git | scp)
+      case $host in '' | -*) echo '?'; return ;; esac
+      host=$(ssh -G -- "$host" 2> /dev/null | sed -n 's/^hostname //p')
+      [ -n "$host" ] || { echo '?'; return; }
+      ;;
+    http | https | git | git+https) ;;
+    *) mentions "$1"; return ;;
+  esac
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  case $host in
+    github.com | *.github.com) ;;
+    *) mentions "$1"; return ;;
+  esac
+  case $port in '' | 22 | 443) ;; *) echo '?'; return ;; esac
+  path=${path%%\?*}
+  path=${path%%#*}
+  while :; do
+    case $path in /*) path=${path#/} ;; *) break ;; esac
+  done
+  if [ -n "${2:-}" ]; then
+    case $path in */*/*) path=${path%"/${path#*/*/}"} ;; esac
+  fi
+  path=${path%/}
+  path=${path%.git}
+  case $path in
+    */*/* | *[!A-Za-z0-9._/-]*) echo '?' ;;
+    [A-Za-z0-9]*/?*) printf '%s\n' "$path" | tr '[:upper:]' '[:lower:]' ;;
+    *) echo '?' ;;
+  esac
+}
+
+# The repository a --repo, -R or GH_REPO value, or gh's own answer, names:
+# a URL, [HOST/]OWNER/REPO or OWNER/REPO; `?` for one not read here.
+named() {
+  case $1 in
+    *://* | *@*) found=$(repository "$1") ;;
+    */*/*) found=$(repository "https://$1") ;;
+    *) found=$(repository "https://github.com/$1") ;;
+  esac
+  printf '%s\n' "${found:-?}"
+}
+
+# Whether an argument is a URL: a scheme and :// with no white space, or
+# git@host:path.
+is_url() {
+  case $1 in
+    *" "* | *"$tab"* | *"$newline"*) return 1 ;;
+    git@*:*) return 0 ;;
+    *://*) ;;
+    *) return 1 ;;
+  esac
+  case ${1%%://*} in '' | *[!A-Za-z0-9+.-]*) return 1 ;; esac
+}
+
+# The text of a file the call sends; `-` is stdin, which is kept to hand
+# on to gh.
+body_file() {
+  if [ "$1" = - ]; then
+    if [ -z "$read_stdin" ]; then
+      cat > "$stdin"
+      read_stdin=1
+    fi
+    cat "$stdin" >> "$text"
+  elif ! cat -- "$1" >> "$text" 2> /dev/null; then
+    echo "gh: cannot read $1, which this write sends, so it is refused" >&2
+    exit 1
+  fi
+}
+
+# The text a base64 value stands for, added to what is checked; a value
+# jq cannot decode is refused.
+decoded() {
+  printf '%s' "$1" | jq -Rrs 'gsub("\\s"; "") | @base64d' >> "$text" 2> /dev/null || {
+    echo "gh: the content this write sends is not base64 this wrapper can decode, so it is refused" >&2
+    exit 1
+  }
+}
+
+# An api or workflow field, key=value. A typed field (-F, --field) reads
+# a value of @file from the file and @- from stdin. The content field of a
+# write to the contents or git blobs API is base64, and is decoded.
+field() {
+  value=${1#*=}
+  if [ "$2" = typed ]; then
+    case $value in
+      @-) body_file -; value=$(cat "$stdin") ;;
+      @*) body_file "${value#@}"; value=$(cat -- "${value#@}") ;;
+    esac
+  fi
+  case $1 in content=*) [ -z "$base64" ] || decoded "$value" ;; esac
+}
+
+# -F names a body or notes file, except in api and workflow, where it is
+# a typed field.
+capital_f() {
+  case $command in api | workflow) field "$1" typed ;; *) body_file "$1" ;; esac
+}
+
+# An api body, a file or `-` for stdin. The content field of a JSON body
+# to the contents or git blobs API is base64, and is decoded.
+input() {
+  body_file "$1"
+  if [ -n "$base64" ]; then
+    source=$1
+    [ "$source" != - ] || source=$stdin
+    content=$(jq -r 'if type == "object" and has("content") then .content else empty end' < "$source" 2> /dev/null) ||
+      content='not JSON'
+    [ -z "$content" ] || decoded "$content"
+  fi
+}
+
+# A file a release or gist write uploads, which gh reads itself. gh reads
+# a release asset's name up to its first `#`, after which comes a label,
+# and expands a gist file pattern itself, which this wrapper refuses
+# rather than expand.
+upload() {
+  file=$1
+  if [ "$command" = release ]; then
+    file=${1%%#*}
+    [ -n "$file" ] || file=$1
+  fi
+  if [ -f "$file" ]; then
+    body_file "$file"
+  elif [ -e "$file" ] && ! [ -d "$file" ]; then
+    echo "gh: $file is not a regular file this wrapper can read and hand on, so this write is refused" >&2
+    exit 1
+  elif [ "$command" = gist ]; then
+    case $file in
+      *\** | *\?* | *\[*)
+        echo "gh: gh expands the gist file pattern $file itself, so this wrapper cannot read what it sends and refuses it; name each file" >&2
+        exit 1
+        ;;
+    esac
+  fi
+}
+
+copies() {
+  echo "gh: $1 copies text this wrapper does not read, such as commit or tag messages, so it is refused; pass the text with --title and --body, or --notes" >&2
+  exit 1
+}
+
+# The endpoint of an api call: its second argument that is not a flag or
+# a flag's value. A write to the contents or git blobs API sends base64.
+api_endpoint=
+api_path=
+base64=
+if [ "$command" = api ]; then
+  skip=
+  seen=
+  for argument in "$@"; do
+    if [ -n "$skip" ]; then
+      skip=
+      continue
+    fi
+    case $argument in
+      --method | --header | --field | --raw-field | --input | --jq | --template | --preview | --hostname | --cache) skip=1 ;;
+      --*) ;;
+      -?*)
+        rest=${argument#-}
+        while [ -n "$rest" ]; do
+          letter=${rest%"${rest#?}"}
+          rest=${rest#?}
+          case $letter in
+            X | H | f | F | q | t | p)
+              [ -n "$rest" ] || skip=1
+              break
+              ;;
+          esac
+        done
+        ;;
+      *)
+        if [ -z "$seen" ]; then seen=1; else
+          api_endpoint=$argument
+          break
+        fi
+        ;;
+    esac
+  done
+  api_path=${api_endpoint#http*://api.github.com}
+  api_path=${api_path#/}
+  case $api_path in repos/*/contents* | repos/*/git/blobs*) base64=1 ;; esac
+fi
+
+# Every argument, the text of each file a flag names, and each
+# repository the arguments name: --repo and -R in every spelling, any
+# GitHub URL, an api endpoint under repos/, and any argument shaped like
+# owner/repo or host/owner/repo, such as `gh repo create octo/widgets`.
+# Reading too many repositories only adds checks. `explicit` records that
+# an argument names the repository gh writes to.
+repo=${GH_REPO:-}
+explicit=
+if [ -n "$repo" ]; then
+  named "$repo" >> "$destinations"
+fi
+pending=
+for argument in "$@"; do
+  printf '%s\n' "$argument" >> "$text"
+  case $pending in
+    repo) named "$argument" >> "$destinations"; repo=$argument ;;
+    body) body_file "$argument" ;;
+    input) input "$argument" ;;
+    typed) field "$argument" typed ;;
+    raw) field "$argument" raw ;;
+    F) capital_f "$argument" ;;
+  esac
+  pending=
+  case $argument in
+    --repo) pending=repo ;;
+    --repo=*) named "${argument#*=}" >> "$destinations"; repo=${argument#*=} ;;
+    --body-file | --notes-file | --recover) pending=body ;;
+    --body-file=* | --notes-file=* | --recover=*) body_file "${argument#*=}" ;;
+    --input) pending=input ;;
+    --input=*) input "${argument#*=}" ;;
+    --field) pending=typed ;;
+    --field=*) field "${argument#*=}" typed ;;
+    --raw-field) pending=raw ;;
+    --raw-field=*) field "${argument#*=}" raw ;;
+    --*) ;;
+    -?*)
+      # A cluster of short flags, such as -cR octo/widgets: -R and -F, and
+      # -f in api and workflow, take the rest of the cluster, or the next
+      # argument, as their value. Every other letter is read as a flag
+      # that takes none, so a value attached to one is read as more flags,
+      # which can only add checks.
+      rest=${argument#-}
+      while [ -n "$rest" ]; do
+        letter=${rest%"${rest#?}"}
+        rest=${rest#?}
+        case $letter in
+          R)
+            if [ -z "$rest" ]; then pending=repo; else
+              named "${rest#=}" >> "$destinations"
+              repo=${rest#=}
+            fi
+            break
+            ;;
+          F)
+            if [ -z "$rest" ]; then pending=F; else capital_f "${rest#=}"; fi
+            break
+            ;;
+          f)
+            case $command in
+              api | workflow)
+                if [ -z "$rest" ]; then pending=raw; else field "${rest#=}" raw; fi
+                break
+                ;;
+            esac
+            ;;
+        esac
+      done
+      ;;
+    *)
+      under=${argument#http*://api.github.com}
+      under=${under#/}
+      case $under in
+        repos/\{owner\}/\{repo\} | repos/\{owner\}/\{repo\}/* | repos/:owner/:repo | repos/:owner/:repo/*) ;;
+        repos/*/*)
+          repository "https://github.com/${under#repos/}" rest >> "$destinations"
+          explicit=1
+          ;;
+        *)
+          case $argument in http*://api.github.com/*) continue ;; esac
+          if is_url "$argument"; then
+            found=$(repository "$argument" rest)
+            if [ -n "$found" ]; then
+              printf '%s\n' "$found" >> "$destinations"
+              explicit=1
+              case $argument in */pull/* | */issues/*) printf '%s\n' "$found" >> "$urls" ;; esac
+            fi
+          elif printf '%s\n' "$argument" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+'; then
+            named "$argument" >> "$destinations"
+          elif printf '%s\n' "$argument" | grep -Eiqx '([a-z0-9-]+\.)*github\.com/[a-z0-9._-]+/[a-z0-9._-]+'; then
+            named "$argument" >> "$destinations"
+          fi
+          ;;
+      esac
+      ;;
+  esac
+done
+
+# Text gh copies from somewhere this wrapper does not read: the commit
+# messages `pr create --fill` copies, and the tag message
+# `release create --notes-from-tag` copies.
+case $command in
+  pr)
+    creating=
+    for argument in "$@"; do
+      case $argument in create | new) creating=1 ;; esac
+    done
+    if [ -n "$creating" ]; then
+      for argument in "$@"; do
+        case $argument in
+          --fill | --fill=* | --fill-first | --fill-first=* | --fill-verbose | --fill-verbose=*) copies "pr create $argument" ;;
+          --*) ;;
+          -*f*) copies "pr create $argument" ;;
+        esac
+      done
+    fi
+    ;;
+  release)
+    for argument in "$@"; do
+      case $argument in --notes-from-tag | --notes-from-tag=*) copies "release create $argument" ;; esac
+    done
+    ;;
+esac
+
+# The files a release or gist write uploads, which gh reads itself: each
+# argument from the third on that is not a flag or a flag's value, and
+# stdin for a gist created from no file or from `-`.
+case $command in
+  release | gist)
+    position=0
+    subcommand=
+    files=
+    skip=
+    for argument in "$@"; do
+      if [ -n "$skip" ]; then
+        skip=
+        continue
+      fi
+      case $command$argument in
+        gist-d | gist--desc | gist-f | gist--filename | gist-r | gist--remove) skip=1; continue ;;
+        release-t | release--title | release-n | release--notes | release-F | release--notes-file) skip=1; continue ;;
+        release--target | release--discussion-category | release--notes-start-tag | release-R | release--repo) skip=1; continue ;;
+        gist-) files=1; body_file -; continue ;;
+      esac
+      case $argument in -*) continue ;; esac
+      position=$((position + 1))
+      case $position in
+        1) ;;
+        2) subcommand=$argument ;;
+        *)
+          case "$command $subcommand" in
+            "gist create" | "gist new" | "gist edit" | "release create" | "release new" | "release upload")
+              files=1
+              upload "$argument"
+              ;;
+          esac
+          ;;
+      esac
+    done
+    case "$command $subcommand" in
+      "gist create" | "gist new") [ -n "$files" ] || body_file - ;;
+    esac
+    ;;
+esac
+
+# A pull request or issue URL and the repository --repo or GH_REPO names
+# must agree.
+if [ -n "$repo" ]; then
+  mine=$(named "$repo")
+  while read -r url; do
+    if [ "$url" != "$mine" ]; then
+      echo "gh: the URL names $url and --repo or GH_REPO names $mine; they disagree, so this write is refused" >&2
+      exit 1
+    fi
+  done < "$urls"
+fi
+
+# An api write must name its repository: an endpoint under
+# repos/<owner>/<repo>, the {owner}/{repo} placeholders gh fills from the
+# checkout, or graphql with GH_REPO set, because a GraphQL write names its
+# target by ID.
+if [ "$command" = api ]; then
+  case $api_path in
+    graphql)
+      [ -n "${GH_REPO:-}" ] || cannot_tell "a GraphQL write names its target by ID; set GH_REPO=<owner>/<repo>"
+      ;;
+    repos/?*/?*) ;;
+    *) cannot_tell "the api endpoint '$api_endpoint' names no repository; write to repos/<owner>/<repo>/..." ;;
+  esac
+fi
+
+# In a checkout, every fetch and push URL of every remote, because gh may
+# pick any remote, and the repository gh itself says the checkout's calls
+# go to, which `gh repo set-default`, a push URL or an ssh host alias may
+# decide. When gh cannot say, a write that names no repository is
+# refused.
+if git rev-parse --git-dir > /dev/null 2>&1; then
+  remotes=$(git remote) || cannot_tell "git cannot list this checkout's remotes"
+  for remote in $remotes; do
+    fetch=$(git remote get-url --all "$remote") || cannot_tell "git cannot read the URL of remote $remote"
+    push=$(git remote get-url --push --all "$remote") || cannot_tell "git cannot read the push URL of remote $remote"
+    IFS=$newline
+    for url in $fetch$newline$push; do
+      IFS=$IFS_was
+      repository "$url" >> "$destinations"
+    done
+    IFS=$IFS_was
+  done
+  if [ -z "${GH_REPO:-}" ]; then
+    if resolved=$(GH_PROMPT_DISABLED=1 "$next" repo view --json nameWithOwner --jq .nameWithOwner 2> /dev/null); then
+      named "$resolved" >> "$destinations"
+    elif [ -z "$repo$explicit" ]; then
+      cannot_tell "gh cannot say which repository this checkout's calls go to (gh repo view says why); pass --repo <owner>/<repo>"
+    fi
+  fi
+fi
+if grep -qx '?' "$destinations"; then
+  cannot_tell "an argument or remote names GitHub in a form this wrapper cannot read; pass --repo <owner>/<repo>"
+fi
+if ! grep -q . "$destinations"; then
+  cannot_tell "pass --repo <owner>/<repo>"
+fi
+
+for repo in $(grep . "$destinations" | sort -u); do
+  to=github:$repo
+  jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
+    board --personal call boundary.check --stdin > /dev/null || {
+      echo "gh: the boundary refused this write to $to; gh did not run" >&2
+      exit 1
+    }
+done
+
+# exec skips the EXIT trap, so the temporary files go first; gh reads the
+# copy of stdin through the descriptor opened before it was removed.
+if [ -n "$read_stdin" ]; then
+  exec < "$stdin"
+fi
+rm -f "$text" "$stdin" "$destinations" "$urls"
+trap - EXIT
+exec "$next" "$@"

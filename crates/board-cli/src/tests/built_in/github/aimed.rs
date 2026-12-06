@@ -1,6 +1,6 @@
 //! `pr-edit`, `comment` and `merge` name the repository they reach with
-//! `--change` or `--repo`, and refuse before the boundary check and before
-//! gh runs when neither is given or the one named is not the checkout's.
+//! `--change` or `--repo`, and refuse before gh runs when neither is given
+//! or the one named is not the checkout's.
 
 use super::desk::Desk;
 use super::merge::{CHANGE, HEAD, REPO, TESTED, change, merging, pulls};
@@ -71,11 +71,6 @@ fn refused_as(desk: &Desk, capability: &str, flags: &[&str], code: &str) -> Valu
     document
 }
 
-/// How many crossings the personal board holds.
-fn crossings(desk: &Desk) -> usize {
-    std::fs::read_dir(desk.personal.workdir().join("crossings")).map_or(0, Iterator::count)
-}
-
 #[test]
 fn pr_edit_comment_and_merge_naming_no_repository_are_refused_unnamed_and_with_the_checkouts_repo_send()
  {
@@ -88,12 +83,6 @@ fn pr_edit_comment_and_merge_naming_no_repository_are_refused_unnamed_and_with_t
             hint.contains("--change /changes/<name>") && hint.contains("--repo <owner>/<name>"),
             "{capability}: {document}"
         );
-        assert_eq!(
-            crossings(&desk),
-            0,
-            "{capability}: a refused call wrote a crossing"
-        );
-
         sends(&desk, capability, &with(&flags, &["--repo", REPO]));
     }
 }

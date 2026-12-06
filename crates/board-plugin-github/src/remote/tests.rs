@@ -304,67 +304,6 @@ impl Host for Real {
     }
 }
 
-fn found(host: &Real, at: &Path, remote: &str, url: &str, via: Via) -> Vec<String> {
-    destinations(host, at, remote, url, via).unwrap()
-}
-
-#[test]
-fn a_push_to_a_github_url_goes_there_and_to_the_remote_as_configured() {
-    let host = real();
-    let at = host.repository();
-    let other = "https://github.com/octo/other.git";
-    assert_eq!(
-        found(&host, &at, "origin", other, Via::Push),
-        ["github:octo/other", "github:octo/widgets"]
-    );
-    assert_eq!(
-        found(&host, &at, "origin", "/srv/widgets.git", Via::Push),
-        ["github:octo/widgets"]
-    );
-}
-
-#[test]
-fn a_push_url_unlike_the_fetch_url_names_the_push_url_for_a_push_and_the_fetch_url_for_gh() {
-    let host = real();
-    let at = host.repository();
-    let covered = [
-        "remote",
-        "set-url",
-        "--push",
-        "origin",
-        "git@github.com:octo/covered.git",
-    ];
-    host.git(&at, &covered);
-    assert_eq!(
-        found(&host, &at, "origin", "/srv/covered.git", Via::Push),
-        ["github:octo/covered"]
-    );
-    assert_eq!(
-        found(&host, &at, "origin", "", Via::Gh),
-        ["github:octo/widgets"]
-    );
-    assert_eq!(
-        found(&host, &at, "origin", "", Via::Push),
-        ["github:octo/covered"]
-    );
-}
-
-#[test]
-fn a_push_to_another_host_goes_to_no_github_repository_and_one_to_github_does() {
-    let host = real();
-    let at = host.repository();
-    let elsewhere = "https://gitlab.example/o/w.git";
-    host.git(&at, &["remote", "add", "elsewhere", elsewhere]);
-    assert_eq!(
-        found(&host, &at, "elsewhere", elsewhere, Via::Push),
-        Vec::<String>::new()
-    );
-    assert_eq!(
-        found(&host, &at, "origin", "", Via::Push),
-        ["github:octo/widgets"]
-    );
-}
-
 #[test]
 fn gits_own_ssh_command_makes_an_alias_unreadable_and_leaves_github_plain() {
     let host = real();

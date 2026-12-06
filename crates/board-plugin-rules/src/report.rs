@@ -74,13 +74,11 @@ pub(crate) fn report(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
         uncommitted: place.uncommitted(host),
         commit,
     };
-    let bodies = links::bodies(host, &place, &repository.name, &mut refused)?;
     let home = findings::Home::of(&place, &repository.name);
     let reading = Reading {
         scope: &scope,
         place: &place,
         root: &imposed,
-        bodies: &bodies,
         home: &home,
     };
     let (mut rules, imposed_set) = imposed_rows(host, &reading, &mut refused)?;
@@ -209,21 +207,17 @@ impl Compared {
 }
 
 /// What [`imposed_rows`] reads by: the path reported on, where the
-/// repository lies, the imposed set's root, and the rules a boundary
-/// reaching the repository checks.
+/// repository lies, and the imposed set's root.
 struct Reading<'a> {
     scope: &'a LogicalPath,
     place: &'a Place,
     root: &'a LogicalPath,
-    bodies: &'a BTreeSet<String>,
     home: &'a findings::Home<'a>,
 }
 
 /// The imposed rules' rows, each that reaches the repository measured as
 /// `check` measures it, and the imposed set by path below its root. A rule
-/// reaches the repository when it reaches a file there or a boundary that
-/// reaches the repository checks it; one that only a boundary reaches is
-/// `written`.
+/// reaches the repository when it reaches a file there.
 fn imposed_rows(
     host: &dyn Host,
     reading: &Reading,
@@ -233,7 +227,6 @@ fn imposed_rows(
         scope,
         place,
         root,
-        bodies,
         home,
     } = *reading;
     let in_set = |logical: &str| logical.parse().is_ok_and(|path| under(&path, root));
@@ -255,7 +248,6 @@ fn imposed_rows(
             || reached.unnamed.contains_key(logical)
             || exists.iter().any(|rule| rule == logical)
     };
-    let checked_by_a_boundary = |logical: &str| bodies.contains(logical);
     // Under the root `check` lists every rule; the report lists only those that reach a file.
     let applying: Vec<&String> = (measured.keys())
         .filter(|logical| touches_a_file(logical))
@@ -277,9 +269,7 @@ fn imposed_rows(
         rows.push(zero_row(place, control, &zeroed, Source::Imposed, refused));
     }
     let shown: BTreeSet<String> = rows.iter().map(|row| row.id.clone()).collect();
-    let bodied = (measured.keys()).filter(|logical| checked_by_a_boundary(logical));
-    let listed: BTreeSet<&String> = applying.into_iter().chain(bodied).collect();
-    for logical in listed {
+    for logical in applying {
         if !shown.contains(logical) {
             rows.push(Row::of(logical, Source::Imposed, Some(&measured[logical])));
         }
@@ -304,14 +294,8 @@ fn imposed_rows(
         });
         rows.push(row);
     }
-    for row in &mut rows {
-        if checked_by_a_boundary(&row.id) {
-            row.targets.push(Target::Body);
-        }
-    }
     rows.sort_by(|one, other| one.id.cmp(&other.id));
-    let in_reach = |logical: &str| touches_a_file(logical) || checked_by_a_boundary(logical);
-    let set = imposed_set(root, &measured, &kept, unreadable.keys(), &in_reach);
+    let set = imposed_set(root, &measured, &kept, unreadable.keys(), &touches_a_file);
     Ok((rows, set))
 }
 

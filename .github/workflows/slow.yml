@@ -150,6 +150,8 @@ jobs:
           path: ~/.cache/install-gitleaks
           key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
+      # boundary.check runs ripgrep, and its tests need it on PATH.
+      - run: bin/install-rg
       - run: bin/lint rust
       - run: bin/test rust && bin/test doc
 
@@ -223,6 +225,8 @@ jobs:
           path: ~/.cache/install-gitleaks
           key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
+      # boundary.check runs ripgrep, and its tests need it on PATH.
+      - run: bin/install-rg
       - id: diff
         run: |
           git diff --end-of-options "$BASE...HEAD" -- '*.rs' > changes.diff
@@ -332,6 +336,8 @@ jobs:
           path: ~/.cache/install-gitleaks
           key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
+      # boundary.check runs ripgrep, and its tests need it on PATH.
+      - run: bin/install-rg
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: mutants-misses-caught

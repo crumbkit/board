@@ -99,6 +99,35 @@
   refuses `board::plugin::schema_differs` naming those records in
   `fields.needed_by` and their count in `fields.needed`; editing them lets
   the next call refresh. A copy a newer Board stamped is left.
+- The boundary plugin is a shipped Starlark folder that only documents a
+  boundary and checks text against it. A `boundary/boundary/v2` record
+  under `/boundaries/` names the destinations it covers (`to`, `except`),
+  says what must not reach them, and gives the absolute path of a pattern
+  file outside the board. `boundary.check` takes `to` and `text` and runs
+  ripgrep with each covering boundary's file over the text. A match refuses
+  with `boundary::check::failed`, naming each boundary, line and matched
+  text. A missing rg or pattern file, a pattern that does not compile, or
+  any answer that is not ripgrep's refuses with
+  `boundary::check::cannot_run`, and an entry under `/boundaries/` that is
+  not a valid v2 refuses with `boundary::boundary::invalid`, so a check
+  that cannot run never passes. It writes nothing. The plugin ships an
+  example git pre-push hook and gh wrapper that call it, in
+  `plugins/boundary/examples/`; its skill says how to install them. The
+  wrapper checks every gh call that is not on its short list of reads
+  against every repository the call may reach, and refuses one when it
+  cannot tell where the call goes. Both scripts guard against sending to
+  the wrong repository by mistake, not against someone who sets out to
+  get around them, and the skill lists what they do not catch.
+- Board no longer enforces boundaries. The github plugin's sends, merge,
+  tag and release check no boundary and record no crossing, and their
+  outputs drop `digest`, `crossing` and the push's `binary_skipped`.
+  `github.install-hook`, `github.pre-push` and `github.covers` are gone, and
+  so is the `board-github` Claude Code mod that refused raw `git push` and
+  `gh`. `review.post` posts without a check. The rules report no longer
+  reads boundaries, so no rule gets a `body` target. The
+  `boundary/boundary/v1` and `boundary/crossing/v1` schemas are gone, along
+  with `boundary.covers`, `boundary.verify` and `boundary.record`; a board
+  that still holds such records sees them as `board::record::unknown_type`.
 - `.board/board.json` can list `types`: path patterns, each a SQLite GLOB
   from the board's root, with the record type the files they match get.
   A matched Markdown file is a record of its frontmatter, read whether or
@@ -111,8 +140,8 @@
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
-  capabilities from `main.star`. The prompts, projects and review plugins
-  ship this way.
+  capabilities from `main.star`. The boundary, prompts, projects and review
+  plugins ship this way.
 - A shipped plugin's `plugin.json` can declare `programs`, and its starlark
   code runs each with `board.run(programs.<name>, ...)`. The code fills only
   the typed placeholders a declaration gives, no shell runs, and a misspelt

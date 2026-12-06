@@ -12,7 +12,7 @@ use crate::report::report;
 /// A board that enables rules and the plugins whose schemas a report reads,
 /// holding `files`.
 fn board(files: &[(&str, &str)]) -> (Scenario, Recording) {
-    let plugins = ["rules", "runs", "boundary", "github", "plans", "review"];
+    let plugins = ["rules", "runs", "github", "plans", "review"];
     enabling(&plugins, files)
 }
 

@@ -1,0 +1,165 @@
+//! The example pre-push hook with a remote whose push URL is another
+//! repository, an ssh host alias, files git shows as binary, a root
+//! commit a user's setting hides, commit names, and paths of renamed
+//! and empty files.
+
+use super::*;
+
+#[test]
+fn a_remote_that_pushes_elsewhere_does_not_hide_commits_and_one_that_pushes_to_the_target_does() {
+    let machine = Machine::new();
+    machine.git(&["remote", "set-url", "--push", "origin", PERSONAL]);
+    let known = machine.commit("a.txt", "fine\n", "Mention acme-555", "a@example.com");
+    machine.git(&["update-ref", "refs/remotes/origin/main", &known]);
+    let clean = machine.commit("b.txt", "fine\n", "Fix the bug", "a@example.com");
+    let refused = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-555"), "{refused:?}");
+    machine.git(&["config", "--unset-all", "remote.origin.pushurl"]);
+    let passed = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_push_to_an_ssh_alias_for_github_is_checked_and_one_for_another_host_is_not() {
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Mention acme-123", "a@example.com");
+    for url in ["work:octo/widgets.git", "ssh://git@work/Octo/Widgets.git"] {
+        machine.ssh_maps("work", "github.com");
+        let refused = machine.push(url, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{url}: {refused:?}");
+        assert!(
+            text(&refused.stderr).contains("acme-123"),
+            "{url}: {refused:?}"
+        );
+        machine.ssh_maps("work", "gitlab.example");
+        let passed = machine.push(url, &head, &base);
+        assert_eq!(passed.status.code(), Some(0), "{url}: {passed:?}");
+    }
+}
+
+#[test]
+fn a_push_whose_ssh_host_cannot_be_resolved_is_refused_and_a_resolved_one_is_checked() {
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    machine.ssh_fails(true);
+    let refused = machine.push("work:octo/widgets.git", &head, &base);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        text(&refused.stderr).contains("cannot tell which GitHub repository"),
+        "{refused:?}"
+    );
+    machine.ssh_fails(false);
+    machine.ssh_maps("work", "github.com");
+    let passed = machine.push("work:octo/widgets.git", &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_file_git_shows_as_binary_is_read_as_text_and_a_clean_one_passes() {
+    for (file, content, refuses) in [
+        ("notes.md", "see acme-123\n", true),
+        ("data.bin", "\0see acme-123\n", true),
+        ("notes.md", "see nothing\n", false),
+        ("data.bin", "\0see nothing\n", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        machine
+            .checkout
+            .write(".gitattributes", Item::File("*.md -diff\n"));
+        let head = machine.commit(file, content, "Add a file", "a@example.com");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{file} {content:?}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_root_commit_is_checked_when_log_show_root_is_off_and_a_clean_one_passes() {
+    for (content, refuses) in [("see acme-123\n", true), ("see nothing\n", false)] {
+        let machine = Machine::new();
+        machine.git(&["config", "log.showRoot", "false"]);
+        machine.git(&["checkout", "-q", "--orphan", "fresh"]);
+        let head = machine.commit("a.txt", content, "Start afresh", "a@example.com");
+        let ran = machine.push(GITHUB, &head, ZERO);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{content}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn an_author_or_committer_name_that_matches_refuses_and_a_clean_one_passes() {
+    for (variable, name, refuses) in [
+        ("GIT_AUTHOR_NAME", "acme-123", true),
+        ("GIT_COMMITTER_NAME", "acme-123", true),
+        ("GIT_AUTHOR_NAME", "Ann", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        machine.checkout.write("a.txt", Item::File("fine\n"));
+        machine.git(&["add", "-A"]);
+        let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+        let committed = machine.run_with(
+            "git",
+            &[&who[..], &["commit", "-qm", "Add a file"]].concat(),
+            "",
+            &[(variable, name)],
+        );
+        assert!(committed.status.success(), "{committed:?}");
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{variable}={name}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_pure_rename_into_a_matching_path_refuses_and_one_into_a_clean_path_passes() {
+    for (to, refuses) in [("acme-123.txt", true), ("widgets.txt", false)] {
+        let machine = Machine::new();
+        let base = machine.commit("a.txt", "fine\n", "Add a file", "a@example.com");
+        machine.git(&["mv", "a.txt", to]);
+        machine.git(&[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=a@example.com",
+            "commit",
+            "-qm",
+            "Rename a file",
+        ]);
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(ran.status.code(), Some(i32::from(refuses)), "{to}: {ran:?}");
+    }
+}
+
+#[test]
+fn a_new_empty_file_at_a_matching_path_refuses_and_one_at_a_clean_path_passes() {
+    for (file, refuses) in [
+        ("customers/acme-123/.gitkeep", true),
+        ("customers/widgets/.gitkeep", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = machine.commit(file, "", "Add a folder", "a@example.com");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{file}: {ran:?}"
+        );
+    }
+}
