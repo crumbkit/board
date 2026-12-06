@@ -120,6 +120,12 @@ The scripts do not catch these:
   because it names its target by ID, and base64 content inside one.
 - A repository on a host other than github.com, such as `GH_HOST`, and an
   ssh alias whose host name is one of GitHub's IP addresses.
+- An ssh host alias defined only in a config file that `core.sshCommand`
+  or `GIT_SSH_COMMAND` names, such as `ssh -F <file>`. `ssh -G` reads only
+  the default config, so both scripts read the alias as a host other than
+  GitHub and check nothing for it.
+- Content stored with Git LFS. The hook reads the pointer files git
+  pushes, never the content git-lfs uploads.
 - A file read by a flag the wrapper does not know, such as `--template`.
 - Bytes that are not UTF-8, which jq replaces before the check, so a
   pattern that spans them may miss.
