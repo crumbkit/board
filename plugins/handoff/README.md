@@ -56,7 +56,9 @@ status: "current"
 - `subject` is the record it concerns, from the root of the board that
   holds the handoff: a project, a change, a task, a folder, the board's
   root `/`, a mount point such as `/repos/notes`, or a record in a mounted
-  board.
+  board. `/projects/lead.md` and `/projects/lead` are one subject, whether
+  or not a folder is beside the file, and `write` stores the spelling that
+  has a file, or else the folder's.
 - `role` is `lead`, `orchestrator`, `asker`, `assistant` or `worker`. Role
   state needs one; a handoff may have one.
 - `by` is who wrote it, the actor shape every Board record uses.
@@ -79,8 +81,16 @@ is taken, the name gets `-2`, `-3` and so on.
 | Capability | What it does |
 | --- | --- |
 | `write` | Writes a record as current, filling `$type`, `by`, `written` and `status`, and prints its path. Each record `--supersedes` names, given once or several times, is marked superseded by it in the same commit; nothing else changes. |
-| `show` | Prints the newest current record of a kind, `handoff` by default, for a subject and optionally a role, with its body, and lists every other current one in `also_current`. |
+| `show` | Prints the newest current record of a kind, `handoff` by default, for a subject and optionally a role, with its body, and lists every other current one in `also_current`. It names invalid records in `unreadable`, as `list` does. |
 | `list` | Lists the current records by subject, kind and role, newest first, in the board and its mounts; `--subject` gives every record whose `subject` resolves to that record, wherever it is stored, and `--all` adds the superseded ones. |
+
+`list` and `show` give every path as one that works in this board, so a
+handoff that the board mounted at `/repos/notes` holds about its own `/` has
+the subject `/repos/notes`. A `handoff/doc/v2` file that fails its schema,
+here or in a mounted board, is left out of the records and named in
+`unreadable` with Board's code, whatever subject, kind or role was asked
+for; `board check <path>` says what is wrong with it. A subject that was
+deleted still finds the handoffs that name it.
 
 `write` takes the body with `--body <text>` or `--body=<text>`, or as
 `{"body": "..."}` on stdin with `--stdin`. A body that opens with a `---`

@@ -124,8 +124,7 @@ impl Reach {
     }
 
     /// Whether the plugin may write Markdown at `path` whose frontmatter
-    /// claims no `$type`: only under its own data folder. `board.get` reads
-    /// no such file back, so the code holds no blob to `expect` for it.
+    /// claims no `$type`: only under its own data folder.
     pub fn write_untyped(&self, path: &str) -> Result<(), ReachError> {
         self.read(path)?;
         if self.own(path) {

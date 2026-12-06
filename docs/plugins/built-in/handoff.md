@@ -43,15 +43,28 @@ stored in the writer's board, because a put through a mount is refused with
 resolve, including `/` for the whole board. The file name is the UTC time
 the write started and a slug of the title, so names sort by time.
 
-`list --subject` and `show` find records by what they point at, through
-`board.refs` of the subject: every `handoff/doc/v2` whose `subject`
-resolves to that record, in this board or a mounted one. A mounted board
+`list --subject` and `show` find records by what they point at: every
+`handoff/doc/v2`, in this board or a mounted one, whose `subject` names the
+record in either spelling, or resolves to it another way, such as through a
+second mount of its board, as `board.refs` reports. A file and the folder
+beside it, such as `/projects/lead.md` and `/projects/lead`, are one
+subject, because a project's folder appears only once something is filed in
+it and a handoff must be found before and after. `write` stores the spelling
+that has a file, so the reference resolves. A subject that was deleted still
+finds the handoffs that name it, and one that names nothing and that no
+handoff names is Board's refusal. A mounted board
 names its subjects from its own root, so its handoff about its
 `/projects/lead.md` is found by `list --subject
 /repos/notes/projects/lead.md` here, beside this board's own handoffs about
 that record, and is no handoff about this board's `/projects/lead.md`.
 `list` without a subject gives every record of the type in the board and
-its mounts.
+its mounts. A row's `subject` and `superseded_by` are paths in the calling
+board, so a subject from one `list` can be given to the next.
+
+A file that claims the type and fails its schema, as after a hand edit or a
+merge, has no fields to rely on. `list` and `show` leave it out of the
+records and name it in `unreadable` with Board's code, so one bad file, in a
+mounted board the reader may not be able to change, hides no good handoff.
 
 ## Which records are current
 

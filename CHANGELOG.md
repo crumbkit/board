@@ -20,8 +20,14 @@
     the writer's board at `/handoffs<subject>/<UTC time>-<slug>.md`, never
     beside its subject or inside a mount.
   - `list --subject` finds every handoff whose `subject` resolves to the
-    record, in the board and its mounts. `show` prints the newest current
-    record and lists the others in `also_current` without a warning.
+    record, in the board and its mounts, and no longer a mounted board's
+    handoffs about its own record at the same path. `show` prints the
+    newest current record and lists the others in `also_current` without a
+    warning. Both give a mounted record's `subject` as a path that works in
+    the calling board, and refuse a subject that names nothing unless a
+    handoff names it.
+  - `list` and `show` name each handoff file that fails its schema in
+    `unreadable`, with Board's code, and no longer list it as a record.
   - A body that opens with a `---` line is refused with
     `handoff::write::body_frontmatter`; its frontmatter no longer fills
     flags. `write`'s output no longer holds `commit`, and its `warnings`

@@ -151,7 +151,7 @@
             "type": "string",
             "format": "board-path",
             "pattern": "^/",
-            "description": "The record the handoffs concern, such as /projects/lead."
+            "description": "The record the handoffs concern, such as /projects/lead; a record's path with or without its extension is one subject."
           },
           "role": {
             "enum": [
@@ -220,7 +220,8 @@
           "by",
           "written",
           "body",
-          "also_current"
+          "also_current",
+          "unreadable"
         ],
         "properties": {
           "path": {
@@ -236,7 +237,7 @@
           },
           "subject": {
             "type": "string",
-            "description": "The subject as the record holds it, from the root of the board that holds the record."
+            "description": "The subject as a path in this board, also for a record a mounted board holds."
           },
           "role": {
             "type": [
@@ -269,6 +270,28 @@
               "pattern": "^/"
             },
             "description": "Every other current record for the same subject, kind and role, newest first. Several current records are normal, as when two sessions handed off at once; read each."
+          },
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "code"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Each handoff/doc/v2 file in the board and its mounts that Board cannot read whole, whatever the subject, kind and role asked for, with Board's code; `board check <path>` says what is wrong."
           }
         }
       },
@@ -293,7 +316,7 @@
             "type": "string",
             "format": "board-path",
             "pattern": "^/",
-            "description": "Only records about this record, such as /projects/lead, wherever they are stored, in this board or a mounted one."
+            "description": "Only records about this record, such as /projects/lead, wherever they are stored, in this board or a mounted one; a record's path with or without its extension is one subject."
           },
           "kind": {
             "enum": [
@@ -352,7 +375,10 @@
                 "type": "string"
               },
               "subject": {
-                "type": "string"
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/",
+                "description": "The subject as a path in this board, also for a record a mounted board holds, so `list --subject` takes it."
               },
               "role": {
                 "type": [
@@ -372,15 +398,18 @@
               "superseded_by": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
                 },
-                "description": "Every record that superseded it, or an empty list."
+                "description": "Every record that superseded it, as paths in this board, or an empty list."
               }
             }
           }
         },
         "required": [
-          "records"
+          "records",
+          "unreadable"
         ],
         "properties": {
           "records": {
@@ -388,6 +417,28 @@
             "items": {
               "$ref": "#/$defs/Row"
             }
+          },
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "code"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Each handoff/doc/v2 file in the board and its mounts that Board cannot read whole, whatever the subject, kind and role asked for, with Board's code; `board check <path>` says what is wrong."
           }
         }
       },

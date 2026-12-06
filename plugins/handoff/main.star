@@ -15,6 +15,15 @@ BUDGET_RULE = "/rules/handoff/lead-handoff-budget"
 # The most characters of a title a file name keeps.
 SLUG_CHARS = 60
 
+# The codes of a record that Board reads whole although one of its
+# references is broken, such as a handoff whose subject was deleted.
+TREE_CODES = [
+    "board::ref::dangling",
+    "board::ref::unreadable",
+    "board::ref::wrong_type",
+    "board::ref::through_mount",
+]
+
 # The order a record's fields are written in; any other field follows.
 ORDER = ["$id", "$type", "title", "kind", "subject", "role", "by", "written", "status", "superseded_by"]
 
@@ -50,6 +59,7 @@ def write(input):
         )
 
     # Board refuses a subject it cannot resolve, and nothing is written.
+    subject = spelled(subject)
     board.refs(subject)
 
     named = superseding(input.get("supersedes", []))
@@ -131,15 +141,34 @@ def writer(input, warnings):
         by["agent"] = "unknown"
     return by
 
+def base(subject):
+    """`subject` without the extension of a file, which a record and the
+    folder beside it share, so both spellings are one subject; "" for the
+    board's root."""
+    at = subject.rstrip("/")
+    for extension in [".md", ".json"]:
+        if at.endswith(extension):
+            return at[:-len(extension)]
+    return at
+
+def spelled(subject):
+    """The spelling of `subject` that has a file, else the one a folder or a
+    mount point has: `/projects/garden` is /projects/garden.md when that
+    file is there, whether or not a folder is beside it, and a path whose
+    file is not there is the path without its extension."""
+    given = subject.rstrip("/")
+    at = base(given)
+    if at == "":
+        return "/"
+    for path in [given, at, at + ".md"]:
+        if board.get(path) != None:
+            return path
+    return at
+
 def folder(subject):
     """The folder in the writer's board that holds records about
-    `subject`, ending in `/`: /handoffs and the subject, a file named
-    without its extension."""
-    base = subject.rstrip("/")
-    for extension in [".md", ".json"]:
-        if base.endswith(extension):
-            base = base[:-len(extension)]
-    return "/handoffs%s/" % base
+    `subject`, ending in `/`."""
+    return "/handoffs%s/" % base(subject)
 
 def free_path(at, written, title):
     """The path in `at` of a record titled `title` written at `written`,
@@ -183,67 +212,91 @@ def utf8_bytes(text):
             size += 4
     return size
 
-def records(subject):
-    """Every handoff/doc/v2 record about `subject`, wherever it is stored,
-    or every one in the board and its mounts when `subject` is None, each
-    as `board.records` gives it."""
-    if subject == None:
-        return board.records(type = TYPE)
-    found = []
-    for named in board.refs(subject)["to"]:
-        if "/subject" not in named["pointers"]:
-            continue
-        held = board.get(named["path"])
-        if held != None and held["type"] == TYPE:
-            found.append(held)
-    return found
+def here(mount, stored):
+    """The path `stored`, which a record names from the root of the board
+    mounted at `mount`, as a path in this board."""
+    if mount == "/" or mount == None:
+        return stored
+    return mount + stored.rstrip("/")
 
-def chosen(input, current_only):
-    """The records `input` selects, newest first by `written` and then by
-    path."""
-    kind = input.get("kind")
-    role = input.get("role")
+def scan():
+    """Every handoff/doc/v2 record in the board and its mounts: `rows`, as
+    `list` gives them, `broken`, the path of each row with a reference that
+    does not resolve, and `unreadable`, each record Board cannot read whole
+    with Board's code."""
     rows = []
-    for held in records(input.get("subject")):
+    broken = {}
+    unreadable = []
+    for held in board.records(type = TYPE):
+        code = held["degraded"]
+        if code != None and code not in TREE_CODES:
+            unreadable.append({"path": held["path"], "code": code})
+            continue
+        if code != None:
+            broken[held["path"]] = True
         body = held["body"]
-        if type(body) != "dict":
-            continue
-        if current_only and body.get("status") != "current":
-            continue
-        if kind != None and body.get("kind") != kind:
-            continue
-        if role != None and body.get("role") != role:
-            continue
-        rows.append(held)
-    return sorted(rows, key = lambda held: (held["body"].get("written", ""), held["path"]), reverse = True)
+        rows.append({
+            "path": held["path"],
+            "kind": body["kind"],
+            "subject": here(held["board"], body["subject"]),
+            "role": body.get("role"),
+            "title": body["title"],
+            "written": body["written"],
+            "status": body["status"],
+            "superseded_by": [here(held["board"], path) for path in body.get("superseded_by", [])],
+        })
+    return struct(rows = rows, broken = broken, unreadable = unreadable)
 
-def row(held):
-    body = held["body"]
-    return {
-        "path": held["path"],
-        "kind": body.get("kind"),
-        "subject": body.get("subject"),
-        "role": body.get("role"),
-        "title": body.get("title"),
-        "written": body.get("written"),
-        "status": body.get("status"),
-        "superseded_by": body.get("superseded_by") or [],
-    }
+def about(scanned, subject):
+    """The rows about `subject`: those that name it in either spelling, and
+    those whose `subject` resolves to it another way, such as through
+    another mount of its board. A subject that is gone keeps its rows; one
+    that no row names and Board cannot resolve is Board's refusal."""
+    named = {row["path"]: row for row in scanned.rows if base(row["subject"]) == base(subject)}
+    # `board.refs` refuses a path that names nothing, so it is asked only
+    # for paths that resolve, unless no row names the subject.
+    at = spelled(subject)
+    resolving = {row["subject"]: True for path, row in named.items() if path not in scanned.broken}
+    if not named or board.get(at) != None:
+        resolving[at] = True
+    reached = {}
+    for path in resolving:
+        for incoming in board.refs(path)["to"]:
+            if "/subject" in incoming["pointers"]:
+                reached[incoming["path"]] = True
+    return [row for row in scanned.rows if row["path"] in named or row["path"] in reached]
+
+def chosen(scanned, input, current_only):
+    """The rows `input` selects, newest first by `written` and then by
+    path."""
+    subject = input.get("subject")
+    rows = []
+    for row in scanned.rows if subject == None else about(scanned, subject):
+        if current_only and row["status"] != "current":
+            continue
+        if any([input.get(key) != None and row[key] != input[key] for key in ["kind", "role"]]):
+            continue
+        rows.append(row)
+
+    # Without its Z, a time sorts before the same second with a fraction.
+    return sorted(rows, key = lambda row: (row["written"].rstrip("Z"), row["path"]), reverse = True)
 
 def list(input):
-    rows = [row(held) for held in chosen(input, not input.get("all", False))]
-    rows = sorted(rows, key = lambda r: (r["subject"], r["kind"], r["role"] or ""))
-    return {"records": rows}
+    scanned = scan()
+    rows = chosen(scanned, input, not input.get("all", False))
+    rows = sorted(rows, key = lambda row: (row["subject"], row["kind"], row["role"] or ""))
+    return {"records": rows, "unreadable": scanned.unreadable}
 
 def show(input):
     subject = input["subject"]
     kind = input.get("kind") or "handoff"
     role = input.get("role")
-    about = chosen({"subject": subject, "kind": kind}, True)
-    found = [held for held in about if held["body"].get("role") == role]
+    scanned = scan()
+    current = chosen(scanned, {"subject": subject, "kind": kind}, True)
+    found = [row for row in current if row["role"] == role]
     kind_flag = "" if kind == "handoff" else " --kind " + kind
     if not found:
-        roles = sorted({held["body"]["role"]: True for held in about if held["body"].get("role") != None}.keys())
+        roles = sorted({row["role"]: True for row in current if row["role"] != None}.keys())
         if role == None and roles:
             refuse(
                 "handoff::show::none",
@@ -259,15 +312,16 @@ def show(input):
             fields = {"subject": subject, "kind": kind},
         )
     newest = found[0]
-    body = newest["body"]
+    held = board.get(newest["path"])
     return {
         "path": newest["path"],
-        "title": body["title"],
+        "title": newest["title"],
         "kind": kind,
-        "subject": body["subject"],
-        "role": body.get("role"),
-        "by": body.get("by"),
-        "written": body["written"],
-        "body": newest["prose"] or "",
-        "also_current": [held["path"] for held in found[1:]],
+        "subject": newest["subject"],
+        "role": newest["role"],
+        "by": held["body"]["by"],
+        "written": newest["written"],
+        "body": held["prose"] or "",
+        "also_current": [row["path"] for row in found[1:]],
+        "unreadable": scanned.unreadable,
     }

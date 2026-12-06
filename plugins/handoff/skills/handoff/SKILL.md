@@ -39,6 +39,9 @@ never run `board plugin enable handoff` yourself.
   too. Leave out `--role` for the record with no role; when none is
   current, the refusal's hint names the roles that hold one. Add `--kind
   role-state`, `research` or `retro` for another kind.
+- A path in `unreadable` is a handoff file Board cannot read, here or in a
+  mounted board. It may be one of the current ones, so open the file, and
+  run `board check <path>` to see what to fix.
 - Where two handoffs disagree, read the change, task or question they name
   and believe that record over either handoff.
 - A superseded record's `superseded_by` names every record that replaced

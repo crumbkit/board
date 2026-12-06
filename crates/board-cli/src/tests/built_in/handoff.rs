@@ -5,6 +5,8 @@
 
 use super::*;
 
+mod found;
+
 /// A board that enables handoff, holds a lead project and commits each
 /// put.
 fn board() -> Fixture {
@@ -673,7 +675,7 @@ fn show_prints_the_newest_current_record_and_lists_every_other_current_one_witho
         (&mounted["path"], &mounted["subject"]),
         (
             &json!("/repos/notes/handoffs/projects/lead/20261104T000000Z-notes.md"),
-            &json!("/projects/lead.md")
+            &json!("/repos/notes/projects/lead.md")
         )
     );
 }
