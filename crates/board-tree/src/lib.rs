@@ -5,6 +5,7 @@
 mod address;
 mod git;
 mod history;
+mod lexical;
 mod mounts;
 mod moved;
 pub mod reads;
@@ -24,6 +25,7 @@ mod tests;
 
 pub use crate::git::{Contents, GitError, IdDraw, Repository, latest};
 pub use crate::history::{Change, End, History, MAX_WALKED, Walk};
+pub use crate::lexical::lexical;
 pub use crate::mounts::{
     Cache, Choice, Crossing, Held, Matched, MountPoint, Mounted, Origin, Pin, PinError, Place,
     Probed, Reached, Scopes, head_of, in_scope, origin, own_origin, within,
