@@ -198,6 +198,64 @@ fn a_record_the_shipped_schema_refuses_blocks_the_refresh_and_is_named() {
     assert_eq!(read(&scenario, NOTE_COPY), shipped(OLD));
 }
 
+/// The board's copy of the note schema: `parent` names a note or a log.
+const PARENT_EITHER: &str = r#"{"type": "object", "properties": {"parent": {"type": "string", "format": "board-ref", "x-board-type": ["notes/note/v1", "notes/log/v1"]}}}"#;
+/// The shipped note schema: `parent` names only a log.
+const PARENT_LOG: &str = r#"{"type": "object", "properties": {"parent": {"type": "string", "format": "board-ref", "x-board-type": "notes/log/v1"}}}"#;
+/// An older note schema in which `parent` is plain text.
+const PARENT_TEXT: &str =
+    r#"{"type": "object", "properties": {"parent": {"type": "string"}}}"#;
+static SHIPS_PARENT_LOG: [&dyn Plugin; 1] =
+    [&Notes(&[(NOTE, PARENT_LOG), (LOG, LOG_SCHEMA)])];
+
+/// A board holding the note copy `copy`, the log schema as shipped, the
+/// note `/notes/b`, the log `/notes/l`, and the note `/notes/a` whose
+/// parent is `parent`.
+fn parented(copy: &'static str, parent: &str) -> Scenario {
+    let child = format!(r#"{{"$type": "notes/note/v1", "parent": "{parent}"}}"#);
+    let scenario = enabling(&[
+        (NOTE_COPY, copy),
+        (LOG_COPY, LOG_SCHEMA),
+        ("notes/b.json", r#"{"$type": "notes/note/v1"}"#),
+        ("notes/l.json", r#"{"$type": "notes/log/v1"}"#),
+    ]);
+    scenario.write("notes/a.json", Item::File(&child));
+    scenario
+}
+
+#[test]
+fn a_record_whose_reference_the_shipped_schema_no_longer_accepts_blocks_the_refresh() {
+    let scenario = parented(PARENT_EITHER, "/notes/b");
+    let failed = call(&scenario, &SHIPS_PARENT_LOG).unwrap_err();
+    let CallFailed::Needed(needed) = &failed else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(
+        needed.needed_by,
+        ["/notes/a".parse::<LogicalPath>().unwrap()]
+    );
+    assert!(scenario.head().is_none(), "no schema is replaced");
+    assert_eq!(read(&scenario, NOTE_COPY), shipped(PARENT_EITHER));
+}
+
+#[test]
+fn a_record_whose_reference_the_shipped_schema_still_accepts_does_not_block_the_refresh() {
+    let scenario = parented(PARENT_EITHER, "/notes/l");
+    call(&scenario, &SHIPS_PARENT_LOG).unwrap();
+    assert_eq!(unstamped(read(&scenario, NOTE_COPY)), shipped(PARENT_LOG));
+}
+
+#[test]
+fn a_record_whose_text_the_shipped_schema_makes_a_reference_to_the_wrong_type_blocks_the_refresh()
+{
+    let scenario = parented(PARENT_TEXT, "/notes/b");
+    let failed = call(&scenario, &SHIPS_PARENT_LOG).unwrap_err();
+    assert!(matches!(failed, CallFailed::Needed(_)), "{failed:?}");
+    let twin = parented(PARENT_TEXT, "/notes/l");
+    call(&twin, &SHIPS_PARENT_LOG).unwrap();
+    assert_eq!(unstamped(read(&twin, NOTE_COPY)), shipped(PARENT_LOG));
+}
+
 #[test]
 fn a_record_both_schemas_admit_does_not_block_the_refresh() {
     let scenario = enabling(&[
