@@ -42,6 +42,33 @@ fn with_rg() -> String {
     format!("{}:{PATH}", rg().parent().unwrap().display())
 }
 
+/// A `PATH` that finds every program in `/usr/bin` and `/bin` but rg,
+/// through a folder of links the returned scenario holds, so a machine
+/// whose package manager put ripgrep in `/usr/bin` still runs a check
+/// that finds no rg.
+fn without_rg() -> (Scenario, String) {
+    let bin = Scenario::new();
+    let mut folders = Vec::new();
+    for folder in PATH.split(':') {
+        let linked = folder.trim_start_matches('/').replace('/', "-");
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let name = entry.unwrap().file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name != "rg" {
+                let target = format!("{folder}/{name}");
+                bin.write(&format!("{linked}/{name}"), Item::Symlink(&target));
+            }
+        }
+        folders.push(bin.workdir().join(linked).display().to_string());
+    }
+    let path = folders.join(":");
+    assert!(
+        (path.split(':')).all(|folder| !Path::new(folder).join("rg").exists()),
+        "{path}"
+    );
+    (bin, path)
+}
+
 /// A board that enables boundary, whose plugins find rg, and a folder
 /// outside it for pattern files.
 struct Checked {
@@ -257,8 +284,8 @@ fn a_pattern_that_does_not_compile_refuses_as_cannot_run_and_one_that_does_passe
 #[test]
 fn a_path_without_rg_refuses_as_cannot_run_and_one_with_rg_passes() {
     let mut checked = octo();
-    checked.board.path = PATH.to_owned();
-    assert!(!Path::new("/usr/bin/rg").exists() && !Path::new("/bin/rg").exists());
+    let (_bin, path) = without_rg();
+    checked.board.path = path;
     let (code, refused) = checked.check("github:octo/board", "clean text");
     assert_eq!(code, 1, "{refused}");
     assert_eq!(refused["code"], "boundary::check::cannot_run");
@@ -290,7 +317,8 @@ fn a_program_named_rg_that_exits_1_without_ripgreps_answer_refuses_and_ripgrep_p
 fn an_invalid_entry_under_boundaries_refuses_before_any_program_runs_and_a_valid_one_passes() {
     let mut checked = octo();
     // No rg: a refusal that came after a program ran would be cannot_run.
-    checked.board.path = PATH.to_owned();
+    let (_bin, path) = without_rg();
+    checked.board.path = path;
     let v1 = json!({"$type": "boundary/boundary/v1", "to": "github:octo/*"});
     checked.board.write("boundaries/old.json", &v1.to_string());
     let broken = json!({"$type": "boundary/boundary/v2", "to": [], "says": "x", "patterns": "/p"});
