@@ -113,7 +113,6 @@ impl Default for Runtime {
 /// files, the environment, processes or the network.
 const EXTENSIONS: &[LibraryExtension] = &[
     LibraryExtension::Print,
-    LibraryExtension::Json,
     LibraryExtension::SetType,
     LibraryExtension::StructType,
 ];
@@ -136,6 +135,7 @@ impl Runtime {
     /// [`host`].
     pub fn with(extend: impl FnOnce(&mut GlobalsBuilder)) -> Self {
         let mut builder = GlobalsBuilder::extended_by(EXTENSIONS);
+        crate::json::builtins(&mut builder);
         extend(&mut builder);
         Self {
             globals: builder.build(),

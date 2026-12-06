@@ -16,6 +16,7 @@
 
 mod board;
 mod budget;
+mod json;
 mod limits;
 mod program;
 mod reach;
