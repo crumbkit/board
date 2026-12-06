@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use board_model::ObjectId;
 
-use super::super::{Lock, WriteError, write_temporary};
+use super::super::{Lock, WriteError, replace};
 use crate::git::{Repository, model_id};
 
 /// The commit a recorded checkout started from.
@@ -101,8 +101,8 @@ impl Repository {
         Ok(readable)
     }
 
-    /// Replaces the record with `checkouts`, by temporary file, fsync and
-    /// rename, and syncs the directory. The board lock must be held.
+    /// Replaces the record with `checkouts`, as `replace` writes a file, and
+    /// syncs the directory. The board lock must be held.
     pub(super) fn record_checkout(
         &self,
         _lock: &Lock,
@@ -114,10 +114,7 @@ impl Repository {
             path: record.clone(),
             source,
         };
-        let temporary = record.with_extension("tmp");
-        write_temporary(&temporary, &record, text.as_bytes())
-            .and_then(|()| fs::rename(&temporary, &record))
-            .map_err(io)?;
+        replace(&record, text.as_bytes()).map_err(io)?;
         fs::File::open(self.git_dir())
             .and_then(|directory| directory.sync_all())
             .map_err(io)
