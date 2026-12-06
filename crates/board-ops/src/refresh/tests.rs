@@ -203,10 +203,8 @@ const PARENT_EITHER: &str = r#"{"type": "object", "properties": {"parent": {"typ
 /// The shipped note schema: `parent` names only a log.
 const PARENT_LOG: &str = r#"{"type": "object", "properties": {"parent": {"type": "string", "format": "board-ref", "x-board-type": "notes/log/v1"}}}"#;
 /// An older note schema in which `parent` is plain text.
-const PARENT_TEXT: &str =
-    r#"{"type": "object", "properties": {"parent": {"type": "string"}}}"#;
-static SHIPS_PARENT_LOG: [&dyn Plugin; 1] =
-    [&Notes(&[(NOTE, PARENT_LOG), (LOG, LOG_SCHEMA)])];
+const PARENT_TEXT: &str = r#"{"type": "object", "properties": {"parent": {"type": "string"}}}"#;
+static SHIPS_PARENT_LOG: [&dyn Plugin; 1] = [&Notes(&[(NOTE, PARENT_LOG), (LOG, LOG_SCHEMA)])];
 
 /// A board holding the note copy `copy`, the log schema as shipped, the
 /// note `/notes/b`, the log `/notes/l`, and the note `/notes/a` whose
@@ -246,8 +244,7 @@ fn a_record_whose_reference_the_shipped_schema_still_accepts_does_not_block_the_
 }
 
 #[test]
-fn a_record_whose_text_the_shipped_schema_makes_a_reference_to_the_wrong_type_blocks_the_refresh()
-{
+fn a_record_whose_text_the_shipped_schema_makes_a_reference_to_the_wrong_type_blocks_the_refresh() {
     let scenario = parented(PARENT_TEXT, "/notes/b");
     let failed = call(&scenario, &SHIPS_PARENT_LOG).unwrap_err();
     assert!(matches!(failed, CallFailed::Needed(_)), "{failed:?}");
@@ -320,6 +317,49 @@ fn two_concurrent_calls_write_one_refresh_commit() {
         .filter(|(_, subject)| subject == "Refresh the notes plugin's schemas")
         .count();
     assert_eq!(refreshes, 1);
+}
+
+/// A batch that writes the note `/notes/a` on line 1 and removes
+/// `/notes/gone.md` on line 2, expecting the blob `expect` there.
+fn writes_and_removes(expect: &str) -> String {
+    let removal = json!({"path": "/notes/gone.md", "expect": expect, "remove": true});
+    format!(
+        "{}\n{removal}\n",
+        json!({"path": "/notes/a", "record": {"$type": "notes/note/v1", "due": "soon"}})
+    )
+}
+
+#[test]
+fn a_batch_whose_removal_is_stale_names_the_removals_line_and_writes_no_schema() {
+    let scenario = enabling(&[(NOTE_COPY, OLD), ("notes/gone.md", "gone\n")]);
+    let stale = "0123456789012345678901234567890123456789";
+    let refused = (built(&scenario, &SHIPS_DUE))
+        .put_batch(&mut writes_and_removes(stale).as_bytes())
+        .unwrap_err();
+    let PutError::Batch { refusals, .. } = &refused else {
+        panic!("{refused}");
+    };
+    let lines: Vec<(usize, Code)> = (refusals.iter())
+        .map(|refusal| (refusal.line, refusal.code))
+        .collect();
+    assert_eq!(lines, [(2, Code::PutStale)]);
+    assert!(scenario.head().is_none());
+    assert_eq!(read(&scenario, NOTE_COPY), shipped(OLD));
+}
+
+#[test]
+fn a_batch_of_a_shipped_type_and_a_removal_writes_the_refreshed_schema_in_its_commit() {
+    let scenario = enabling(&[(NOTE_COPY, OLD), ("notes/gone.md", "gone\n")]);
+    let held = scenario.blob("gone\n");
+    (built(&scenario, &SHIPS_DUE))
+        .put_batch(&mut writes_and_removes(&held.to_string()).as_bytes())
+        .unwrap();
+    let head = scenario.head().unwrap();
+    assert_eq!(
+        head.files.keys().collect::<Vec<_>>(),
+        [NOTE_COPY, "notes/a.json"]
+    );
+    assert_eq!(unstamped(read(&scenario, NOTE_COPY)), shipped(ADDS_DUE));
 }
 
 #[test]

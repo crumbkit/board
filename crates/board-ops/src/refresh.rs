@@ -15,6 +15,7 @@ use crate::put::{Expect, Failure, PutError};
 use crate::query::INNER_QUERY_TIME;
 use crate::snapshot::Need;
 use crate::types::{Held, schema_at, stamp};
+use references::Following;
 
 /// The most paths a refusal names among the records that need the board's
 /// older copy of a schema.
@@ -256,12 +257,13 @@ impl Board {
     }
 
     /// The records in the board's own tree, found through the index, that
-    /// a type's copy in `copies` admits and its shipped schema refuses.
+    /// a type's copy in `copies` admits and its shipped schema refuses, or
+    /// admits with a reference that `board check` then fails.
     fn needed(
         &self,
         plugin: &PluginName,
         copies: &[(RecordType, Schema, Schema)],
-    ) -> Result<Option<Needed>, CheckError> {
+    ) -> Result<Option<Needed>, RefreshFailed> {
         if copies.is_empty() {
             return Ok(None);
         }
@@ -273,12 +275,20 @@ impl Board {
              WHERE source = 'worktree' AND type IN ({}) ORDER BY type, path",
             quoted.join(", ")
         );
-        let index = self.index(self.cache.as_deref())?;
-        let view = self.view(self.snapshot(index, None, Need::View)?.decided)?;
-        let rows = view.query(&sql, usize::MAX, None, INNER_QUERY_TIME)?.rows;
+        let rows = (|| -> Result<_, CheckError> {
+            let index = self.index(self.cache.as_deref())?;
+            let view = self.view(self.snapshot(index, None, Need::View)?.decided)?;
+            Ok(view.query(&sql, usize::MAX, None, INNER_QUERY_TIME)?.rows)
+        })()?;
         let by_type: HashMap<&str, (&Schema, &Schema)> = (copies.iter())
             .map(|(record_type, copy, shipped)| (record_type.as_str(), (copy, shipped)))
             .collect();
+        let mut resolver = self.repositories().snapshot().map_err(WriteError::from)?;
+        let mut following = Following {
+            repositories: self.repositories(),
+            resolve: &mut |path: &LogicalPath| resolver.resolve(path),
+            root: &mut self.repositories().root().reader(),
+        };
         let (mut first, mut needed_by, mut needed) = (None, Vec::new(), 0);
         for row in &rows {
             let [logical, path, record_type, body] = &row[..] else {
@@ -292,7 +302,9 @@ impl Board {
             else {
                 continue;
             };
-            if copy.validate(&value).is_err() || shipped.validate(&value).is_ok() {
+            if copy.validate(&value).is_err()
+                || (shipped.validate(&value).is_ok() && !following.narrowed(copy, shipped, &value))
+            {
                 continue;
             }
             needed += 1;
@@ -329,6 +341,8 @@ fn copy(
     };
     Ok((parse_json(&contents.bytes).ok()).and_then(|value| Schema::compile(value).ok()))
 }
+
+mod references;
 
 #[cfg(test)]
 mod tests;
