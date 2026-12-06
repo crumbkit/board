@@ -13,8 +13,9 @@
   `plugins/projects/`. A record belongs to a project when it sits under
   `/projects/<name>/` or when any of its references names the project.
   `show` gives the project with its ancestors and brief, its sub-projects,
-  its repositories, the trees of its root tasks and then of every task
-  that belongs to it, its waiting questions (now also those that name it
+  its repositories, the trees of its root tasks and then of every v3 task
+  that belongs to it, each tree with the `tasks/task/v2` tasks below its
+  root as in Board 0.1.12, its waiting questions (now also those that name it
   from another folder), its decisions and answers, and in `records` every
   other record that belongs to it with the `pointers` that name the
   project. `list` gives each realm and then its sub-projects depth first,
