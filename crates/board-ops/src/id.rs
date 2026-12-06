@@ -22,7 +22,7 @@ mod board;
 #[cfg(test)]
 pub(crate) use board::RANDOM_UNREADABLE;
 pub use board::board_id_at;
-pub(crate) use board::{draw_board_id, with_board_id};
+pub(crate) use board::{CONFIG_FILE, draw_board_id, with_board_id};
 
 /// The earliest build date a board's `min_board` names beside
 /// `"ids": true` when its ids are on. The
@@ -377,7 +377,7 @@ fn locating(ids: &[RecordId], source: &Source) -> String {
     let source = literal(&board_index::source_name(source));
     format!(
         "SELECT b.id, coalesce(e.logical, e.path) AS path FROM main.blobs AS b \
-         JOIN entries AS e ON e.blob = b.blob AND e.role = b.role \
+         JOIN entries AS e ON e.blob = b.blob AND e.role = b.role AND e.id = b.id \
          WHERE b.id IN ({}) AND e.source = {source} ORDER BY b.id, path",
         ids.join(", ")
     )
@@ -463,7 +463,11 @@ impl Board {
             if !ok || entry.source != Source::WorkingTree {
                 continue;
             }
-            let takes = fact.record_type.as_ref().is_some_and(board_model::takes_id);
+            // A file this board's `types` type takes no id unless it holds
+            // one (docs/architecture/records/typing.md).
+            let typed =
+                (facts.get(&entry.path)).is_some_and(|indexed| indexed.reading.typed.is_some());
+            let takes = !typed && fact.record_type.as_ref().is_some_and(board_model::takes_id);
             let (code, reason, at) = match &fact.id {
                 None if on && takes => (
                     Code::IdMissing,

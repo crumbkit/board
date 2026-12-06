@@ -1062,6 +1062,7 @@ mod put;
 mod query;
 mod run;
 mod sync;
+mod typing;
 
 /// A board enabling `outer` and `inner`, whose puts do not commit, that
 /// mounts at `/m` a library pinned where `x.json` holds 1, and the library

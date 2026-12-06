@@ -467,7 +467,11 @@ impl Board {
                 (reference.accepts.as_deref(), reference.local),
                 resolve(&reference.path),
                 |location| match location.object {
-                    Object::Blob(blob) => Ok(read_type(self.repositories(), root, location, blob)),
+                    Object::Blob(blob) => {
+                        let types = self.types_of(&location.board);
+                        let read = (location, blob, &*types);
+                        Ok(read_type(self.repositories(), root, read))
+                    }
                     Object::Directory => Ok(None),
                 },
             );

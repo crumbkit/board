@@ -229,7 +229,8 @@ impl Board {
     /// added, is a pointer whose probe changed, or read a name a change
     /// touched. `None` when every entry is
     /// decided: the slot holds nothing or another frame, two entries share
-    /// a path, or more than one entry in [`SHARE`] would be decided.
+    /// a path, the configuration changed, or more than one entry in
+    /// [`SHARE`] would be decided.
     pub(super) fn again(
         writer: &Writer,
         slotted: &Slotted,
@@ -267,6 +268,10 @@ impl Board {
             let was = old.remove(path);
             if was.is_some_and(|was| was.entry == digest(entry)) {
                 continue;
+            }
+            // The configuration's `types` may type any entry anew.
+            if path == crate::id::CONFIG_FILE {
+                return Ok(None);
             }
             touch(&mut touched, path, was);
             if is_repo(facts, path) {

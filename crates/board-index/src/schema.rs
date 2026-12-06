@@ -3,10 +3,13 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 34;
+pub const INDEX_VERSION: u32 = 35;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
-/// and codes are their spelling, so a reader needs no Board types. A
+/// and codes are their spelling, so a reader needs no Board types. A blob's
+/// `typed` is the type its board's `types` give the path it was read at, or
+/// empty, so the same bytes at a typed and an untyped path read differently
+/// (docs/architecture/records/typing.md). A
 /// record's references are numbered in the order the schema finds them, and
 /// a Markdown file's links in document order. A kept decision's `detail`
 /// is what check reports beyond the row, as JSON, or null, and its `change`
@@ -67,15 +70,18 @@ CREATE TABLE directories (
 CREATE TABLE blobs (
     blob TEXT NOT NULL,
     role TEXT NOT NULL,
+    typed TEXT NOT NULL,
     kind TEXT NOT NULL,
     type TEXT,
     code TEXT,
     reason TEXT,
     id TEXT,
-    PRIMARY KEY (blob, role)
+    PRIMARY KEY (blob, role, typed)
 ) WITHOUT ROWID;
 -- A rowid table: SQLite writes rows of a few KiB faster to one than WITHOUT
--- ROWID, which suits small rows.
+-- ROWID, which suits small rows. A record whose `$type` its board's `types`
+-- gave it is kept without that `$type`, which `records` puts back after its
+-- other fields, so the same bytes typed two ways keep one body.
 CREATE TABLE bodies (
     blob TEXT NOT NULL UNIQUE,
     body TEXT NOT NULL
@@ -181,6 +187,7 @@ CREATE TABLE decided (
     blob TEXT,
     size INTEGER,
     role TEXT,
+    typed TEXT NOT NULL,
     schema TEXT,
     kind TEXT NOT NULL,
     code TEXT,
@@ -306,6 +313,7 @@ CREATE TEMP TABLE IF NOT EXISTS fresh (
     blob TEXT,
     size INTEGER,
     role TEXT,
+    typed TEXT NOT NULL,
     schema TEXT,
     kind TEXT NOT NULL,
     code TEXT,
@@ -318,10 +326,11 @@ CREATE INDEX IF NOT EXISTS temp.reached_key ON reached (key);
 DELETE FROM temp.fresh;
 ANALYZE temp.reached;
 CREATE TEMP VIEW IF NOT EXISTS held AS
-SELECT r.source, d.path, d.logical, d.blob, d.size, d.role, d.schema, d.kind, d.code, d.change
+SELECT r.source, d.path, d.logical, d.blob, d.size, d.role, d.typed, d.schema, d.kind, d.code,
+    d.change
 FROM temp.reached AS r JOIN main.decided AS d ON d.key = r.key;
 CREATE TEMP VIEW IF NOT EXISTS resolved AS
-SELECT d.source, d.path, d.logical, d.blob, d.size, d.role, d.schema, d.kind, d.code,
+SELECT d.source, d.path, d.logical, d.blob, d.size, d.role, d.typed, d.schema, d.kind, d.code,
     coalesce(d.change, 'committed') AS change
 FROM temp.held AS d
 UNION ALL
@@ -349,7 +358,7 @@ SELECT
     d.schema,
     b.id
 FROM temp.held AS d
-LEFT JOIN main.blobs AS b ON b.blob = d.blob AND b.role = d.role
+LEFT JOIN main.blobs AS b ON b.blob = d.blob AND b.role = d.role AND b.typed = d.typed
 UNION ALL
 SELECT
     f.source,
@@ -366,11 +375,14 @@ SELECT
     f.schema,
     b.id
 FROM temp.fresh AS f
-LEFT JOIN main.blobs AS b ON b.blob = f.blob AND b.role = f.role;
+LEFT JOIN main.blobs AS b ON b.blob = f.blob AND b.role = f.role AND b.typed = f.typed;
 CREATE TEMP VIEW IF NOT EXISTS blobs AS
 SELECT * FROM main.blobs AS o
-WHERE EXISTS (SELECT 1 FROM temp.held AS d WHERE d.blob = o.blob AND d.role = o.role)
-   OR EXISTS (SELECT 1 FROM temp.fresh AS f WHERE f.blob = o.blob AND f.role = o.role);
+WHERE EXISTS (
+    SELECT 1 FROM temp.held AS d WHERE d.blob = o.blob AND d.role = o.role AND d.typed = o.typed
+) OR EXISTS (
+    SELECT 1 FROM temp.fresh AS f WHERE f.blob = o.blob AND f.role = o.role AND f.typed = o.typed
+);
 CREATE TEMP VIEW IF NOT EXISTS bodies AS
 SELECT * FROM main.bodies AS o
 WHERE EXISTS (SELECT 1 FROM temp.held AS d WHERE d.blob = o.blob AND d.kind = 'record')
@@ -380,7 +392,11 @@ SELECT * FROM main.texts AS o
 WHERE EXISTS (SELECT 1 FROM temp.held AS d WHERE d.blob = o.blob AND d.role IN ('markdown', 'json'))
    OR EXISTS (SELECT 1 FROM temp.fresh AS f WHERE f.blob = o.blob AND f.role IN ('markdown', 'json'));
 CREATE TEMP VIEW IF NOT EXISTS records AS
-SELECT e.source, e.path, e.logical, e.blob, e.type, e.status, e.code, b.body, e.id
+SELECT e.source, e.path, e.logical, e.blob, e.type, e.status, e.code,
+    CASE WHEN b.body GLOB '{' || char(10) || '  \"$type\": *' THEN b.body
+    WHEN json_extract(b.body, '$.\"$type\"') IS NOT NULL THEN b.body
+    ELSE json_insert(b.body, '$.\"$type\"', e.type) END AS body,
+    e.id
 FROM temp.entries AS e
 LEFT JOIN main.bodies AS b ON b.blob = e.blob
 WHERE e.kind = 'record';

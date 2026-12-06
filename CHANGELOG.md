@@ -5,6 +5,15 @@
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
+- `.board/board.json` can list `types`: path patterns, each a SQLite GLOB
+  from the board's root, with the record type the files they match get.
+  A matched Markdown file is a record of its frontmatter, read whether or
+  not it names a `$type`, and a matched JSON object is a record of its
+  fields; a file that names its own `$type` keeps it. `get`, `query` and
+  starlark's `board.records` see the type in `$type`. A mounted board types
+  its own files, and the root's patterns do not reach into mounts. A typed
+  file takes no `$id` unless it holds one. The index format changes, so the
+  first run after the upgrade rebuilds it.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its

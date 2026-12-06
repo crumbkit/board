@@ -64,14 +64,14 @@ fn stored(writer: &Writer, unreachable: bool) -> usize {
     writer.sync_worktree(worktree, &[file]).unwrap();
     for reached in [1, 2, 4] {
         writer
-            .put_blob(blob(reached), Role::Json, &record())
+            .put_blob(blob(reached), &Reading::untyped(Role::Json), &record())
             .unwrap();
         writer
             .put_body(blob(reached), &canonical_json(&serde_json::json!({})))
             .unwrap();
     }
     writer
-        .put_blob(blob(4), Role::Markdown, &markdown())
+        .put_blob(blob(4), &Reading::untyped(Role::Markdown), &markdown())
         .unwrap();
     writer.put_text(blob(4), &prose()).unwrap();
     writer
@@ -90,11 +90,13 @@ fn stored(writer: &Writer, unreachable: bool) -> usize {
         })
         .unwrap();
     writer
-        .put_blob(blob(5), Role::Markdown, &markdown())
+        .put_blob(blob(5), &Reading::untyped(Role::Markdown), &markdown())
         .unwrap();
     writer.put_text(blob(5), &lantern()).unwrap();
     for gone in [3, 5] {
-        writer.put_blob(blob(gone), Role::Json, &record()).unwrap();
+        writer
+            .put_blob(blob(gone), &Reading::untyped(Role::Json), &record())
+            .unwrap();
         writer
             .put_body(blob(gone), &canonical_json(&serde_json::json!({})))
             .unwrap();
@@ -324,6 +326,7 @@ fn queried_after_another_handle_writes(prunes: bool, sql: &str) -> Result<Rows, 
             blob: Some(blob(3)),
             size: None,
             role: Some(Role::Json),
+            typed: None,
             schema: Some(blob(2)),
             kind: Kind::Record,
             code: None,
@@ -337,7 +340,9 @@ fn queried_after_another_handle_writes(prunes: bool, sql: &str) -> Result<Rows, 
     if prunes {
         writer.prune().unwrap();
     } else {
-        writer.put_blob(blob(6), Role::Json, &record()).unwrap();
+        writer
+            .put_blob(blob(6), &Reading::untyped(Role::Json), &record())
+            .unwrap();
     }
     writer.decide(Vec::new()).unwrap();
     first.query(sql, 10, None, LIMIT)

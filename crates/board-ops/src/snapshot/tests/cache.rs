@@ -2,7 +2,7 @@
 //! cover every entry, and a decision only when every read succeeded.
 
 use board_index::{BlobFact, Index};
-use board_model::{Kind, Location, Object, ObjectId, Role, Source};
+use board_model::{Kind, Location, Object, ObjectId, Reading, Role, Source};
 use board_scenario::Item;
 use board_tree::{Cache, Entry, Status};
 
@@ -25,7 +25,7 @@ fn facts_are_complete_when_they_hold_every_entry_with_a_blob_and_a_role_and_not_
     };
     let indexed = Indexed {
         blob,
-        role: Role::Json,
+        reading: Reading::untyped(Role::Json),
         fact: BlobFact {
             kind: Kind::Record,
             record_type: None,
@@ -60,7 +60,7 @@ fn a_failed_read_marks_the_decision_unkeepable_and_a_later_read_that_succeeds_do
     let writer = index.write().unwrap();
     let facts = std::collections::HashMap::new();
     let decide = Decide {
-        repositories: board.repositories(),
+        board: &board,
         writer: &writer,
         listed: &[],
         facts: &facts,

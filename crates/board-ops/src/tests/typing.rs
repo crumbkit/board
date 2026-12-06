@@ -1,0 +1,412 @@
+//! A board's `types` give its Markdown and JSON files a type by their path
+//! (docs/architecture/records/typing.md): `check` validates a matched file
+//! against the type's schema, `get`, `ls` and `query` read it as a record,
+//! a mounted board types its own files and the root's patterns do not
+//! reach them, and a warm index retypes a file it holds when the patterns
+//! change.
+
+use board_model::{Code, Kind, LogicalPath, Source};
+use board_scenario::{Item, Scenario};
+use board_tree::Status;
+use serde_json::{Value, json};
+
+use super::{PROJECT_SCHEMA, TASK_SCHEMA, board, open, task};
+use crate::{Absent, Board, IDS_SINCE, OpenError};
+
+/// An architecture decision, which needs a title.
+const ADR_SCHEMA: &str =
+    r#"{"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}}"#;
+
+/// A decision written for people, with frontmatter that names no type.
+const DECISION: &str = "---\ntitle: Use SQLite\nstatus: accepted\n---\n# Use SQLite\n";
+
+/// The `types` most tests use: decisions under `docs/adr/`, then anything
+/// else under `docs/` as a project, which admits any object.
+fn items() -> Value {
+    json!([
+        {"paths": ["docs/adr/*"], "type": "lr/adr/v1"},
+        {"paths": ["docs/*"], "type": "lr/project/v1"},
+    ])
+}
+
+/// The test board with the decision type and `types` in its configuration.
+fn typed(types: &Value) -> Scenario {
+    let scenario = board();
+    let config = json!({"$type": "board/config/v1", "types": types});
+    scenario
+        .write(".board/board.json", Item::File(&config.to_string()))
+        .write(".board/types/lr/adr/v1.schema.json", Item::File(ADR_SCHEMA));
+    scenario
+}
+
+fn path(text: &str) -> LogicalPath {
+    text.parse().unwrap()
+}
+
+/// The kind and status `check` gives each working-tree entry at `paths`.
+fn checked(board: &Board, paths: &[&str]) -> Vec<(Kind, Status)> {
+    let report = board.check(None, None).unwrap();
+    let at = |path: &str| {
+        let entry = (report.entries.iter())
+            .find(|entry| entry.source == Source::WorkingTree && entry.path == path);
+        let entry = entry.unwrap_or_else(|| panic!("{path} is not checked"));
+        (entry.kind, entry.status)
+    };
+    paths.iter().map(|path| at(path)).collect()
+}
+
+/// The rows `sql` gives, as JSON.
+fn query(board: &Board, sql: &str) -> Vec<Vec<Value>> {
+    board.query(sql, crate::MAX_LIMIT, None, None).unwrap().rows
+}
+
+#[test]
+fn a_matched_markdown_file_is_a_record_of_its_type_and_the_same_bytes_unmatched_are_a_file() {
+    let scenario = typed(&items());
+    scenario
+        .write("docs/adr/1.md", Item::File(DECISION))
+        .write("notes/1.md", Item::File(DECISION));
+    let board = open(&scenario);
+    assert_eq!(
+        checked(&board, &["docs/adr/1.md", "notes/1.md"]),
+        [(Kind::Record, Status::Ok), (Kind::File, Status::Ok)]
+    );
+    let rows = query(
+        &board,
+        "SELECT path, kind, type FROM entries WHERE path IN ('docs/adr/1.md', 'notes/1.md') \
+         ORDER BY path",
+    );
+    assert_eq!(
+        rows,
+        [
+            vec![json!("docs/adr/1.md"), json!("record"), json!("lr/adr/v1")],
+            vec![json!("notes/1.md"), json!("file"), Value::Null],
+        ]
+    );
+}
+
+#[test]
+fn a_matched_file_its_schema_refuses_is_invalid_and_its_valid_twin_is_ok() {
+    let scenario = typed(&items());
+    scenario
+        .write("docs/adr/1.md", Item::File(DECISION))
+        .write("docs/adr/2.md", Item::File("---\nstatus: accepted\n---\n"));
+    assert_eq!(
+        checked(&open(&scenario), &["docs/adr/1.md", "docs/adr/2.md"]),
+        [
+            (Kind::Record, Status::Ok),
+            (Kind::Record, Status::Degraded(Code::RecordInvalid))
+        ]
+    );
+}
+
+#[test]
+fn the_first_matching_item_types_a_file_and_a_file_that_names_its_own_type_keeps_it() {
+    let scenario = typed(&items());
+    scenario
+        .write("docs/plain.md", Item::File("# No frontmatter\n"))
+        .write(
+            "docs/adr/task.md",
+            Item::File("---\n$type: lr/task/v1\ntitle: t\n---\n"),
+        )
+        .write("docs/main.rs", Item::File("fn main() {}\n"));
+    let board = open(&scenario);
+    assert_eq!(
+        checked(
+            &board,
+            &["docs/plain.md", "docs/adr/task.md", "docs/main.rs"]
+        ),
+        [
+            (Kind::Record, Status::Ok),
+            (Kind::Record, Status::Ok),
+            (Kind::File, Status::Ok)
+        ]
+    );
+    let rows = query(
+        &board,
+        "SELECT path, type FROM records WHERE path IN ('docs/plain.md', 'docs/adr/task.md') \
+         ORDER BY path",
+    );
+    assert_eq!(
+        rows,
+        [
+            vec![json!("docs/adr/task.md"), json!("lr/task/v1")],
+            vec![json!("docs/plain.md"), json!("lr/project/v1")],
+        ]
+    );
+}
+
+#[test]
+fn a_matched_json_file_with_comments_is_a_record_and_a_matched_array_is_a_bad_type() {
+    let scenario = typed(&items());
+    scenario
+        .write(
+            "docs/flow.json",
+            Item::File("{\n  // the steps\n  \"steps\": [1, 2,],\n}\n"),
+        )
+        .write("docs/list.json", Item::File("[1, 2]"));
+    assert_eq!(
+        checked(&open(&scenario), &["docs/flow.json", "docs/list.json"]),
+        [
+            (Kind::Record, Status::Ok),
+            (Kind::Record, Status::Degraded(Code::RecordBadType))
+        ]
+    );
+}
+
+#[test]
+fn a_matched_file_whose_type_has_no_schema_is_unknown_and_an_unmatched_one_is_untouched() {
+    let scenario = typed(&json!([{"paths": ["docs/*"], "type": "lr/none/v1"}]));
+    scenario
+        .write("docs/a.md", Item::File(DECISION))
+        .write("notes/a.md", Item::File(DECISION));
+    assert_eq!(
+        checked(&open(&scenario), &["docs/a.md", "notes/a.md"]),
+        [
+            (Kind::Record, Status::Degraded(Code::RecordUnknownType)),
+            (Kind::File, Status::Ok)
+        ]
+    );
+}
+
+#[test]
+fn get_ls_and_records_read_a_matched_file_as_a_record_with_its_type() {
+    let scenario = typed(&items());
+    scenario.write("docs/adr/1.md", Item::File(DECISION));
+    let board = open(&scenario);
+    let got = board.get(&path("/docs/adr/1.md")).unwrap();
+    let decision = json!({"$type": "lr/adr/v1", "title": "Use SQLite", "status": "accepted"});
+    assert_eq!(got.record.unwrap(), decision);
+    assert_eq!(got.bytes, DECISION.as_bytes());
+    let listed = board.ls(&path("/docs/adr"), None).unwrap().listed;
+    assert!(
+        matches!(
+            &listed[..],
+            [crate::Listed::Entry {
+                kind: Kind::Record,
+                status: Status::Ok,
+                ..
+            }]
+        ),
+        "{listed:?}"
+    );
+    let rows = query(
+        &board,
+        "SELECT type, body FROM records WHERE path = 'docs/adr/1.md'",
+    );
+    let [row] = &rows[..] else { panic!("{rows:?}") };
+    assert_eq!(row[0], json!("lr/adr/v1"));
+    let body: Value = serde_json::from_str(row[1].as_str().unwrap()).unwrap();
+    assert_eq!(body, decision);
+}
+
+#[test]
+fn an_untyped_records_body_is_its_canonical_form_beside_a_typed_one() {
+    let scenario = typed(&items());
+    scenario.write("docs/adr/1.md", Item::File(DECISION));
+    let rows = query(
+        &open(&scenario),
+        "SELECT body FROM records WHERE path = 'projects/p.json'",
+    );
+    assert_eq!(
+        rows,
+        [vec![json!("{\n  \"$type\": \"lr/project/v1\"\n}\n")]]
+    );
+}
+
+#[test]
+fn one_blob_typed_two_ways_reads_as_each_type() {
+    let scenario = typed(&items());
+    let empty = "# Empty\n";
+    scenario
+        .write("docs/adr/1.md", Item::File(empty))
+        .write("docs/1.md", Item::File(empty));
+    let board = open(&scenario);
+    assert_eq!(
+        checked(&board, &["docs/adr/1.md", "docs/1.md"]),
+        [
+            (Kind::Record, Status::Degraded(Code::RecordInvalid)),
+            (Kind::Record, Status::Ok)
+        ]
+    );
+    let rows = query(
+        &board,
+        "SELECT json_extract(body, '$.\"$type\"') FROM records \
+         WHERE path IN ('docs/1.md', 'docs/adr/1.md') ORDER BY path",
+    );
+    assert_eq!(
+        rows,
+        [vec![json!("lr/project/v1")], vec![json!("lr/adr/v1")]]
+    );
+}
+
+#[test]
+fn a_board_with_ids_on_leaves_a_matched_file_without_an_id_ok_and_a_json_record_missing_one() {
+    let scenario = board();
+    let config = json!({
+        "$type": "board/config/v1",
+        "min_board": {"built": IDS_SINCE, "ids": true},
+        "types": [{"paths": ["docs/*"], "type": "lr/project/v1"}],
+    });
+    scenario
+        .write(".board/board.json", Item::File(&config.to_string()))
+        .write("docs/a.md", Item::File(DECISION))
+        .write("tasks/a.json", Item::File(&task("")));
+    assert_eq!(
+        checked(&open(&scenario), &["docs/a.md", "tasks/a.json"]),
+        [
+            (Kind::Record, Status::Ok),
+            (Kind::Record, Status::Degraded(Code::IdMissing))
+        ]
+    );
+}
+
+/// A library board whose own `types` give `notes/*.md` the project type,
+/// mounted at `/vendor` in a board whose `types` give `docs/*` the project
+/// type, and the library. Each holds `docs/a.md` and `notes/a.md`.
+fn mounted() -> (Scenario, Scenario) {
+    let library = Scenario::new();
+    let config = json!({
+        "$type": "board/config/v1",
+        "types": [{"paths": ["notes/*.md"], "type": "lr/project/v1"}],
+    });
+    let commit = library.commit(&[
+        (".board/board.json", &config.to_string()),
+        (".board/types/lr/task/v1.schema.json", TASK_SCHEMA),
+        (".board/types/lr/project/v1.schema.json", PROJECT_SCHEMA),
+        ("docs/a.md", DECISION),
+        ("notes/a.md", DECISION),
+        ("src/main.rs", "fn main() {}\n"),
+    ]);
+    let scenario = typed(&json!([{"paths": ["docs/*"], "type": "lr/project/v1"}]));
+    let mount = json!({
+        "$type": "board/mount/v1",
+        "repo": library.path(),
+        "follow": "main",
+        "commit": commit.to_string(),
+    });
+    scenario
+        .write("vendor.json", Item::File(&mount.to_string()))
+        .write("docs/a.md", Item::File(DECISION))
+        .write("notes/a.md", Item::File(DECISION));
+    (scenario, library)
+}
+
+/// The kind each entry at `paths` has in the source mounted at `/vendor`.
+fn mounted_kinds(board: &Board, paths: &[&str]) -> Vec<Kind> {
+    let report = board.check(None, None).unwrap();
+    let at = |path: &str| {
+        let entry = (report.entries.iter()).find(|entry| {
+            entry.source != Source::WorkingTree
+                && entry.logical.as_ref().map(LogicalPath::as_str) == Some(path)
+        });
+        entry
+            .unwrap_or_else(|| panic!("{path} is not checked"))
+            .kind
+    };
+    paths.iter().map(|path| at(path)).collect()
+}
+
+#[test]
+fn a_mounted_board_types_its_own_files_and_the_roots_types_do_not_reach_them() {
+    let (scenario, _library) = mounted();
+    let board = open(&scenario);
+    assert_eq!(
+        checked(&board, &["docs/a.md", "notes/a.md"]),
+        [(Kind::Record, Status::Ok), (Kind::File, Status::Ok)]
+    );
+    assert_eq!(
+        mounted_kinds(&board, &["/vendor/docs/a.md", "/vendor/notes/a.md"]),
+        [Kind::File, Kind::Record]
+    );
+    let got = board.get(&path("/vendor/notes/a.md")).unwrap();
+    assert_eq!(got.record.unwrap()["$type"], json!("lr/project/v1"));
+}
+
+#[test]
+fn a_record_in_the_root_that_names_a_file_in_a_mount_is_listed_by_refs_on_the_file() {
+    let (scenario, _library) = mounted();
+    scenario.write(
+        "tasks/meta.json",
+        Item::File(&task(r#", "see": "/vendor/src/main.rs""#)),
+    );
+    let board = open(&scenario);
+    let paths = [path("/vendor/src/main.rs")];
+    let mut reports = board.refs(&paths, Absent::Refuse, &[], None, None).unwrap();
+    let report = reports.next().unwrap().unwrap();
+    let to: Vec<(&str, &[String])> = (report.to.iter())
+        .map(|incoming| (incoming.path.as_str(), &incoming.pointers[..]))
+        .collect();
+    assert_eq!(to, [("tasks/meta.json", &["/see".to_owned()][..])]);
+}
+
+#[test]
+fn a_warm_index_retypes_an_untouched_file_when_an_item_is_added_and_again_when_it_is_removed() {
+    let scenario = board();
+    scenario
+        .write(".board/types/lr/adr/v1.schema.json", Item::File(ADR_SCHEMA))
+        .write("docs/adr/1.md", Item::File(DECISION));
+    // Enough entries that a change to one alone would decide only the
+    // entries it could alter.
+    for n in 0..40 {
+        scenario.write(&format!("notes/{n}.md"), Item::File(&format!("# {n}\n")));
+    }
+    let cache = tempfile::tempdir().unwrap();
+    let kinds = |cache: Option<&std::path::Path>| {
+        let report = open(&scenario).check(None, cache).unwrap();
+        let entry = report
+            .entries
+            .iter()
+            .find(|entry| entry.path == "docs/adr/1.md");
+        (entry.unwrap().kind, report.entries)
+    };
+    let config = |types: &Value| {
+        let config = json!({"$type": "board/config/v1", "types": types});
+        scenario.write(".board/board.json", Item::File(&config.to_string()));
+    };
+    assert_eq!(kinds(Some(cache.path())).0, Kind::File);
+    config(&items());
+    let (kind, warm) = kinds(Some(cache.path()));
+    assert_eq!(kind, Kind::Record);
+    assert_eq!(warm, kinds(None).1, "warm answers as cold");
+    config(&json!([]));
+    let (kind, warm) = kinds(Some(cache.path()));
+    assert_eq!(kind, Kind::File);
+    assert_eq!(warm, kinds(None).1, "warm answers as cold");
+}
+
+#[test]
+fn a_put_of_types_with_an_empty_pattern_or_a_board_type_is_refused_and_its_twin_is_written() {
+    let scenario = board();
+    let put = |types: Value| {
+        let config = json!({"$type": "board/config/v1", "types": types});
+        let at = path("/.board/board");
+        let put = open(&scenario).put(&at, crate::Expect::Any, config.to_string().as_bytes());
+        put.map(|_| ()).map_err(|error| error.code())
+    };
+    for refused in [
+        json!([{"paths": [""], "type": "lr/adr/v1"}]),
+        json!([{"paths": ["docs/*"], "type": "board/note/v1"}]),
+        json!([{"paths": ["docs/*"], "type": "lr/adr"}]),
+    ] {
+        assert_eq!(put(refused.clone()), Err(Code::ConfigInvalid), "{refused}");
+    }
+    assert_eq!(
+        put(json!([{"paths": ["docs/*"], "type": "lr/adr/v1"}])),
+        Ok(())
+    );
+    assert!(!open(&scenario).config().types.is_empty());
+}
+
+#[test]
+fn a_board_whose_types_were_left_invalid_by_hand_does_not_open_and_says_why() {
+    let scenario = typed(&json!([{"paths": ["docs/*"], "type": "board/note/v1"}]));
+    let error = Board::open(scenario.workdir(), None).unwrap_err();
+    assert_eq!(error.code(), Code::ConfigInvalid);
+    assert!(
+        matches!(&error, OpenError::Config { detail, .. } if detail.contains("board/note/v1")),
+        "{error}"
+    );
+    let twin = typed(&items());
+    assert!(Board::open(twin.workdir(), None).is_ok());
+}

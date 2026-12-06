@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use board_model::{Code, Kind, ObjectId, Role, Source, canonical_json};
+use board_model::{Code, Kind, ObjectId, Reading, Role, Source, canonical_json};
 use board_tree::MountPoint;
 use rusqlite::Connection;
 
@@ -65,30 +65,49 @@ fn filled(cache: &Path) -> View {
         .unwrap()
         .write()
         .unwrap();
-    writer.put_blob(blob(1), Role::Json, &record()).unwrap();
+    writer
+        .put_blob(blob(1), &Reading::untyped(Role::Json), &record())
+        .unwrap();
     writer.decide(Vec::new()).unwrap().view().unwrap()
 }
 
 fn has_fact(index: Index) -> bool {
     let writer = index.deferred().unwrap();
-    writer.blob(blob(1), Role::Json).unwrap().is_some()
+    writer
+        .blob(blob(1), &Reading::untyped(Role::Json))
+        .unwrap()
+        .is_some()
 }
 
 #[test]
 fn a_markdown_files_links_come_back_in_order_with_its_fact() {
     let writer = Index::fall_back().unwrap().write().unwrap();
     writer
-        .put_blob(blob(1), Role::Markdown, &markdown())
+        .put_blob(blob(1), &Reading::untyped(Role::Markdown), &markdown())
         .unwrap();
     let mut empty = markdown();
     empty.links.clear();
-    writer.put_blob(blob(2), Role::Markdown, &empty).unwrap();
+    writer
+        .put_blob(blob(2), &Reading::untyped(Role::Markdown), &empty)
+        .unwrap();
     assert_eq!(
-        writer.blob(blob(1), Role::Markdown).unwrap(),
+        writer
+            .blob(blob(1), &Reading::untyped(Role::Markdown))
+            .unwrap(),
         Some(markdown())
     );
-    assert_eq!(writer.blob(blob(2), Role::Markdown).unwrap(), Some(empty));
-    assert_eq!(writer.blob(blob(3), Role::Markdown).unwrap(), None);
+    assert_eq!(
+        writer
+            .blob(blob(2), &Reading::untyped(Role::Markdown))
+            .unwrap(),
+        Some(empty)
+    );
+    assert_eq!(
+        writer
+            .blob(blob(3), &Reading::untyped(Role::Markdown))
+            .unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -159,10 +178,20 @@ fn a_records_id_comes_back_with_its_fact_and_one_without_an_id_has_none() {
         id: Some("01h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap()),
         ..record()
     };
-    writer.put_blob(blob(1), Role::Json, &identified).unwrap();
-    writer.put_blob(blob(2), Role::Json, &record()).unwrap();
-    assert_eq!(writer.blob(blob(1), Role::Json).unwrap(), Some(identified));
-    assert_eq!(writer.blob(blob(2), Role::Json).unwrap(), Some(record()));
+    writer
+        .put_blob(blob(1), &Reading::untyped(Role::Json), &identified)
+        .unwrap();
+    writer
+        .put_blob(blob(2), &Reading::untyped(Role::Json), &record())
+        .unwrap();
+    assert_eq!(
+        writer.blob(blob(1), &Reading::untyped(Role::Json)).unwrap(),
+        Some(identified)
+    );
+    assert_eq!(
+        writer.blob(blob(2), &Reading::untyped(Role::Json)).unwrap(),
+        Some(record())
+    );
 }
 
 #[test]
@@ -199,10 +228,22 @@ fn a_tree_keeps_names_that_show_alike_apart_and_exact_and_its_files_show_them_lo
 #[test]
 fn a_writer_counts_each_blob_lookup_whether_or_not_the_index_holds_the_blob() {
     let writer = Index::fall_back().unwrap().write().unwrap();
-    writer.put_blob(blob(1), Role::Json, &record()).unwrap();
+    writer
+        .put_blob(blob(1), &Reading::untyped(Role::Json), &record())
+        .unwrap();
     assert_eq!(writer.blobs_read(), 0);
-    assert!(writer.blob(blob(1), Role::Json).unwrap().is_some());
-    assert!(writer.blob(blob(2), Role::Json).unwrap().is_none());
+    assert!(
+        writer
+            .blob(blob(1), &Reading::untyped(Role::Json))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        writer
+            .blob(blob(2), &Reading::untyped(Role::Json))
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(writer.blobs_read(), 2);
 }
 
@@ -245,7 +286,9 @@ fn kept_after(decided: bool) -> bool {
     let cache = tempfile::tempdir().unwrap();
     let open = || Index::open(Some(cache.path()), Path::new(ROOT)).unwrap();
     let writer = open().write().unwrap();
-    writer.put_blob(blob(1), Role::Json, &record()).unwrap();
+    writer
+        .put_blob(blob(1), &Reading::untyped(Role::Json), &record())
+        .unwrap();
     if decided {
         drop(writer.decide(Vec::new()).unwrap());
     } else {
@@ -294,10 +337,20 @@ fn each_board_has_its_own_index_file_under_the_cache() {
 #[test]
 fn a_blob_that_fails_keeps_its_reason_and_one_that_parses_has_none() {
     let writer = Index::fall_back().unwrap().write().unwrap();
-    writer.put_blob(blob(1), Role::Json, &record()).unwrap();
-    writer.put_blob(blob(7), Role::Json, &unparsed()).unwrap();
-    assert_eq!(writer.blob(blob(7), Role::Json).unwrap(), Some(unparsed()));
-    assert_eq!(writer.blob(blob(1), Role::Json).unwrap(), Some(record()));
+    writer
+        .put_blob(blob(1), &Reading::untyped(Role::Json), &record())
+        .unwrap();
+    writer
+        .put_blob(blob(7), &Reading::untyped(Role::Json), &unparsed())
+        .unwrap();
+    assert_eq!(
+        writer.blob(blob(7), &Reading::untyped(Role::Json)).unwrap(),
+        Some(unparsed())
+    );
+    assert_eq!(
+        writer.blob(blob(1), &Reading::untyped(Role::Json)).unwrap(),
+        Some(record())
+    );
 }
 
 #[test]
@@ -310,8 +363,16 @@ fn an_index_reopens_with_the_facts_it_was_given() {
         &Storage::File(location(cache.path(), Path::new(ROOT)))
     );
     let writer = index.write().unwrap();
-    assert_eq!(writer.blob(blob(1), Role::Json).unwrap(), Some(record()));
-    assert_eq!(writer.blob(blob(1), Role::Schema).unwrap(), None);
+    assert_eq!(
+        writer.blob(blob(1), &Reading::untyped(Role::Json)).unwrap(),
+        Some(record())
+    );
+    assert_eq!(
+        writer
+            .blob(blob(1), &Reading::untyped(Role::Schema))
+            .unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -637,7 +698,9 @@ fn a_query_cannot_write_and_leaves_the_index_writable() {
         .unwrap_err();
     assert_eq!(refused.code(), Code::QueryInvalid);
     let writer = view.index.into_inner().write().unwrap();
-    writer.put_blob(blob(2), Role::Json, &record()).unwrap();
+    writer
+        .put_blob(blob(2), &Reading::untyped(Role::Json), &record())
+        .unwrap();
     writer.decide(Vec::new()).unwrap();
 }
 

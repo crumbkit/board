@@ -10,8 +10,8 @@ use board_index::{
     BlobFact, Decided, Index, IndexError, RefFact, Resolved, StoredFacts, ValidationFact, Writer,
 };
 use board_model::{
-    Canonical, Classified, Code, Content, MAX_RECORD_BYTES, ObjectId, RecordType, Role, Source,
-    Text, canonical_json, classify,
+    Canonical, Classified, Code, Content, MAX_RECORD_BYTES, ObjectId, Reading, RecordType, Role,
+    Source, Text, Types, canonical_json,
 };
 use board_tree::{Entry, GitError, Listings, Reader, Repository, latest};
 use board_validate::Schema;
@@ -60,12 +60,12 @@ pub struct Refreshed {
 /// read or compile them again.
 #[derive(Default)]
 pub(crate) struct Kept {
-    facts: HashMap<(ObjectId, Role), BlobFact>,
+    facts: HashMap<(ObjectId, Reading), BlobFact>,
     /// The facts the index held for the working tree's stored rows, loaded
     /// before the walk, so a blob among them is not looked up again.
     stored: StoredFacts,
-    /// Each record's parsed value.
-    values: HashMap<ObjectId, Value>,
+    /// Each record's parsed value, by blob and reading.
+    values: HashMap<(ObjectId, Reading), Value>,
     /// Each schema compiled, or `None` when validation could not read it.
     /// Only a schema with no code is asked for, so it always compiles.
     schemas: HashMap<ObjectId, Option<Schema>>,
@@ -82,12 +82,12 @@ impl std::fmt::Debug for Kept {
     }
 }
 
-/// One entry's blob, the role its path gives it, and what the index holds
-/// about it.
+/// One entry's blob, how its path and its board's `types` say to read it,
+/// and what the index holds about it.
 #[derive(Clone, Debug)]
 pub(crate) struct Indexed {
     pub(crate) blob: ObjectId,
-    pub(crate) role: Role,
+    pub(crate) reading: Reading,
     pub(crate) fact: BlobFact,
     /// What checking a record against its schema found, when the index
     /// holds it.
@@ -103,7 +103,7 @@ pub(crate) fn plain<'f>(
     facts
         .filter(|indexed| {
             let BlobFact { kind, code, .. } = &indexed.fact;
-            board_model::holds_no_pointer(indexed.role, *kind, *code)
+            board_model::holds_no_pointer(indexed.reading.role, *kind, *code)
         })
         .map(|indexed| indexed.blob)
         .collect()
@@ -114,7 +114,9 @@ pub(crate) fn plain<'f>(
 fn plain_stored(stored: &StoredFacts) -> HashSet<ObjectId> {
     stored
         .iter()
-        .filter(|((_, role), fact)| board_model::holds_no_pointer(*role, fact.kind, fact.code))
+        .filter(|((_, reading), fact)| {
+            board_model::holds_no_pointer(reading.role, fact.kind, fact.code)
+        })
         .map(|((blob, _), _)| *blob)
         .collect()
 }
@@ -150,8 +152,7 @@ impl Board {
         let source = &Source::WorkingTree;
         let facts = facts(
             writer,
-            self.repository(),
-            source,
+            (self.repository(), source, &self.config().types),
             &entries,
             &mut work,
             &mut kept,
@@ -220,6 +221,7 @@ impl Board {
         let directories = writer.directories()?;
         drop(timed);
         let timed = self.timed("index.refresh.walk");
+        let types = &self.config().types;
         let (entries, listings) = self.repository().walk_working_tree(
             (
                 &mut |path, stat| worktree.known(path, stat),
@@ -227,7 +229,8 @@ impl Board {
                 &plain,
             ),
             &|path, contents| {
-                Role::of(path).map(|role| parse(contents.blob, role, Some(&contents.bytes)))
+                let reading = types.reading(path)?;
+                Some(parse(contents.blob, reading, Some(&contents.bytes)))
             },
             &mut |parsed| {
                 if let Some(parsed) = parsed {
@@ -306,7 +309,7 @@ fn busy<T>(result: &Result<T, RefreshError>) -> bool {
 /// canonical body.
 struct Parsed {
     blob: ObjectId,
-    role: Role,
+    reading: Reading,
     classified: Classified,
     /// Why the bytes did not parse, which only the bytes can say.
     reason: Option<String>,
@@ -318,19 +321,20 @@ struct Parsed {
     text: Option<Text>,
 }
 
-/// Classifies the `bytes` of `blob` in `role`, or a blob too large to
+/// Classifies the `bytes` of `blob` in `reading`, or a blob too large to
 /// read. This reads nothing but `bytes`, so it runs on the thread that read
 /// them; judging, which may compile a schema, waits until the index is
 /// known not to hold the blob.
-fn parse(blob: ObjectId, role: Role, bytes: Option<&[u8]>) -> Parsed {
-    let classified = role.classify(bytes);
+fn parse(blob: ObjectId, reading: Reading, bytes: Option<&[u8]>) -> Parsed {
+    let classified = reading.classify(bytes);
     let reason = classified
         .code
-        .and_then(|code| Fault::Code(code).reason(role, bytes));
+        .and_then(|code| Fault::Code(code).reason(&reading, bytes));
     let body = match &classified.content {
-        Content::Record { value, .. } => Some(canonical_json(value)),
+        Content::Record { value, .. } => Some(kept_body(value, &reading)),
         _ => None,
     };
+    let role = reading.role;
     let links = match (role, bytes) {
         (Role::Markdown, Some(bytes)) => board_model::links(bytes),
         _ => Vec::new(),
@@ -343,7 +347,7 @@ fn parse(blob: ObjectId, role: Role, bytes: Option<&[u8]>) -> Parsed {
     };
     Parsed {
         blob,
-        role,
+        reading,
         classified,
         reason,
         body,
@@ -365,44 +369,54 @@ impl Kept {
     /// the blob in its role, else judged and stored now. A record's value is
     /// kept either way, so validating it does not read the file again.
     fn keep(&mut self, writer: &Writer, parsed: Parsed) -> Result<(), IndexError> {
-        let key = (parsed.blob, parsed.role);
+        let key = (parsed.blob, parsed.reading);
         if self.facts.contains_key(&key) {
             return Ok(());
         }
-        let Some(fact) = self.indexed(writer, key)? else {
-            self.store(writer, parsed)?;
+        let Some(fact) = self.indexed(writer, key.0, &key.1)? else {
+            let (blob, reading) = key;
+            self.store(
+                writer,
+                Parsed {
+                    blob,
+                    reading,
+                    ..parsed
+                },
+            )?;
             return Ok(());
         };
-        self.facts.insert(key, fact);
         if let Content::Record { value, .. } = parsed.classified.content {
-            self.values.insert(parsed.blob, value);
+            self.values.insert(key.clone(), value);
         }
+        self.facts.insert(key, fact);
         Ok(())
     }
 
-    /// The index's fact for `key`, a blob and its role: from the facts
-    /// loaded with the working tree, else looked up.
+    /// The index's fact for `blob` in `reading`: from the facts loaded with
+    /// the working tree, else looked up.
     fn indexed(
         &self,
         writer: &Writer,
-        (blob, role): (ObjectId, Role),
+        blob: ObjectId,
+        reading: &Reading,
     ) -> Result<Option<BlobFact>, IndexError> {
-        match self.stored.get(blob, role) {
+        match self.stored.get(blob, reading) {
             Some(fact) => Ok(Some(fact.clone())),
-            None => writer.blob(blob, role),
+            None => writer.blob(blob, reading),
         }
     }
 
-    /// Classifies and judges the `bytes` of `blob` in `role`, or a blob too
-    /// large to read, stores what the index keeps of it and keeps the rest.
+    /// Classifies and judges the `bytes` of `blob` in `reading`, or a blob
+    /// too large to read, stores what the index keeps of it and keeps the
+    /// rest.
     fn index(
         &mut self,
         writer: &Writer,
         blob: ObjectId,
-        role: Role,
+        reading: Reading,
         bytes: Option<&[u8]>,
     ) -> Result<BlobFact, IndexError> {
-        self.store(writer, parse(blob, role, bytes))
+        self.store(writer, parse(blob, reading, bytes))
     }
 
     /// Judges `parsed`, stores what the index keeps of it and keeps the
@@ -410,7 +424,7 @@ impl Kept {
     fn store(&mut self, writer: &Writer, parsed: Parsed) -> Result<BlobFact, IndexError> {
         let Parsed {
             blob,
-            role,
+            reading,
             classified,
             reason,
             body,
@@ -431,11 +445,11 @@ impl Kept {
             code: judged.as_ref().err().map(Fault::code),
             reason: match &judged {
                 Ok(_) => None,
-                Err(fault) => reason.or_else(|| fault.reason(role, None)),
+                Err(fault) => reason.or_else(|| fault.reason(&reading, None)),
             },
             links,
         };
-        writer.put_blob(blob, role, &fact)?;
+        writer.put_blob(blob, &reading, &fact)?;
         if let Some(body) = &body {
             writer.put_body(blob, body)?;
         }
@@ -443,59 +457,62 @@ impl Kept {
             writer.put_text(blob, text)?;
         }
         if let Content::Record { value, .. } = classified.content {
-            self.values.insert(blob, value);
+            self.values.insert((blob, reading.clone()), value);
         }
         // The same bytes in the reserved namespace are refused, and must not
         // hide the schema they compile to elsewhere.
         if let Ok(Some(schema)) = judged {
             self.schemas.insert(blob, Some(schema));
         }
-        self.facts.insert((blob, role), fact.clone());
+        self.facts.insert((blob, reading), fact.clone());
         Ok(fact)
     }
 }
 
 /// What the index holds about each entry of `source` in `repository`,
-/// parsing each blob it does not hold yet. An entry that changed after the
-/// walk is left out. What the walk `kept`, and the facts it loaded with the
-/// working tree, are not read again.
+/// read as its board's `types` say, parsing each blob it does not hold
+/// yet. An entry that changed after the walk is left out. What the walk
+/// `kept`, and the facts it loaded with the working tree, are not read
+/// again.
 pub(crate) fn facts(
     writer: &Writer,
-    repository: &Repository,
-    source: &Source,
+    (repository, source, types): (&Repository, &Source, &Types),
     entries: &[Entry],
     work: &mut Refreshed,
     kept: &mut Kept,
 ) -> Result<HashMap<String, Indexed>, RefreshError> {
     let mut facts: HashMap<String, Indexed> = HashMap::with_capacity(entries.len());
-    let indexed = |blob, role, fact| Indexed {
+    let indexed = |blob, reading, fact| Indexed {
         blob,
-        role,
+        reading,
         fact,
         validation: None,
     };
     // A fact the walk kept or the load found is taken as it is. Only the
     // rest are looked up or read, in blob order, which visits the index's
     // keys in order.
-    let mut missed: Vec<(&Entry, ObjectId, Role)> = Vec::new();
+    let mut missed: Vec<(&Entry, ObjectId, Reading)> = Vec::new();
     for entry in entries {
-        let (Some(blob), Some(role)) = (entry.blob, Role::of(&entry.path)) else {
+        let (Some(blob), Some(reading)) = (entry.blob, types.reading(&entry.path)) else {
             continue;
         };
-        let known = (kept.facts.get(&(blob, role))).or_else(|| kept.stored.get(blob, role));
+        let key = (blob, reading);
+        let known = (kept.facts.get(&key)).or_else(|| kept.stored.get(blob, &key.1));
         match known {
             Some(fact) => {
-                facts.insert(entry.path.clone(), indexed(blob, role, fact.clone()));
+                let fact = fact.clone();
+                facts.insert(entry.path.clone(), indexed(blob, key.1, fact));
             }
-            None => missed.push((entry, blob, role)),
+            None => missed.push((entry, blob, key.1)),
         }
     }
-    missed.sort_unstable_by_key(|&(_, blob, _)| blob);
+    missed.sort_unstable_by_key(|(_, blob, _)| *blob);
     let reader = &mut repository.reader();
-    for (entry, blob, role) in missed {
-        let fact = if let Some(fact) = kept.facts.get(&(blob, role)) {
+    for (entry, blob, reading) in missed {
+        let key = (blob, reading);
+        let fact = if let Some(fact) = kept.facts.get(&key) {
             fact.clone()
-        } else if let Some(fact) = kept.indexed(writer, (blob, role))? {
+        } else if let Some(fact) = kept.indexed(writer, blob, &key.1)? {
             fact
         } else {
             // A blob that cannot be read has no content fact to store. Only a
@@ -505,7 +522,7 @@ pub(crate) fn facts(
                 Ok(None) if entry.size > Some(MAX_RECORD_BYTES as u64) => (blob, None),
                 Ok(None) | Err(_) => continue,
             };
-            let fact = kept.index(writer, read, role, bytes.as_deref())?;
+            let fact = kept.index(writer, read, key.1.clone(), bytes.as_deref())?;
             work.parsed += 1;
             // A file that changed since the walk is left out of this run,
             // which reports it unreadable.
@@ -514,7 +531,7 @@ pub(crate) fn facts(
             }
             fact
         };
-        facts.insert(entry.path.clone(), indexed(blob, role, fact));
+        facts.insert(entry.path.clone(), indexed(blob, key.1, fact));
     }
     Ok(facts)
 }
@@ -638,7 +655,8 @@ fn validate_all(
         let Some(Some(compiled)) = kept.schemas.get(&schema) else {
             continue;
         };
-        let Some(value) = known(&kept.values, reader, source, path, record.blob) else {
+        let read = (path.as_str(), record.blob, &record.reading);
+        let Some(value) = known(&kept.values, reader, source, read) else {
             continue;
         };
         let validation = validate(compiled, &value);
@@ -660,25 +678,42 @@ pub(crate) fn schema_type(record: &Indexed) -> Option<&RecordType> {
 pub(crate) fn schema_of(facts: &HashMap<String, Indexed>, path: &str) -> Option<ObjectId> {
     facts
         .get(path)
-        .filter(|schema| schema.role == Role::Schema && schema.fact.code.is_none())
+        .filter(|schema| schema.reading.role == Role::Schema && schema.fact.code.is_none())
         .map(|schema| schema.blob)
 }
 
-/// The parsed value of a record, from this refresh or read again.
+/// The parsed value of the record `blob` holds at `path`, read in
+/// `reading`, from this refresh or read again.
 fn known(
-    values: &HashMap<ObjectId, Value>,
+    values: &HashMap<(ObjectId, Reading), Value>,
     reader: &mut Reader<'_>,
     source: &Source,
-    path: &str,
-    blob: ObjectId,
+    (path, blob, reading): (&str, ObjectId, &Reading),
 ) -> Option<Value> {
-    if let Some(value) = values.get(&blob) {
+    if let Some(value) = values.get(&(blob, reading.clone())) {
         return Some(value.clone());
     }
     let contents = reader.read(source, path, blob).ok()??;
-    match classify(path, Some(&contents.bytes)).content {
+    match reading.classify(Some(&contents.bytes)).content {
         Content::Record { value, .. } => Some(value),
         _ => None,
+    }
+}
+
+/// The body the index keeps of a record whose value is `value`, read in
+/// `reading`: without the `$type` its board's `types` gave it, which the
+/// `records` view puts back, so the same bytes typed two ways keep one body.
+fn kept_body(value: &Value, reading: &Reading) -> Canonical {
+    let typed = reading.typed.as_ref().map(RecordType::as_str);
+    match value.get("$type").and_then(Value::as_str) {
+        Some(tag) if Some(tag) == typed => {
+            let mut bare = value.clone();
+            if let Some(object) = bare.as_object_mut() {
+                object.remove("$type");
+            }
+            canonical_json(&bare)
+        }
+        _ => canonical_json(value),
     }
 }
 

@@ -68,6 +68,19 @@ fn enable_writes_the_shipped_schema_and_names_the_plugin_in_the_config() {
 }
 
 #[test]
+fn enable_keeps_the_configurations_types() {
+    let config = r#"{"$type": "board/config/v1", "commit_on_put": false,
+      "types": [{"paths": ["docs/*.md"], "type": "notes/note/v1"}]}"#;
+    let (board, _data, plugins) = installed_with(config, MANIFEST, SCHEMA);
+    let before = open(&board).config().types.clone();
+    assert!(!before.is_empty());
+    open(&board)
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    assert_eq!(open(&board).config().types, before);
+}
+
+#[test]
 fn enabling_twice_writes_nothing_the_second_time() {
     let (board, _data, plugins) = installed(SCHEMA);
     open(&board)
