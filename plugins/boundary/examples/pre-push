@@ -1,8 +1,11 @@
 #!/bin/sh
 # An example git pre-push hook that has `boundary.check` read what a push
-# to GitHub sends (plugins/boundary/SKILL.md). Install it as the pre-push
-# hook of every checkout with core.hooksPath; it then runs the checkout's
-# own .git/hooks/pre-push. Edit it to suit: Board enforces nothing.
+# to GitHub sends (plugins/boundary/SKILL.md). It guards against pushing
+# to the wrong repository by mistake through ordinary git settings; it is
+# no defence against someone who sets out to get around it. Install it as
+# the pre-push hook of every checkout with core.hooksPath; it then runs the
+# checkout's own .git/hooks/pre-push. Edit it to suit: Board enforces
+# nothing.
 #
 # git runs it as `pre-push <remote> <url>`, with one line per ref on stdin:
 # `<local ref> <local sha> <remote ref> <remote sha>`.
@@ -12,30 +15,86 @@ set -f
 remote=$1
 url=$2
 zero=0000000000000000000000000000000000000000
+newline='
+'
+IFS_was=$IFS
 refs=$(mktemp) || exit 1
 text=$(mktemp) || exit 1
 trap 'rm -f "$refs" "$text" "$text.diff"' EXIT
 cat > "$refs"
 
-# The repository a GitHub URL names, as github:<owner>/<repo> in lower
-# case; `?` for a URL that mentions GitHub in a form not read here, such
-# as an ssh host alias; empty for a URL of another host.
-destination() {
+# `?` when the text mentions GitHub, so it may name a repository this
+# script cannot read; nothing otherwise.
+mentions() {
+  case $1 in *[Gg][Ii][Tt][Hh][Uu][Bb]*) echo '?' ;; esac
+}
+
+# The owner/repo, in lower case, that a GitHub URL names, in any spelling
+# gh reads: an http, https, git, ssh, git+ssh, ssh+git or git+https URL,
+# or an scp-style [user@]host:path, with the scheme and host in any case,
+# any user, port 22 or 443, and a host of github.com or any name under it,
+# as gh reads www.github.com. An ssh host is first resolved as
+# `ssh -G <host>` resolves an alias, as gh does. With `rest`, the path may
+# go on past the repository, as in a pull request URL. Prints nothing for
+# another host, and `?` for a URL that mentions GitHub in a form not read
+# here, an ssh host that cannot be resolved, or a path that is not
+# owner/repo.
+repository() {
   case $1 in
-    https://github.com/*) path=${1#https://github.com/} ;;
-    https://*@github.com/*) path=${1#https://*@github.com/} ;;
-    git@github.com:*) path=${1#git@github.com:} ;;
-    ssh://git@github.com/*) path=${1#ssh://git@github.com/} ;;
-    *[Gg][Ii][Tt][Hh][Uu][Bb]*) echo '?'; return ;;
-    *) return ;;
+    *://*)
+      scheme=$(printf '%s' "${1%%://*}" | tr '[:upper:]' '[:lower:]')
+      address=${1#*://}
+      host=${address%%/*}
+      case $address in */*) path=${address#*/} ;; *) path= ;; esac
+      ;;
+    *:*)
+      scheme=scp
+      host=${1%%:*}
+      path=${1#*:}
+      case $host in '' | */*) mentions "$1"; return ;; esac
+      ;;
+    *) mentions "$1"; return ;;
   esac
+  host=${host##*@}
+  port=
+  case $host in *:*) port=${host##*:}; host=${host%:*} ;; esac
+  case $scheme in
+    ssh | git+ssh | ssh+git | scp)
+      case $host in '' | -*) echo '?'; return ;; esac
+      host=$(ssh -G -- "$host" 2> /dev/null | sed -n 's/^hostname //p')
+      [ -n "$host" ] || { echo '?'; return; }
+      ;;
+    http | https | git | git+https) ;;
+    *) mentions "$1"; return ;;
+  esac
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  case $host in
+    github.com | *.github.com) ;;
+    *) mentions "$1"; return ;;
+  esac
+  case $port in '' | 22 | 443) ;; *) echo '?'; return ;; esac
+  path=${path%%\?*}
+  path=${path%%#*}
+  while :; do
+    case $path in /*) path=${path#/} ;; *) break ;; esac
+  done
+  if [ -n "${2:-}" ]; then
+    case $path in */*/*) path=${path%"/${path#*/*/}"} ;; esac
+  fi
   path=${path%/}
   path=${path%.git}
   case $path in
-    */*/* | /* | */ | *:* | *@*) echo '?' ;;
-    ?*/?*) printf 'github:%s\n' "$path" | tr '[:upper:]' '[:lower:]' ;;
+    */*/* | *[!A-Za-z0-9._/-]*) echo '?' ;;
+    [A-Za-z0-9]*/?*) printf '%s\n' "$path" | tr '[:upper:]' '[:lower:]' ;;
     *) echo '?' ;;
   esac
+}
+
+# The repository a remote URL names, as github:<owner>/<repo>; `?` or
+# nothing as `repository` prints them.
+destination() {
+  found=$(repository "$1")
+  case $found in '' | '?') printf '%s\n' "$found" ;; *) printf 'github:%s\n' "$found" ;; esac
 }
 to=$(destination "$url")
 unread=
@@ -57,13 +116,21 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     fi
   done
   # The remotes whose refs hold what the push target already has: each
-  # remote whose URL names the same repository, whether git pushes to a
-  # remote or to a URL. Another repository's refs are not the target's.
+  # remote whose fetch URL and every push URL name the target, whether git
+  # pushes to a remote or to a URL. git updates a remote's tracking refs
+  # when it pushes to the remote's push URL, so a remote that fetches from
+  # the target but pushes elsewhere holds refs the target never received.
   known=
   for name in $(git remote); do
-    if [ "$(destination "$(git remote get-url "$name")")" = "$to" ]; then
-      known="$known --remotes=$name"
-    fi
+    urls=$(git remote get-url --all "$name" && git remote get-url --push --all "$name") || continue
+    target=1
+    IFS=$newline
+    for each in $urls; do
+      IFS=$IFS_was
+      [ "$(destination "$each")" = "$to" ] || target=
+    done
+    IFS=$IFS_was
+    [ -z "$target" ] || known="$known --remotes=$name"
   done
   while read -r local_ref local_sha remote_ref remote_sha; do
     # A deletion sends nothing.
@@ -84,11 +151,13 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     else
       set -- "$remote_sha..$local_sha^{commit}"
     fi
-    git log --format='email: %ae%nemail: %ce%n%B' "$@" >> "$text" || exit 1
+    git log --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" >> "$text" || exit 1
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
-    git log -p --cc --format= --no-color --no-ext-diff --no-textconv "$@" > "$text.diff" || exit 1
-    grep -E '^[ +]*[+]' "$text.diff" >> "$text"
+    # --text shows files git or the repository's attributes call binary,
+    # and --root a root commit's diff whatever log.showRoot says.
+    git log -p --cc --root --text --format= --no-color --no-ext-diff --no-textconv "$@" > "$text.diff" || exit 1
+    grep -aE '^[ +]*[+]' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
     jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |

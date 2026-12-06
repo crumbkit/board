@@ -18,10 +18,44 @@ const GH: &str = concat!(
     "/../../plugins/boundary/examples/gh"
 );
 /// A stub gh, which records its arguments and stdin in the directory
-/// HERE names.
+/// HERE names. It answers `repo view` as gh says which repository a
+/// checkout's calls go to: the one `gh repo set-default` chose, else
+/// origin's fetch URL, else its push URL, when that is a github.com URL.
+/// Unlike gh, it resolves no ssh host alias.
 const STUB_GH: &str = r#"#!/bin/sh
+if [ "$*" = 'repo view --json nameWithOwner --jq .nameWithOwner' ]; then
+  chosen=$(git config --get-regexp '^remote\..*\.gh-resolved$' | awk '$2 != "base" { print $2; exit }')
+  if [ -n "$chosen" ]; then
+    echo "$chosen"
+    exit 0
+  fi
+  for url in "$(git remote get-url origin 2> /dev/null)" "$(git remote get-url --push origin 2> /dev/null)"; do
+    case $url in
+      https://github.com/*) url=${url#https://github.com/} ;;
+      git@github.com:*) url=${url#git@github.com:} ;;
+      *) continue ;;
+    esac
+    echo "${url%.git}"
+    exit 0
+  done
+  echo 'none of the git remotes point to a known GitHub host' >&2
+  exit 1
+fi
 printf '%s\n' "$@" > 'HERE/gh-argv.txt'
 cat > 'HERE/gh-stdin.txt'
+"#;
+/// A stub ssh, which answers `ssh -G <host>` as ssh does with a config
+/// whose host aliases HERE/ssh-config lists as `<alias> <host>` lines, and
+/// fails as ssh does with a broken config while HERE/ssh-fails says yes.
+const STUB_SSH: &str = r#"#!/bin/sh
+if [ "$(cat 'HERE/ssh-fails' 2> /dev/null)" = yes ] || [ "$1" != -G ]; then
+  echo 'ssh: cannot read its configuration' >&2
+  exit 255
+fi
+shift
+[ "$1" = -- ] && shift
+name=$(awk -v alias="$1" '$1 == alias { print $2 }' 'HERE/ssh-config' 2> /dev/null)
+printf 'host %s\nhostname %s\nport 22\n' "$1" "${name:-$1}"
 "#;
 /// A checkout's own pre-push hook, which records its arguments and stdin.
 const OWN_HOOK: &str = r#"#!/bin/sh
@@ -58,8 +92,9 @@ impl Machine {
         });
         personal.write("boundaries/octo.json", &boundary.to_string());
         let bin = Scenario::new();
-        let stub = STUB_GH.replace("HERE", &bin.workdir().display().to_string());
-        bin.write("gh", Item::Executable(&stub));
+        let here = bin.workdir().display().to_string();
+        bin.write("gh", Item::Executable(&STUB_GH.replace("HERE", &here)));
+        bin.write("ssh", Item::Executable(&STUB_SSH.replace("HERE", &here)));
         std::os::unix::fs::symlink(crate::tests::help::binary(), bin.workdir().join("board"))
             .unwrap();
         let checkout = Scenario::new();
@@ -216,7 +251,34 @@ impl Machine {
     fn gh_stdin(&self) -> String {
         std::fs::read_to_string(self.bin.workdir().join("gh-stdin.txt")).unwrap()
     }
+
+    /// Makes the stub ssh resolve the host alias `alias` to `host`.
+    fn ssh_maps(&self, alias: &str, host: &str) {
+        let line = format!("{alias} {host}\n");
+        self.bin.write("ssh-config", Item::File(&line));
+    }
+
+    /// Makes the stub ssh fail, or answer again.
+    fn ssh_fails(&self, fails: bool) {
+        let says = if fails { "yes\n" } else { "no\n" };
+        self.bin.write("ssh-fails", Item::File(says));
+    }
+
+    /// Writes `content` to `name` in the home, outside the checkout; its
+    /// absolute path.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the files a gh call names, outside the board"
+    )]
+    fn file(&self, name: &str, content: &str) -> String {
+        let file = self.home.path().join(name);
+        std::fs::write(&file, content).unwrap();
+        file.display().to_string()
+    }
 }
+
+mod hook;
+mod wrapper;
 
 const GITHUB: &str = "https://github.com/octo/widgets.git";
 

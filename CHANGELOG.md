@@ -51,7 +51,9 @@
   `plugins/boundary/examples/`; its skill says how to install them. The
   wrapper checks every gh call that is not on its short list of reads
   against every repository the call may reach, and refuses one when it
-  cannot tell where the call goes.
+  cannot tell where the call goes. Both scripts guard against sending to
+  the wrong repository by mistake, not against someone who sets out to
+  get around them, and the skill lists what they do not catch.
 - Board no longer enforces boundaries. The github plugin's sends, merge,
   tag and release check no boundary and record no crossing, and their
   outputs drop `digest`, `crossing` and the push's `binary_skipped`.

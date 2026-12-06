@@ -29,34 +29,55 @@ the record or file. A destination no boundary covers passes with a `note`.
 ## Enforce it
 
 The plugin ships two example scripts in `plugins/boundary/examples/` of
-the Board repository. Each calls `board --personal call boundary.check
---stdin` and refuses when it refuses, or when board, jq or git is missing.
-Each passes unchecked on a machine with no Board config file.
+the Board repository. They guard against an agent or a person sending
+text to the wrong repository by mistake, through ordinary gh and git
+settings; they are no defence against someone who sets out to get around
+them. Where they cannot tell which repository a push or a write goes to,
+they refuse it. Each calls `board --personal call boundary.check --stdin`
+and refuses when it refuses, or when board, jq or git is missing. Each
+passes unchecked on a machine with no Board config file.
 
-- `pre-push` maps a GitHub remote to `github:<owner>/<repo>` and checks
-  what each pushed ref sends: `branch:` and `email:` lines, commit and tag
-  messages, and each diff's added lines, which start with `+`, including
-  the lines a merge adds. A new branch sends what no remote of the same
-  repository already holds, or its whole history when the checkout has no
-  such remote. A ref deletion sends nothing. It then runs the checkout's
-  own `.git/hooks/pre-push`.
+Both read a GitHub URL in every spelling gh reads: any case, `www.` or
+another name under github.com, port 443 or 22, a user name, and the
+https, http, ssh, git+ssh and `git@host:path` forms. They resolve an ssh
+host alias with `ssh -G`, as gh does, and refuse a URL whose host ssh
+cannot resolve or whose path is not `owner/repo`.
+
+- `pre-push` maps the URL that git pushes to onto
+  `github:<owner>/<repo>` and checks what each pushed ref sends:
+  `branch:`, `email:` and `name:` lines for authors and committers,
+  commit and tag messages, and each diff's added lines, which start with
+  `+`, including the lines a merge adds, a root commit's lines and files
+  git calls binary. A new branch sends what no remote of the same
+  repository already holds, or its whole history when the checkout has
+  no such remote; a remote counts only when its fetch URL and every push
+  URL name the target. A ref deletion sends nothing. It then runs the
+  checkout's own `.git/hooks/pre-push`.
 - `gh` sits ahead of gh on `PATH`. A short list of reads runs unchecked
   when its command and subcommand are the first two arguments: `pr view`,
   `list`, `diff`, `checks` and `status`; `issue view`, `list` and
   `status`; `repo view`; `run view`, `list` and `watch`; `auth status`;
-  and `api` with no field, no input and no method but GET. Every other
-  call counts as a write, including an alias such as `pr new`. The wrapper
-  checks a write's arguments, and each body, notes or input file they name
-  (stdin is read and handed on to gh), against every repository the call
-  may reach: each `--repo` or `-R` in any spelling, `GH_REPO`, each GitHub
-  URL, an `api` endpoint under `repos/`, each argument shaped like
-  `owner/repo`, and every GitHub remote of the checkout. It refuses a
-  write when it finds no repository, cannot read a remote or a named
-  file, sees a pull request or issue URL that disagrees with `--repo`, or
-  sees an `api` write whose endpoint names no repository. An `api graphql`
-  write needs `GH_REPO`. Outside a checkout, a call off the list that
-  names no repository, such as `gh auth login`, is refused; run it with
-  gh's full path.
+  and `api` with no field, no input and no method but GET. A first
+  argument that is not one of gh's own commands, such as an alias or an
+  extension, is refused. Every other call counts as a write, including an
+  alias such as `pr new`. The wrapper checks a write's arguments, and each
+  body, notes, input, release asset or gist file they name (stdin is read
+  and handed on to gh), against every repository the call may reach: each
+  `--repo` or `-R` in any spelling, `GH_REPO`, each GitHub URL, an `api`
+  endpoint under `repos/`, each argument shaped like `owner/repo`, the
+  fetch and push URLs of every remote of the checkout, and the repository
+  gh itself says the checkout's calls go to (`gh repo view`), which covers
+  `gh repo set-default`. A `content` field sent to the contents or git
+  blobs API is decoded from base64 before it is checked. It refuses a
+  write when it finds no repository, gh cannot say where a call that names
+  none goes, it cannot read a remote, a named file or base64 content, a
+  pull request or issue URL disagrees with `--repo`, or an `api` write's
+  endpoint names no repository. It refuses `pr create --fill` in every
+  form and `release create --notes-from-tag`, because gh copies their
+  text from commits and tags, and a gist file pattern, which gh expands
+  itself. An `api graphql` write needs `GH_REPO`. Outside a checkout, a
+  call off the list that names no repository, such as `gh auth login`, is
+  refused; run it with gh's full path.
 
 Install both, once per machine:
 
@@ -79,10 +100,31 @@ with no message. This lists such checkouts under `~/Code`:
 
 In each, make that folder's `pre-push` run
 `~/.config/board/hooks/pre-push "$@"` first, handing on its stdin, or
-unset the checkout's setting. Neither script stops `git push --no-verify`,
-the web UI or a gh reached by its full path. The wrapper does not read
-what gh sends from elsewhere: the commit messages `gh pr create --fill`
-copies, release assets and gist files, text typed into gh's prompts or
-editor, and what a `gh alias set` alias or an extension expands to. The
-hook does not read the content of binary files. README.md gives the
-record's fields.
+unset the checkout's setting. README.md gives the record's fields.
+
+## Known limits
+
+The scripts do not catch these:
+
+- `git push --no-verify`, the web UI, and a gh reached by its full path.
+- Text typed into gh's prompts or editor. An agent has no terminal.
+- `gh secret set` and `gh variable set` reading a value from stdin or a
+  file (`-f`, `--env-file`), and `gh workflow run --json` reading inputs
+  from stdin.
+- A pull request from a fork, which brings the fork's commits into the
+  base repository after the hook checked them against the fork.
+- A remote URL GitHub redirects after a rename or transfer, which the
+  hook checks under its old name. The wrapper also checks the new name,
+  because gh answers with it.
+- An `api graphql` write, which is checked only against `GH_REPO`
+  because it names its target by ID, and base64 content inside one.
+- A repository on a host other than github.com, such as `GH_HOST`, and an
+  ssh alias whose host name is one of GitHub's IP addresses.
+- A file read by a flag the wrapper does not know, such as `--template`.
+- Bytes that are not UTF-8, which jq replaces before the check, so a
+  pattern that spans them may miss.
+- The repository gh picks when it prompts: the wrapper asks gh with
+  prompts off.
+
+The wrapper's list of gh's own commands is gh 2.103's, so it refuses a
+command a later gh adds until the list names it.
