@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The board-handoff mod, at 0.1.6, tells a session to hand off when an
+  account usage window reaches 97%, as the removed params value did. Since
+  the params plugin went it had used its built-in 85%.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
