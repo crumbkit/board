@@ -42,19 +42,50 @@ fn cached_with(
     arguments: &[&str],
     stdin: &[u8],
 ) -> (Output, Ran) {
+    let environment = environment(path, inherited);
+    ran_in(directory, data, cache, environment, arguments, stdin)
+}
+
+/// The environment of a Board whose `PATH` is `path` and that inherited
+/// `inherited`.
+fn environment(path: &str, inherited: &[(&str, &str)]) -> board_plugin::Environment {
+    board_plugin::Environment {
+        path: Some(path.into()),
+        inherited: (inherited.iter())
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
+        ..board_plugin::Environment::default()
+    }
+}
+
+/// `environment` with the built `board` as the Board a plugin runs, which
+/// reads its config and keeps its index under `home`, never in the
+/// developer's.
+fn running_board(environment: board_plugin::Environment, home: &Path) -> board_plugin::Environment {
+    board_plugin::Environment {
+        binary: Some(super::help::binary().into()),
+        cache: Some(home.into()),
+        config: Some(home.into()),
+        ..environment
+    }
+}
+
+/// [`cached_with`] with the whole `environment` Board runs with.
+fn ran_in(
+    directory: &Path,
+    data: Option<&Scenario>,
+    cache: Option<&Path>,
+    environment: board_plugin::Environment,
+    arguments: &[&str],
+    stdin: &[u8],
+) -> (Output, Ran) {
     let context = Context {
         start: directory.to_path_buf(),
         home: None,
         cache: cache.map(Path::to_path_buf),
         plugins: data.map(|data| data.workdir().join("plugins")),
         boards: None,
-        environment: board_plugin::Environment {
-            path: Some(path.into()),
-            inherited: (inherited.iter())
-                .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-                .collect(),
-            ..board_plugin::Environment::default()
-        },
+        environment,
         terminal: false,
         built_in: board_plugins::BUILT_IN,
     };
@@ -345,22 +376,21 @@ fn call_evals_about_help_lists_its_input_as_flags() {
     }
 }
 
-/// A control in `/controls/docs` that limits `docs/*.md` to `max` words.
-fn docs_budget(max: u64) -> String {
-    let control = json!({
-        "$type": "controls/control/v1",
-        "requirement": "Short docs.",
+/// A rule at `/rules/docs` on `docs/*.md` that says `requirement`.
+fn docs_rule(requirement: &str) -> String {
+    let rule = json!({
+        "$type": "rules/rule/v2",
+        "requirement": requirement,
         "purpose": "A test.",
         "paths": ["docs/*.md"],
-        "rule": {"check": "budget", "unit": "words", "max": max},
     });
-    control.to_string()
+    rule.to_string()
 }
 
-/// The rules plugin's former name and an old record, as a board that has not
-/// migrated holds and calls them.
+/// The rules plugin's former name, as a board that has not migrated calls
+/// it.
 #[test]
-fn call_controls_check_answers_from_a_warm_index_as_from_a_cold_one_after_a_control_changes() {
+fn call_controls_for_path_answers_from_a_warm_index_as_from_a_cold_one_after_a_rule_changes() {
     let board = Scenario::new();
     let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
     board.write(".board/board.json", Item::File(config));
@@ -368,23 +398,28 @@ fn call_controls_check_answers_from_a_warm_index_as_from_a_cold_one_after_a_cont
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     board
         .write("docs/a.md", Item::File("one two three"))
-        .write("controls/docs.json", Item::File(&docs_budget(9)));
-    let cache = tempfile::tempdir().unwrap();
+        .write("rules/docs.json", Item::File(&docs_rule("Short docs.")));
+    let (cache, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let answer = |cache: Option<&Path>| {
-        let arguments = ["--json", "call", "controls.check", "--path", "/docs"];
-        let (output, ran) = cached(board.workdir(), None, cache, &arguments);
+        let arguments = [
+            "--json",
+            "call",
+            "controls.for-path",
+            "--path",
+            "/docs/a.md",
+        ];
+        let environment = running_board(environment(PATH, &[]), home.path());
+        let (output, ran) = ran_in(board.workdir(), None, cache, environment, &arguments, b"");
         assert_eq!(output.code, 0, "{}", text(&output.stdout));
         assert_eq!(ran.trace.work.get("started"), Some(&0));
         json(&output)["data"]["output"].clone()
     };
     let before = answer(Some(cache.path()));
-    assert_eq!(before["measured"][0]["used"], 3);
-    board
-        .write("docs/b.md", Item::File("four"))
-        .write("controls/docs.json", Item::File(&docs_budget(8)));
+    assert_eq!(before["rules"][0]["requirement"], "Short docs.");
+    board.write("rules/docs.json", Item::File(&docs_rule("Shorter docs.")));
     let warm = answer(Some(cache.path()));
     assert_ne!(warm, before, "the change is seen");
-    assert_eq!(warm["measured"][0]["max"], 8);
+    assert_eq!(warm["rules"][0]["requirement"], "Shorter docs.");
     assert_eq!(warm, answer(None));
 }
 
@@ -456,6 +491,8 @@ struct Fixture {
     board: Scenario,
     cache: tempfile::TempDir,
     path: String,
+    /// Whether a plugin may run the built `board`.
+    runs_board: bool,
 }
 
 impl Fixture {
@@ -468,6 +505,7 @@ impl Fixture {
             board,
             cache: tempfile::tempdir().unwrap(),
             path: PATH.to_owned(),
+            runs_board: false,
         };
         for plugin in plugins {
             let enabled = fixture.run(&["plugin", "enable", plugin]);
@@ -552,6 +590,16 @@ impl Fixture {
         (schema, stamped)
     }
 
+    /// The environment the fixture's Board runs with.
+    fn environment(&self, inherited: &[(&str, &str)]) -> board_plugin::Environment {
+        let environment = environment(&self.path, inherited);
+        if self.runs_board {
+            running_board(environment, &self.cache.path().join("home"))
+        } else {
+            environment
+        }
+    }
+
     /// Runs `board` in the board's root with its cache.
     fn run(&self, arguments: &[&str]) -> Output {
         self.run_with(arguments, "")
@@ -571,12 +619,11 @@ impl Fixture {
         stdin: &str,
         inherited: &[(&str, &str)],
     ) -> Output {
-        cached_with(
+        ran_in(
             self.board.workdir(),
             None,
             Some(self.cache.path()),
-            &self.path,
-            inherited,
+            self.environment(inherited),
             arguments,
             stdin.as_bytes(),
         )
@@ -601,12 +648,11 @@ impl Fixture {
             .chain(flags.iter().copied())
             .collect();
         let cache = (!cold).then(|| self.cache.path());
-        let (output, ran) = cached_with(
+        let (output, ran) = ran_in(
             self.board.workdir(),
             None,
             cache,
-            &self.path,
-            &[],
+            self.environment(&[]),
             &arguments,
             b"",
         );
@@ -878,9 +924,7 @@ fn uncommitted() -> Scenario {
 mod artifacts;
 mod autosync;
 mod boundary;
-mod changes;
 mod evals;
-mod github;
 mod handoff;
 mod init;
 mod lint;

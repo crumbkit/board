@@ -3,13 +3,9 @@
 A Board plugin that keeps handoffs, research reports, retros and role state
 as typed Markdown records, each about one record and each current or
 superseded. Its skill, `handoff` in `skills/handoff/`, says how an agent
-uses them. The steps of a handoff are the skill's workflow,
-`skills/handoff/workflow.json`, which a board replaces with its own at
-`/flows/skills/handoff`; the `workflow` plugin's mod adds them to a session
-when the skill loads, and `board workflow for-skill --skill handoff` prints
-them (plugins/workflow/README.md). Its Claude Code mod, in `claude-code/`,
-tells a session to hand off when its context or the account's seven-day
-usage nears a limit.
+uses them and lists the steps of a handoff. Its Claude Code mod, in
+`claude-code/`, tells a session to hand off when its context or the
+account's seven-day usage nears a limit.
 
 The plugin is starlark code: `main.star` runs each capability, and
 `plugin.json` is its manifest (docs/plugins/starlark.md). A board
@@ -30,7 +26,7 @@ This writes the schema it ships to `.board/types/handoff/`.
 
 Enabling the plugin is the owner's step. A session never runs it; until
 the owner has enabled the plugin in a board, a session there records its
-state as the handoff workflow says, without a handoff record.
+state as the handoff skill's steps say, without a handoff record.
 
 ## Records
 

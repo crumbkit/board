@@ -1,62 +1,50 @@
-# Skill workflows
+# The workflow and rules plugins
 
-This file holds detail for docs/plugins/built-in.md. The built-in
-`workflow` plugin gives a skill the steps that go with it, keyed by the
-skill's name, so a board can change what an agent does with a skill
-without editing the skill, including a skill Board does not ship.
-plugins/workflow/README.md lists the command, its output and its warning.
+This file holds detail for docs/plugins/built-in.md. The `workflow` and
+`rules` plugins are shipped Starlark folders, `plugins/workflow/` and
+`plugins/rules/`, each a `plugin.json`, its schemas under `types/` and a
+`main.star` (docs/plugins/starlark.md, Shipped folders). Their READMEs say
+what each records and offers.
 
-## The record
+## Workflow
 
-A skill's workflow is a `changes/flow/v1` whose `name` is the skill's
-name. Each phase carries an `instruction`, an `agent` (`builder` for a
-worker, `lead` for the lead) and `skills`. Its `checks` stay empty and
-its `stop` names the last phase. No new type is needed, and `changes
-start` never reads a skill workflow, since it reads only `/flows/<name>`.
+- `start`, `brief`, `next` and `list` read records with `board.get` and
+  `board.records`, whose `board` field says which mount holds a record, and write one record with `board.put`. `start` writes
+  with `expect = "none"`, so a change already at the path refuses it.
+  `next` writes with the blob it read, so a `next` that another call
+  overtook between its read and its write is refused and the first move
+  stands. `crates/board-cli/src/tests/shipped_code.rs` runs that race.
+- `list --context` reads each candidate task's references with
+  `board.refs`. A record in a mounted board names targets, and a change its
+  workflow and task, from that board's root, so the plugin puts the record's
+  `board` before each.
+- `list --context` compares real paths, in which each link is replaced by
+  what it leads to. `board.refs` gives the real path of a target that
+  resolves, but it ends the call for a path that does not. For the context,
+  and for a target that does not resolve, the plugin runs the program
+  `board refs --missing`, which also says where a path with nothing at it
+  would be. It compares a path that Board cannot follow, such as one in a
+  mount whose commit is missing, as written, and refuses
+  `workflow::list::not_resolved` when `board` cannot run. A board's own copy
+  of the plugin declares no programs, so it compares the context as written.
+  On a board with about 1,600 changes, following the context adds
+  about 0.6 s to a call, and each different target about 0.05 s.
+- The plugin declares the former names `changes` and `github` and ships
+  their schemas byte for byte, which
+  `crates/board-cli/src/tests/built_in/workflow.rs` checks against digests
+  taken before the Rust plugins were removed.
 
-## Where it comes from
+## Rules
 
-- A Board skill ships its default workflow as `workflow.json` beside its
-  SKILL.md, such as plugins/handoff/skills/handoff/workflow.json. The
-  plugin compiles each one in (`crates/board-plugin-workflow/src/flow.rs`
-  lists them, and a test fails when a `workflow.json` is missing from the
-  list). `board skills install` leaves `workflow.json` out of the
-  installed folder, so an agent reaches the steps only through the
-  workflow that applies.
-- A board's own record at `/flows/skills/<name>` replaces the default for
-  that skill, whole. Only the board's own tree counts: the plugin reads
-  the index row whose `source` is `worktree`, so a mounted repository's
-  `flows/skills/` is ignored, because its committers could otherwise give
-  the owner's agents instructions.
-- A copy that is not a `changes/flow/v1`, that Board's check refuses, or
-  whose `name` is not the skill's warns `workflow::flow::unreadable` and
-  the default applies, or none. The call still exits 0, since a broken
-  copy is not harmful and must never block a skill.
-- A record at `/flows/skills/<name>.json` warns `workflow::flow::unreadable`
-  too and names the right path. `board put` takes the logical path, so
-  that record is the file `flows/skills/<name>.json.json`, which the plugin
-  never reads as a workflow.
-
-## The mod
-
-`board-workflow`, in plugins/workflow/claude-code/, wraps Claude Code's
-Skill tool. When a skill loads, it runs `board --personal --json call
-workflow.for-skill --skill <name>` beside the load, and adds the block the
-call prints after the skill's text. The block names the skill and the
-source, and holds at most 800 words, the cut line included; a longer one
-is cut with a line that names the command. A skill with no workflow gets
-nothing. A name that is not a slug, such as a plugin's `codex:rescue`,
-runs no command. When the plugin is not enabled, no personal board is
-configured, or the call fails, the mod logs one debug line and the skill
-loads unchanged. Each skill load runs one board command, about 0.4
-seconds, beside the load.
-
-Each of the mod's two limits warns before it is reached. `for-skill`
-reports the word count of the block the mod adds in `words`, warning
-lines included, because the mod counts the whole block against its cap.
-It warns `workflow::block::near_limit` when the block holds more than 680
-words (85% of 800) and `workflow::block::over_limit` when it holds more
-than 800, when the mod cuts it. The mod shows a line in the session when
-the call takes over 1.5 seconds, and when it takes over the 2-second
-limit, past which the skill loads without its workflow. That line names
-the next steps, which plugins/workflow/README.md also gives.
+- `for-path` reads every `rules/rule/v2` and `v1` with `board.records` and
+  matches each rule's `paths` with a port of SQLite's GLOB in `glob.star`.
+  `crates/board-cli/src/tests/shipped_code.rs` compares it with SQLite on
+  every pattern of up to three characters over the GLOB metacharacters, and
+  on curated patterns, against short texts.
+- `for-path` finds the file a path names by running the program `board`:
+  `get --json --fields location`, which reads no index, and `refs --missing`
+  when `get` reads no file there. Asking `board.refs` in place of `get`
+  would also find an `applies_to` that names the file through a link, and
+  roughly doubled the time of a call on a large board.
+- A mounted board's rule is matched below its `board`, the mount that holds
+  it.

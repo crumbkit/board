@@ -45,8 +45,8 @@ rewrites the slot the View reads, so the View is retaken at the newest
 every record a plugin call writes after reading it carries the blob it
 read as its `expect`, so Board refuses a write over a newer record as
 `board::put::stale`. A write whose decision rests on records the call
-read but does not write, such as the gate inputs and attached records of
-`changes next` and `advance`, is not checked;
+read but does not write, such as the workflow a `workflow.next` reads to
+find the next step, is not checked;
 `/rules/board/read-only-dependency-gap` records that gap. A schema line takes no
 `expect`, because a batch writes a schema only where the board lacks it.
 The call drops both before it puts, syncs, updates a mount, decides, calls
@@ -68,7 +68,7 @@ process prunes under (index.md) is dropped, and the query runs on a fresh
 one within the same three tries. A call may not see another session's
 commit or uncommitted edit made after its first read; the next call does.
 With one commit every 2 s on a copy of a real board, a plan-phase `changes
-next` took 92 to 127 s and 47 to 54 snapshots when every commit dropped
+next` of the earlier changes plugin took 92 to 127 s and 47 to 54 snapshots when every commit dropped
 them, against 6.0 s and 2 snapshots alone.
 
 The generated board commits its records in one commit, so git's index and
@@ -140,7 +140,9 @@ budget also holds their p50 to it. The owner set the first eleven on 23
 November 2026: 100 ms for queries, checks and the commands a session's
 start runs, and half the first proposal for the rest. On 26 November he
 added the medians and the `ls`, `changes.advance` and `changes.brief` rows
-(/projects/board/answers/20261125T0018Z-speed-check-live). A call is named
+(/projects/board/answers/20261125T0018Z-speed-check-live). The
+`workflow.list` and `workflow.brief` rows replaced the last two when the
+workflow plugin replaced the changes plugin. A call is named
 by its capability. `tasks.available` is judged as it usually runs, syncing
 notes repositories; the bench rows time it with `--repo /`.
 
@@ -152,24 +154,21 @@ notes repositories; the bench rows time it with `--repo /`.
 | `ls` | 500 ms | - | yes |
 | `plans.open` | 250 ms | - | no |
 | `plans.waiting` | 100 ms | - | yes |
-| `rules.check` | 100 ms | - | yes |
 | `rules.for-path` | 500 ms | - | no |
 | `tasks.available` | 1,500 ms | - | no |
-| `changes.open` | 1,500 ms | - | no |
-| `changes.next` | 10,000 ms | 2,000 ms | no |
-| `changes.advance` | 10,000 ms | 2,000 ms | no |
-| `changes.brief` | 10,000 ms | 2,000 ms | no |
+| `workflow.list` | 1,500 ms | - | no |
+| `workflow.brief` | 10,000 ms | 2,000 ms | no |
 
 A command over three times its budget, or a session-start command whose
 run is killed, counts as far too slow.
 
 `cargo xtask bench --hot` times each row of this table in process on the
 generated board, which for these rows also enables the tasks, plans,
-rules, changes and runs plugins and holds 100 open changes in the plan phase of the shipped development flow.
+rules, workflow and runs plugins and holds 100 open changes at the first
+step of one workflow. `rules.for-path` runs `board get`, and the bench
+builds no `board`, so a script that prints the answer stands in for it.
 Each row runs once unjudged, then 10 times, and reports its p50 and p90
-against the row's budgets. A generated change meets no gate, so
-`changes.advance` ends each run refused with `changes::gate::unmet` after
-checking every gate, as most advances in use do, and the row times that. It only reports, and exits 0 whatever the times. A call
+against the row's budgets. It only reports, and exits 0 whatever the times. A call
 that Board refuses is reported as an error with its code, and judged by
 nothing. With `--json` it prints the `runs/run/v1` of
 `/suites/board-speed-ci` that timing.yml uploads.

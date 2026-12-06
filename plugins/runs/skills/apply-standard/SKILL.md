@@ -185,11 +185,3 @@ Fix what Board names and write the run again.
 - `board -C <board> runs trend --suite /suites/<repository>-<standard> --measure failures`
   gives the failure count of each such run, newest first.
 - A run that is `targeted` or `dirty` is not counted by either command.
-
-## Rules for editors
-
-The rules plugin can read the same standard file with
-`board rules from-standards` and turn each row into a rule. Then
-`board rules for-path` names the rule to an agent before it edits a file the
-rule's patterns match. The rules plugin's README says how to lay out the
-standards repository and the map that adopts the standard.

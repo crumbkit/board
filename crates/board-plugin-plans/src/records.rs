@@ -88,13 +88,18 @@ impl Accepts for AnyWork {
     const TYPES: &'static [&'static str] = &[
         CHANGE_TYPES[0],
         CHANGE_TYPES[1],
+        CHANGE_TYPES[2],
         TASK_TYPES[0],
         TASK_TYPES[1],
     ];
 }
 
-/// The record types of a change, which the changes plugin ships.
-pub(crate) const CHANGE_TYPES: [&str; 2] = ["changes/change/v1", "changes/change/v2"];
+/// The record types of a change, which the workflow plugin ships.
+pub(crate) const CHANGE_TYPES: [&str; 3] = [
+    "changes/change/v1",
+    "changes/change/v2",
+    "changes/change/v3",
+];
 
 /// Every task type the tasks plugin ships, which a question's `blocks`
 /// names and a query reads.

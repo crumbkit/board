@@ -40,5 +40,5 @@ that reaches one with ` foreign=<state>`
 
 Invariants: Board reports `board::ref::dangling` only when it has read the
 place where the target would be. `put` and `check` give the same code for
-the same reference. `rules.check` never treats an unreadable rule as
-removed.
+the same reference. `rules.for-path` never treats a rule degraded only
+by a dangling reference as removed.

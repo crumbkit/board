@@ -619,7 +619,7 @@ fn runs_run_and_runs_record_are_refused_with_a_hint_that_names_board_put_new() {
                 hint.contains("board put --new --var suite=<name>"),
                 "{hint}"
             );
-            assert!(hint.contains("board changes attach"), "{hint}");
+            assert!(hint.contains("board workflow next --change"), "{hint}");
         }
     }
 }

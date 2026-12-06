@@ -29,28 +29,26 @@ use crate::records::{CHANGE_TYPES, TASK_TYPES, TypedChoice};
 /// use an index of `target`, and scans `named` for every question.
 ///
 /// The fourth column, `work`, says whether the change or task the question
-/// `blocks` is still going: `done` or `dropped` once a change's phase or a
-/// task's status is one of those, `active` before, and null when `blocks`
-/// is absent, names no change or task, or names one whose phase or status
-/// is null, as it is in a degraded record that leaves the field out. A
+/// `blocks` is still going: `done` or `dropped` once a change's phase, the
+/// step of a `changes/change/v3`, or a task's status is one of those,
+/// `active` before, and null when `blocks` is absent, names no change or
+/// task, or names one whose phase, step or status is null, as it is in a
+/// degraded record that leaves the field out. A
 /// question's `blocks` is read from the root of its own board, so the
 /// work's logical path is the question's mount prefix followed by
 /// `blocks`; the lookup is one equality on `logical`.
 pub(crate) fn questions() -> String {
     let changes = CHANGE_TYPES.map(|each| format!("'{each}'")).join(", ");
     let tasks = TASK_TYPES.map(|each| format!("'{each}'")).join(", ");
+    let state = format!(
+        "json_extract(w.body, CASE WHEN w.type = 'changes/change/v3' THEN '$.step' \
+         WHEN w.type IN ({changes}) THEN '$.phase' WHEN w.type IN ({tasks}) THEN '$.status' END)"
+    );
     format!(
         "WITH named AS MATERIALIZED (SELECT a.source AS source, CAST(json_extract(a.body, '$.question') AS TEXT) AS target \
          FROM records a WHERE a.type IN ('plans/answer/v1', 'plans/answer/v2')) \
          SELECT q.logical, q.code, q.body, \
-         (SELECT CASE \
-           WHEN w.type IN ({changes}) AND json_extract(w.body, '$.phase') IS NOT NULL THEN \
-             CASE json_extract(w.body, '$.phase') WHEN 'done' THEN 'done' WHEN 'dropped' THEN 'dropped' \
-             ELSE 'active' END \
-           WHEN w.type IN ({tasks}) AND json_extract(w.body, '$.status') IS NOT NULL THEN \
-             CASE json_extract(w.body, '$.status') WHEN 'done' THEN 'done' WHEN 'dropped' THEN 'dropped' \
-             ELSE 'active' END \
-           END \
+         (SELECT CASE WHEN {state} IS NULL OR {state} IN ('done', 'dropped') THEN {state} ELSE 'active' END \
           FROM records w \
           WHERE w.logical = substr(q.logical, 1, length(q.logical) - length({OWN_PATH})) \
             || json_extract(q.body, '$.blocks')) AS work \

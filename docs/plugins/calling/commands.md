@@ -23,8 +23,7 @@ in its place is a usage error.
 An input property that is a list of strings is a flag given once for each
 item, in order: `board call tasks.add --title t --after /tasks/a.md --after
 /tasks/b.md` sends `"after": ["/tasks/a.md", "/tasks/b.md"]`, and `--after
-none` alone sends an empty list. A list of objects, such as `considered` on
-`changes.plan`, has no flag. It goes on stdin, in place of the other flags
+none` alone sends an empty list. A list of objects has no flag. It goes on stdin, in place of the other flags
 or beside them with `--stdin`. The command's `--help` lists each property
 that goes only on stdin on its own line, with the description its input
 schema gives it, or with its name alone when the schema gives none.
@@ -80,7 +79,7 @@ refusal's `fields.offered` lists the capabilities the plugin offers, and
 its hint says to run `board plugin find` to see which plugin offers the
 word. `runs run` and `runs record` get a hint that a suite run is a
 `runs/run/v1` written with `board put --new --var suite=<name>` and
-attached with `board changes attach --ref`.
+linked from its change with `board workflow next --stay --link`.
 
 ## Renamed plugins
 

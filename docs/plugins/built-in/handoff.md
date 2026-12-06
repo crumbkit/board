@@ -5,10 +5,9 @@ research reports, retros and role state are one typed record, where the
 built-in `handoff` plugin stores them, and why several of them may be
 current at once. plugins/handoff/README.md lists the record's fields, the
 capabilities and the refusals. The `handoff` skill,
-plugins/handoff/skills/handoff/SKILL.md, says how an agent uses them, and
-its workflow ([workflow/README.md](workflow/README.md)) holds the steps of
-a handoff. The plugin is starlark code in `plugins/handoff/main.star`
-([../starlark.md](../starlark.md)).
+plugins/handoff/skills/handoff/SKILL.md, says how an agent uses them and
+lists the steps of a handoff. The plugin is starlark code in
+`plugins/handoff/main.star` ([../starlark.md](../starlark.md)).
 
 ## Why one type
 

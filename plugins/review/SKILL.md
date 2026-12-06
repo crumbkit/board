@@ -49,19 +49,7 @@ in.
 
        git log --reverse -p --diff-algorithm=myers --full-index --no-renames --no-ext-diff --no-textconv <base>..<head> | git patch-id --verbatim | cut -d' ' -f1
 
-4. When the review belongs to a change, attach the report:
-
-       board -C <board> changes attach --path /changes/<name> --ref /reviews/<id>/report
-
-   The change's review gate needs an attached report whose range ends at
-   the change's head, whose verdict is not `changes`, and which has no high
-   finding. The gate also refuses a diff that edits files outside the
-   plan's paths. After you fix findings, record the new head with
-   `board -C <board> changes attach --path /changes/<name> --head <commit>`
-   and review it again under a new id, with `follows` naming the last
-   report.
-
-5. When the review belongs to a change, read the plan's Failure paths,
+4. When the review belongs to a change, read the plan's Failure paths,
    Consumers and Lifecycle sections and check them against the code. File
    each gap as a finding with `severity`, `text`, `file` and `line`.
    - For each Failure paths row, find the code that leaves the stated state

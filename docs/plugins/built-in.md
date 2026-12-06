@@ -2,7 +2,7 @@
 
 This file holds detail for docs/plugins.md about how Board calls compiled-in
 plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `evals`, `runs`,
-`github`, [`handoff`](built-in/handoff.md), [`lint`](../../plugins/lint/README.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, `tasks`, [`workflow`](built-in/workflow/README.md) and `changes` are built in.
+[`handoff`](built-in/handoff.md), [`lint`](../../plugins/lint/README.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, `tasks` and [`workflow`](built-in/workflow/README.md) are built in.
 [built-in/writing.md](built-in/writing.md) says how to write one.
 
 - A built-in plugin is a crate, `board-plugin-<name>`, behind a Cargo feature

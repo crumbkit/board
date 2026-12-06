@@ -2489,5 +2489,6 @@ mod relative;
 mod removing;
 mod repo;
 mod search;
+mod shipped_code;
 mod sync;
 mod types;

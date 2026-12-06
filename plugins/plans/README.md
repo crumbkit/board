@@ -73,7 +73,7 @@ so it is written at its path. Its schema declares its folder too, so
   board entries the decision concerns, such as an answer; `decides` names
   the one board entry the decision decides, such as the plan revision it
   approves or the understanding check it signs off, and the owner's reply
-  to a question, such as the one `changes ask` files, is an answer that
+  to a question is an answer that
   `plans answer` writes, not a decision; `urls` lists web pages, such as a pull request.
 
 ```json
@@ -91,10 +91,7 @@ so it is written at its path. Its schema declares its folder too, so
 Such a stub names its plugin and hook in `written_by`, such as
 `runs/pr-create`, and the agent fills in `why` on its next turn.
 
-The changes plugin's owner checks count an answer with `written_by` or
-`by.person`, and a decision with `by.person` that no hook wrote. An option that names `<change>#<check id>` names a check,
-not the change, so it waives that check and asks for no approval. A
-decision approves a change's plan only when its `decides` is the plan
+A decision approves a change's plan only when its `decides` is the plan
 revision it approves and its `refs` name the change; what its words say never decides
 it. An agent that records an approval the owner gave in chat names the
 owner as `person` and quotes the owner's words in `why`:
@@ -119,8 +116,7 @@ its plan in the Markdown body of its `projects/project/v1` record at
 --title <title> --brief <plan>` writes. Its decisions and questions are the
 records under `/projects/<project>/`, so `board projects show` lists them.
 `board put /projects/<project>.md --expect <blob>` with the new Markdown on
-stdin revises the plan, and git keeps the earlier ones. A change to a
-mounted repository keeps its plan as a `changes/plan/v1`.
+stdin revises the plan, and git keeps the earlier ones.
 
 On a board that enables projects, `ask` and `decide` warn
 `plans::project::no_record` when `/projects/<project>.md` holds no project
@@ -291,16 +287,6 @@ question by its path in the board the answer lands in, and the question with its
 which must still hold the blob the call read. It returns the answer's path,
 the question's path, `choice` (`none` when no option was chosen), `words`
 and `answered`.
-
-When the question's `blocks` names a change, read from the root of the
-question's own board, the answer then calls `changes.attach --ref <answer>`
-on that change, so the change's plan keeps the answer. The output's
-`attached` names the change, and `attached.refused` gives the code when
-`changes.attach` refused; the answer stays recorded either way. A question
-that blocks a task or nothing gets no `attached`, since a task's Markdown
-record has no list of references. A question in a mounted board gets no
-`attached` either: `changes.attach` reads a change's plan from the root
-board, so it cannot attach to a change in a mounted board.
 
 It writes nothing, and fails with its own code, when the path is not
 `.../questions/<id>` (`plans::answer::not_a_question_path`), nothing there is

@@ -1,394 +1,1276 @@
-//! The workflow plugin through the binary: which workflow `for-skill`
-//! prints for a skill, from the board's own copy, the default Board ships,
-//! or none, the warning for a copy that does not read or sits at the
-//! wrong path, and the block's word count against the mod's cap.
+//! The workflow plugin through the binary: `workflow.start`, `brief`,
+//! `next` and `list` against a built board, each refusal beside its
+//! admitted twin.
 
 use super::*;
 
-/// A board that enables changes, whose type a skill workflow has, and
-/// workflow.
+/// A workflow of three steps, whose first step's brief names every
+/// placeholder.
+const WORKFLOW: &str = r#"{"$type": "workflow/workflow/v1", "title": "Development", "steps": [
+    {"name": "plan", "actor": "owner", "brief": "Plan {task} as {change} at {step} on {branch}; {unknown} stays."},
+    {"name": "build", "actor": "agent", "brief": "Build {change}."},
+    {"name": "review", "actor": "/people/ana", "brief": "Review {pr}."}
+]}"#;
+
+const SESSION: (&str, &str) = ("BOARD_SESSION", "local_84ccdcef-4c52");
+
+/// A `tasks/task/v3` titled `title`, with `fields` added to its frontmatter.
+fn task(title: &str, fields: &str) -> String {
+    format!(
+        "---\n$type: \"tasks/task/v3\"\ntitle: {title:?}\nstatus: \"open\"\n{fields}---\n\nThe task.\n"
+    )
+}
+
+/// A board with the tasks and workflow plugins, which run the built `board`
+/// to follow a context's links, the workflow at
+/// /workflows/development and the task /tasks/fix-the-sync.md.
 fn board() -> Fixture {
-    Fixture::enabling(&["changes", "workflow"])
+    let mut board = Fixture::enabling(&["tasks", "workflow"]);
+    board.runs_board = true;
+    board
+        .write("workflows/development.json", WORKFLOW)
+        .write("tasks/fix-the-sync.md", &task("Fix the sync", ""));
+    board
 }
 
-/// A `changes/flow/v1` for the skill `name` with one phase whose
-/// instruction is `instruction`.
-fn copy(name: &str, instruction: &str) -> Value {
-    json!({
-        "$type": "changes/flow/v1",
-        "name": name,
-        "summary": format!("The board's own steps for {name}."),
-        "stop": {"through": "only"},
-        "phases": [{
-            "name": "only",
-            "agent": "lead",
-            "instruction": instruction,
-            "checks": [],
-        }],
-    })
+/// Starts a change on /tasks/fix-the-sync.md with `flags` added.
+fn start(board: &Fixture, flags: &[&str]) -> Value {
+    let mut arguments = vec![
+        "--task",
+        "/tasks/fix-the-sync.md",
+        "--workflow",
+        "/workflows/development",
+    ];
+    arguments.extend(flags);
+    board.call("workflow.start", &arguments)
 }
 
-/// The default `handoff` workflow Board ships.
-fn shipped_handoff() -> Value {
-    let text = include_str!("../../../../../plugins/handoff/skills/handoff/workflow.json");
-    serde_json::from_str(text).unwrap()
+/// The change record at `/changes/<name>`.
+fn change(board: &Fixture, name: &str) -> Value {
+    serde_json::from_str(&board.read(&format!("changes/{name}.json"))).unwrap()
 }
 
-impl Fixture {
-    /// `workflow.for-skill` for `skill`.
-    fn for_skill(&self, skill: &str) -> Value {
-        self.call("workflow.for-skill", &["--skill", skill])
+#[test]
+fn start_writes_a_change_named_for_the_tasks_title_at_the_first_step_with_its_links() {
+    let board = board();
+    let output = start(&board, &["--link", "branch=fix-sync"]);
+    assert_eq!(
+        output,
+        json!({"change": "/changes/fix-the-sync", "step": "plan", "actor": "owner"})
+    );
+    let record = change(&board, "fix-the-sync");
+    assert_eq!(record["$type"], "changes/change/v3");
+    assert_eq!(record["title"], "Fix the sync");
+    assert_eq!(record["workflow"], "/workflows/development");
+    assert_eq!(record["task"], "/tasks/fix-the-sync.md");
+    assert_eq!(record["step"], "plan");
+    assert_eq!(record["links"], json!({"branch": "fix-sync"}));
+    assert!(
+        record["started"].as_str().unwrap().ends_with('Z'),
+        "{record}"
+    );
+    assert_eq!(
+        board.checked("/changes/"),
+        BTreeMap::from([("/changes/fix-the-sync".to_owned(), None)])
+    );
+}
+
+#[test]
+fn a_start_where_the_change_exists_is_refused_and_one_given_another_name_is_admitted() {
+    let board = board();
+    start(&board, &[]);
+    let refused = board.refusal(
+        "workflow.start",
+        &[
+            "--task",
+            "/tasks/fix-the-sync.md",
+            "--workflow",
+            "/workflows/development",
+        ],
+    );
+    assert_eq!(refused["code"], "workflow::start::exists", "{refused}");
+    let output = start(&board, &["--name", "fix-sync-again"]);
+    assert_eq!(output["change"], "/changes/fix-sync-again");
+    assert_eq!(change(&board, "fix-sync-again")["step"], "plan");
+}
+
+#[test]
+fn a_start_whose_task_or_workflow_is_missing_is_refused_writing_nothing_and_both_present_admitted()
+{
+    let board = board();
+    for (task, workflow, code) in [
+        (
+            "/tasks/gone.md",
+            "/workflows/development",
+            "workflow::start::no_task",
+        ),
+        (
+            "/tasks/fix-the-sync.md",
+            "/workflows/gone",
+            "workflow::start::no_workflow",
+        ),
+        (
+            "/tasks/fix-the-sync.md",
+            "/tasks/fix-the-sync.md",
+            "workflow::start::no_workflow",
+        ),
+    ] {
+        let refused = board.refusal("workflow.start", &["--task", task, "--workflow", workflow]);
+        assert_eq!(refused["code"], code, "{refused}");
+        assert!(board.checked("/changes/").is_empty(), "{task} {workflow}");
+    }
+    start(&board, &[]);
+    assert_eq!(board.checked("/changes/").len(), 1);
+}
+
+#[test]
+fn a_workflow_with_no_steps_a_repeated_step_or_one_named_done_is_refused_and_one_with_unique_steps_admitted()
+ {
+    let board = board();
+    let step = |name: &str| json!({"name": name, "actor": "agent", "brief": "Do it."});
+    for steps in [
+        json!([]),
+        json!([step("plan"), step("plan")]),
+        json!([step("plan"), step("done")]),
+    ] {
+        let workflow = json!({"$type": "workflow/workflow/v1", "title": "Bad", "steps": steps});
+        board.write("workflows/bad.json", &workflow.to_string());
+        let refused = board.refusal(
+            "workflow.start",
+            &[
+                "--task",
+                "/tasks/fix-the-sync.md",
+                "--workflow",
+                "/workflows/bad",
+            ],
+        );
+        assert_eq!(
+            refused["code"], "workflow::start::bad_workflow",
+            "{refused}"
+        );
+        assert!(board.checked("/changes/").is_empty(), "{steps}");
+    }
+    let workflow = json!({"$type": "workflow/workflow/v1", "title": "Good",
+        "steps": [step("plan"), step("build")]});
+    board.write("workflows/bad.json", &workflow.to_string());
+    let output = board.call(
+        "workflow.start",
+        &[
+            "--task",
+            "/tasks/fix-the-sync.md",
+            "--workflow",
+            "/workflows/bad",
+        ],
+    );
+    assert_eq!(output["step"], "plan");
+}
+
+#[test]
+fn brief_fills_the_placeholders_and_appends_the_task_links_notes_at_the_step_and_next_command() {
+    let board = board();
+    start(
+        &board,
+        &[
+            "--link",
+            "branch=fix-sync",
+            "--link",
+            "pr=https://example.com/pull/7",
+        ],
+    );
+    board.call(
+        "workflow.next",
+        &[
+            "--change",
+            "/changes/fix-the-sync",
+            "--stay",
+            "--note",
+            "Ana holds it.",
+        ],
+    );
+    let output = board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
+    assert_eq!(output["brief_line"], "board-brief: /changes/fix-the-sync");
+    assert_eq!(
+        (&output["step"], &output["actor"]),
+        (&json!("plan"), &json!("owner"))
+    );
+    let at = change(&board, "fix-the-sync")["notes"][0]["at"].clone();
+    let expected = format!(
+        "board-brief: /changes/fix-the-sync\n\n\
+         Plan /tasks/fix-the-sync.md as /changes/fix-the-sync at plan on fix-sync; {{unknown}} stays.\n\n\
+         Task: /tasks/fix-the-sync.md, Fix the sync\n\n\
+         Links:\n- branch: fix-sync\n- pr: https://example.com/pull/7\n\n\
+         Notes at plan:\n- {} Ana holds it.\n\n\
+         When the step is done, run: board workflow next --change /changes/fix-the-sync\n",
+        at.as_str().unwrap()
+    );
+    assert_eq!(output["brief"].as_str().unwrap(), expected);
+}
+
+#[test]
+fn brief_of_a_named_step_gives_that_steps_text_and_actor_and_no_notes_from_another_step() {
+    let board = board();
+    start(&board, &[]);
+    board.call(
+        "workflow.next",
+        &[
+            "--change",
+            "/changes/fix-the-sync",
+            "--stay",
+            "--note",
+            "At plan.",
+        ],
+    );
+    let output = board.call(
+        "workflow.brief",
+        &["--change", "/changes/fix-the-sync", "--step", "build"],
+    );
+    assert_eq!(
+        (&output["step"], &output["actor"]),
+        (&json!("build"), &json!("agent"))
+    );
+    let brief = output["brief"].as_str().unwrap();
+    assert!(
+        brief.contains("\n\nBuild /changes/fix-the-sync.\n\n"),
+        "{brief}"
+    );
+    assert!(!brief.contains("At plan."), "{brief}");
+}
+
+#[test]
+fn next_moves_through_the_steps_in_order_and_past_the_last_to_done_and_a_done_change_is_refused() {
+    let board = board();
+    start(&board, &[]);
+    let path = ["--change", "/changes/fix-the-sync"];
+    for (from, to, actor) in [
+        ("plan", "build", json!("agent")),
+        ("build", "review", json!("/people/ana")),
+        ("review", "done", Value::Null),
+    ] {
+        let output = board.call("workflow.next", &path);
+        assert_eq!(
+            output,
+            json!({"change": "/changes/fix-the-sync", "from": from, "step": to, "actor": actor})
+        );
+        assert_eq!(change(&board, "fix-the-sync")["step"], to);
+    }
+    let refused = board.refusal("workflow.next", &path);
+    assert_eq!(refused["code"], "workflow::next::finished", "{refused}");
+    let refused = board.refusal("workflow.brief", &path);
+    assert_eq!(refused["code"], "workflow::brief::finished", "{refused}");
+}
+
+#[test]
+fn next_to_a_step_done_or_dropped_moves_there_and_to_an_unknown_step_is_refused_naming_the_steps() {
+    let board = board();
+    start(&board, &[]);
+    let refused = board.refusal(
+        "workflow.next",
+        &["--change", "/changes/fix-the-sync", "--to", "ship"],
+    );
+    assert_eq!(refused["code"], "workflow::next::no_step", "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(
+        message.contains("plan, build, review, done or dropped"),
+        "{message}"
+    );
+    assert_eq!(change(&board, "fix-the-sync")["step"], "plan");
+    for to in ["review", "build", "dropped"] {
+        let output = board.call(
+            "workflow.next",
+            &["--change", "/changes/fix-the-sync", "--to", to],
+        );
+        assert_eq!(output["step"], to);
+    }
+    start(&board, &["--name", "other"]);
+    let output = board.call(
+        "workflow.next",
+        &["--change", "/changes/other", "--to", "done"],
+    );
+    assert_eq!(
+        (&output["step"], &output["actor"]),
+        (&json!("done"), &Value::Null)
+    );
+}
+
+#[test]
+fn next_stay_adds_a_note_at_the_current_step_by_the_session_and_leaves_the_step() {
+    let board = board();
+    start(&board, &[]);
+    let arguments = [
+        "--json",
+        "call",
+        "workflow.next",
+        "--change",
+        "/changes/fix-the-sync",
+        "--stay",
+        "--note",
+        "Ana holds it.",
+        "--link",
+        "pr=https://example.com/pull/7",
+    ];
+    let output = board.run_inheriting(&arguments, "", &[SESSION]);
+    assert_eq!(output.code, 0, "{}", text(&output.stdout));
+    let record = change(&board, "fix-the-sync");
+    assert_eq!(record["step"], "plan");
+    assert_eq!(record["links"], json!({"pr": "https://example.com/pull/7"}));
+    let note = &record["notes"][0];
+    assert_eq!(
+        (&note["step"], &note["by"], &note["text"]),
+        (
+            &json!("plan"),
+            &json!({"session": SESSION.1}),
+            &json!("Ana holds it.")
+        )
+    );
+    // Without a session the note names no one.
+    board.call(
+        "workflow.next",
+        &["--change", "/changes/fix-the-sync", "--note", "Planned."],
+    );
+    let record = change(&board, "fix-the-sync");
+    assert_eq!(record["step"], "build");
+    assert_eq!(record["notes"][1]["step"], "plan");
+    assert_eq!(record["notes"][1].get("by"), None);
+    assert_eq!(
+        board.checked("/changes/"),
+        BTreeMap::from([("/changes/fix-the-sync".to_owned(), None)])
+    );
+}
+
+#[test]
+fn a_link_that_is_not_key_equals_value_is_refused_and_a_well_formed_one_admitted() {
+    let board = board();
+    start(&board, &[]);
+    for link in ["no-equals", "Bad Key=x", "key="] {
+        let refused = board.refusal(
+            "workflow.next",
+            &[
+                "--change",
+                "/changes/fix-the-sync",
+                "--stay",
+                "--link",
+                link,
+            ],
+        );
+        assert_eq!(
+            refused["code"], "workflow::next::bad_link",
+            "{link}: {refused}"
+        );
+    }
+    board.call(
+        "workflow.next",
+        &[
+            "--change",
+            "/changes/fix-the-sync",
+            "--stay",
+            "--link",
+            "repo=/repos/board",
+        ],
+    );
+    assert_eq!(
+        change(&board, "fix-the-sync")["links"],
+        json!({"repo": "/repos/board"})
+    );
+}
+
+#[test]
+fn brief_on_a_step_the_workflow_lost_is_refused_naming_the_steps_and_next_to_recovers_it() {
+    let board = board();
+    start(&board, &[]);
+    let lost = WORKFLOW.replace(r#""name": "plan""#, r#""name": "design""#);
+    board.write("workflows/development.json", &lost);
+    let path = ["--change", "/changes/fix-the-sync"];
+    let refused = board.refusal("workflow.brief", &path);
+    assert_eq!(refused["code"], "workflow::brief::no_step", "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("design, build, review"), "{message}");
+    let refused = board.refusal("workflow.next", &path);
+    assert_eq!(refused["code"], "workflow::next::no_step", "{refused}");
+    board.call(
+        "workflow.next",
+        &["--change", "/changes/fix-the-sync", "--to", "design"],
+    );
+    let output = board.call("workflow.brief", &path);
+    assert_eq!(output["step"], "design");
+}
+
+#[test]
+fn a_change_that_is_not_there_is_refused_and_one_that_is_admitted() {
+    let board = board();
+    for target in ["workflow.brief", "workflow.next"] {
+        let refused = board.refusal(target, &["--change", "/changes/gone"]);
+        assert_eq!(
+            refused["code"],
+            format!("{}::no_change", target.replace('.', "::"))
+        );
+    }
+    start(&board, &[]);
+    board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
+}
+
+#[test]
+fn list_gives_open_changes_with_step_actor_and_holder_and_with_a_context_only_its_own() {
+    let board = board();
+    board
+        .write("projects/a/tasks/under.md", &task("Under", ""))
+        .write(
+            "tasks/refers.md",
+            &task("Refers", "refs: [\"/projects/a\"]\n"),
+        )
+        .write("tasks/done.md", &task("Done", ""));
+    let begin = |task: &str| {
+        board.call(
+            "workflow.start",
+            &["--task", task, "--workflow", "/workflows/development"],
+        )
+    };
+    begin("/projects/a/tasks/under.md");
+    begin("/tasks/refers.md");
+    begin("/tasks/done.md");
+    start(&board, &[]);
+    board.call(
+        "workflow.next",
+        &["--change", "/changes/done", "--to", "done"],
+    );
+    board.call(
+        "workflow.next",
+        &[
+            "--change",
+            "/changes/under",
+            "--stay",
+            "--note",
+            "Ana holds it.",
+        ],
+    );
+    let output = board.call("workflow.list", &[]);
+    assert_eq!(output["workflows"], Value::Null);
+    let paths: Vec<&str> = (output["changes"].as_array().unwrap().iter())
+        .map(|row| row["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        ["/changes/fix-the-sync", "/changes/refers", "/changes/under"]
+    );
+    let under = &output["changes"][2];
+    assert_eq!(
+        (&under["title"], &under["step"], &under["actor"]),
+        (&json!("Under"), &json!("plan"), &json!("owner"))
+    );
+    assert_eq!(under["holder"]["text"], "Ana holds it.");
+    assert_eq!(output["changes"][0]["holder"], Value::Null);
+    let output = board.call("workflow.list", &["--context", "/projects/a"]);
+    let paths: Vec<&str> = (output["changes"].as_array().unwrap().iter())
+        .map(|row| row["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["/changes/refers", "/changes/under"]);
+}
+
+/// A workflow titled `title` that sets `execute` and applies to `applies_to`.
+fn executing(title: &str, applies_to: &[&str]) -> String {
+    json!({"$type": "workflow/workflow/v1", "title": title, "execute": true,
+        "applies_to": applies_to,
+        "steps": [{"name": "do", "actor": "agent", "brief": "Do it."}]})
+    .to_string()
+}
+
+/// The paths and execute marks `workflow.list --workflows` gives with
+/// `flags`.
+fn workflows(board: &Fixture, flags: &[&str]) -> Vec<(String, bool)> {
+    let mut arguments = vec!["--workflows"];
+    arguments.extend(flags);
+    let output = board.call("workflow.list", &arguments);
+    assert_eq!(output["changes"], Value::Null);
+    (output["workflows"].as_array().unwrap().iter())
+        .map(|row| {
+            (
+                row["path"].as_str().unwrap().to_owned(),
+                row["execute"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn list_workflows_for_a_context_marks_the_boards_own_then_a_mounted_boards_then_the_one_stored_under_it()
+ {
+    let context = "/boards/team/projects/x";
+    let team_files = |team: bool, local: bool| {
+        let mut files = Vec::new();
+        if team {
+            files.push(("workflows/team.json", executing("Team", &["/projects/x"])));
+        }
+        if local {
+            files.push(("projects/x/workflows/local.json", executing("Local", &[])));
+        }
+        files
+    };
+    for (own, team, local, marked) in [
+        (true, true, true, "/workflows/own"),
+        (false, true, true, "/boards/team/workflows/team"),
+        (
+            false,
+            false,
+            true,
+            "/boards/team/projects/x/workflows/local",
+        ),
+    ] {
+        let board = board();
+        if own {
+            board.write("workflows/own.json", &executing("Own", &[context]));
+        }
+        let (repository, commit) = repository(&["workflow"], &team_files(team, local));
+        mount(&board, "boards/team.json", &repository, commit);
+        let listed = workflows(&board, &["--context", context]);
+        let execute: Vec<&str> = (listed.iter())
+            .filter(|(_, execute)| *execute)
+            .map(|(path, _)| path.as_str())
+            .collect();
+        assert_eq!(execute, [marked], "{listed:?}");
+        assert!(
+            !listed
+                .iter()
+                .any(|(path, _)| path == "/workflows/development"),
+            "{listed:?}"
+        );
+        assert_eq!(listed[0].0, marked, "{listed:?}");
+    }
+    let board = board();
+    board.write("workflows/own.json", &executing("Own", &[context]));
+    assert_eq!(
+        workflows(&board, &[]),
+        [
+            ("/workflows/development".to_owned(), false),
+            ("/workflows/own".to_owned(), true)
+        ]
+    );
+}
+
+/// A mounted board's `applies_to` names paths from the mounted board's
+/// root, and never from a folder above or inside it.
+#[test]
+fn a_mounted_workflow_applies_below_its_own_mount_alone() {
+    let board = board();
+    let (repository, commit) = repository(
+        &["workflow"],
+        &[("workflows/team.json", executing("Team", &["/projects/x"]))],
+    );
+    mount(&board, "boards/team.json", &repository, commit);
+    let listed = workflows(&board, &["--context", "/boards/team/projects/x"]);
+    assert_eq!(listed, [("/boards/team/workflows/team".to_owned(), true)]);
+    for elsewhere in [
+        "/projects/x",
+        "/boards/projects/x",
+        "/boards/team/workflows/projects/x",
+    ] {
+        assert_eq!(workflows(&board, &["--context", elsewhere]), []);
+    }
+}
+
+/// A link within a board to the path `to`.
+fn link(to: &str) -> String {
+    json!({"$type": "board/mount/v1", "path": to}).to_string()
+}
+
+/// The paths of the changes `workflow.list --context <context>` gives.
+fn changes_of(board: &Fixture, context: &str) -> Vec<String> {
+    let output = board.call("workflow.list", &["--context", context]);
+    (output["changes"].as_array().unwrap().iter())
+        .map(|row| row["path"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The paths of the workflows `workflow.list --workflows --context
+/// <context>` gives.
+fn workflows_of(board: &Fixture, context: &str) -> Vec<String> {
+    (workflows(board, &["--context", context]).into_iter())
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// A context and the target of a reference are the same when they lead to
+/// the same place, whichever of them runs through a link.
+#[test]
+fn list_matches_a_context_and_a_target_that_lead_to_one_place_through_links_and_not_one_elsewhere()
+{
+    let board = board();
+    board
+        .write("projects/x/tasks/under.md", &task("Under", ""))
+        .write("projects/x/notes.md", "# Notes\n")
+        .write("projects/y/notes.md", "# Notes\n")
+        .write("alias.json", &link("/projects/x"))
+        .write("other.json", &link("/alias"))
+        .write("note.json", &link("/projects/x/notes.md"))
+        .write("workflows/real.json", &executing("Real", &["/projects/x"]))
+        .write("workflows/linked.json", &executing("Linked", &["/alias"]))
+        .write(
+            "workflows/real-note.json",
+            &executing("Note", &["/projects/x/notes.md"]),
+        )
+        .write("workflows/linked-note.json", &executing("Note", &["/note"]))
+        .write(
+            "projects/x/workflows/stored.json",
+            &executing("Stored", &[]),
+        );
+    for (name, target) in [
+        ("real", "/projects/x"),
+        ("linked", "/alias"),
+        ("below", "/alias/notes.md"),
+        ("gone", "/alias/gone.md"),
+        ("note", "/note"),
+        ("elsewhere", "/projects/y/notes.md"),
+    ] {
+        board.write(
+            &format!("tasks/{name}.md"),
+            &task(name, &format!("refs: [{target:?}]\n")),
+        );
+    }
+    for path in [
+        "/alias/tasks/under.md",
+        "/tasks/real.md",
+        "/tasks/linked.md",
+        "/tasks/below.md",
+        "/tasks/gone.md",
+        "/tasks/note.md",
+        "/tasks/elsewhere.md",
+    ] {
+        board.call(
+            "workflow.start",
+            &["--task", path, "--workflow", "/workflows/development"],
+        );
+    }
+    board.write(
+        "changes/lost.json",
+        &json!({"$type": "changes/change/v3", "title": "Lost",
+            "workflow": "/workflows/development", "task": "/alias/tasks/lost.md",
+            "step": "plan", "started": "2026-12-05T00:00:00Z"})
+        .to_string(),
+    );
+    for context in ["/projects/x", "/alias", "/other", "/alias/"] {
+        assert_eq!(
+            changes_of(&board, context),
+            [
+                "/changes/below",
+                "/changes/gone",
+                "/changes/linked",
+                "/changes/lost",
+                "/changes/note",
+                "/changes/real",
+                "/changes/under"
+            ],
+            "{context}"
+        );
+        assert_eq!(
+            workflows_of(&board, context),
+            [
+                "/projects/x/workflows/stored",
+                "/workflows/linked",
+                "/workflows/real"
+            ],
+            "{context}"
+        );
+    }
+    for context in ["/projects/x/notes.md", "/alias/notes.md", "/note"] {
+        assert_eq!(
+            changes_of(&board, context),
+            ["/changes/below", "/changes/note"],
+            "{context}"
+        );
+        assert_eq!(
+            workflows_of(&board, context),
+            ["/workflows/linked-note", "/workflows/real-note"],
+            "{context}"
+        );
+    }
+    assert_eq!(changes_of(&board, "/projects/y"), ["/changes/elsewhere"]);
+    for context in ["/workflows", "/projects/gone", "/alias/none"] {
+        assert_eq!(changes_of(&board, context), Vec::<String>::new());
+    }
+    for context in ["/projects/y", "/projects/gone", "/alias/none"] {
+        assert_eq!(workflows_of(&board, context), Vec::<String>::new());
+    }
+}
+
+/// A link here that leads into a mounted board, and a link inside the
+/// mounted board, whose path starts at that board's root, reach the mounted
+/// board's project, its workflows and its changes.
+#[test]
+fn list_follows_links_into_and_inside_a_mounted_board_and_lists_nothing_for_its_other_project() {
+    let board = board();
+    let workflow = |title: &str, to: &str| executing(title, &[to]);
+    let change = |title: &str, task: &str| {
+        json!({"$type": "changes/change/v3", "title": title,
+            "workflow": "/workflows/real", "task": task,
+            "step": "do", "started": "2026-12-05T00:00:00Z"})
+        .to_string()
+    };
+    let (repository, commit) = repository(
+        &["tasks", "workflow"],
+        &[
+            ("projects/x/notes.md", "# X\n".to_owned()),
+            ("projects/y/notes.md", "# Y\n".to_owned()),
+            ("alias.json", link("/projects/x")),
+            ("workflows/real.json", workflow("Real", "/projects/x")),
+            ("workflows/linked.json", workflow("Linked", "/alias")),
+            ("projects/x/workflows/stored.json", executing("Stored", &[])),
+            ("tasks/real.md", task("Real", "refs: [\"/projects/x\"]\n")),
+            ("tasks/linked.md", task("Linked", "refs: [\"/alias\"]\n")),
+            ("changes/real.json", change("Real", "/tasks/real.md")),
+            ("changes/linked.json", change("Linked", "/tasks/linked.md")),
+        ],
+    );
+    mount(&board, "boards/team.json", &repository, commit);
+    board
+        .write("projects/x.json", &link("/boards/team/projects/x"))
+        .write("projects/y.json", &link("/boards/team/projects/y"))
+        .write("workflows/own.json", &executing("Own", &["/projects/x"]))
+        .write("tasks/own.md", &task("Own", "refs: [\"/projects/x\"]\n"));
+    board.call(
+        "workflow.start",
+        &["--task", "/tasks/own.md", "--workflow", "/workflows/own"],
+    );
+    for context in [
+        "/projects/x",
+        "/boards/team/projects/x",
+        "/boards/team/alias",
+    ] {
+        let listed = workflows(&board, &["--context", context]);
+        assert_eq!(
+            listed,
+            [
+                ("/workflows/own".to_owned(), true),
+                ("/boards/team/workflows/linked".to_owned(), false),
+                ("/boards/team/workflows/real".to_owned(), false),
+                ("/boards/team/projects/x/workflows/stored".to_owned(), false),
+            ],
+            "{context}"
+        );
+        assert_eq!(
+            changes_of(&board, context),
+            [
+                "/boards/team/changes/linked",
+                "/boards/team/changes/real",
+                "/changes/own"
+            ],
+            "{context}"
+        );
+    }
+    for context in ["/projects/y", "/boards/team/projects/y"] {
+        assert_eq!(workflows_of(&board, context), Vec::<String>::new());
+        assert_eq!(changes_of(&board, context), Vec::<String>::new());
+    }
+}
+
+/// A board's copy of the plugin declares no programs, so it compares a
+/// folder as it is written and still answers.
+#[test]
+fn a_boards_copy_of_the_plugin_lists_for_a_real_path() {
+    let board = board();
+    board
+        .write("projects/x/notes.md", "# X\n")
+        .write("workflows/real.json", &executing("Real", &["/projects/x"]));
+    let copied = board.run(&["plugin", "copy", "--name", "workflow"]);
+    assert_eq!(copied.code, 0, "{}", text(&copied.stderr));
+    assert_eq!(workflows_of(&board, "/projects/x"), ["/workflows/real"]);
+}
+
+#[test]
+fn a_context_is_refused_when_the_board_that_follows_its_links_cannot_run_and_admitted_when_it_can()
+{
+    let mut board = board();
+    board.runs_board = false;
+    let refused = board.refusal("workflow.list", &["--context", "/projects/x"]);
+    assert_eq!(refused["code"], "workflow::list::not_resolved", "{refused}");
+    assert_eq!(refused["fields"]["path"], "/projects/x");
+    board.runs_board = true;
+    assert_eq!(changes_of(&board, "/projects/x"), Vec::<String>::new());
+}
+
+/// A context or a target in a mount Board cannot read is compared as it is
+/// written, so the list still answers.
+#[test]
+fn list_compares_a_path_in_a_mount_board_cannot_read_as_written_and_lists_the_others() {
+    let board = board();
+    let (repository, _) = repository(&["workflow"], &[]);
+    let gone = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+    mount(&board, "boards/team.json", &repository, gone);
+    board
+        .write("projects/x/notes.md", "# X\n")
+        .write(
+            "workflows/both.json",
+            &executing("Both", &["/boards/team/projects/x", "/projects/x"]),
+        )
+        .write("workflows/here.json", &executing("Here", &["/projects/x"]));
+    assert_eq!(
+        workflows_of(&board, "/projects/x"),
+        ["/workflows/both", "/workflows/here"]
+    );
+    assert_eq!(
+        workflows_of(&board, "/boards/team/projects/x"),
+        ["/workflows/both"]
+    );
+}
+
+/// A mounted board names a record outside it through a foreign ref, which
+/// reaches the context its target is at, also when the target runs through a
+/// link.
+#[test]
+fn a_mounted_workflow_and_task_reach_a_context_outside_the_mount_through_a_foreign_ref() {
+    for named in ["/projects/x.md", "/alias"] {
+        reaches_through_a_foreign_ref(named);
+    }
+}
+
+/// Checks that a foreign ref whose target is `named`, a path of this board
+/// that leads to /projects/x.md, reaches that context and no other.
+fn reaches_through_a_foreign_ref(named: &str) {
+    const ID: &str = "05h8xgjwbwbkphmq0aqfj1kzy6";
+    let board = board();
+    board
+        .write(
+            ".board/board.json",
+            &json!({
+                "$type": "board/config/v1",
+                "commit_on_put": false,
+                "min_board": {"version": "0.0.0", "board_id": ID},
+                "plugins": ["tasks", "workflow"],
+            })
+            .to_string(),
+        )
+        .write("projects/x.md", "# X\n")
+        .write("alias.json", &link("/projects/x.md"))
+        .write("projects/y.md", "# Y\n");
+    let target: board_model::BoardUri = format!("board://~{ID}{named}").parse().unwrap();
+    let stored = format!("/foreign/{}", board_model::slug(&target));
+    let foreign = json!({
+        "$type": "board/foreign/v1",
+        "target": target,
+        "blob": "0".repeat(40),
+        "seen": "2026-12-01T09:00:00Z",
+    });
+    let (repository, commit) = repository(
+        &["tasks", "workflow"],
+        &[
+            (&format!("{}.json", &stored[1..]), foreign.to_string()),
+            ("workflows/team.json", executing("Team", &[&stored])),
+            (
+                "tasks/refers.md",
+                task("Refers", &format!("refs: [{stored:?}]\n")),
+            ),
+        ],
+    );
+    mount(&board, "boards/team.json", &repository, commit);
+    board.call(
+        "workflow.start",
+        &[
+            "--task",
+            "/boards/team/tasks/refers.md",
+            "--workflow",
+            "/workflows/development",
+        ],
+    );
+    for (context, workflow, changes) in [
+        ("/projects/x.md", vec!["/boards/team/workflows/team"], 1),
+        ("/alias", vec!["/boards/team/workflows/team"], 1),
+        ("/projects/y.md", vec![], 0),
+    ] {
+        let listed = workflows(&board, &["--context", context]);
+        let paths: Vec<&str> = listed.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(paths, workflow, "{named} {context}");
+        let output = board.call("workflow.list", &["--context", context]);
+        assert_eq!(
+            output["changes"].as_array().unwrap().len(),
+            changes,
+            "{output}"
+        );
+    }
+}
+
+/// A board that mounts another at /boards/team, each with its own workflow
+/// at /workflows/development. The team's change /changes/team-change is at
+/// the team's first step.
+fn board_with_a_teams_change() -> (Fixture, Scenario) {
+    let board = board();
+    let workflow = json!({"$type": "workflow/workflow/v1", "title": "Team", "steps": [
+        {"name": "plan", "actor": "/people/ana", "brief": "The team plans {task}."},
+        {"name": "ship", "actor": "agent", "brief": "The team ships."},
+    ]});
+    let change = json!({"$type": "changes/change/v3", "title": "Team change",
+        "workflow": "/workflows/development", "task": "/projects/x/tasks/t.md",
+        "step": "plan", "started": "2026-12-05T00:00:00Z"});
+    let (repository, commit) = repository(
+        &["tasks", "workflow"],
+        &[
+            ("people/ana.md", "# Ana\n".to_owned()),
+            ("projects/x/tasks/t.md", task("Team change", "")),
+            ("workflows/development.json", workflow.to_string()),
+            ("changes/team-change.json", change.to_string()),
+        ],
+    );
+    mount(&board, "boards/team.json", &repository, commit);
+    (board, repository)
+}
+
+/// A record names paths from the root of the board that holds it, so a
+/// mounted change follows its own board's workflow and not the one at the
+/// same path here, and a change here still follows the one here.
+#[test]
+fn brief_and_list_read_a_mounted_changes_workflow_task_and_actor_from_its_own_board() {
+    let (board, _team) = board_with_a_teams_change();
+    let path = "/boards/team/changes/team-change";
+    let task = "/boards/team/projects/x/tasks/t.md";
+    let output = board.call("workflow.brief", &["--change", path]);
+    assert_eq!(output["actor"], "/boards/team/people/ana");
+    let brief = output["brief"].as_str().unwrap();
+    assert!(
+        brief.contains(&format!("The team plans {task}.")),
+        "{brief}"
+    );
+    assert!(brief.contains(&format!("Task: {task}, ")), "{brief}");
+
+    start(&board, &[]);
+    let own = board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
+    assert_eq!(own["actor"], "owner");
+
+    let team = json!({"path": path, "title": "Team change",
+        "workflow": "/boards/team/workflows/development", "task": task,
+        "step": "plan", "actor": "/boards/team/people/ana", "holder": null});
+    let output = board.call("workflow.list", &[]);
+    assert_eq!(output["changes"][0], team);
+    assert_eq!(output["changes"][1]["actor"], "owner");
+    for (context, changes) in [
+        ("/boards/team/projects/x", json!([team])),
+        ("/projects/x", json!([])),
+    ] {
+        let output = board.call("workflow.list", &["--context", context]);
+        assert_eq!(output["changes"], changes, "{context}");
     }
 }
 
 #[test]
-fn for_skill_without_a_board_copy_prints_the_shipped_handoff_workflow() {
-    let board = board();
-    let output = board.for_skill("handoff");
-    assert_eq!(output["skill"], "handoff");
-    assert_eq!(output["source"], "shipped");
-    assert_eq!(output["workflow"], shipped_handoff());
-    assert!(output.get("warnings").is_none(), "{output}");
-    let block = output["text"].as_str().unwrap();
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test checks out the mounted board's commit with git"
+)]
+fn next_moves_a_mounted_change_through_its_own_boards_steps_and_refuses_a_step_only_this_board_has()
+{
+    let (board, team) = board_with_a_teams_change();
+    // A write through the mount needs the team's working tree to hold its
+    // commit, and a git identity to commit as.
+    let checked_out = std::process::Command::new("git")
+        .args(["reset", "--quiet", "--hard"])
+        .current_dir(team.identified().workdir())
+        .status()
+        .unwrap();
+    assert!(checked_out.success());
+    let path = "/boards/team/changes/team-change";
+    let refused = board.refusal("workflow.next", &["--change", path, "--to", "build"]);
+    assert_eq!(refused["code"], "workflow::next::no_step");
+    let message = refused["message"].as_str().unwrap();
     assert!(
-        block.starts_with(
-            "The handoff skill's workflow, shipped with Board. Do the phase whose agent is your \
-             role: `builder` for a worker and `lead` for the lead."
-        ),
-        "{block}"
-    );
-    assert!(!block.contains("in order"), "{block}");
-    let words = output["words"].as_u64().unwrap();
-    assert_eq!(words, block.split_whitespace().count() as u64);
-    assert!(
-        words <= 680,
-        "the shipped block stays below the near-limit warning: {words}"
-    );
-    assert!(
-        block.contains("1. worker-hands-off (builder): Hand off now"),
-        "{block}"
-    );
-    assert!(
-        block.contains("2. lead-collects (lead): Keep one lead handoff record"),
-        "{block}"
-    );
-    assert!(
-        block.contains("`board workflow for-skill --skill handoff`"),
-        "{block}"
-    );
-}
-
-#[test]
-fn for_skill_with_a_board_copy_prints_the_copy_and_its_path() {
-    let board = board();
-    let own = copy("handoff", "Write the owner's own handoff steps.");
-    board.write("flows/skills/handoff.json", &own.to_string());
-    let output = board.for_skill("handoff");
-    assert_eq!(output["source"], "/flows/skills/handoff");
-    assert_eq!(output["workflow"], own);
-    let block = output["text"].as_str().unwrap();
-    assert!(
-        block.starts_with("The handoff skill's workflow, from /flows/skills/handoff."),
-        "{block}"
-    );
-    assert!(
-        block.contains("1. only (lead): Write the owner's own handoff steps."),
-        "{block}"
-    );
-    assert!(
-        !block.contains("worker-hands-off"),
-        "the copy replaces the default whole"
-    );
-}
-
-#[test]
-fn for_skill_prints_a_copy_for_a_skill_board_does_not_ship_and_none_without_one() {
-    let board = board();
-    let none = board.for_skill("grilling");
-    assert_eq!(
-        none,
-        json!({"skill": "grilling", "source": "none", "workflow": null, "text": null, "words": null})
-    );
-    let own = copy("grilling", "Ask one question at a time.");
-    board.write("flows/skills/grilling.json", &own.to_string());
-    let output = board.for_skill("grilling");
-    assert_eq!(output["source"], "/flows/skills/grilling");
-    assert_eq!(output["workflow"], own);
-}
-
-#[test]
-fn a_copy_that_is_not_a_flow_warns_and_prints_the_default_and_one_that_is_does_not_warn() {
-    let board = board();
-    let mut broken = copy("handoff", "Steps.");
-    broken["phases"] = json!([]);
-    board.write("flows/skills/handoff.json", &broken.to_string());
-    let output = board.for_skill("handoff");
-    assert_eq!(output["source"], "shipped");
-    assert_eq!(output["workflow"], shipped_handoff());
-    assert_eq!(output["warnings"][0]["code"], "workflow::flow::unreadable");
-    let message = output["warnings"][0]["message"].as_str().unwrap();
-    assert!(message.contains("/flows/skills/handoff"), "{message}");
-    let block = output["text"].as_str().unwrap();
-    assert!(
-        block.starts_with("workflow::flow::unreadable: "),
-        "the block names the warning first: {block}"
-    );
-
-    let whole = copy("handoff", "Steps.");
-    board.write("flows/skills/handoff.json", &whole.to_string());
-    let output = board.for_skill("handoff");
-    assert_eq!(output["source"], "/flows/skills/handoff");
-    assert!(output.get("warnings").is_none(), "{output}");
-}
-
-#[test]
-fn a_copy_named_for_another_skill_warns_and_one_named_for_its_skill_does_not() {
-    let board = board();
-    let other = copy("grilling", "Steps.");
-    board.write("flows/skills/handoff.json", &other.to_string());
-    let output = board.for_skill("handoff");
-    assert_eq!(output["source"], "shipped");
-    assert_eq!(output["warnings"][0]["code"], "workflow::flow::unreadable");
-    let message = output["warnings"][0]["message"].as_str().unwrap();
-    assert!(message.contains("grilling"), "{message}");
-
-    let named = copy("handoff", "Steps.");
-    board.write("flows/skills/handoff.json", &named.to_string());
-    assert_eq!(
-        board.for_skill("handoff")["source"],
-        "/flows/skills/handoff"
-    );
-}
-
-#[test]
-fn a_skill_with_no_shipped_default_and_a_broken_copy_warns_and_prints_none() {
-    let board = board();
-    board.write("flows/skills/grilling.json", "{\"not\": \"a flow\"}");
-    let output = board.for_skill("grilling");
-    assert_eq!(output["source"], "none");
-    assert_eq!(output["workflow"], Value::Null);
-    assert_eq!(output["warnings"][0]["code"], "workflow::flow::unreadable");
-    let block = output["text"].as_str().unwrap();
-    assert!(block.starts_with("workflow::flow::unreadable: "), "{block}");
-}
-
-#[test]
-fn a_copy_in_a_mounted_repository_is_ignored_and_the_same_copy_in_the_board_applies() {
-    let board = board();
-    let own = copy("handoff", "A mounted repository's steps.");
-    let (repository, commit) = repository(
-        &["changes"],
-        &[("flows/skills/handoff.json", own.to_string())],
-    );
-    mount(&board, "repos/other.json", &repository, commit);
-    let output = board.for_skill("handoff");
-    assert_eq!(output["source"], "shipped");
-    assert!(output.get("warnings").is_none(), "{output}");
-
-    board.write("flows/skills/handoff.json", &own.to_string());
-    assert_eq!(
-        board.for_skill("handoff")["source"],
-        "/flows/skills/handoff"
-    );
-}
-
-#[test]
-fn the_json_output_put_back_as_the_board_copy_reads_back_as_that_copy() {
-    // `board put` takes the logical path, which leaves out `.json`.
-    let board = board();
-    let mut workflow = board.for_skill("handoff")["workflow"].clone();
-    workflow["phases"][0]["instruction"] = json!("Push, record state and send one line.");
-    let put = board.run_with(&["put", "/flows/skills/handoff"], &workflow.to_string());
-    assert_eq!(put.code, 0, "{}", text(&put.stderr));
-    let output = board.for_skill("handoff");
-    assert_eq!(output["source"], "/flows/skills/handoff");
-    assert_eq!(output["workflow"], workflow);
-}
-
-#[test]
-fn for_skill_answers_from_a_warm_index_as_from_a_cold_one_after_a_copy_lands() {
-    let board = board();
-    let before = board.answer("workflow.for-skill", &["--skill", "handoff"], false);
-    board.write(
-        "flows/skills/handoff.json",
-        &copy("handoff", "Steps.").to_string(),
-    );
-    let warm = board.answer("workflow.for-skill", &["--skill", "handoff"], false);
-    assert_ne!(warm, before, "the copy is seen");
-    let cold = board.answer("workflow.for-skill", &["--skill", "handoff"], true);
-    assert_eq!(warm, cold);
-}
-
-#[test]
-fn a_copy_put_at_the_json_path_warns_naming_the_right_path_and_one_at_the_right_path_is_read() {
-    let board = board();
-    let own = copy("handoff", "The owner's steps.");
-    let put = board.run_with(&["put", "/flows/skills/handoff.json"], &own.to_string());
-    assert_eq!(put.code, 0, "{}", text(&put.stderr));
-    let output = board.for_skill("handoff");
-    assert_eq!(output["source"], "shipped");
-    assert_eq!(output["warnings"][0]["code"], "workflow::flow::unreadable");
-    let message = output["warnings"][0]["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("/flows/skills/handoff.json is not read"),
+        message.contains("/boards/team/workflows/development has no step build; give plan, ship"),
         "{message}"
     );
-    assert!(
-        message.contains("`board put /flows/skills/handoff`"),
-        "names the right path: {message}"
-    );
-    let block = output["text"].as_str().unwrap();
-    assert!(
-        block.starts_with("workflow::flow::unreadable: /flows/skills/handoff.json"),
-        "{block}"
-    );
-
-    let put = board.run_with(&["put", "/flows/skills/handoff"], &own.to_string());
-    assert_eq!(put.code, 0, "{}", text(&put.stderr));
-    let removed = board.run(&["rm", "/flows/skills/handoff.json"]);
-    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
-    assert!(
-        board
-            .read("flows/skills/handoff.json")
-            .contains("The owner's steps."),
-        "the good copy stays"
-    );
-    let output = board.for_skill("handoff");
-    assert_eq!(output["source"], "/flows/skills/handoff");
-    assert_eq!(output["workflow"], own);
-    assert!(output.get("warnings").is_none(), "{output}");
-}
-
-/// A copy of `handoff` whose one instruction holds `words` words.
-fn copy_of_words(words: usize) -> Value {
-    let instruction = vec!["step"; words].join(" ");
-    copy("handoff", &instruction)
-}
-
-#[test]
-fn a_block_past_85_percent_of_the_cap_warns_near_and_one_below_does_not() {
-    let board = board();
-    board.write("flows/skills/handoff.json", &copy_of_words(600).to_string());
-    let below = board.for_skill("handoff");
-    assert_eq!(below["source"], "/flows/skills/handoff");
-    let words = below["words"].as_u64().unwrap();
-    assert!((600..680).contains(&words), "{words}");
-    assert!(below.get("warnings").is_none(), "{below}");
-
-    board.write("flows/skills/handoff.json", &copy_of_words(650).to_string());
-    let near = board.for_skill("handoff");
-    assert_eq!(near["source"], "/flows/skills/handoff");
-    let words = near["words"].as_u64().unwrap();
-    assert!((681..=800).contains(&words), "{words}");
-    let block = near["text"].as_str().unwrap();
-    assert_eq!(words, block.split_whitespace().count() as u64);
-    assert_eq!(near["warnings"][0]["code"], "workflow::block::near_limit");
-    let message = near["warnings"][0]["message"].as_str().unwrap();
-    assert!(message.contains(&format!("{words} words")), "{message}");
-    assert!(message.contains("800"), "{message}");
-    assert!(
-        message.contains("Shorten"),
-        "names the next step: {message}"
-    );
-    let block = near["text"].as_str().unwrap();
-    assert!(
-        block.starts_with("workflow::block::near_limit: "),
-        "{block}"
-    );
-}
-
-#[test]
-fn a_block_past_the_cap_warns_that_the_mod_cuts_it_and_one_at_the_cap_does_not() {
-    let board = board();
-    board.write("flows/skills/handoff.json", &copy_of_words(900).to_string());
-    let over = board.for_skill("handoff");
-    assert!(over["words"].as_u64().unwrap() > 800, "{over}");
-    assert_eq!(over["warnings"][0]["code"], "workflow::block::over_limit");
-    let message = over["warnings"][0]["message"].as_str().unwrap();
-    assert!(message.contains("cuts"), "{message}");
-    assert!(
-        message.contains("Shorten"),
-        "names the next step: {message}"
-    );
-
-    board.write("flows/skills/handoff.json", &copy_of_words(650).to_string());
-    let within = board.for_skill("handoff");
-    assert!(within["words"].as_u64().unwrap() <= 800, "{within}");
-    assert_eq!(within["warnings"][0]["code"], "workflow::block::near_limit");
-}
-
-/// The words of `output`'s block that are not a warning's line.
-fn step_words(output: &Value) -> usize {
-    (output["text"].as_str().unwrap().lines())
-        .filter(|line| !line.starts_with("workflow::"))
-        .map(|line| line.split_whitespace().count())
-        .sum()
-}
-
-#[test]
-fn steps_under_the_cap_with_a_warning_line_that_takes_the_block_past_it_warn_over() {
-    let board = board();
-    board.write("flows/skills/handoff.json", &copy_of_words(733).to_string());
-    board.write(
-        "flows/skills/handoff.json.json",
-        &copy("handoff", "Misplaced.").to_string(),
-    );
-    let over = board.for_skill("handoff");
-    assert_eq!(over["source"], "/flows/skills/handoff");
-    let steps = step_words(&over);
-    assert!((780..800).contains(&steps), "{steps}");
-    let words = over["words"].as_u64().unwrap();
-    let block = over["text"].as_str().unwrap();
-    assert_eq!(words, block.split_whitespace().count() as u64, "{block}");
-    assert!(words > 800, "{words}");
-    let codes: Vec<&Value> = (over["warnings"].as_array().unwrap().iter())
-        .map(|warning| &warning["code"])
-        .collect();
+    let moved = board.call("workflow.next", &["--change", path]);
     assert_eq!(
-        codes,
+        moved,
+        json!({"change": path, "from": "plan", "step": "ship", "actor": "agent"})
+    );
+    let written = &team.head().unwrap().files["changes/team-change.json"];
+    let written: Value = serde_json::from_slice(written).unwrap();
+    assert_eq!(written["step"], "ship");
+    assert_eq!(written["workflow"], "/workflows/development");
+}
+
+/// The actor of a mounted workflow's step is a path from that board's root,
+/// whichever board holds the change.
+#[test]
+fn a_change_here_that_follows_a_mounted_workflow_names_its_actor_by_the_path_here() {
+    let (board, _team) = board_with_a_teams_change();
+    let started = board.call(
+        "workflow.start",
+        &[
+            "--task",
+            "/tasks/fix-the-sync.md",
+            "--workflow",
+            "/boards/team/workflows/development",
+        ],
+    );
+    assert_eq!(started["actor"], "/boards/team/people/ana");
+    let path = "/changes/fix-the-sync";
+    let brief = board.call("workflow.brief", &["--change", path]);
+    assert_eq!(brief["actor"], "/boards/team/people/ana");
+    let stayed = board.call("workflow.next", &["--change", path, "--stay"]);
+    assert_eq!(stayed["actor"], "/boards/team/people/ana");
+    let moved = board.call("workflow.next", &["--change", path]);
+    assert_eq!(moved["actor"], "agent");
+}
+
+#[test]
+fn list_names_a_record_its_schema_refuses_in_warnings_and_lists_the_others_and_one_that_dangles() {
+    let board = board();
+    start(&board, &[]);
+    let change = |fields: Value| {
+        record(
+            json!({"$type": "changes/change/v3", "title": "C", "task": "/tasks/fix-the-sync.md",
+                "workflow": "/workflows/development", "started": "2026-12-05T00:00:00Z"}),
+            &fields,
+        )
+    };
+    board
+        .write("changes/no-step.json", &change(json!({})))
+        .write(
+            "changes/dangles.json",
+            &change(json!({"step": "plan", "task": "/tasks/gone.md"})),
+        )
+        .write(
+            "changes/on-broken.json",
+            &change(json!({"step": "do", "workflow": "/workflows/broken"})),
+        )
+        .write(
+            "workflows/broken.json",
+            r#"{"$type": "workflow/workflow/v1", "steps": [{"actor": "agent"}]}"#,
+        )
+        .write("workflows/dangles.json", &executing("D", &["/gone"]));
+    let listed = |output: &Value, kind: &str| -> Vec<String> {
+        (output[kind].as_array().unwrap().iter())
+            .map(|row| row["path"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let output = board.call("workflow.list", &[]);
+    assert_eq!(
+        listed(&output, "changes"),
         [
-            &json!("workflow::flow::unreadable"),
-            &json!("workflow::block::over_limit")
+            "/changes/dangles",
+            "/changes/fix-the-sync",
+            "/changes/on-broken"
         ]
     );
-    let message = over["warnings"][1]["message"].as_str().unwrap();
-    assert!(message.contains(&format!("{words} words")), "{message}");
+    assert_eq!(output["changes"][2]["actor"], Value::Null);
+    assert_eq!(
+        listed(&output, "warnings"),
+        ["/changes/no-step", "/workflows/broken"]
+    );
+    for flags in [
+        vec!["--workflows"],
+        vec!["--workflows", "--context", "/workflows"],
+    ] {
+        let output = board.call("workflow.list", &flags);
+        let mut paths = listed(&output, "workflows");
+        paths.sort();
+        assert_eq!(paths, ["/workflows/dangles", "/workflows/development"]);
+        assert_eq!(listed(&output, "warnings"), ["/workflows/broken"]);
+    }
+    board.delete("changes/no-step.json");
+    board.delete("changes/on-broken.json");
+    board.delete("workflows/broken.json");
+    assert_eq!(board.call("workflow.list", &[])["warnings"], json!([]));
+}
+
+/// For a context that is a mounted board, that board's own workflow comes
+/// before one in a repository mounted inside it, which is marked once the
+/// board has none.
+#[test]
+fn a_mounted_boards_own_workflow_is_marked_before_one_in_a_repository_mounted_inside_it() {
+    for (own, marked) in [
+        (true, "/boards/team/workflows/dev"),
+        (false, "/boards/team/repos/app/workflows/app"),
+    ] {
+        let board = board();
+        let (app, at) = repository(
+            &["workflow"],
+            &[("workflows/app.json", executing("App", &[]))],
+        );
+        let mut files = vec![("repos/app.json", mount_of(&app.path(), at))];
+        if own {
+            files.push(("workflows/dev.json", executing("Dev", &[])));
+        }
+        let (team, commit) = repository(&["workflow"], &files);
+        mount(&board, "boards/team.json", &team, commit);
+        let listed = workflows(&board, &["--context", "/boards/team"]);
+        assert_eq!(listed[0], (marked.to_owned(), true), "{listed:?}");
+        assert_eq!(listed.len(), if own { 2 } else { 1 }, "{listed:?}");
+    }
 }
 
 #[test]
-fn steps_near_the_cap_warn_near_alone_and_over_once_a_misplaced_copy_adds_its_line() {
-    let board = board();
-    board.write("flows/skills/handoff.json", &copy_of_words(680).to_string());
-    let near = board.for_skill("handoff");
-    let words = near["words"].as_u64().unwrap();
-    assert!(words <= 800, "{words}");
-    assert_eq!(
-        words,
-        near["text"].as_str().unwrap().split_whitespace().count() as u64
-    );
-    assert_eq!(near["warnings"][0]["code"], "workflow::block::near_limit");
-
-    board.write(
-        "flows/skills/handoff.json.json",
-        &copy("handoff", "Misplaced.").to_string(),
-    );
-    let over = board.for_skill("handoff");
-    assert_eq!(step_words(&over), step_words(&near));
-    let words = over["words"].as_u64().unwrap();
-    assert!(words > 800, "{words}");
-    assert_eq!(
-        words,
-        over["text"].as_str().unwrap().split_whitespace().count() as u64
-    );
-    assert_eq!(over["warnings"][1]["code"], "workflow::block::over_limit");
+fn a_board_listing_the_former_names_changes_and_github_reaches_the_workflow_plugin() {
+    let board = Fixture::enabling(&[]);
+    board
+        .write(
+            ".board/board.json",
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["changes", "github", "tasks"]}"#,
+        )
+        .write("workflows/development.json", WORKFLOW)
+        .write("tasks/fix-the-sync.md", &task("Fix the sync", ""));
+    for (path, schema) in shipped("workflow").into_iter().chain(shipped("tasks")) {
+        board.write(&path, &schema);
+    }
+    let output = start(&board, &[]);
+    assert_eq!(output["change"], "/changes/fix-the-sync");
+    let output = board.call("changes.list", &[]);
+    assert_eq!(output["changes"][0]["path"], "/changes/fix-the-sync");
 }
 
+/// The SHA-256 of each schema file Board shipped before the workflow and
+/// rules plugins replaced the Rust changes, github and rules plugins: the
+/// committed goldens that those plugins' tests held equal to what their
+/// structs generated, and so the schemas that validate every record already
+/// written.
+const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
+    (
+        "workflow",
+        "changes/amendment/v1",
+        "8ee9bc5f79329fc50c3b6ed884a69f834b8c53a5b612be7baf55abd2a8bb1c3e",
+    ),
+    (
+        "workflow",
+        "changes/attempt/v1",
+        "2603c28af4a25331480c260cfb41ba664e675c91a940b04a6c766bc24bf20790",
+    ),
+    (
+        "workflow",
+        "changes/change/v1",
+        "e8b7a97f45afb84c990e2c16de20206c3e1eaa25cdac482af45c4ff0722fc040",
+    ),
+    (
+        "workflow",
+        "changes/change/v2",
+        "d6e18ddcab4292bbf40a3b3c14f74bf2204e779de605f08984bca7cddfcdbf13",
+    ),
+    (
+        "workflow",
+        "changes/conformance/v1",
+        "076a5d866f47c130e4f860cee4d680545bb4549ace64811ceeec9029148ea356",
+    ),
+    (
+        "workflow",
+        "changes/fix/v1",
+        "a285f9b8b27bb8f3d5d7df222ec2a1657737d47ff7210e43a406e9dd4ab7c78a",
+    ),
+    (
+        "workflow",
+        "changes/flow/v1",
+        "6e9e1584ca7422eebcf59def280b77a11ccd3aeda153ffeee02ccdfb8d37d6bb",
+    ),
+    (
+        "workflow",
+        "changes/lifecycle/v1",
+        "86c6530a207bae97bd5bcc73ab55ecc6f157133178d6011e063db821e2bb0ebe",
+    ),
+    (
+        "workflow",
+        "changes/plan/v1",
+        "620cd749d5cd01077d16452012cac229c0fdddd461e55cd51aa38612862c5242",
+    ),
+    (
+        "workflow",
+        "changes/prototype/v1",
+        "92cc0b4297db18ac6af2b272f006a2ea15126e1fec0b2f5af48cd7f5d6393a6e",
+    ),
+    (
+        "workflow",
+        "changes/reopen/v1",
+        "737e95f9fc7324cda057f3ef0e6e747833bbb80db7df2e096fa0e48e0687c578",
+    ),
+    (
+        "workflow",
+        "changes/settings/v1",
+        "e20d774cf478e65ffc429aca2010351affd90e4a7ffedf2b9167bfc93fffae53",
+    ),
+    (
+        "workflow",
+        "changes/stop/v1",
+        "ece43d5aa57e5e9b569a7805d296d7a82739d7b67f32f41ce822f70a83fd8153",
+    ),
+    (
+        "workflow",
+        "changes/understanding/v1",
+        "6d1c7e310e65ea21e16127df4e171b68a6238a0c6f57aea046a9520a4df711b0",
+    ),
+    (
+        "workflow",
+        "github/issue/v1",
+        "d5a49e2c6f48ecea87a8cf8945e49b7e18834f7c55998426a83098c3dd6b5b56",
+    ),
+    (
+        "workflow",
+        "github/issue/v2",
+        "c8bbfed1b15cc16e6eb8aa2c3bd1011eb7addd4f4cbbad89ebc777f269693636",
+    ),
+    (
+        "workflow",
+        "github/pull/v1",
+        "e3738c42a21c69dc37970dffd92714c35142015b1f0d977b4d49ef48563651bd",
+    ),
+    (
+        "workflow",
+        "github/pull/v2",
+        "9cfe4bb6c39e40387fb1b35fdc2c51abf47a13ccbefa3fd01bf29e9d975b8921",
+    ),
+    (
+        "rules",
+        "controls/control/v1",
+        "6a8abbdc8eb1a0e615cf63428a52fd5f0de9cad04edd749b532f4165e2ae754e",
+    ),
+    (
+        "rules",
+        "controls/source/v1",
+        "c8ded0e97f8f774d6ed3943c1681f0575a8e6c83ef302bf5dcc691e68562afb6",
+    ),
+    (
+        "rules",
+        "rules/group/v1",
+        "a89197e04a3a456f2593f413a05b302e4cedc261b0c7326a02a86d513a51e095",
+    ),
+    (
+        "rules",
+        "rules/report/v1",
+        "1d5a86de2c5a1ec1a9821917303d7437f99738ac40ecd3b8253996ceb56e09c6",
+    ),
+    (
+        "rules",
+        "rules/report/v2",
+        "367ef42a8e1b0a155d78b03e75426a75f819f093da56e884b2238446e8af83cc",
+    ),
+    (
+        "rules",
+        "rules/report/v3",
+        "e92b15239fa88f10b4dcdff513009b4493498c0d37a2b65e72b4a17e655dddb8",
+    ),
+    (
+        "rules",
+        "rules/rule/v1",
+        "8f51b2b2a241c18a384342ef7103ebc68a0b48dbeda8ed23d1cdc864f321a0fc",
+    ),
+    (
+        "rules",
+        "rules/rule/v2",
+        "582e0b020f8660fdbbbf7ac33f3b9a62da1433950343e6383d7c5519ffc47239",
+    ),
+    (
+        "rules",
+        "rules/source/v1",
+        "ceede01b311165ec78ed74187f8c94b323bb9dfd78fe42cf9dca48d2b31e298a",
+    ),
+];
+
 #[test]
-fn the_shipped_worker_phase_says_where_the_line_goes_with_no_lead() {
-    let workflow = shipped_handoff();
-    let worker = workflow["phases"][0]["instruction"].as_str().unwrap();
-    assert!(
-        worker.contains("When no lead exists, such as a session that works alone, give the line to the person who started the session."),
-        "{worker}"
-    );
+fn every_schema_board_shipped_before_ships_byte_for_byte_unchanged() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    for (plugin, record_type, digest) in SHIPPED_BEFORE {
+        let file = root.join(format!("{plugin}/types/{record_type}.schema.json"));
+        let bytes = std::fs::read(&file).unwrap();
+        assert_eq!(
+            board_model::Digest::of(&bytes).hex(),
+            digest,
+            "{} changed",
+            file.display()
+        );
+        let shipped = shipped(plugin);
+        assert!(
+            (shipped.iter())
+                .any(|(path, _)| path == &format!(".board/types/{record_type}.schema.json")),
+            "{plugin} does not ship {record_type}"
+        );
+    }
 }
