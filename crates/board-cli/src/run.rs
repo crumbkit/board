@@ -12,6 +12,7 @@ use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
 use board_plugin::{Limits, Target};
 
 mod checkout;
+mod foreign;
 mod history;
 mod lookup;
 mod mount;
@@ -42,6 +43,7 @@ use crate::graft;
 use crate::render::{self, Printer};
 use crate::report::Output;
 use crate::stdin::{Input, call, put};
+use foreign::ForeignCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
@@ -246,6 +248,9 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
+    /// Work with foreign refs to targets outside a mount.
+    #[command(subcommand, after_help = foreign::HELP)]
+    Foreign(ForeignCommand),
     /// Work with plugins.
     #[command(
         subcommand,
@@ -550,6 +555,7 @@ fn command(
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
+        Command::Foreign(asked) => foreign::run(board, printer, context, prefix, asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)

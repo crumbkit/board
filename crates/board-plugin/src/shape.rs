@@ -483,6 +483,12 @@ patterned! {
 /// `String` field takes it with `#[schemars(with = "Remote")]`.
 pub use board_model::Remote;
 
+/// A record's URI: `board://`, a board named by `~<id>` or by its origin,
+/// and a path in it, such as
+/// `board://~05h8xgjwbwbkphmq0aqfj1kzy6/projects/board`, as a
+/// `board/foreign/v1` record holds it.
+pub use board_model::BoardUri;
+
 patterned! {
     /// What an eval or a suite tests: a repository as `owner/name`, such as
     /// `crumbkit/board`, or a board path, such as `/repos/board/crates`.
@@ -665,6 +671,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<HostPath>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
         entry::<BoardId>(&mut generator),
+        entry::<BoardUri>(&mut generator),
         entry::<ObjectId>(&mut generator),
         entry::<PathKey>(&mut generator),
         entry::<PathTemplate>(&mut generator),

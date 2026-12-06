@@ -29,7 +29,7 @@ board::refs::target_changed, run refs again.
 
 --json prints board/refs-report/v2: `data` holds each path's references and
 `failures` each path refused, by `index`; --field adds `values` and
-`target_code`.
+`target_code`. A foreign ref adds ` foreign=<state>`, or `foreign`.
 
 At most 10000 paths. Past 64 MiB of output, one board::output::over_budget
 names the paths `left_out`.
@@ -77,9 +77,11 @@ impl<'a> Cut<'a> {
     fn lines(&self) -> String {
         let mut text = String::new();
         for reference in self.from {
+            let foreign = (reference.foreign.as_ref())
+                .map_or_default(|reading| format!(" foreign={}", reading.state.as_str()));
             let _ = writeln!(
                 text,
-                "from {} {} {}{}",
+                "from {} {} {}{foreign}{}",
                 reference.pointer,
                 reference.target,
                 Health(reference.status),
@@ -127,6 +129,13 @@ impl<'a> Cut<'a> {
                 status_fields(&mut value, reference.status);
                 if let Some(fielded) = &reference.fields {
                     fields_value(&mut value, fielded);
+                }
+                if let Some(reading) = &reference.foreign {
+                    value["foreign"] = json!({
+                        "state": reading.state.as_str(),
+                        "at": reading.at.as_ref().map(ToString::to_string),
+                        "now": reading.now.map(|now| now.to_string()),
+                    });
                 }
                 value
             })

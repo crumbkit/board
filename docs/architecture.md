@@ -162,7 +162,9 @@ dropped when the reference resolves, as in a Markdown link. Board finds referenc
 and local `$ref`. A schema that marks one under any other keyword that
 applies subschemas, or behind a `$dynamicRef`, is `schema::invalid`.
 [records/shapes.md](architecture/records/shapes.md) gives the shape every
-record schema keeps. A string that is not a logical path is
+record schema keeps. A record in a mount names a target outside the mount
+through a foreign ref ([records/foreign.md](architecture/records/foreign.md)).
+A string that is not a logical path is
 `ref::malformed`. `check` reports the first failing reference in document
 order: `ref::dangling`, or,
 when the schema names types, `ref::wrong_type` for anything but a record of one

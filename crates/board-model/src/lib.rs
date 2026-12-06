@@ -6,6 +6,7 @@ mod code;
 mod conflict;
 mod fields;
 mod flow;
+mod foreign;
 mod frontmatter;
 mod id;
 mod json;
@@ -30,6 +31,10 @@ pub use crate::conflict::{
 };
 pub use crate::fields::{Fields, Found, Known, Lined};
 pub use crate::flow::flow_version;
+pub use crate::foreign::{
+    BoardUri, FOREIGN, FOREIGN_TYPE, ForeignError, ForeignRecord, UriError, foreign_path,
+    foreign_schema, slug,
+};
 pub use crate::frontmatter::{
     Feature, FrontmatterError, frontmatter, frontmatter_prose, frontmatter_with_id,
     frontmatter_without_id, render_frontmatter,

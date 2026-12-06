@@ -38,6 +38,17 @@ impl Serve for Memory {
             }),
             Ask::Call { input, .. } => Ok(json!({"echo": input})),
             Ask::Context => Ok(json!({"machine": "mac", "session": null, "remote": null})),
+            Ask::Foreign { target, into } if into.starts_with("/repos/") => Ok(json!({
+                "path": "/foreign/p-0a1b2c3d",
+                "foreign": true,
+                "written": true,
+                "line": {"path": "/repos/notes/foreign/p-0a1b2c3d", "expect": "none", "record": {
+                    "$type": "board/foreign/v1", "target": format!("board://~x{target}"),
+                }},
+            })),
+            Ask::Foreign { target, .. } => Ok(json!({
+                "path": target, "foreign": false, "written": false, "line": null,
+            })),
             Ask::Run {
                 program, arguments, ..
             } if arguments.contains_key("bad") => Err(Refusal {
@@ -115,6 +126,36 @@ fn a_read_under_effects_is_refused_for_its_path_and_one_beside_it_is_admitted() 
         output(admitted),
         json!({"r": {"path": "/schedules/a", "refs": []}})
     );
+}
+
+#[test]
+fn foreign_queues_the_hosts_foreign_ref_once_whatever_the_plugin_declares_and_refuses_a_protected_path()
+ {
+    let source = "\
+def f(input):
+    first = board.foreign('/projects/p', '/repos/notes/tasks/a')
+    again = board.foreign('/projects/p', '/repos/notes/tasks/b')
+    plain = board.foreign('/projects/p', '/tasks/a')
+    return {'first': first, 'again': again, 'plain': plain}
+";
+    let finished = serve(source, &Limits::default()).0.unwrap();
+    let stored = json!({"path": "/foreign/p-0a1b2c3d", "foreign": true, "written": true});
+    assert_eq!(finished.output["first"], stored);
+    assert_eq!(finished.output["again"]["written"], json!(false));
+    assert_eq!(
+        finished.output["plain"],
+        json!({"path": "/projects/p", "foreign": false, "written": false})
+    );
+    assert_eq!(finished.writes.len(), 1, "{:?}", finished.writes);
+    assert_eq!(
+        finished.writes[0]["path"],
+        "/repos/notes/foreign/p-0a1b2c3d"
+    );
+    let protected =
+        "def f(input):\n    return board.foreign('/orders/a', '/repos/notes/tasks/a')\n";
+    let (ended, asked) = serve(protected, &Limits::default());
+    assert_eq!(ended.unwrap_err().code(), "board::plugin::protected");
+    assert!(asked.is_empty(), "the host was asked {asked:?}");
 }
 
 #[test]
