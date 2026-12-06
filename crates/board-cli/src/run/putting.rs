@@ -68,15 +68,15 @@ pub(crate) struct Putting {
 pub(crate) struct Checking {
     /// Fill and drop no field, and refuse what the schema refuses.
     ///
-    /// Without it, a record's missing `by`, `asked`, `decided`, question `status` and review
-    /// `patch_ids` are filled, and a field its schema does not name is dropped with a warning.
+    /// Without it, a record's missing `by`, `asked`, `decided` and question `status` are
+    /// filled, and a field its schema does not name is dropped with a warning.
     #[arg(long)]
     pub(crate) strict: bool,
 }
 
 /// What a command-line put fills from: the session the environment names,
-/// the time now, the directory Board started in, and the `PATH` and `HOME`
-/// a derived fill runs git with.
+/// the time now and the directory Board started in. No fill runs a program,
+/// so it passes no variables.
 pub(super) fn mending(context: &Context) -> Mending {
     let environment = &context.environment;
     let inherited = |name| environment.inherited.get(name).map(OsString::as_os_str);
@@ -84,10 +84,6 @@ pub(super) fn mending(context: &Context) -> Mending {
         inherited("BOARD_SESSION"),
         inherited("CLAUDE_CODE_HOST_SESSION_ID"),
     );
-    let passed = [("PATH", &environment.path), ("HOME", &environment.home)];
-    let variables = (passed.into_iter())
-        .filter_map(|(name, value)| Some((name.to_owned(), value.clone()?)))
-        .collect();
     Mending {
         session,
         settings: Settings {
@@ -95,7 +91,7 @@ pub(super) fn mending(context: &Context) -> Mending {
             day_start: None,
             utc_offset: environment.utc_offset,
             caller: environment.caller.as_ref().map(std::path::PathBuf::from),
-            environment: Variables(variables),
+            environment: Variables::default(),
             cache_home: None,
         },
     }
