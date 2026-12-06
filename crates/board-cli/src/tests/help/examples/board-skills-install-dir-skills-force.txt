@@ -7,7 +7,6 @@ written  changes              skills/changes
 written  evals                skills/evals
 written  github               skills/github
 written  handoff              skills/handoff
-written  lead                 skills/lead
 written  plans                skills/plans
 written  projects             skills/projects
 written  prompts              skills/prompts

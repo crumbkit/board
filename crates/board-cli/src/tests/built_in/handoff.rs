@@ -775,31 +775,3 @@ fn list_without_a_subject_lists_every_current_record_in_the_board_and_its_mounts
         sorted(&[&own["path"], &json!(format!("/repos/notes/{NOTES_LEAD}"))])
     );
 }
-
-#[test]
-fn the_lead_plugin_warns_that_it_needs_workflow_until_workflow_is_enabled_and_ships_its_skill() {
-    let board = Fixture::enabling(&["tasks", "plans", "handoff", "lead"]);
-    let warning = "warning: board::plugin::needs_missing: lead needs workflow";
-    let listed = board.run(&["plugin", "list"]);
-    assert!(
-        text(&listed.stderr).contains(warning),
-        "{}",
-        text(&listed.stderr)
-    );
-    let enabled = board.run(&["plugin", "enable", "workflow"]);
-    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
-    let listed = board.run(&["plugin", "list"]);
-    assert!(
-        !text(&listed.stderr).contains("needs_missing"),
-        "{}",
-        text(&listed.stderr)
-    );
-    let home = Scenario::new();
-    let skills = home.workdir().join("skills");
-    let installed = install(&board, &skills, &["--plugins", "lead"]);
-    assert_eq!(installed.code, 0, "{}", text(&installed.stderr));
-    let skill = std::fs::read_to_string(skills.join("lead/SKILL.md")).unwrap();
-    assert!(skill.starts_with("---\nname: lead\n"), "{skill}");
-    assert!(!skill.contains('†'), "{skill}");
-    assert!(skill.contains("the harness's launcher"), "{skill}");
-}

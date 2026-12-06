@@ -34,11 +34,6 @@
     start with their code.
   - The `adopt` capability is gone, and so are the codes it and settling
     used.
-- A new plugin, `lead`, ships the `lead` skill, which leads one context (a
-  board, a project, a repository or any other record), gives each step to
-  whoever acts on it and hands off at the context. It needs the tasks,
-  plans, handoff and workflow plugins, and `board plugin list` warns while
-  one of them is not enabled.
 - When another writer changes a record that a Starlark plugin's call read
   before its writes commit, the refusal's hint says to run the same command
   again, which reads the board afresh.

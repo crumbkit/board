@@ -12,7 +12,7 @@ name = "board"
 path = "src/main.rs"
 
 [features]
-default = ["artifacts", "autosync", "boundary", "changes", "evals", "github", "handoff", "lead", "plans", "projects", "prompts", "review", "rules", "runs", "tasks", "workflow"]
+default = ["artifacts", "autosync", "boundary", "changes", "evals", "github", "handoff", "plans", "projects", "prompts", "review", "rules", "runs", "tasks", "workflow"]
 artifacts = ["board-plugins/artifacts"]
 autosync = ["board-plugins/autosync"]
 boundary = ["board-plugins/boundary"]
@@ -20,7 +20,6 @@ changes = ["board-plugins/changes"]
 evals = ["board-plugins/evals"]
 github = ["board-plugins/github"]
 handoff = ["board-plugins/handoff"]
-lead = ["board-plugins/lead"]
 plans = ["board-plugins/plans"]
 projects = ["board-plugins/projects"]
 prompts = ["board-plugins/prompts"]
