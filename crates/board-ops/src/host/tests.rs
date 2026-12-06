@@ -233,6 +233,8 @@ impl Case {
     /// Makes this call with the plugins built in or installed.
     fn call(self, source: Source) -> Result<CallReport, CallFailed> {
         let scenario = board(self.plugins, self.enabled, self.holds);
+        // A built-in plugin's call commits its schema refresh.
+        scenario.identified();
         let data = Scenario::new();
         let mut fixtures = Vec::new();
         for &(name, ships) in self.plugins {
