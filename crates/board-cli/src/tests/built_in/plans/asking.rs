@@ -300,6 +300,117 @@ fn a_repeat_about_the_same_ref_is_merged_and_the_same_words_about_another_are_fi
     assert_eq!(other["outcome"], "filed");
 }
 
+/// A question that two askers asked is listed for what either said it
+/// concerns. The refs of the first stay in front, and one both gave is
+/// stored once, in any spelling.
+#[test]
+fn a_merge_keeps_the_refs_of_both_askers_and_one_that_adds_none_leaves_them_as_they_were() {
+    let board = asked_board();
+    board.write("projects/c.md", "# C\n");
+    let first = ask(
+        &board,
+        "Ship it?",
+        "/projects/a",
+        &[&SESSION[..], &["--refs", "/projects/c"]].concat(),
+    );
+    let question = path(&first);
+    let at = |context: &str| listed(&board, &["--context", context]).0;
+    assert_eq!(at("/projects/b"), [""; 0]);
+
+    let none = ask(
+        &board,
+        "Ship it?",
+        "/projects/c.md",
+        &["--session", "local_0c2d"],
+    );
+    assert_eq!(none["outcome"], "merged", "{none}");
+    assert_eq!(
+        stored(&board, question)["refs"],
+        json!(["/projects/a.md", "/projects/c.md"])
+    );
+
+    let refs = ["--refs", "/projects/a", "--refs", "/projects/a#part"];
+    let more = ask(
+        &board,
+        "Ship it?",
+        "/projects/b",
+        &[&["--session", "local_0e3f"][..], &refs].concat(),
+    );
+    assert_eq!(
+        (&more["outcome"], &more["path"]),
+        (&json!("merged"), &first["path"]),
+        "{more}"
+    );
+    let record = stored(&board, question);
+    assert_eq!(
+        record["refs"],
+        json!([
+            "/projects/a.md",
+            "/projects/c.md",
+            "/projects/b.md",
+            "/projects/a.md#part"
+        ])
+    );
+    assert_eq!(
+        record["also_by"],
+        json!([{"session": "local_0c2d"}, {"session": "local_0e3f"}])
+    );
+    assert_eq!(board.checked(question), codes(&[(question, None)]));
+    for context in ["/projects/a", "/projects/b", "/projects/c"] {
+        assert_eq!(at(context), [question], "{context}");
+    }
+}
+
+/// An asker that already asked joins no second time, and a ref it adds is
+/// kept as another asker's is.
+#[test]
+fn an_asker_that_asks_again_with_another_ref_adds_it_and_its_twin_with_the_same_refs_writes_nothing()
+ {
+    let board = asked_board();
+    let first = ask(&board, "Ship it?", "/projects/a", &SESSION);
+    let head = board.head();
+    ask(&board, "Ship it?", "/projects/a", &SESSION);
+    assert_eq!(board.head(), head);
+    let refs = [&SESSION[..], &["--refs", "/projects/b"]].concat();
+    let again = ask(&board, "Ship it?", "/projects/a", &refs);
+    assert_eq!(again["path"], first["path"]);
+    let record = stored(&board, path(&first));
+    assert_eq!(record["refs"], json!(["/projects/a.md", "/projects/b.md"]));
+    assert_eq!(record.get("also_by"), None);
+}
+
+/// A question stored under a project's folder may hold no refs, or be a
+/// `plans/question/v1`, which has no such field and becomes a v2. One that
+/// names the project by its folder holds it already.
+#[test]
+fn a_merge_into_a_question_of_a_projects_folder_stores_the_askers_refs_beside_its_own() {
+    let v2 = "plans/question/v2";
+    for (fields, expected) in [
+        (json!({}), json!(["/projects/a.md", "/projects/b.md"])),
+        (
+            json!({"$type": v2}),
+            json!(["/projects/a.md", "/projects/b.md"]),
+        ),
+        (
+            json!({"$type": v2, "refs": ["/projects/a"]}),
+            json!(["/projects/a", "/projects/b.md"]),
+        ),
+    ] {
+        let board = asked_board();
+        board.write("projects/a/questions/q.json", &open(&fields));
+        let question = "/projects/a/questions/q";
+        let flags = ["--refs", "/projects/b", "--session", "local_0c2d"];
+        let again = ask(&board, "Which way?", "/projects/a", &flags);
+        assert_eq!(again["path"], question, "{again}");
+        let record = stored(&board, question);
+        assert_eq!((&record["$type"], &record["refs"]), (&json!(v2), &expected));
+        assert_eq!(board.checked(question), codes(&[(question, None)]));
+        for context in ["/projects/a", "/projects/b"] {
+            assert_eq!(listed(&board, &["--context", context]).0, [question]);
+        }
+    }
+}
+
 /// A question filed under a project's folder before questions held refs is
 /// matched by that folder.
 #[test]

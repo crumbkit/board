@@ -225,11 +225,14 @@ fn written(body: &Value) -> String {
 /// change that is done.
 pub(super) fn holding(records: &[(&str, Value)]) -> Rc<Fixture> {
     let board = Fixture::enabling(&["plans", "changes"]);
-    board.write("projects/a.md", "# A\n").write(
-        "changes/done.json",
-        &json!({"$type": "changes/change/v1", "title": "c", "mount": "/", "phase": "done"})
-            .to_string(),
-    );
+    board
+        .write("projects/a.md", "# A\n")
+        .write("projects/b.md", "# B\n")
+        .write(
+            "changes/done.json",
+            &json!({"$type": "changes/change/v1", "title": "c", "mount": "/", "phase": "done"})
+                .to_string(),
+        );
     for (path, body) in records {
         board.write(&format!("{}.json", &path[1..]), &written(body));
     }
@@ -330,12 +333,15 @@ fn an_answer_changed_after_the_read_is_kept_and_its_unchanged_twin_is_written_ov
     }
 }
 
-/// The flags that ask again what [`ended`] asks, as another session.
-const REPEAT: [&str; 6] = [
+/// The flags that ask again what [`ended`] asks, as another session and
+/// about one more record.
+const REPEAT: [&str; 8] = [
     "--question",
     "Which way?",
     "--refs",
     "/projects/a",
+    "--refs",
+    "/projects/b",
     "--session",
     "local_bb",
 ];
@@ -372,6 +378,7 @@ fn a_question_that_changes_before_a_merge_or_a_withdrawal_is_refused_and_its_unc
                 } else if target == "plans.ask" {
                     assert_eq!(output["data"]["output"]["outcome"], "merged", "{output}");
                     assert_eq!(record["also_by"], json!([{"session": "local_bb"}]));
+                    assert_eq!(record["refs"], json!(["/projects/a.md", "/projects/b.md"]));
                 } else {
                     assert_eq!(record["status"], "withdrawn", "{target}: {output}");
                 }
