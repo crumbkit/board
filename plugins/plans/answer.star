@@ -3,7 +3,7 @@
 # `open`. A later, different answer replaces the current one in place and
 # keeps it in the record's `earlier` list.
 
-load("read.star", "ACTOR", "QUESTIONS", "answers", "at", "naming", "own")
+load("read.star", "ACTOR", "QUESTIONS", "answers", "at", "fields", "naming", "own")
 load("write.star", "author")
 
 # What an answer keeps of itself in `earlier` once another replaces it.
@@ -14,12 +14,21 @@ LIST = "list the open questions with `board plans open`"
 def refused(call, reason, path, message, hint):
     refuse("plans::%s::%s" % (call, reason), message, hint, fields = {"path": path})
 
-def answer_path(call, path):
-    """`/…/questions/<id>` with `answers` in place of `questions`."""
+def beside(path):
+    """Where `answer` writes the answer to the question at `path`:
+    `/…/questions/<id>` with `answers` in place of `questions`, or None for
+    a path in no `questions/` folder, which `answer` refuses."""
     segments = path[1:].split("/")
     if len(segments) < 2 or segments[-2] != "questions" or "" in segments:
-        refused(call, "not_a_question_path", path, "%s is not a question's path, which ends in /questions/<id>" % path, "give the path plans.open lists for the question")
+        return None
     return "/" + "/".join(segments[:-2] + ["answers", segments[-1]])
+
+def answer_path(call, path):
+    """The path `beside` gives for the question at `path`."""
+    to = beside(path)
+    if to == None:
+        refused(call, "not_a_question_path", path, "%s is not a question's path, which ends in /questions/<id>" % path, "give the path plans.open lists for the question")
+    return to
 
 def asked_at(call, path):
     """The question at `path`, and every answer that names it."""
@@ -134,9 +143,22 @@ def record_answer(input):
     board.put(path, question, expect = row["blob"])
     return {"answer": to, "question": path, "choice": option, "words": words, "answered": now}
 
+def put_unanswered(row, record):
+    """Queues `record` in place of the question `row`, which was read as
+    unanswered. The put is refused when the question changed after the read,
+    and when `answer` stored an answer to it, which leaves the question as it
+    was. `answer` writes over no other file, so one at the answer's path
+    that does not name the question needs no check."""
+    to = beside(row["path"])
+    if to != None:
+        held = board.get(to)
+        if held == None or fields(held).get("question") in [row["path"], own(row)]:
+            board.absent(to)
+    board.put(row["path"], record, expect = row["blob"])
+
 def withdrawn(row, reason):
     """Queues the question `row` as withdrawn for `reason`."""
     record = dict(row["body"])
     record["status"] = "withdrawn"
     record["withdrawn_reason"] = reason
-    board.put(row["path"], record, expect = row["blob"])
+    put_unanswered(row, record)

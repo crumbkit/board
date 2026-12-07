@@ -4,6 +4,7 @@
 # every asker. An answered one gives the asker its answer, and the decisions
 # that name either, and nothing is filed.
 
+load("answer.star", "put_unanswered")
 load("digest.star", "first", "readable")
 load("match.star", "answered", "asking")
 load("read.star", "ACTOR", "answers", "base", "naming", "questions", "unanswered")
@@ -62,7 +63,7 @@ def merge(matches, by):
     row = matches[0].row
     record = dict(row["body"])
     record["also_by"] = matches[0].also + [by]
-    board.put(row["path"], record, expect = row["blob"])
+    put_unanswered(row, record)
     return merged(row["path"])
 
 def recalled(question, answer):

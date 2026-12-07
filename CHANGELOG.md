@@ -27,9 +27,12 @@
   - `open` also gives each question's `refs`, `program` and `agent`. A
     `plans/question/v2` holds `refs`, any `by`, and a `blocks` that names any
     record.
-  - `sweep` withdraws the questions of the board it runs in, at most 1,000 in
+  - `sweep` withdraws the questions of the board it runs in, at most 500 in
     one commit, which carries a `Board-Plugin:` trailer and no `Board-Bulk:`
     trailer. Run `board -C <board> plans sweep` for each mounted board.
+  - `withdraw`, `sweep` and a repeated `ask` write nothing when `answer`
+    stored an answer after they read the question, and the refusal says to run
+    the command again.
   - `migrate`, `stale`, the line `board get` printed beside a question, the
     fields `board put` filled in a question or decision, and the warnings
     `plans::decide::new_project` and `plans::project::no_record` are gone.

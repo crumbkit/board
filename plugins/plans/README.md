@@ -129,8 +129,7 @@ in the same commit, so an edit made after the read refuses the answer.
     board plans sweep --archived <local_ id> --apply
 
 `withdraw` sets a question's status to `withdrawn` and keeps the reason in
-`withdrawn_reason`. An answer recorded between its read and its write does
-not stop it.
+`withdrawn_reason`.
 
 `sweep` withdraws each open question of this board, or of `--context`, for
 the first of these kinds that applies. Without `--apply` it only lists them.
@@ -141,9 +140,24 @@ the first of these kinds that applies. Without `--apply` it only lists them.
 | `archived` | the asker and everyone in `also_by` are sessions that `--archived` names |
 | `answered` | an answered question asks the same words about the same thing, as `ask` matches them |
 
-The withdrawals are one commit of at most 1,000 questions. A commit is one
-board's, so sweep a mounted board from inside it, with
-`board -C <board> plans sweep`.
+The withdrawals are one commit of at most 500 questions. `--context` narrows
+a larger sweep. A commit is one board's, so sweep a mounted board from inside
+it, with `board -C <board> plans sweep`.
+
+### An answer given during another call
+
+`withdraw`, `sweep --apply` and a merge of `ask` write a question that they
+read as unanswered. When `answer` stores an answer to it before they write,
+Board refuses them and nothing is written. Run the command again: `withdraw`
+is then refused with `already_answered`, `ask` returns the answer, and `sweep`
+leaves that question and withdraws the others.
+
+- **The check covers the path `answer` writes,** the question's id under the
+  `answers/` beside its `questions/`. An answer that `board put` stores at
+  another path during the call is not seen.
+- **A mounted question** is checked in the mounted board itself. When the
+  refusal repeats, that board holds an answer its mount here does not show
+  yet. Run `board mount update <mount>` first.
 
 ## Refusals
 
@@ -163,7 +177,9 @@ The last four are codes of both `plans::answer` and `plans::withdraw`. A
 refusal of Board's own is `plans::board::refused` with Board's code in
 `fields.code`: `board::path::not_found` for a ref or context that names
 nothing, and `board::put::stale` when a record changed after the call read it.
-Run the command again after `board::put::stale`. A refused call writes nothing.
+When an answer was stored after the read, the code is `board::put::invalid`
+and the line in `fields.refusals` has `board::put::stale`. Run the command
+again after either. A refused call writes nothing.
 
 ## The Claude Code mod
 

@@ -10,6 +10,7 @@ mod asking;
 mod context;
 mod deciding;
 mod digest;
+mod racing;
 mod sweeping;
 
 const INVALID: Option<&str> = Some("board::record::invalid");
