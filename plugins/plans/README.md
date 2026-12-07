@@ -63,14 +63,17 @@ the other, or the folder that holds its `questions/`.
 
 | `outcome` | When | `path` |
 | --- | --- | --- |
-| `merged` | an open question matches; the asker joins its `also_by`, unless it already asked, and each ref it lacks joins its `refs` | that question |
+| `merged` | an open question matches; the asker joins its `also_by`, unless it already asked, and their refs join its `refs`, except as below | that question |
 | `answered` | an answered question matches; `answer` gives the newest answer to a matching question, and `decisions` the decisions whose `refs` name either | that question |
 | `filed` | no question matches | the new question |
 
 An asker is matched by session, else by person, else by its whole `by`. A
-merged question keeps the refs of every asker, the first asker's in front, so
-`open --context` lists it for each of them. A `plans/question/v1` has no
-`refs`, so it becomes a `plans/question/v2` when it gains one.
+merged question gains each ref it lacks, after its own, so `open --context`
+lists it there too. It does not gain a ref to a record that another question
+in the same words, open or answered, already concerns. An answer to that
+question would otherwise make `sweep` withdraw this one, which has none. A
+`plans/question/v1` has no `refs`, so it becomes a `plans/question/v2` when it
+gains one.
 
 ### decide
 

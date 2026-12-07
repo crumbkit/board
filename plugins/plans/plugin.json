@@ -592,7 +592,7 @@
     },
     {
       "name": "ask",
-      "description": "File a question for the owner at /questions/<id>, about the records refs names. An open question that asks the same words and shares a ref or a folder takes the asker into its also_by and the refs it lacks into its refs instead, and an answered one gives back its answer and decisions.",
+      "description": "File a question for the owner at /questions/<id>, about the records refs names. An open question that asks the same words and shares a ref or a folder takes the asker into its also_by instead, and into its refs each ref that no other open or answered question in the same words concerns, and an answered one gives back its answer and decisions.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

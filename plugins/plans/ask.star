@@ -1,15 +1,15 @@
 # `ask` files a question for the owner, unless one already asks it. An open
 # question that asks the same words about a common record takes the asker
-# into its `also_by` and what they say it concerns into its `refs`, so the
-# owner sees one question, every asker's context lists it and the answer
-# reaches each of them. Answered ones, also withdrawn, give the asker their
-# newest answer, and the decisions that name it or its question, and nothing
-# is filed.
+# into its `also_by`, so the owner sees one question and the answer reaches
+# every asker. It takes what the asker says it concerns into its `refs`,
+# except a record that another question in the same words already concerns.
+# Answered ones, also withdrawn, give the asker their newest answer, and the
+# decisions that name it or its question, and nothing is filed.
 
 load("answer.star", "put_unanswered")
 load("digest.star", "first", "readable")
 load("match.star", "answered", "asking")
-load("read.star", "ACTOR", "answers", "base", "naming", "questions", "unanswered")
+load("read.star", "ACTOR", "answers", "base", "concerns", "naming", "questions", "unanswered")
 load("write.star", "author", "new", "resolved")
 
 # The inputs a question stores under their own names.
@@ -60,10 +60,12 @@ def part(ref):
     """What `ref` names in any spelling: a record, or a part of one."""
     return base(ref), ref.partition("#")[2]
 
-def merge(matches, by, refs):
+def merge(matches, by, refs, alike):
     """Adds the asker `by`, and those of `refs` it lacks, to the question of
     `matches` the owner reads first, or to the first that `by` already
-    asked, which gains only the refs."""
+    asked, which gains only the refs. A ref that another of the questions
+    `alike`, each open or answered, concerns is left out: `sweep` would
+    withdraw this question for an answer to that one."""
     asked = [each for each in matches if any([same(by, other) for other in [each.by] + each.also])]
     into = (asked or matches)[0]
     record = dict(into.row["body"])
@@ -71,7 +73,8 @@ def merge(matches, by, refs):
         record["also_by"] = into.also + [by]
     held = into.listed["refs"]
     parts = [part(ref) for ref in held]
-    added = [ref for ref in refs if part(ref) not in parts]
+    taken = [path for row in alike if row["path"] != into.row["path"] for path in concerns(row)]
+    added = [ref for ref in refs if part(ref) not in parts and base(ref) not in taken]
     if added:
         # A v1 has no refs, and is otherwise a v2.
         record["$type"] = "plans/question/v2"
@@ -119,10 +122,12 @@ def file(input):
     alike = asking(here, record["question"], {base(ref): True for ref in record["refs"]})
     if alike:
         named = answers()
-        matches, _ = readable(unanswered(alike, named))
+        waiting = unanswered(alike, named)
+        given = answered(alike, named)
+        matches, _ = readable(waiting)
         if matches:
-            return merge(first(matches), record["by"], record["refs"])
-        for question, answer in answered(alike, named):
+            return merge(first(matches), record["by"], record["refs"], waiting + [question for question, _ in given])
+        for question, answer in given:
             return recalled(question, answer)
     path = new("/questions/", now, record)
     board.put(path, record, expect = "none")

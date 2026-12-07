@@ -361,6 +361,112 @@ fn a_merge_keeps_the_refs_of_both_askers_and_one_that_adds_none_leaves_them_as_t
     }
 }
 
+/// How the other question of [`beside_another`] names project `b`: by a ref
+/// in either spelling, to the whole of it or a part, or by its folder.
+const NAMING_B: [(&str, &str); 4] = [
+    ("/questions/other", "/projects/b.md"),
+    ("/questions/other", "/projects/b"),
+    ("/questions/other", "/projects/b.md#part"),
+    ("/projects/b/questions/other", ""),
+];
+
+/// A board with `/questions/q`, open about project `a`, and the same words
+/// at `other` in `status`, whose refs name `named` when it is not empty.
+fn beside_another(other: &str, named: &str, status: &str) -> Fixture {
+    let board = asked_board();
+    let mut fields = json!({"$type": "plans/question/v2"});
+    if !named.is_empty() {
+        fields["refs"] = json!([named]);
+    }
+    let other = format!("{}.json", &other[1..]);
+    board
+        .write("questions/q.json", &context::about(&["/projects/a.md"]))
+        .write(&other, &question(status, "2026-10-02T09:00:00Z", &fields));
+    board.committing();
+    board
+}
+
+/// Another session asks the words of `/questions/q` about project `a` and
+/// `more`, and joins it.
+fn join(board: &Fixture, more: &str) {
+    let flags = ["--refs", more, "--session", "local_0c2d"];
+    let joined = ask(board, "Which way?", "/projects/a", &flags);
+    assert_eq!(
+        (&joined["outcome"], &joined["path"]),
+        (&json!("merged"), &json!("/questions/q")),
+        "{joined}"
+    );
+    let also = &stored(board, "/questions/q")["also_by"];
+    assert_eq!(*also, json!([{"session": "local_0c2d"}]));
+}
+
+/// Asserts that a sweep withdraws nothing, and that `/questions/q` alone
+/// still waits, about project `a`.
+fn assert_kept(board: &Fixture) {
+    let swept = board.call("plans.sweep", &["--apply", "true"]);
+    assert_eq!(swept["total"], 0, "{swept}");
+    let record = stored(board, "/questions/q");
+    assert_eq!(
+        (&record["status"], &record["refs"]),
+        (&json!("open"), &json!(["/projects/a.md"]))
+    );
+    for flags in [&[][..], &["--context", "/projects/a"]] {
+        assert_eq!(listed(board, flags).0, ["/questions/q"]);
+        assert_eq!(board.call("plans.waiting", flags)["total"], 1);
+    }
+}
+
+/// The answer about `b` is none about `a`, so the open question takes no
+/// ref to `b`, by which a sweep would withdraw it as answered.
+#[test]
+fn a_question_joined_about_what_an_answered_one_names_stays_open_through_a_sweep() {
+    for (other, named) in NAMING_B {
+        for status in ["open", "withdrawn"] {
+            for more in ["/projects/b", "/projects/b#part"] {
+                let board = beside_another(other, named, status);
+                let to = other.replace("/questions/", "/answers/");
+                board.write(&format!("{}.json", &to[1..]), &answer(other, &json!({})));
+                join(&board, more);
+                assert_kept(&board);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_question_joined_about_what_another_open_one_names_stays_open_once_that_one_is_answered() {
+    for (other, named) in NAMING_B {
+        let board = beside_another(other, named, "open");
+        join(&board, "/projects/b");
+        assert_eq!(listed(&board, &[]).0.len(), 2);
+        let flags = ["--path", other, "--option", "none", "--words", "Left."];
+        board.call("plans.answer", &flags);
+        assert_kept(&board);
+    }
+}
+
+/// The twin: nothing else that is open or answered asks the words about
+/// `b`. A withdrawn question without an answer does not, and neither does
+/// one with other words.
+#[test]
+fn a_question_joined_about_what_no_other_open_or_answered_one_names_gains_the_ref() {
+    for (words, status) in [("Which way?", "withdrawn"), ("Another?", "open")] {
+        let board = beside_another("/questions/other", "/projects/b.md", status);
+        let mut other = stored(&board, "/questions/other");
+        other["question"] = json!(words);
+        board.write("questions/other.json", &other.to_string());
+        join(&board, "/projects/b");
+        assert_eq!(
+            stored(&board, "/questions/q")["refs"],
+            json!(["/projects/a.md", "/projects/b.md"])
+        );
+        let swept = board.call("plans.sweep", &["--apply", "true"]);
+        assert_eq!(swept["total"], 0, "{swept}");
+        let (paths, _) = listed(&board, &["--context", "/projects/b"]);
+        assert!(paths.contains(&"/questions/q".to_owned()), "{paths:?}");
+    }
+}
+
 /// An asker that already asked joins no second time, and a ref it adds is
 /// kept as another asker's is.
 #[test]
