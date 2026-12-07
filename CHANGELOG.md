@@ -52,6 +52,24 @@
   to it, with the decisions and answers under the project's folder.
 - The board-plans mod, at 0.9.1, labels a question with the name of the first
   record its refs name, and with its project folder when it has none.
+- The artifacts plugin, at 0.2.0, ships as the Starlark folder
+  `plugins/artifacts/`. `list`, `import`, `record`, `set` and `agree` keep
+  their inputs and outputs, and the stored records keep their types.
+  - An artifact's `subject` takes a reference to any record, Markdown file
+    or folder, such as a project or a research note. Before, only a change
+    or a task was valid there, and any other artifact was degraded with
+    `board::ref::wrong_type`. Board refreshes the schema in each board.
+  - `list --subject` finds a folder's artifacts only by the path they name
+    it by, and no longer through a link to the folder. A link to a record
+    still finds the record's artifacts.
+  - `record` writes the artifact record again when only the folder of its
+    versions is left. Before, it was refused.
+  - A `--path`, `--subject`, `--decision` or `--supersedes` that the plugin
+    must read under `/orders/`, `/effects/` or `.board/` is refused with
+    `artifacts::board::refused` carrying `board::plugin::protected`.
+- A Starlark plugin can offer a capability whose name Starlark reserves,
+  such as `import`. The function that runs it has one more `_`, as in
+  `import_`.
 - The handoff plugin, at 0.2.0, ships as the Starlark folder
   `plugins/handoff/` and writes `handoff/doc/v2`, which replaces
   `handoff/doc/v1`.
