@@ -23,8 +23,8 @@
   - A repeated question is merged, or its answer returned, when it asks the
     same words and shares a ref or a folder with the stored one. A merged
     question gains the refs of the later asker, so `open --context` lists it
-    there too, except a ref to what another open or answered question in the
-    same words already concerns.
+    there too, except a ref to what another question in the same words,
+    open, answered or withdrawn, already concerns.
   - `answer` with the same option and words adds an author that the stored
     answer lacks and returns `outcome: by_added`.
   - `open` also gives each question's `refs`, `program` and `agent`. A

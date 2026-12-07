@@ -64,8 +64,9 @@ def merge(matches, by, refs, alike):
     """Adds the asker `by`, and those of `refs` it lacks, to the question of
     `matches` the owner reads first, or to the first that `by` already
     asked, which gains only the refs. A ref that another of the questions
-    `alike`, each open or answered, concerns is left out: `sweep` would
-    withdraw this question for an answer to that one."""
+    `alike` concerns is left out: `sweep` would withdraw this question for
+    an answer to that one, which `board sync` can bring to a withdrawn one
+    too."""
     asked = [each for each in matches if any([same(by, other) for other in [each.by] + each.also])]
     into = (asked or matches)[0]
     record = dict(into.row["body"])
@@ -122,12 +123,10 @@ def file(input):
     alike = asking(here, record["question"], {base(ref): True for ref in record["refs"]})
     if alike:
         named = answers()
-        waiting = unanswered(alike, named)
-        given = answered(alike, named)
-        matches, _ = readable(waiting)
+        matches, _ = readable(unanswered(alike, named))
         if matches:
-            return merge(first(matches), record["by"], record["refs"], waiting + [question for question, _ in given])
-        for question, answer in given:
+            return merge(first(matches), record["by"], record["refs"], alike)
+        for question, answer in answered(alike, named):
             return recalled(question, answer)
     path = new("/questions/", now, record)
     board.put(path, record, expect = "none")

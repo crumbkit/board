@@ -70,10 +70,11 @@ the other, or the folder that holds its `questions/`.
 An asker is matched by session, else by person, else by its whole `by`. A
 merged question gains each ref it lacks, after its own, so `open --context`
 lists it there too. It does not gain a ref to a record that another question
-in the same words, open or answered, already concerns. An answer to that
-question would otherwise make `sweep` withdraw this one, which has none. A
-`plans/question/v1` has no `refs`, so it becomes a `plans/question/v2` when it
-gains one.
+in the same words already concerns, whether that one is open, answered or
+withdrawn. An answer to that question would otherwise make `sweep` withdraw
+this one, which has none, and `board sync` can bring an answer to a withdrawn
+question too. A `plans/question/v1` has no `refs`, so it becomes a
+`plans/question/v2` when it gains one.
 
 ### decide
 

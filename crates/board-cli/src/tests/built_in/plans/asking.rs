@@ -445,25 +445,50 @@ fn a_question_joined_about_what_another_open_one_names_stays_open_once_that_one_
     }
 }
 
-/// The twin: nothing else that is open or answered asks the words about
-/// `b`. A withdrawn question without an answer does not, and neither does
-/// one with other words.
+/// `board sync` can bring the answer to a question that this copy of the
+/// board withdrew, after another was joined about the same thing.
 #[test]
-fn a_question_joined_about_what_no_other_open_or_answered_one_names_gains_the_ref() {
-    for (words, status) in [("Which way?", "withdrawn"), ("Another?", "open")] {
+fn a_question_joined_about_what_a_withdrawn_one_names_stays_open_when_that_ones_answer_comes_late()
+{
+    for (other, named) in NAMING_B {
+        let board = beside_another(other, named, "open");
+        let flags = ["--path", other, "--reason", "Not needed."];
+        board.call("plans.withdraw", &flags);
+        join(&board, "/projects/b");
+        let to = other.replace("/questions/", "/answers/");
+        board.write(&format!("{}.json", &to[1..]), &answer(other, &json!({})));
+        board.committing();
+        assert_kept(&board);
+    }
+}
+
+/// The twin: the other question about `b` asks other words, whatever its
+/// status.
+#[test]
+fn a_question_joined_about_what_no_other_in_the_same_words_names_gains_the_ref() {
+    for status in ["open", "withdrawn"] {
         let board = beside_another("/questions/other", "/projects/b.md", status);
         let mut other = stored(&board, "/questions/other");
-        other["question"] = json!(words);
+        other["question"] = json!("Another?");
         board.write("questions/other.json", &other.to_string());
         join(&board, "/projects/b");
         assert_eq!(
             stored(&board, "/questions/q")["refs"],
             json!(["/projects/a.md", "/projects/b.md"])
         );
+        board.write(
+            "answers/other.json",
+            &answer("/questions/other", &json!({})),
+        );
         let swept = board.call("plans.sweep", &["--apply", "true"]);
         assert_eq!(swept["total"], 0, "{swept}");
-        let (paths, _) = listed(&board, &["--context", "/projects/b"]);
-        assert!(paths.contains(&"/questions/q".to_owned()), "{paths:?}");
+        for context in ["/projects/a", "/projects/b"] {
+            assert_eq!(
+                listed(&board, &["--context", context]).0,
+                ["/questions/q"],
+                "{context} {status}"
+            );
+        }
     }
 }
 
