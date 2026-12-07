@@ -120,8 +120,9 @@
     finding covers only in a `follows` chain whose last report approves the
     head. Commits that only add review records are no longer skipped, and
     the output has no `skipped` or `allowed`.
-  - `board put` no longer fills a report's `patch_ids`; the review skill
-    gives the `git log` line that prints them.
+  - `board put` no longer fills a report's `patch_ids`; the review skill's
+    example report holds them, and the skill gives the `git log` line that
+    prints them.
 - The prompts plugin, at 0.2.0, ships as the Starlark folder
   `plugins/prompts/`, and reads prompts only from the board's own tree.
   `prompts.get` refuses a prompt in a mount, or reached through one, with

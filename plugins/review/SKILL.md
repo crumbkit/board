@@ -38,7 +38,7 @@ in.
 3. Write the report, a `review/report/v1`, whenever a review ran outside
    `review.run`, including one that found nothing:
 
-       echo '{"$type": "review/report/v1", "brief": "/reviews/<id>/brief", "range": "<base>..<head>", "findings": [{"severity": "high", "text": "<what is wrong>", "file": "<path>", "line": 12}], "verdict": "changes", "by": {"program": "claude-code"}}' | board -C <board> put /reviews/<id>/report
+       echo '{"$type": "review/report/v1", "brief": "/reviews/<id>/brief", "range": "<base>..<head>", "patch_ids": ["<patch id>"], "findings": [{"severity": "high", "text": "<what is wrong>", "file": "<path>", "line": 12}], "verdict": "changes", "by": {"program": "claude-code"}}' | board -C <board> put /reviews/<id>/report
 
    Each finding has `severity` (`high`, `medium` or `low`) and `text`, and
    `file` and `line` when it is about one place. `verdict` is `approve`,
