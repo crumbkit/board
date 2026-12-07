@@ -22,12 +22,14 @@ def asking(rows, text, contexts):
             found.append(row)
     return found
 
+def given_at(answer):
+    """The second `answer` was given, or 0 when its time cannot be read."""
+    answered = fields(answer).get("answered")
+    when = time.moment(answered) if type(answered) == "string" else None
+    return when or 0
+
 def answered(rows, named):
-    """Each of the questions `rows` that an answer among `named` names, with
-    that answer."""
-    found = []
-    for row in rows:
-        given = naming(named, row)
-        if given:
-            found.append((row, given[0]))
-    return found
+    """Each of the questions `rows`, open or withdrawn, with each answer
+    among `named` that names it, the newest answer first."""
+    found = [(row, answer) for row in rows for answer in naming(named, row)]
+    return sorted(found, key = lambda pair: -given_at(pair[1]))

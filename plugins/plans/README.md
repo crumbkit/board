@@ -20,7 +20,7 @@ record or `/` for the whole board. Records stored elsewhere, such as under
 `/projects/<project>/questions/`, stay there and are read as before.
 
 - **Questions.** `status` is `open` or `withdrawn`. A question is answered
-  when an answer names it in `question`, and its status then stays `open`.
+  when an answer names it in `question`. `answer` leaves the status as it was.
   `by` names who asked, as any `Actor`, and `also_by` the others who asked
   the same. `blocks` is the record that cannot proceed until the question is
   answered, and `blocked_work` says so in words. An option may carry
@@ -64,7 +64,7 @@ the other, or the folder that holds its `questions/`.
 | `outcome` | When | `path` |
 | --- | --- | --- |
 | `merged` | an open question matches; the asker joins its `also_by`, unless it already asked | that question |
-| `answered` | an answered question matches; `answer` gives its answer and `decisions` the decisions whose `refs` name either | that question |
+| `answered` | an answered question matches; `answer` gives the newest answer to a matching question, and `decisions` the decisions whose `refs` name either | that question |
 | `filed` | no question matches | the new question |
 
 An asker is matched by session, else by person, else by its whole `by`.
@@ -159,6 +159,15 @@ leaves that question and withdraws the others.
   refusal repeats, that board holds an answer its mount here does not show
   yet. Run `board mount update <mount>` first.
 
+### Two copies of a board
+
+`board sync` joins two copies of one board, such as those of two computers.
+When one withdrew or swept a question that the other answered, there is no
+conflict, and the question is then withdrawn and has an answer. The answer
+wins. `open` and `waiting` leave the question out, `ask` returns the answer,
+`answer` can replace it and keeps it in `earlier`, and `withdraw` and `sweep`
+leave the question alone. Its `status` stays `withdrawn`.
+
 ## Refusals
 
 | Code | Why |
@@ -171,7 +180,7 @@ leaves that question and withdraws the others.
 | `not_a_question_path` | the path does not end in `/questions/<id>` |
 | `no_question` | nothing at the path is a question |
 | `already_answered` | an answer names the question, and `answer` cannot replace it |
-| `not_open` | the question is withdrawn |
+| `not_open` | the question is withdrawn and has no answer |
 
 The last four are codes of both `plans::answer` and `plans::withdraw`. A
 refusal of Board's own is `plans::board::refused` with Board's code in

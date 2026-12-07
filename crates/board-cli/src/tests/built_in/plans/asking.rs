@@ -465,3 +465,41 @@ fn put_new_writes_each_plans_record_in_the_boards_own_folder_and_takes_no_projec
         );
     }
 }
+
+/// Several answers to the same words, of several questions or of one, give
+/// the one answered last, at any offset. One whose time cannot be read comes
+/// after the others. `sweep` names the same answer in its reason.
+#[test]
+fn the_newest_of_the_matching_answers_is_returned_whichever_path_comes_first() {
+    let cases = [
+        ("2026-10-02T09:00:00Z", "2026-10-03T09:00:00Z", "z"),
+        ("2026-10-03T09:00:00Z", "2026-10-02T09:00:00Z", "a"),
+        ("2026-10-03T01:00:00+02:00", "2026-10-02T23:30:00Z", "z"),
+        ("2026-10-03T01:00:00Z", "2026-10-03T02:30:00+02:00", "a"),
+        ("soon", "2026-10-02T09:00:00Z", "z"),
+        ("2026-10-02T09:00:00Z", "soon", "a"),
+    ];
+    for (a, z, newest) in cases {
+        for named in [["a", "z"], ["a", "a"]] {
+            let board = asked_board();
+            for (id, question, answered) in [("a", named[0], a), ("z", named[1], z)] {
+                let question = format!("/projects/a/questions/{question}");
+                board
+                    .write(&format!("{}.json", &question[1..]), &open(&json!({})))
+                    .write(
+                        &format!("projects/a/answers/{id}.json"),
+                        &answer(&question, &json!({"answered": answered, "words": id})),
+                    );
+            }
+            let found = ask(&board, "Which way?", "/projects/a", &SESSION);
+            let path = format!("/projects/a/answers/{newest}");
+            assert_eq!(found["answer"]["path"], path, "{a} {z} {named:?}");
+            assert_eq!(found["answer"]["words"], newest);
+
+            board.write("projects/a/questions/again.json", &open(&json!({})));
+            let swept = board.call("plans.sweep", &[]);
+            let reason = swept["withdrawn"][0]["reason"].as_str().unwrap();
+            assert!(reason.contains(&path), "{a} {z} {named:?}: {reason}");
+        }
+    }
+}

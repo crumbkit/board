@@ -1,8 +1,8 @@
 # `ask` files a question for the owner, unless one already asks it. An open
 # question that asks the same words about a common record takes the asker
 # into its `also_by`, so the owner sees one question and the answer reaches
-# every asker. An answered one gives the asker its answer, and the decisions
-# that name either, and nothing is filed.
+# every asker. Answered ones, also withdrawn, give the asker their newest
+# answer, and the decisions that name it or its question, and nothing is filed.
 
 load("answer.star", "put_unanswered")
 load("digest.star", "first", "readable")

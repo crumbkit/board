@@ -4,7 +4,8 @@
 # and decision concerns, its context first. A question stored elsewhere,
 # such as under /projects/<name>/questions/, stays there, and its answer
 # goes in the answers/ folder beside it. A question waits for the owner
-# while its status is open and no answer names it.
+# while its status is open and no answer names it, and an answer to a
+# withdrawn question counts as any other.
 
 load("answer.star", "answer_path", "asked_at", "record_answer", "still_open", "withdrawn")
 load("ask.star", "file")

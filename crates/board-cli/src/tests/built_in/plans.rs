@@ -12,6 +12,7 @@ mod deciding;
 mod digest;
 mod racing;
 mod sweeping;
+mod syncing;
 
 const INVALID: Option<&str> = Some("board::record::invalid");
 

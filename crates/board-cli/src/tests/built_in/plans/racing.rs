@@ -191,7 +191,7 @@ fn assert_run_again(refusal: &Value) {
 }
 
 /// The record stored at the logical path `path`, or none.
-fn stored(board: &Fixture, path: &str) -> Option<Value> {
+pub(super) fn stored(board: &Fixture, path: &str) -> Option<Value> {
     let file = board.board.workdir().join(format!("{}.json", &path[1..]));
     let text = std::fs::read_to_string(file).ok()?;
     Some(serde_json::from_str(&text).unwrap())
@@ -201,7 +201,7 @@ fn stored(board: &Fixture, path: &str) -> Option<Value> {
 const FOLDERS: [&str; 2] = ["", "/projects/a"];
 
 /// A question with two options, whose blocked work is done, and `fields`.
-fn ended(fields: &Value) -> Value {
+pub(super) fn ended(fields: &Value) -> Value {
     let mut base = json!({
         "options": [{"id": "a", "text": "Go."}, {"id": "b", "text": "Stay."}],
         "blocks": "/changes/done",
@@ -223,7 +223,7 @@ fn written(body: &Value) -> String {
 
 /// A board that commits, with each of `records` at its logical path and a
 /// change that is done.
-fn holding(records: &[(&str, Value)]) -> Rc<Fixture> {
+pub(super) fn holding(records: &[(&str, Value)]) -> Rc<Fixture> {
     let board = Fixture::enabling(&["plans", "changes"]);
     board.write("projects/a.md", "# A\n").write(
         "changes/done.json",

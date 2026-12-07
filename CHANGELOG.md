@@ -33,6 +33,10 @@
   - `withdraw`, `sweep` and a repeated `ask` write nothing when `answer`
     stored an answer after they read the question, and the refusal says to run
     the command again.
+  - An answer wins over a withdrawal. When `board sync` joins a copy of the
+    board that withdrew or swept a question with one that answered it, `ask`
+    returns the answer and `answer` can replace it. Of several matching
+    answers, `ask` returns the newest.
   - `migrate`, `stale`, the line `board get` printed beside a question, the
     fields `board put` filled in a question or decision, and the warnings
     `plans::decide::new_project` and `plans::project::no_record` are gone.

@@ -1,7 +1,9 @@
 # The owner's answers, and what `answer` and `withdraw` read of a question.
 # An answer is what makes a question answered; the question's status stays
-# `open`. A later, different answer replaces the current one in place and
-# keeps it in the record's `earlier` list.
+# as it was. A later, different answer replaces the current one in place and
+# keeps it in the record's `earlier` list. An answer wins over a withdrawal,
+# because `board sync` can join a copy of the board that withdrew a question
+# with one that answered it.
 
 load("read.star", "ACTOR", "QUESTIONS", "answers", "at", "fields", "naming", "own")
 load("write.star", "author")
@@ -41,11 +43,6 @@ def asked_at(call, path):
         refused(call, "no_question", path, "%s does not read as a %s" % (path, QUESTIONS[0]), "run `board check` on the path and fix the question")
     return row, naming(answers(), row)
 
-def status_open(call, row):
-    status = row["body"].get("status")
-    if status != "open":
-        refused(call, "not_open", row["path"], "%s is %s, not open, so nothing was recorded" % (row["path"], status), "act on a question that `board plans open` lists")
-
 def still_open(call, row, given):
     if given:
         refused(
@@ -55,7 +52,9 @@ def still_open(call, row, given):
             "%s already has an answer at %s, so nothing was recorded" % (row["path"], ", ".join([each["path"] for each in given])),
             "read that answer with `board get`; plans.answer replaces only the answer at the question's own id under answers/",
         )
-    status_open(call, row)
+    status = row["body"].get("status")
+    if status != "open":
+        refused(call, "not_open", row["path"], "%s is %s, not open, so nothing was recorded" % (row["path"], status), "act on a question that `board plans open` lists")
 
 def text(record, key, default):
     value = record.get(key)
@@ -114,9 +113,7 @@ def record_answer(input):
     current = given[0] if len(given) == 1 and type(given[0]["body"]) == "dict" else None
     if current != None and words != None and text(current["body"], "choice", "none") == option and current["body"].get("words") == words:
         return repeated(path, current, by)
-    if current != None and current["path"] == to:
-        status_open("answer", row)
-    else:
+    if current == None or current["path"] != to:
         current = None
         still_open("answer", row, given)
     if not chosen and option != "none":

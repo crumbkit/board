@@ -1,0 +1,170 @@
+//! Two clones of one board that `board sync` joins, where one withdrew or
+//! swept a question that the other answered. The answer leaves the
+//! question's file as it was, so the join has no conflict and the withdrawn
+//! question holds an answer, which wins over the withdrawal.
+
+use super::racing::{ended, holding, stored};
+use super::*;
+
+const Q: &str = "/questions/q";
+const A: &str = "/answers/q";
+
+const CHOOSE_A: [&str; 4] = ["--path", Q, "--option", "a"];
+const WITHDRAW: [&str; 4] = ["--path", Q, "--reason", "Not needed."];
+const REPEAT: [&str; 6] = [
+    "--question",
+    "Which way?",
+    "--refs",
+    "/projects/a",
+    "--session",
+    "local_bb",
+];
+
+/// Two clones of a board that holds [`Q`] and `records`, after the first ran
+/// `target` with `flags`, the second answered `b` when `answered` says so,
+/// and `board sync` joined them.
+fn joined(
+    records: &[(&str, Value)],
+    (target, flags): (&str, &[&str]),
+    answered: bool,
+) -> [Fixture; 2] {
+    let remote = holding(records);
+    remote.board.accepting_pushes();
+    let clones = [(), ()].map(|()| {
+        let board = Scenario::clone_of(&remote.board);
+        board.identified();
+        Fixture {
+            board,
+            cache: tempfile::tempdir().unwrap(),
+            path: PATH.to_owned(),
+            runs_board: false,
+        }
+    });
+    clones[0].call(target, flags);
+    assert_eq!(stored(&clones[0], Q).unwrap()["status"], "withdrawn");
+    if answered {
+        clones[1].call("plans.answer", &["--path", Q, "--option", "b"]);
+        assert_eq!(stored(&clones[1], Q).unwrap()["status"], "open");
+    }
+    for clone in [&clones[0], &clones[1], &clones[0]] {
+        let synced = clone.json(&["sync"]);
+        assert_eq!(synced["data"]["conflicts"], json!([]), "{synced}");
+    }
+    assert_eq!(clones[0].head(), clones[1].head());
+    clones
+}
+
+/// Asserts that `board`, which holds [`Q`] withdrawn and answered with `b`,
+/// treats it as answered: nothing lists, withdraws or sweeps it, a repeat of
+/// it gets the answer, and another answer replaces that one.
+fn assert_answered(board: &Fixture) {
+    let question = stored(board, Q).unwrap();
+    assert_eq!(question["status"], "withdrawn");
+    let first = stored(board, A).unwrap();
+    let head = board.head();
+
+    assert_eq!(listed(board, &[]).0, Vec::<String>::new());
+    assert_eq!(board.call("plans.waiting", &[])["total"], 0);
+    let refused = board.refusal("plans.withdraw", &WITHDRAW);
+    assert_eq!(refused["code"], "plans::withdraw::already_answered");
+    assert_eq!(board.call("plans.sweep", &["--apply", "true"])["total"], 0);
+    let recalled = |choice: &str| {
+        let again = board.call("plans.ask", &REPEAT);
+        assert_eq!(again["outcome"], "answered", "{again}");
+        assert_eq!(
+            (&again["path"], &again["answer"]["path"]),
+            (&json!(Q), &json!(A))
+        );
+        assert_eq!(again["answer"]["choice"], choice);
+    };
+    recalled("b");
+    assert_eq!(board.head(), head, "nothing was written");
+
+    let replaced = board.call("plans.answer", &CHOOSE_A);
+    assert_eq!(
+        (&replaced["answer"], &replaced["choice"]),
+        (&json!(A), &json!("a"))
+    );
+    let second = stored(board, A).unwrap();
+    assert_eq!(
+        second["earlier"],
+        json!([{"choice": "b", "words": "Stay.", "answered": first["answered"]}])
+    );
+    recalled("a");
+    assert_eq!(stored(board, Q), Some(question));
+}
+
+/// Asserts that `board`, which holds [`Q`] withdrawn and without an answer,
+/// neither lists it nor takes an answer to it or a second withdrawal.
+fn assert_withdrawn(board: &Fixture) {
+    let head = board.head();
+    assert_eq!(listed(board, &[]).0, Vec::<String>::new());
+    assert_eq!(board.call("plans.waiting", &[])["total"], 0);
+    for (target, flags) in [("answer", CHOOSE_A), ("withdraw", WITHDRAW)] {
+        let refused = board.refusal(&format!("plans.{target}"), &flags);
+        assert_eq!(refused["code"], format!("plans::{target}::not_open"));
+    }
+    assert_eq!(board.call("plans.sweep", &["--apply", "true"])["total"], 0);
+    assert_eq!(board.head(), head, "nothing was written");
+}
+
+#[test]
+fn a_question_withdrawn_in_one_clone_and_answered_in_another_is_answered_and_its_unanswered_twin_is_withdrawn()
+ {
+    let asked = ended(&json!({"refs": ["/projects/a.md"]}));
+    for answered in [true, false] {
+        let withdraw = ("plans.withdraw", &WITHDRAW[..]);
+        for board in joined(&[(Q, asked.clone())], withdraw, answered) {
+            if answered {
+                assert_answered(&board);
+            } else {
+                assert_withdrawn(&board);
+                let again = board.call("plans.ask", &REPEAT);
+                assert_eq!(again["outcome"], "filed", "{again}");
+            }
+        }
+    }
+}
+
+/// A sweep withdraws the question because its work is done, or because an
+/// older question asked the same and was answered. The older answer is the
+/// first by path and the newer one is returned.
+#[test]
+fn a_question_swept_in_one_clone_and_answered_in_another_is_answered_and_its_unanswered_twin_is_withdrawn()
+ {
+    let refs = json!({"refs": ["/projects/a.md"]});
+    let done = ended(&refs);
+    let mut repeated = done.clone();
+    repeated.as_object_mut().unwrap().remove("blocks");
+    let older = json!({"$type": "plans/answer/v2", "question": "/questions/older", "choice": "a",
+        "words": "Go.", "answered": "2026-10-02T09:00:00Z"});
+    let cases = [
+        ("done", vec![(Q, done)]),
+        (
+            "answered",
+            vec![
+                (Q, repeated.clone()),
+                ("/questions/older", repeated),
+                ("/answers/older", older),
+            ],
+        ),
+    ];
+    for (kind, records) in cases {
+        for answered in [true, false] {
+            let sweep = ("plans.sweep", &["--apply", "true"][..]);
+            for board in joined(&records, sweep, answered) {
+                if answered {
+                    assert_answered(&board);
+                    continue;
+                }
+                assert_withdrawn(&board);
+                let again = board.call("plans.ask", &REPEAT);
+                if kind == "done" {
+                    assert_eq!(again["outcome"], "filed", "{again}");
+                } else {
+                    assert_eq!(again["answer"]["path"], "/answers/older", "{again}");
+                }
+            }
+        }
+    }
+}
