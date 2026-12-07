@@ -16,6 +16,7 @@ use super::*;
 mod covered;
 mod post;
 mod run;
+mod skill;
 mod subject;
 
 const AGENT: &str = r#"#!/bin/sh
