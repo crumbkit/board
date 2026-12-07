@@ -70,7 +70,10 @@ its `code` (`board::rm::referenced_softly`), the removed `path`, the
 - A line that removes and also holds `record` or `text` is
   `board::put::invalid`. So is `ignore_unmatch` on a line that does not
   remove. So is a removal of a file another line writes.
-- A removal line through a mount is refused. A batch through a mount holds
-  no removal.
+- A line with `"expect": "none"` and `"ignore_unmatch": true` removes
+  nothing. It checks that the path is absent, and a file there refuses the
+  batch, with `board::put::stale` on that line.
+- A removal line through a mount is refused, except that check, which is
+  made in the mounted board. A batch through a mount removes nothing.
 - Writes and removals share one commit. Its message counts each kind, such
   as `board put --batch (1 records, 1 removals)`.

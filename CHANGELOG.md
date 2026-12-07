@@ -33,6 +33,10 @@
   - `migrate`, `stale`, the line `board get` printed beside a question, the
     fields `board put` filled in a question or decision, and the warnings
     `plans::decide::new_project` and `plans::project::no_record` are gone.
+- Starlark code can call `board.absent(path)`, which refuses the call's writes
+  when a file is at the path as they commit. The line of `board put --batch`
+  that it queues, a removal with `"expect": "none"` and
+  `"ignore_unmatch": true`, may now lead through a mount.
 - `projects show` and `projects list` count a decision in `/decisions/` that
   names the project, and an answer in `/answers/` to a question that belongs
   to it, with the decisions and answers under the project's folder.

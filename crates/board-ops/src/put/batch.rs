@@ -451,9 +451,17 @@ impl Board {
                     .map_err(|error| shown_as(error, shown));
             }
             Content::Remove(unmatched) => {
+                // A line that expects none never removes a file, so it may
+                // lead through a mount and be checked in the mounted board.
+                if (*unmatched, *expect) == (Unmatched::Ignore, Expect::Absent)
+                    && let Err(error @ WriteError::ThroughMount { .. }) = view.target(path, false)
+                {
+                    return Err(error.into());
+                }
                 return match self.prepare_removal(lock, view, path, *expect) {
                     Err(error) if unmatched.ignores(&error) => Ok(Some(Step::Absent(path.clone()))),
-                    removal => removal.map(|removal| Some(Step::Remove(removal))),
+                    removal => (removal.map(|removal| Some(Step::Remove(removal))))
+                        .map_err(|error| shown_as(error, shown)),
                 };
             }
             Content::Record(bytes) => bytes,
@@ -624,6 +632,7 @@ fn spanning(mut boards: Vec<(usize, Option<LogicalPath>)>) -> Vec<Lined> {
 /// it was checked at, which differs through a mount.
 pub(super) fn shown_as(mut error: PutError, shown: &LogicalPath) -> PutError {
     if let PutError::Record { path, .. }
+    | PutError::Stale { path, .. }
     | PutError::Write(
         WriteError::Unresolved { path, .. }
         | WriteError::ThroughMount { path, .. }

@@ -763,6 +763,56 @@ fn a_batch_line_changed_since_the_pin_or_stale_refuses_the_batch_and_its_twin_is
     assert_eq!(library.head().unwrap().parents, [first]);
 }
 
+/// A line that expects none and ignores an absent path removes nothing, so
+/// it may lead through a mount, where it checks the mounted board.
+#[test]
+fn a_check_that_a_mounted_path_is_absent_refuses_the_batch_while_a_file_is_there_and_removes_nothing()
+ {
+    let (library, _) = library();
+    let first = commit_in(&library, &[("tasks/a.json", &task(""))]);
+    let scenario = mounting(&library, first);
+    let absent = |at: &str, expect: &str| {
+        format!(r#"{{"path": "{at}", {expect}"remove": true, "ignore_unmatch": true}}"#) + "\n"
+    };
+    let none = r#""expect": "none", "#;
+    let b = batch_line("/vendor/tasks/b", "record", &task(""));
+    let found = refusals(put_batch(
+        &scenario,
+        &(b.clone() + &absent("/vendor/tasks/a", none)),
+    ));
+    assert_eq!(found.len(), 1, "{found:?}");
+    let (line, code, at, message) = &found[0];
+    assert_eq!((*line, *code), (2, Code::PutStale));
+    assert_eq!(at.as_deref(), Some("/vendor/tasks/a"));
+    assert!(message.starts_with("/vendor/tasks/a "), "{message}");
+    let removal = refusals(put_batch(&scenario, &absent("/vendor/tasks/a", "")));
+    assert_eq!(
+        removal[0].1,
+        Code::PutThroughMount,
+        "a removal stays refused"
+    );
+    assert_eq!(library.head().unwrap().id, first);
+
+    put_batch(&scenario, &(b + &absent("/vendor/tasks/c", none))).unwrap();
+    let head = library.head().unwrap();
+    assert_eq!(head.parents, [first]);
+    assert!(head.files.contains_key("tasks/a.json") && head.files.contains_key("tasks/b.json"));
+    assert_eq!(pinned(&scenario), head.id.to_string());
+    assert_clean(&library);
+}
+
+/// A batch of checks alone writes nothing in either board.
+#[test]
+fn a_batch_that_only_checks_a_mounted_path_is_absent_commits_nothing() {
+    let (library, commit) = library();
+    let scenario = mounting(&library, commit);
+    let line =
+        r#"{"path": "/vendor/tasks/c", "expect": "none", "remove": true, "ignore_unmatch": true}"#;
+    put_batch(&scenario, line).unwrap();
+    assert_eq!(library.head().unwrap().id, commit);
+    assert_eq!(pinned(&scenario), commit.to_string());
+}
+
 #[test]
 fn a_failed_mounted_put_leaves_the_pin_and_a_put_that_succeeds_moves_it() {
     let (library, commit) = library();
