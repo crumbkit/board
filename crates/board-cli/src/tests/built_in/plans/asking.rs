@@ -196,6 +196,33 @@ fn ask_refuses_a_ref_that_names_nothing_or_no_ref_and_files_the_twin_whose_ref_r
     assert_eq!(filed["outcome"], "filed");
 }
 
+/// A ref may name a file that is no record, a folder, a mount or something
+/// in one. A path beside each that holds nothing is refused.
+#[test]
+fn ask_takes_a_ref_to_a_file_a_folder_or_a_mount_and_refuses_a_path_that_holds_nothing() {
+    let board = asked_board();
+    let (library, commit) = repository(&[], &[("docs/a.md", "# A\n".to_owned())]);
+    mount(&board, "repos/lib.json", &library, commit);
+    board.write("projects/c/notes.txt", "Notes.\n");
+    board.committing();
+    for (held, gone) in [
+        ("/projects/c/notes.txt", "/projects/c/gone.txt"),
+        ("/projects/c", "/projects/d"),
+        ("/repos/lib", "/repos/gone"),
+        ("/repos/lib/docs", "/repos/lib/gone"),
+        ("/repos/lib/docs/a.md", "/repos/lib/docs/gone.md"),
+    ] {
+        let filed = ask(&board, &format!("Keep {held}?"), held, &SESSION);
+        assert_eq!(stored(&board, path(&filed))["refs"], json!([held]));
+        let flags = ["--question", "Keep it?", "--refs", gone];
+        let refused = board.refusal("plans.ask", &[&flags[..], &SESSION].concat());
+        assert_eq!(
+            refused["fields"]["code"], "board::path::not_found",
+            "{refused}"
+        );
+    }
+}
+
 #[test]
 fn ask_refuses_an_option_that_is_not_an_id_and_text_or_repeats_an_id_and_files_its_twin() {
     let board = asked_board();
@@ -416,8 +443,8 @@ fn assert_kept(board: &Fixture) {
     }
 }
 
-/// The answer about `b` is none about `a`, so the open question takes no
-/// ref to `b`, by which a sweep would withdraw it as answered.
+/// The answer about `b` is none about `a`. The open question takes no ref to
+/// `b`, which another in the same words names.
 #[test]
 fn a_question_joined_about_what_an_answered_one_names_stays_open_through_a_sweep() {
     for (other, named) in NAMING_B {
@@ -489,6 +516,64 @@ fn a_question_joined_about_what_no_other_in_the_same_words_names_gains_the_ref()
                 "{context} {status}"
             );
         }
+    }
+}
+
+/// A question about `a` and `b` that an agent files while the one in the
+/// same words about `b` is withdrawn stays open when that one's answer comes
+/// late. So does one about `a` that another agent joined about `b`, whether
+/// the late answer about `a` comes before or after the second agent. An
+/// answer about the other project then ends each of them.
+#[test]
+fn a_late_answer_about_one_project_leaves_a_question_about_two_open_until_the_other_is_answered() {
+    let two = ["--refs", "/projects/b", "--session", "local_0c2d"];
+    let ask_about_both = |board: &Fixture| ask(board, "Which way?", "/projects/a", &two);
+    let late = |board: &Fixture| {
+        board.write("answers/w.json", &answer("/questions/w", &json!({})));
+        board.committing();
+    };
+    for (named, joined, late_first) in [("b", false, false), ("a", true, true), ("a", true, false)]
+    {
+        let board = asked_board();
+        let record = format!("/projects/{named}.md");
+        board.write("questions/w.json", &context::about(&[&record]));
+        board.committing();
+        let reason = ["--path", "/questions/w", "--reason", "Not needed."];
+        board.call("plans.withdraw", &reason);
+        let question = if joined {
+            let first = ask(&board, "Which way?", "/projects/a", &SESSION);
+            assert_eq!(first["outcome"], "filed", "{first}");
+            if late_first {
+                late(&board);
+            }
+            let second = ask_about_both(&board);
+            assert_eq!(second["outcome"], "merged", "{second}");
+            assert_eq!(second["path"], first["path"]);
+            second
+        } else {
+            let filed = ask_about_both(&board);
+            assert_eq!(filed["outcome"], "filed", "{filed}");
+            filed
+        };
+        if !late_first {
+            late(&board);
+        }
+        let question = path(&question);
+        let both = json!(["/projects/a.md", "/projects/b.md"]);
+        assert_eq!(stored(&board, question)["refs"], both);
+        let swept = board.call("plans.sweep", &["--apply", "true"]);
+        assert_eq!(swept["total"], 0, "{named} {late_first}: {swept}");
+        assert_eq!(listed(&board, &[]).0, [question]);
+
+        let other = if named == "a" { "b" } else { "a" };
+        let record = format!("/projects/{other}.md");
+        board
+            .write("questions/v.json", &context::about(&[&record]))
+            .write("answers/v.json", &answer("/questions/v", &json!({})));
+        board.committing();
+        let swept = board.call("plans.sweep", &["--apply", "true"]);
+        assert_eq!(swept["total"], 1, "{swept}");
+        assert_eq!(stored(&board, question)["status"], "withdrawn");
     }
 }
 

@@ -5,12 +5,15 @@ load("read.star", "spelled")
 
 def resolved(refs):
     """Each of `refs` once, in the spelling that has a file. Board refuses
-    one that names nothing, before anything is written."""
+    one that names nothing, before anything is written. `board.refs` reads
+    the whole board again, so it is asked only about a path that holds no
+    file: a folder, a mount, or nothing."""
     found = {}
     for ref in refs:
         path, mark, fragment = ref.partition("#")
         path = spelled(path)
-        board.refs(path)
+        if path != "/" and board.get(path) == None:
+            board.refs(path)
         found[path + mark + fragment] = True
     return list(found)
 

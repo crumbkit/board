@@ -6,12 +6,13 @@
 # knows nothing of sessions, so the caller names the archived ones; a person
 # or an agent without a session is never archived. An open question that
 # repeats another open one stays, because `ask` merges repeats when they are
-# filed.
+# filed. One that repeats answered ones goes once those concern everything it
+# concerns, because an answer about one thing is none about another.
 
 load("answer.star", "withdrawn")
 load("digest.star", "readable")
-load("match.star", "answered", "shares", "words")
-load("read.star", "ENDED", "answers", "concerns", "fields", "of_context", "questions", "unanswered")
+load("match.star", "answered", "settling", "words")
+load("read.star", "ENDED", "answers", "fields", "of_context", "questions", "unanswered")
 
 # The most withdrawn questions the output lists.
 LISTED = 100
@@ -40,11 +41,10 @@ def found(open, archived, earlier):
         if why != None:
             out.append((each.row, "archived", why))
             continue
-        contexts = concerns(each.row)
-        for question, answer in earlier.get(words(each.listed["question"]), []):
-            if shares(concerns(question), contexts):
-                out.append((each.row, "answered", "%s asked the same and was answered at %s." % (question["path"], answer["path"])))
-                break
+        used = settling(each.row, earlier.get(words(each.listed["question"]), []))
+        if used:
+            why = ["%s asked the same and was answered at %s" % (question["path"], answer["path"]) for question, answer in used]
+            out.append((each.row, "answered", ", and ".join(why) + "."))
     return out
 
 def by_words(pairs):

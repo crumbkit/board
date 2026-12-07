@@ -179,6 +179,139 @@ fn a_question_whose_words_were_answered_about_the_same_ref_is_withdrawn() {
     assert_eq!(output["remaining"], 2);
 }
 
+const Q: &str = "questions/q.json";
+const IN_A: &str = "projects/a/questions/q.json";
+
+/// A board with projects `a`, `b` and `c`, the question `asked` at the file
+/// `at`, and the same words answered about each of `answered`, from `/questions/0`
+/// on, the later ones answered later. Those questions have `status`.
+fn beside_answers(at: &str, asked: &str, answered: &[&[&str]], status: &str) -> Fixture {
+    let board = board();
+    for name in ["a", "b", "c"] {
+        board.write(&format!("projects/{name}.md"), "# P\n");
+    }
+    board.write(at, asked);
+    for (at, refs) in answered.iter().enumerate() {
+        let asked = json!({"$type": "plans/question/v2", "refs": refs});
+        let given = json!({"answered": format!("2026-10-03T09:0{at}:00Z")});
+        board
+            .write(
+                &format!("questions/{at}.json"),
+                &question(status, "2026-10-02T09:00:00Z", &asked),
+            )
+            .write(
+                &format!("answers/{at}.json"),
+                &answer(&format!("/questions/{at}"), &given),
+            );
+    }
+    board
+}
+
+/// The reason a sweep of `board` gives for withdrawing `/questions/q`, or
+/// None when it stays open.
+fn reason(board: &Fixture) -> Option<String> {
+    let swept = board.call("plans.sweep", &["--apply", "true"]);
+    let open = listed(board, &[]).0;
+    let Some(each) = swept["withdrawn"].get(0) else {
+        assert_eq!(open, ["/questions/q"], "{swept}");
+        return None;
+    };
+    assert_eq!(
+        (&each["path"], &each["kind"], open.len()),
+        (&json!("/questions/q"), &json!("answered"), 0)
+    );
+    Some(each["reason"].as_str().unwrap().to_owned())
+}
+
+/// An answer about one thing is none about another, so a question stays open
+/// until the answers in its words cover everything it concerns. It makes no
+/// difference whether the answered questions were withdrawn.
+#[test]
+fn a_question_is_withdrawn_as_answered_only_once_everything_it_concerns_is() {
+    let [a, b, c] = ["/projects/a.md", "/projects/b.md", "/projects/c.md"];
+    let by =
+        |at: usize| format!("/questions/{at} asked the same and was answered at /answers/{at}");
+    for status in ["open", "withdrawn"] {
+        for (answered, used) in [
+            (&[&[b][..]][..], None),
+            (&[&[a]], None),
+            (&[&[b], &[b, c]], None),
+            (&[&[a, b]], Some(by(0))),
+            (&[&[c, b, a]], Some(by(0))),
+            (&[&[a], &[b]], Some(format!("{}, and {}", by(1), by(0)))),
+            (&[&[b], &[a, b]], Some(by(1))),
+            (
+                &[&[a], &[c], &["/projects/b"]],
+                Some(format!("{}, and {}", by(2), by(0))),
+            ),
+        ] {
+            assert_eq!(
+                reason(&beside_answers(
+                    Q,
+                    &context::about(&[a, b]),
+                    answered,
+                    status
+                )),
+                used.map(|used| format!("plans.sweep: {used}.")),
+                "{answered:?} {status}"
+            );
+        }
+    }
+}
+
+/// An answer about a part of a record leaves the rest of it open, and one
+/// about the whole record covers each part.
+#[test]
+fn an_answer_about_a_part_settles_that_part_alone_and_one_about_the_whole_settles_each_part() {
+    let whole = "/projects/b.md";
+    let [one, two] = ["/projects/b.md#one", "/projects/b.md#two"];
+    for (asked, answered, withdrawn) in [
+        (&[whole][..], &[&[one][..]][..], false),
+        (&[whole], &[&[one], &[two]], false),
+        (&[whole, one], &[&[one]], false),
+        (&[one], &[&[two]], false),
+        (&[one, two], &[&[one]], false),
+        (&[one], &[&[one]], true),
+        (&[one], &[&["/projects/b#one"]], true),
+        (&[one, two], &[&[one], &[two]], true),
+        (&[one, two], &[&[whole]], true),
+        (&[whole, one], &[&[whole]], true),
+    ] {
+        let board = beside_answers(Q, &context::about(asked), answered, "open");
+        assert_eq!(
+            reason(&board).is_some(),
+            withdrawn,
+            "{asked:?} {answered:?}"
+        );
+    }
+}
+
+/// A question in a project's folder concerns the project and what its refs
+/// name. One that concerns nothing shares its words alone with an answered
+/// one, and stays open.
+#[test]
+fn a_question_in_a_projects_folder_needs_an_answer_about_the_project_and_one_about_each_ref() {
+    let [a, b] = ["/projects/a.md", "/projects/b.md"];
+    let v2 = |refs: &[&str]| json!({"$type": "plans/question/v2", "refs": refs});
+    for (at, fields, answered, withdrawn) in [
+        (IN_A, json!({}), &[&[a][..]][..], true),
+        (IN_A, json!({}), &[&[b]], false),
+        (IN_A, v2(&[b]), &[&[a]], false),
+        (IN_A, v2(&[b]), &[&[b]], false),
+        (IN_A, v2(&[b]), &[&[a], &[b]], true),
+        (Q, json!({}), &[&[a]], false),
+        (Q, v2(&[]), &[&[a]], false),
+    ] {
+        let board = beside_answers(at, &open(&fields), answered, "open");
+        let swept = board.call("plans.sweep", &[]);
+        assert_eq!(
+            swept["total"],
+            u8::from(withdrawn),
+            "{at} {fields} {answered:?}"
+        );
+    }
+}
+
 /// `sweep` withdraws in one commit, and one commit is one board's, so a
 /// mounted board's questions are left to a sweep of that board.
 #[test]

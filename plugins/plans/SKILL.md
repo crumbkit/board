@@ -92,7 +92,8 @@ other record it concerns, such as a plan, a task or an answer.
        board -C <board> plans withdraw --path <question> --reason '<why>'
 
 6. Withdraw every question whose work ended, whose askers are all archived
-   sessions, or that was already answered in the same words:
+   sessions, or that was already answered in the same words about
+   everything it concerns:
 
        board -C <board> plans sweep --archived <local_ id> --apply
 

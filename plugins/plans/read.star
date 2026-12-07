@@ -110,13 +110,23 @@ def unanswered(rows, named):
     `named` names."""
     return [row for row in rows if fields(row).get("status") == "open" and not naming(named, row)]
 
-def about(row):
-    """The base of each path here that the refs of the question `row` name,
-    in their order."""
+def part(ref):
+    """What `ref` names in any spelling: the base of its path, and the part
+    of the record, "" for the whole."""
+    return base(ref), ref.partition("#")[2]
+
+def named_parts(row):
+    """What each of the refs of the question `row` names, as `part` gives it
+    with the path here, in their order."""
     refs = fields(row).get("refs")
     if type(refs) != "list":
         return []
-    return [mount(row) + base(ref) for ref in refs if type(ref) == "string"]
+    return [(mount(row) + path, of) for path, of in [part(ref) for ref in refs if type(ref) == "string"]]
+
+def about(row):
+    """The base of each path here that the refs of the question `row` name,
+    in their order."""
+    return [path for path, _ in named_parts(row)]
 
 def folder(row):
     """The folder above the `questions/` folder that holds the question
@@ -135,14 +145,20 @@ def project(row):
         above = named[0]
     return above or "/"
 
-def concerns(row):
-    """Each context of the question `row`: the records its refs name, and
-    the folder that holds it when that is not its board's root."""
-    found = {path: True for path in about(row)}
+def subjects(row):
+    """Each thing the question `row` concerns: what its refs name, as `part`
+    gives it, and the whole of the folder that holds it when that is not its
+    board's root."""
+    found = {each: True for each in named_parts(row)}
     above = folder(row)
     if above != mount(row):
-        found[above] = True
+        found[(above, "")] = True
     return found
+
+def concerns(row):
+    """Each context of the question `row`: the records that its `subjects`
+    are, or are parts of."""
+    return {path: True for path, _ in subjects(row)}
 
 def of_context(rows, context):
     """Those of the questions `rows` that belong to `context`: each one

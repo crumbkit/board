@@ -1,7 +1,10 @@
 //! Two clones of one board that `board sync` joins, where one withdrew or
 //! swept a question that the other answered. The answer leaves the
 //! question's file as it was, so the join has no conflict and the withdrawn
-//! question holds an answer, which wins over the withdrawal.
+//! question holds an answer, which wins over the withdrawal. Nor is there a
+//! conflict when one joined an asker to a question that the other answered.
+
+use std::rc::Rc;
 
 use super::racing::{ended, holding, stored};
 use super::*;
@@ -20,14 +23,8 @@ const REPEAT: [&str; 6] = [
     "local_bb",
 ];
 
-/// Two clones of a board that holds [`Q`] and `records`, after the first ran
-/// `target` with `flags`, the second answered `b` when `answered` says so,
-/// and `board sync` joined them.
-fn joined(
-    records: &[(&str, Value)],
-    (target, flags): (&str, &[&str]),
-    answered: bool,
-) -> [Fixture; 2] {
+/// A board that holds `records`, and two clones that sync through it.
+fn clones(records: &[(&str, Value)]) -> (Rc<Fixture>, [Fixture; 2]) {
     let remote = holding(records);
     remote.board.accepting_pushes();
     let clones = [(), ()].map(|()| {
@@ -40,17 +37,34 @@ fn joined(
             runs_board: false,
         }
     });
+    (remote, clones)
+}
+
+/// Joins `clones` with `board sync`, which reports no conflict.
+fn sync(clones: &[Fixture; 2]) {
+    for clone in [&clones[0], &clones[1], &clones[0]] {
+        let synced = clone.json(&["sync"]);
+        assert_eq!(synced["data"]["conflicts"], json!([]), "{synced}");
+    }
+    assert_eq!(clones[0].head(), clones[1].head());
+}
+
+/// Two clones of a board that holds [`Q`] and `records`, after the first ran
+/// `target` with `flags`, the second answered `b` when `answered` says so,
+/// and `board sync` joined them.
+fn joined(
+    records: &[(&str, Value)],
+    (target, flags): (&str, &[&str]),
+    answered: bool,
+) -> [Fixture; 2] {
+    let (_remote, clones) = clones(records);
     clones[0].call(target, flags);
     assert_eq!(stored(&clones[0], Q).unwrap()["status"], "withdrawn");
     if answered {
         clones[1].call("plans.answer", &["--path", Q, "--option", "b"]);
         assert_eq!(stored(&clones[1], Q).unwrap()["status"], "open");
     }
-    for clone in [&clones[0], &clones[1], &clones[0]] {
-        let synced = clone.json(&["sync"]);
-        assert_eq!(synced["data"]["conflicts"], json!([]), "{synced}");
-    }
-    assert_eq!(clones[0].head(), clones[1].head());
+    sync(&clones);
     clones
 }
 
@@ -166,5 +180,36 @@ fn a_question_swept_in_one_clone_and_answered_in_another_is_answered_and_its_una
                 }
             }
         }
+    }
+}
+
+/// One clone answers a question about project `a`. In the other, an agent
+/// that asks about `a` and `b` joins that question. It gains no ref to `b`,
+/// which [`Q`] names, or the answer would count for `b` after the join and a
+/// sweep would withdraw [`Q`].
+#[test]
+fn a_question_joined_in_one_clone_and_answered_in_another_leaves_the_one_about_the_rest_open() {
+    let about = |project: &str, asked: &str| {
+        let mut body = ended(&json!({"refs": [project], "asked": asked}));
+        body.as_object_mut().unwrap().remove("blocks");
+        body
+    };
+    let older = "/questions/older";
+    let (_remote, clones) = clones(&[
+        (older, about("/projects/a.md", "2026-10-01T09:00:00Z")),
+        (Q, about("/projects/b.md", "2026-10-02T09:00:00Z")),
+    ]);
+    let both = [&REPEAT[..], &["--refs", "/projects/b"]].concat();
+    let merged = clones[0].call("plans.ask", &both);
+    assert_eq!(
+        (&merged["outcome"], &merged["path"]),
+        (&json!("merged"), &json!(older))
+    );
+    clones[1].call("plans.answer", &["--path", older, "--option", "b"]);
+    sync(&clones);
+    for board in &clones {
+        let swept = board.call("plans.sweep", &["--apply", "true"]);
+        assert_eq!(swept["total"], 0, "{swept}");
+        assert_eq!(listed(board, &[]).0, [Q]);
     }
 }

@@ -25,6 +25,12 @@
     question gains the refs of the later asker, so `open --context` lists it
     there too, except a ref to what another question in the same words,
     open, answered or withdrawn, already concerns.
+  - `ask` takes no `also_by`. A second asker joins a question by asking it
+    again, and `board put` still stores the field.
+  - `sweep` withdraws a question as `answered` only when answered questions
+    in the same words together concern everything it concerns, and the reason
+    names each answer. When only some of it was answered, the question stays
+    open and the owner sees it again.
   - `answer` with the same option and words adds an author that the stored
     answer lacks and returns `outcome: by_added`.
   - `open` also gives each question's `refs`, `program` and `agent`. A

@@ -9,7 +9,7 @@
 load("answer.star", "put_unanswered")
 load("digest.star", "first", "readable")
 load("match.star", "answered", "asking")
-load("read.star", "ACTOR", "answers", "base", "concerns", "naming", "questions", "unanswered")
+load("read.star", "ACTOR", "answers", "base", "concerns", "naming", "part", "questions", "unanswered")
 load("write.star", "author", "new", "resolved")
 
 # The inputs a question stores under their own names.
@@ -56,17 +56,13 @@ def same(one, two):
 def merged(path):
     return {"outcome": "merged", "path": path, "line": "%s already asks this, and its answer reaches you too." % path}
 
-def part(ref):
-    """What `ref` names in any spelling: a record, or a part of one."""
-    return base(ref), ref.partition("#")[2]
-
 def merge(matches, by, refs, alike):
     """Adds the asker `by`, and those of `refs` it lacks, to the question of
     `matches` the owner reads first, or to the first that `by` already
     asked, which gains only the refs. A ref that another of the questions
-    `alike` concerns is left out: `sweep` would withdraw this question for
-    an answer to that one, which `board sync` can bring to a withdrawn one
-    too."""
+    `alike` concerns is left out: another copy of the board may have
+    answered this question without the ref, and after `board sync` that
+    answer would make `sweep` withdraw the other question."""
     asked = [each for each in matches if any([same(by, other) for other in [each.by] + each.also])]
     into = (asked or matches)[0]
     record = dict(into.row["body"])

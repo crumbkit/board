@@ -71,10 +71,10 @@ An asker is matched by session, else by person, else by its whole `by`. A
 merged question gains each ref it lacks, after its own, so `open --context`
 lists it there too. It does not gain a ref to a record that another question
 in the same words already concerns, whether that one is open, answered or
-withdrawn. An answer to that question would otherwise make `sweep` withdraw
-this one, which has none, and `board sync` can bring an answer to a withdrawn
-question too. A `plans/question/v1` has no `refs`, so it becomes a
-`plans/question/v2` when it gains one.
+withdrawn. Another copy of the board may have answered this question before
+it gained the ref, and after `board sync` that answer would make `sweep`
+withdraw the other question. A `plans/question/v1` has no `refs`, so it
+becomes a `plans/question/v2` when it gains one.
 
 ### decide
 
@@ -145,7 +145,13 @@ the first of these kinds that applies. Without `--apply` it only lists them.
 | --- | --- |
 | `done`, `dropped` | the change or task `blocks` names has ended, and nobody else is in `also_by` |
 | `archived` | the asker and everyone in `also_by` are sessions that `--archived` names |
-| `answered` | an answered question asks the same words about the same thing, as `ask` matches them |
+| `answered` | answered questions in the same words together concern everything this one concerns; the reason names each with its answer |
+
+A question concerns what its `refs` name, and the project or other folder that
+holds its `questions/`. When the owner answered the same words about only some
+of that, the question stays open and the owner sees it again. An answer about
+a whole record also covers a part of it, such as `/projects/garden.md#beds`,
+and an answer about a part covers that part alone.
 
 The withdrawals are one commit of at most 500 questions. `--context` narrows
 a larger sweep. A commit is one board's, so sweep a mounted board from inside
@@ -174,6 +180,12 @@ conflict, and the question is then withdrawn and has an answer. The answer
 wins. `open` and `waiting` leave the question out, `ask` returns the answer,
 `answer` can replace it and keeps it in `earlier`, and `withdraw` and `sweep`
 leave the question alone. Its `status` stays `withdrawn`.
+
+An answer does not record what its question concerned when it was given. When
+one copy answers a question about A while `ask` in the other joins an asker
+about A and B to it, the answer counts for B too once the copies are joined.
+`sweep` then withdraws a question in the same words about B that was filed in
+the first copy, although nobody answered it.
 
 ## Refusals
 
