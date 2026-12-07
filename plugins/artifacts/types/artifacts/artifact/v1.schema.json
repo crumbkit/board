@@ -87,17 +87,10 @@
       "type": "string"
     },
     "subject": {
-      "description": "The task and change the artifact belongs to; left out when it\nbelongs to none yet.",
+      "description": "The records the artifact belongs to, such as a change, a task, a project\nor a research note; left out when it belongs to none yet.",
       "items": {
         "format": "board-ref",
-        "type": "string",
-        "x-board-type": [
-          "changes/change/v1",
-          "changes/change/v2",
-          "changes/change/v3",
-          "tasks/task/v2",
-          "tasks/task/v3"
-        ]
+        "type": "string"
       },
       "type": "array"
     },

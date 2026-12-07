@@ -5,7 +5,8 @@ starlark code that Board runs in its own process, with no files, environment,
 processes or network. The code is `main.star`, whose top-level functions are
 the capabilities: a function takes the input the capability's schema
 admitted and returns a dict its output schema must admit, with `_` for `-`
-in its name. `main.star` may load the other `.star` files of its plugin
+in its name. A name that Starlark reserves, such as `import`, takes one more
+`_`, so `import_` runs it. `main.star` may load the other `.star` files of its plugin
 (Modules, below).
 
 Code comes from one of three places, and every plugin runs the same way
