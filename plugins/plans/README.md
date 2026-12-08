@@ -81,10 +81,15 @@ lists it there too. It does not gain a ref to a record that another question
 in the same words already concerns, whether that one is open, answered or
 withdrawn. Another copy of the board may have answered this question before
 it gained the ref, and after `board sync` that answer would make `sweep`
-withdraw the other question. The asker then waits on a question about only
-some of what they named, and the same `ask` gives every answer once the rest
-is answered too. A `plans/question/v1` has no `refs`, so it becomes a
-`plans/question/v2` when it gains one.
+withdraw the other question. A `plans/question/v1` has no `refs`, so it
+becomes a `plans/question/v2` when it gains one.
+
+The asker can then wait on a question about only some of what they named.
+`line` names the rest, with the newest answer about each. For what has no
+answer it says to ask about that alone, or, when the question is about
+another part of the same record, to ask again once it is answered or
+withdrawn. An answer about a part of a record is none about the whole. Once
+everything is answered, the same `ask` gives every answer.
 
 ### decide
 
@@ -229,8 +234,11 @@ of memory. Past either, the call is refused with `board::plugin::run_host_data`
 or `board::plugin::run_memory` in `fields.code`. Then remove old answered
 questions together with their answers, in the board that holds them, with
 `board put --batch` and one line `{"path": "<path>", "remove": true}` for each
-file, at most 10,000 in a batch. Git keeps them, `ask` no longer returns those
-answers, and `board check` reports each record that still names one.
+record, at most 10,000 in a batch. `<path>` is the record's path without
+`.json`, such as `/questions/20261024T1830Z-4f1c`. A path with `.json` is
+refused with `board::path::not_found`, and the whole batch with it. Git keeps
+the records, `ask` no longer returns those answers, and `board check` reports
+each record that still names one.
 
 ## The Claude Code mod
 
