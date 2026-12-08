@@ -60,7 +60,7 @@ conflict, then merge each other's work, therefore stay at one record.
 | `kept` corrected, ids on | the record holds no `$id` | record rewritten with a fresh `$id` | sync |
 | checking | git state reports a merge, rebase, cherry-pick or revert | refused (`board::sync::merging`) | a person finishes or aborts it |
 | note write | sync refused `merging` | write fails with `notes::board::refused` (`code` field `board::sync::merging`) | a person finishes or aborts the operation, then writes again |
-| task write | sync refused `merging` | the put refuses, and the write fails with `tasks::board::refused` (`code` field `board::put::locked`) | a person finishes or aborts the operation, then writes again |
+| `tasks.sync` | sync refused `merging` | the clone is listed with `code` `board::sync::merging`, and the other clones are synced | a person finishes or aborts the operation, then syncs again |
 | `notes.daily` | sync refused `merging` | the note is returned as the clone holds it, with `unsynced` set to `board::sync::merging` | a person finishes or aborts the operation |
 
 Every decision above is made while the merge tree is built in memory, before

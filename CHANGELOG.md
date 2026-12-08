@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+- The tasks plugin, at 0.7.0, ships as the Starlark folder `plugins/tasks/`
+  in place of the Rust crate `board-plugin-tasks`.
+  - A task belongs to one or more records, such as a project, in its new
+    field `context`. `tasks add` takes `--context`, repeated, and is refused
+    with `tasks::add::no_context` without one. A record outside the task's
+    repository is stored as a foreign ref. `tasks available` lists the tasks
+    without a context in `without_context`.
+  - `tasks available --context <record>` keeps the tasks that belong to the
+    record or to a project under it, and those stored under its folder.
+  - The field `contexts`, which says where a task can be done, is `tags`, and
+    `tasks add` and `tasks available` take `--tag` for it. A board whose
+    tasks hold `contexts` keeps its schema, and each tasks call there is
+    refused with `board::plugin::schema_differs` naming those tasks, until
+    the key is `tags`. In a mounted notes repo whose schemas are older, a
+    read leaves out a task that holds `tags`.
+  - `tasks edit` replaces a task's text, its contexts or both.
+  - `tasks next` lists the first tasks of the ranked `/queue`, a new
+    `tasks/queue/v1` record, that can be started now. A `tasks/focus/v1`
+    record at `/focus` holds the owner's focus and goals.
+  - `tasks sync` syncs each notes repo and moves this board's mount to it.
+    No other tasks call syncs, fetches or pushes: each reads a notes repo at
+    the commit its mount pins. A write to a clone that has moved past its pin
+    is refused with `board::mount::stale`, and `tasks sync` mends it.
+    `tasks done` no longer takes `--push`.
+  - The owner is named with `--session`, `--program`, `--person` and
+    `--agent`. `--owner` is gone.
+  - A write's output no longer holds `commit`, `unsynced`, `unpushed`,
+    `conflicts`, `leaves_this_mac` or `remote`, and a listing no longer holds
+    `degraded`. `board check` names the tasks Board cannot read.
+  - A notes repo is a mount with `notes-repo.json`. A mount that only holds
+    `daily/` no longer counts as one.
+  - `tasks migrate --yes` commits 500 tasks at a time, and its listing no
+    longer holds `naming`.
+  - A call that reads tasks is refused once the tasks of the board and its
+    mounts pass about 50,000. `--repo` helps until about 70,000.
+  - A copy of the plugin that `board plugin copy` makes does not load,
+    because a copy may not run programs.
+- `board plugin copy`'s help no longer says that no built-in plugin ships
+  Starlark code.
 - The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
   in place of the Rust crate `board-plugin-plans`. Records already stored
   stay where they are and stay valid.

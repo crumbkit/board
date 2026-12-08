@@ -32,7 +32,7 @@ def held(path):
             "give a path under one, as `board tasks available` lists them, or run the call in the board that holds the task",
             fields = {"path": path},
         )
-    if not placed(root, path) or record["text"] == None:
+    if not placed(root, record["path"]) or record["text"] == None:
         errors = ["it is not under a tasks/ folder"]
     elif record["type"] not in TASKS:
         errors = [record["degraded"] or "its type is %s" % record["type"]]

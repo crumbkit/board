@@ -41,7 +41,7 @@ fn add_writes_an_open_task_named_by_its_title_reviewed_today_and_a_second_one_be
         )
     );
     let stdin =
-        json!({"title": "Call the bank", "context": [GARDEN], "tags": ["phone"]}).to_string();
+        json!({"title": "Call the bank", "context": [GARDEN], "tag": ["phone"]}).to_string();
     let again = (tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin)).unwrap();
     assert_eq!(
         (&again["path"], &again["defer"]),
@@ -63,7 +63,7 @@ fn add_writes_an_open_task_named_by_its_title_reviewed_today_and_a_second_one_be
 fn add_refuses_a_tag_that_is_not_a_slug_before_it_writes_and_admits_its_slug_twin() {
     let tasks = Tasks::new();
     let given = |tags: Value| {
-        let stdin = json!({"title": "Tagged", "context": [GARDEN], "tags": tags}).to_string();
+        let stdin = json!({"title": "Tagged", "context": [GARDEN], "tag": tags}).to_string();
         tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin)
     };
     for bad in ["a--b", "-x", "x-"] {
@@ -762,4 +762,21 @@ fn move_inside_a_mount_writes_the_parent_as_a_path_in_that_repo() {
     assert!(!cleared.contains("parent:"));
     assert!(tasks.call("move", &clear).is_ok());
     assert_eq!(report(), cleared);
+}
+
+#[test]
+fn a_task_under_a_second_name_of_its_mount_is_written_to_the_same_clone() {
+    let tasks = Tasks::new();
+    let work = tasks.mounted();
+    tasks.write(
+        "also.json",
+        r#"{"$type": "board/mount/v1", "path": "/repos/work"}"#,
+    );
+    let flags = ["--path", "/also/tasks/report.md"];
+    assert_eq!(
+        tasks.call("reviewed", &flags).unwrap()["repo"],
+        "/repos/work"
+    );
+    let written = std::fs::read_to_string(work.join("tasks/report.md")).unwrap();
+    assert!(written.contains(&day(0)), "{written}");
 }

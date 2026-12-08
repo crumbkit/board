@@ -34,14 +34,15 @@ there to check that it shows no commit you still need, since the fresh clone
 does not hold its unpushed commits. After a fetch the same command also lists
 the commits the rewrite dropped.
 
-A writer such as `notes.add` or a tasks writer treats `rewound`, `shallow`
-and `no_branch` ([first push](#first-push)) as a sync it can write beside, like `board::sync::edited`: it writes the note or
-task in the clone and leaves the sync for a person. It does not do so for
+A writer such as `notes.add` treats `rewound`, `shallow`
+and `no_branch` ([first push](#first-push)) as a sync it can write beside, like `board::sync::edited`: it writes the note in the clone and leaves the sync for a person. It does not do so for
 `merging`, because a put refuses during a git operation too, and nothing is
 written. A note write fails with `notes::board::refused`, whose `code` field is
-`board::sync::merging`. A task write goes on to the put, which refuses, so it
-fails with `tasks::board::refused`, whose `code` field is `board::put::locked`.
-Finish or abort the operation, then write again.
+`board::sync::merging`. Finish or abort the operation, then write again.
+
+A tasks writer, such as `tasks.add`, syncs nothing, so no refusal of a sync
+stops it. `tasks.sync` lists a clone whose sync is refused with the code, such
+as `board::sync::merging`, and goes on to the next clone.
 
 A call that only reads, such as `notes.daily`, goes on after `merging` as it
 does after the other four: it returns the note as the clone holds it, with

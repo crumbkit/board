@@ -810,7 +810,7 @@
             "maximum": 23,
             "description": "The hour of the person's day, 0 to 23, the task is available from."
           },
-          "tags": {
+          "tag": {
             "type": "array",
             "items": {
               "type": "string",

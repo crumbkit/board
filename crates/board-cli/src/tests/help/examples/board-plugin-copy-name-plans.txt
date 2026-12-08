@@ -1,0 +1,1 @@
+copied plans to /plugins/plans/plugin and /plugins/plans/main.star

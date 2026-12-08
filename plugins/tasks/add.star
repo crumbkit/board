@@ -119,7 +119,7 @@ def add(input):
         parented(root, input["parent"], "add", {"parent": input["parent"]})
     if input.get("after") != None:
         after = [in_repo(found, root, each, "add", {"after": input["after"]}) for each in input["after"]]
-    for key in ["due", "defer", "after", "repeat", "ephemeral", "from_hour", "tags", "refs"]:
+    for key in ["due", "defer", "after", "repeat", "ephemeral", "from_hour", "refs"]:
         if input.get(key) == None:
             continue
         fields[key] = input[key]
@@ -129,6 +129,8 @@ def add(input):
             fields[key] = after
         elif key == "refs":
             fields[key] = joined("the new task", [], [local_ref(root, each) for each in input[key]], None)
+    if input.get("tag") != None:
+        fields["tags"] = input["tag"]
     fields["reviewed"] = today
     board.put(path, text = fresh(fields, input.get("text")), expect = "none")
     answer = written(root, path, fields)

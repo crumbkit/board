@@ -160,23 +160,21 @@ fn every_command_group_ends_its_help_in_examples_of_its_commands_that_parse() {
     }
 }
 
-/// No built-in plugin ships starlark code yet, so `plugin copy` refuses
-/// every name; its help and the plugin group's copy example say so, and
-/// `plugin check`'s help, whose example runs, does not.
+/// A copy may not run programs, so copy's help says which copies do not
+/// load, and no copy example names a plugin that declares one.
 #[test]
-fn copys_help_says_no_built_in_plugin_ships_code_yet_and_checks_help_does_not() {
-    const NOTE: &str = "no built-in plugin ships starlark code yet";
+fn copys_help_says_which_copies_do_not_load_and_its_examples_name_one_that_does() {
     let plugin = Cli::command().find_subcommand("plugin").unwrap().clone();
     let after =
         |command: &clap::Command| command.get_after_help().map_or_default(ToString::to_string);
-    let help = |name: &str| after(plugin.find_subcommand(name).unwrap());
-    assert!(help("copy").contains(NOTE), "{}", help("copy"));
-    assert!(!help("check").contains(NOTE), "{}", help("check"));
+    let copy = after(plugin.find_subcommand("copy").unwrap());
+    assert!(copy.contains("a copy may not run programs"), "{copy}");
     let group = after(&plugin);
-    let copy = group
-        .lines()
-        .find(|line| line.contains("board plugin copy"));
-    assert!(copy.is_some_and(|line| line.contains(NOTE)), "{group}");
+    for help in [&copy, &group] {
+        let mut examples = (help.lines()).filter(|line| line.contains("board plugin copy"));
+        assert!(examples.clone().count() > 0, "{help}");
+        assert!(examples.all(|line| line.contains("--name plans")), "{help}");
+    }
 }
 
 #[test]
