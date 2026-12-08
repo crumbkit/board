@@ -17,20 +17,17 @@ through `plans.open`. When the call fails, the debug log gives the code.
 
 ## Open questions
 
-At session start the mod runs `plans.open --limit 100`, `plans.waiting`
-and `changes.ready`; [claude-code/band.md](claude-code/band.md) describes
-their buttons. Then:
+At session start the mod runs `plans.open --limit 100` and `plans.waiting`;
+[claude-code/band.md](claude-code/band.md) describes their button. Then:
 
-- Each tick runs the last two if the band was drawn since.
-- A draw runs them when that read is a minute old.
+- Each tick runs `plans.waiting` if the band was drawn since.
+- A draw runs it when that read is a minute old.
 - `plans.open` runs for a pane whose list is a minute old, a changed count, an answer, or every read without `plans.waiting`.
 
 A tick or band draw runs `board` only when the board's stamp changed since
 the last good read. `hooks/stamp.ts` reads it from files: HEAD's commit and
 the index's size and mtime, in the Git directory a worktree's `.git` names.
 An unstaged edit shows with the next commit.
-`changes.ready` has its own stamp, and reads after a warning or an hour, as
-its conflict marks follow the mounts and its day counts the date.
 
 An undrawn session reads Board once. [claude-code/band.md](claude-code/band.md)
 says how the button shows a failed read. The band is drawn on the terminal and
@@ -49,11 +46,11 @@ option whose id is `none`; then they record `choice` `none`.
 The mod records the answer with `board --json call plans.answer`, passing
 each input as a `--name=value` flag, so words that start with `-` stay the
 value. When `plans.answer` refuses, it writes nothing and the toast gives its
-code. When it attaches the answer to the change the question blocks and that
-attach is refused, the toast names the change and the code.
+code.
 
-The call may run for 15 seconds, since `plans.answer` takes board's lock
-twice and each take waits up to 5 seconds; other `board` runs stop after 5.
+The call may run for 15 seconds, since `plans.answer` may take board's lock
+twice, to refresh the plugin's schemas and to write the answer, and each take
+waits up to 5 seconds; other `board` runs stop after 5.
 When the call times out or ends without Board's failure report, the answer
 may have been written. The toast says so, nothing is sent, and the question
 stays listed until `plans.open` stops listing it.

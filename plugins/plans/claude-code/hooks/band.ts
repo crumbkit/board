@@ -25,7 +25,6 @@ export const ROW = 'board-band'
 export const SLOT = {
   state: 'band:a1-state',
   controls: 'band:b2-controls',
-  ready: 'band:b3-ready',
   waiting: 'band:b3-waiting',
 } as const
 

@@ -39,7 +39,7 @@ Review keeps harmful plugins out of a board. Board does not check for a review w
 | reported | A reviewer with no other context wrote `/reviews/plugin-<name>-<blob8>/report` | review plugin | `board review run` finishes | approve: written; changes: drafted again |
 | written | The agent wrote the record and source, naming the report in its commit message | the writing agent | an approving report | an edit, which starts a new draft |
 
-Board's own plugins skip this machine: their source is reviewed in their pull request through the changes flow.
+Board's own plugins skip this machine: their source is reviewed in their pull request.
 
 ## Crash points
 
