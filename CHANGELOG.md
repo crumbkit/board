@@ -464,15 +464,17 @@
     holds the owner's focus and goals.
   - `tasks sync` syncs the notes repos and moves this board's mounts to them.
     No other tasks call syncs or pushes, and each reads a notes repo at the
-    commit its mount pins. A write to a clone that moved past that commit is
-    refused with `board::mount::stale` until `tasks sync` runs.
+    commit its mount pins. A write to a task that changed in the clone
+    since is refused with `board::mount::stale` until `tasks sync` runs.
   - `--owner`, `tasks done --push`, the output fields `commit`, `unsynced`,
     `unpushed`, `conflicts`, `leaves_this_mac`, `remote`, `origin_unread` and
     `degraded`, and `naming` in `tasks migrate` are gone.
   - A mount counts as a notes repo only when it holds `notes-repo.json`.
   - `tasks migrate --yes` commits 500 tasks at a time.
-  - `tasks available` is refused once the board and its mounts hold about
-    50,000 tasks, where `--repo` still works up to about 65,000.
+  - A call that reads every task, such as `tasks available`, is refused once
+    the board and its mounts hold about 40,000. It then still runs inside a
+    notes repo's own clone. `tasks tree` is refused for a tree that is more
+    than 63 levels deep.
   - A copy that `board plugin copy` makes of tasks does not load, because a
     copy may not run programs. The command's help says so.
 

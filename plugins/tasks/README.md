@@ -72,9 +72,11 @@ fetches or pushes. A write commits in the repo's clone and moves the pin.
   `board mount update` here. Each may take 10 seconds. A repo that fails is
   listed with Board's code and the others go on. `--push false` fetches and
   merges alone.
-- A write to a task whose clone has moved past the pin, or holds an edit that
-  is not committed, is refused with `board::mount::stale` and writes nothing.
-  Run `sync`, or commit the edit, and run the call again.
+- A write to a task whose file changed in the clone since the pinned commit,
+  or holds an edit that is not committed, is refused with
+  `board::mount::stale` and writes nothing. A task added to the clone since
+  then is not found. Run `sync`, after committing the edit, and run the call
+  again.
 - The first write to a notes repo also brings the schemas in its
   `.board/types/` up to date, in the same commit. Until then Board judges the
   repo's tasks by the schemas it holds, and a read leaves out a task they
@@ -105,6 +107,15 @@ finished; nothing closes it on its own. `blocked_by` lists what it waits on. A
 link to a task in another repo is listed in `cross_repo` and not followed. A
 loop of parents is cut at its first path, which `cycles` lists. A file that is
 no readable task is left out; `board check` names it.
+
+`available`, `tree`, `next`, a `move` to a parent and an `add` with one read
+every task of the board and its mounts, also with `--repo`. Board hands a
+plugin at most 32 MiB, which about 40,000 tasks fill when two mounts hold one
+clone at different commits, and the call is then refused with
+`tasks::board::refused` and `board::plugin::run_host_data` or `run_memory` in
+`code`. Run it in the notes repo's clone instead, as `board -C <clone> tasks
+available --repo /`. `tree` lists at most 63 levels; give the `--path` of a
+task further down.
 
 ## Writing
 
