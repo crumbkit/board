@@ -23,18 +23,17 @@ compiler then shows what changed.
 | `PutReport` | the data of `board/put-report/v2` |
 | `File<R>` | each file in the data of `board/get-report/v2`; the default `R` skips records unread |
 | `BatchLine<R>` | one line of `board put --batch` |
-| `Run`, `Suite`, `SuiteKind` | the records `runs/run/v1` and `runs/suite/v1`, and a suite's `kind` |
 
-Each type names its id as a constant, such as `PutReport::SCHEMA` and
-`Run::TYPE`; the failure's is `Failure::SCHEMA` through the trait
-`FailureSchema`. A report, a failure and a record ignore fields they do not
-know, so a reader keeps working when Board adds one. A batch line refuses
-them, as Board does. A failure refuses what the failure schema forbids, such
-as a `null` optional field or a label line of 0, and reads a number with a
-fraction as `FieldValue::Decimal`. A program that also depends
-on crumbkit-client names the types through `board_types::crumbkit_client`,
-because a direct dependency on another version of crumbkit-client gives a
-second `Failure` type that does not match this one.
+Each report names its id as a constant, such as `PutReport::SCHEMA`; the
+failure's is `Failure::SCHEMA` through the trait `FailureSchema`. A report,
+a failure and a record ignore fields they do not know, so a reader keeps
+working when Board adds one. A batch line refuses them, as Board does. A
+failure refuses what the failure schema forbids, such as a `null` optional
+field or a label line of 0, and reads a number with a fraction as
+`FieldValue::Decimal`. A program that also depends on crumbkit-client names
+the types through `board_types::crumbkit_client`, because a direct
+dependency on another version of crumbkit-client gives a second `Failure`
+type that does not match this one.
 
 ```rust
 use board_types::{Printed, PutReport};
@@ -47,7 +46,6 @@ match serde_json::from_str::<Printed<PutReport>>(printed)? {
 # Ok::<(), serde_json::Error>(())
 ```
 
-`Suite` leaves out inline `cases`, whose `input` and `expected` are any
-JSON. Until a release, a type changes in place as Board's output does; a
-new version of a document, such as a `put-report/v3`, gets a type beside
-the old one.
+Until a release, a type changes in place as Board's output does; a new
+version of a document, such as a `put-report/v3`, gets a type beside the old
+one.

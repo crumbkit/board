@@ -3,7 +3,6 @@
 mod get;
 mod put;
 mod report;
-mod runs;
 
 /// The crate that holds the failure types, so a program that also depends
 /// on crumbkit-client can name the same copy of them.
@@ -16,7 +15,3 @@ pub use put::{
     BatchLine, Degraded, Dropped, Filled, Location, Pointer, PutReport, Removed, Warning, Write,
 };
 pub use report::{Data, FailureSchema, Printed, Report};
-pub use runs::{
-    Actor, CaseResult, Host, Measure, MeasureValue, Outcome, Run, Runner, Scope, Suite, SuiteKind,
-    Tag, Typed,
-};

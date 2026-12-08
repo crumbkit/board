@@ -126,27 +126,20 @@ counts every point, `truncated` says whether the limit left some out, and
 `without_measure` counts the runs that give no number for the measure.
 
 Each capability reads the records under the suite's `runs/` directory with
-one `board query`, so a run stored elsewhere is not counted. Flaky cases
-have no capability: query the `records` view with `json_each` over
-`$.results`.
+`board.records`, so a run stored elsewhere is not counted. It reads every
+run of the suite, the ones that do not count included, within the limits of
+one call (docs/plugins/starlark/builtins.md). A suite of 42,000 runs as
+short as the Claude Code mod writes fits the 64 MiB heap, and one of 50,000
+is refused with `runs::board::refused` and `board::plugin::run_memory` in
+`fields.code`; archive its old runs. Flaky cases have no capability: query
+the `records` view with `json_each` over `$.results`.
 
-`board call runs.migrate` gives each suite of the board that has no `kind`
-the kind of the first rule that matches it:
-
-1. `compliance` when a zero rule names the suite or its method starts
-   "Audited by the apply-standard skill";
-2. `eval` when `/evals/<name>` exists or an eval lists the suite in `suites`;
-3. `compliance` when the name ends `-review`;
-4. `test` when the name ends `-gates`, `-ci`, `-checks`, `-pr-lane`,
-   `-ready`, `-lane` or `-tests`;
-5. `benchmark` when the name starts `bench-` or ends `-latency`, `-timing`,
-   `-benchmark`, `-overhead` or `-cost`.
-
-It prints the counts, the suites no rule matches, and each classified suite
-with its kind and rule. With `--apply true` it writes every classified suite
-in one commit; a second run writes nothing. Board refuses the call with
-`board::plugin::schema_differs` before anything is written while the board
-holds an older `runs/suite/v1` schema; run `board plugin enable runs` first.
+Both print `started` and `finished` with `T`, a fraction of a second only
+when it is not zero and then to six digits, and `Z` for a zero offset. A
+mounted board's own schema may admit a run that the plugin cannot read: one
+whose `started` or `finished` is no RFC 3339 time, whose `results` are not a
+list of objects that each name a `case`, or whose measures are not numbers,
+labels or flags. Such a run counts in `unreadable`.
 
 ## Skills
 
@@ -191,17 +184,13 @@ checkout.
 
 ## Developing
 
-The plugin is the crate `crates/board-plugin-runs`. It generates the
-manifest's input and output schemas from Rust structs with schemars, and the
-two record schemas from the structs in `src/records.rs`. Its `types/`
-directory holds those schemas as committed goldens, which a test compares
-with what the structs generate. The schemas keep the bytes the former Python
-plugin generated, so their properties carry titles. The plugin reads a run
-as the Python plugin's pydantic model did, except that it reads a flag, a
-whole number and a time only as JSON writes them. Pydantic also read
-`"false"` or `0` as a flag, `"2"` or `true` as a number, and a number as a
-time, which only a board's own looser schema could admit.
+The plugin is the folder `plugins/runs/`, which Board builds in.
+`plugin.json` is its manifest, with each capability's input and output
+schemas written as JSON. `main.star` holds `latest` and `trend` in Starlark,
+and `types/` the two record schemas. The schemas keep the bytes the plugin
+has always shipped, so their properties carry titles; a test pins their git
+blobs, and a change to a schema on purpose changes its blob there.
 
-This directory keeps the mod. The tests of the plugin through the binary are
-in `crates/board-cli/src/tests/built_in/runs.rs`, which runs the same
-commands in process.
+The tests of the plugin through the binary are in
+`crates/board-cli/src/tests/built_in/runs.rs` and the folder `runs/` beside
+it, which run the same commands in process.
