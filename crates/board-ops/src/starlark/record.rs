@@ -33,8 +33,8 @@ pub struct PluginRecord {
     pub by: Option<Value>,
 }
 
-/// One capability a board's own plugin offers: its function has the same
-/// name with `_` for each `-`.
+/// One capability a board's own plugin offers, which the function
+/// [`board_plugin_runtime::function_name`] names runs.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capability {

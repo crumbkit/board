@@ -36,7 +36,8 @@ An undrawn session reads Board once. [claude-code/band.md](claude-code/band.md)
 says how the button shows a failed read. The band is drawn on the terminal and
 the desktop app only.
 
-The button opens the `questions` pane. It lists each question with its project, its
+The button opens the `questions` pane. It lists each question with the name of
+the first record its `refs` name, or of its project folder when it has none, its
 age and what it blocks, shown as the last path segment of `blocks` or as
 `blocked_work`, and each option as a button; the recommended option is
 drawn as the primary one. Where the surface draws a text field, which mobile

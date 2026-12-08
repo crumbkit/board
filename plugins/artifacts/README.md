@@ -1,8 +1,8 @@
 # artifacts
 
 A plugin built into Board that records the owner's claude.ai artifacts: the
-link, the account that published it, the change or task it belongs to, what
-it shows, where the owner's review stands, and a copy of each version's page
+link, the account that published it, the records it belongs to, what it
+shows, where the owner's review stands, and a copy of each version's page
 from the time the board-artifacts mod is enabled. An artifact belongs to the
 account that published it, and switching accounts in claude.ai hides it, so
 the board keeps what the account would hide. The records live in the
@@ -31,9 +31,8 @@ personal board. Each schema's descriptions hold the meaning of every field.
   account that published the artifact.
 - `first_seen` is the first publish or read the mod saw, or for an import
   the listing row's `updatedAt`, or the import time when the row has none.
-- `subject` references the change or task the artifact belongs to: a
-  `changes/change/v1`, a `changes/change/v2`, a `tasks/task/v2` or a
-  `tasks/task/v3`.
+- `subject` references what the artifact belongs to: any record, Markdown
+  file or folder, such as a change, a task, a project or a research note.
 - `state` is `draft`, `shown`, `agreed` or `superseded`. A new artifact is
   `draft`. The schema requires `agreed_by`, a `plans/decision/v1`, on an
   agreed one. `superseded_by` names the artifact that replaced a superseded
@@ -83,11 +82,13 @@ first. `--account`, `--state` and `--area` keep the artifacts with that
 value. `--subject <path>` keeps those whose `subject` names the path or
 reaches it, which `board refs` decides, so a link to a change finds its
 artifacts too, and a subject that holds nothing any more still finds the
-artifacts that name it.
+artifacts that name it. A folder is found only by the path the
+artifact names it by, and not through a link to it.
 `--unfiled true` keeps those with no subject or no `shows`. `--limit` is 1 to
 200 (50 by default). `total` counts every artifact that matched, `truncated`
 says whether the limit left some out, and `unreadable` counts the records
-Board marks degraded, which are left out. A version belongs to the artifact
+left out because Board marks them degraded for more than a broken reference
+or they hold a field this plugin does not know. A version belongs to the artifact
 whose path is its own up to `/versions/`, so a mounted board's artifacts list
 the same way.
 
@@ -129,6 +130,12 @@ Soft limit: the schema requires only that an agreed artifact names an
 `agreed_by`, so a direct `board put` of the record with `"state": "agreed"`
 also marks it agreed. A gate that must trust the agreement reads the
 decision `agreed_by` names.
+
+A refusal by Board, such as `board::put::stale` when another session changed
+a record first, is `artifacts::board::refused` with Board's code in
+`fields.code`, and nothing is written. Like every plugin written in Starlark,
+this one reads nothing under `/orders/`, `/effects/` or `.board/`, so a path
+there is refused with `board::plugin::protected`.
 
 ## Keeping the records current
 

@@ -2,7 +2,7 @@
 //! (docs/plugins/starlark.md, Commands).
 
 use board_model::{Code, ObjectId, PluginName, Refusal};
-use board_plugin_runtime::{CodeError, Limits, Runtime};
+use board_plugin_runtime::{CodeError, Limits, Runtime, function_name};
 use serde_json::{Value, json};
 
 use super::hosting::Hosting;
@@ -111,7 +111,7 @@ fn functions(shipped: &[&Shipped], code: &Loaded) -> Result<Vec<String>, Box<Ref
             .map(|each| each.name.clone())
             .collect(),
     };
-    Ok(names.iter().map(|name| name.replace('-', "_")).collect())
+    Ok(names.iter().map(|name| function_name(name)).collect())
 }
 
 /// The first of `paths` the board holds a file or a record at.

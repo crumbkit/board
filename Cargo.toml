@@ -5,10 +5,8 @@ members = [
     "crates/board-model",
     "crates/board-ops",
     "crates/board-plugin",
-    "crates/board-plugin-artifacts",
     "crates/board-plugin-autosync",
     "crates/board-plugin-runtime",
-    "crates/board-plugin-plans",
     "crates/board-plugin-tasks",
     "crates/board-plugins",
     "crates/board-repos",
@@ -41,10 +39,8 @@ board-model = { path = "crates/board-model", version = "0.0.0" }
 board-plugin = { path = "crates/board-plugin", version = "0.0.0" }
 board-repos = { path = "crates/board-repos", version = "0.0.0" }
 board-search = { path = "crates/board-search", version = "0.0.0" }
-board-plugin-artifacts = { path = "crates/board-plugin-artifacts", version = "0.0.0" }
 board-plugin-autosync = { path = "crates/board-plugin-autosync", version = "0.0.0" }
 board-plugin-runtime = { path = "crates/board-plugin-runtime", version = "0.0.0" }
-board-plugin-plans = { path = "crates/board-plugin-plans", version = "0.0.0" }
 board-plugin-tasks = { path = "crates/board-plugin-tasks", version = "0.0.0" }
 board-plugins = { path = "crates/board-plugins", version = "0.0.0" }
 board-scenario = { path = "crates/board-scenario", version = "0.0.0" }

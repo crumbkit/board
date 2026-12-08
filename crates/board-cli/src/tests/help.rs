@@ -127,7 +127,7 @@ const ALLOW: &[Allow] = &[
     ),
     Allow::example(
         "put",
-        &["--new", "--var", "project=board"],
+        &["--new", "--var", "suite=lint"],
         "the name holds the put's minute and a random suffix, so no golden output can pin it",
     ),
     Allow::example(

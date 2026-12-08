@@ -1153,3 +1153,83 @@ fn a_program_path_does_not_find_returns_program_failed_and_one_it_finds_exits() 
     assert_eq!(found["output"]["out"]["exit"], 0);
     assert_eq!(found["output"]["err"], Value::Null);
 }
+
+/// Writes the board's own plugin `words` offering each of `names`, with
+/// `source`.
+fn words(code: &Code, names: &[&str], source: &str) {
+    let capabilities: Vec<Value> = (names.iter())
+        .map(|name| {
+            json!({
+                "name": name,
+                "description": "Say which function ran.",
+                "input": {"type": "object"},
+                "output": {"type": "object"},
+                "read_only": true,
+            })
+        })
+        .collect();
+    let record = json!({
+        "$type": "board/plugin/v1",
+        "summary": "Words.",
+        "capabilities": capabilities,
+    });
+    code.write("plugins/words/plugin.json", &record.to_string())
+        .write("plugins/words/main.star", source);
+}
+
+/// What `board plugin run --name words --capability <capability>` gives.
+fn word(code: &Code, capability: &str) -> Result<Value, Value> {
+    code.json(&[
+        "plugin",
+        "run",
+        "--name",
+        "words",
+        "--capability",
+        capability,
+    ])
+}
+
+/// `import` is a word Starlark reserves, so no function can be named it.
+#[test]
+fn a_capability_named_with_a_reserved_word_runs_its_underscored_function_and_one_beside_it_its_own()
+{
+    let code = Code::new();
+    let each = |function: &str| {
+        format!("def {function}(input):\n    return {{\"ran\": \"{function}\"}}\n")
+    };
+    let names = ["import", "import-", "sweep-all"];
+    let source = ["import_", "import__", "sweep_all"].map(each).concat();
+    words(&code, &names, &source);
+    let checked = code.json(&["plugin", "check", "--name", "words"]).unwrap();
+    assert_eq!(
+        checked["functions"],
+        json!(["import_", "import__", "sweep_all"])
+    );
+    for (capability, function) in names.into_iter().zip(["import_", "import__", "sweep_all"]) {
+        let ran = word(&code, capability).unwrap();
+        assert!(
+            ran.to_string().contains(&format!("\"ran\":\"{function}\"")),
+            "{ran}"
+        );
+    }
+}
+
+#[test]
+fn a_plugin_lacking_the_function_of_a_reserved_name_is_refused_naming_it_and_its_twin_runs() {
+    let code = Code::new();
+    words(&code, &["import"], "def imports(input):\n    return {}\n");
+    for refused in [
+        word(&code, "import").unwrap_err(),
+        code.json(&["plugin", "check", "--name", "words"])
+            .unwrap_err(),
+    ] {
+        assert_eq!(refused["code"], "board::plugin::code_invalid");
+        let message = refused["message"].as_str().unwrap();
+        assert!(
+            message.ends_with("defines no function import_"),
+            "{message}"
+        );
+    }
+    words(&code, &["import"], "def import_(input):\n    return {}\n");
+    word(&code, "import").unwrap();
+}

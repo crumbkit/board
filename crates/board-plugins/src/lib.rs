@@ -10,12 +10,8 @@ use board_ops::BuiltIn;
 macro_rules! built_in {
     ($($folder:expr),* $(,)?) => {
         BuiltIn(&[
-            #[cfg(feature = "artifacts")]
-            &board_plugin_artifacts::Artifacts,
             #[cfg(feature = "autosync")]
             &board_plugin_autosync::Autosync,
-            #[cfg(feature = "plans")]
-            &board_plugin_plans::Plans,
             #[cfg(feature = "tasks")]
             &board_plugin_tasks::Tasks,
             $($folder,)*

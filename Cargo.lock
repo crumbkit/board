@@ -287,19 +287,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-artifacts"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-autosync"
 version = "0.0.0"
 dependencies = [
@@ -311,22 +298,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
-]
-
-[[package]]
-name = "board-plugin-plans"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
- "board-validate",
- "bolero",
- "proptest",
- "schemars",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -362,9 +333,7 @@ name = "board-plugins"
 version = "0.0.0"
 dependencies = [
  "board-ops",
- "board-plugin-artifacts",
  "board-plugin-autosync",
- "board-plugin-plans",
  "board-plugin-tasks",
  "serde_json",
  "tempfile",
@@ -3201,9 +3170,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",

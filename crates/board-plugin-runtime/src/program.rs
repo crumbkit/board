@@ -136,3 +136,26 @@ impl Program {
         &self.siblings
     }
 }
+
+/// The function that runs `capability`: its name with `_` for each `-`,
+/// and one more `_` at the end when that is a word Starlark reserves, such
+/// as `import`, alone or followed by `_`. `import` therefore runs `import_`
+/// and `import-` runs `import__`, so two capabilities never share one.
+pub fn function_name(capability: &str) -> String {
+    let name = capability.replace('-', "_");
+    let word = name.trim_end_matches('_');
+    if !word.is_empty() && !names_a_function(word) && names_a_function(&format!("{word}_")) {
+        format!("{name}_")
+    } else {
+        name
+    }
+}
+
+/// Whether the parser takes `name` as a function's name, which it does not
+/// for a reserved word.
+fn names_a_function(name: &str) -> bool {
+    AstModule::parse("name", format!("def {name}(): pass\n"), &DIALECT).is_ok()
+}
+
+#[cfg(test)]
+mod tests;

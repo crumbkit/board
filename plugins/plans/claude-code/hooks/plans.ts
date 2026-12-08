@@ -61,14 +61,23 @@ const OWN = "'/' || CASE WHEN q.path LIKE '%.json' THEN substr(q.path, 1, length
  * both are in, since a mounted board's reference is read from that board's
  * root, or by its logical path from an answer in the root board or in the
  * question's own board. plans.open
- * and plans.answer use the same rule (question::NAMES in the plugin's crate).
+ * and plans.answer use the same rule (`naming` in plugins/plans/read.star).
  */
 export const NAMES =
   "(((a.source = 'worktree' OR a.source = q.source) AND json_extract(a.body, '$.question') = q.logical) " +
   `OR (a.source = q.source AND json_extract(a.body, '$.question') = ${OWN}))`
 
-/** The project a question's path names, `/projects/<project>/questions/<id>`. */
-export const project = (path: string) => path.split('/')[2] ?? path
+/**
+ * What a question is labelled by: the name of the first record its refs
+ * name, such as `board` for `/repos/board`, or without refs the project its
+ * path names, `/projects/<project>/questions/<id>`.
+ */
+export const label = (q: { path: string; refs?: string[] }) => {
+  const first = q.refs?.[0]
+  if (first === undefined) return q.path.split('/')[2] ?? q.path
+  const name = first.split('#')[0]?.split('/').pop()?.replace(/\.(md|json)$/, '')
+  return name === undefined || name === '' ? first : name
+}
 
 /** What a question holds up, as its row says it: the change's name, or the work in words, or nothing. */
 export const blocking = (q: { blocks: string | null; blocked_work: string | null }) => {

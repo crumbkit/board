@@ -230,20 +230,23 @@ fn list_keeps_one_state_one_area_or_the_unfiled_artifacts() {
 }
 
 #[test]
-fn a_subject_naming_a_change_or_task_of_any_version_is_valid_and_one_naming_a_plan_is_not() {
+fn a_subject_naming_any_record_file_or_folder_is_valid_and_one_naming_nothing_is_dangling_and_listed()
+ {
     let board = board();
     board
         .write("changes/a.json", r#"{"$type": "changes/change/v1"}"#)
-        .write("changes/b.json", r#"{"$type": "changes/change/v2"}"#)
         .write("changes/c.json", r#"{"$type": "changes/plan/v1"}"#)
-        .write("tasks/v2.json", r#"{"$type": "tasks/task/v2"}"#)
-        .write("tasks/v3.json", r#"{"$type": "tasks/task/v3"}"#);
+        .write("tasks/v4.json", r#"{"$type": "tasks/task/v4"}"#)
+        .write("suites/s/runs/1.json", r#"{"$type": "runs/run/v1"}"#)
+        .write("projects/a/research/flows.md", "# Flows\n");
     for (subject, code) in [
         ("/changes/a", None),
-        ("/changes/b", None),
-        ("/tasks/v2", None),
-        ("/tasks/v3", None),
-        ("/changes/c", Some("board::ref::wrong_type")),
+        ("/changes/c", None),
+        ("/tasks/v4", None),
+        ("/suites/s/runs/1", None),
+        ("/projects/a/research/flows.md", None),
+        ("/projects/a", None),
+        ("/projects/gone", Some("board::ref::dangling")),
     ] {
         let fields = json!({"subject": [subject]});
         board.write("artifacts/A.json", &artifact(A, &fields));
@@ -253,6 +256,53 @@ fn a_subject_naming_a_change_or_task_of_any_version_is_valid_and_one_naming_a_pl
             code,
             "{subject}: {report}"
         );
+        assert_eq!(listed(&board, &[]), ["/artifacts/A"], "{subject}");
+        assert_eq!(
+            listed(&board, &["--subject", subject]),
+            ["/artifacts/A"],
+            "{subject}"
+        );
+    }
+}
+
+/// A folder is found by its own path, in this board and in a mounted one.
+/// It is not found through a link to it, since the host gives the code
+/// nothing at a link to a folder; a link to a record finds the artifacts of
+/// the record.
+#[test]
+fn list_keeps_the_artifacts_whose_subject_is_a_folder_and_none_for_another_folder() {
+    let board = board();
+    let filed = artifact(A, &json!({"subject": ["/projects/a"]}));
+    let (repository, commit) = repository(
+        &["artifacts"],
+        &[
+            ("artifacts/M.json", filed.clone()),
+            ("projects/a/note.md", "# Note\n".to_owned()),
+        ],
+    );
+    mount(&board, "boards/other.json", &repository, commit);
+    board
+        .write("projects/a/note.md", "# Note\n")
+        .write("projects/b/note.md", "# Note\n")
+        .write(
+            "work/a.json",
+            r#"{"$type": "board/mount/v1", "path": "/projects/a"}"#,
+        )
+        .write("artifacts/A.json", &filed);
+    for (subject, paths) in [
+        // A mounted artifact that stores the same words is kept too.
+        (
+            "/projects/a",
+            vec!["/boards/other/artifacts/M", "/artifacts/A"],
+        ),
+        (
+            "/boards/other/projects/a",
+            vec!["/boards/other/artifacts/M"],
+        ),
+        ("/work/a", vec![]),
+        ("/projects/b", vec![]),
+    ] {
+        assert_eq!(listed(&board, &["--subject", subject]), paths, "{subject}");
     }
 }
 
@@ -938,4 +988,258 @@ fn list_reads_an_artifact_and_its_version_alike_when_they_hold_ids() {
         "artifacts.list",
         &[],
     );
+}
+
+/// `record` names the artifacts a new one may replace as `list` finds them,
+/// and writes the record whatever its subject holds.
+#[test]
+fn record_writes_an_artifact_whose_subject_board_cannot_read_as_it_writes_one_it_can() {
+    let board = board();
+    board
+        .write("changes/a.json", r#"{"$type": "changes/change/v1"}"#)
+        .write("orders/a.json", r#"{"$type": "orders/order/v1"}"#);
+    for (url, path, subject) in [
+        (A, "artifacts/A.json", "/changes/a"),
+        (B, "artifacts/B.json", "/changes/gone"),
+        (
+            "https://claude.ai/artifact/O",
+            "artifacts/O.json",
+            "/orders/a",
+        ),
+    ] {
+        let input = json!({"url": url, "account": ACCOUNT, "subject": [subject]});
+        let output = given(&board, "record", &input);
+        assert_eq!(
+            (&output["created"], &output["may_replace"]),
+            (&json!(true), &json!([])),
+            "{subject}"
+        );
+        assert_eq!(stored(&board, path)["subject"], json!([subject]));
+    }
+}
+
+#[test]
+fn import_leaves_an_artifact_whose_versions_alone_are_there_and_writes_one_with_nothing() {
+    let board = board();
+    board.write(
+        "artifacts/A/versions/1.json",
+        &version("2026-10-31T18:20:00Z", &json!({"version": "1"})),
+    );
+    let input = json!({"account": ACCOUNT, "listing": listing(&[A, B], &json!({}))});
+    let output = given(&board, "import", &input);
+    assert_eq!(
+        (&output["written"], &output["known"]),
+        (&json!(["/artifacts/B"]), &json!(1))
+    );
+}
+
+/// A state a newer Board wrote is not known to be settled, so `set` and
+/// `agree` change it as they change a shown one.
+#[test]
+fn a_state_this_board_does_not_know_is_set_and_agreed_like_shown_and_a_settled_one_is_refused() {
+    for state in ["shown", "parked"] {
+        let personal = decided();
+        personal.write("artifacts/A.json", &artifact(A, &json!({"state": state})));
+        let (ran, agreed) = agree(&personal, "/projects/a/decisions/steps");
+        assert_eq!(ran.code, 0, "{state}: {agreed}");
+        let board = board();
+        board.write("artifacts/A.json", &artifact(A, &json!({"state": state})));
+        let output = board.call(
+            "artifacts.set",
+            &["--path", "/artifacts/A", "--state", "draft"],
+        );
+        assert_eq!(output["state"], "draft", "{state}");
+    }
+    let board = board();
+    board.write(
+        "artifacts/A.json",
+        &artifact(A, &json!({"state": "superseded"})),
+    );
+    let failure = board.refusal(
+        "artifacts.set",
+        &["--path", "/artifacts/A", "--state", "draft"],
+    );
+    assert_eq!(failure["code"], "artifacts::state::settled");
+    assert_eq!(failure["fields"]["state"], "superseded");
+}
+
+/// A file that is no JSON is Board's refusal, and a record with a field the
+/// type lacks is one this plugin cannot read.
+#[test]
+fn set_refuses_an_artifact_it_cannot_read_and_admits_its_readable_twin() {
+    let board = board();
+    board
+        .write("artifacts/A.json", "{")
+        .write("artifacts/B.json", &artifact(B, &json!({"pinned": true})))
+        .write("artifacts/C.json", &artifact(C, &json!({})));
+    let set = |path: &'static str| ["--path", path, "--shows", "The plan."];
+    let failure = board.refusal("artifacts.set", &set("/artifacts/A"));
+    assert_eq!(failure["code"], "artifacts::board::refused", "{failure}");
+    assert_eq!(failure["fields"]["code"], "board::json::parse");
+    let failure = board.refusal("artifacts.set", &set("/artifacts/B"));
+    assert_eq!(
+        failure["code"], "artifacts::artifact::not_found",
+        "{failure}"
+    );
+    board.call("artifacts.set", &set("/artifacts/C"));
+}
+
+#[test]
+fn set_keeps_the_id_of_the_artifact_and_of_the_one_it_supersedes() {
+    let board = board();
+    let id = |at: usize| json!(format!("{at:026}"));
+    board
+        .write("artifacts/A.json", &artifact(A, &json!({"$id": id(1)})))
+        .write("artifacts/B.json", &artifact(B, &json!({"$id": id(2)})));
+    board.call(
+        "artifacts.set",
+        &["--path", "/artifacts/B", "--supersedes", "/artifacts/A"],
+    );
+    assert_eq!(stored(&board, "artifacts/A.json")["$id"], id(1));
+    assert_eq!(stored(&board, "artifacts/B.json")["$id"], id(2));
+}
+
+/// The shipped manifest of the artifacts plugin.
+fn manifest() -> Value {
+    serde_json::from_str(include_str!("../../../../../plugins/artifacts/plugin.json")).unwrap()
+}
+
+#[test]
+fn the_manifest_is_described_by_the_skill_and_each_input_property_by_a_sentence() {
+    let manifest = manifest();
+    let skill = include_str!("../../../../../plugins/artifacts/SKILL.md");
+    let description = format!(
+        "description: '{}'",
+        manifest["description"].as_str().unwrap()
+    );
+    assert!(skill.lines().any(|line| line == description));
+    for capability in manifest["capabilities"].as_array().unwrap() {
+        let input = &capability["inputSchema"];
+        assert_eq!(
+            input["additionalProperties"], false,
+            "{}",
+            capability["name"]
+        );
+        for (name, property) in input["properties"].as_object().unwrap() {
+            let sentence = property["description"].as_str().unwrap();
+            assert!(sentence.ends_with('.'), "{name}: {sentence}");
+        }
+    }
+}
+
+/// The shipped schema of `kind`, such as `artifact`, compiled.
+fn schema(kind: &str) -> board_validate::Schema {
+    let file = format!(".board/types/artifacts/{kind}/v1.schema.json");
+    let (_, text) = (shipped("artifacts").into_iter())
+        .find(|(path, _)| *path == file)
+        .unwrap();
+    board_validate::Schema::compile(serde_json::from_str(&text).unwrap()).unwrap()
+}
+
+/// Asserts that the schema of `kind` admits each record of `cases`, or
+/// refuses it when its case says so.
+fn admits(kind: &str, cases: &[(String, bool)]) {
+    let schema = schema(kind);
+    for (text, admitted) in cases {
+        let record: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(schema.validate(&record).is_ok(), *admitted, "{text}");
+    }
+}
+
+#[test]
+fn an_agreed_artifact_must_name_its_decision_and_a_draft_one_need_not() {
+    let agreed = json!({"state": "agreed", "agreed_by": "/projects/a/decisions/d"});
+    admits(
+        "artifact",
+        &[
+            (artifact(A, &json!({})), true),
+            (artifact(A, &json!({"state": "agreed"})), false),
+            (artifact(A, &agreed), true),
+        ],
+    );
+}
+
+#[test]
+fn an_artifact_takes_area_tags_of_lowercase_parts_and_refuses_others() {
+    let cases = [
+        ("dashboard/flows", true),
+        ("ios", true),
+        ("call-flows/step-list", true),
+        ("Dashboard/flows", false),
+        ("dashboard/", false),
+        ("dash board", false),
+        ("-flows", false),
+    ]
+    .map(|(area, admitted)| (artifact(A, &json!({"area": [area]})), admitted));
+    admits("artifact", &cases);
+}
+
+#[test]
+fn an_artifact_refuses_an_unknown_state_or_field_and_admits_each_known_one() {
+    let cases = [
+        (json!({"state": "draft"}), true),
+        (json!({"state": "shown"}), true),
+        (json!({"state": "superseded"}), true),
+        (json!({"state": "approved"}), false),
+        (json!({"for": "/changes/a"}), false),
+        (json!({"shows": ""}), false),
+        (json!({"shows": "The step list."}), true),
+    ]
+    .map(|(fields, admitted)| (artifact(A, &fields), admitted));
+    admits("artifact", &cases);
+}
+
+#[test]
+fn an_artifact_is_a_claude_ai_link_an_account_and_a_time_with_its_zone() {
+    let cases = [
+        (json!({"url": C}), true),
+        (json!({"url": "https://example.com/artifact/AbCd"}), false),
+        (json!({"url": "https://claude.ai/artifact/../AbCd"}), false),
+        (json!({"account": ACCOUNT}), false),
+        (json!({"account": {"person": "ana"}}), true),
+        (json!({"account": {}}), false),
+        (json!({"first_seen": "2026-10-31T18:20:00"}), false),
+    ]
+    .map(|(fields, admitted)| (artifact(A, &fields), admitted));
+    admits("artifact", &cases);
+}
+
+#[test]
+fn a_version_has_either_a_copy_with_its_hash_or_none_and_no_hash() {
+    let at = "2026-11-01T09:00:00Z";
+    let without_hash = |fields: &Value| {
+        let mut record: Value = serde_json::from_str(&version(at, fields)).unwrap();
+        record.as_object_mut().unwrap().remove("sha256");
+        record.to_string()
+    };
+    admits(
+        "version",
+        &[
+            (version(at, &json!({})), true),
+            (hashed(), true),
+            (without_hash(&json!({"copy": "none"})), true),
+            (without_hash(&json!({})), false),
+            (without_hash(&json!({"copy": "all"})), false),
+            (version(at, &json!({"copy": "none"})), false),
+            (version(at, &json!({"by": "session-1"})), false),
+            (version("2026-10-31T18:20:00", &json!({})), false),
+            (version(at, &json!({"version": "1/2"})), false),
+            (version(at, &json!({"pinned": true})), false),
+        ],
+    );
+}
+
+#[test]
+fn record_writes_an_artifact_whose_versions_alone_are_there_and_set_refuses_it_until_then() {
+    let board = board();
+    board.write(
+        "artifacts/A/versions/1.json",
+        &version("2026-10-31T18:20:00Z", &json!({"version": "1"})),
+    );
+    let set = ["--path", "/artifacts/A", "--shows", "The plan."];
+    let failure = board.refusal("artifacts.set", &set);
+    assert_eq!(failure["code"], "artifacts::artifact::not_found");
+    let output = given(&board, "record", &json!({"url": A, "account": ACCOUNT}));
+    assert_eq!(output["created"], true);
+    board.call("artifacts.set", &set);
 }

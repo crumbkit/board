@@ -1,15 +1,14 @@
-Record a decision under /projects/<project>/decisions/, filling in its $type, decided as now, and by from session, person and program. A call that names neither a session nor a person is refused. A project that held nothing before is still written to, with a warning that names the three nearest projects. A repeat records a second decision.
+Record a decision at /decisions/<id>, about the records refs names, filling in its $type, decided as now, and by from session, person and program. A call that names neither a session nor a person is refused. A repeat records a second decision.
 
 Usage: board call plans.decide [OPTIONS]
 
 Options:
       --alternatives <alternatives>  What was not chosen; repeat the flag for each value, or give none alone for an empty list.
-      --decides <decides>            The one board path the decision decides, such as the plan revision `/changes/<name>/plans/<id>` it approves.
+      --decides <decides>            The one record the decision decides, such as the plan revision it approves; a path without a leading / is read from the current directory.
       --decision <decision>          What was chosen.
       --person <person>              The person who decided, such as ana; give it only for a decision that person made.
       --program <program>            The program that decided, such as claude-code.
-      --project <project>            The project the decision concerns, such as `board`; the decision is written under `/projects/<project>/decisions/`.
-      --refs <refs>                  The board paths the decision concerns, such as a plan or an answer; repeat the flag for each value, or give none alone for an empty list.
+      --refs <refs>                  The records the decision concerns, its context first, such as /repos/board, a plan or an answer; each must exist; repeat the flag for each path, or give none alone for an empty list; a path without a leading / is read from the current directory, so give ./none for a path named none.
       --review [<true|false>]        Whether the owner should look at the decision, recorded as review wanted; given bare, it means true. [possible values: true, false]
       --session <session>            The deciding session, by its local_ id; give it, the person, or both.
       --urls <urls>                  The web pages the decision concerns, such as a pull request; repeat the flag for each value, or give none alone for an empty list.

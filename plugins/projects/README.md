@@ -69,8 +69,12 @@ nothing. Each path is a logical path in this board, such as
     the reference's `code`.
   - `questions` gives each open question that belongs to the project and
     that no answer names, oldest first.
-  - `decisions` and `answers` give those under the folder, newest first;
-    an answer carries its question's text.
+  - `decisions` and `answers` give those under the folder and those the
+    plans plugin filed in `/decisions/` and `/answers/`, newest first. A
+    filed decision belongs to each project it names, and a filed answer to
+    each project its question belongs to. Both folders are those of this
+    board or of the board that holds the project. An answer carries its
+    question's text.
   - `records` gives every other record that belongs to the project, such
     as a v2 task that names it, with its `type`, the `pointers` that name
     the project, and `code`, Board's code for a record under the folder
@@ -81,7 +85,7 @@ nothing. Each path is a logical path in this board, such as
   `tasks_open` and `tasks_done` over the task section, `questions`,
   `decisions`, `answers` and `records`. `last_activity` is the latest
   `asked`, `answered` or `decided` time of a plans record under the
-  folder, in UTC, or null.
+  folder or filed by the plans plugin, in UTC, or null.
 - `new --name <slug> --title <title>` writes `/projects/<name>.md` alone,
   with `--brief` as its body, `# <title>` without it. `--parent`,
   `--repositories` and `--tasks` set those fields.

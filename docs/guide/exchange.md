@@ -73,8 +73,8 @@ printf '%s\n\n%s\n' "<subject>" "<body>" | jq -Rs '{to: "board:team", text: .}' 
 ```
 
 A reply is checked the same way. When the output's `boundaries` is empty,
-no boundary covers the other board: the sender writes nothing and records a
-`plans/question/v1` for the owner. When the check refuses, the sender
+no boundary covers the other board: the sender writes nothing and files a
+question for the owner with `board plans ask`. When the check refuses, the sender
 rewrites the text and checks again.
 
 The receiver checks a request the same way, with `to` naming its own

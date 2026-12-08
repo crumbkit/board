@@ -5,6 +5,15 @@
 
 use super::*;
 
+mod answering;
+mod asking;
+mod context;
+mod deciding;
+mod digest;
+mod racing;
+mod sweeping;
+mod syncing;
+
 const INVALID: Option<&str> = Some("board::record::invalid");
 
 fn board() -> Fixture {
@@ -113,6 +122,7 @@ fn open_shows_what_the_owner_needs_to_answer() {
             "note": null,
             "mount": null,
             "context_path": null,
+            "refs": [],
             "project": "/projects/a",
             "critical": false,
         }])
@@ -205,14 +215,14 @@ fn answer_refuses_an_option_the_question_does_not_offer_and_records_one_it_does(
 }
 
 #[test]
-fn open_lists_only_questions_under_the_path_it_is_given() {
+fn open_lists_only_questions_under_the_folder_of_the_context_it_is_given() {
     let board = board();
     board
         .write("projects/a/questions/q.json", &open(&json!({})))
         .write("projects/ab/questions/q.json", &open(&json!({})));
     for path in ["/projects/a", "/projects/a/"] {
         assert_eq!(
-            listed(&board, &["--path", path]).0,
+            listed(&board, &["--context", path]).0,
             ["/projects/a/questions/q"],
             "{path}"
         );
@@ -258,10 +268,14 @@ fn a_question_whose_only_fault_is_a_dangling_reference_is_listed_and_an_invalid_
 }
 
 #[test]
-fn a_question_asked_at_a_time_python_cannot_read_is_unreadable_and_one_with_a_lowercase_z_is_listed()
+fn a_question_asked_at_hour_24_is_unreadable_and_ones_at_a_leap_second_or_with_a_lowercase_z_are_listed()
  {
     let board = board();
     board
+        .write(
+            "projects/a/questions/late.json",
+            &question("open", "2026-12-31T24:00:00Z", &json!({})),
+        )
         .write(
             "projects/a/questions/leap.json",
             &question("open", "2026-12-31T23:59:60Z", &json!({})),
@@ -271,7 +285,10 @@ fn a_question_asked_at_a_time_python_cannot_read_is_unreadable_and_one_with_a_lo
             &question("open", "2026-10-01t09:00:00z", &json!({})),
         );
     let (paths, output) = listed(&board, &[]);
-    assert_eq!(paths, ["/projects/a/questions/lower"]);
+    assert_eq!(
+        paths,
+        ["/projects/a/questions/lower", "/projects/a/questions/leap"]
+    );
     assert_eq!(output["unreadable"], 1);
 }
 
@@ -289,8 +306,8 @@ fn a_mounted_question_of_another_shape_is_unreadable_and_a_mounted_question_of_t
             question("open", "2026-10-01", &json!({})),
         ),
         (
-            "projects/m/questions/offset.json",
-            question("open", "2026-10-01T09:00:00+0000", &json!({})),
+            "projects/m/questions/words.json",
+            question("open", "yesterday", &json!({})),
         ),
         (
             "projects/m/questions/strings.json",
@@ -614,40 +631,6 @@ fn a_question_is_open_or_withdrawn_and_names_an_asking_session_or_person() {
     );
 }
 
-/// The input `plans.ask` takes to ask "Ship it?" in project `a` as `by`.
-fn asking(by: &Value) -> String {
-    json!({"project": "a", "question": {"question": "Ship it?", "by": by}}).to_string()
-}
-
-/// `plans.ask` refuses a question whose `by` names only a program, and its
-/// text lists the refused line with the field at fault. The twin asked by
-/// a person is filed, and `plans.open` lists it with `person` and no
-/// `session`.
-#[test]
-fn ask_lists_the_line_its_schema_refuses_and_files_the_twin_a_person_asked() {
-    let board = board();
-    let refused = board.run_with(
-        &["call", "plans.ask"],
-        &asking(&json!({"program": "codex"})),
-    );
-    let stderr = text(&refused.stderr);
-    assert_eq!(refused.code, 1, "{stderr}");
-    assert!(
-        stderr.contains("line 1: board::record::invalid:"),
-        "{stderr}"
-    );
-    assert!(stderr.contains("\"/by\""), "{stderr}");
-    let filed = board.run_with(
-        &["--json", "call", "plans.ask"],
-        &asking(&json!({"person": "ana"})),
-    );
-    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
-    let (_, output) = listed(&board, &[]);
-    let question = &output["questions"][0];
-    assert_eq!(question["person"], json!("ana"), "{output}");
-    assert_eq!(question.get("session"), None, "{output}");
-}
-
 /// A `plans/answer/v1` record of the question at `question`, with `fields`.
 fn answer(question: &str, fields: &Value) -> String {
     record(
@@ -753,114 +736,6 @@ fn open_returns_the_change_a_question_blocks_and_the_work_in_words() {
     assert_eq!(question["blocked_work"], "the release");
 }
 
-/// The questions the migration tests hold, by name.
-fn questions_to_migrate(board: &Fixture) {
-    let cases = [
-        ("exact", json!({"blocks": "/changes/c"})),
-        ("within", json!({"blocks": "the merge of /changes/c."})),
-        ("prose", json!({"blocks": "the release"})),
-        ("two", json!({"blocks": "/changes/c and /changes/d"})),
-        ("none", json!({})),
-        ("list", json!({"blocks": ["the release"]})),
-        (
-            "held",
-            json!({"blocks": "the release", "blocked_work": "other words"}),
-        ),
-    ];
-    for (name, fields) in cases {
-        board.write(&format!("projects/a/questions/{name}.json"), &open(&fields));
-    }
-}
-
-fn stored(board: &Fixture, name: &str) -> Value {
-    serde_json::from_str(&board.read(&format!("projects/a/questions/{name}.json"))).unwrap()
-}
-
-#[test]
-fn migrate_lists_what_it_would_do_and_writes_nothing_without_apply() {
-    let board = with_changes();
-    questions_to_migrate(&board);
-    board.committing();
-    let before = board.head();
-    let dry = board.call("plans.migrate", &[]);
-    assert_eq!(dry["applied"], false);
-    assert_eq!(
-        dry["rewritten"],
-        json!([
-            "/projects/a/questions/prose",
-            "/projects/a/questions/two",
-            "/projects/a/questions/within",
-        ])
-    );
-    assert_eq!(
-        (&dry["total"], &dry["truncated"], &dry["referenced"]),
-        (&json!(3), &json!(false), &json!(1))
-    );
-    let unread = dry["unread"].as_array().unwrap();
-    let named: Vec<(&str, &str)> = (unread.iter())
-        .map(|each| {
-            (
-                each["path"].as_str().unwrap(),
-                each["code"].as_str().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        named,
-        [
-            ("/projects/a/questions/held", "plans::migrate::unread"),
-            ("/projects/a/questions/list", "plans::migrate::unread"),
-        ]
-    );
-    assert_eq!(board.head(), before);
-    assert_eq!(stored(&board, "prose")["blocks"], "the release");
-}
-
-#[test]
-fn migrate_with_apply_writes_one_bulk_commit_and_a_second_apply_writes_nothing() {
-    let board = with_changes();
-    questions_to_migrate(&board);
-    board.committing();
-    let before = board.head();
-    let applied = board.call("plans.migrate", &["--apply", "true"]);
-    assert_eq!(
-        (&applied["applied"], &applied["total"]),
-        (&json!(true), &json!(3))
-    );
-    assert_eq!(board.board.head().unwrap().parents, [before]);
-    assert!(
-        board
-            .message()
-            .ends_with("\n\nBoard-Bulk: migrate questions"),
-        "{}",
-        board.message()
-    );
-    let within = stored(&board, "within");
-    assert_eq!(within["blocks"], "/changes/c");
-    assert_eq!(within["blocked_work"], "the merge of /changes/c.");
-    let prose = stored(&board, "prose");
-    assert_eq!(prose.get("blocks"), None);
-    assert_eq!(prose["blocked_work"], "the release");
-    let two = stored(&board, "two");
-    assert_eq!(two.get("blocks"), None);
-    assert_eq!(two["blocked_work"], "/changes/c and /changes/d");
-    assert_eq!(stored(&board, "exact")["blocks"], "/changes/c");
-    assert_eq!(stored(&board, "held")["blocks"], "the release");
-    assert_eq!(stored(&board, "list")["blocks"], json!(["the release"]));
-    let checked = board.checked("/projects/a/questions");
-    for name in ["exact", "within", "prose", "two", "none"] {
-        assert_eq!(
-            checked[&format!("/projects/a/questions/{name}")],
-            None,
-            "{name}"
-        );
-    }
-    let head = board.head();
-    let again = board.call("plans.migrate", &["--apply", "true"]);
-    assert_eq!(again["total"], 0);
-    assert_eq!(board.head(), head);
-}
-
 #[test]
 fn a_decision_whose_ref_names_a_check_after_a_path_that_exists_checks_clean_and_its_twin_dangles() {
     let board = board();
@@ -911,120 +786,6 @@ fn a_decision_whose_ref_names_a_check_after_a_path_that_exists_checks_clean_and_
     }
 }
 
-/// The data `board --json` with `arguments` and `stdin` prints, after it
-/// exits 0.
-fn decided(board: &Fixture, arguments: &[&str], stdin: &str) -> Value {
-    let arguments: Vec<&str> = std::iter::once("--json")
-        .chain(arguments.iter().copied())
-        .collect();
-    let output = board.run_with(&arguments, stdin);
-    assert_eq!(output.code, 0, "{}", text(&output.stdout));
-    json(&output)["data"]["output"].clone()
-}
-
-/// `board plans decide` with flags writes one decision under the project,
-/// each repeated `--alternatives` an item, `--review` given bare recorded
-/// as wanted, and its text output says where.
-#[test]
-fn plans_decide_records_a_decision_from_its_flags() {
-    let board = board();
-    board.write("projects/a/questions/q.json", &open(&json!({})));
-    let output = decided(
-        &board,
-        &[
-            "plans",
-            "decide",
-            "--project",
-            "a",
-            "--decision",
-            "Ship it.",
-            "--why",
-            "It is ready.",
-            "--session",
-            "local_0a1b",
-            "--alternatives",
-            "Wait.",
-            "--alternatives",
-            "Drop it.",
-            "--review",
-        ],
-        "",
-    );
-    let path = output["path"].as_str().unwrap();
-    assert!(path.starts_with("/projects/a/decisions/"), "{output}");
-    assert_eq!(output.get("warning"), None, "{output}");
-    let stored: Value = serde_json::from_str(&board.read(&format!("{}.json", &path[1..]))).unwrap();
-    assert_eq!(
-        (
-            &stored["$type"],
-            &stored["by"],
-            &stored["alternatives"],
-            &stored["review"]
-        ),
-        (
-            &json!("plans/decision/v1"),
-            &json!({"session": "local_0a1b"}),
-            &json!(["Wait.", "Drop it."]),
-            &json!("wanted")
-        )
-    );
-    assert_eq!(board.checked(path), codes(&[(path, None)]));
-    let printed = board.run(&[
-        "plans",
-        "decide",
-        "--project",
-        "a",
-        "--decision",
-        "Ship it.",
-        "--why",
-        "It is ready.",
-        "--person",
-        "pat",
-    ]);
-    assert_eq!(printed.code, 0, "{}", text(&printed.stderr));
-    assert!(
-        text(&printed.stdout).contains("Recorded /projects/a/decisions/"),
-        "{}",
-        text(&printed.stdout)
-    );
-}
-
-/// `board plans decide` reads JSON on stdin when no flag is given, lists
-/// and all, and a call that names no author is refused with the decide's
-/// code.
-#[test]
-fn plans_decide_reads_its_input_on_stdin_and_refuses_one_with_no_author() {
-    let board = board();
-    board.write("projects/a/questions/q.json", &open(&json!({})));
-    let input = json!({
-        "project": "a",
-        "decision": "Ship it.",
-        "why": "It is ready.",
-        "person": "pat",
-        "alternatives": ["Wait."],
-        "refs": ["/projects/a/questions/q"],
-    });
-    let output = decided(&board, &["plans", "decide"], &input.to_string());
-    let path = output["path"].as_str().unwrap();
-    let stored: Value = serde_json::from_str(&board.read(&format!("{}.json", &path[1..]))).unwrap();
-    assert_eq!(
-        (&stored["alternatives"], &stored["refs"]),
-        (&json!(["Wait."]), &json!(["/projects/a/questions/q"]))
-    );
-    let refused = board.refusal(
-        "plans.decide",
-        &[
-            "--project",
-            "a",
-            "--decision",
-            "Ship it.",
-            "--why",
-            "It is ready.",
-        ],
-    );
-    assert_eq!(refused["code"], "plans::decide::no_author", "{refused}");
-}
-
 /// What `board plans decide -h` prints, against its golden file.
 #[test]
 fn plans_decide_help_prints_its_golden_page() {
@@ -1033,48 +794,6 @@ fn plans_decide_help_prints_its_golden_page() {
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let golden = include_str!("../help/examples/plugins/board-plans-decide-h.txt");
     assert_eq!(text(&output.stdout), golden);
-}
-
-/// The session a command-line put fills `by` from.
-const SESSION: (&str, &str) = ("BOARD_SESSION", "local_84ccdcef-4c52");
-
-#[test]
-fn put_fills_a_questions_by_asked_and_status_from_its_session_and_time() {
-    let board = board();
-    let question = json!({"$type": "plans/question/v1", "question": "Which way?"});
-    let arguments = ["--json", "put", "/projects/a/questions/q"];
-    let output = board.run_inheriting(&arguments, &question.to_string(), &[SESSION]);
-    assert_eq!(output.code, 0, "{}", text(&output.stderr));
-    let written: Value = serde_json::from_str(&board.read("projects/a/questions/q.json")).unwrap();
-    assert_eq!(written["by"], json!({"session": "local_84ccdcef-4c52"}));
-    assert_eq!(written["status"], json!("open"));
-    assert!(board_model::moment(written["asked"].as_str().unwrap()).is_some());
-    let report = json(&output);
-    let filled: Vec<&str> = (report["data"]["filled"].as_array().unwrap().iter())
-        .map(|filled| filled["pointer"].as_str().unwrap())
-        .collect();
-    assert_eq!(filled, ["/by", "/asked", "/status"]);
-}
-
-#[test]
-fn put_with_no_session_refuses_a_question_with_no_by_as_before() {
-    let board = board();
-    let question = json!({"$type": "plans/question/v1", "question": "Which way?"});
-    let output = board.run_with(&["put", "/projects/a/questions/q"], &question.to_string());
-    assert_eq!(output.code, 1, "{}", text(&output.stderr));
-    assert!(text(&output.stderr).contains("board::record::invalid"));
-    assert!(
-        text(&output.stderr).contains("board put could not fill /by: the put has no session"),
-        "{}",
-        text(&output.stderr)
-    );
-    let host = ("CLAUDE_CODE_HOST_SESSION_ID", "local_9ba41ad4");
-    let output = board.run_inheriting(
-        &["put", "/projects/a/questions/q"],
-        &question.to_string(),
-        &[host],
-    );
-    assert_eq!(output.code, 0, "{}", text(&output.stderr));
 }
 
 #[test]
@@ -1116,56 +835,6 @@ fn put_refuses_a_misspelt_field_whose_right_spelling_the_record_lacks() {
     assert!(
         stderr.contains("board put kept /alternative, which its type does not name, since it is one edit from /alternatives, which the record lacks; rename it"),
         "{stderr}"
-    );
-}
-
-/// A question `plans.ask` files and `plans.answer` answers is named with
-/// its answer on stderr by `board get`, which prints the question's stored
-/// bytes, still `open`, on stdout.
-#[test]
-fn get_of_a_question_that_plans_answer_answered_names_the_answer() {
-    let board = board();
-    let options = json!([{"id": "ship", "text": "Ship it."}]);
-    let asking = json!({
-        "project": "a",
-        "question": {"question": "Ship it?", "by": {"person": "ana"}, "options": options},
-    });
-    let filed = board.run_with(&["--json", "call", "plans.ask"], &asking.to_string());
-    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
-    let path = json(&filed)["data"]["output"]["path"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let unanswered = board.run(&["get", &path]);
-    assert_eq!(
-        text(&unanswered.stderr),
-        format!(
-            "{path}: no answer at {}; run board refs {path} to find an answer at another path\n",
-            path.replace("/questions/", "/answers/")
-        )
-    );
-    let answered = board.call(
-        "plans.answer",
-        &[
-            "--path",
-            &path,
-            "--option",
-            "ship",
-            "--words",
-            "Ship it today.",
-        ],
-    );
-    let shown = board.run(&["get", &path]);
-    assert_eq!(shown.code, 0, "{}", text(&shown.stderr));
-    let stored: Value = serde_json::from_slice(&shown.stdout).unwrap();
-    assert_eq!(stored["status"], "open", "the stored status stays open");
-    assert_eq!(
-        text(&shown.stderr),
-        format!(
-            "{path}: answered by {} ({}): ship, \"Ship it today.\"\n",
-            answered["answer"].as_str().unwrap(),
-            answered["answered"].as_str().unwrap()
-        )
     );
 }
 
@@ -1227,15 +896,8 @@ fn answering_again_with_the_same_option_and_words_succeeds_and_another_answer_re
     assert_eq!(earlier.len(), 2);
     assert_eq!(earlier[0]["words"], "Stay.");
     assert_eq!(earlier[1]["words"], "Stay put.");
-    // `open` still leaves the question out, and `get` names the newest answer.
     let (paths, _) = listed(&board, &[]);
     assert!(paths.is_empty(), "{paths:?}");
-    let shown = board.run(&["get", question]);
-    assert!(
-        text(&shown.stderr).contains("a, \"Go.\""),
-        "{}",
-        text(&shown.stderr)
-    );
 }
 
 #[test]
@@ -1247,110 +909,4 @@ fn open_and_waiting_read_a_question_alike_when_it_holds_an_id() {
     let files = ["projects/a/questions/q.json", "projects/a/decisions/d.json"];
     board.reads_alike_with_ids(&files, "plans.open", &[]);
     board.reads_alike_with_ids(&files, "plans.waiting", &[]);
-}
-
-/// `board plans ask --project a --stdin` with the question on stdin,
-/// nested or flat, files it, and stderr names the stdin fields Board merged
-/// with the flag.
-#[test]
-fn plans_ask_with_a_project_flag_and_the_stdin_flag_reads_the_question_from_stdin_nested_or_flat() {
-    let board = board();
-    let nested = json!({"question": {"question": "Ship it?", "by": {"session": "local_0a1b"}}});
-    let filed = board.run_with(
-        &["--json", "plans", "ask", "--project", "a", "--stdin"],
-        &nested.to_string(),
-    );
-    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
-    assert_eq!(json(&filed)["data"]["output"]["outcome"], "filed");
-    assert!(
-        text(&filed.stderr)
-            .contains("note: Board merged stdin's field question with the flag --project\n"),
-        "{}",
-        text(&filed.stderr)
-    );
-    let flat = json!({"question": "Ship it now?", "by": {"session": "local_0a1b"}});
-    let filed = board.run_with(
-        &["--json", "plans", "ask", "--project", "a", "--stdin"],
-        &flat.to_string(),
-    );
-    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
-    let output = json(&filed);
-    assert_eq!(output["data"]["output"]["outcome"], "filed", "{output}");
-    assert!(
-        text(&filed.stderr).contains(
-            "plans.ask read the top-level fields by and question as the question's fields"
-        ),
-        "{}",
-        text(&filed.stderr)
-    );
-    let (paths, _) = listed(&board, &[]);
-    assert_eq!(paths.len(), 2, "{paths:?}");
-}
-
-/// `plans.ask` and `plans.decide` in a project with no record still write,
-/// and warn with `plans::project::no_record`, naming `board projects new`;
-/// once /projects/a.md holds the project, neither warns.
-#[test]
-fn ask_and_decide_warn_when_the_project_has_no_record_and_not_once_it_has_one() {
-    let board = Fixture::enabling(&["plans", "projects"]);
-    let ask = json!({"project": "a", "question": {"question": "Which way?",
-        "by": {"session": "local_0a1b"}}});
-    let decide = [
-        "--json",
-        "plans",
-        "decide",
-        "--project",
-        "a",
-        "--decision",
-        "Ship it.",
-        "--why",
-        "It is ready.",
-        "--session",
-        "local_0a1b",
-    ];
-    for recorded in [false, true] {
-        if recorded {
-            board.write(
-                "projects/a.md",
-                "---\n$type: projects/project/v1\ntitle: A\nstatus: active\n---\n",
-            );
-        }
-        let asked = board.run_with(
-            &["--json", "call", "plans.ask", "--stdin"],
-            &ask.to_string(),
-        );
-        let decided = board.run_with(&decide, "");
-        for (name, output) in [("ask", &asked), ("decide", &decided)] {
-            assert_eq!(output.code, 0, "{name}: {}", text(&output.stdout));
-            let stderr = text(&output.stderr);
-            let warned = stderr.contains("plans::project::no_record");
-            assert_eq!(warned, !recorded, "{name}, recorded {recorded}: {stderr}");
-            if warned {
-                assert!(stderr.contains("board projects new --name a"), "{stderr}");
-            }
-        }
-    }
-}
-
-/// A board that does not enable projects gets no `plans::project::no_record`
-/// warning, because its fix, `board projects new`, would be refused there;
-/// its twin that enables projects is warned.
-#[test]
-fn ask_warns_of_a_missing_project_record_only_on_a_board_that_enables_projects() {
-    let ask = json!({"project": "a", "question": {"question": "Which way?",
-        "by": {"session": "local_0a1b"}}});
-    for (plugins, warned) in [(["plans", "tasks"], false), (["plans", "projects"], true)] {
-        let board = Fixture::enabling(&plugins);
-        let asked = board.run_with(
-            &["--json", "call", "plans.ask", "--stdin"],
-            &ask.to_string(),
-        );
-        assert_eq!(asked.code, 0, "{}", text(&asked.stdout));
-        let stderr = text(&asked.stderr);
-        assert_eq!(
-            stderr.contains("plans::project::no_record"),
-            warned,
-            "{plugins:?}: {stderr}"
-        );
-    }
 }

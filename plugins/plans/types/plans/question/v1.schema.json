@@ -1,0 +1,176 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Option": {
+      "additionalProperties": false,
+      "description": "One answer the owner may give. An answer's `choice` and the question's\n`recommendation` name it by `id`.",
+      "properties": {
+        "id": {
+          "description": "The option's name, unique among the question's options.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "text": {
+          "description": "What choosing the option means, in words the owner reads.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "properties": {
+        "by": {
+          "anyOf": [
+            {
+              "required": [
+                "session"
+              ]
+            },
+            {
+              "required": [
+                "person"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "description": "`plans/question/v1`: a question an agent session needs the owner to answer.\n\nIt lives in a `questions/` folder, such as `/questions/<id>`. `<id>` is a\nsortable UTC time and a short suffix, such as `20261024T1830Z-4f1c`. Its\nanswer lives in the `answers/` folder beside it, with the same id. Never\nput a secret value in a question.",
+  "properties": {
+    "$type": {
+      "const": "plans/question/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "also_by": {
+      "default": [],
+      "description": "The other sessions that asked the same question, which `plans.ask`\nmerged into it, so the answer can be sent to each of them too.",
+      "items": {
+        "$ref": "#/$defs/Actor"
+      },
+      "type": "array"
+    },
+    "asked": {
+      "description": "When the question was asked.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "blocked_work": {
+      "description": "What cannot proceed, in words, when no change names it or the change\nneeds more detail.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "blocks": {
+      "description": "The change or task that cannot proceed until the question is\nanswered. `plans.open` puts a question first while this work is\nstill going.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": [
+        "changes/change/v1",
+        "changes/change/v2",
+        "changes/change/v3",
+        "tasks/task/v2",
+        "tasks/task/v3"
+      ]
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who asked: the asking session, or the person who asked without one,\nso the answer can be sent back."
+    },
+    "context_path": {
+      "description": "A Markdown file in the board that holds long background.",
+      "format": "board-ref",
+      "type": "string"
+    },
+    "mount": {
+      "description": "The mount of the repository the question concerns, such as\n`/repos/board`, when there is one.",
+      "format": "board-ref",
+      "type": "string"
+    },
+    "note": {
+      "description": "What the asker did not know, such as details nobody has written down\nyet.",
+      "type": "string"
+    },
+    "options": {
+      "default": [],
+      "description": "The answers the owner may choose from.",
+      "items": {
+        "$ref": "#/$defs/Option"
+      },
+      "type": "array"
+    },
+    "question": {
+      "description": "What the owner is asked.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "recommendation": {
+      "description": "The `id` of the option the asker recommends.",
+      "type": "string"
+    },
+    "status": {
+      "description": "`open` while the question stands, and `withdrawn` when it no longer\nmatters. A question is answered when a `plans/answer/v1` names it in\n`question`; its status stays `open`.",
+      "enum": [
+        "open",
+        "withdrawn"
+      ],
+      "type": "string"
+    },
+    "why": {
+      "description": "Why the asker recommends it.",
+      "type": "string"
+    },
+    "withdrawn_reason": {
+      "description": "Why the question was withdrawn, as `plans.withdraw` records it.",
+      "minLength": 1,
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "$type",
+    "question",
+    "by",
+    "asked",
+    "status"
+  ],
+  "title": "QuestionRecord",
+  "type": "object",
+  "x-board-folder": "/questions/",
+  "x-board-goes-with-whole": true
+}

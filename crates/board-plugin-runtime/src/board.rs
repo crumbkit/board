@@ -156,6 +156,22 @@ fn board(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
+    /// Queues a check that nothing is at `path` when the queued writes
+    /// commit. A file there refuses them all as stale, so a plugin that
+    /// wrote because it read no record there writes nothing once one lands.
+    /// The check expects none, so it never removes a file.
+    fn absent(
+        #[starlark(require = pos)] path: &str,
+        eval: &mut Evaluator<'_, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        let bridge = host::<Bridge>(eval)?;
+        (bridge.setup.reach.read(path)).map_err(|error| bridge.reach(&error))?;
+        bridge.queue(
+            json!({"path": path, "expect": "none", "remove": true, "ignore_unmatch": true}),
+        )?;
+        Ok(NoneType)
+    }
+
     /// What a record at `into` stores to name `target`, a record or file:
     /// `{path, foreign, written}`. When `path` is a foreign ref the record's
     /// tree lacks, the ref is queued as a write, which any plugin may make,
@@ -176,7 +192,8 @@ fn board(builder: &mut GlobalsBuilder) {
         let planned = answered(bridge, bridge.ask(ask)?)?;
         let mut written = planned["written"].as_bool().unwrap_or(false);
         if let Some(line) = planned.get("line").filter(|line| !line.is_null()) {
-            let queued = (bridge.writes.borrow().iter()).any(|held| held["path"] == line["path"]);
+            let queued = (bridge.writes.borrow().iter())
+                .any(|held| held["path"] == line["path"] && held.get("remove").is_none());
             if queued {
                 written = false;
             } else {

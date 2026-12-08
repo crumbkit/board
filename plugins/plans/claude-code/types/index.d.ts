@@ -12,6 +12,8 @@ export type Question = {
   person?: string
   /** The other sessions that asked the same question, each of which waits for its answer too. */
   also_asked?: string[]
+  /** The records the question concerns, its context first; absent from a board whose questions hold none. */
+  refs?: string[]
   options: Option[]
   recommendation: string | null
   /** The change the question holds up, by its path. */

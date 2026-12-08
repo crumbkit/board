@@ -10,15 +10,9 @@ opens the board again without them, so a plugin's write is checked as given.
 ## Fills
 
 A built-in plugin declares its fills with `Plugin::fills`, by type and
-top-level field. A fill never replaces a field the record holds.
-
-| Type | Field | Filled with |
-| --- | --- | --- |
-| `plans/question/v1` | `by` | `{"session": <id>}` |
-| `plans/question/v1` | `asked` | the put's time, in UTC to the second |
-| `plans/question/v1` | `status` | `open` |
-| `plans/decision/v1` | `by` | `{"session": <id>}` |
-| `plans/decision/v1` | `decided` | the put's time |
+top-level field. A fill never replaces a field the record holds. It gives the
+calling session, the put's time in UTC to the second, or a fixed value. No
+plugin built into Board declares one now.
 
 The session is `BOARD_SESSION`, or else `CLAUDE_CODE_HOST_SESSION_ID`. Each
 is used only when it is `local_` then lowercase hex and `-`, so an invalid

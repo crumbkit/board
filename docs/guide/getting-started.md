@@ -147,25 +147,24 @@ board --personal projects show --path /projects/my-first-project.md
 - The project's plan goes in the body of its record.
 - To write it, type in Claude Code: "Write this plan in the body of
   /projects/my-first-project.md: ..."
-- A decision is a `plans/decision/v1` under `/projects/<project>/decisions/`.
-- A question waiting on a person is a `plans/question/v1` under
-  `/projects/<project>/questions/`.
-- `by.person` names who decided or asked, as a lowercase name or an email.
+- A decision is a `plans/decision/v1` under `/decisions/`.
+- A question waiting on a person is a `plans/question/v2` under `/questions/`.
+- `--refs` names what each one concerns, such as the project.
+- `--person` names who decided or asked, as a lowercase name or an email.
 
 Record a decision, ask a question and answer it:
 
 ```sh
 cd ~/board
 me=$(git config --global user.email)
-now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-echo '{"$type": "plans/decision/v1", "decision": "The project keeps one list.", "why": "One list is easier to review.", "refs": ["/projects/my-first-project.md"], "by": {"person": "'"$me"'"}, "decided": "'"$now"'"}' | board --personal put --new --var project=my-first-project
-question=$(echo '{"project": "my-first-project", "question": {"question": "Who reviews the list each month?", "options": [{"id": "a", "text": "Me"}, {"id": "b", "text": "The team"}], "by": {"person": "'"$me"'"}}}' | board --personal --json call plans.ask | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
-board --personal plans open --path /projects/my-first-project
+board --personal plans decide --refs /projects/my-first-project --decision 'The project keeps one list.' --why 'One list is easier to review.' --person "$me"
+question=$(board --personal --json plans ask --refs /projects/my-first-project --question 'Who reviews the list each month?' --option 'a=Me' --option 'b=The team' --person "$me" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
+board --personal plans open --context /projects/my-first-project
 board --personal plans answer --path "$question" --option a --words 'Me, on the first Monday.'
-board --personal plans open --path /projects/my-first-project
+board --personal plans open --context /projects/my-first-project
 ```
 
-- The block reads the question's path from the JSON that `plans.ask` prints.
+- The block reads the question's path from the JSON that `plans ask` prints.
 - `plans open` lists the questions still waiting.
 - `plans answer` records the option you chose and your words.
 - After the answer, `plans open` lists no question.
