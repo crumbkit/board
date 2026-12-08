@@ -57,19 +57,30 @@ def answered(rows, named):
     found = [(row, answer) for row in rows for answer in naming(named, row)]
     return sorted(found, key = lambda pair: -given_at(pair[1]))
 
+def beyond(wanted, question):
+    """Those of `wanted`, things as `subjects` gives them, that `question`
+    does not concern. A question about a whole record concerns each part of
+    it, and one about a part only that part."""
+    held = subjects(question)
+    return [(path, of) for path, of in wanted if (path, "") not in held and (path, of) not in held]
+
+def newest(wanted, pairs):
+    """Those of `pairs`, answered questions with their answers, that count
+    for one of `wanted`, and those of `wanted` that none concerns. The first
+    pair that concerns a thing is taken for it."""
+    left = wanted
+    used = []
+    for question, answer in pairs:
+        rest = beyond(left, question)
+        if len(rest) < len(left):
+            used.append((question, answer))
+            left = rest
+    return used, left
+
 def settling(wanted, pairs):
     """Those of `pairs`, answered questions in the words of another with
     their answers, that together concern each of `wanted`, what that other
     concerns as `subjects` gives it; none when something is left, or nothing
-    is wanted. The first pair that concerns a thing is taken for it. A
-    question about a whole record concerns each part of it, and one about a
-    part only that part."""
-    left = list(wanted)
-    used = []
-    for question, answer in pairs:
-        held = subjects(question)
-        rest = [(path, of) for path, of in left if (path, "") not in held and (path, of) not in held]
-        if len(rest) < len(left):
-            used.append((question, answer))
-            left = rest
+    is wanted."""
+    used, left = newest(wanted, pairs)
     return [] if left else used

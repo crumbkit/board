@@ -67,12 +67,14 @@ other record it concerns, such as a plan, a task or an answer.
 
    - `filed`: it wrote `/questions/<id>`.
    - `merged`: an open question already asks this, and you now wait on it.
-     It may concern only some of your `--refs`, so ask again once it is
-     answered.
+     When its answer will not be about all your `--refs`, `line` names the
+     rest and gives the answers the owner already gave about them. Act on
+     those, and ask about what has no answer as `line` says.
    - `answered`: the owner already answered about everything your `--refs`
      name. Act on the `answer` it returns and ask nothing. When that took
      several answers there is no `answer`, and `line` gives each one with
-     what it is about. Act on each for that alone.
+     what it is about, the newest first. For each thing, act on the newest
+     answer about it.
 
 3. List the questions still waiting for an answer, the most urgent first:
 
