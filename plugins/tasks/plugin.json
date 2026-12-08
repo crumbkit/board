@@ -128,6 +128,45 @@
               "total"
             ]
           },
+          "unreadable": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The tasks of the repos read that are in no section, because Board or this plugin cannot read them, whatever the tag, context or owner asked for. At most 20 are named, and `board check <path>` says what is wrong.",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "A task that cannot be read.",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "format": "board-path",
+                      "pattern": "^/"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Board's code, or tasks::task::not_task when Board reads it and a field holds what this plugin cannot read."
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "code"
+                  ]
+                },
+                "description": "The first of them."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "tasks",
+              "total"
+            ]
+          },
           "repos": {
             "type": "array",
             "items": {
@@ -168,6 +207,7 @@
           "stale",
           "held",
           "without_context",
+          "unreadable",
           "repos",
           "cross_repo"
         ],
@@ -481,12 +521,52 @@
               "unreadable",
               "other_context"
             ]
+          },
+          "unreadable": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The queued tasks that `skipped.unreadable` counts, in the queue's order; one that is not there has the code tasks::task::not_found. At most 20 are named, and `board check <path>` says what is wrong.",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "A task that cannot be read.",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "format": "board-path",
+                      "pattern": "^/"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Board's code, or tasks::task::not_task when Board reads it and a field holds what this plugin cannot read."
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "code"
+                  ]
+                },
+                "description": "The first of them."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "tasks",
+              "total"
+            ]
           }
         },
         "required": [
           "tasks",
           "total",
-          "skipped"
+          "skipped",
+          "unreadable"
         ]
       },
       "annotations": {
@@ -596,6 +676,45 @@
               }
             },
             "description": "Each `after` or `parent`, as written, that names a task in another repo, which is not followed."
+          },
+          "unreadable": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The tasks of the repos read that are in no tree, because Board or this plugin cannot read them. At most 20 are named, and `board check <path>` says what is wrong.",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "A task that cannot be read.",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "format": "board-path",
+                      "pattern": "^/"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Board's code, or tasks::task::not_task when Board reads it and a field holds what this plugin cannot read."
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "code"
+                  ]
+                },
+                "description": "The first of them."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "tasks",
+              "total"
+            ]
           }
         },
         "required": [
@@ -604,7 +723,8 @@
           "total",
           "repos",
           "cycles",
-          "cross_repo"
+          "cross_repo",
+          "unreadable"
         ],
         "$defs": {
           "Actor": {
@@ -750,7 +870,7 @@
     },
     {
       "name": "add",
-      "description": "Write a new open task to tasks/<slug>.md in the repo the caller's remote routes to, and say in `about` which repo took it. --context names each record the task belongs to and is needed; --repo / needs --reason. It sets reviewed and pushes nothing.",
+      "description": "Write a new open task to tasks/<slug>.md in the repo the caller's remote routes to, and say in `about` which repo took it. --context names each record the task belongs to and is needed; --repo / needs --reason, and a git repository without an origin needs --repo or --remote. It sets reviewed and pushes nothing.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -774,7 +894,7 @@
               "format": "board-path",
               "pattern": "^/"
             },
-            "description": "Each record the task belongs to, such as /projects/garden.md, by its path in this board; at least one. A record outside the task's repo is stored as a foreign ref."
+            "description": "Each record the task belongs to, such as /projects/garden.md, by its path in this board; at least one. The folder beside a record, such as /projects/garden, names the record. A record outside the task's repo is stored as a foreign ref."
           },
           "due": {
             "type": "string",
@@ -1004,7 +1124,7 @@
               "pattern": "^/"
             },
             "minItems": 1,
-            "description": "Every record the task belongs to, replacing those it names, by path in this board."
+            "description": "Every record the task belongs to, replacing those it names, by path in this board, as add takes them."
           }
         },
         "required": [
@@ -1822,7 +1942,7 @@
     },
     {
       "name": "sync",
-      "description": "Merge each notes repo with its remote and push it, then move this board's mount to it. A repo that fails is listed with its code, and the others go on. No other call fetches or pushes.",
+      "description": "Merge each notes repo with its remote and push it, then move this board's mount to it: every notes repo this board mounts, or those --repo or --remote chooses. When one fails the others go on, and the call is then refused, naming each. No other call fetches or pushes.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1832,12 +1952,12 @@
             "type": "string",
             "format": "board-path",
             "pattern": "^/",
-            "description": "One notes repo, by its mount path such as /repos/notes-personal; the caller's git remote chooses the repos when left out."
+            "description": "One notes repo, by its mount path such as /repos/notes-personal."
           },
           "remote": {
             "type": "string",
             "minLength": 1,
-            "description": "A git remote, or owner/name, to choose the repos by in place of the origin of the directory board was started in."
+            "description": "A git remote, or owner/name: the personal notes repo and each that covers it. Without repo and remote, every notes repo this board mounts, wherever board was started."
           },
           "push": {
             "type": "boolean",
@@ -1853,39 +1973,15 @@
           "repos": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "description": "A notes repo.",
-              "properties": {
-                "repo": {
-                  "type": "string",
-                  "format": "board-path",
-                  "pattern": "^/"
-                },
-                "code": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Board's code for why it was not synced or its mount not moved; null when both were."
-                }
-              },
-              "required": [
-                "repo",
-                "code"
-              ]
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
             },
-            "description": "By path."
-          },
-          "failed": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "How many have a code."
+            "description": "Each one synced, by path."
           }
         },
         "required": [
-          "repos",
-          "failed"
+          "repos"
         ]
       },
       "annotations": {
@@ -2071,6 +2167,19 @@
         "--json"
       ],
       "directory": "clone",
+      "timeout": 10
+    },
+    "caller": {
+      "program": "sh",
+      "args": [
+        "-c",
+        "git -C \"$BOARD_CALLER_DIR\" rev-parse --show-toplevel && git -C \"$1\" rev-parse --show-toplevel",
+        "sh",
+        {
+          "name": "root",
+          "kind": "path"
+        }
+      ],
       "timeout": 10
     },
     "pin": {

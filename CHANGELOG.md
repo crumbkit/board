@@ -468,21 +468,27 @@
   - A task belongs to one or more records, such as a project, which its new
     field `context` names. `tasks add` needs `--context`, repeated for each,
     and `tasks available --context <record>` keeps the tasks that belong to a
-    record or to a project under it. `without_context` lists the rest.
+    record or to a project under it. `without_context` lists the rest. A
+    project's folder names its record, and one without a record is refused
+    with `tasks::context::no_record`.
   - The field `contexts`, which says where a task can be done, is now `tags`,
     and its flag is `--tag`. A board whose tasks hold `contexts` refuses each
     tasks call with `board::plugin::schema_differs`, which names them. A
-    notes repo that has older schemas hides a task that holds `tags`.
+    notes repo that has older schemas lists a task that holds `tags` in
+    `unreadable`.
   - `tasks edit` replaces a task's text or contexts. `tasks next` lists the
     first tasks of the ranked `/queue` that can be started now, and `/focus`
     holds the owner's focus and goals.
-  - `tasks sync` syncs the notes repos and moves this board's mounts to them.
-    No other tasks call syncs or pushes, and each reads a notes repo at the
-    commit its mount pins. A write to a task that changed in the clone
-    since is refused with `board::mount::stale` until `tasks sync` runs.
+  - `tasks sync` syncs every notes repo the board mounts and moves the mounts
+    to them. When a repo fails it syncs the others and is then refused with
+    `tasks::sync::failed`. No other tasks call syncs or pushes, and each reads
+    a notes repo at the commit its mount pins. A write to a task that changed
+    in the clone since is refused with `board::mount::stale` until `tasks
+    sync` runs.
   - `--owner`, `tasks done --push`, the output fields `commit`, `unsynced`,
     `unpushed`, `conflicts`, `leaves_this_mac`, `remote`, `origin_unread` and
-    `degraded`, and `naming` in `tasks migrate` are gone.
+    `degraded`, and `naming` in `tasks migrate` are gone. `available`, `tree`
+    and `next` name the tasks they cannot read in `unreadable`.
   - A mount counts as a notes repo only when it holds `notes-repo.json`.
   - `tasks migrate --yes` commits 500 tasks at a time.
   - A call that reads every task, such as `tasks available`, is refused once

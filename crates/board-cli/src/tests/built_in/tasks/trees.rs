@@ -201,6 +201,7 @@ fn tree_returns_the_task_and_its_descendants_in_every_status_nested_by_title() {
     }));
     let expected = json!({
         "tree": tree, "roots": [], "total": 0, "repos": ["/"], "cycles": [], "cross_repo": [],
+        "unreadable": {"tasks": [], "total": 0},
     });
     assert_eq!(output, expected);
 }

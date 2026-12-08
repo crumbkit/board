@@ -191,6 +191,27 @@ fn the_ambiguous_hint_gives_a_command_for_each_candidate_and_each_runs_as_printe
 }
 
 #[test]
+fn the_origin_unread_hint_names_the_personal_repo_first_and_each_command_runs_as_printed() {
+    let tasks = Tasks::new();
+    tasks.mounted();
+    let checkout = tasks.checkout();
+    let refused = tasks
+        .call_with("add", &["--title", "Ship it"], 0, &checkout, "")
+        .unwrap_err();
+    assert_eq!(refused["code"], "tasks::repo::origin_unread");
+    let paths: Vec<Value> = (printed(&refused).iter())
+        .map(|command| ran(&tasks, command, &checkout)["path"].clone())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            json!("/repos/personal/tasks/ship-it.md"),
+            json!("/tasks/ship-it.md")
+        ]
+    );
+}
+
+#[test]
 fn a_reason_that_is_only_spaces_is_missing_and_one_with_words_is_admitted() {
     let tasks = Tasks::new();
     let given = |reason: &str| {
@@ -277,7 +298,7 @@ fn a_title_that_starts_with_a_dash_runs_as_printed_in_a_hint() {
 /// commit list once. Commits the board, and gives the team board's clone,
 /// which the test keeps.
 #[must_use]
-fn mounted_twice(tasks: &Tasks, names: &[&str]) -> Scenario {
+pub(super) fn mounted_twice(tasks: &Tasks, names: &[&str]) -> Scenario {
     let team = Scenario::new();
     git(team.workdir(), &["symbolic-ref", "HEAD", "refs/heads/main"]);
     git(team.workdir(), &["config", "user.name", "t"]);

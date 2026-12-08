@@ -133,12 +133,89 @@ fn add_refuses_a_context_that_names_nothing_and_writes_nothing() {
     let flags = ["--title", "Lost", "--context", "/projects/none.md"];
     let refused = tasks.refused("add", &flags);
     assert_eq!(
-        refused["fields"]["code"], "board::foreign::not_found",
+        refused["fields"]["code"], "board::path::not_found",
         "{refused}"
     );
     assert_eq!(git(&clone, &["rev-parse", "HEAD"]), before);
     let flags = ["--title", "Found", "--context", "/projects/kitchen.md"];
     tasks.call("add", &flags).unwrap();
+}
+
+#[test]
+fn add_and_edit_take_a_projects_folder_for_its_record_in_a_notes_repo_and_the_boards_tree() {
+    let (tasks, clone) = projects();
+    tasks.write("projects/garden/plan.md", "The plan.\n");
+    let written = own(&tasks, "Dig", "/projects/garden");
+    assert_eq!(written["context"], json!([GARDEN]));
+    let by_record = ["--title", "Order seeds", "--context", GARDEN];
+    let first = tasks.call("add", &by_record).unwrap();
+    let by_folder = ["--title", "Order pots", "--context", "/projects/garden"];
+    let second = tasks.call("add", &by_folder).unwrap();
+    assert_eq!(second["context"], first["context"]);
+    assert_eq!(foreign(&clone).len(), 1);
+    for path in ["/tasks/dig.md", "/repos/personal/tasks/order-pots.md"] {
+        let edited = |context: &str| {
+            let flags = ["--path", path, "--context", context];
+            tasks.call("edit", &flags).unwrap()["context"].clone()
+        };
+        let kitchen = edited("/projects/kitchen.md");
+        edited(GARDEN);
+        assert_eq!(edited("/projects/kitchen"), kitchen);
+    }
+    let titles = shown(
+        &tasks
+            .call("available", &["--context", "/projects/kitchen"])
+            .unwrap(),
+    );
+    assert_eq!(titles, ["Dig", "Order pots"]);
+}
+
+#[test]
+fn a_projects_folder_without_its_record_is_refused_with_the_command_that_writes_it() {
+    let (tasks, clone) = projects();
+    tasks.write("projects/shed/notes/roof.md", "The roof leaks.\n");
+    own(&tasks, "Dig", GARDEN);
+    let before = git(&clone, &["rev-parse", "HEAD"]);
+    let new = "board projects new --name shed --title '<title>'";
+    for context in ["/projects/shed", "/projects/shed.md"] {
+        let own_tree = ["--repo", "/", "--reason", "a test"];
+        for place in [&own_tree[..], &[]] {
+            let mut flags = vec!["--title", "Fix the roof", "--context", context];
+            flags.extend(place);
+            let refused = tasks.refused("add", &flags);
+            assert_eq!(refused["code"], "tasks::context::no_record", "{refused}");
+            assert_eq!(refused["fields"]["record"], "/projects/shed.md");
+            let hint = refused["recovery"]["text"].as_str().unwrap();
+            assert!(hint.contains(&format!("`{new}`")), "{hint}");
+        }
+        let flags = ["--path", "/tasks/dig.md", "--context", context];
+        let refused = tasks.refused("edit", &flags);
+        assert_eq!(refused["code"], "tasks::context::no_record", "{refused}");
+    }
+    assert_eq!(git(&clone, &["rev-parse", "HEAD"]), before);
+    // A folder of a mounted board is that board's to write a record for.
+    write_file(&clone.join("projects/attic/plan.md"), "The plan.\n");
+    git(&clone, &["add", "."]);
+    git(&clone, &["commit", "-qm", "attic"]);
+    tasks.mount("personal", &clone);
+    let attic = [
+        "--title",
+        "Sweep",
+        "--context",
+        "/repos/personal/projects/attic",
+    ];
+    let refused = tasks.refused("add", &attic);
+    assert_eq!(refused["code"], "tasks::context::no_record", "{refused}");
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(
+        hint.contains("in the board mounted at /repos/personal"),
+        "{hint}"
+    );
+    let words = ["projects", "new", "--name", "shed", "--title", "The shed"];
+    let written = tasks.run(&words, 0, None, "");
+    assert_eq!(written.code, 0, "{}", text(&written.stderr));
+    let output = own(&tasks, "Fix the roof", "/projects/shed");
+    assert_eq!(output["context"], json!(["/projects/shed.md"]));
 }
 
 #[test]

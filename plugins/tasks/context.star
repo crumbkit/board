@@ -6,6 +6,33 @@
 load("repos.star", "logical")
 
 PROJECT = "projects/project/v1"
+NAME = "abcdefghijklmnopqrstuvwxyz0123456789-"
+
+def record(target):
+    """The record that `target`, a path in this board, names: itself, or the
+    record beside the folder it names. A project's folder that has no record
+    is refused with the command that writes one, since a context names a
+    record."""
+    folder, names = spellings(target)
+    if folder == "" or board.get(target) != None:
+        return target
+    if board.get(names[1]) != None:
+        return names[1]
+    mount, at, name = folder.rpartition("/projects/")
+    if not at or not name or not all([c in NAME for c in name.elems()]):
+        return target
+
+    # Board refuses the folder when nothing is there.
+    board.refs(folder)
+    refuse(
+        "tasks::context::no_record",
+        "%s is a folder, and no project record is at %s; nothing was written" % (folder, names[1]),
+        "write the project's record with `board projects new --name %s --title '<title>'`%s, then run the command again" % (
+            name,
+            " in the board mounted at %s" % mount if mount else "",
+        ),
+        fields = {"context": target, "record": names[1]},
+    )
 
 def stored(targets, into):
     """The `context` a task at `into` stores for `targets`, paths in this
@@ -13,7 +40,7 @@ def stored(targets, into):
     each foreign ref that is not there yet."""
     found = []
     for target in targets:
-        path = board.foreign(target, into)["path"]
+        path = board.foreign(record(target), into)["path"]
         if path not in found:
             found.append(path)
     return found

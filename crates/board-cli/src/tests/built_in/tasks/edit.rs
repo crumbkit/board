@@ -48,7 +48,7 @@ fn edit_replaces_the_contexts_and_keeps_the_body() {
     assert_eq!(shown(&listed), ["Pay rent"]);
     let refused = edit(&tasks, &["--context", "/projects/none.md"]).unwrap_err();
     assert_eq!(
-        refused["fields"]["code"], "board::foreign::not_found",
+        refused["fields"]["code"], "board::path::not_found",
         "{refused}"
     );
     assert_eq!(tasks.read("tasks/rent.md"), written);

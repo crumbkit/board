@@ -22,12 +22,19 @@ fn pinned(tasks: &Tasks, name: &str) -> String {
     pointer["commit"].as_str().unwrap().to_owned()
 }
 
-fn answer(repos: &[(&str, Option<&str>)]) -> Value {
-    let failed = repos.iter().filter(|(_, code)| code.is_some()).count();
-    let repos: Vec<Value> = (repos.iter())
-        .map(|(repo, code)| json!({"repo": repo, "code": code}))
-        .collect();
-    json!({"repos": repos, "failed": failed})
+/// The refusal of a `sync` that synced `synced` and failed on `failed`, a
+/// repo and Board's code, and names each in its message.
+fn failed(tasks: &Tasks, flags: &[&str], synced: &[&str], (repo, code): (&str, &str)) {
+    let refused = tasks.refused("sync", flags);
+    assert_eq!(refused["code"], "tasks::sync::failed", "{refused}");
+    assert_eq!(refused["fields"]["synced"], json!(synced), "{refused}");
+    let expected = json!([{"repo": repo, "code": code}]);
+    assert_eq!(refused["fields"]["failed"], expected, "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains(&format!("{repo} ({code})")), "{message}");
+    for each in synced {
+        assert!(message.contains(each), "{message}");
+    }
 }
 
 #[test]
@@ -39,10 +46,7 @@ fn sync_pushes_each_notes_repos_commits_and_brings_in_the_remotes() {
     let before = tasks.call("available", &[]).unwrap();
     assert_eq!(shown(&before), Vec::<String>::new(), "no other call syncs");
     let output = tasks.call("sync", &[]).unwrap();
-    assert_eq!(
-        output,
-        answer(&[("/repos/personal", None), ("/repos/work", None)])
-    );
+    assert_eq!(output, json!({"repos": ["/repos/personal", "/repos/work"]}));
     let remote = tasks.beside.path().join("work.git");
     let head = git(&work, &["rev-parse", "HEAD"]);
     assert_eq!(git(&remote, &["rev-parse", "main"]), head);
@@ -62,14 +66,14 @@ fn sync_with_push_false_brings_in_the_remotes_commits_and_pushes_none() {
     let before = git(&remote, &["rev-parse", "main"]);
     let flags = ["--repo", "/repos/work", "--push", "false"];
     let output = tasks.call("sync", &flags).unwrap();
-    assert_eq!(output, answer(&[("/repos/work", None)]));
+    assert_eq!(output, json!({"repos": ["/repos/work"]}));
     assert_eq!(git(&remote, &["rev-parse", "main"]), before);
     assert!(work.join("tasks/plan.md").exists());
     assert_eq!(shown(&tasks.call("available", &[]).unwrap()), ["Plan"]);
 }
 
 #[test]
-fn sync_lists_a_repo_whose_remote_is_gone_with_its_code_and_syncs_the_others() {
+fn sync_is_refused_when_a_remote_is_gone_after_it_synced_the_other_repos_and_its_twin_answers() {
     let tasks = Tasks::new();
     tasks.mounted();
     tasks.call("add", &["--title", "Buy milk"]).unwrap();
@@ -78,18 +82,86 @@ fn sync_lists_a_repo_whose_remote_is_gone_with_its_code_and_syncs_the_others() {
         clippy::disallowed_methods,
         reason = "the fixture takes the remote away, as a network outage would"
     )]
-    std::fs::rename(&remote, tasks.beside.path().join("away.git")).unwrap();
-    let output = tasks.call("sync", &[]).unwrap();
-    assert_eq!(
-        output,
-        answer(&[
-            ("/repos/personal", None),
-            ("/repos/work", Some("board::sync::failed"))
-        ])
-    );
+    let moved = |from: &Path, to: &Path| std::fs::rename(from, to).unwrap();
+    let away = tasks.beside.path().join("away.git");
+    moved(&remote, &away);
+    // The repo that fails is the first by path, and the next one is synced.
+    let gone = ("/repos/work", "board::sync::failed");
+    let after = tasks.notes_repo("zoo", Some(json!({"covers": ["zoo/*"]})), &[]);
+    write_file(&after.join("tasks/feed.md"), &open("Feed", json!({})));
+    git(&after, &["add", "."]);
+    git(&after, &["commit", "-qm", "in the clone"]);
+    failed(&tasks, &[], &["/repos/personal", "/repos/zoo"], gone);
     let personal = tasks.beside.path().join("personal.git");
     let pushed = git(&personal, &["ls-tree", "-r", "--name-only", "main"]);
     assert!(pushed.contains("tasks/buy-milk.md"), "{pushed}");
+    let head = git(&after, &["rev-parse", "HEAD"]);
+    let zoo = tasks.beside.path().join("zoo.git");
+    assert_eq!(git(&zoo, &["rev-parse", "main"]), head);
+    assert_eq!(pinned(&tasks, "zoo"), head);
+    moved(&away, &remote);
+    let every = json!({"repos": ["/repos/personal", "/repos/work", "/repos/zoo"]});
+    assert_eq!(tasks.call("sync", &[]).unwrap(), every);
+}
+
+/// The board's own folder, whose origin no notes repo covers, so a listing
+/// there reads none.
+#[test]
+fn sync_from_the_boards_own_folder_pushes_a_repo_that_its_origin_does_not_route_to() {
+    let tasks = Tasks::new();
+    tasks.configure(true);
+    let report = open("Report", json!({}));
+    let covers = Some(json!({"covers": ["example-org/*"]}));
+    let work = tasks.notes_repo("work", covers, &[("report", &report)]);
+    let root = tasks.board.workdir();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "fixture"]);
+    let origin = "https://github.com/elsewhere/home.git";
+    git(root, &["remote", "add", "origin", origin]);
+    let from = |capability: &str, flags: &[&str]| tasks.call_with(capability, flags, 0, root, "");
+    let listed = from("available", &[]).unwrap();
+    assert_eq!(listed["repos"], json!(["/"]));
+    let claimed = ["--path", REPORT, "--person", "ana"];
+    from("claim", &claimed).unwrap();
+    let remote = tasks.beside.path().join("work.git");
+    let head = git(&work, &["rev-parse", "HEAD"]);
+    assert_ne!(git(&remote, &["rev-parse", "main"]), head);
+    let output = from("sync", &[]).unwrap();
+    assert_eq!(output, json!({"repos": ["/repos/work"]}));
+    assert_eq!(git(&remote, &["rev-parse", "main"]), head);
+}
+
+#[test]
+fn sync_for_a_remote_no_repo_covers_or_for_the_boards_own_tree_is_refused_and_for_a_covered_one_syncs()
+ {
+    let tasks = Tasks::new();
+    tasks.configure(true);
+    tasks.notes_repo("work", Some(json!({"covers": ["example-org/*"]})), &[]);
+    for flags in [["--remote", "elsewhere/home"], ["--repo", "/"]] {
+        let refused = tasks.refused("sync", &flags);
+        assert_eq!(refused["code"], "tasks::sync::no_repo", "{refused}");
+        assert_eq!(refused["fields"]["repos"], json!(["/repos/work"]));
+    }
+    let output = tasks.call("sync", &["--remote", "example-org/home"]);
+    assert_eq!(output.unwrap(), json!({"repos": ["/repos/work"]}));
+}
+
+/// A repo that only a mounted board mounts is that board's to sync: this
+/// board cannot move its mount, so a sync of every repo leaves it out.
+#[test]
+fn sync_leaves_out_a_repo_that_only_a_mounted_board_mounts_and_fails_when_it_is_named() {
+    let tasks = Tasks::new();
+    tasks.mounted();
+    let _team = added::mounted_twice(&tasks, &["work"]);
+    git(tasks.board.workdir(), &["rm", "-q", "repos/work.json"]);
+    git(tasks.board.workdir(), &["commit", "-qm", "only the team's"]);
+    let nested = "/repos/team/repos/work";
+    let listed = tasks.call("available", &[]).unwrap();
+    assert_eq!(listed["repos"], json!(["/", "/repos/personal", nested]));
+    let output = tasks.call("sync", &[]).unwrap();
+    assert_eq!(output, json!({"repos": ["/repos/personal"]}));
+    let code = (nested, "board::put::through_mount");
+    failed(&tasks, &["--repo", nested], &[], code);
 }
 
 /// A commit only the clone holds reaches the board although the remote
@@ -104,11 +176,8 @@ fn sync_moves_the_mount_to_the_clones_commit_when_the_remote_is_gone() {
     let gone = tasks.beside.path().join("no-such.git");
     let gone = gone.to_str().unwrap();
     git(&work, &["remote", "set-url", "origin", gone]);
-    let output = tasks.call("sync", &["--repo", "/repos/work"]).unwrap();
-    assert_eq!(
-        output,
-        answer(&[("/repos/work", Some("board::sync::failed"))])
-    );
+    let code = ("/repos/work", "board::sync::failed");
+    failed(&tasks, &["--repo", "/repos/work"], &[], code);
     assert_eq!(pinned(&tasks, "work"), git(&work, &["rev-parse", "HEAD"]));
 }
 
@@ -121,17 +190,14 @@ fn a_sync_past_ten_seconds_is_stopped_and_the_next_one_works() {
     git(&work, &["remote", "set-url", "origin", unreachable]);
     let flags = ["--repo", "/repos/work"];
     let started = std::time::Instant::now();
-    let output = tasks.call("sync", &flags).unwrap();
+    let code = ("/repos/work", "board::plugin::program_timeout");
+    failed(&tasks, &flags, &[], code);
     assert!(started.elapsed() < std::time::Duration::from_secs(25));
-    assert_eq!(
-        output,
-        answer(&[("/repos/work", Some("board::plugin::program_timeout"))])
-    );
     let remote = tasks.beside.path().join("work.git");
     let remote = remote.to_str().unwrap();
     git(&work, &["remote", "set-url", "origin", remote]);
     let output = tasks.call("sync", &flags).unwrap();
-    assert_eq!(output, answer(&[("/repos/work", None)]));
+    assert_eq!(output, json!({"repos": ["/repos/work"]}));
 }
 
 /// A commit in the clone that the mount does not pin yet makes a write

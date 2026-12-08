@@ -446,18 +446,41 @@ fn a_task_in_a_mount_that_is_not_a_notes_repo_is_refused_and_one_in_a_notes_repo
 }
 
 #[test]
-fn add_inside_a_git_repository_without_origin_goes_to_the_personal_repo_and_with_remote_to_the_one_covering_it()
- {
+fn add_inside_a_git_repository_without_origin_is_refused_and_admitted_with_remote() {
     let tasks = Tasks::new();
     tasks.mounted();
     let checkout = tasks.checkout();
-    let output = tasks
-        .call_with("add", &["--title", "Ship it"], 0, &checkout, "")
-        .unwrap();
-    assert_eq!(output["path"], "/repos/personal/tasks/ship-it.md");
+    let below = checkout.join("src");
+    write_file(&below.join("main.rs"), "");
+    for caller in [&checkout, &below] {
+        let refused = tasks
+            .call_with("add", &["--title", "Ship it"], 0, caller, "")
+            .unwrap_err();
+        assert_eq!(refused["code"], "tasks::repo::origin_unread", "{refused}");
+        let hint = refused["recovery"]["text"].as_str().unwrap();
+        assert!(hint.contains("--remote <owner/name>"), "{hint}");
+    }
     let flags = ["--title", "Ship it", "--remote", EXAMPLE_ORG];
     let output = tasks.call_with("add", &flags, 0, &checkout, "").unwrap();
     assert_eq!(output["path"], "/repos/work/tasks/ship-it.md");
+    let clones = tasks.clones.borrow();
+    let personal = clones[0].1.workdir().join("tasks");
+    assert!(!personal.exists(), "no task went to the personal repo");
+}
+
+#[test]
+fn add_in_a_clone_without_origin_nested_in_the_board_is_refused_and_admitted_with_repo_root() {
+    let tasks = Tasks::new();
+    let nested = tasks.board.workdir().join("clone");
+    let nested_at = nested.to_str().unwrap();
+    git(tasks.board.workdir(), &["init", "-q", nested_at]);
+    let mut flags = vec!["--title", "Ship it"];
+    let refused = tasks.call_with("add", &flags, 0, &nested, "").unwrap_err();
+    assert_eq!(refused["code"], "tasks::repo::origin_unread", "{refused}");
+    assert!(!tasks.board.workdir().join("tasks/ship-it.md").exists());
+    flags.extend(["--repo", "/", "--reason", "it belongs here"]);
+    let output = tasks.call_with("add", &flags, 0, &nested, "").unwrap();
+    assert_eq!(output["path"], "/tasks/ship-it.md");
 }
 
 #[test]

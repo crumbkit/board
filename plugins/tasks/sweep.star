@@ -2,7 +2,7 @@
 
 load("context.star", "belonging")
 load("dates.star", "deferred", "opened", "plus")
-load("read.star", "SHOWN", "grow", "owner", "same", "scan", "shown_refs", "subtasks", "tree_path", "waited", "whole")
+load("read.star", "NOT_TASK", "SHOWN", "grow", "owner", "same", "scan", "shown_refs", "subtasks", "tree_path", "unreadable", "waited", "whole")
 load("repos.star", "holder", "logical", "notes", "scope")
 
 # A task due within this many days is due soon, and one not reviewed for
@@ -65,6 +65,7 @@ def available(input):
         "tasks": [{"path": path, "title": tasks[path]["title"]} for path in without[:SHOWN_WITHOUT]],
         "total": len(without),
     }
+    found["unreadable"] = unreadable(sorted(grown["unreadable"].items()))
     found["repos"] = roots
     found["cross_repo"] = grown["crossing"]
     return found
@@ -129,6 +130,7 @@ def tree(input):
         "repos": roots,
         "cycles": grown["cycles"],
         "cross_repo": grown["crossing"],
+        "unreadable": unreadable(sorted(grown["unreadable"].items())),
     }
 
 def node(grown, nodes, path):
@@ -167,27 +169,32 @@ def next(input):
             "run `board check %s` to see what is wrong" % QUEUE,
             fields = {"type": queue["type"], "code": queue["degraded"]},
         )
-    rows = scan()
+    scanned = scan()
+    rows = dict(scanned.broken, **scanned.rows)
     entries = []
     for entry in queue["body"]["entries"]:
-        row = rows.get(entry["task"])
-        if row == None:
-            held = board.get(entry["task"])
-            row = rows.get(held["path"]) if held != None else None
-        entries.append((entry, row["path"] if row != None else None))
-    roots = {rows[path]["board"]: True for _, path in entries if path != None}
-    grown = grow(rows, roots)
+        path = entry["task"]
+        code = NOT_TASK
+        if path not in rows:
+            held = board.get(path)
+            code = "tasks::task::not_found" if held == None else held["degraded"] or NOT_TASK
+            path = held["path"] if held != None else path
+        entries.append((entry, path, code))
+    roots = {rows[path]["board"]: True for _, path, _ in entries if path in rows}
+    grown = grow(scanned, roots)
     tasks = grown["tasks"]
     clock = board.clock()
     kept = None
     if input.get("context") != None:
-        kept = belonging({path: tasks[path] for _, path in entries if path in tasks}, grown["boards"], input["context"])
+        kept = belonging({path: tasks[path] for _, path, _ in entries if path in tasks}, grown["boards"], input["context"])
     skipped = {"finished": 0, "held": 0, "blocked": 0, "deferred": 0, "unreadable": 0, "other_context": 0}
+    codes = []
     found = []
-    for rank, (entry, path) in enumerate(entries, 1):
+    for rank, (entry, path, code) in enumerate(entries, 1):
         body = tasks.get(path)
         if body == None:
             skipped["unreadable"] += 1
+            codes.append((path, grown["unreadable"].get(path, code)))
         elif kept != None and path not in kept:
             skipped["other_context"] += 1
         elif body["status"] != "open":
@@ -207,4 +214,9 @@ def next(input):
                 "why": entry["why"],
                 "due": body.get("due"),
             })
-    return {"tasks": found[:input.get("limit") or 5], "total": len(found), "skipped": skipped}
+    return {
+        "tasks": found[:input.get("limit") or 5],
+        "total": len(found),
+        "skipped": skipped,
+        "unreadable": unreadable(codes),
+    }

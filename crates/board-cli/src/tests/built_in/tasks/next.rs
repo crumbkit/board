@@ -73,6 +73,38 @@ fn next_lists_the_ranked_tasks_someone_can_start_and_counts_the_others_by_why() 
 }
 
 #[test]
+fn next_names_each_queued_task_it_cannot_read_and_counts_as_many_in_skipped() {
+    let tasks = Tasks::new();
+    tasks.write("tasks/a.md", &open("A", json!({})));
+    tasks.write("tasks/bad.md", &task("Bad", "waiting", &json!({}), ""));
+    tasks.write("tasks/other.md", &task("Other", "waiting", &json!({}), ""));
+    tasks.write("tasks/last.md", &open("Last", json!({"due": "9999-12-31"})));
+    let broken = "---\n$type: tasks/task/v2\ntitle: [Broken\n---\n";
+    tasks.write("tasks/broken.md", broken);
+    let names = ["last", "gone", "bad", "broken", "a"];
+    tasks.write("queue.json", &queue(&names));
+    let output = tasks.call("next", &[]).unwrap();
+    assert_eq!(titles_of(&output), ["A"]);
+    assert_eq!(
+        output["unreadable"],
+        json!({
+            "tasks": [
+                {"path": "/tasks/last.md", "code": "tasks::task::not_task"},
+                {"path": "/tasks/gone.md", "code": "tasks::task::not_found"},
+                {"path": "/tasks/bad.md", "code": "board::record::invalid"},
+                {"path": "/tasks/broken.md", "code": "board::frontmatter::parse"},
+            ],
+            "total": 4,
+        })
+    );
+    assert_eq!(output["skipped"]["unreadable"], 4);
+    tasks.write("queue.json", &queue(&["a"]));
+    let output = tasks.call("next", &[]).unwrap();
+    assert_eq!(output["unreadable"], json!({"tasks": [], "total": 0}));
+    assert_eq!(output["skipped"]["unreadable"], 0);
+}
+
+#[test]
 fn next_lists_five_tasks_unless_limit_says_more() {
     let tasks = Tasks::new();
     let names = ["t1", "t2", "t3", "t4", "t5", "t6"];

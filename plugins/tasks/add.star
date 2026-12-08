@@ -30,18 +30,44 @@ def command(input, repo):
         " --reason '<why it belongs with this board>'" if repo == "/" else "",
     )
 
-def reason_needed(input, found):
+def ways(input, found):
+    """The root of the one personal notes repo, or None, and the commands
+    that name a repo for the task, that one's first."""
     homes = [repo["root"] for repo in routed(found) if personal(repo)]
     home = homes[0] if len(homes) == 1 else None
-    ways = ["%s to keep it in this board's own tree" % command(input, "/")]
+    each = ["%s to keep it in this board's own tree" % command(input, "/")]
     if home != None:
-        ways = ["%s to file it in the personal notes repo" % command(input, home)] + ways
+        each = ["%s to file it in the personal notes repo" % command(input, home)] + each
+    return home, each
+
+def origin(input, found):
+    """The caller's origin, which routes a task, or None outside a git
+    repository and in this board's own. Any other repository without one is
+    refused: it may be about work, so its task must not go to the personal
+    repo."""
+    remote = board.context()["remote"]
+    root = board.context()["root"]
+    if remote != None or root == None:
+        return remote
+    out, _ = board.run(programs.caller, root = root)
+    lines = out["stdout"].splitlines() if out != None and out["exit"] == 0 else []
+    if len(lines) == 2 and lines[0] != lines[1]:
+        refuse(
+            "tasks::repo::origin_unread",
+            "the git repository %s has no origin, so the repo the task belongs to is not known; nothing was written" % lines[0],
+            "name it with `--remote <owner/name>`, or run %s, with the call's other flags" % ", or ".join(ways(input, found)[1]),
+            fields = {"repository": lines[0]},
+        )
+    return None
+
+def reason_needed(input, found):
+    home, each = ways(input, found)
     refuse(
         "tasks::repo::reason_needed",
         "--repo / writes the task to this board's own tree; give --reason to say why it belongs with this board%s" % (
             ", or file it in the personal notes repo %s" % home if home != None else ""
         ),
-        "run %s, with the call's other flags" % ", or ".join(ways),
+        "run %s, with the call's other flags" % ", or ".join(each),
         fields = {"personal": home},
     )
 
@@ -105,7 +131,7 @@ def add(input):
             fields = {"title": input["title"]},
         )
     found = notes()
-    remote = input.get("remote") or (board.context()["remote"] if input.get("repo") == None else None)
+    remote = input.get("remote") or (origin(input, found) if input.get("repo") == None else None)
     root = choose(input, found, remote)
     if input.get("repo") != None and root == "/" and not (input.get("reason") or "").strip():
         reason_needed(input, found)

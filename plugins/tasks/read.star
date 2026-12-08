@@ -20,6 +20,11 @@ ACTOR = ["agent", "person", "program", "session"]
 SHOWN = 100
 SHOWN_REFS = 10
 
+# The most tasks that cannot be read a listing names, and the code of one
+# that Board reads and this plugin does not.
+SHOWN_UNREADABLE = 20
+NOT_TASK = "tasks::task::not_task"
+
 def whole(code):
     return code == None or code in TREE_CODES
 
@@ -66,14 +71,23 @@ def placed(mount, path):
     return mount != None and path.endswith(".md") and "/tasks/" in path[0 if mount == "/" else len(mount):]
 
 def scan():
-    """Each record of a task type in this board and its mounts that Board
-    reads whole, by path, as the row `board.records` gives."""
-    rows = {}
+    """The records of a task type in this board and its mounts, by path, as
+    the rows `board.records` gives: in `rows` each that Board reads whole,
+    and in `broken` the others."""
+    found = struct(rows = {}, broken = {})
     for kind in TASKS:
         for row in board.records(type = kind):
-            if whole(row["degraded"]) and type(row["body"]) == "dict":
-                rows[row["path"]] = row
-    return rows
+            kept = found.rows if whole(row["degraded"]) and type(row["body"]) == "dict" else found.broken
+            kept[row["path"]] = row
+    return found
+
+def unreadable(codes):
+    """What a listing says of the tasks it could not read, given as pairs of
+    a path and the code that says why."""
+    return {
+        "tasks": [{"path": path, "code": code} for path, code in codes[:SHOWN_UNREADABLE]],
+        "total": len(codes),
+    }
 
 def resolved(rows, mount, stored, looked):
     """The task that a task of the board at `mount` names as `stored`: its
@@ -87,10 +101,12 @@ def resolved(rows, mount, stored, looked):
         looked[path] = rows.get(held["path"]) if held != None else None
     return looked[path]
 
-def grow(rows, roots):
-    """The tasks of `roots` among `rows` with their links:
+def grow(scanned, roots):
+    """The tasks of `roots` among those `scan` gave, with their links:
 
     - `tasks`: each one's body by path;
+    - `unreadable`: the code of each that Board or this plugin cannot read,
+      by path;
     - `blocked`: the `after` targets of each that are not done, by path;
     - `crossing`: each `after` or `parent` that names a task in another
       board, which is not followed;
@@ -100,11 +116,20 @@ def grow(rows, roots):
     - `open` and `total`: how many tasks are under each, open and in every
       status."""
     grown = {"tasks": {}, "boards": {}, "blocked": {}, "crossing": [], "parents": {}}
+    rows = scanned.rows
+    codes = {
+        path: row["degraded"] or NOT_TASK
+        for path, row in scanned.broken.items()
+        if row["board"] in roots and placed(row["board"], path)
+    }
     looked = {}
     for path in sorted(rows):
         row = rows[path]
         body = row["body"]
-        if row["board"] not in roots or not placed(row["board"], path) or wrong(body):
+        if row["board"] not in roots or not placed(row["board"], path):
+            continue
+        if wrong(body):
+            codes[path] = NOT_TASK
             continue
         grown["tasks"][path] = body
         grown["boards"][path] = row["board"]
@@ -124,6 +149,7 @@ def grow(rows, roots):
                 grown["crossing"].append({"path": path, "parent": stored})
             elif target != None:
                 grown["parents"][path] = target["path"]
+    grown["unreadable"] = codes
     link(grown)
     return grown
 

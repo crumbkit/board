@@ -156,9 +156,19 @@ fn tag_narrows_every_section_to_tasks_with_that_tag() {
 }
 
 #[test]
-fn a_file_that_is_not_a_readable_task_is_left_out_and_its_readable_twin_is_listed() {
+fn a_task_that_cannot_be_read_is_named_with_its_code_and_its_readable_twin_is_listed() {
     let tasks = Tasks::new();
     tasks.write("tasks/good.md", &open("Good", reviewed(json!({}))));
+    let every = |tasks: &Tasks| {
+        let listed = tasks.call("available", &[]).unwrap();
+        let tree = tasks.call("tree", &["--root", "true"]).unwrap();
+        assert_eq!(listed["unreadable"], tree["unreadable"]);
+        listed
+    };
+    assert_eq!(
+        every(&tasks)["unreadable"],
+        json!({"tasks": [], "total": 0})
+    );
     tasks.write(
         "tasks/broken.md",
         "---\n$type: tasks/task/v2\ntitle: [Broken\n---\n",
@@ -174,11 +184,48 @@ fn a_file_that_is_not_a_readable_task_is_left_out_and_its_readable_twin_is_liste
         "notes/elsewhere.md",
         &open("Elsewhere", reviewed(json!({}))),
     );
-    let output = tasks.call("available", &[]).unwrap();
+    // The schema takes a date that no day follows, and the plugin cannot
+    // count from it.
+    let last = |date: &str| open("Last", reviewed(json!({"due": date})));
+    tasks.write("tasks/last.md", &last("9999-12-31"));
+    let output = every(&tasks);
     assert_eq!(shown(&output), ["Good"]);
+    // Board reads no type from a header that does not parse, so broken.md is
+    // no task to it, and `board check` names it.
+    let invalid = json!({"path": "/tasks/invalid.md", "code": "board::record::invalid"});
+    let far = json!({"path": "/tasks/last.md", "code": "tasks::task::not_task"});
+    assert_eq!(
+        output["unreadable"],
+        json!({"tasks": [invalid, far], "total": 2})
+    );
     tasks.write("tasks/invalid.md", &open("Invalid", reviewed(json!({}))));
-    let output = tasks.call("available", &[]).unwrap();
-    assert_eq!(shown(&output), ["Good", "Invalid"]);
+    tasks.write("tasks/last.md", &last(&day(60)));
+    let output = every(&tasks);
+    assert_eq!(shown(&output), ["Good", "Invalid", "Last"]);
+    assert_eq!(output["unreadable"]["total"], 0);
+}
+
+#[test]
+fn only_the_unreadable_tasks_of_the_repos_in_scope_are_counted_and_the_first_twenty_named() {
+    let tasks = Tasks::new();
+    let bad = task("Bad", "waiting", &json!({}), "");
+    for number in 0..21 {
+        tasks.write(&format!("tasks/bad-{number:02}.md"), &bad);
+    }
+    let personal = Some(json!({"covers": [], "personal": true}));
+    tasks.notes_repo("personal", personal, &[("bad", &bad)]);
+    let unreadable = |repo: &str| {
+        let listed = tasks.call("available", &["--repo", repo]).unwrap();
+        listed["unreadable"].clone()
+    };
+    let own = unreadable("/");
+    assert_eq!(own["total"], 21);
+    assert_eq!(own["tasks"].as_array().unwrap().len(), 20);
+    let one = json!({"path": "/repos/personal/tasks/bad.md", "code": "board::record::invalid"});
+    assert_eq!(
+        unreadable("/repos/personal"),
+        json!({"tasks": [one], "total": 1})
+    );
 }
 
 #[test]

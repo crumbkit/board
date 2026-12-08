@@ -38,9 +38,9 @@ A tasks writer, such as `tasks.add`, syncs nothing, so no refusal of a sync
 stops it. A put refuses during a git operation too, so during `merging` a task
 write fails with `tasks::board::refused`, whose `code` field is
 `board::put::locked`, and nothing is written. Finish or abort the operation,
-then write again. `tasks.sync` lists a clone whose sync
-is refused with the code, such as `board::sync::merging`, and goes on to the
-next clone.
+then write again. When the sync of a clone is refused, `tasks.sync` goes on to
+the next clone and is then refused with `tasks::sync::failed`, which lists the
+clone's mount with the code, such as `board::sync::merging`.
 
 A call that only reads, such as `tasks.available`, reads the clone at the
 commit the mount pins, whatever state the clone is in.

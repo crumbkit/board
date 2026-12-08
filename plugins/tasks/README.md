@@ -36,7 +36,9 @@ The plan covers ...
 - `context` names the records the task belongs to, such as its project. A
   record outside the task's repo is stored as a foreign ref, a
   `/foreign/<slug>` record in the task's repo
-  (docs/architecture/records/foreign.md).
+  (docs/architecture/records/foreign.md). The folder beside a record, such as
+  `/projects/garden`, names the record. A project's folder without one is
+  refused with `tasks::context::no_record`, whose hint writes the record.
 - `tags` say where the task can be done, such as `errands`.
 - `after`, `parent`, `brief` and `refs` name files in the task's own repo.
 - `defer` is a date, a moment with its offset, or a horizon counted from
@@ -62,16 +64,24 @@ marks the repo that takes what no other covers.
 `--repo` names one repo. Otherwise the remote, from `--remote` or the
 caller's `origin`, chooses: a read covers `/`, the personal repo and each repo
 that covers the remote, and `add` writes to the one that covers it, else the
-personal one, else `/`. Without a remote a read covers every repo. One clone
-reached through two mounts counts once.
+personal one, else `/`. Without a remote a read covers every repo. `add` in a
+git repository that has no `origin`, other than the board's own, is refused
+with `tasks::repo::origin_unread`, and `--repo` or `--remote` names the repo.
+One clone reached through two mounts counts once.
 
 Every call reads a repo at the commit its mount pins, and no call but `sync`
 fetches or pushes. A write commits in the repo's clone and moves the pin.
 
-- `sync` runs `board sync` in the clone of each notes repo in scope, then
-  `board mount update` here. Each may take 10 seconds. A repo that fails is
-  listed with Board's code and the others go on. `--push false` fetches and
-  merges alone.
+- `sync` runs `board sync` in the clone of every notes repo this board
+  mounts, wherever the caller is, then `board mount update` here. `--repo` or
+  `--remote` chooses fewer, and is refused with `tasks::sync::no_repo` when it
+  chooses none. Each command may take 10 seconds. When a repo fails the others
+  go on, and `sync` is then refused with `tasks::sync::failed`, whose fields
+  list the repos in `failed`, with Board's code, and in `synced`. `--push
+  false` fetches and merges alone.
+- A notes repo that only a mounted board mounts is synced from that board,
+  since no call here can move its mount. `board sync` pushes this board's own
+  tree.
 - A write to a task whose file changed in the clone since the pinned commit,
   or holds an edit that is not committed, is refused with
   `board::mount::stale` and writes nothing. A task added to the clone since
@@ -79,8 +89,8 @@ fetches or pushes. A write commits in the repo's clone and moves the pin.
   again.
 - The first write to a notes repo also brings the schemas in its
   `.board/types/` up to date, in the same commit. Until then Board judges the
-  repo's tasks by the schemas it holds, and a read leaves out a task they
-  refuse.
+  repo's tasks by the schemas it holds, and a read lists a task they refuse in
+  `unreadable`.
 
 ## Reading
 
@@ -98,15 +108,21 @@ fetches or pushes. A write commits in the repo's clone and moves the pin.
   status, and `tree --root true` every top-level tree of the repos in scope.
 - `next` reads `/queue` and lists the first 5 tasks, or `--limit`, that are
   open, unblocked, undeferred and held by nobody, each with its rank, goal
-  and why. `skipped` counts the others. A board without `/queue` is refused
+  and why. `skipped` counts the others, and `unreadable` names those that
+  cannot be read. A board without `/queue` is refused
   with `tasks::next::no_queue`.
 
 A task waits on each task in its `after` that is not done, and on the open
 tasks nearest under it, so a parent is available once everything under it is
 finished; nothing closes it on its own. `blocked_by` lists what it waits on. A
 link to a task in another repo is listed in `cross_repo` and not followed. A
-loop of parents is cut at its first path, which `cycles` lists. A file that is
-no readable task is left out; `board check` names it.
+loop of parents is cut at its first path, which `cycles` lists.
+
+`unreadable` in `available` and `tree` counts the tasks of the repos read that
+are left out because their schema refuses them or a field holds what the
+plugin cannot read, and names the first 20 with the code. A file whose
+frontmatter does not parse has no type, so it is no task to these two; `board
+check` names it.
 
 `available`, `tree`, `next`, a `move` to a parent and an `add` with one read
 every task of the board and its mounts, also with `--repo`. Board hands a

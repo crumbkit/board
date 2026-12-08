@@ -12,10 +12,10 @@ may be on a phone, so keep each message short.
 
 ## Before you start work
 
-1. Run `board -C <board> tasks sync` from the repository you work in. It
-   fetches and pushes the notes repos, and no other call does. A repo with a
-   `code` did not sync, so its tasks may be old.
-   Then run `board -C <board> tasks available`, which shows only the tasks
+1. Run `board -C <board> tasks sync`. It fetches and pushes every notes repo
+   the board mounts, and no other call does. On `tasks::sync::failed`, the
+   tasks of each repo it names may be old, and their changes stay here.
+   Then run, from the repository you work in, `board -C <board> tasks available`, which shows only the tasks
    that are ready, and `board -C <board> tasks tree --root true`, which lists
    every task in every status. Look for an open task that covers the work.
    To find tasks by their words, run
@@ -42,8 +42,8 @@ may be on a phone, so keep each message short.
 1. Run `board -C <board> tasks sync`, then `board -C <board> tasks available`,
    from the repository you work in. Add `--tag <tag>` when the person names a
    place, such as `errands`, and `--context <record>` when they name a
-   project. Tell the person once, in a line each, when a repo did not sync or
-   `cross_repo` is not empty.
+   project. Tell the person once, in a line each, when a repo did not sync,
+   `cross_repo` is not empty or `unreadable` names a task.
 2. Sweep `due_soon`, then `available`, then `stale`. Show a task once, even
    when two sections hold it. When a section's `total` is more than its
    tasks, say how many were left out.
@@ -154,5 +154,7 @@ person a code once and go on to the next task. These need judgement:
 - `board::mount::stale` or `board::put::stale`: the task changed since the
   board read it. Run `tasks.sync` and call again once, then tell the person.
 - `tasks::task::not_plain` or `tasks::task::not_task`: offer Edit.
+- `tasks::repo::origin_unread`: give `--repo` for the repo the task is about;
+  ask the person when you cannot tell.
 - `tasks::add::no_context`: choose the project the work belongs to; ask the
   person when none fits.
