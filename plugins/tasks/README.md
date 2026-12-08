@@ -136,16 +136,15 @@ check` names it.
 
 A reference that Board cannot follow, such as a link whose target was deleted,
 names a task that is not there: a `parent` is left out, and an `after` still
-blocks. In a task that holds such a reference, a `parent` or an `after` that
-names its task through a link counts as not there too, since reading each
-link's state would double the time of a listing. A repo whose `notes-repo.json` cannot be read is listed for every
+blocks. A repo whose `notes-repo.json` cannot be read is listed for every
 remote, since it may cover it.
 
 `unreadable_repos` in `available`, `tree --root true` and `next` names each
 notes repo that Board cannot read, whose tasks are missing from the answer,
 with Board's code and the command that repairs it. It asks the clone on this
 computer whether a mount is a notes repo, or a board that mounts one. A mount
-without a clone may be either, so it is named. `add` is refused with
+without a clone, and one whose pointer is malformed, may be either, so it is
+named. `add` is refused with
 `tasks::repo::unreadable` when such a repo would take the task.
 
 `available`, `tree`, `next`, a `move` to a parent and an `add` with one read

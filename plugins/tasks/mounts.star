@@ -4,9 +4,7 @@
 # lacks that commit, and every task of the repo is missing until
 # `tasks sync` fetches it.
 
-load("repos.star", "covers", "github", "located", "logical", "notes", "once", "personal")
-
-MOUNT = "board/mount/v1"
+load("repos.star", "covers", "github", "located", "logical", "notes", "once", "personal", "pointers")
 
 # The codes of a mount whose clone lacks its commit, and of one without a
 # clone.
@@ -25,14 +23,14 @@ def unread(found):
     this computer holds none to read. A clone without that file is no notes
     repo and is left out, unless it is a board that reads notes repos."""
     lost = {}
-    for row in board.records(type = MOUNT):
+    for path, row in pointers().items():
         code = row["degraded"]
-        if code == None:
+        if code == None or (row["body"] != None and row["type"] != None):
             continue
-        pointer = (board.get(row["path"]) or {}).get("body") if code in (BEHIND, GONE) else None
+        pointer = (board.get(path) or {}).get("body") if code in (BEHIND, GONE) else None
         pointer = pointer if type(pointer) == "dict" else {}
         repo = (pointer.get("checkout") or pointer).get("repo")
-        lost[row["path"]] = {"board": row["board"], "code": code, "repo": repo, "clone": None, "body": None}
+        lost[path] = {"board": row["board"], "code": code, "repo": repo, "clone": None, "body": None}
     behind = [at for at, each in lost.items() if each["code"] == BEHIND and findable(each)]
     for at, (clone, held) in zip(behind, clones([lost[at]["repo"] for at in behind])):
         if clone == "":
@@ -149,6 +147,11 @@ def listed(scanned):
     boards = {row["board"]: True for row in scanned.rows.values()}
     for at in boards:
         if at in found or at in ("/", None):
+            continue
+
+        # `board.get` ends the call at a link to nothing.
+        through = scanned.pointers.get(at + "/notes-repo")
+        if through != None and through["degraded"] != None:
             continue
         held = board.get(at + "/notes-repo")
         if held != None and held["type"] == None:

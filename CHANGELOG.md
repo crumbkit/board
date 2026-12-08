@@ -491,8 +491,8 @@
     and `next` name the tasks they cannot read in `unreadable`, and the notes
     repos that Board cannot read in `unreadable_repos`.
   - In a plugin's code, `board.records(type = "board/mount/v1")` gives the
-    mounts of the board and of the boards it mounts, with Board's code for
-    each one it cannot read. It gave none before.
+    mounts and links of the board and of the boards it mounts, with Board's
+    code for each one it cannot follow. It gave none before.
   - A mount counts as a notes repo only when it holds `notes-repo.json`.
   - `tasks migrate --yes` commits 500 tasks at a time.
   - A call that reads every task, such as `tasks available`, is refused once

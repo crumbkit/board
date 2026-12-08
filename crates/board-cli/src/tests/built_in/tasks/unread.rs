@@ -134,6 +134,129 @@ fn a_link_in_a_notes_repo_is_followed_and_one_whose_target_is_gone_is_passed_ove
     );
 }
 
+/// A task that also holds a broken reference, so its row says nothing of its
+/// other references: those that lead to a task through a link, or through a
+/// folder that is a link, are followed, and the dead ones beside them are
+/// not there.
+#[test]
+fn a_task_with_a_broken_reference_still_follows_its_working_links() {
+    let tasks = Tasks::new();
+    tasks.write("tasks/real.md", &open("Real", json!({})));
+    tasks.write("tasks/over.md", &task("Over", "done", &json!({}), ""));
+    tasks.write("tasks/linked.md.json", &link("/tasks/real.md"));
+    tasks.write("tasks/finished.md.json", &link("/tasks/over.md"));
+    tasks.write("tasks/dead.md.json", &link("/tasks/gone.md"));
+    tasks.write("area.json", &link("/tasks"));
+    let cases = [
+        ("/tasks/linked.md", "/tasks/finished.md", true),
+        ("/area/real.md", "/area/over.md", true),
+        ("/tasks/dead.md", "/tasks/dead.md", false),
+        ("/area/dead.md", "/area/dead.md", false),
+        ("/area/gone.md", "/area/gone.md", false),
+    ];
+    for (parent, after, works) in cases {
+        for brief in ["/projects/garden.md", "/nothing/here"] {
+            let fields = json!({"parent": parent, "after": [after], "brief": brief});
+            tasks.write("tasks/child.md", &open("Child", fields));
+            let output = tasks.call("tree", &["--path", "/tasks/child.md"]).unwrap();
+            let blocked = if works { json!([]) } else { json!([after]) };
+            assert_eq!(output["tree"]["blocked_by"], blocked, "{after} {brief}");
+            let real = tasks.call("tree", &["--path", "/tasks/real.md"]).unwrap();
+            let under = real["tree"]["children"].as_array().unwrap();
+            assert_eq!(under.len(), usize::from(works), "{parent} {brief}");
+        }
+    }
+}
+
+/// A mounted repo that holds tasks and whose `/notes-repo` is a link: to
+/// nothing, to a mount that cannot be read, and, the twin, to a record.
+#[test]
+fn a_mounted_repos_notes_record_that_is_a_link_stops_no_listing() {
+    let tasks = Tasks::new();
+    tasks.write("tasks/a.md", &open("A", json!({})));
+    let work = tasks.mounted();
+    let mut lost: Value = serde_json::from_str(&tasks.read("repos/work.json")).unwrap();
+    lost["commit"] = json!("1111111111111111111111111111111111111111");
+    write_file(&work.join("lost.json"), &lost.to_string());
+    let record = std::fs::read_to_string(work.join("notes-repo.json")).unwrap();
+    write_file(&work.join("kept.json"), &record);
+    for target in ["/gone", "/lost", "/lost/notes-repo", "/kept"] {
+        write_file(&work.join("notes-repo.json"), &link(target));
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-qm", "a link"]);
+        tasks.mount("work", &work);
+        let output = tasks.call("available", &[]).unwrap();
+        assert_eq!(shown(&output), ["A"], "{target}");
+        let tree = tasks.call("tree", &["--root", "true"]).unwrap();
+        assert_eq!(tree["total"], 1, "{target}: {tree}");
+    }
+    write_file(&work.join("notes-repo.json"), &record);
+    git(&work, &["commit", "-qam", "the record"]);
+    tasks.mount("work", &work);
+    let output = tasks.call("available", &[]).unwrap();
+    assert_eq!(titles(&output, "available"), ["A", "Report"]);
+}
+
+/// A link to a mount that Board cannot read has the mount's code. The mount
+/// is named once, and the link is not.
+#[test]
+fn a_link_to_a_mount_that_cannot_be_read_is_not_named_beside_it() {
+    let tasks = Tasks::new();
+    tasks.mounted();
+    tasks.write("repos/same.json", &link(WORK));
+    tasks.write("queue.json", &ranked(&[]));
+    for output in listings(&tasks) {
+        assert_eq!(unread(&output), []);
+    }
+    let head = json!("1111111111111111111111111111111111111111");
+    repoint(&tasks, "work", |pointer| pointer["commit"] = head);
+    for output in listings(&tasks) {
+        assert_eq!(unread(&output), [(WORK, BEHIND)]);
+    }
+}
+
+/// A mount whose pointer is malformed no longer says what it mounts, so each
+/// listing and `sync` name it.
+#[test]
+fn a_malformed_mount_is_named_and_its_repaired_twin_is_read() {
+    let tasks = Tasks::new();
+    tasks.mounted();
+    tasks.write("queue.json", &ranked(&[]));
+    let whole = tasks.read("repos/work.json");
+    repoint(&tasks, "work", |pointer| pointer["commit"] = json!("main"));
+    let synced = tasks.call("sync", &[]).unwrap();
+    for output in listings(&tasks).iter().chain([&synced]) {
+        assert_eq!(unread(output), [(WORK, "board::mount::invalid")]);
+        let help = output["unreadable_repos"][0]["help"].as_str().unwrap();
+        assert_eq!(help, "run `board check /repos/work` to see what is wrong");
+    }
+    tasks.write("repos/work.json", &whole);
+    let output = tasks.call("available", &[]).unwrap();
+    assert_eq!(unread(&output), []);
+    assert_eq!(titles(&output, "available"), ["Report"]);
+}
+
+/// A `/queue` that is there and cannot be read is not reported as absent.
+#[test]
+fn next_says_what_is_wrong_with_a_queue_that_is_there() {
+    let tasks = Tasks::new();
+    tasks.write("queue.json", r#"{"$type": "tasks/queue/v1", "entries": ["#);
+    let refused = tasks.call("next", &[]).unwrap_err();
+    assert_eq!(refused["code"], "tasks::next::invalid_queue", "{refused}");
+    assert_eq!(refused["fields"]["code"], "board::json::parse");
+    tasks.write("queue.json", &link("/gone"));
+    let refused = tasks.call("next", &[]).unwrap_err();
+    assert_eq!(refused["fields"]["code"], "board::ref::dangling");
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("the link at /queue"), "{message}");
+    tasks.write("other.json", r#"{"$type": "tasks/queue/v1", "entries": 5}"#);
+    tasks.write("queue.json", &link("/other"));
+    let refused = tasks.call("next", &[]).unwrap_err();
+    assert_eq!(refused["code"], "tasks::next::invalid_queue", "{refused}");
+    tasks.write("queue.json", &ranked(&[]));
+    assert_eq!(tasks.call("next", &[]).unwrap()["total"], 0);
+}
+
 /// A reference to a path that plugin code never reads, to a path that is
 /// not one, to a record of another type and to one its schema refuses.
 #[test]
@@ -231,7 +354,7 @@ fn a_listing_names_the_notes_repo_it_cannot_read_and_lists_the_rest_and_its_twin
     }
     let missing = json!("1111111111111111111111111111111111111111");
     repoint(&tasks, "code", |pointer| {
-        pointer["commit"] = missing.clone()
+        pointer["commit"] = missing.clone();
     });
     repoint(&tasks, "work", |pointer| pointer["commit"] = missing);
     let all = listings(&tasks);
@@ -460,14 +583,17 @@ fn rows(tasks: &Tasks, input: &Value) -> Vec<Value> {
     rows.unwrap_or_else(|| panic!("{document}")).clone()
 }
 
-/// `board.records(type = "board/mount/v1")` gives the mounts of this board
-/// and of the boards it mounts, readable or not, and no other call gives
-/// one.
+/// `board.records(type = "board/mount/v1")` gives the mounts and the links
+/// of this board and of the boards it mounts, readable or not, and no other
+/// call gives one.
 #[test]
-fn records_of_the_mount_type_are_the_mounts_and_every_other_call_leaves_them_out() {
+fn records_of_the_mount_type_are_the_mounts_and_links_and_every_other_call_leaves_them_out() {
     let tasks = Tasks::new();
     tasks.mounted();
     tasks.write("alias.json", &link(GARDEN));
+    tasks.write("dead.json", &link("/gone"));
+    tasks.write("odd.json", r#"{"$type": "board/mount/v1", "repo": 5}"#);
+    tasks.write("repos/same.json", &link(WORK));
     let head = json!("1111111111111111111111111111111111111111");
     repoint(&tasks, "work", |pointer| pointer["commit"] = head);
     let list = |input: Value| rows(&tasks, &input);
@@ -486,12 +612,16 @@ fn records_of_the_mount_type_are_the_mounts_and_every_other_call_leaves_them_out
     assert_eq!(
         shown,
         [
+            json!(["/alias", "board/mount/v1", null, "/", {}]),
+            json!(["/dead", "board/mount/v1", "board::ref::dangling", "/", {}]),
+            json!(["/odd", null, "board::mount::invalid", "/", {}]),
             json!(["/repos/personal", "board/mount/v1", null, "/", null]),
+            json!(["/repos/same", "board/mount/v1", BEHIND, "/", {}]),
             json!([WORK, "board/mount/v1", BEHIND, "/", null]),
         ]
     );
     let under = list(json!({"type": "board/mount/v1", "glob": "/repos/w*"}));
-    assert_eq!(under, mounts[1..]);
+    assert_eq!(under, mounts[5..]);
     let others = [
         json!({}),
         json!({"under": "/repos"}),
@@ -509,7 +639,7 @@ fn records_of_the_mount_type_are_the_mounts_and_every_other_call_leaves_them_out
     assert_eq!(
         keys(&mounts[0]),
         keys(record),
-        "a mount has no field of its own"
+        "a mount or a link has no field of its own"
     );
 }
 
@@ -593,7 +723,7 @@ fn a_mounted_board_that_is_behind_is_named_when_it_mounts_a_notes_repo() {
     let team = added::mounted_twice(&tasks, &["work"]);
     let missing = json!("1111111111111111111111111111111111111111");
     repoint(&tasks, "team", |pointer| {
-        pointer["commit"] = missing.clone()
+        pointer["commit"] = missing.clone();
     });
     let output = tasks.call("available", &[]).unwrap();
     assert_eq!(unread(&output), [("/repos/team", BEHIND)]);

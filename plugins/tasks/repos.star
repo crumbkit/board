@@ -7,6 +7,7 @@ REPO = "notes/repo/v1"
 TASK = "tasks/task/v3"
 TASK_V2 = "tasks/task/v2"
 TASKS = [TASK, TASK_V2]
+MOUNT = "board/mount/v1"
 
 LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
@@ -33,6 +34,12 @@ def notes():
                 "blob": row["blob"],
             }
     return found
+
+def pointers():
+    """The row of each mount and link of this board and of the boards it
+    mounts, by path. A link's `body` is an empty dict and a mount's None. A
+    malformed one, which may be either, has no `type`."""
+    return {row["path"]: row for row in board.records(type = MOUNT)}
 
 def holder(found, path):
     """The root of the repo that holds `path`, `/` when no notes repo does."""

@@ -164,15 +164,17 @@ def node(grown, nodes, path):
 
 def next(input):
     # `records` says whether the queue passes its schema, and `get` does not.
+    # `get` finds a file that is no record, such as one that does not parse,
+    # and ends the call at a link to nothing, which Board's refusal names.
     found = list(board.records(glob = QUEUE))
-    if not found:
+    queue = found[0] if found else board.get(QUEUE)
+    if queue == None:
         refuse(
             "tasks::next::no_queue",
             "this board ranks no tasks: nothing is at %s" % QUEUE,
             "write the ranked tasks as a tasks/queue/v1 record with `board put %s`, or list every task with `board tasks available`" % QUEUE,
         )
-    queue = found[0]
-    if queue["type"] != "tasks/queue/v1" or not whole(queue["degraded"]):
+    if not found or queue["type"] != "tasks/queue/v1" or not whole(queue["degraded"]):
         refuse(
             "tasks::next::invalid_queue",
             "%s is not a tasks/queue/v1 record that Board can read" % QUEUE,

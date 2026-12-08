@@ -2,7 +2,7 @@
 # it waits on, and the trees that `parent` links make.
 
 load("dates.star", "defers", "start")
-load("repos.star", "TASKS", "logical")
+load("repos.star", "TASKS", "logical", "pointers")
 
 # The codes of a record that Board reads whole although one of its
 # references is broken, as board_plugin::shape::TREE_CODES lists them.
@@ -73,8 +73,8 @@ def placed(mount, path):
 def scan():
     """The records of a task type in this board and its mounts, by path, as
     the rows `board.records` gives: in `rows` each that Board reads whole,
-    and in `broken` the others."""
-    found = struct(rows = {}, broken = {})
+    and in `broken` the others; and in `pointers` what `pointers` gives."""
+    found = struct(rows = {}, broken = {}, pointers = pointers())
     for kind in TASKS:
         for row in board.records(type = kind):
             kept = found.rows if whole(row["degraded"]) and type(row["body"]) == "dict" else found.broken
@@ -92,22 +92,47 @@ def unreadable(codes):
 # The folders that plugin code never reads.
 HIDDEN = [".board", "effects", "orders"]
 
-def resolved(rows, row, stored, looked):
+def resolved(scanned, row, stored, looked):
     """The task that the task of `row` names as `stored`: its row, or None
-    when the path holds no task this plugin reads. A path through a link or
-    another name of a mount is read once, into `looked`. `board.get` ends the
-    call at a link whose target is gone and at a mount that Board cannot
-    read, so it is asked only for a task whose every reference resolves, as
-    its row says. Any other path outside `rows` counts as no task."""
+    when the path holds no task this plugin reads. A path outside the rows
+    that leads to one goes through a link or another name of a mount."""
     path = logical(row["board"], stored)
-    if path in rows:
-        return rows[path]
-    if path not in looked:
-        if row["degraded"] != None or any([part in HIDDEN for part in path.lower().split("/")]):
-            return None
+    if path in scanned.rows:
+        return scanned.rows[path]
+    if any([part in HIDDEN for part in path.lower().split("/")]) or not leads(scanned, row, path, stored, looked):
+        return None
+    if path not in looked.found:
         held = board.get(path)
-        looked[path] = rows.get(held["path"]) if held != None else None
-    return looked[path]
+        looked.found[path] = scanned.rows.get(held["path"]) if held != None else None
+    return looked.found[path]
+
+def leads(scanned, row, path, stored, looked):
+    """Whether `board.get` can read `path`, which the task of `row` names as
+    `stored`. It ends the call at a link whose target is gone and at a mount
+    that Board cannot read. Every reference of a task that is not degraded
+    resolves. For another, the pointer that `path` goes through says it, and
+    `board.refs` only when there may be a second one behind that, since it
+    takes as long as the rest of a listing."""
+    if row["degraded"] == None:
+        return True
+    at = path
+    for _ in range(path.count("/")):
+        if at in scanned.pointers:
+            break
+        at = at.rpartition("/")[0]
+    through = scanned.pointers.get(at)
+    if through == None or through["degraded"] != None:
+        return False
+    if at == path:
+        return True
+    if not looked.boards:
+        looked.boards.update({each["board"]: True for each in scanned.rows.values()})
+    if at in looked.boards:
+        # The tasks of this mount have their rows under this name of it.
+        return False
+    if row["path"] not in looked.refs:
+        looked.refs[row["path"]] = {each["target"]: each["resolves"] for each in board.refs(row["path"])["from"]}
+    return looked.refs[row["path"]].get(stored) == True
 
 def grow(scanned, roots):
     """The tasks of `roots` among those `scan` gave, with their links:
@@ -130,7 +155,7 @@ def grow(scanned, roots):
         for path, row in scanned.broken.items()
         if row["board"] in roots and placed(row["board"], path)
     }
-    looked = {}
+    looked = struct(found = {}, refs = {}, boards = {})
     for path in sorted(rows):
         row = rows[path]
         body = row["body"]
@@ -142,7 +167,7 @@ def grow(scanned, roots):
         grown["tasks"][path] = body
         grown["boards"][path] = row["board"]
         for stored in body.get("after") or []:
-            target = resolved(rows, row, stored, looked)
+            target = resolved(scanned, row, stored, looked)
             if target != None and target["board"] != row["board"]:
                 grown["crossing"].append({"path": path, "after": stored})
                 continue
@@ -152,7 +177,7 @@ def grow(scanned, roots):
                 waits.append(at)
         stored = body.get("parent")
         if stored != None:
-            target = resolved(rows, row, stored, looked)
+            target = resolved(scanned, row, stored, looked)
             if target != None and target["board"] != row["board"]:
                 grown["crossing"].append({"path": path, "parent": stored})
             elif target != None:
