@@ -66,8 +66,9 @@ pub(crate) fn records_sql(
     glob: Option<&str>,
 ) -> String {
     let mut sql = if record_type == Some(MOUNT_TYPE) {
-        "SELECT logical, type, e.source, e.code, NULL, blob, e.path FROM entries AS e \
-         JOIN mounts AS m ON m.source = e.source AND m.path = e.path WHERE logical IS NOT NULL"
+        "SELECT logical, type, source, code, NULL, blob, path FROM entries \
+         WHERE type IN ('board/mount/v1', 'board/repo/v1') \
+         AND (source, path) IN (SELECT source, path FROM mounts) AND logical IS NOT NULL"
             .to_owned()
     } else {
         "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL"

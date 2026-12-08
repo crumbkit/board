@@ -3,7 +3,7 @@
 load("context.star", "belonging")
 load("dates.star", "deferred", "opened", "plus")
 load("mounts.star", "listed", "missing", "readable", "scope")
-load("read.star", "NOT_TASK", "SHOWN", "grow", "lookup", "owner", "reached", "same", "scan", "shown_refs", "subtasks", "tree_path", "unreadable", "waited", "whole")
+load("read.star", "NOT_TASK", "SHOWN", "grow", "owner", "same", "scan", "shown_refs", "subtasks", "tree_path", "unreadable", "waited", "whole")
 load("repos.star", "holder", "logical", "notes")
 
 # A task due within this many days is due soon, and one not reviewed for
@@ -15,6 +15,9 @@ STALE = 14
 SHOWN_WITHOUT = 20
 
 QUEUE = "/queue"
+
+# The code of a reference into a mount that Board cannot read.
+UNREAD = "board::ref::unreadable"
 
 def free(grown, path, clock):
     """Whether someone can start the task now: it waits on nothing and
@@ -178,17 +181,19 @@ def next(input):
         )
     scanned = scan()
     rows = dict(scanned.broken, **scanned.rows)
-    broken = {each["target"]: each["code"] for each in board.refs(QUEUE)["from"] if not each["resolves"]}
-    looked = lookup()
+
+    # `get` ends the call at a link to nothing, which `refs` names.
+    refs = board.refs(QUEUE)["from"] if queue["degraded"] != None else []
+    broken = {each["target"]: each["code"] for each in refs if not each["resolves"]}
     entries = []
     for entry in queue["body"]["entries"]:
         path = entry["task"]
         code = NOT_TASK
-        if path not in rows:
-            held = reached(looked, QUEUE, "/", path)
-            code = (held["degraded"] or NOT_TASK) if held != None else "tasks::task::not_found"
-            if broken.get(path) == "board::ref::unreadable":
-                code = broken[path]
+        if path in broken:
+            code = broken[path] if broken[path] == UNREAD else "tasks::task::not_found"
+        elif path not in rows:
+            held = board.get(path)
+            code = "tasks::task::not_found" if held == None else held["degraded"] or NOT_TASK
             path = held["path"] if held != None else path
         entries.append((entry, path, code))
     roots = {rows[path]["board"]: True for _, path, _ in entries if path in rows}

@@ -2306,7 +2306,7 @@
       "program": "sh",
       "args": [
         "-c",
-        "while IFS= read -r repo; do case $repo in \"~/\"*) at=$HOME/${repo#??} ;; /*) at=$repo ;; *) at=$1/$repo ;; esac; if git -C \"$at\" rev-parse -q --verify \"HEAD^{commit}\" > /dev/null 2>&1; then git -C \"$at\" rev-parse --show-toplevel; if git -C \"$at\" cat-file -e HEAD:notes-repo.json 2> /dev/null; then git -C \"$at\" show HEAD:notes-repo.json | tr -d \"\\n\"; elif git -C \"$at\" cat-file -e HEAD:.board/board.json 2> /dev/null; then printf board; fi; echo; else echo; echo; fi; done",
+        "while IFS= read -r repo; do case $repo in \"~/\"*) at=$HOME/${repo#??} ;; /*) at=$repo ;; *) at=$1/$repo ;; esac; if held=$(git -C \"$at\" ls-tree --full-tree --name-only HEAD notes-repo.json .board/board.json 2> /dev/null); then if [ -n \"$held\" ]; then git -C \"$at\" rev-parse --show-toplevel; else printf \"%s\\n\" \"$at\"; fi; case $held in *notes-repo.json) git -C \"$at\" show HEAD:notes-repo.json | tr -d \"\\n\" ;; ?*) printf board ;; esac; echo; else echo; echo; fi; done",
         "sh",
         {
           "name": "root",

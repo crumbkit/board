@@ -480,14 +480,19 @@
     holds the owner's focus and goals.
   - `tasks sync` syncs every notes repo the board mounts and moves the mounts
     to them. When a repo fails it syncs the others and is then refused with
-    `tasks::sync::failed`. No other tasks call syncs or pushes, and each reads
-    a notes repo at the commit its mount pins. A write to a task that changed
-    in the clone since is refused with `board::mount::stale` until `tasks
-    sync` runs.
+    `tasks::sync::failed`. It also fetches a commit that a mount names and
+    this computer's clone lacks. No other tasks call syncs or pushes, and each
+    reads a notes repo at the commit its mount pins. A write to a task that
+    changed in the clone since is refused with `board::mount::stale` until
+    `tasks sync` runs.
   - `--owner`, `tasks done --push`, the output fields `commit`, `unsynced`,
     `unpushed`, `conflicts`, `leaves_this_mac`, `remote`, `origin_unread` and
     `degraded`, and `naming` in `tasks migrate` are gone. `available`, `tree`
-    and `next` name the tasks they cannot read in `unreadable`.
+    and `next` name the tasks they cannot read in `unreadable`, and the notes
+    repos that Board cannot read in `unreadable_repos`.
+  - In a plugin's code, `board.records(type = "board/mount/v1")` gives the
+    mounts of the board and of the boards it mounts, with Board's code for
+    each one it cannot read. It gave none before.
   - A mount counts as a notes repo only when it holds `notes-repo.json`.
   - `tasks migrate --yes` commits 500 tasks at a time.
   - A call that reads every task, such as `tasks available`, is refused once

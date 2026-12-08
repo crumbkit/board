@@ -97,8 +97,9 @@ fn records_select_by_type_folder_and_glob_with_each_value_quoted() {
 fn records_select_the_mounts_for_the_mount_type_alone() {
     assert_eq!(
         served::records_sql(Some("board/mount/v1"), Some("/repos"), None),
-        "SELECT logical, type, e.source, e.code, NULL, blob, e.path FROM entries AS e \
-         JOIN mounts AS m ON m.source = e.source AND m.path = e.path WHERE logical IS NOT NULL \
+        "SELECT logical, type, source, code, NULL, blob, path FROM entries \
+         WHERE type IN ('board/mount/v1', 'board/repo/v1') \
+         AND (source, path) IN (SELECT source, path FROM mounts) AND logical IS NOT NULL \
          AND logical GLOB '/repos/*' ORDER BY logical"
     );
     assert!(!served::records_sql(Some("board/repo/v1"), None, None).contains("mounts"));

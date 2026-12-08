@@ -79,6 +79,16 @@ fetches or pushes. A write commits in the repo's clone and moves the pin.
   go on, and `sync` is then refused with `tasks::sync::failed`, whose fields
   list the repos in `failed`, with Board's code, and in `synced`. `--push
   false` fetches and merges alone.
+- A clone that lacks the commit its mount names is synced too. That is the
+  state when another computer wrote a task and this board arrived here before
+  the notes did. The mount moves once the clone holds the commit. While the
+  remote lacks it too, the repo fails with `board::mount::commit_missing` and
+  the mount stays.
+- `sync` lists in `unreadable_repos` each mount that it cannot repair, with
+  the command that does, and does not fail for it: a mount without a clone on
+  this computer, which may or may not be a notes repo, and a repo that only a
+  mounted board mounts. `--repo` with one is refused with
+  `tasks::repo::unreadable`.
 - A notes repo that only a mounted board mounts is synced from that board,
   since no call here can move its mount. `board sync` pushes this board's own
   tree.
@@ -123,6 +133,20 @@ are left out because their schema refuses them or a field holds what the
 plugin cannot read, and names the first 20 with the code. A file whose
 frontmatter does not parse has no type, so it is no task to these two; `board
 check` names it.
+
+A reference that Board cannot follow, such as a link whose target was deleted,
+names a task that is not there: a `parent` is left out, and an `after` still
+blocks. In a task that holds such a reference, a `parent` or an `after` that
+names its task through a link counts as not there too, since reading each
+link's state would double the time of a listing. A repo whose `notes-repo.json` cannot be read is listed for every
+remote, since it may cover it.
+
+`unreadable_repos` in `available`, `tree --root true` and `next` names each
+notes repo that Board cannot read, whose tasks are missing from the answer,
+with Board's code and the command that repairs it. It asks the clone on this
+computer whether a mount is a notes repo, or a board that mounts one. A mount
+without a clone may be either, so it is named. `add` is refused with
+`tasks::repo::unreadable` when such a repo would take the task.
 
 `available`, `tree`, `next`, a `move` to a parent and an `add` with one read
 every task of the board and its mounts, also with `--repo`. Board hands a
