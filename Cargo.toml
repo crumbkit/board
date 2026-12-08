@@ -88,9 +88,6 @@ regex = "1.12.2"
 # A symlink text in a refusal escapes Unicode format characters, such as
 # U+202E, which reorder text. jsonschema already brings this crate in.
 unicode-general-category = "1.1.0"
-# A note's slug folds its title to NFC, as Reflect's does. gix already brings
-# this crate in.
-unicode-normalization = "0.1.25"
 # Markdown files hold YAML frontmatter, which Board reads as a record. A
 # YAML 1.2 event parser in pure Rust, with no unsafe code, that brings only
 # arraydeque; Board builds the JSON value from its events, so it decides

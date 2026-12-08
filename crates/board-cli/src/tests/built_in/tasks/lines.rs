@@ -71,6 +71,8 @@ fn a_new_tasks_file_is_named_by_the_letters_and_digits_of_its_title() {
         ("Call  the_bank -- now!", "call-the-bank-now"),
         ("???", "untitled"),
         ("Con", "con-note"),
+        // An accent that is a character of its own is left out.
+        ("Cafe\u{301} two", "cafe-two"),
         (
             "A title whose slug runs past the sixtieth character of its name",
             "a-title-whose-slug-runs-past-the-sixtieth-character-of-its-n",
