@@ -39,20 +39,6 @@ pub struct Repositories {
     gate: Option<WriteGate>,
 }
 
-std::thread_local! {
-    /// The notes of the writes this thread admitted past a
-    /// [`WriteGate::Unchecked`] gate, from every board it wrote, whichever
-    /// [`Repositories`] held the gate.
-    static UNCHECKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Takes the notes of the writes this thread admitted without checking a
-/// build date, because the build has none, from every board it wrote since
-/// the last call. Each note is there once.
-pub fn take_unchecked_notes() -> Vec<String> {
-    UNCHECKED.with(|notes| std::mem::take(&mut *notes.borrow_mut()))
-}
-
 /// What a board's `min_board` makes of this Board's writes, when it makes
 /// anything (docs/architecture/writes/minimum.md).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,10 +55,6 @@ pub enum WriteGate {
     /// whether it is old enough: every write and sync is refused with
     /// `board::config::min_board_unreadable`.
     Unreadable { detail: String },
-    /// `min_board` names a build date and this build has none, so the date
-    /// cannot be checked: writes are admitted, and
-    /// [`take_unchecked_notes`] says so. Holds the text of the note to show.
-    Unchecked { note: String },
 }
 
 /// A mount pointer in the working tree that one run reads at a checkout's
@@ -209,12 +191,6 @@ impl Repositories {
                     detail: detail.clone(),
                 });
             }
-            Some(WriteGate::Unchecked { note }) => UNCHECKED.with(|notes| {
-                let mut notes = notes.borrow_mut();
-                if !notes.contains(note) {
-                    notes.push(note.clone());
-                }
-            }),
             None => {}
         }
         match &self.checkout {

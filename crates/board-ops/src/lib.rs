@@ -82,9 +82,7 @@ pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced}
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;
 pub use crate::verdict::{Fault, SchemaFound};
-pub use crate::version::{
-    MinBoard, Version, declare_build, running_release, take_undated_gate_notes,
-};
+pub use crate::version::{MinBoard, Version, declare_build, running_release};
 pub use board_tree::LOCK_WAIT;
 
 #[cfg(test)]

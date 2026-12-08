@@ -211,13 +211,11 @@ impl Board {
     }
 
     /// Names the Board this run is: its version, as `major.minor.patch`
-    /// with an optional `-` or `+` suffix, and the commit date of its
-    /// source in seconds since the Unix epoch, when the build embedded one.
-    /// A board whose `min_board` this Board is older than refuses every
-    /// write and sync from now on. Text that is no version leaves the
-    /// running version as it was.
-    pub fn running(&mut self, version: &str, built: Option<i64>) {
-        if let Ok(running) = Running::parse(version, built) {
+    /// with an optional `-` or `+` suffix. A board whose `min_board` this
+    /// Board is older than refuses every write and sync from now on. Text
+    /// that is no version leaves the running version as it was.
+    pub fn running(&mut self, version: &str) {
+        if let Ok(running) = version.parse() {
             self.running_as(running);
         }
     }
@@ -464,7 +462,7 @@ pub(crate) fn config_file(
 }
 
 /// What is wrong with the configuration that `config_file` refused, as
-/// serde reports it, such as the `min_board` that is not a version, or
+/// serde reports it, such as a `commit_on_put` that is not a boolean, or
 /// empty when the file is not a record that parses as the configuration.
 fn config_problem(repositories: &Repositories) -> String {
     let problem = || -> Option<String> {

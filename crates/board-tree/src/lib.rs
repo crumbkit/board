@@ -30,7 +30,7 @@ pub use crate::mounts::{
     Cache, Choice, Crossing, Held, Matched, MountPoint, Mounted, Origin, Pin, PinError, Place,
     Probed, Reached, Scopes, head_of, in_scope, origin, own_origin, within,
 };
-pub use crate::repositories::{Checkout, Repositories, WriteGate, take_unchecked_notes};
+pub use crate::repositories::{Checkout, Repositories, WriteGate};
 pub use crate::resolve::{
     Ancestor, InCommit, MAX_HOPS, MAX_NEAREST_LISTED, ResolveError, Resolver,
 };
