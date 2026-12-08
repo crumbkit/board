@@ -4,16 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use board_model::{
-    CapabilityName, Fields, LogicalPath, ObjectId, PluginName, RecordId, RecordType, Refusal,
-    Source,
-};
+use board_model::{CapabilityName, Fields, LogicalPath, ObjectId, PluginName, RecordType, Refusal};
 use board_plugin::child::{Exited, ProcessError};
 use board_plugin::{CallReport, Manifest, Target};
 pub use board_tree::Origin;
 use serde_json::Value;
 
-use crate::Located;
 use crate::known::{self, KnownBoards};
 use crate::mount::{MountError, MountUpdateReport};
 use crate::put::{PutError, PutReport};
@@ -80,11 +76,6 @@ pub trait Plugin: Sync {
 pub trait Host {
     /// Runs `sql` as `board query` does, returning at most `limit` rows.
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError>;
-    /// Each of `ids` with the paths in `source` that hold it, read as
-    /// [`Host::query`] reads (docs/architecture/records/ids.md).
-    fn locate(&self, ids: &[RecordId], source: &Source) -> Result<Vec<Located>, QueryError> {
-        crate::id::locate_with(ids, source, |sql| self.query(sql, Limit::ALL))
-    }
     /// Answers `paths` as `board refs` does, each in order, through one
     /// snapshot, reading each reference's target at `fields`, JSON
     /// pointers, as `board refs --field` does.
@@ -217,7 +208,7 @@ pub trait Host {
     fn board_root(&self) -> Option<&Path> {
         None
     }
-    /// The id in this host's board's settings (docs/architecture/records/ids/board.md).
+    /// The id in this host's board's settings (docs/architecture/records/board-id.md).
     fn board_id(&self) -> Option<board_model::BoardId> {
         self.board_root().and_then(|root| self.board_id_at(root))
     }

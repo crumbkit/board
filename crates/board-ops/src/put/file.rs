@@ -150,8 +150,6 @@ impl Board {
         // a path through a link.
         let mut admitted = Admitted {
             value: Value::Null,
-            id: None,
-            takes_id: false,
             pointer: false,
             references: Vec::new(),
         };

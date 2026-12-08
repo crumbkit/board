@@ -1,5 +1,5 @@
 //! Keeping a clone's board id through the merge a sync makes: Board never
-//! changes a held id (docs/architecture/records/ids/board.md).
+//! changes a held id (docs/architecture/records/board-id.md).
 
 use board_model::{BOARD_ID_KEY, ObjectId, canonical_json, parse_json};
 use gix::object::tree::EntryKind;

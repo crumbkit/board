@@ -55,7 +55,7 @@ pub fn init(start: &Path) -> Result<InitReport, InitError> {
     }
     let target = repositories.target(&path, false).map_err(write)?;
     // A new board holds its id from the start
-    // (docs/architecture/records/ids/board.md); the rare machine whose random
+    // (docs/architecture/records/board-id.md); the rare machine whose random
     // source cannot be read makes one without and says so in its report.
     let drawn = crate::id::draw_board_id();
     let config = match &drawn {

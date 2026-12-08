@@ -300,7 +300,7 @@ impl Writer {
     /// wanted blob.
     fn facts_of(&self, wanted: &[(ObjectId, Role)]) -> Result<StoredFacts, IndexError> {
         let mut statement = self.connection().prepare_cached(
-            "SELECT blob, role, typed, kind, type, code, reason, id, mapped FROM main.blobs
+            "SELECT blob, role, typed, kind, type, code, reason FROM main.blobs
              ORDER BY blob, role, typed",
         )?;
         let mut facts = Vec::with_capacity(wanted.len());

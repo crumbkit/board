@@ -35,14 +35,10 @@ pub use crate::foreign::{
     foreign_schema, slug,
 };
 pub use crate::frontmatter::{
-    Feature, FrontmatterError, frontmatter, frontmatter_prose, frontmatter_with_id,
-    frontmatter_without_id, render_frontmatter,
+    Feature, FrontmatterError, frontmatter, frontmatter_prose, render_frontmatter,
 };
 pub use crate::glob::glob;
-pub use crate::id::{
-    BOARD_ID_KEY, BoardId, BoardIdError, ID_CHARS, ID_KEY, IdError, RecordId, record_without_id,
-    take_id, takes_id, with_id,
-};
+pub use crate::id::{BOARD_ID_KEY, BoardId, BoardIdError};
 pub use crate::json::{Canonical, JsonError, canonical_json, parse_json};
 pub use crate::location::{Board, Location, Object, ObjectId, Source};
 pub use crate::markdown::{TEXT_BYTES, Text, links, reached, text};

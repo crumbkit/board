@@ -579,38 +579,6 @@ fn a_built_in_queries_the_board_within_its_row_limit() {
 }
 
 #[test]
-fn a_built_in_locates_a_record_by_its_id_at_its_path_now() {
-    let scenario = board(&[("fixture", true)], &["fixture"], Holds::Same);
-    let id = "01h8xgjwbwbkphmq0aqfj1kzy6";
-    let record = format!(r#"{{"$id": "{id}", "$type": "fixture/note/v1"}}"#);
-    scenario.write("notes/b.json", Item::File(&record));
-    let mut board = open(&scenario);
-    board.build_in(built(vec![answering(
-        "fixture",
-        Box::new(move |host| {
-            let ids = [
-                id.parse().unwrap(),
-                "02h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap(),
-            ];
-            let located = host
-                .locate(&ids, &board_model::Source::WorkingTree)
-                .unwrap();
-            let found: Vec<_> = (located.iter())
-                .map(|located| json!({"id": located.id.as_str(), "paths": located.paths}))
-                .collect();
-            Ok(json!({"count": found.len(), "found": found}))
-        }),
-    )]));
-    assert_eq!(
-        call_base(&board, &Plugins::default()).unwrap().output,
-        json!({"count": 2, "found": [
-            {"id": id, "paths": ["/notes/b"]},
-            {"id": "02h8xgjwbwbkphmq0aqfj1kzy6", "paths": []}
-        ]})
-    );
-}
-
-#[test]
 fn a_built_in_reads_its_settings_from_the_host_in_place_of_its_environment() {
     let scenario = board(&[("fixture", true)], &["fixture"], Holds::Same);
     let mut board = open(&scenario);

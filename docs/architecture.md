@@ -123,7 +123,7 @@ letters, digits and hyphens; `n` is a positive integer. The `board`
 namespace is reserved for Board's own documents. A record's schema is
 `.board/types/<namespace>/<kind>/v<n>.schema.json` in the same board as the
 record, so a mounted board's records are checked against its own schemas.
-[records/ids.md](architecture/records/ids.md) gives a record's `$id`.
+[records/board-id.md](architecture/records/board-id.md) gives a board's own id.
 Schemas are JSON Schema 2020-12. Board's own `board/*` types change in place
 until a release or a second user; afterwards a changed one is a new
 version. A user's type changes when its owner adds the next version's

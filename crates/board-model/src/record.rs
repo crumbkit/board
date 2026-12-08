@@ -13,7 +13,6 @@ use crate::code::Code;
 use crate::conflict::CONFLICT_TYPE;
 use crate::foreign::FOREIGN_TYPE;
 use crate::frontmatter::frontmatter;
-use crate::id::{RecordId, take_id};
 use crate::json::{JsonError, parse_commented_json, parse_json};
 use crate::pointer::{POINTER_TYPE, Pointer, pointer_from_value};
 use crate::repo::{REPO_TYPE, REPOSITORY_TYPE};
@@ -168,18 +167,13 @@ pub enum Kind {
 /// What parsing found in an entry. Each kind carries exactly what it has.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Content {
-    /// A record. Its `$id`, when it has a well-formed one, is in `id`, and
-    /// `value` holds every other field, so a schema, a fill and a plugin
-    /// read the record without its id.
     Record {
         record_type: RecordType,
-        id: Option<RecordId>,
         value: Value,
     },
     Pointer {
         /// [`POINTER_TYPE`] or [`REPO_TYPE`].
         record_type: RecordType,
-        id: Option<RecordId>,
         pointer: Pointer,
         value: Value,
     },
@@ -308,7 +302,7 @@ impl Role {
         let Some(bytes) = bytes else {
             return Classified::unparsed(parsed_kind, Code::JsonTooLarge);
         };
-        let mut value = match parse_json(bytes) {
+        let value = match parse_json(bytes) {
             Ok(value) => value,
             Err(error) => {
                 return match self.commented(bytes, &error) {
@@ -329,33 +323,22 @@ impl Role {
         let Some(record_type) = tag.as_str().and_then(|tag| tag.parse::<RecordType>().ok()) else {
             return Classified::unparsed(Kind::Record, Code::RecordBadType);
         };
-        let id = take_id(&mut value);
-        let classified = match record_type.as_str() {
+        match record_type.as_str() {
             POINTER_TYPE | REPO_TYPE => match pointer_from_value(&value) {
                 Ok(Some(pointer)) => Classified::ok(Content::Pointer {
                     record_type,
-                    id: None,
                     pointer,
                     value,
                 }),
-                Ok(None) => Classified::ok(Content::Record {
-                    record_type,
-                    id: None,
-                    value,
-                }),
+                Ok(None) => Classified::ok(Content::Record { record_type, value }),
                 Err(error) => Classified::unparsed(Kind::Pointer, error.code()),
             },
             _ => Classified {
                 code: (record_type.is_reserved() && !record_type.is_known())
                     .then_some(Code::RecordUnknownType),
-                content: Content::Record {
-                    record_type,
-                    id: None,
-                    value,
-                },
+                content: Content::Record { record_type, value },
             },
-        };
-        classified.identified(id)
+        }
     }
 }
 
@@ -365,13 +348,9 @@ impl Role {
     /// file's frontmatter is read whether or not a line claims a `$type`,
     /// and is an empty mapping when the file has none; a JSON file may hold
     /// comments and trailing commas. A value that names its own `$type`
-    /// keeps it, and any other mapping takes `typed` as its `$type`, which
-    /// the second value says. A schema is read as its role reads it.
-    pub(crate) fn classify_typed(
-        self,
-        bytes: Option<&[u8]>,
-        typed: &RecordType,
-    ) -> (Classified, bool) {
+    /// keeps it, and any other mapping takes `typed` as its `$type`. A
+    /// schema is read as its role reads it.
+    pub(crate) fn classify_typed(self, bytes: Option<&[u8]>, typed: &RecordType) -> Classified {
         let read = match self {
             Self::Markdown => bytes.map(|bytes| {
                 crate::frontmatter::any_frontmatter(bytes)
@@ -382,40 +361,28 @@ impl Role {
                 parse_json(bytes)
                     .or_else(|error| self.commented(bytes, &error).ok_or_else(|| error.code()))
             }),
-            Self::Schema | Self::ReservedSchema => return (self.classify(bytes), false),
+            Self::Schema | Self::ReservedSchema => return self.classify(bytes),
         };
         let mut value = match read {
-            None => {
-                return (
-                    Classified::unparsed(Kind::Record, Code::JsonTooLarge),
-                    false,
-                );
-            }
-            Some(Err(code)) => return (Classified::unparsed(Kind::Record, code), false),
+            None => return Classified::unparsed(Kind::Record, Code::JsonTooLarge),
+            Some(Err(code)) => return Classified::unparsed(Kind::Record, code),
             Some(Ok(Value::Null)) if self == Self::Markdown => Value::Object(Map::new()),
             Some(Ok(value)) => value,
         };
         if value.get("$type").is_some() {
-            let classified = match self {
+            return match self {
                 Self::Markdown => Classified::frontmatter(value),
                 _ => self.classify(bytes),
             };
-            return (classified, false);
         }
         let Some(object) = value.as_object_mut() else {
-            return (
-                Classified::unparsed(Kind::Record, Code::RecordBadType),
-                false,
-            );
+            return Classified::unparsed(Kind::Record, Code::RecordBadType);
         };
         object.insert("$type".to_owned(), Value::String(typed.to_string()));
-        let id = take_id(&mut value);
-        let classified = Classified::ok(Content::Record {
+        Classified::ok(Content::Record {
             record_type: typed.clone(),
-            id: None,
             value,
-        });
-        (classified.identified(id), true)
+        })
     }
 }
 
@@ -460,46 +427,14 @@ impl Classified {
     /// `$type`, reads as `value`: a record of that type, or `bad_type` when
     /// it is not a mapping with a well-formed `$type`. Board's own types are
     /// JSON documents, so one named here is unknown.
-    pub fn frontmatter(mut value: Value) -> Self {
+    pub fn frontmatter(value: Value) -> Self {
         let tag = value.get("$type").and_then(Value::as_str);
         let Some(record_type) = tag.and_then(|tag| tag.parse::<RecordType>().ok()) else {
             return Self::unparsed(Kind::Record, Code::RecordBadType);
         };
-        let id = take_id(&mut value);
-        let classified = Self {
+        Self {
             code: record_type.is_reserved().then_some(Code::RecordUnknownType),
-            content: Content::Record {
-                record_type,
-                id: None,
-                value,
-            },
-        };
-        classified.identified(id)
-    }
-
-    /// The record's id, taken from it: set on the content when it reads,
-    /// or, when it is malformed, the record's code unless it has one.
-    fn identified(mut self, id: Result<Option<RecordId>, crate::id::IdError>) -> Self {
-        match id {
-            Ok(id) => {
-                if let Content::Record { id: held, .. } | Content::Pointer { id: held, .. } =
-                    &mut self.content
-                {
-                    *held = id;
-                }
-            }
-            Err(error) => {
-                self.code.get_or_insert(error.code());
-            }
-        }
-        self
-    }
-
-    /// The id of a record, when it has one.
-    pub fn id(&self) -> Option<&RecordId> {
-        match &self.content {
-            Content::Record { id, .. } | Content::Pointer { id, .. } => id.as_ref(),
-            _ => None,
+            content: Content::Record { record_type, value },
         }
     }
 

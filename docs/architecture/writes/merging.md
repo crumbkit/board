@@ -41,7 +41,7 @@ it, and a `board/conflict/v1` record names both pins. The report says so (`basis
 The report holds `merged` (whether `new` is a merge commit made by this sync),
 `conflicts` (each `path`, `kind`, the side `kept` and `record`) and `pins` (each `path`, the
 `local` and `remote` commit, the side `taken` and its `basis`). It also lists local records failing a schema both sides changed, as
-the remote's schema reads them without their `$id` (`failing`, paths). They are reported, not changed.
+the remote's schema reads them (`failing`, paths). They are reported, not changed.
 
 `last_change` credits `local` and `remote` in a record to the newest commit
 among all those on that side since the common ancestor (not only the

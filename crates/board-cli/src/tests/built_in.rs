@@ -697,53 +697,6 @@ impl Fixture {
             })
             .collect()
     }
-
-    /// Asserts that `board call <target>` with `flags` answers the same
-    /// after each record at `files`, by physical path, gains an `$id` as a
-    /// board whose ids are on gives one: at the top of a JSON record, and
-    /// first in a Markdown record's frontmatter.
-    fn reads_alike_with_ids(&self, files: &[&str], target: &str, flags: &[&str]) {
-        alike_with_ids(
-            files,
-            |file| self.read(file),
-            |file, text| {
-                self.write(file, text);
-            },
-            || self.call(target, flags),
-        );
-    }
-}
-
-/// Asserts that `answer` gives the same after each record at `files`, by
-/// physical path, gains an `$id` as a board whose ids are on gives one: at
-/// the top of a JSON record, and first in a Markdown record's frontmatter.
-/// `read` and `write` read and write a file of the board.
-fn alike_with_ids(
-    files: &[&str],
-    read: impl Fn(&str) -> String,
-    write: impl Fn(&str, &str),
-    answer: impl Fn() -> Value,
-) {
-    let before = answer();
-    for (at, file) in files.iter().enumerate() {
-        let id = format!("{at:026}");
-        let text = read(file);
-        let held = if Path::new(file).extension() == Some("md".as_ref()) {
-            text.replacen("---\n", &format!("---\n$id: \"{id}\"\n"), 1)
-        } else {
-            let mut record: Value = serde_json::from_str(&text).unwrap();
-            record["$id"] = json!(id);
-            record.to_string()
-        };
-        let classified = board_model::classify(file, Some(held.as_bytes()));
-        assert_eq!(
-            classified.id().map(board_model::RecordId::as_str),
-            Some(id.as_str()),
-            "{file} holds the id"
-        );
-        write(file, &held);
-    }
-    assert_eq!(answer(), before, "{files:?}");
 }
 
 /// `base` with each of `fields` added or replacing its own, as JSON text.

@@ -164,8 +164,6 @@ impl Board {
             target,
             admitted: Admitted {
                 value: schema.clone(),
-                id: None,
-                takes_id: false,
                 pointer: false,
                 references: Vec::new(),
             },

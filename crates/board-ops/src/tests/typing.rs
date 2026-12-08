@@ -11,7 +11,7 @@ use board_tree::Status;
 use serde_json::{Value, json};
 
 use super::{PROJECT_SCHEMA, TASK_SCHEMA, board, open, task};
-use crate::{Absent, Board, IDS_SINCE, OpenError};
+use crate::{Absent, Board, OpenError};
 
 /// An architecture decision, which needs a title.
 const ADR_SCHEMA: &str =
@@ -237,71 +237,6 @@ fn one_blob_typed_two_ways_reads_as_each_type() {
     assert_eq!(
         rows,
         [vec![json!("lr/project/v1")], vec![json!("lr/adr/v1")]]
-    );
-}
-
-#[test]
-fn a_board_with_ids_on_leaves_a_matched_file_without_an_id_ok_and_a_json_record_missing_one() {
-    let scenario = board();
-    let config = json!({
-        "$type": "board/config/v1",
-        "min_board": {"built": IDS_SINCE, "ids": true},
-        "types": [{"paths": ["docs/*"], "type": "lr/project/v1"}],
-    });
-    scenario
-        .write(".board/board.json", Item::File(&config.to_string()))
-        .write("docs/a.md", Item::File(DECISION))
-        .write("tasks/a.json", Item::File(&task("")));
-    assert_eq!(
-        checked(&open(&scenario), &["docs/a.md", "tasks/a.json"]),
-        [
-            (Kind::Record, Status::Ok),
-            (Kind::Record, Status::Degraded(Code::IdMissing))
-        ]
-    );
-}
-
-/// The test board with ids on and `docs/*` typed as projects.
-fn ids_on_and_typed() -> Scenario {
-    let scenario = board();
-    let config = json!({
-        "$type": "board/config/v1",
-        "min_board": {"built": IDS_SINCE, "ids": true},
-        "types": [{"paths": ["docs/*"], "type": "lr/project/v1"}],
-    });
-    scenario.write(".board/board.json", Item::File(&config.to_string()));
-    scenario
-}
-
-#[test]
-fn a_record_that_names_its_own_type_at_a_typed_path_is_missing_an_id_in_an_id_board() {
-    let scenario = ids_on_and_typed();
-    scenario
-        .write("docs/r.json", Item::File(r#"{"$type": "lr/project/v1"}"#))
-        .write(
-            "docs/r.md",
-            Item::File("---\n$type: lr/project/v1\ntitle: t\n---\n"),
-        );
-    assert_eq!(
-        checked(&open(&scenario), &["docs/r.json", "docs/r.md"]),
-        [
-            (Kind::Record, Status::Degraded(Code::IdMissing)),
-            (Kind::Record, Status::Degraded(Code::IdMissing))
-        ]
-    );
-}
-
-#[test]
-fn a_record_that_names_its_own_type_and_an_id_at_a_typed_path_is_ok_beside_a_typed_file() {
-    let scenario = ids_on_and_typed();
-    let id = "01h8xgjwbwbkphmq0aqfj1kzy6";
-    let named = json!({"$type": "lr/project/v1", "$id": id});
-    scenario
-        .write("docs/r.json", Item::File(&named.to_string()))
-        .write("docs/s.json", Item::File(r#"{"title": "t"}"#));
-    assert_eq!(
-        checked(&open(&scenario), &["docs/r.json", "docs/s.json"]),
-        [(Kind::Record, Status::Ok), (Kind::Record, Status::Ok)]
     );
 }
 

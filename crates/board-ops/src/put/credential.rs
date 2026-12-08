@@ -4,8 +4,6 @@
 //! finding on an added line refuses the write. What a refusal shows is cut
 //! by gitleaks's own findings.
 
-use std::borrow::Cow;
-
 use board_model::{LogicalPath, parse_json};
 
 use super::{Failure, Prepared, PutError, WriteError};
@@ -244,7 +242,6 @@ impl Board {
     pub(crate) fn scan_credentials(
         &self,
         prepared: &[Prepared],
-        written: &[Cow<'_, [u8]>],
         message: &str,
     ) -> Result<Scan, PutError> {
         let Some(credentials) = &self.credentials else {
@@ -254,7 +251,7 @@ impl Board {
         let repository = self.repository();
         let mut files = Vec::with_capacity(prepared.len());
         let mut names = String::new();
-        for (item, bytes) in prepared.iter().zip(written) {
+        for item in prepared {
             let old = repository
                 .head_bytes(&item.target.path)
                 .map_err(|error| PutError::Write(error.into()))?;
@@ -267,7 +264,7 @@ impl Board {
             files.push(Scanning {
                 path: &item.path,
                 file: &item.target.path,
-                bytes,
+                bytes: &item.canonical,
                 old,
             });
         }

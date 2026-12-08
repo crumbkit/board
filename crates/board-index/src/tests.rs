@@ -29,11 +29,9 @@ fn record() -> BlobFact {
     BlobFact {
         kind: Kind::Record,
         record_type: Some("test/task/v1".parse().unwrap()),
-        id: None,
         code: None,
         reason: None,
         links: Vec::new(),
-        mapped: false,
     }
 }
 
@@ -42,11 +40,9 @@ fn markdown() -> BlobFact {
     BlobFact {
         kind: Kind::File,
         record_type: None,
-        id: None,
         code: None,
         reason: None,
         links: vec!["b.md#intro".to_owned(), "/tasks/a.json".to_owned()],
-        mapped: false,
     }
 }
 
@@ -55,11 +51,9 @@ fn unparsed() -> BlobFact {
     BlobFact {
         kind: Kind::Json,
         record_type: None,
-        id: None,
         code: Some(Code::JsonParse),
         reason: Some("json does not parse: EOF at line 1 column 1".to_owned()),
         links: Vec::new(),
-        mapped: false,
     }
 }
 
@@ -173,29 +167,6 @@ fn an_index_of_the_previous_format_without_texts_is_deleted_and_rebuilt_with_the
         .unwrap();
     assert_eq!(tables, 2);
     assert!(!has_fact(index));
-}
-
-#[test]
-fn a_records_id_comes_back_with_its_fact_and_one_without_an_id_has_none() {
-    let writer = Index::fall_back().unwrap().write().unwrap();
-    let identified = BlobFact {
-        id: Some("01h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap()),
-        ..record()
-    };
-    writer
-        .put_blob(blob(1), &Reading::untyped(Role::Json), &identified)
-        .unwrap();
-    writer
-        .put_blob(blob(2), &Reading::untyped(Role::Json), &record())
-        .unwrap();
-    assert_eq!(
-        writer.blob(blob(1), &Reading::untyped(Role::Json)).unwrap(),
-        Some(identified)
-    );
-    assert_eq!(
-        writer.blob(blob(2), &Reading::untyped(Role::Json)).unwrap(),
-        Some(record())
-    );
 }
 
 #[test]

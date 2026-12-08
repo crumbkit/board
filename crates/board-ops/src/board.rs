@@ -66,7 +66,7 @@ fn commits_on_put() -> bool {
 
 impl Config {
     /// The board's own id, which `min_board` holds once it is written
-    /// (docs/architecture/records/ids/board.md).
+    /// (docs/architecture/records/board-id.md).
     pub fn board_id(&self) -> Option<&board_model::BoardId> {
         self.min_board.as_ref().and_then(MinBoard::board_id)
     }
@@ -111,10 +111,8 @@ pub struct Board {
     /// Runs before each attempt to move HEAD for a put's commit. Nothing in
     /// production; a test uses it to move HEAD at that moment.
     pub(crate) between: Between,
-    /// What draws each fresh record id: see [`Board::draw_ids`].
-    pub(crate) draw: crate::id::Draw,
-    /// Where a put reads the index to learn which ids the board holds:
-    /// see [`Board::index_in`].
+    /// Where a put reads the index to refresh a plugin's schemas: see
+    /// [`Board::index_in`].
     pub(crate) cache: Option<PathBuf>,
     /// How a write is scanned for credentials: see [`Board::scan_with`].
     /// None scans nothing.
@@ -204,13 +202,11 @@ impl Board {
             traced: None,
             mend: None,
             between: Between::default(),
-            draw: crate::id::Draw::default(),
             cache: None,
             credentials: None,
             types: RefCell::default(),
         };
         board.gate_writes();
-        board.give_ids();
         Ok(board)
     }
 
@@ -251,12 +247,10 @@ impl Board {
         self.repositories.gate_writes(gate);
     }
 
-    /// Gives each record a sync writes an id from the draw puts use when
-    /// this board's ids are on, and none when they are off
-    /// (docs/architecture/records/ids/on.md).
-    pub(crate) fn give_ids(&mut self) {
-        let draw = self.ids_on().then(|| self.draw.0.clone());
-        self.repositories.give_ids(draw);
+    /// Reads the index kept under `cache` when a put must find the records
+    /// that need a plugin's older schemas, rather than one built in memory.
+    pub fn index_in(&mut self, cache: Option<PathBuf>) {
+        self.cache = cache;
     }
 
     /// Marks every commit this board makes from now on as a bulk one,

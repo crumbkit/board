@@ -18,15 +18,7 @@ mount. A mounted board that sets none is therefore still gated by the root.
   zone, which the board reads with jiff);
 - an object, `{"version": "0.4.0", "built": "2026-11-13T10:00:00Z"}`, with
   either key or both, and optionally `board_id`
-  (docs/architecture/records/ids/board.md).
-
-## The `ids` key
-
-`"ids": true` turns record ids on, and nothing else does
-(docs/architecture/records/ids/on.md). A writer must keep `$id`. A raise of
-`min_board` must keep the key, or new records get no id. Board 0.1.9 and
-older cannot read the key, so they refuse every write and still read the
-board, as below.
+  (docs/architecture/records/board-id.md).
 
 ## The build date
 
@@ -76,7 +68,8 @@ The message ends with what to do, chosen from the build and the gate:
 ## A `min_board` this Board cannot read
 
 A `min_board` that this Board does not understand, such as an unknown key or a
-string form a newer Board introduced, does not stop the board opening. The
+string form a newer Board introduced, or the `ids` key that Boards 0.1.10 to
+0.1.12 read, does not stop the board opening. The
 board reads as usual, and every write and sync is refused with
 `board::config::min_board_unreadable`, whose message names the `min_board`
 field and says why it could not be read. `board::config::invalid` still

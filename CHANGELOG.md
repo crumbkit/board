@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Board no longer gives records ids, which no known board turned on.
+  - `$id` is an ordinary field of a record. A type whose schema admits no
+    other fields refuses it with `board::record::invalid`, and an open type
+    keeps it.
+  - A `min_board` that holds the `ids` key is one this Board cannot read, so
+    reads work and every write and sync is refused with
+    `board::config::min_board_unreadable`, which names the key. Remove the
+    key from `.board/board.json` to write the board again.
+  - `board get --json` prints no `id` beside a record, and
+    board-types' `File` has no `id` field. The document stays
+    `board/get-report/v2`, whose `id` was optional. The `entries` and
+    `records` views that `board query` reads have no `id` column, and each
+    board's index is rebuilt once.
+  - The codes `board::id::malformed`, `board::id::missing`,
+    `board::id::duplicate`, `board::id::changed`, `board::id::taken` and
+    `board::id::exhausted` are gone, and so is the `RecordId` shape.
+  - A board's own id, `board_id` in `min_board`, is unchanged.
 - The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
   in place of the Rust crate `board-plugin-plans`. Records already stored
   stay where they are and stay valid.

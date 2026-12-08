@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use board_model::{Code, Fields, LogicalPath, MAX_RECORD_BYTES, ObjectId, RecordId, Source};
+use board_model::{Code, Fields, LogicalPath, MAX_RECORD_BYTES, ObjectId, Source};
 use gix::object::tree::EntryKind;
 
 use crate::lexical::lexical;
@@ -92,32 +92,6 @@ pub struct Repository {
     reads: Arc<ObjectReads>,
     /// How many threads a walk lists directories and hashes files on.
     threads: AtomicUsize,
-    /// What draws a fresh id for each record a sync writes, when the
-    /// board's ids are on: see [`Repository::give_ids`].
-    ids: Option<IdDraw>,
-}
-
-/// What draws each fresh record id: a shared function that gives a fresh
-/// [`RecordId`], or `None` when it cannot draw one, such as when the
-/// system's random source cannot be read.
-#[derive(Clone)]
-pub struct IdDraw(Arc<dyn Fn() -> Option<RecordId> + Send + Sync>);
-
-impl IdDraw {
-    pub fn new(draw: impl Fn() -> Option<RecordId> + Send + Sync + 'static) -> Self {
-        Self(Arc::new(draw))
-    }
-
-    /// A fresh id, or `None` when none can be drawn.
-    pub fn draw(&self) -> Option<RecordId> {
-        (self.0)()
-    }
-}
-
-impl std::fmt::Debug for IdDraw {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("IdDraw")
-    }
 }
 
 /// What a repository read from its object database. Work-count tests
@@ -173,21 +147,7 @@ impl Repository {
             opened: AtomicUsize::new(0),
             reads,
             threads: AtomicUsize::new(default_threads()),
-            ids: None,
         }
-    }
-
-    /// Gives each record a sync writes from now on an id from `draw`, as a
-    /// put gives one in a board whose ids are on, and gives none when
-    /// `draw` is `None` (docs/architecture/records/ids/on.md).
-    pub(crate) fn give_ids(&mut self, draw: Option<IdDraw>) {
-        self.ids = draw;
-    }
-
-    /// A fresh id for a record a sync writes: `None` when this repository
-    /// gives none, or its draw returns none.
-    pub(crate) fn fresh_id(&self) -> Option<RecordId> {
-        self.ids.as_ref().and_then(IdDraw::draw)
     }
 
     /// How many threads a walk of the working tree lists directories and
