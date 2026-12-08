@@ -39,6 +39,25 @@
   After this release runs `board plugin enable` for the plans, artifacts or
   projects plugin, Board 0.1.12 can refuse that plugin's commands with
   `board::plugin::schema_differs` or `board::plugin::schema_missing`.
+- The runs plugin ships as the Starlark folder `plugins/runs/`, and its Rust
+  crate is gone. `runs.latest` and `runs.trend` answer as before, with the
+  same input and output, and both schemas keep their bytes, so stored suites
+  and runs stay valid.
+  - `runs.migrate` is removed. It gave a `kind` to suites written before
+    `kind` existed. A call of it is refused with
+    `board::plugin::no_capability`.
+  - A run that only a mounted board's own looser schema admits is now read
+    when the fields the two capabilities use are sound. Before, a fault in
+    any field, such as a `written_by` that names no hook, made it
+    unreadable.
+  - A suite of more than about 42,000 short runs passes the heap limit of a
+    Starlark call and is refused with `runs::board::refused`, whose
+    `fields.code` is `board::plugin::run_memory`.
+  - The suite-loop skill's weekly prompt finds a suite's tracked cases by
+    the paths of its runs, and no longer reads every run in the board, which
+    timed out on a large board.
+- `board-types` no longer holds `Run`, `Suite` and the types of their
+  fields, which only the runs plugin's crate read.
 - The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
   in place of the Rust crate `board-plugin-plans`. Records already stored
   stay where they are and stay valid.

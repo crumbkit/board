@@ -341,25 +341,21 @@ fn a_run_that_finds_something_writes_no_commit() {
 /// called, so the run writes nothing; the read-only twin beside them runs.
 #[test]
 fn run_calls_no_capability_that_may_write_nor_itself_and_runs_its_read_only_twin() {
-    let board = board();
-    let suite =
-        json!({"$type": "runs/suite/v1", "subjects": ["crumbkit/board"], "method": "Run it."});
+    let board = Fixture::enabling(&["lint", "projects"]);
     board
         .write("projects/big/handoff.md", &handoff(&["# Big"], 8_001))
-        .write("suites/core-tests.json", &suite.to_string())
         .write("lints/handoffs.json", &lint("lint.handoffs", &json!({})))
         .write("lints/itself.json", &lint("lint.run", &json!({})))
         .write("lints/nowhere.json", &lint("nowhere.lints", &json!({})))
         .write(
             "lints/writes.json",
-            &lint("runs.migrate", &json!({"apply": true})),
+            &lint("projects.new", &json!({"name": "made", "title": "Made"})),
         );
     board.committing();
     let before = board.head();
     let output = board.linted("lint.run", &[]);
     assert_eq!(board.head(), before);
-    let stored: Value = serde_json::from_str(&board.read("suites/core-tests.json")).unwrap();
-    assert_eq!(stored.get("kind"), None, "{stored}");
+    assert!(!board.board.workdir().join("projects/made.md").exists());
     let lints = output["lints"].as_array().unwrap();
     let rows: Vec<(&str, &Value)> = (lints.iter())
         .map(|entry| (entry["lint"].as_str().unwrap(), &entry["failure"]["code"]))

@@ -301,21 +301,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-runs"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
- "board-types",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-runtime"
 version = "0.0.0"
 dependencies = [
@@ -349,7 +334,6 @@ version = "0.0.0"
 dependencies = [
  "board-ops",
  "board-plugin-autosync",
- "board-plugin-runs",
  "board-plugin-tasks",
  "serde_json",
  "tempfile",
@@ -415,7 +399,6 @@ name = "board-types"
 version = "0.0.0"
 dependencies = [
  "crumbkit-client",
- "proptest",
  "serde",
  "serde_json",
 ]
