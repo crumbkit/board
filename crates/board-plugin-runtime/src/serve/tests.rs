@@ -188,6 +188,38 @@ def f(input):
     assert_eq!(serve(&twice, &Limits::default()).0.unwrap().writes.len(), 2);
 }
 
+/// The line `board.absent` queues expects none, so Board refuses it while a
+/// file is there and never removes one. It names a path of any type, since
+/// it writes nothing, and no protected one.
+#[test]
+fn absent_queues_a_check_that_a_path_holds_nothing_and_refuses_a_protected_path() {
+    let source =
+        |path: &str| format!("def f(input):\n    board.absent('{path}')\n    return {{}}\n");
+    let finished = serve(&source("/tasks/a"), &Limits::default()).0.unwrap();
+    assert_eq!(
+        finished.writes,
+        vec![json!({"path": "/tasks/a", "expect": "none", "remove": true, "ignore_unmatch": true})]
+    );
+    for path in ["/effects/a", "/orders/a", "/.board/board"] {
+        let ended = serve(&source(path), &Limits::default()).0.unwrap_err();
+        assert_eq!(ended.code(), "board::plugin::protected", "{path}");
+    }
+}
+
+#[test]
+fn a_foreign_ref_is_queued_beside_a_check_that_its_path_holds_nothing_and_once() {
+    let source = "\
+def f(input):
+    board.absent('/repos/notes/foreign/p-0a1b2c3d')
+    one = board.foreign('/projects/p', '/repos/notes/tasks/a')
+    two = board.foreign('/projects/p', '/repos/notes/tasks/a')
+    return {'written': [one['written'], two['written']]}
+";
+    let finished = serve(source, &Limits::default()).0.unwrap();
+    assert_eq!(finished.output, json!({"written": [true, false]}));
+    assert_eq!(finished.writes.len(), 2);
+}
+
 #[test]
 fn call_sends_the_input_and_returns_the_output_or_the_refusal() {
     let source = "\

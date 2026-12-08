@@ -4,12 +4,12 @@ import type { Engine } from 'claude-code/testing'
 
 import { bandRows } from '../hooks/band'
 import { begin, countCallsForList, end, isDue, LOST_MS, schedule, tickIsDue } from '../hooks/refresh'
-import { blocking, countBadge, NAMES, parseWaiting, questionsLabel, report, REPORT_SQL, waitingLabel } from '../hooks/plans'
+import { blocking, countBadge, label, NAMES, parseWaiting, questionsLabel, report, REPORT_SQL, waitingLabel } from '../hooks/plans'
 
 // These prove what the band and the panes draw, which `board` commands the
 // mod runs with which flags, and what the asking sessions are sent. `board`
 // is stood in by a process.run hook, so plans.answer's own checks and the
-// record it writes are not exercised here; the plans plugin's crate tests them.
+// record it writes are not exercised here; crates/board-cli tests them.
 
 const NOW = Date.UTC(2026, 9, 25, 9, 30, 0)
 const MERGE = {
@@ -575,6 +575,16 @@ test('the report lists each kind of record under its heading, and says none wher
     ].join('\n\n'),
   )
   expect(line).toBe('board: 0 decisions, 1 question asked, 1 answered, 0 runs and 1 decision stub that want a why, since 2026-10-24 07:00, counting only the first 1000 records.')
+})
+
+test('a question is labelled by the first record its refs name, and one without refs by its project folder', () => {
+  const filed = '/questions/20261206T1830Z-4f1c'
+  expect(label({ path: filed, refs: ['/repos/board', '/changes/fix-the-sync'] })).toBe('board')
+  expect(label({ path: filed, refs: ['/projects/home.md#plan'] })).toBe('home')
+  expect(label({ path: '/projects/home/questions/q', refs: ['/projects/core.md'] })).toBe('core')
+  expect(label({ path: '/projects/home/questions/q', refs: [] })).toBe('home')
+  expect(label({ path: '/projects/home/questions/q' })).toBe('home')
+  expect(label({ path: filed, refs: ['/'] })).toBe('/')
 })
 
 test('a question shows the change it blocks by name, or the work in words, or nothing', () => {

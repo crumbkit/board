@@ -247,9 +247,14 @@ fn run_parsed(
 /// writer changed a record the code read after it read it, and the code
 /// read the board before it queued its writes, so the hint says to run the
 /// command again, which reads the board afresh, in place of Board's hint to
-/// put one record again.
+/// put one record again. Board refuses a batch as invalid when a check of
+/// `board.absent` finds a file, so its lines are read too.
 pub(super) fn writes_refused(mut refusal: Refusal) -> Refusal {
-    if refusal.code.as_str() == Code::PutStale.as_str() {
+    let stale = Code::PutStale.as_str();
+    let lines = refusal.fields.get("refusals").and_then(Value::as_array);
+    let every = lines
+        .is_some_and(|lines| !lines.is_empty() && lines.iter().all(|line| line["code"] == stale));
+    if refusal.code.as_str() == stale || every {
         refusal.hint = Some(
             "another writer changed a record this call read before its writes committed, so \
              nothing was written; run the same command again, which reads the board afresh"

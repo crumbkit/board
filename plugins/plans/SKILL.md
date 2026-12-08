@@ -11,119 +11,110 @@ the next session finds them.
 ## Which board
 
 Your instructions name the board. If they name none, use the board you are
-in. `<project>` names what the record concerns, such as the repository
-`board`. The records go in the board, never in a repository's files.
+in. The records go in the board, never in a repository's files.
+
+`<context>` is the board path of what the record concerns, such as
+`/repos/board` for a repository, `/projects/garden` for a project, or `/` for
+the whole board. Give it as the first `--refs`, and repeat `--refs` for each
+other record it concerns, such as a plan, a task or an answer.
 
 ## Decisions
 
-1. Before you decide, list the decisions already recorded, and read each
-   one that bears on yours with `board -C <board> get <path>`:
+1. Before you decide, look for the decisions already recorded on the
+   subject, and read each one that bears on yours with
+   `board -C <board> get <path>`:
 
-       board -C <board> ls /projects/<project>/decisions
+       board -C <board> search 'type:decision <words>'
 
-   `board::path::not_found` means the project has no decision yet. To find
-   decisions on the subject in every project, run
-   `board -C <board> search 'type:decision <words>'`; `type:question` and
-   `type:answer` find questions and answers the same way, and
-   `from:<person>` keeps the records that person wrote.
+   `type:question` and `type:answer` find questions and answers the same
+   way, and `from:<person>` keeps the records that person wrote.
+   `board -C <board> refs <context>` lists every record that names the
+   context.
 
-2. When you or the owner choose between options, record a decision with
-   `plans.decide`. Record it as its own record, even while you write a
-   change's plan; the plan can name it.
+2. When you or the owner choose between options, record a decision. Record
+   it as its own record, even while you write a change's plan; the plan can
+   name it.
 
-       board -C <board> plans decide --project <project> --decision '<what was chosen>' --why '<the reason>' --alternatives '<what was not chosen>' --session <your local_ id>
+       board -C <board> plans decide --refs <context> --decision '<what was chosen>' --why '<the reason>' --alternatives '<what was not chosen>' --session <your local_ id>
 
-   It prints the path it wrote, `/projects/<project>/decisions/<id>`, and
-   fills in `$type`, `decided` as now, and `by` from `--session`,
-   `--person` and `--program`. A call that gives neither `--session` nor
-   `--person` is refused with `plans::decide::no_author`. Repeat
-   `--alternatives` for each option not chosen, and `--refs` for each
-   board path the decision concerns, such as a plan or an answer, and
-   `--urls` for each web page, such as a pull request. Give `--decides`
-   with the one board path the decision decides, such as the plan revision
-   it approves or the understanding check it signs off. Record the owner's
-   reply to a question with `plans answer`, never as a decision. Add `--review` when
-   the owner should look at it. JSON on stdin with the same names, such as
-   `{"project": "<project>", "decision": "...", "alternatives": ["..."]}`,
-   works too. When the project held nothing before, the decision is still
-   written, and the output warns with the three nearest project names; on
-   a typo, record it again under the right name and remove the first with
-   `board rm`.
+   It writes `/decisions/<id>` and prints the path. Repeat `--alternatives`
+   for each option not chosen and `--urls` for each web page, such as a pull
+   request. Give `--decides` with the one record the decision decides, such
+   as the plan revision it approves. Add `--review` when the owner should
+   look at it. Each call records a new decision.
 
-   A decision approves a change's plan when its `--decides` is the plan
-   revision it approves and its `--refs` name the change.
-   When the owner approves in chat, record his approval with his name as
-   `--person` and his words, quoted, in `--why`:
+3. When the owner approves a change's plan in chat, record that with the
+   owner's name as `--person` and their words, quoted, in `--why`:
 
-       board -C <board> plans decide --project <project> --decision '<the owner> approves the plan <plan record>.' --why 'Asked whether he approves the plan, <the owner> answered "<his words>".' --decides '<plan record>' --refs '/changes/<name>' --person '<the owner>' --session <your local_ id>
+       board -C <board> plans decide --refs '/changes/<name>' --decides '<plan record>' --decision 'The owner approves the plan <plan record>.' --why 'Asked whether they approve the plan, the owner answered "<their words>".' --person '<the owner>' --session <your local_ id>
 
-   Set `--person` only for a decision the owner made. A decision you make
-   yourself names your `--session` or `--program`.
+   Set `--person` only for a decision the owner made. Record the owner's
+   reply to a question with `plans answer`, never as a decision.
+
 ## Questions and answers
 
 1. When only the owner can answer and the work cannot go on without the
-   answer, ask it with `plans.ask` and the options the owner may choose:
+   answer, ask it with the options the owner may choose:
 
-       echo '{"project": "<project>", "question": {"question": "<what the owner is asked>", "options": [{"id": "a", "text": "<option a>"}, {"id": "b", "text": "<option b>"}], "recommendation": "a", "why": "<why you recommend it>", "blocked_work": "<what waits on it, in words>", "by": {"session": "<your local_ id>"}}}' | board -C <board> call plans.ask
+       board -C <board> plans ask --refs <context> --question '<what the owner is asked>' --option 'a=<option a>' --option 'b=<option b>' --recommendation a --why '<why you recommend it>' --blocked_work '<what waits on it, in words>'
 
-   `board -C <board> plans ask --project <project> --stdin` with the
-   question object, or its fields at the top level, on stdin files the same
-   record. Without `--stdin`, a call given flags does not read stdin.
+   - When a change or task waits on the answer, add `--blocks <its path>`.
+   - Claude Code's session is named for you. Any other agent says who asks
+     with `--program <program> --agent '<your name>'`, or `--session`.
+   - Never put a secret in a question.
 
-   When `outcome` is `filed`, it wrote `/projects/<project>/questions/<id>`.
-   When it is `merged`, an open question already asks the same words and
-   you now wait on that one. When it is `answered`, the owner already
-   answered: act on the `answer` it returns and ask nothing.
-   `by` must name your session's `local_` id, so the answer can be sent
-   back to it. Never put a secret in a question. When a change or task
-   waits on the answer, add `"blocks": "/changes/<name>"` or the task's
-   path; `blocks` takes a path and no words.
-2. List the questions still waiting for an answer, the most urgent first:
+2. Act on the `outcome` it returns:
 
-       board -C <board> plans open --path /projects/<project>
+   - `filed`: it wrote `/questions/<id>`.
+   - `merged`: an open question already asks this, and you now wait on it.
+     It may concern only some of your `--refs`, so ask again once it is
+     answered.
+   - `answered`: the owner already answered about everything your `--refs`
+     name. Act on the `answer` it returns and ask nothing. When that took
+     several answers there is no `answer`, and `line` gives each one with
+     what it is about. Act on each for that alone.
 
-   `board -C <board> plans waiting` gives their count and one line to end a
-   reply with.
+3. List the questions still waiting for an answer, the most urgent first:
 
-3. When the owner answers in chat, record the answer with the option they
-   chose and their words verbatim:
+       board -C <board> plans open --context <context>
 
-       board -C <board> plans answer --path /projects/<project>/questions/<id> --option <id> --words "<the owner's words>"
+   Leave out `--context` for every question. `board -C <board> plans
+   waiting` gives their count and one line to end a reply with.
 
-   It writes the `plans/answer/v2` at `/projects/<project>/answers/<id>`,
-   with the question's id. `--option none` with `--words` records an answer
-   that chooses no option. The question's stored `status` stays `open`.
-   `board -C <board> get` of the question prints a line on stderr that
-   names the answer, or says no answer is at the question's id and to run
-   `board refs <question>` to find one at another path.
-4. Withdraw the questions whose work ended, whose asking sessions are all archived, or
-   whose words a question answered in the same project already asked, with `board -C <board> plans sweep --archived <local_ id>
-   --apply true`; leave out `--apply` to see the list first.
-5. Find work nobody tends and ask the owner about all of it at once with
-   `board -C <board> plans stale --session <local_ id> --apply true`; leave
-   out `--apply` to see the list first. It covers changes in plan with no
-   owner and evals with no verdict (over 7 days without activity), and
-   open tasks with no owner (over 30 days). Each item becomes one
-   drop-or-keep question; nothing is dropped until the owner answers.
-6. Withdraw a question that no longer matters:
+4. When the owner answers in chat, record the option they chose and their
+   words verbatim:
 
-       board -C <board> plans withdraw --path /projects/<project>/questions/<id> --reason '<why>'
+       board -C <board> plans answer --path <question> --option <id> --words "<the owner's words>" --person '<the owner>'
+
+   `--option none` with `--words` records an answer that chooses no option.
+   A different answer later replaces this one and keeps it as history. The
+   question's stored `status` stays `open`; `board -C <board> refs
+   <question>` lists the answer that names it.
+
+5. Withdraw a question that no longer matters:
+
+       board -C <board> plans withdraw --path <question> --reason '<why>'
+
+6. Withdraw every question whose work ended, whose askers are all archived
+   sessions, or that was already answered in the same words about
+   everything it concerns:
+
+       board -C <board> plans sweep --archived <local_ id> --apply
+
+   Leave out `--apply` to see the list first. It covers the questions of
+   `<board>` itself, so run it once for each mounted board too.
 
 ## A project's plan
 
 - A project with no mounted repository keeps its plan in the Markdown body
   of its project record, `/projects/<project>.md`.
 - The body holds a `## Steps` list only. It lists no decision or question:
-  the decisions and questions under `/projects/<project>/` belong to it,
-  and `board projects show --path /projects/<project>.md` lists them.
+  those whose `--refs` name the project belong to it, and `board projects
+  show --path /projects/<project>.md` lists them.
 - Start the project with its first plan as the body:
 
       board -C <board> projects new --name <project> --title '<project title>' --brief "$(cat plan.md)"
 
-- On a board that enables projects, `plans.ask` and `plans.decide` warn
-  `plans::project::no_record` when the project they name has no record,
-  and still write. Run the `projects
-  new` the warning names.
 - To revise the plan, read the record into a file, edit the body and
   write it back:
 
@@ -165,4 +156,5 @@ from another board, such as a team board's lead:
 5. When a reply arrives, check it with action `exchange.receive`, copy it
    under `/exchange/sent/<id>/replies/`, and add that copy the same way.
 
-The plugin's README.md gives every field of the three record types.
+The plugin's README.md says where each record goes and what each refusal
+means.

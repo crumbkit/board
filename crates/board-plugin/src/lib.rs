@@ -14,7 +14,7 @@ pub mod shape;
 
 pub use crate::call::{
     CallError, CallReport, Context, Environment, Inherited, MAX_DEPTH, PLUGIN_VARIABLE, Target,
-    TargetError, admit, input, invoke, output, parsed, passed, passed_as,
+    TargetError, input, invoke, output, passed, passed_as,
 };
 pub use crate::choose::{Chosen, choose};
 pub use crate::installed::{

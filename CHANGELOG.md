@@ -2,6 +2,71 @@
 
 ## Unreleased
 
+- The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
+  in place of the Rust crate `board-plugin-plans`. Records already stored
+  stay where they are and stay valid.
+  - `ask` writes `/questions/<id>`, `decide` writes `/decisions/<id>`, and
+    `answer` writes to `answers/` beside its question. `board put --new`
+    writes the plans types to those folders and takes no
+    `--var project=<project>` for them.
+  - `ask` and `decide` take `--refs`, repeated and at least once, in place of
+    `--project`. It names what the record concerns, such as a repository's
+    mount, a project or `/`, and each must exist.
+  - `open`, `waiting` and `sweep` take `--context <path>` in place of
+    `--path`. A question belongs to a context when its refs name it or when
+    it is stored under its folder.
+  - Every input of `ask` is a flag, with `--option '<id>=<text>'` repeated
+    for each option. A question may name its asker with `--program` and
+    `--agent` alone, and with no author flag it names the calling session.
+    The form that took `project` beside a `question` object is refused, and
+    so are options with `approves`, `clears` or `refs`, `mount` and `asked`.
+  - `ask` returns an earlier answer only when answered questions in the same
+    words together concern everything the new one does. When that took
+    several answers, `line` gives each with what it is about, and `answer` is
+    left out. Otherwise the question is merged into an open one that asks the
+    same words and shares a ref or a folder, or filed, so the owner can be
+    asked again about a part already answered. A merged question gains the
+    refs of the later asker, so `open --context` lists it there too, except a
+    ref to what another question in the same words, open, answered or
+    withdrawn, already concerns.
+  - `ask` takes no `also_by`. A second asker joins a question by asking it
+    again, and `board put` still stores the field.
+  - `sweep` withdraws a question as `answered` only when answered questions
+    in the same words together concern everything it concerns, and the reason
+    names each answer. When only some of it was answered, the question stays
+    open and the owner sees it again.
+  - `answer` with the same option and words adds an author that the stored
+    answer lacks and returns `outcome: by_added`.
+  - `open` also gives each question's `refs`, `program` and `agent`. A
+    `plans/question/v2` holds `refs`, any `by`, and a `blocks` that names any
+    record.
+  - `sweep` withdraws the questions of the board it runs in, at most 500 in
+    one commit, which carries a `Board-Plugin:` trailer and no `Board-Bulk:`
+    trailer. Run `board -C <board> plans sweep` for each mounted board.
+  - `withdraw`, `sweep` and a repeated `ask` write nothing when `answer`
+    stored an answer after they read the question, and the refusal says to run
+    the command again.
+  - An answer wins over a withdrawal. When `board sync` joins a copy of the
+    board that withdrew or swept a question with one that answered it, `ask`
+    returns the answer and `answer` can replace it. Of several answers about
+    the same thing, `ask` returns the newest.
+  - `open`, `waiting`, `sweep` and an `ask` that a stored question matches
+    are refused once the questions and answers of the board and its mounts
+    pass 32 MiB, also with `--context`. `sweep` can run out of memory sooner
+    when thousands of questions are open or differ only in a number. The
+    plugin's README says how to remove old answered questions.
+  - `migrate`, `stale`, the line `board get` printed beside a question, the
+    fields `board put` filled in a question or decision, and the warnings
+    `plans::decide::new_project` and `plans::project::no_record` are gone.
+- Starlark code can call `board.absent(path)`, which refuses the call's writes
+  when a file is at the path as they commit. The line of `board put --batch`
+  that it queues, a removal with `"expect": "none"` and
+  `"ignore_unmatch": true`, may now lead through a mount.
+- `projects show` and `projects list` count a decision in `/decisions/` that
+  names the project, and an answer in `/answers/` to a question that belongs
+  to it, with the decisions and answers under the project's folder.
+- The board-plans mod, at 0.9.1, labels a question with the name of the first
+  record its refs name, and with its project folder when it has none.
 - The artifacts plugin, at 0.2.0, ships as the Starlark folder
   `plugins/artifacts/`. `list`, `import`, `record`, `set` and `agree` keep
   their inputs and outputs, and the stored records keep their types.

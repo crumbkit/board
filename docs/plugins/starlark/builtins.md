@@ -15,6 +15,7 @@ these.
 | `board.refs(path)` | the record's references, resolved with Board's mount rules, as `board refs` reports them: `from`, each reference it makes with its `pointer`, `link`, `target` as written, `resolves`, `code` (Board's code for a broken reference, else None) and `foreign` (as `get` gives it, or None), and `to`, each record that names it with its `path` and `pointers`; it also takes a record from `get` |
 | `board.foreign(target, into)` | `{path, foreign, written}`: the path a record at `into` stores for `target`, whether it is a foreign ref's, and whether the ref is queued; the queued write needs no declared type (docs/architecture/records/foreign.md) |
 | `board.put(path, record = None, text = None, expect = None)` | queues a write: `record` alone as a JSON record, `text` alone as the whole Markdown file, or `record` as the file's frontmatter with `text` after it (below); `text` is named, and a path given it ends `.md`; `expect` is a blob, `none` or `any`, as `board put --expect` takes it |
+| `board.absent(path)` | queues a check that nothing is at `path` when the queued writes commit (below) |
 | `board.call(target, input)` | `(output, None)`, or `(None, error)` with the refusal's `code`, `message` and `hint`; a capability that writes commits at once (see below) |
 | `board.run(program, stdin = None, **placeholders)` | runs `program`, a `programs.<name>` its manifest declares, filling each placeholder by keyword, and gives `(out, None)` with `exit`, `stdout` and `stderr`, or `(None, error)` when it could not start or passed its timeout; docs/plugins/starlark.md, Programs, says the rest |
 | `board.clock()` | `now`, `utc_offset`, `day_start` and `today`, pinned when the call started |
@@ -35,6 +36,14 @@ not written. `text` on a path not ending `.md`, or neither argument, ends
 the run with `run_failed`, and frontmatter that does not parse with
 `board::frontmatter::parse`; a rendered record its schema refuses is
 `board::record::invalid` when the writes commit, and nothing is written.
+
+`board.absent` is for a write that rests on a record not being there, such
+as a withdrawal of a question that has no answer. `expect` cannot say that,
+since it compares only the path it writes. A file at `path` when the writes
+commit refuses them all, and the hint says to run the command again. The
+check queues the removal line that expects `none`, which Board refuses while
+a file is there, so it never removes one. It may name any path the plugin may
+read, through a mount too, and it counts as one queued write.
 
 A reach refusal, and Board's refusal of a read, ends the call; only a refusal
 of the called capability comes back as `board.call`'s error. A refusal whose

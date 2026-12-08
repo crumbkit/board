@@ -26,9 +26,6 @@ jobs:
           - path::tests::bolero_any_text_is_admitted_exactly_or_refused_as_malformed
           - markdown::tests::bolero_any_bytes_give_links_that_name_paths
           - frontmatter::tests::bolero_any_bytes_give_frontmatter_or_an_error_with_its_code
-        include:
-          - package: board-plugin-plans
-            target: open::asked::tests::bolero_any_text_is_read_as_an_instant_only_in_the_shape_of_one
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

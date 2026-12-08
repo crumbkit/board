@@ -11,7 +11,6 @@ mod check;
 mod checkout;
 mod enable;
 pub mod foreign;
-mod get_note;
 pub mod gitleaks;
 mod guard;
 mod history;
@@ -47,12 +46,10 @@ pub use crate::board::{Backend, Board, Config, OpenError, StartedIn, Store};
 pub use crate::check::{CheckError, CheckReport, Checked, Detail};
 pub use crate::checkout::Refused as CheckoutRefused;
 pub use crate::enable::{EnableError, EnableReport, Kept};
-pub use crate::get_note::{Asked, Beside, GetNote};
 pub use crate::guard::{Asker, EffectError};
 pub use crate::history::{At, LogReport};
 pub use crate::host::{
-    BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Reshaped, Run, Settings,
-    Variables, literal,
+    BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Run, Settings, Variables, literal,
 };
 pub use crate::id::{IDS_SINCE, IdRefused, Located, board_id_at};
 pub use crate::index::{RefreshError, Refreshed};

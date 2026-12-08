@@ -209,6 +209,104 @@ fn a_record_under_the_folder_that_board_cannot_read_carries_its_code_a_sound_one
     );
 }
 
+/// Writes a question, its answer and a decision that name `project` at the
+/// board's own `/questions/`, `/answers/` and `/decisions/`, each named
+/// `name`.
+fn filed(board: &Personal, name: &str, project: &str, day: u8) {
+    let at = |hour: u8| format!("2026-10-{day:02}T{hour:02}:00:00Z");
+    let by = json!({"person": "ana"});
+    board
+        .write(
+            &format!("questions/{name}.json"),
+            &json!({"$type": "plans/question/v2", "question": format!("Which way, {name}?"),
+                "by": by, "asked": at(8), "status": "open", "refs": [project]})
+            .to_string(),
+        )
+        .write(
+            &format!("answers/{name}.json"),
+            &json!({"$type": "plans/answer/v2", "question": format!("/questions/{name}"),
+                "words": format!("This way, {name}"), "answered": at(9)})
+            .to_string(),
+        )
+        .write(
+            &format!("decisions/{name}.json"),
+            &json!({"$type": "plans/decision/v1", "decision": format!("Build {name}"),
+                "why": "It is needed", "by": by, "decided": at(10), "refs": [project]})
+            .to_string(),
+        );
+}
+
+/// The paths of the rows in `output`'s `section`.
+fn paths<'a>(output: &'a Value, section: &str) -> Vec<&'a str> {
+    (output[section].as_array().unwrap().iter())
+        .map(|row| row["path"].as_str().unwrap())
+        .collect()
+}
+
+/// The plans plugin files a decision at `/decisions/` and an answer at
+/// `/answers/`, where an earlier one lies under its project's folder. Both
+/// are listed and counted, each once.
+#[test]
+fn a_decision_and_an_answer_filed_outside_the_folder_are_listed_and_counted_with_those_under_it() {
+    let boards = Boards::new();
+    filed(&boards.personal, "ours", "/projects/board.md", 6);
+    filed(&boards.personal, "theirs", "/projects/home.md", 7);
+    let output = boards.board();
+    assert_eq!(
+        paths(&output, "decisions"),
+        ["/decisions/ours", "/projects/board/decisions/plugin"],
+        "{output}"
+    );
+    assert_eq!(
+        output["decisions"][0],
+        json!({"path": "/decisions/ours", "decision": "Build ours",
+            "decided": "2026-10-06T10:00:00Z", "by": {"person": "ana"}})
+    );
+    assert_eq!(
+        paths(&output, "answers"),
+        ["/answers/ours", "/projects/board/answers/answered"],
+        "{output}"
+    );
+    assert_eq!(
+        output["answers"][0],
+        json!({"path": "/answers/ours", "question": "Which way, ours?", "option": null,
+            "text": "This way, ours", "answered": "2026-10-06T09:00:00Z"})
+    );
+    assert_eq!(
+        paths(&output, "records"),
+        ["/projects/board/questions/answered", "/questions/ours"],
+        "{output}"
+    );
+    assert_eq!(output["last_activity"], "2026-10-06T10:00:00Z");
+    let row = boards.listed("/projects/board.md");
+    assert_eq!(row["counts"], output["counts"]);
+    let counted = ["questions", "decisions", "answers", "records"].map(|key| &row["counts"][key]);
+    assert_eq!(counted, [1, 2, 2, 2].map(|count| json!(count)).each_ref());
+
+    let home = boards.call("show", &json!({"path": "/projects/home.md"}));
+    assert_eq!(paths(&home, "decisions"), ["/decisions/theirs"], "{home}");
+    assert_eq!(paths(&home, "answers"), ["/answers/theirs"], "{home}");
+}
+
+/// A question at `/questions/` that still waits is listed by its refs, and
+/// its answer moves it out.
+#[test]
+fn a_question_filed_outside_the_folder_waits_until_an_answer_names_it() {
+    let boards = Boards::new();
+    filed(&boards.personal, "ours", "/projects/board.md", 6);
+    (boards.personal.board).write("answers/ours.json", board_scenario::Item::Deleted);
+    let output = boards.board();
+    assert_eq!(
+        paths(&output, "questions"),
+        ["/projects/board/questions/waiting", "/questions/ours"],
+        "{output}"
+    );
+    assert_eq!(
+        paths(&output, "answers"),
+        ["/projects/board/answers/answered"]
+    );
+}
+
 /// A `tasks/task/v2` task titled `title` with `status` and `fields`.
 fn v2_task(title: &str, status: &str, fields: &Value) -> String {
     task(title, status, fields).replacen("tasks/task/v3", "tasks/task/v2", 1)

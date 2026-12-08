@@ -152,35 +152,26 @@ fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_an
 
     let open = board(
         home.path(),
-        &["plans", "open", "--path", "/projects/my-first-project"],
+        &["plans", "open", "--context", "/projects/my-first-project"],
     );
     let questions = open["data"]["output"]["questions"].as_array().unwrap();
     assert!(
         questions.is_empty(),
         "the answered question is still open: {open}"
     );
-    let answers = board(home.path(), &["ls", "/projects/my-first-project/answers"]);
-    assert!(
-        answers
-            .to_string()
-            .contains("/projects/my-first-project/answers/"),
-        "{answers}"
-    );
-    let asked = board(home.path(), &["ls", "/projects/my-first-project/questions"]);
-    let listed = asked.to_string();
-    let start = listed
-        .find("/projects/my-first-project/questions/")
-        .unwrap();
-    let path = listed[start..].split('"').next().unwrap();
-    let got = board(home.path(), &["get", path]);
+    let listed = |folder: &str| {
+        let listed = board(home.path(), &["ls", folder]).to_string();
+        let start = (listed.find(&format!("{folder}/20"))).unwrap_or_else(|| panic!("{listed}"));
+        listed[start..].split('"').next().unwrap().to_owned()
+    };
+    listed("/answers");
+    listed("/decisions");
+    let got = board(home.path(), &["get", &listed("/questions")]);
     let question: Value = serde_json::from_str(got["data"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(question["by"]["person"], "ana@example.com", "{question}");
-    let decisions = board(home.path(), &["ls", "/projects/my-first-project/decisions"]);
-    assert!(
-        decisions
-            .to_string()
-            .contains("/projects/my-first-project/decisions/"),
-        "{decisions}"
+    assert_eq!(
+        question["refs"],
+        serde_json::json!(["/projects/my-first-project.md"])
     );
 
     let about = board(

@@ -3,29 +3,9 @@
 use std::fmt;
 
 use board_model::Moved;
-use serde_json::Value;
 
 use super::Plugin;
 use crate::Board;
-
-/// A built-in capability's input after [`Plugin::reshape`], and a warning
-/// for each field it moved or dropped, which the call's report carries.
-#[derive(Debug)]
-pub struct Reshaped {
-    pub input: Value,
-    pub warnings: Vec<String>,
-}
-
-impl Reshaped {
-    /// `input` as given, with no warning.
-    #[must_use]
-    pub fn given(input: Value) -> Self {
-        Self {
-            input,
-            warnings: Vec::new(),
-        }
-    }
-}
 
 /// The plugins built into a Board.
 #[derive(Clone, Copy, Default)]

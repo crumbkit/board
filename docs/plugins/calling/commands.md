@@ -53,9 +53,7 @@ flag --project`. Empty stdin gives the flags alone, and JSON that does not
 parse or is not an object is refused as `board::plugin::bad_input`. When a
 call given flags without `--stdin` is refused as `bad_input` and stdin is
 not a terminal, the hint says Board did not read stdin and to add
-`--stdin`. A built-in capability may reshape a near-miss input before its
-schema judges it, such as `plans.ask` reading a question's fields given at
-the top level, and the call's warnings name each field it moved or dropped.
+`--stdin`.
 
 A flag whose property has `"format": "board-path"` may be given relative to
 the run's prefix, such as `--path docs` from inside a mounted repository;
