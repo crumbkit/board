@@ -2,12 +2,11 @@
 //! not commit and mounts a second board at /repos/notes, whose clone's
 //! origin names its repository: `list` gives the projects of both boards
 //! as a tree with each one's realm, `show` gives one project with every
-//! record that belongs to it, with record ids off and on, and `board
-//! check` holds a project's references to its own board.
+//! record that belongs to it, and `board check` holds a project's
+//! references to its own board.
 
 use super::*;
 
-/// The far task's stable id.
 /// The far board's origin.
 const ORIGIN: &str = "git@github.com:octo/notes.git";
 /// The far task, as the personal board reads it through the mount.

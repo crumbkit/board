@@ -281,7 +281,7 @@ fn a_min_board_this_board_cannot_read_refuses_every_write_naming_the_field() {
 }
 
 #[test]
-fn the_refusal_for_a_min_board_that_turns_record_ids_on_names_the_key() {
+fn the_refusal_for_a_min_board_that_holds_ids_names_the_key_and_says_to_edit_it_out() {
     let scenario = gated(Some(r#"{"built": "2026-11-13T00:00:00Z", "ids": true}"#));
     let path = "/tasks/a".parse().unwrap();
     let message = running(&scenario, "9.9.9", None)
@@ -292,6 +292,10 @@ fn the_refusal_for_a_min_board_that_turns_record_ids_on_names_the_key() {
         message.contains(r#"the key "ids" is not one of"#),
         "{message}"
     );
+    let step = "when it holds the key `ids`, which no newer Board reads, edit the key out of the file and commit the file with git";
+    assert!(message.contains(step), "{message}");
+    let hint = Code::ConfigMinBoardUnreadable.hint(&board_model::Fields::default());
+    assert!(hint.contains(step), "{hint}");
 }
 
 #[test]

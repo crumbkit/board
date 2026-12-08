@@ -72,8 +72,10 @@ string form a newer Board introduced, or the `ids` key that Boards 0.1.10 to
 0.1.12 read, does not stop the board opening. The
 board reads as usual, and every write and sync is refused with
 `board::config::min_board_unreadable`, whose message names the `min_board`
-field and says why it could not be read. `board::config::invalid` still
-covers the rest of the config.
+field and says why it could not be read. No newer Board reads `ids`, so to
+write that board again, edit the key out of `.board/board.json` and commit
+the file with git. `board::config::invalid` still covers the rest of the
+config.
 
 A Board from before this field cannot open the board at all, since it reads
 the field as an unknown one, so it loses reads too. Run from a repository that
