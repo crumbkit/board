@@ -84,7 +84,8 @@
     asked again about a part already answered. A merged question gains the
     refs of the later asker, so `open --context` lists it there too, except a
     ref to what another question in the same words, open, answered or
-    withdrawn, already concerns.
+    withdrawn, already concerns. `line` then names what is left out, gives
+    the answers about it and says how to ask about the rest.
   - `ask` takes no `also_by`. A second asker joins a question by asking it
     again, and `board put` still stores the field.
   - `sweep` withdraws a question as `answered` only when answered questions

@@ -6,11 +6,11 @@
 # asker into its `also_by`, so the owner sees one question and the answer
 # reaches every asker. It takes what the asker says it concerns into its
 # `refs`, except a record that another question in the same words already
-# concerns.
+# concerns. The asker is told what that leaves out, with the answers about it.
 
 load("answer.star", "put_unanswered")
 load("digest.star", "first", "readable")
-load("match.star", "answered", "asking", "settling")
+load("match.star", "answered", "asking", "beyond", "newest", "settling")
 load("read.star", "ACTOR", "answers", "base", "concerns", "part", "questions", "subjects", "unanswered")
 load("write.star", "author", "new", "resolved")
 
@@ -55,16 +55,54 @@ def same(one, two):
             return two.get(key) == one[key]
     return one == two
 
-def merged(path):
-    return {"outcome": "merged", "path": path, "line": "%s already asks this, and its answer reaches you too." % path}
+def listing(things):
+    """`things`, as `subjects` gives them, as the refs that name them."""
+    return " and ".join([(path or "/") + ("#" + of if of else "") for path, of in things])
 
-def merge(matches, by, refs, alike):
+def told(question, answer):
+    """One sentence that gives `answer`, what `question` was about, the
+    option it chose and its words."""
+    choice = answer["body"].get("choice")
+    chose = ", chose " + choice if choice else ""
+    return '%s, about %s%s: "%s"' % (answer["path"], listing(subjects(question)), chose, answer["body"].get("words") or "")
+
+def recounted(what, used):
+    """That the owner already answered `what`, with each answer of `used`,
+    questions with their answers, the newest first."""
+    several = " in %d answers, the newest first, and the newest about a thing counts for it" % len(used) if len(used) > 1 else ""
+    return "The owner already answered %s%s. %s" % (what, several, " ".join([told(*pair) for pair in used]))
+
+def joined(question, left, pairs):
+    """What the asker who joined `question` is told. `left` is what they
+    named and it does not concern, and `pairs` the answered questions in the
+    same words with their answers. Asking alone about another part of a
+    record that `question` concerns would join it again, so that waits."""
+    path = question["path"]
+    if not left:
+        return path + " already asks this, and its answer reaches you too."
+    lines = ["%s already asks this, but its answer will not be about %s." % (path, listing(left))]
+    used, unanswered = newest(left, pairs)
+    if used:
+        lines.append(recounted("about " + listing([each for each in left if each not in unanswered]), used))
+    held = concerns(question)
+    apart = [each for each in unanswered if each[0] not in held]
+    parts = [each for each in unanswered if each[0] in held]
+    for things, then in [
+        (apart, "with only %s in --refs" % ("that" if len(apart) == 1 else "those")),
+        (parts, "again once %s is answered or withdrawn" % path),
+    ]:
+        if things:
+            lines.append("The owner has not answered about %s: ask the same %s." % (listing(things), then))
+    return " ".join(lines)
+
+def merge(matches, by, refs, alike, pairs):
     """Adds the asker `by`, and those of `refs` it lacks, to the question of
     `matches` the owner reads first, or to the first that `by` already
     asked, which gains only the refs. A ref that another of the questions
     `alike` concerns is left out: another copy of the board may have
     answered this question without the ref, and after `board sync` that
-    answer would make `sweep` withdraw the other question."""
+    answer would make `sweep` withdraw the other question. `pairs` are the
+    answered ones of `alike` with their answers."""
     asked = [each for each in matches if any([same(by, other) for other in [each.by] + each.also])]
     into = (asked or matches)[0]
     record = dict(into.row["body"])
@@ -80,15 +118,8 @@ def merge(matches, by, refs, alike):
         record["refs"] = held + added
     if added or not asked:
         put_unanswered(into.row, record)
-    return merged(into.row["path"])
-
-def told(question, answer):
-    """One sentence that gives `answer`, what `question` was about, the
-    option it chose and its words."""
-    things = [(path or "/") + ("#" + of if of else "") for path, of in subjects(question)]
-    choice = answer["body"].get("choice")
-    chose = ", chose " + choice if choice else ""
-    return '%s, about %s%s: "%s"' % (answer["path"], " and ".join(things), chose, answer["body"].get("words") or "")
+    left = beyond([part(ref) for ref in refs if ref not in added], into.row)
+    return {"outcome": "merged", "path": into.row["path"], "line": joined(into.row, left, pairs)}
 
 def recalled(used):
     """The answers of `used`, questions with their answers, the newest
@@ -103,8 +134,7 @@ def recalled(used):
     question, answer = used[0]
     found = {"outcome": "answered", "path": question["path"], "decisions": sorted(decisions)}
     if len(used) > 1:
-        each = " ".join([told(*pair) for pair in used])
-        found["line"] = "The owner already answered this in %d answers, the newest first. %s" % (len(used), each)
+        found["line"] = recounted("this", used)
         return found
     words = answer["body"].get("words") or ""
     found["answer"] = {"path": answer["path"], "choice": answer["body"].get("choice"), "words": words}
@@ -132,12 +162,13 @@ def file(input):
     alike = asking(here, record["question"], {base(ref): True for ref in record["refs"]})
     if alike:
         named = answers()
-        used = settling([part(ref) for ref in record["refs"]], answered(alike, named))
+        pairs = answered(alike, named)
+        used = settling([part(ref) for ref in record["refs"]], pairs)
         if used:
             return recalled(used)
         matches, _ = readable(unanswered(alike, named))
         if matches:
-            return merge(first(matches), record["by"], record["refs"], alike)
+            return merge(first(matches), record["by"], record["refs"], alike, pairs)
     path = new("/questions/", now, record)
     board.put(path, record, expect = "none")
     return {"outcome": "filed", "path": path, "line": "Filed %s; the owner sees it in /ask." % path}

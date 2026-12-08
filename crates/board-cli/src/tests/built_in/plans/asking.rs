@@ -955,7 +955,8 @@ fn two_answers_that_together_are_about_everything_asked_are_each_given_in_the_li
             "outcome": "answered",
             "path": "/questions/b",
             "decisions": decisions,
-            "line": "The owner already answered this in 2 answers, the newest first. \
+            "line": "The owner already answered this in 2 answers, the newest first, \
+                and the newest about a thing counts for it. \
                 /answers/b, about /projects/b: \"Not yet.\" \
                 /answers/a, about /projects/a, chose ship: \"Yes, \"now\".\"",
         })
@@ -989,7 +990,8 @@ fn a_newer_answer_about_one_of_two_projects_is_given_beside_the_older_one_about_
             assert_eq!(again.get("answer"), None);
             assert_eq!(
                 again["line"],
-                "The owner already answered this in 2 answers, the newest first. \
+                "The owner already answered this in 2 answers, the newest first, \
+                 and the newest about a thing counts for it. \
                  /answers/b, about /projects/b: \"b\" \
                  /answers/both, about /projects/a and /projects/b: \"both\""
             );
@@ -1014,6 +1016,15 @@ fn an_asker_of_two_projects_joins_the_one_still_open_and_gets_both_answers_once_
         (&json!("merged"), &about_a["path"]),
         "{joined}"
     );
+    assert_eq!(
+        joined["line"],
+        format!(
+            "{} already asks this, but its answer will not be about /projects/b. \
+             The owner already answered about /projects/b. \
+             {wait}, about /projects/b, chose wait: \"Later.\"",
+            path(&about_a)
+        )
+    );
     let question = stored(&board, path(&about_a));
     assert_eq!(
         (&question["refs"], &question["also_by"]),
@@ -1031,6 +1042,182 @@ fn an_asker_of_two_projects_joins_the_one_still_open_and_gets_both_answers_once_
         format!("{wait}, about /projects/b, chose wait: \"Later.\""),
     ] {
         assert!(line.contains(&each), "{each}: {line}");
+    }
+}
+
+/// What `line` says when the joined question is about everything asked.
+fn reaches(question: &str) -> String {
+    format!("{question} already asks this, and its answer reaches you too.")
+}
+
+/// The twin of the test above: nothing else concerns `b`, so the question
+/// about `a` takes the ref and its answer is about both.
+#[test]
+fn an_asker_of_two_projects_joins_the_one_still_open_for_both_when_no_other_question_names_one() {
+    let board = asked_board();
+    let about_a = ask_about(&board, &["a"], "local_01");
+    let joined = ask_about(&board, &["a", "b"], "local_02");
+    assert_eq!(
+        joined,
+        json!({"outcome": "merged", "path": about_a["path"], "line": reaches(path(&about_a))})
+    );
+    give(&board, path(&about_a), "ship", "Yes.");
+    let again = ask_about(&board, &["a", "b"], "local_02");
+    assert_eq!(again["answer"]["words"], "Yes.", "{again}");
+}
+
+/// Nobody answered the question about `b`, so `line` says to ask about `b`
+/// alone. That joins the question about `b` when it is open, and files one
+/// when it was withdrawn.
+#[test]
+fn an_asker_is_told_to_ask_alone_about_what_the_joined_question_leaves_out_and_nobody_answered() {
+    for (status, outcome) in [("open", "merged"), ("withdrawn", "filed")] {
+        for (other, named) in NAMING_B {
+            let board = beside_another(other, named, status);
+            let about = |refs: &[&str]| {
+                let flags = [&["--session", "local_0c2d"][..], &refs[1..]].concat();
+                ask(&board, "Which way?", refs[0], &flags)
+            };
+            for _ in 0..2 {
+                let joined = about(&["/projects/a", "--refs", "/projects/b"]);
+                assert_eq!(
+                    joined,
+                    json!({
+                        "outcome": "merged",
+                        "path": "/questions/q",
+                        "line": "/questions/q already asks this, but its answer will not be \
+                            about /projects/b. The owner has not answered about /projects/b: \
+                            ask the same with only that in --refs.",
+                    })
+                );
+            }
+            let alone = about(&["/projects/b"]);
+            assert_eq!(alone["outcome"], outcome, "{alone}");
+            if outcome == "merged" {
+                assert_eq!(alone["line"], reaches(other));
+            }
+            let waiting = listed(&board, &["--context", "/projects/b"]).0;
+            assert_eq!(waiting, [path(&alone)]);
+        }
+    }
+}
+
+/// Questions about two parts of a record are open and the whole is asked.
+/// Asking about the whole alone joins the same question again, so `line`
+/// says to wait for it. Once both are answered the whole is filed.
+#[test]
+fn an_asker_about_a_whole_record_is_told_to_ask_again_after_the_joined_question_about_a_part() {
+    let board = asked_board();
+    for id in ["x", "y"] {
+        let refs = format!("/projects/a.md#{id}");
+        let file = format!("questions/{id}.json");
+        board.write(&file, &context::about(&[&refs]));
+    }
+    board.committing();
+    for id in ["x", "y"] {
+        let question = format!("/questions/{id}");
+        let joined = ask(&board, "Which way?", "/projects/a", &SESSION);
+        assert_eq!(
+            joined,
+            json!({
+                "outcome": "merged",
+                "path": question,
+                "line": format!(
+                    "{question} already asks this, but its answer will not be about /projects/a. \
+                     The owner has not answered about /projects/a: \
+                     ask the same again once {question} is answered or withdrawn."
+                ),
+            })
+        );
+        give(&board, &question, "none", "Left.");
+    }
+    let whole = ask(&board, "Which way?", "/projects/a", &SESSION);
+    assert_eq!(whole["outcome"], "filed", "{whole}");
+}
+
+/// Of what the joined question leaves out, `b` and `c` were answered, `b`
+/// three times, and only a part of `d` was. `line` gives the newest answer about each and
+/// says what to do about `d`.
+#[test]
+fn an_asker_gets_the_newest_answer_about_each_thing_left_out_and_is_told_which_has_none() {
+    let board = asked_board();
+    board
+        .write("projects/c.md", "# C\n")
+        .write("projects/d.md", "# D\n")
+        .write("questions/q.json", &context::about(&["/projects/a.md"]));
+    for (id, refs, day) in [
+        ("old", &["/projects/b.md"][..], 2),
+        ("both", &["/projects/b.md", "/projects/c.md"], 3),
+        ("new", &["/projects/b.md"], 4),
+        ("part", &["/projects/d.md#x"], 5),
+    ] {
+        let given = json!({"answered": format!("2026-10-0{day}T09:00:00Z"), "words": id});
+        let question = format!("/questions/{id}");
+        board
+            .write(&format!("questions/{id}.json"), &context::about(refs))
+            .write(&format!("answers/{id}.json"), &answer(&question, &given));
+    }
+    board.committing();
+    let refs = ["b", "c", "d"].map(|id| ["--refs".to_owned(), format!("/projects/{id}")]);
+    let refs: Vec<_> = refs.iter().flatten().map(String::as_str).collect();
+    let joined = ask(
+        &board,
+        "Which way?",
+        "/projects/a",
+        &[&SESSION[..], &refs].concat(),
+    );
+    assert_eq!(
+        joined["line"],
+        "/questions/q already asks this, but its answer will not be about \
+         /projects/b and /projects/c and /projects/d. \
+         The owner already answered about /projects/b and /projects/c in 2 answers, \
+         the newest first, and the newest about a thing counts for it. \
+         /answers/new, about /projects/b: \"new\" \
+         /answers/both, about /projects/b and /projects/c: \"both\" \
+         The owner has not answered about /projects/d: ask the same with only that in --refs."
+    );
+}
+
+/// A question concerns the whole of the folder that holds it and each part of
+/// a record it names, so it leaves neither out although another question
+/// keeps it from taking the ref.
+#[test]
+fn what_the_joined_question_concerns_without_taking_the_ref_is_not_called_left_out() {
+    for (into, held, other, asked) in [
+        (
+            "/projects/a/questions/q",
+            "",
+            "/projects/a.md",
+            "/projects/a",
+        ),
+        (
+            "/questions/q",
+            "/projects/a.md",
+            "/projects/a.md#x",
+            "/projects/a#x",
+        ),
+    ] {
+        let board = asked_board();
+        let question = if held.is_empty() {
+            open(&json!({}))
+        } else {
+            context::about(&[held])
+        };
+        let withdrawn = json!({"$type": "plans/question/v2", "refs": [other]});
+        board
+            .write(&format!("{}.json", &into[1..]), &question)
+            .write(
+                "questions/other.json",
+                &super::question("withdrawn", "2026-10-02T09:00:00Z", &withdrawn),
+            );
+        board.committing();
+        let joined = ask(&board, "Which way?", asked, &["--session", "local_0c2d"]);
+        assert_eq!(
+            joined,
+            json!({"outcome": "merged", "path": into, "line": reaches(into)})
+        );
+        let refs = &stored(&board, into)["refs"];
+        assert_eq!(refs.is_null(), held.is_empty(), "no ref was taken: {refs}");
     }
 }
 
