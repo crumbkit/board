@@ -11,34 +11,47 @@
     and sync at once:
 
     ```bash
-    board -C <board> get /.board/board | jq '.min_board.version = "<version>"' | board -C <board> put /.board/board && board -C <board> sync
+    board -C <board> get /.board/board | jq '.min_board = ((.min_board | objects) // {}) + {version: "<version>"}' | board -C <board> put /.board/board && board -C <board> sync
     ```
 
   - Install this release on each of the others, then run `board sync` there.
 
   Once a computer's copy of the board holds the raise, Board 0.1.12 refuses
   every write to it and says what to install. The next `board sync` of 0.1.12
-  brings the raise in, and every later one is refused until the upgrade. To go
-  back to 0.1.12, first lower `min_board` with the same command while this
-  release is installed, because 0.1.12 cannot lower it.
+  brings the raise in, and every later one is refused until the upgrade.
+
+  To go back to 0.1.12, first lower `min_board` on one computer while this
+  release is installed, because 0.1.12 cannot lower it. Use the same command
+  with 0.1.12 as `<version>`. Then run `board sync` with this release on every
+  other computer before 0.1.12 is installed there. On a computer that missed
+  that sync, 0.1.12 refuses to write and sync until `git pull --ff-only` in
+  the board brings the lowering in.
 
   Without the raise, Board 0.1.12 still writes to the board, with the warning
   `board::plugin::schema_newer` once a plans or artifacts command of this
   release has refreshed that plugin's schemas there. It can then miss
   questions, ask the owner again and withdraw a question nobody answered:
   - `plans open` and `plans waiting` count a question asked without a session
-    or a person only as unreadable, and `plans open --path <project>` leaves
-    out every question in `/questions/`, where this release files them.
+    or a person only as unreadable. With `--path <project>`, both leave out
+    every question in `/questions/`, where this release files them.
+  - `projects show` and `projects list` do not count the questions in
+    `/questions/` that concern a project.
   - `plans ask` finds no question or answer in `/questions/` and `/answers/`,
     so it files again one that is open or answered there.
   - `plans sweep --apply true` can withdraw an unanswered question in
     `/questions/` when the same words were answered there about something
-    else.
+    else. With `--archived <session>`, it can withdraw a question that an
+    agent without a session joined and still waits on.
   - `plans answer` and `plans withdraw` refuse a question in `/questions/`.
 
-  After this release runs `board plugin enable` for the plans, artifacts or
-  projects plugin, Board 0.1.12 can refuse that plugin's commands with
-  `board::plugin::schema_differs` or `board::plugin::schema_missing`.
+  The raise stops what 0.1.12 writes. `plans open`, `plans waiting`,
+  `projects show` and `projects list` only read, so they still run on 0.1.12
+  after it and miss the same questions.
+
+  After this release runs `board plugin enable` for the plans, artifacts,
+  projects, boundary, handoff or prompts plugin, Board 0.1.12 can refuse that
+  plugin's commands with `board::plugin::schema_differs` or
+  `board::plugin::schema_missing`.
 - The runs plugin ships as the Starlark folder `plugins/runs/`, and its Rust
   crate is gone. `runs.latest` and `runs.trend` answer as before, with the
   same input and output, and both schemas keep their bytes, so stored suites
