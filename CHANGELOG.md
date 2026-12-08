@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+- Upgrade every computer that shares a board before any of them works on the
+  board again:
+  - On every computer that shares the board, stop the agents and autosync,
+    then run `board sync` once.
+  - Install this release on one of them. Before any `plans` command runs
+    there, raise the board's `min_board` to this release, `<version>` below,
+    and sync at once:
+
+    ```bash
+    board -C <board> get /.board/board | jq '.min_board.version = "<version>"' | board -C <board> put /.board/board && board -C <board> sync
+    ```
+
+  - Install this release on each of the others, then run `board sync` there.
+
+  Once a computer's copy of the board holds the raise, Board 0.1.12 refuses
+  every write to it and says what to install. The next `board sync` of 0.1.12
+  brings the raise in, and every later one is refused until the upgrade. To go
+  back to 0.1.12, first lower `min_board` with the same command while this
+  release is installed, because 0.1.12 cannot lower it.
+
+  Without the raise, Board 0.1.12 still writes to the board, with the warning
+  `board::plugin::schema_newer` once a plans or artifacts command of this
+  release has refreshed that plugin's schemas there. It can then miss
+  questions, ask the owner again and withdraw a question nobody answered:
+  - `plans open` and `plans waiting` count a question asked without a session
+    or a person only as unreadable, and `plans open --path <project>` leaves
+    out every question in `/questions/`, where this release files them.
+  - `plans ask` finds no question or answer in `/questions/` and `/answers/`,
+    so it files again one that is open or answered there.
+  - `plans sweep --apply true` can withdraw an unanswered question in
+    `/questions/` when the same words were answered there about something
+    else.
+  - `plans answer` and `plans withdraw` refuse a question in `/questions/`.
+
+  After this release runs `board plugin enable` for the plans, artifacts or
+  projects plugin, Board 0.1.12 can refuse that plugin's commands with
+  `board::plugin::schema_differs` or `board::plugin::schema_missing`.
 - The runs plugin ships as the Starlark folder `plugins/runs/`, and its Rust
   crate is gone. `runs.latest` and `runs.trend` answer as before, with the
   same input and output, and both schemas keep their bytes, so stored suites
@@ -84,8 +121,14 @@
 - `projects show` and `projects list` count a decision in `/decisions/` that
   names the project, and an answer in `/answers/` to a question that belongs
   to it, with the decisions and answers under the project's folder.
-- The board-plans mod, at 0.9.1, labels a question with the name of the first
-  record its refs name, and with its project folder when it has none.
+- The board-plans mod, at 0.10.0, labels a question with the name of the first
+  record its refs name, and with its project folder when it has none. The
+  Ready to land button, its pane and the mod's `failing` option are gone,
+  because no plugin Board ships offers `changes.ready`. The mod no longer
+  writes `ready-failing.jsonl`, and a file it wrote earlier can be deleted.
+- The review skill checks a change's plan against the code whatever sections
+  the plan has, and no longer names the sections of the earlier changes
+  plugin's plans.
 - The artifacts plugin, at 0.2.0, ships as the Starlark folder
   `plugins/artifacts/`. `list`, `import`, `record`, `set` and `agree` keep
   their inputs and outputs, and the stored records keep their types.

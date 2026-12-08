@@ -5,44 +5,13 @@ band above the Claude Code prompt shows and how mods draw it together.
 
 The band is one row of badges, which wraps on a narrow terminal:
 
-`[Ready to land 3] [Waiting 8 · 5 blocking]`
+`[Waiting 8 · 5 blocking]`
 
 A badge with nothing to show is left out. When every badge is left out, the
 band draws nothing. While a survey holds the band, no mod draws in it.
 
 ## Badges
 
-- **Ready to land button**, from `board-plans`: `Ready to land <n>`, in
-  green, the changes `board --json call changes.ready` lists. Each is built
-  and reviewed and waits only on a check from the owner, or is done and
-  still owes him a recheck. With none, no button is drawn. It reads beside
-  each refresh without holding it, one read at a time, for up to 20
-  seconds. No plugin Board ships offers `changes.ready` since the workflow plugin
-  replaced the changes plugin, so Board refuses the call with
-  `board::plugin::no_capability`; then there is no button and no error, and the mod stops
-  asking until it loads again. A failed read keeps the last count and
-  turns the button red: `Ready to land <n>: the last read failed`, with
-  `<n>` 0 when no read has worked.
-  The button opens the Ready to land pane. The pane lists the changes oldest
-  first with the failing ones last. Each row gives the pull request, how long
-  it has been ready and the kind of check (Recheck, Data sign-off, Deviation
-  or Land choice) as a tag, then the title and what the check asks. An
-  **Answer in /ask** button follows, and **Ask these now (/ask)** heads the
-  pane. Both run /ask.
-  The mod's `failing` option says whether a failing change is drawn in red:
-  `silent`, the default, or `shown`. With `shown`, the button adds `· <m>
-  failing` in red, or `· <m> stale` when each of them fails only because its
-  review no longer covers its head, and leaves those changes out of `<n>`. A
-  failing row has a red tag with the reason, says why after what it waits on
-  and that nothing is asked until it is fixed, and names `board changes next
-  --path <change>` in place of the /ask button. While the option is `silent`, failing changes count in
-  `<n>`, and the mod appends a line to
-  `$XDG_STATE_HOME/board/ready-failing.jsonl`, by default
-  `~/.local/state/board/ready-failing.jsonl`. It does so each time a listed
-  change starts failing, changes its reason or stops failing. Each line
-  holds `at`, `change`, `pull`, `head`, `reason` and `session`. Lines older
-  than 30 days are dropped on each write. A file that cannot be written
-  records nothing, and the debug log says why.
 - **Waiting button**, from `board-plans`: `Waiting <total> · <blocking>
   blocking` from `board --json call plans.waiting`, or `Waiting <total>`
   when nothing blocks. On a Board whose plans plugin has no `waiting`
@@ -53,8 +22,6 @@ band draws nothing. While a survey holds the band, no mod draws in it.
   button turns red and reads `<count>: the last read failed`, or `Questions
   could not be read` when none has worked. The pane says why only for a
   failed `plans.open`; a failed `plans.waiting` is in the debug log.
-  The button leaves out the questions that block a change Ready to land
-  counts, so a check is counted once; `plans.waiting` itself counts them.
 
 ## How the mods share the row
 
@@ -75,8 +42,7 @@ sections, and returns the whole band. A line that is not a badge follows
 the row. A tree beneath that is not a band, such as another plugin's, is
 kept as a line after the row.
 
-The plans mod draws the slots `b3-ready` and `b3-waiting`; the letter is the
-section. `board-plans` is the only Board mod that draws in the band, and its
+The plans mod draws the slot `b3-waiting`; the letter is the section. `board-plans` is the only Board mod that draws in the band, and its
 `hooks/band.ts` holds this logic. A mod that draws in the band later keeps an
 identical copy, because a mod installs alone, and the `mods` workflow fails
 when a copy differs from the plans mod's. The plans mod's

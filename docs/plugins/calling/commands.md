@@ -49,7 +49,7 @@ its end, however late the data comes, so a pipe left open holds the call
 until it closes. The stdin must then be one JSON object, and each flag
 replaces its field of the same name; stderr gets one line naming the
 fields merged, such as `note: Board merged stdin's field question with the
-flag --project`. Empty stdin gives the flags alone, and JSON that does not
+flag --refs`. Empty stdin gives the flags alone, and JSON that does not
 parse or is not an object is refused as `board::plugin::bad_input`. When a
 call given flags without `--stdin` is refused as `bad_input` and stdin is
 not a terminal, the hint says Board did not read stdin and to add
