@@ -3,7 +3,8 @@
 load("context.star", "stored")
 load("dates.star", "until")
 load("lines.star", "fresh", "slug")
-load("repos.star", "TASK", "covers", "github", "named", "notes", "personal", "routed", "logical")
+load("mounts.star", "named", "refuse_unread", "unread")
+load("repos.star", "TASK", "covers", "github", "logical", "notes", "personal", "routed")
 load("write.star", "in_repo", "joined", "local_ref", "parented", "written")
 
 # How many names a new task tries, `<slug>.md`, then `<slug>-2.md` and on.
@@ -74,10 +75,12 @@ def reason_needed(input, found):
 def choose(input, found, remote):
     """The root of the repo a new task goes to: the one named; else the one
     that covers the remote; else the personal one; else `/`. Two that could
-    hold it are refused, since a task must not go to the wrong one."""
+    hold it are refused, since a task must not go to the wrong one, and so is
+    one that Board cannot read now."""
     if input.get("repo") != None:
         return named(found, input["repo"])
-    repos = routed(found)
+    lost = unread(found)
+    repos = routed(found) + [dict(each, root = at) for at, each in lost.items() if each["body"] != None]
     homes = [repo["root"] for repo in repos if covers(repo, github(remote))] or [repo["root"] for repo in repos if personal(repo)]
     if len(homes) > 1:
         refuse(
@@ -86,6 +89,8 @@ def choose(input, found, remote):
             "run one of %s, with the call's other flags" % " or ".join([command(input, at) for at in homes]),
             fields = {"candidates": homes},
         )
+    if homes and homes[0] in lost:
+        refuse_unread(homes[0], lost[homes[0]])
     return homes[0] if homes else "/"
 
 def free(root, title):

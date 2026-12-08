@@ -2,8 +2,9 @@
 
 load("context.star", "belonging")
 load("dates.star", "deferred", "opened", "plus")
-load("read.star", "NOT_TASK", "SHOWN", "grow", "owner", "same", "scan", "shown_refs", "subtasks", "tree_path", "unreadable", "waited", "whole")
-load("repos.star", "holder", "logical", "notes", "scope")
+load("mounts.star", "listed", "missing", "readable", "scope")
+load("read.star", "NOT_TASK", "SHOWN", "grow", "lookup", "owner", "reached", "same", "scan", "shown_refs", "subtasks", "tree_path", "unreadable", "waited", "whole")
+load("repos.star", "holder", "logical", "notes")
 
 # A task due within this many days is due soon, and one not reviewed for
 # this many is stale.
@@ -22,8 +23,10 @@ def free(grown, path, clock):
     return not waited(grown, path) and not deferred(body, clock) and opened(body.get("from_hour"), clock)
 
 def available(input):
-    roots = scope(notes(), input.get("repo"), input.get("remote"))
-    grown = grow(scan(), roots)
+    scanned = scan()
+    repos = listed(scanned)
+    roots = scope(repos, input.get("repo"), input.get("remote"))
+    grown = grow(scanned, roots)
     tasks = grown["tasks"]
     clock = board.clock()
     open = [path for path, body in tasks.items() if body["status"] == "open"]
@@ -67,6 +70,7 @@ def available(input):
     }
     found["unreadable"] = unreadable(sorted(grown["unreadable"].items()))
     found["repos"] = roots
+    found["unreadable_repos"] = missing(repos, input.get("repo"), input.get("remote"))
     found["cross_repo"] = grown["crossing"]
     return found
 
@@ -102,11 +106,13 @@ def tree(input):
             "give either --path <task> for one task's tree or --root true for every top-level tree, not both",
             fields = {"path": path, "root": input.get("root")},
         )
-    found = notes()
+    scanned = scan()
+    found = listed(scanned)
     roots = scope(found, input.get("repo"), input.get("remote")) if every else [holder(found, path)]
-    grown = grow(scan(), roots)
+    grown = grow(scanned, roots)
     tasks = grown["tasks"]
     if not every and path not in tasks:
+        readable(found, path)
         refuse(
             "tasks::task::not_found",
             "no task is at %s" % path,
@@ -128,6 +134,7 @@ def tree(input):
         "roots": [nodes[each] for each in tops[:SHOWN]],
         "total": len(tops),
         "repos": roots,
+        "unreadable_repos": missing(found, input.get("repo"), input.get("remote")) if every else [],
         "cycles": grown["cycles"],
         "cross_repo": grown["crossing"],
         "unreadable": unreadable(sorted(grown["unreadable"].items())),
@@ -171,13 +178,17 @@ def next(input):
         )
     scanned = scan()
     rows = dict(scanned.broken, **scanned.rows)
+    broken = {each["target"]: each["code"] for each in board.refs(QUEUE)["from"] if not each["resolves"]}
+    looked = lookup()
     entries = []
     for entry in queue["body"]["entries"]:
         path = entry["task"]
         code = NOT_TASK
         if path not in rows:
-            held = board.get(path)
-            code = "tasks::task::not_found" if held == None else held["degraded"] or NOT_TASK
+            held = reached(looked, QUEUE, "/", path)
+            code = (held["degraded"] or NOT_TASK) if held != None else "tasks::task::not_found"
+            if broken.get(path) == "board::ref::unreadable":
+                code = broken[path]
             path = held["path"] if held != None else path
         entries.append((entry, path, code))
     roots = {rows[path]["board"]: True for _, path, _ in entries if path in rows}
@@ -219,4 +230,5 @@ def next(input):
         "total": len(found),
         "skipped": skipped,
         "unreadable": unreadable(codes),
+        "unreadable_repos": missing(notes(), None, None),
     }

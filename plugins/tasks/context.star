@@ -3,6 +3,7 @@
 # record outside it the path of a foreign ref there, a `/foreign/<slug>`
 # record that Board makes.
 
+load("read.star", "lookup", "reached")
 load("repos.star", "logical")
 
 PROJECT = "projects/project/v1"
@@ -78,6 +79,7 @@ def belonging(tasks, boards, context):
         return {path: True for path in tasks}
     names = below(names)
     ats = {}
+    looked = lookup()
     found = {}
     for path, body in tasks.items():
         if path.startswith(folder + "/"):
@@ -87,7 +89,7 @@ def belonging(tasks, boards, context):
             at = logical(boards[path], entry)
             if at not in names and entry.startswith("/foreign/"):
                 if at not in ats:
-                    held = board.get(at)
+                    held = reached(looked, path, boards[path], entry)
                     ats[at] = (held.get("foreign") or {}).get("at") if held != None else None
                 at = ats[at]
             if at in names:

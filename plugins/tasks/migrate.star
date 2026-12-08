@@ -2,8 +2,9 @@
 # takes `refs`.
 
 load("lines.star", "with_fields")
+load("mounts.star", "named")
 load("read.star", "SHOWN", "placed")
-load("repos.star", "TASK", "TASK_V2", "named", "notes", "once")
+load("repos.star", "TASK", "TASK_V2", "notes", "once")
 
 # The most project tasks a refusal or a listing names.
 SHOWN_PROJECTS = 20

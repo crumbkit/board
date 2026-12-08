@@ -46,7 +46,7 @@ fn sync_pushes_each_notes_repos_commits_and_brings_in_the_remotes() {
     let before = tasks.call("available", &[]).unwrap();
     assert_eq!(shown(&before), Vec::<String>::new(), "no other call syncs");
     let output = tasks.call("sync", &[]).unwrap();
-    assert_eq!(output, json!({"repos": ["/repos/personal", "/repos/work"]}));
+    assert_eq!(output["repos"], json!(["/repos/personal", "/repos/work"]));
     let remote = tasks.beside.path().join("work.git");
     let head = git(&work, &["rev-parse", "HEAD"]);
     assert_eq!(git(&remote, &["rev-parse", "main"]), head);
@@ -66,7 +66,7 @@ fn sync_with_push_false_brings_in_the_remotes_commits_and_pushes_none() {
     let before = git(&remote, &["rev-parse", "main"]);
     let flags = ["--repo", "/repos/work", "--push", "false"];
     let output = tasks.call("sync", &flags).unwrap();
-    assert_eq!(output, json!({"repos": ["/repos/work"]}));
+    assert_eq!(output["repos"], json!(["/repos/work"]));
     assert_eq!(git(&remote, &["rev-parse", "main"]), before);
     assert!(work.join("tasks/plan.md").exists());
     assert_eq!(shown(&tasks.call("available", &[]).unwrap()), ["Plan"]);
@@ -100,8 +100,8 @@ fn sync_is_refused_when_a_remote_is_gone_after_it_synced_the_other_repos_and_its
     assert_eq!(git(&zoo, &["rev-parse", "main"]), head);
     assert_eq!(pinned(&tasks, "zoo"), head);
     moved(&away, &remote);
-    let every = json!({"repos": ["/repos/personal", "/repos/work", "/repos/zoo"]});
-    assert_eq!(tasks.call("sync", &[]).unwrap(), every);
+    let every = json!(["/repos/personal", "/repos/work", "/repos/zoo"]);
+    assert_eq!(tasks.call("sync", &[]).unwrap()["repos"], every);
 }
 
 /// The board's own folder, whose origin no notes repo covers, so a listing
@@ -127,7 +127,7 @@ fn sync_from_the_boards_own_folder_pushes_a_repo_that_its_origin_does_not_route_
     let head = git(&work, &["rev-parse", "HEAD"]);
     assert_ne!(git(&remote, &["rev-parse", "main"]), head);
     let output = from("sync", &[]).unwrap();
-    assert_eq!(output, json!({"repos": ["/repos/work"]}));
+    assert_eq!(output["repos"], json!(["/repos/work"]));
     assert_eq!(git(&remote, &["rev-parse", "main"]), head);
 }
 
@@ -143,7 +143,7 @@ fn sync_for_a_remote_no_repo_covers_or_for_the_boards_own_tree_is_refused_and_fo
         assert_eq!(refused["fields"]["repos"], json!(["/repos/work"]));
     }
     let output = tasks.call("sync", &["--remote", "example-org/home"]);
-    assert_eq!(output.unwrap(), json!({"repos": ["/repos/work"]}));
+    assert_eq!(output.unwrap()["repos"], json!(["/repos/work"]));
 }
 
 /// A repo that only a mounted board mounts is that board's to sync: this
@@ -159,7 +159,7 @@ fn sync_leaves_out_a_repo_that_only_a_mounted_board_mounts_and_fails_when_it_is_
     let listed = tasks.call("available", &[]).unwrap();
     assert_eq!(listed["repos"], json!(["/", "/repos/personal", nested]));
     let output = tasks.call("sync", &[]).unwrap();
-    assert_eq!(output, json!({"repos": ["/repos/personal"]}));
+    assert_eq!(output["repos"], json!(["/repos/personal"]));
     let code = (nested, "board::put::through_mount");
     failed(&tasks, &["--repo", nested], &[], code);
 }
@@ -197,7 +197,7 @@ fn a_sync_past_ten_seconds_is_stopped_and_the_next_one_works() {
     let remote = remote.to_str().unwrap();
     git(&work, &["remote", "set-url", "origin", remote]);
     let output = tasks.call("sync", &flags).unwrap();
-    assert_eq!(output, json!({"repos": ["/repos/work"]}));
+    assert_eq!(output["repos"], json!(["/repos/work"]));
 }
 
 /// A commit in the clone that the mount does not pin yet makes a write

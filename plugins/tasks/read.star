@@ -89,17 +89,40 @@ def unreadable(codes):
         "total": len(codes),
     }
 
-def resolved(rows, mount, stored, looked):
-    """The task that a task of the board at `mount` names as `stored`: its
-    row, or None when the path holds no task this plugin reads. A path
-    through a link or another name of a mount is read once, into `looked`."""
+# The folders that plugin code never reads.
+HIDDEN = [".board", "effects", "orders"]
+
+def lookup():
+    """What `reached` and `resolved` have found, for one call."""
+    return struct(named = {}, records = {}, tasks = {})
+
+def reached(looked, holder, mount, stored):
+    """The record that the record at `holder`, of the board at `mount`, names
+    as `stored`, or None when Board reads none there. `board.get` ends the
+    call at a link whose target is gone and at a mount that cannot be read,
+    so it is asked only for a path that `board.refs` says resolves."""
     path = logical(mount, stored)
+    if path not in looked.records:
+        looked.records[path] = None
+        if any([part in HIDDEN for part in path.lower().split("/")]):
+            return None
+        if holder not in looked.named:
+            looked.named[holder] = {each["target"]: each["resolves"] for each in board.refs(holder)["from"]}
+        if looked.named[holder].get(stored):
+            looked.records[path] = board.get(path)
+    return looked.records[path]
+
+def resolved(rows, row, stored, looked):
+    """The task that the task of `row` names as `stored`: its row, or None
+    when the path holds no task this plugin reads. A path through a link or
+    another name of a mount is read once, into `looked`."""
+    path = logical(row["board"], stored)
     if path in rows:
         return rows[path]
-    if path not in looked:
-        held = board.get(path) if stored.startswith("/") else None
-        looked[path] = rows.get(held["path"]) if held != None else None
-    return looked[path]
+    if path not in looked.tasks:
+        held = reached(looked, row["path"], row["board"], stored)
+        looked.tasks[path] = rows.get(held["path"]) if held != None else None
+    return looked.tasks[path]
 
 def grow(scanned, roots):
     """The tasks of `roots` among those `scan` gave, with their links:
@@ -122,7 +145,7 @@ def grow(scanned, roots):
         for path, row in scanned.broken.items()
         if row["board"] in roots and placed(row["board"], path)
     }
-    looked = {}
+    looked = lookup()
     for path in sorted(rows):
         row = rows[path]
         body = row["body"]
@@ -134,7 +157,7 @@ def grow(scanned, roots):
         grown["tasks"][path] = body
         grown["boards"][path] = row["board"]
         for stored in body.get("after") or []:
-            target = resolved(rows, row["board"], stored, looked)
+            target = resolved(rows, row, stored, looked)
             if target != None and target["board"] != row["board"]:
                 grown["crossing"].append({"path": path, "after": stored})
                 continue
@@ -144,7 +167,7 @@ def grow(scanned, roots):
                 waits.append(at)
         stored = body.get("parent")
         if stored != None:
-            target = resolved(rows, row["board"], stored, looked)
+            target = resolved(rows, row, stored, looked)
             if target != None and target["board"] != row["board"]:
                 grown["crossing"].append({"path": path, "parent": stored})
             elif target != None:

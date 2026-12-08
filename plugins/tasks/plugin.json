@@ -176,6 +176,35 @@
             },
             "description": "The repos read."
           },
+          "unreadable_repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "A mount that Board cannot read.",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "Board's code for the mount."
+                },
+                "help": {
+                  "type": "string",
+                  "description": "The command that makes it readable."
+                }
+              },
+              "required": [
+                "repo",
+                "code",
+                "help"
+              ]
+            },
+            "description": "The notes repos that Board cannot read now, whose tasks are missing here: each mount whose clone lacks the commit it names, until `tasks.sync` fetches it, and each without a clone on this computer, which may be a notes repo."
+          },
           "cross_repo": {
             "type": "array",
             "items": {
@@ -209,6 +238,7 @@
           "without_context",
           "unreadable",
           "repos",
+          "unreadable_repos",
           "cross_repo"
         ],
         "$defs": {
@@ -560,13 +590,43 @@
               "tasks",
               "total"
             ]
+          },
+          "unreadable_repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "A mount that Board cannot read.",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "Board's code for the mount."
+                },
+                "help": {
+                  "type": "string",
+                  "description": "The command that makes it readable."
+                }
+              },
+              "required": [
+                "repo",
+                "code",
+                "help"
+              ]
+            },
+            "description": "The notes repos that Board cannot read now, whose tasks are missing here: each mount whose clone lacks the commit it names, until `tasks.sync` fetches it, and each without a clone on this computer, which may be a notes repo."
           }
         },
         "required": [
           "tasks",
           "total",
           "skipped",
-          "unreadable"
+          "unreadable",
+          "unreadable_repos"
         ]
       },
       "annotations": {
@@ -643,6 +703,35 @@
               "pattern": "^/"
             },
             "description": "The repos read."
+          },
+          "unreadable_repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "A mount that Board cannot read.",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "Board's code for the mount."
+                },
+                "help": {
+                  "type": "string",
+                  "description": "The command that makes it readable."
+                }
+              },
+              "required": [
+                "repo",
+                "code",
+                "help"
+              ]
+            },
+            "description": "The notes repos that Board cannot read now, whose tasks are missing here: each mount whose clone lacks the commit it names, until `tasks.sync` fetches it, and each without a clone on this computer, which may be a notes repo. Empty with --path."
           },
           "cycles": {
             "type": "array",
@@ -722,6 +811,7 @@
           "roots",
           "total",
           "repos",
+          "unreadable_repos",
           "cycles",
           "cross_repo",
           "unreadable"
@@ -1942,7 +2032,7 @@
     },
     {
       "name": "sync",
-      "description": "Merge each notes repo with its remote and push it, then move this board's mount to it: every notes repo this board mounts, or those --repo or --remote chooses. When one fails the others go on, and the call is then refused, naming each. No other call fetches or pushes.",
+      "description": "Merge each notes repo with its remote and push it, then move this board's mount to it, also when the clone lacks the commit that the mount names: every notes repo this board mounts, or those --repo or --remote chooses. When one fails the others go on, and the call is then refused, naming each. No other call fetches or pushes.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1978,10 +2068,40 @@
               "pattern": "^/"
             },
             "description": "Each one synced, by path."
+          },
+          "unreadable_repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "A mount that Board cannot read.",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "Board's code for the mount."
+                },
+                "help": {
+                  "type": "string",
+                  "description": "The command that makes it readable."
+                }
+              },
+              "required": [
+                "repo",
+                "code",
+                "help"
+              ]
+            },
+            "description": "Each mount left out because Board cannot read it and this call cannot fetch it: one without a clone on this computer, and one that a mounted board mounts. Empty with --repo."
           }
         },
         "required": [
-          "repos"
+          "repos",
+          "unreadable_repos"
         ]
       },
       "annotations": {
@@ -2180,6 +2300,29 @@
           "kind": "path"
         }
       ],
+      "timeout": 10
+    },
+    "clones": {
+      "program": "sh",
+      "args": [
+        "-c",
+        "while IFS= read -r repo; do case $repo in \"~/\"*) at=$HOME/${repo#??} ;; /*) at=$repo ;; *) at=$1/$repo ;; esac; if git -C \"$at\" rev-parse -q --verify \"HEAD^{commit}\" > /dev/null 2>&1; then git -C \"$at\" rev-parse --show-toplevel; if git -C \"$at\" cat-file -e HEAD:notes-repo.json 2> /dev/null; then git -C \"$at\" show HEAD:notes-repo.json | tr -d \"\\n\"; elif git -C \"$at\" cat-file -e HEAD:.board/board.json 2> /dev/null; then printf board; fi; echo; else echo; echo; fi; done",
+        "sh",
+        {
+          "name": "root",
+          "kind": "path"
+        }
+      ],
+      "timeout": 10
+    },
+    "nested": {
+      "program": "board",
+      "args": [
+        "query",
+        "--json",
+        "SELECT logical FROM records WHERE type = 'notes/repo/v1' LIMIT 1"
+      ],
+      "directory": "clone",
       "timeout": 10
     },
     "pin": {

@@ -160,32 +160,3 @@ def routed(found):
             fields = {"path": path, "code": repo["code"]},
         )
     return kept
-
-def named(found, name):
-    """The root `name` gives, refused when no repo is there."""
-    at = name.rstrip("/") or "/"
-    roots = ["/"] + sorted([each for each in found if each != "/"])
-    if at not in roots:
-        refuse(
-            "tasks::repo::not_found",
-            "no repo is at %s (repos: %s)" % (name, ", ".join(roots)),
-            "name this board's own tree, /, or another repo listed, with --repo",
-            fields = {"repos": roots},
-        )
-    return at
-
-def scope(found, name, remote):
-    """The roots to read, `/` first: the repo `name`; else, without a
-    remote, every repo; else `/`, the personal repo and each repo that
-    covers the remote."""
-    if name != None:
-        return [named(found, name)]
-    remote = remote or board.context()["remote"]
-    if remote == None:
-        return ["/"] + [at for at in once(found) if at != "/"]
-    remote = github(remote)
-    return ["/"] + [
-        repo["root"]
-        for repo in routed(found)
-        if repo["root"] != "/" and (personal(repo) or covers(repo, remote))
-    ]

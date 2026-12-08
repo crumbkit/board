@@ -21,6 +21,7 @@ mod refs;
 mod schema;
 mod sync;
 mod trees;
+mod unread;
 mod write;
 
 /// The schemas the tasks plugin ships, which a notes repo holds so its
