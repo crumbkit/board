@@ -187,7 +187,6 @@ impl Host for Holding {
             display: paths[0].clone(),
             bytes: self.text.borrow().as_bytes().to_vec(),
             record: Ok(json!({})),
-            id: None,
         })])
     }
 
@@ -265,19 +264,6 @@ fn a_rewrite_expects_the_blob_it_read_and_keeps_the_frontmatter() {
     assert_eq!(landed[0][0]["expect"], READ, "{}", landed[0][0]);
     let text = landed[0][0]["text"].as_str().unwrap();
     assert!(text.starts_with("---\n$type: tasks/task/v3\n"), "{text}");
-    assert!(text.ends_with("---\n\nNew.\n"), "{text}");
-}
-
-#[test]
-fn a_rewrite_of_a_task_that_holds_an_id_keeps_the_id_in_its_frontmatter() {
-    let host = Holding::new(false);
-    let held = TASK.replacen("---\n", "---\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\n", 1);
-    *host.text.borrow_mut() = held;
-    assert_eq!(rewrite(&host, "/tasks/t.md", READ, "New."), None);
-    let landed = host.landed.borrow();
-    let text = landed[0][0]["text"].as_str().unwrap();
-    let expected = "---\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\n$type: tasks/task/v3\n";
-    assert!(text.starts_with(expected), "{text}");
     assert!(text.ends_with("---\n\nNew.\n"), "{text}");
 }
 

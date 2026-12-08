@@ -586,11 +586,9 @@ fn only_a_pointer_without_a_code_is_followed_as_a_mount() {
         fact: BlobFact {
             kind,
             record_type: None,
-            id: None,
             code,
             reason: None,
             links: Vec::new(),
-            mapped: false,
         },
         validation: None,
     };
@@ -682,11 +680,9 @@ fn a_record_whose_validation_the_index_lacks_cannot_be_checked_and_one_it_holds_
         fact: BlobFact {
             kind: Kind::Record,
             record_type: Some("lr/task/v1".parse().unwrap()),
-            id: None,
             code: None,
             reason: None,
             links: Vec::new(),
-            mapped: false,
         },
         validation,
     };

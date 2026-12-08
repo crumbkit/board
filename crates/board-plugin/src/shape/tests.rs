@@ -261,7 +261,6 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
             "Pinned",
             "ProgramName",
             "Prose",
-            "RecordId",
             "Remote",
             "Repository",
             "SessionId",
@@ -898,11 +897,11 @@ fn a_session_id_is_local_then_lowercase_hex_and_dashes() {
     }
 }
 
-/// The record id shape admits exactly what Board reads as an id.
+/// The board id shape admits exactly what Board reads as a board's id.
 #[test]
-fn the_record_id_shape_admits_what_board_reads_as_an_id_and_refuses_its_twins() {
+fn the_board_id_shape_admits_what_board_reads_as_a_board_id_and_refuses_its_twins() {
     let schema =
-        board_validate::Schema::compile(schema_of::<RecordId>(SchemaSettings::draft2020_12()))
+        board_validate::Schema::compile(schema_of::<BoardId>(SchemaSettings::draft2020_12()))
             .unwrap();
     for text in [
         "01h8xgjwbwbkphmq0aqfj1kzy6",
@@ -914,7 +913,7 @@ fn the_record_id_shape_admits_what_board_reads_as_an_id_and_refuses_its_twins() 
     ] {
         assert_eq!(
             schema.validate(&json!(text)).is_ok(),
-            text.parse::<board_model::RecordId>().is_ok(),
+            text.parse::<board_model::BoardId>().is_ok(),
             "{text}"
         );
     }

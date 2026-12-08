@@ -974,22 +974,6 @@ fn list_lists_an_artifact_and_a_version_holding_values_this_board_does_not_know_
     }
 }
 
-#[test]
-fn list_reads_an_artifact_and_its_version_alike_when_they_hold_ids() {
-    let board = board();
-    board
-        .write("artifacts/A.json", &artifact(A, &json!({})))
-        .write(
-            "artifacts/A/versions/1.json",
-            &version("2026-10-01T09:00:00Z", &json!({"version": "1"})),
-        );
-    board.reads_alike_with_ids(
-        &["artifacts/A.json", "artifacts/A/versions/1.json"],
-        "artifacts.list",
-        &[],
-    );
-}
-
 /// `record` names the artifacts a new one may replace as `list` finds them,
 /// and writes the record whatever its subject holds.
 #[test]
@@ -1082,21 +1066,6 @@ fn set_refuses_an_artifact_it_cannot_read_and_admits_its_readable_twin() {
         "{failure}"
     );
     board.call("artifacts.set", &set("/artifacts/C"));
-}
-
-#[test]
-fn set_keeps_the_id_of_the_artifact_and_of_the_one_it_supersedes() {
-    let board = board();
-    let id = |at: usize| json!(format!("{at:026}"));
-    board
-        .write("artifacts/A.json", &artifact(A, &json!({"$id": id(1)})))
-        .write("artifacts/B.json", &artifact(B, &json!({"$id": id(2)})));
-    board.call(
-        "artifacts.set",
-        &["--path", "/artifacts/B", "--supersedes", "/artifacts/A"],
-    );
-    assert_eq!(stored(&board, "artifacts/A.json")["$id"], id(1));
-    assert_eq!(stored(&board, "artifacts/B.json")["$id"], id(2));
 }
 
 /// The shipped manifest of the artifacts plugin.

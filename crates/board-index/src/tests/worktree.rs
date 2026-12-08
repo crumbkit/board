@@ -446,7 +446,7 @@ fn the_working_tree_load_passes_over_a_blobs_row_that_names_no_object() {
     writer
         .connection()
         .execute(
-            "INSERT INTO main.blobs (blob, role, typed, kind, mapped) VALUES (?1, 'json', '', 'record', 0)",
+            "INSERT INTO main.blobs (blob, role, typed, kind) VALUES (?1, 'json', '', 'record')",
             [format!("{}z", &blob(1).to_string()[..39])],
         )
         .unwrap();

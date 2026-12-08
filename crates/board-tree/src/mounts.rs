@@ -429,7 +429,7 @@ impl Repositories {
             let read = reader
                 .read(&Source::WorkingTree, &entry.path, blob)
                 .ok()??;
-            let value = board_model::record_without_id(&read.bytes).ok()?;
+            let value = board_model::parse_json(&read.bytes).ok()?;
             (Repo::from_value(&value).ok()?.remote == remote).then_some(())?;
             Some(Place {
                 mount: entry.logical.clone()?,

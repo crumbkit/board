@@ -97,7 +97,7 @@ stops every push with `autosync::scan::fingerprints_too_large`.
 - `~/Library/Logs/board-autosync/status.json` holds each board's last
   round: its outcome, code, message and, for findings, each one's rule,
   commit, file, line and fingerprint, at most 50. Each entry names its
-  board by `board_id` (docs/architecture/records/ids/board.md) and by
+  board by `board_id` (docs/architecture/records/board-id.md) and by
   `path`, its canonical directory, and a run finds a board's last round by
   its id, or by its path when it has none, and by its name only in an
   entry written before boards had ids. `autosync.log` beside it gets one

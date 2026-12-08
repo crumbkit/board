@@ -76,7 +76,7 @@ const BASE64_RUN: usize = 16;
 /// `-----BEGIN`, a known prefix, a URL with a password or of a host whose
 /// URLs are secrets, a generic key with a hex value, or a run of [`RUN`]
 /// or more of `A-Za-z0-9+=` that holds both a letter and a digit and is
-/// not a hex object id, a record id or a timestamp; or, decoded from
+/// not a hex object id, a board id or a timestamp; or, decoded from
 /// percent escapes, `\u` escapes, hex or base64, it could. A run of
 /// letters alone, such as `additionalProperties`, does not pass.
 pub(crate) fn could_hold(line: &str) -> bool {
@@ -134,7 +134,7 @@ fn mixed_run(line: &str) -> bool {
         run.bytes().any(|b| b.is_ascii_alphabetic())
             && run.bytes().any(|b| b.is_ascii_digit())
             && !object_id(run)
-            && !record_id(run)
+            && !board_id(run)
             && !timestamp(run)
     })
 }
@@ -195,8 +195,8 @@ fn object_id(run: &str) -> bool {
     matches!(run.len(), 40 | 64) && run.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// A record's id: 26 lowercase Crockford base32 characters.
-fn record_id(run: &str) -> bool {
+/// A board's id: 26 lowercase Crockford base32 characters.
+fn board_id(run: &str) -> bool {
     run.len() == 26
         && run
             .bytes()

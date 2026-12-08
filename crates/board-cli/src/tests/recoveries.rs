@@ -1053,53 +1053,9 @@ fn starts(twins: bool) -> Starts {
     installing_skills(&mut starts);
     adding_repositories(&mut starts);
     foreign_refs(&mut starts);
-    ids(&mut starts);
     board_ids(&mut starts);
     starlark::starlark_plugins(&mut starts);
     starts
-}
-
-/// An id a put refuses to change or give a second path, and a record with
-/// none in a board whose ids are on, each on a board of its own because the
-/// admitted twins and the hints write.
-fn ids(starts: &mut Starts) {
-    // The seed's own exhibits hold another id.
-    const ONE: &str = "03h8xgjwbwbkphmq0aqfj1kzy6";
-    const TWO: &str = "04h8xgjwbwbkphmq0aqfj1kzy6";
-    let project = |id: &str| format!(r#"{{"$id": "{id}", "$type": "lr/project/v1"}}"#);
-    let holding = |starts: &mut Starts, stdin: &str| {
-        let board = starts.seed_board();
-        board.write("projects/i.json", Item::File(&project(ONE)));
-        starts.keep(board).stdin(stdin)
-    };
-    let changed = holding(starts, &project(TWO));
-    starts.add(&changed, Code::IdChanged, "put /projects/i");
-    starts.pair(
-        &changed,
-        Code::IdChanged,
-        "put /projects/i",
-        "put /projects/j",
-    );
-    let taken = holding(starts, &project(ONE));
-    starts.add(&taken, Code::IdTaken, "put /projects/j");
-    starts.pair(&taken, Code::IdTaken, "put /projects/j", "put /projects/i");
-    let missing = {
-        let board = starts.seed_board();
-        let config = format!(
-            r#"{{"$type": "board/config/v1", "min_board": {{"built": "{}", "ids": true}}}}"#,
-            board_ops::IDS_SINCE
-        );
-        board.write(".board/board.json", Item::File(&config));
-        board.write("projects/i.json", Item::File(&project(ONE)));
-        starts.keep(board)
-    };
-    starts.add(&missing, Code::IdMissing, "check /projects/p");
-    starts.pair(
-        &missing,
-        Code::IdMissing,
-        "check /projects/p",
-        "check /projects/i",
-    );
 }
 
 /// `repo add` of a local path, of a name too long for a record's path, and

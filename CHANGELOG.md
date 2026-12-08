@@ -348,9 +348,8 @@
   not it names a `$type`, and a matched JSON object is a record of its
   fields; a file that names its own `$type` keeps it. `get`, `query` and
   starlark's `board.records` see the type in `$type`. A mounted board types
-  its own files, and the root's patterns do not reach into mounts. A typed
-  file takes no `$id` unless it holds one. The index format changes, so the
-  first run after the upgrade rebuilds it.
+  its own files, and the root's patterns do not reach into mounts. The index
+  format changes, so the first run after the upgrade rebuilds it.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
@@ -497,6 +496,26 @@
     than 63 levels deep.
   - A copy that `board plugin copy` makes of tasks does not load, because a
     copy may not run programs. The command's help says so.
+- Board no longer gives records ids, which no known board turned on.
+  - `$id` is an ordinary field of a record. A type that admits other fields
+    keeps it. For a type that admits none, `board put` of a JSON record drops
+    it with a warning. `board put` of a Markdown file that holds it, a `text`
+    line of a batch, `board put --strict` and `board check` refuse it with
+    `board::record::invalid`.
+  - A `min_board` that holds the `ids` key is one this Board cannot read, so
+    reads work and every write and sync is refused with
+    `board::config::min_board_unreadable`, which names the key. To write the
+    board again, edit the key out of `.board/board.json` and commit the file
+    with git, as the refusal says.
+  - `board get --json` prints no `id` beside a record, and
+    board-types' `File` has no `id` field. The document stays
+    `board/get-report/v2`, whose `id` was optional. The `entries` and
+    `records` views that `board query` reads have no `id` column, and each
+    board's index is rebuilt once.
+  - The codes `board::id::malformed`, `board::id::missing`,
+    `board::id::duplicate`, `board::id::changed`, `board::id::taken` and
+    `board::id::exhausted` are gone, and so is the `RecordId` shape.
+  - A board's own id, `board_id` in `min_board`, is unchanged.
 
 ## 0.1.12 (2026-12-05)
 

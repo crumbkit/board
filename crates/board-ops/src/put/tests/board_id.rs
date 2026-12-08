@@ -1,6 +1,6 @@
 //! A board's id at a put of its configuration: a put that keeps it or adds
 //! the first one is written, and one that drops or changes a held id writes
-//! nothing (docs/architecture/records/ids/board.md).
+//! nothing (docs/architecture/records/board-id.md).
 
 use board_model::Code;
 use board_scenario::{Item, Scenario};

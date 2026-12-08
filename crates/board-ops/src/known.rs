@@ -216,7 +216,7 @@ pub fn open(
 /// names that board.
 ///
 /// The board's puts read the index kept under `cache`, as its queries do,
-/// when a put must learn which ids the board holds.
+/// when a put must find the records that need a plugin's older schemas.
 pub fn open_at(
     start: &Path,
     home: Option<&Path>,

@@ -2463,6 +2463,7 @@ fn committing() -> Scenario {
 }
 
 mod aliases;
+mod board_id;
 mod built_in;
 mod cli;
 mod consistency;
@@ -2476,7 +2477,6 @@ mod get;
 mod help;
 mod hints;
 mod history;
-mod id;
 mod known;
 mod not_found;
 mod plugin_starlark;

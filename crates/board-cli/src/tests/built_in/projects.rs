@@ -2,13 +2,11 @@
 //! not commit and mounts a second board at /repos/notes, whose clone's
 //! origin names its repository: `list` gives the projects of both boards
 //! as a tree with each one's realm, `show` gives one project with every
-//! record that belongs to it, with record ids off and on, and `board
-//! check` holds a project's references to its own board.
+//! record that belongs to it, and `board check` holds a project's
+//! references to its own board.
 
 use super::*;
 
-/// The far task's stable id.
-const ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
 /// The far board's origin.
 const ORIGIN: &str = "git@github.com:octo/notes.git";
 /// The far task, as the personal board reads it through the mount.
@@ -82,9 +80,8 @@ impl Boards {
 
     fn enabling(plugins: &[&str]) -> Self {
         let personal = Personal::enabling(plugins);
-        let far_task = format!(
-            "---\n$id: \"{ID}\"\n$type: tasks/task/v3\ntitle: Release Board\nstatus: open\n---\n"
-        );
+        let far_task =
+            "---\n$type: tasks/task/v3\ntitle: Release Board\nstatus: open\n---\n".to_owned();
         let (far, commit) = repository(
             &["tasks", "projects"],
             &[
@@ -244,34 +241,6 @@ impl Boards {
                     .then(|| (logical.to_owned(), code))
             })
             .collect()
-    }
-
-    /// Turns record ids on in the personal board's `min_board`, and gives
-    /// each record of `files` an id. This test's
-    /// process runs as a Board built at `IDS_SINCE`, which such a board
-    /// admits.
-    fn ids_on(&self, files: &[&str]) {
-        let since = board_ops::IDS_SINCE.parse::<jiff::Timestamp>().unwrap();
-        board_ops::declare_build("0.1.9+ids", Some(since.as_second()));
-        let root = self.personal.board.workdir();
-        let path = root.join(".board/board.json");
-        let mut config: Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        config["min_board"] = json!({"built": board_ops::IDS_SINCE, "ids": true});
-        self.personal
-            .write(".board/board.json", &config.to_string());
-        for (at, file) in files.iter().enumerate() {
-            let id = format!("{:026}", at + 1);
-            let text = std::fs::read_to_string(root.join(file)).unwrap();
-            let held = if Path::new(file).extension() == Some("md".as_ref()) {
-                text.replacen("---\n", &format!("---\n$id: \"{id}\"\n"), 1)
-            } else {
-                let mut record: Value = serde_json::from_str(&text).unwrap();
-                record["$id"] = json!(id);
-                record.to_string()
-            };
-            self.personal.write(file, &held);
-        }
     }
 
     /// Commits `files` as the far board's whole tree, beside its config
@@ -747,50 +716,6 @@ fn a_project_that_fails_its_schema_is_named_by_list_and_refused_by_show_and_its_
     assert_eq!(boards.listed("/projects/broken.md")["status"], "paused");
     let shown = boards.call("show", &json!({"path": "/projects/broken.md"}));
     assert_eq!(shown["project"]["reason"], "Waits");
-}
-
-#[test]
-fn with_record_ids_on_show_still_reads_the_project_and_each_of_its_tasks() {
-    let boards = Boards::new();
-    boards.ids_on(&[
-        "projects/home.md",
-        "projects/board.md",
-        "projects/board-app.md",
-        "tasks/ship.md",
-        "tasks/ship-list.md",
-        "tasks/ship-show.md",
-        "tasks/track.md",
-        "repositories/octo/notes.json",
-        "repositories/crumbkit/board.json",
-    ]);
-    assert_eq!(
-        boards.checked("/projects/board.md"),
-        codes(&[("/projects/board.md", None)])
-    );
-    assert_eq!(boards.tasks().len(), 4);
-    assert_eq!(boards.board()["project"]["title"], "Board");
-}
-
-#[test]
-fn list_and_show_answer_alike_once_every_record_they_read_holds_an_id() {
-    let boards = Boards::new();
-    let root = boards.personal.board.workdir().to_path_buf();
-    let answer = || (boards.call("list", &json!({})), boards.board());
-    alike_with_ids(
-        &[
-            "projects/home.md",
-            "projects/board.md",
-            "projects/board-app.md",
-            "tasks/ship.md",
-            "projects/board/decisions/plugin.json",
-            "projects/board/questions/waiting.json",
-        ],
-        |file| std::fs::read_to_string(root.join(file)).unwrap(),
-        |file, text| {
-            boards.personal.write(file, text);
-        },
-        || json!(answer()),
-    );
 }
 
 #[test]

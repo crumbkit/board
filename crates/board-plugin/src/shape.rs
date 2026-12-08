@@ -650,8 +650,8 @@ pub struct Pinned {
 
 mod difference;
 pub use difference::{Conformance, DifferenceRef};
-mod ids;
-pub use ids::{BoardId, RecordId};
+mod board_id;
+pub use board_id::BoardId;
 
 /// Each shared shape's schema by its name. `crates/board-plugin/shapes.json`
 /// is this map, committed, and the shapes lint admits a string field whose
@@ -679,7 +679,6 @@ pub fn registry() -> Map<String, Value> {
         object::<Pinned>(),
         entry::<ProgramName>(&mut generator),
         entry::<Prose>(&mut generator),
-        entry::<RecordId>(&mut generator),
         entry::<Remote>(&mut generator),
         entry::<Repository>(&mut generator),
         entry::<SessionId>(&mut generator),

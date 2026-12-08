@@ -402,84 +402,17 @@ fn the_same_bytes_are_read_differently_in_each_role() {
     );
 }
 
-const ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
-
 #[test]
-fn a_json_record_s_id_is_taken_out_of_its_value() {
-    let text = format!(r#"{{"$id": "{ID}", "$type": "lr/task/v1", "title": "t"}}"#);
-    let record = classify("x.json", Some(text.as_bytes()));
-    assert_eq!(record.code, None);
-    let Content::Record { id, value, .. } = record.content else {
-        panic!("{record:?} is not a record");
-    };
-    assert_eq!(id.map(String::from).as_deref(), Some(ID));
-    assert_eq!(
-        value,
-        serde_json::json!({"$type": "lr/task/v1", "title": "t"})
-    );
-    let twin = classify("x.json", Some(br#"{"$type": "lr/task/v1", "title": "t"}"#));
-    let Content::Record {
-        id, value: twin, ..
-    } = twin.content
-    else {
-        panic!("the twin is not a record");
-    };
-    assert_eq!((id, twin), (None, value));
-}
-
-#[test]
-fn a_markdown_record_s_id_is_taken_out_of_its_frontmatter() {
-    let text = format!("---\n$id: {ID}\n$type: lr/task/v1\ndue: x\n---\n# A\n");
-    let record = classify("a.md", Some(text.as_bytes()));
-    assert_eq!(record.code, None);
-    let Content::Record { id, value, .. } = record.content else {
-        panic!("{record:?} is not a record");
-    };
-    assert_eq!(id.map(String::from).as_deref(), Some(ID));
-    assert_eq!(
-        value,
-        serde_json::json!({"$type": "lr/task/v1", "due": "x"})
-    );
-}
-
-#[test]
-fn a_pointer_s_id_is_taken_out_before_the_pointer_is_read() {
-    let text = format!(r#"{{"$id": "{ID}", "$type": "board/mount/v1", "path": "/x"}}"#);
-    let pointer = classify("p.json", Some(text.as_bytes()));
-    assert_eq!(pointer.code, None, "{pointer:?}");
-    let Content::Pointer { id, value, .. } = pointer.content else {
-        panic!("{pointer:?} is not a pointer");
-    };
-    assert_eq!(id.map(String::from).as_deref(), Some(ID));
-    assert!(value.get("$id").is_none());
-}
-
-#[test]
-fn a_malformed_id_degrades_the_record_and_a_well_formed_twin_does_not() {
-    for bad in [r#""01H8""#, "1", "null", r#"["x"]"#] {
-        let text = format!(r#"{{"$id": {bad}, "$type": "lr/task/v1"}}"#);
-        assert_eq!(
-            classified("x.json", &text),
-            (Kind::Record, Some(Code::IdMalformed)),
-            "{bad}"
-        );
-        let text = format!("---\n$id: {bad}\n$type: lr/task/v1\n---\n");
-        assert_eq!(
-            classified("a.md", &text),
-            (Kind::Record, Some(Code::IdMalformed)),
-            "{bad}"
-        );
+fn a_record_keeps_an_id_key_as_any_other_field() {
+    for (path, text) in [
+        ("x.json", r#"{"$id": 1, "$type": "lr/task/v1"}"#),
+        ("a.md", "---\n$id: 1\n$type: lr/task/v1\n---\n"),
+    ] {
+        let record = classify(path, Some(text.as_bytes()));
+        assert_eq!(record.code, None, "{path}");
+        let Content::Record { value, .. } = record.content else {
+            panic!("{record:?} is not a record");
+        };
+        assert_eq!(value, serde_json::json!({"$id": 1, "$type": "lr/task/v1"}));
     }
-    let text = format!(r#"{{"$id": "{ID}", "$type": "lr/task/v1"}}"#);
-    assert_eq!(classified("x.json", &text), (Kind::Record, None));
-}
-
-#[test]
-fn plain_json_keeps_an_id_key_as_data() {
-    let text = format!(r#"{{"$id": "{ID}", "title": "t"}}"#);
-    let plain = classify("x.json", Some(text.as_bytes()));
-    let Content::Json { value } = plain.content else {
-        panic!("{plain:?} is not plain JSON");
-    };
-    assert_eq!(value["$id"], ID);
 }

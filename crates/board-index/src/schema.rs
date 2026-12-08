@@ -3,17 +3,17 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 35;
+pub const INDEX_VERSION: u32 = 36;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A blob's
 /// `typed` is the type its board's `types` give the path it was read at, or
 /// empty, so the same bytes at a typed and an untyped path read differently
-/// (docs/architecture/records/typing.md); its `mapped` is 1 when that type
-/// gave the record its `$type`, and 0 otherwise. A record's references are numbered in the order the schema finds them, and
-/// a Markdown file's links in document order. A kept decision's `detail`
-/// is what check reports beyond the row, as JSON, or null, and its `change`
-/// is null for a mounted entry, which is committed.
+/// (docs/architecture/records/typing.md). A record's references are
+/// numbered in the order the schema finds them, and a Markdown file's links
+/// in document order. A kept decision's `detail` is what check reports
+/// beyond the row, as JSON, or null, and its `change` is null for a mounted
+/// entry, which is committed.
 pub(crate) const TABLES: &str = "
 CREATE TABLE state (
     key TEXT PRIMARY KEY,
@@ -75,8 +75,6 @@ CREATE TABLE blobs (
     type TEXT,
     code TEXT,
     reason TEXT,
-    id TEXT,
-    mapped INTEGER NOT NULL,
     PRIMARY KEY (blob, role, typed)
 ) WITHOUT ROWID;
 -- A rowid table: SQLite writes rows of a few KiB faster to one than WITHOUT
@@ -211,11 +209,10 @@ CREATE TABLE resolutions (
     UNIQUE (key, path)
 );
 -- What the views look entries up by, so a query that names a logical path,
--- a blob, a record type or a record's id reads those rows alone.
+-- a blob or a record type reads those rows alone.
 CREATE INDEX decided_logical ON decided (logical);
 CREATE INDEX decided_blob ON decided (blob, role);
 CREATE INDEX blobs_type ON blobs (type);
-CREATE INDEX blobs_id ON blobs (id) WHERE id IS NOT NULL;
 ";
 
 /// Each source a run reached: the key its decision is kept under when the
@@ -356,8 +353,7 @@ SELECT
     d.code,
     coalesce(d.change, 'committed') AS change,
     d.role,
-    d.schema,
-    b.id
+    d.schema
 FROM temp.held AS d
 LEFT JOIN main.blobs AS b ON b.blob = d.blob AND b.role = d.role AND b.typed = d.typed
 UNION ALL
@@ -373,8 +369,7 @@ SELECT
     f.code,
     f.change,
     f.role,
-    f.schema,
-    b.id
+    f.schema
 FROM temp.fresh AS f
 LEFT JOIN main.blobs AS b ON b.blob = f.blob AND b.role = f.role AND b.typed = f.typed;
 CREATE TEMP VIEW IF NOT EXISTS blobs AS
@@ -396,8 +391,7 @@ CREATE TEMP VIEW IF NOT EXISTS records AS
 SELECT e.source, e.path, e.logical, e.blob, e.type, e.status, e.code,
     CASE WHEN b.body GLOB '{' || char(10) || '  \"$type\": *' THEN b.body
     WHEN json_extract(b.body, '$.\"$type\"') IS NOT NULL THEN b.body
-    ELSE json_insert(b.body, '$.\"$type\"', e.type) END AS body,
-    e.id
+    ELSE json_insert(b.body, '$.\"$type\"', e.type) END AS body
 FROM temp.entries AS e
 LEFT JOIN main.bodies AS b ON b.blob = e.blob
 WHERE e.kind = 'record';

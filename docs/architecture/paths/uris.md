@@ -13,7 +13,7 @@ therefore give the same URI. Board does not percent-decode a URI: each
 character is matched as written.
 
 `board://~<id>/<path>` names the board by its id
-(docs/architecture/records/ids/board.md, URIs by id).
+(docs/architecture/records/board-id.md, URIs by id).
 
 ## Resolution
 

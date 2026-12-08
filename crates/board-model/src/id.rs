@@ -1,41 +1,34 @@
-//! A record's stable opaque id, assigned at its first write and kept across
-//! renames and moves (docs/architecture/records/ids.md).
+//! A board's own id, written once in the `min_board` of its settings
+//! (docs/architecture/records/board-id.md).
 
 use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-use crate::code::Code;
-use crate::record::{CONFIG_TYPE, RecordType};
-
-mod board;
-pub use board::{BOARD_ID_KEY, BoardId, BoardIdError};
-
-/// The key a record holds its id under: beside `$type` at the top of a JSON
-/// record, and in a Markdown record's frontmatter.
-pub const ID_KEY: &str = "$id";
+/// The key a board's id is held under in `min_board`.
+pub const BOARD_ID_KEY: &str = "board_id";
 
 /// How many characters an id has: 26 of Crockford's base32, 130 bits, of
 /// which the first two are zero.
-pub const ID_CHARS: usize = 26;
+const ID_CHARS: usize = 26;
 
 /// Crockford's base32 alphabet in lower case: the digits and the letters
 /// other than i, l, o and u.
 const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
-/// A record's id: 128 bits, drawn at random when Board first writes the
-/// record, spelled as 26 lowercase Crockford base32 characters. It holds no
-/// title, path or time. Only the canonical spelling reads, so two ids are
+/// A board's id: 128 random bits spelled as 26 lowercase Crockford base32
+/// characters. It holds no name, path or time, and every clone of the board
+/// holds the same one. Only the canonical spelling reads, so two ids are
 /// equal exactly when their text is.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct RecordId(String);
+pub struct BoardId(String);
 
-impl RecordId {
-    /// The id that spells `bits`.
-    pub fn from_bits(bits: u128) -> Self {
+impl BoardId {
+    /// The id that spells the 16 bytes `bytes`, read big-endian.
+    pub fn from_bytes(bytes: [u8; 16]) -> Self {
+        let bits = u128::from_be_bytes(bytes);
         let text = (0..ID_CHARS)
             .rev()
             .map(|at| {
@@ -46,125 +39,54 @@ impl RecordId {
         Self(text)
     }
 
-    /// The id that spells the 16 bytes `bytes`, read big-endian.
-    pub fn from_bytes(bytes: [u8; 16]) -> Self {
-        Self::from_bits(u128::from_be_bytes(bytes))
-    }
-
-    /// The 128 bits this id spells.
-    pub fn bits(&self) -> u128 {
-        (self.0.bytes()).fold(0, |bits, byte| {
-            (bits << 5) | u128::from(digit(byte).unwrap_or(0))
-        })
-    }
-
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// The value of one character of the alphabet.
-fn digit(byte: u8) -> Option<u8> {
-    let at = ALPHABET.iter().position(|letter| *letter == byte)?;
-    u8::try_from(at).ok()
+/// Text that is not a board id.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "`board_id` {found:?} is not a board id: a board id is 26 lowercase Crockford base32 characters, the first 0 to 7"
+)]
+pub struct BoardIdError {
+    pub found: String,
 }
 
-impl TryFrom<String> for RecordId {
-    type Error = IdError;
+impl TryFrom<String> for BoardId {
+    type Error = BoardIdError;
 
-    fn try_from(text: String) -> Result<Self, IdError> {
+    fn try_from(text: String) -> Result<Self, BoardIdError> {
         let canonical = text.len() == ID_CHARS
-            && text.bytes().all(|byte| digit(byte).is_some())
+            && text.bytes().all(|byte| ALPHABET.contains(&byte))
             // 130 bits hold 128 only when the first character is under 8.
             && text.as_bytes()[0] <= b'7';
         if canonical {
             Ok(Self(text))
         } else {
-            Err(IdError::Malformed {
-                found: Value::String(text),
-            })
+            Err(BoardIdError { found: text })
         }
     }
 }
 
-impl FromStr for RecordId {
-    type Err = IdError;
+impl FromStr for BoardId {
+    type Err = BoardIdError;
 
-    fn from_str(text: &str) -> Result<Self, IdError> {
+    fn from_str(text: &str) -> Result<Self, BoardIdError> {
         Self::try_from(text.to_owned())
     }
 }
 
-impl From<RecordId> for String {
-    fn from(id: RecordId) -> Self {
+impl From<BoardId> for String {
+    fn from(id: BoardId) -> Self {
         id.0
     }
 }
 
-impl fmt::Display for RecordId {
+impl fmt::Display for BoardId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
-}
-
-/// An `$id` that is not an id.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum IdError {
-    #[error(
-        "`$id` {found} is not a record id: an id is 26 lowercase Crockford base32 characters, the first 0 to 7"
-    )]
-    Malformed { found: Value },
-}
-
-impl IdError {
-    pub fn code(&self) -> Code {
-        match self {
-            Self::Malformed { .. } => Code::IdMalformed,
-        }
-    }
-}
-
-/// Whether a record of `record_type` carries an id. Every record does
-/// except a board's configuration, `.board/board.json`.
-pub fn takes_id(record_type: &RecordType) -> bool {
-    record_type.as_str() != CONFIG_TYPE
-}
-
-/// The JSON record `bytes` hold, read as [`crate::parse_json`] reads it, with its
-/// `$id` left out, as `classify` leaves it out of a record's value. A
-/// reader that parses a stored record's blob into a type that denies
-/// unknown fields, such as a repo record or an effect, reads it through
-/// this, so that a record a board whose ids are on gave an id still reads
-/// as its type. A malformed `$id` is left out too; `check` reports it.
-pub fn record_without_id(bytes: &[u8]) -> Result<Value, crate::JsonError> {
-    let mut value = crate::parse_json(bytes)?;
-    if let Some(object) = value.as_object_mut() {
-        object.remove(ID_KEY);
-    }
-    Ok(value)
-}
-
-/// Takes `$id` out of `value`, a record's top level, and reads it: `None`
-/// when there is none.
-pub fn take_id(value: &mut Value) -> Result<Option<RecordId>, IdError> {
-    let Some(found) = value
-        .as_object_mut()
-        .and_then(|object| object.remove(ID_KEY))
-    else {
-        return Ok(None);
-    };
-    match found {
-        Value::String(text) => RecordId::try_from(text).map(Some),
-        found => Err(IdError::Malformed { found }),
-    }
-}
-
-/// `value`, a record's top level without `$id`, with `id` put back.
-pub fn with_id(mut value: Value, id: Option<&RecordId>) -> Value {
-    if let (Some(id), Some(object)) = (id, value.as_object_mut()) {
-        object.insert(ID_KEY.to_owned(), Value::String(id.to_string()));
-    }
-    value
 }
 
 #[cfg(test)]
