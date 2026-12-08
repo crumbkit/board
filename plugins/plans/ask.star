@@ -1,15 +1,17 @@
-# `ask` files a question for the owner, unless one already asks it. An open
-# question that asks the same words about a common record takes the asker
-# into its `also_by`, so the owner sees one question and the answer reaches
-# every asker. It takes what the asker says it concerns into its `refs`,
-# except a record that another question in the same words already concerns.
-# Answered ones, also withdrawn, give the asker their newest answer, and the
-# decisions that name it or its question, and nothing is filed.
+# `ask` files a question for the owner, unless one already asks it. Answered
+# questions in the same words, also withdrawn, that together concern
+# everything the asker's does give the asker their answers, and the decisions
+# that name an answer or its question, and nothing is filed. Otherwise an
+# open question that asks the same words about a common record takes the
+# asker into its `also_by`, so the owner sees one question and the answer
+# reaches every asker. It takes what the asker says it concerns into its
+# `refs`, except a record that another question in the same words already
+# concerns.
 
 load("answer.star", "put_unanswered")
 load("digest.star", "first", "readable")
-load("match.star", "answered", "asking")
-load("read.star", "ACTOR", "answers", "base", "concerns", "naming", "part", "questions", "unanswered")
+load("match.star", "answered", "asking", "settling")
+load("read.star", "ACTOR", "answers", "base", "concerns", "part", "questions", "subjects", "unanswered")
 load("write.star", "author", "new", "resolved")
 
 # The inputs a question stores under their own names.
@@ -80,23 +82,34 @@ def merge(matches, by, refs, alike):
         put_unanswered(into.row, record)
     return merged(into.row["path"])
 
-def recalled(question, answer):
-    """The answer `answer` to `question`, and the decisions that name
-    either."""
+def told(question, answer):
+    """One sentence that gives `answer`, what `question` was about, the
+    option it chose and its words."""
+    things = [(path or "/") + ("#" + of if of else "") for path, of in subjects(question)]
+    choice = answer["body"].get("choice")
+    chose = ", chose " + choice if choice else ""
+    return '%s, about %s%s: "%s"' % (answer["path"], " and ".join(things), chose, answer["body"].get("words") or "")
+
+def recalled(used):
+    """The answers of `used`, questions with their answers, the newest
+    first, and the decisions that name one or its question. `answer` is left
+    out when there are several, because none of them counts for everything
+    asked."""
     decisions = {}
-    for path in [question["path"], answer["path"]]:
+    for path in [row["path"] for pair in used for row in pair]:
         for each in board.refs(path)["to"]:
             if any([pointer.startswith("/refs/") for pointer in each["pointers"]]) and board.get(each["path"])["type"] == "plans/decision/v1":
                 decisions[each["path"]] = True
-    body = answer["body"]
-    words = body.get("words") or ""
-    return {
-        "outcome": "answered",
-        "path": question["path"],
-        "answer": {"path": answer["path"], "choice": body.get("choice"), "words": words},
-        "decisions": sorted(decisions),
-        "line": "The owner already answered this at %s: %s" % (answer["path"], words),
-    }
+    question, answer = used[0]
+    found = {"outcome": "answered", "path": question["path"], "decisions": sorted(decisions)}
+    if len(used) > 1:
+        each = " ".join([told(*pair) for pair in used])
+        found["line"] = "The owner already answered this in %d answers, the newest first. %s" % (len(used), each)
+        return found
+    words = answer["body"].get("words") or ""
+    found["answer"] = {"path": answer["path"], "choice": answer["body"].get("choice"), "words": words}
+    found["line"] = "The owner already answered this at %s: %s" % (answer["path"], words)
+    return found
 
 def file(input):
     now = board.clock()["now"]
@@ -119,11 +132,12 @@ def file(input):
     alike = asking(here, record["question"], {base(ref): True for ref in record["refs"]})
     if alike:
         named = answers()
+        used = settling([part(ref) for ref in record["refs"]], answered(alike, named))
+        if used:
+            return recalled(used)
         matches, _ = readable(unanswered(alike, named))
         if matches:
             return merge(first(matches), record["by"], record["refs"], alike)
-        for question, answer in answered(alike, named):
-            return recalled(question, answer)
     path = new("/questions/", now, record)
     board.put(path, record, expect = "none")
     return {"outcome": "filed", "path": path, "line": "Filed %s; the owner sees it in /ask." % path}

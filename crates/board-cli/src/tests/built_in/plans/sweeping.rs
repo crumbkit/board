@@ -350,3 +350,79 @@ fn the_output_lists_at_most_100_withdrawn_questions_and_counts_them_all() {
     );
     assert_eq!(listed(&board, &[]).0.len(), 0);
 }
+
+/// Starlark code frees no memory during a call, and putting a text in its
+/// `words` takes many times the text's size. A sweep beside 60 long answered
+/// questions therefore compares only those that may ask the words of an open
+/// one, and withdraws what it does without them: the question that two
+/// answers cover together, whatever its case and punctuation, and neither the
+/// one they half cover nor the one that concerns nothing.
+#[test]
+fn a_sweep_beside_many_long_answered_questions_withdraws_what_the_answers_cover_and_nothing_else() {
+    let [a, b, c] = ["/projects/a.md", "/projects/b.md", "/projects/c.md"];
+    let asks = |words: &str, refs: &[&str]| {
+        open(&json!({"$type": "plans/question/v2", "question": words, "refs": refs}))
+    };
+    for long in [0, 60] {
+        let board = board();
+        for name in ["a", "b", "c"] {
+            board.write(&format!("projects/{name}.md"), "# P\n");
+        }
+        let given = [
+            ("in-a", asks("\u{c4}ndern wir ES, jetzt?", &[a])),
+            ("in-b", asks("\u{e4}ndern: wir es jetzt", &[b])),
+        ];
+        let text = "Is this one of the long ones? ".repeat(4_000);
+        let others = (0..long).map(|at| (format!("long-{at}"), asks(&format!("{text}{at}"), &[a])));
+        for (id, asked) in
+            (given.into_iter().map(|(id, asked)| (id.to_owned(), asked))).chain(others)
+        {
+            board.write(&format!("questions/{id}.json"), &asked).write(
+                &format!("answers/{id}.json"),
+                &answer(&format!("/questions/{id}"), &json!({})),
+            );
+        }
+        for (id, refs) in [("both", &[a, b][..]), ("half", &[b, c]), ("nothing", &[])] {
+            let asked = asks("\u{e4}NDERN wir es - jetzt!", refs);
+            board.write(&format!("questions/{id}.json"), &asked);
+        }
+        let output = board.call("plans.sweep", &["--apply", "true"]);
+        assert_eq!(withdrawn(&output), pairs(&[("both", "answered")]), "{long}");
+        assert_eq!(
+            output["withdrawn"][0]["reason"],
+            "plans.sweep: /questions/in-a asked the same and was answered at /answers/in-a, \
+             and /questions/in-b asked the same and was answered at /answers/in-b."
+        );
+        assert_eq!(
+            listed(&board, &[]).0,
+            ["/questions/half", "/questions/nothing"]
+        );
+    }
+}
+
+/// A long open question that no answered one may repeat is not put in its
+/// words either.
+#[test]
+fn a_sweep_of_many_long_open_questions_withdraws_the_one_that_repeats_an_answered_one() {
+    let board = board();
+    let asks = |words: &str| {
+        open(&json!({"$type": "plans/question/v2", "question": words, "refs": ["/projects/a.md"]}))
+    };
+    let text = "Is this one of the long ones? ".repeat(4_000);
+    board
+        .write("projects/a.md", "# A\n")
+        .write("questions/first.json", &asks("Ship 12?"))
+        .write(
+            "answers/first.json",
+            &answer("/questions/first", &json!({})),
+        )
+        .write("questions/again.json", &asks("SHIP 12"))
+        .write("questions/other.json", &asks("Ship 21?"));
+    for at in 0..60 {
+        let long = asks(&format!("{text}{at}"));
+        board.write(&format!("questions/long-{at}.json"), &long);
+    }
+    let output = board.call("plans.sweep", &["--apply", "true"]);
+    assert_eq!(withdrawn(&output), pairs(&[("again", "answered")]));
+    assert_eq!(output["remaining"], 61);
+}

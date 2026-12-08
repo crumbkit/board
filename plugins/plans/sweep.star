@@ -11,8 +11,8 @@
 
 load("answer.star", "withdrawn")
 load("digest.star", "readable")
-load("match.star", "answered", "settling", "words")
-load("read.star", "ENDED", "answers", "fields", "of_context", "questions", "unanswered")
+load("match.star", "answered", "by_words", "settling")
+load("read.star", "ENDED", "answers", "of_context", "questions", "subjects", "unanswered")
 
 # The most withdrawn questions the output lists.
 LISTED = 100
@@ -31,7 +31,8 @@ def askers_archived(each, archived):
 
 def found(open, archived, earlier):
     """The kind and reason of each question of `open` to withdraw, with its
-    row. `earlier` gives the answered questions, by their words."""
+    row. `earlier` gives the answered questions that ask the same as each, with
+    their answers, by its text."""
     out = []
     for each in open:
         if each.work in ENDED and not each.also:
@@ -41,28 +42,23 @@ def found(open, archived, earlier):
         if why != None:
             out.append((each.row, "archived", why))
             continue
-        used = settling(each.row, earlier.get(words(each.listed["question"]), []))
+        used = settling(subjects(each.row), earlier[each.listed["question"]])
         if used:
             why = ["%s asked the same and was answered at %s" % (question["path"], answer["path"]) for question, answer in used]
             out.append((each.row, "answered", ", and ".join(why) + "."))
     return out
 
-def by_words(pairs):
-    """The answered questions `pairs`, each with its answer, by their
-    words."""
-    earlier = {}
-    for question, answer in pairs:
-        text = fields(question).get("question")
-        if type(text) == "string":
-            earlier.setdefault(words(text), []).append((question, answer))
-    return earlier
-
 def clear(input):
     apply = input.get("apply", False)
     here = [row for row in questions() if row["board"] == "/"]
     named = answers()
-    open, _ = readable(of_context(unanswered(here, named), input.get("context")))
-    going = found(open, input.get("archived") or [], by_words(answered(here, named)) if open else {})
+    waiting = unanswered(here, named)
+    open, _ = readable(of_context(waiting, input.get("context")))
+    paths = {row["path"]: True for row in waiting}
+    others = [row for row in here if row["path"] not in paths]
+    alike = by_words(others, [each.listed["question"] for each in open])
+    earlier = {text: answered(rows, named) for text, rows in alike.items()}
+    going = found(open, input.get("archived") or [], earlier)
     counts = {kind: 0 for kind in KINDS}
     listed = []
     for row, kind, why in going:

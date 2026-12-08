@@ -20,11 +20,15 @@
     `--agent` alone, and with no author flag it names the calling session.
     The form that took `project` beside a `question` object is refused, and
     so are options with `approves`, `clears` or `refs`, `mount` and `asked`.
-  - A repeated question is merged, or its answer returned, when it asks the
-    same words and shares a ref or a folder with the stored one. A merged
-    question gains the refs of the later asker, so `open --context` lists it
-    there too, except a ref to what another question in the same words,
-    open, answered or withdrawn, already concerns.
+  - `ask` returns an earlier answer only when answered questions in the same
+    words together concern everything the new one does. When that took
+    several answers, `line` gives each with what it is about, and `answer` is
+    left out. Otherwise the question is merged into an open one that asks the
+    same words and shares a ref or a folder, or filed, so the owner can be
+    asked again about a part already answered. A merged question gains the
+    refs of the later asker, so `open --context` lists it there too, except a
+    ref to what another question in the same words, open, answered or
+    withdrawn, already concerns.
   - `ask` takes no `also_by`. A second asker joins a question by asking it
     again, and `board put` still stores the field.
   - `sweep` withdraws a question as `answered` only when answered questions
@@ -44,8 +48,13 @@
     the command again.
   - An answer wins over a withdrawal. When `board sync` joins a copy of the
     board that withdrew or swept a question with one that answered it, `ask`
-    returns the answer and `answer` can replace it. Of several matching
-    answers, `ask` returns the newest.
+    returns the answer and `answer` can replace it. Of several answers about
+    the same thing, `ask` returns the newest.
+  - `open`, `waiting`, `sweep` and an `ask` that a stored question matches
+    are refused once the questions and answers of the board and its mounts
+    pass 32 MiB, also with `--context`. `sweep` can run out of memory sooner
+    when thousands of questions are open or differ only in a number. The
+    plugin's README says how to remove old answered questions.
   - `migrate`, `stale`, the line `board get` printed beside a question, the
     fields `board put` filled in a question or decision, and the warnings
     `plans::decide::new_project` and `plans::project::no_record` are gone.

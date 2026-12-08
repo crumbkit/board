@@ -830,3 +830,307 @@ fn the_newest_of_the_matching_answers_is_returned_whichever_path_comes_first() {
         }
     }
 }
+
+/// Asks `words` about project `a` or `b`, or both, as `who`.
+fn ask_about(board: &Fixture, projects: &[&str], who: &str) -> Value {
+    let refs: Vec<_> = (projects.iter())
+        .flat_map(|name| ["--refs".to_owned(), format!("/projects/{name}")])
+        .collect();
+    let mut flags = vec!["--question", "Ship it?", "--session", who];
+    flags.extend(refs.iter().map(String::as_str));
+    flags.extend(["--option", "ship=Ship it.", "--option", "wait=Wait."]);
+    board.call("plans.ask", &flags)
+}
+
+/// Answers `question` with `option` and `words`, and gives the answer's path.
+fn give(board: &Fixture, question: &str, option: &str, words: &str) -> String {
+    let flags = [
+        "--path", question, "--option", option, "--words", words, "--person", "ana",
+    ];
+    let answered = board.call("plans.answer", &flags);
+    answered["answer"].as_str().unwrap().to_owned()
+}
+
+/// An answer about `b` is none about `a`, so a question about both is filed
+/// and stays through a sweep. One about `b` alone gets its answer, also while
+/// the question about both is open, and one about both joins that question.
+#[test]
+fn a_question_about_two_projects_is_filed_when_only_one_was_answered_and_one_about_that_one_is_not()
+{
+    let board = asked_board();
+    let about_b = ask_about(&board, &["b"], "local_01");
+    let answer = give(&board, path(&about_b), "ship", "Yes.");
+    let alone = ask_about(&board, &["b"], "local_02");
+    assert_eq!(alone["answer"]["path"], answer, "{alone}");
+
+    let both = ask_about(&board, &["a", "b"], "local_02");
+    assert_eq!(both["outcome"], "filed", "{both}");
+    assert_eq!(both.get("answer"), None);
+    assert_eq!(
+        stored(&board, path(&both))["refs"],
+        json!(["/projects/a.md", "/projects/b.md"])
+    );
+    let swept = board.call("plans.sweep", &["--apply", "true"]);
+    assert_eq!(swept["total"], 0, "{swept}");
+    assert_eq!(listed(&board, &[]).0, [path(&both)]);
+
+    let head = board.head();
+    let alone = ask_about(&board, &["b"], "local_03");
+    assert_eq!(
+        (&alone["outcome"], &alone["answer"]["path"]),
+        (&json!("answered"), &json!(answer)),
+        "{alone}"
+    );
+    assert_eq!(board.head(), head, "nobody joined the open question");
+    let again = ask_about(&board, &["a", "b"], "local_03");
+    assert_eq!(
+        (&again["outcome"], &again["path"]),
+        (&json!("merged"), &both["path"]),
+        "{again}"
+    );
+}
+
+#[test]
+fn one_answer_about_two_projects_is_returned_for_both_and_for_each() {
+    let board = asked_board();
+    let both = ask_about(&board, &["a", "b"], "local_01");
+    let answer = give(&board, path(&both), "ship", "Yes.");
+    for projects in [&["a", "b"][..], &["b", "a"], &["a"], &["b"]] {
+        let again = ask_about(&board, projects, "local_02");
+        assert_eq!(
+            again,
+            json!({
+                "outcome": "answered",
+                "path": both["path"],
+                "answer": {"path": answer, "choice": "ship", "words": "Yes."},
+                "decisions": [],
+                "line": format!("The owner already answered this at {answer}: Yes."),
+            })
+        );
+    }
+}
+
+/// Two answers that only together are about everything asked may differ, so
+/// `line` gives each with its choice, its words and what it is about, and no
+/// `answer` stands for them both.
+#[test]
+fn two_answers_that_together_are_about_everything_asked_are_each_given_in_the_line() {
+    let board = asked_board();
+    let mut decisions = vec![];
+    for (id, at, choice, words) in [
+        ("a", "2026-10-02T09:00:00Z", json!("ship"), "Yes, \"now\"."),
+        ("b", "2026-10-03T09:00:00Z", Value::Null, "Not yet."),
+    ] {
+        let about = json!({"$type": "plans/question/v2", "question": "Ship it?", "refs": [format!("/projects/{id}.md")]});
+        let mut given = json!({"answered": at, "words": words});
+        if !choice.is_null() {
+            given["choice"] = choice;
+        }
+        board
+            .write(&format!("questions/{id}.json"), &open(&about))
+            .write(
+                &format!("answers/{id}.json"),
+                &answer(&format!("/questions/{id}"), &given),
+            );
+        let refs = format!("/answers/{id}");
+        let flags = [
+            "--decision",
+            id,
+            "--why",
+            "So.",
+            "--person",
+            "ana",
+            "--refs",
+            &refs,
+        ];
+        decisions.push(path(&board.call("plans.decide", &flags)).to_owned());
+    }
+    board.committing();
+    decisions.sort();
+    let head = board.head();
+    let again = ask_about(&board, &["a", "b"], "local_02");
+    assert_eq!(
+        again,
+        json!({
+            "outcome": "answered",
+            "path": "/questions/b",
+            "decisions": decisions,
+            "line": "The owner already answered this in 2 answers, the newest first. \
+                /answers/b, about /projects/b: \"Not yet.\" \
+                /answers/a, about /projects/a, chose ship: \"Yes, \"now\".\"",
+        })
+    );
+    assert_eq!(board.head(), head, "nothing was filed");
+}
+
+/// A newer answer about `b` counts for `b`, and the older one about both for
+/// `a` alone, so neither stands for both.
+#[test]
+fn a_newer_answer_about_one_of_two_projects_is_given_beside_the_older_one_about_both() {
+    let about = |refs: &[&str]| {
+        open(&json!({"$type": "plans/question/v2", "question": "Ship it?", "refs": refs}))
+    };
+    for (newer, several) in [("/questions/b", true), ("/questions/both", false)] {
+        let board = asked_board();
+        for (id, refs) in [
+            ("b", &["/projects/b.md"][..]),
+            ("both", &["/projects/a.md", "/projects/b.md"]),
+        ] {
+            let question = format!("/questions/{id}");
+            let day = if question == newer { 3 } else { 2 };
+            let given = json!({"answered": format!("2026-10-0{day}T09:00:00Z"), "words": id});
+            board
+                .write(&format!("questions/{id}.json"), &about(refs))
+                .write(&format!("answers/{id}.json"), &answer(&question, &given));
+        }
+        let again = ask_about(&board, &["a", "b"], "local_02");
+        assert_eq!(again["path"], newer, "{again}");
+        if several {
+            assert_eq!(again.get("answer"), None);
+            assert_eq!(
+                again["line"],
+                "The owner already answered this in 2 answers, the newest first. \
+                 /answers/b, about /projects/b: \"b\" \
+                 /answers/both, about /projects/a and /projects/b: \"both\""
+            );
+        } else {
+            assert_eq!(again["answer"]["path"], "/answers/both");
+        }
+    }
+}
+
+/// The open question about `a` takes no ref to `b`, which the answered one
+/// names, so the asker of both waits on `a` alone. Once that is answered the
+/// same call returns both answers.
+#[test]
+fn an_asker_of_two_projects_joins_the_one_still_open_and_gets_both_answers_once_it_is_answered() {
+    let board = asked_board();
+    let about_a = ask_about(&board, &["a"], "local_01");
+    let about_b = ask_about(&board, &["b"], "local_01");
+    let wait = give(&board, path(&about_b), "wait", "Later.");
+    let joined = ask_about(&board, &["a", "b"], "local_02");
+    assert_eq!(
+        (&joined["outcome"], &joined["path"]),
+        (&json!("merged"), &about_a["path"]),
+        "{joined}"
+    );
+    let question = stored(&board, path(&about_a));
+    assert_eq!(
+        (&question["refs"], &question["also_by"]),
+        (
+            &json!(["/projects/a.md"]),
+            &json!([{"session": "local_02"}])
+        )
+    );
+    let ship = give(&board, path(&about_a), "ship", "Yes.");
+    let again = ask_about(&board, &["a", "b"], "local_02");
+    assert_eq!(again["outcome"], "answered", "{again}");
+    let line = again["line"].as_str().unwrap();
+    for each in [
+        format!("{ship}, about /projects/a, chose ship: \"Yes.\""),
+        format!("{wait}, about /projects/b, chose wait: \"Later.\""),
+    ] {
+        assert!(line.contains(&each), "{each}: {line}");
+    }
+}
+
+/// Texts that ask the same words: in capitals, with other spacing and
+/// punctuation, and with a character whose lower case is an ASCII letter or
+/// begins with one, the Kelvin sign and the capital I with a dot.
+const SAME_WORDS: [&[&str]; 4] = [
+    &[
+        "Take it, now?",
+        "TAKE  it\tnow",
+        "  take-it\n(NOW)!",
+        "Ta\u{212a}e it now.",
+    ],
+    &[
+        "\u{c4}ndern \u{0130} stan 12?",
+        "\u{e4}ndern i\u{307} STAN\u{2014}12",
+        "\u{c4}NDERN I stan 12",
+    ],
+    &[
+        "\u{39f}\u{3b4}\u{3cc}\u{3c2} 7?",
+        "\u{3bf}\u{394}\u{38c}\u{3c2}, 7",
+    ],
+    &["\u{5f00}\u{59cb}\u{ff1f}", "\u{5f00}\u{59cb}"],
+];
+
+/// Texts of other words that hold the same letters as `Take it, now?`.
+const SAME_LETTERS: [&str; 3] = ["Now, take it?", "Teak it now?", "Take it no w?"];
+
+/// `ask` and `sweep` compare in full only texts in which a few letters occur
+/// equally often, so texts with the same words must all pass that, and other
+/// texts that pass it must still be told apart.
+#[test]
+fn texts_ask_the_same_exactly_when_their_words_match_whatever_letters_they_share() {
+    let ask_and_sweep = |stored: &str, asked: &str, same: bool| {
+        let about = |words: &str| {
+            open(
+                &json!({"$type": "plans/question/v2", "question": words, "refs": ["/projects/a.md"]}),
+            )
+        };
+        let board = asked_board();
+        board.write("questions/first.json", &about(stored));
+        board.committing();
+        let joined = ask(&board, asked, "/projects/a", &["--session", "local_0c2d"]);
+        let outcome = if same { "merged" } else { "filed" };
+        assert_eq!(joined["outcome"], outcome, "{stored:?} {asked:?}: {joined}");
+
+        let board = asked_board();
+        board
+            .write("questions/first.json", &about(stored))
+            .write(
+                "answers/first.json",
+                &answer("/questions/first", &json!({})),
+            )
+            .write("questions/second.json", &about(asked));
+        board.committing();
+        let swept = board.call("plans.sweep", &[]);
+        assert_eq!(
+            swept["counts"]["answered"],
+            u8::from(same),
+            "{stored:?} {asked:?}: {swept}"
+        );
+    };
+    for texts in SAME_WORDS {
+        for pair in texts.windows(2) {
+            ask_and_sweep(pair[0], pair[1], true);
+            ask_and_sweep(pair[1], pair[0], true);
+        }
+    }
+    for text in SAME_LETTERS {
+        ask_and_sweep(SAME_WORDS[0][0], text, false);
+    }
+}
+
+/// Starlark code frees no memory during a call, so `ask` puts in `words`
+/// only the stored questions that may ask the same.
+#[test]
+fn ask_finds_the_question_in_its_words_beside_many_long_ones_about_the_same_project() {
+    let board = asked_board();
+    let about = |words: &str| {
+        open(&json!({"$type": "plans/question/v2", "question": words, "refs": ["/projects/a.md"]}))
+    };
+    let text = "Is this one of the long ones? ".repeat(4_000);
+    for at in 0..60 {
+        board.write(
+            &format!("questions/long-{at}.json"),
+            &about(&format!("{text}{at}")),
+        );
+    }
+    board.write("questions/q.json", &about("Ship it?"));
+    board.committing();
+    let joined = ask(
+        &board,
+        "ship IT",
+        "/projects/a",
+        &["--session", "local_0c2d"],
+    );
+    assert_eq!(
+        (&joined["outcome"], &joined["path"]),
+        (&json!("merged"), &json!("/questions/q"))
+    );
+    let filed = ask(&board, "Ship it later?", "/projects/a", &SESSION);
+    assert_eq!(filed["outcome"], "filed");
+}

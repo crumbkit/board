@@ -592,7 +592,7 @@
     },
     {
       "name": "ask",
-      "description": "File a question for the owner at /questions/<id>, about the records refs names. An open question that asks the same words and shares a ref or a folder takes the asker into its also_by instead, and into its refs each ref that no other question in the same words, open, answered or withdrawn, concerns, and an answered one gives back its answer and decisions.",
+      "description": "File a question for the owner at /questions/<id>, about the records refs names. When answered questions in the same words together concern everything refs names, it gives back their answers and decisions and files nothing. Otherwise an open question that asks the same words and shares a ref or a folder takes the asker into its also_by instead, and into its refs each ref that no other question in the same words, open, answered or withdrawn, concerns.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -705,7 +705,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "What became of the question.\n\n`outcome` is `filed`, `merged` or `answered`, and `path` the question filed, the open question it was merged into, or the earlier question that was answered. `answer` and `decisions` are given only when it was answered. `line` says what happened in one sentence.",
+        "description": "What became of the question.\n\n`outcome` is `filed`, `merged` or `answered`, and `path` the question filed, the open question it was merged into, or the earlier question that was answered last. `decisions` is given only when it was answered, and `answer` only when one answer, the newest about each thing asked, counts for all of it. When several count, `line` gives each with what it is about, the option it chose and its words. Otherwise `line` says what happened in one sentence.",
         "properties": {
           "answer": {
             "$ref": "#/$defs/Answer"

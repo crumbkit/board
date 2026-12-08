@@ -59,13 +59,21 @@ session in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`.
 It first looks in this board for a question that asks the same words about
 the same thing. Words match after lower-casing and keeping only letters and
 digits. Two questions are about the same thing when a ref of one is a ref of
-the other, or the folder that holds its `questions/`.
+the other, or the folder that holds its `questions/`. The first of these
+outcomes that applies is given:
 
 | `outcome` | When | `path` |
 | --- | --- | --- |
+| `answered` | answered questions that match together concern everything `--refs` names, as in `sweep`; `decisions` gives the decisions whose `refs` name one of them or its answer | the question answered last |
 | `merged` | an open question matches; the asker joins its `also_by`, unless it already asked, and their refs join its `refs`, except as below | that question |
-| `answered` | an answered question matches; `answer` gives the newest answer to a matching question, and `decisions` the decisions whose `refs` name either | that question |
-| `filed` | no question matches | the new question |
+| `filed` | neither | the new question |
+
+For each thing `--refs` names, the newest answer about it counts. When one
+answer counts for everything, `answer` gives it. When several do, they may
+differ, so `answer` is left out and `line` gives each, the newest first, with
+its path, what its question was about, the option it chose and its words.
+When only some of what `--refs` names was answered, the question is merged or
+filed, so the owner can be asked about the answered part again.
 
 An asker is matched by session, else by person, else by its whole `by`. A
 merged question gains each ref it lacks, after its own, so `open --context`
@@ -73,8 +81,10 @@ lists it there too. It does not gain a ref to a record that another question
 in the same words already concerns, whether that one is open, answered or
 withdrawn. Another copy of the board may have answered this question before
 it gained the ref, and after `board sync` that answer would make `sweep`
-withdraw the other question. A `plans/question/v1` has no `refs`, so it
-becomes a `plans/question/v2` when it gains one.
+withdraw the other question. The asker then waits on a question about only
+some of what they named, and the same `ask` gives every answer once the rest
+is answered too. A `plans/question/v1` has no `refs`, so it becomes a
+`plans/question/v2` when it gains one.
 
 ### decide
 
@@ -162,8 +172,9 @@ it, with `board -C <board> plans sweep`.
 `withdraw`, `sweep --apply` and a merge of `ask` write a question that they
 read as unanswered. When `answer` stores an answer to it before they write,
 Board refuses them and nothing is written. Run the command again: `withdraw`
-is then refused with `already_answered`, `ask` returns the answer, and `sweep`
-leaves that question and withdraws the others.
+is then refused with `already_answered`, `ask` returns the answer when it is
+about everything asked, and `sweep` leaves that question and withdraws the
+others.
 
 - **The check covers the path `answer` writes,** the question's id under the
   `answers/` beside its `questions/`. An answer that `board put` stores at
@@ -208,6 +219,18 @@ nothing, and `board::put::stale` when a record changed after the call read it.
 When an answer was stored after the read, the code is `board::put::invalid`
 and the line in `fields.refusals` has `board::put::stale`. Run the command
 again after either. A refused call writes nothing.
+
+## Limits
+
+`open`, `waiting` and `sweep` read every question and answer of the board and
+its mounts, also with `--context`, and so does `ask` when a stored question
+matches. Board hands a plugin at most 32 MiB in one call and gives it 64 MiB
+of memory. Past either, the call is refused with `board::plugin::run_host_data`
+or `board::plugin::run_memory` in `fields.code`. Then remove old answered
+questions together with their answers, in the board that holds them, with
+`board put --batch` and one line `{"path": "<path>", "remove": true}` for each
+file, at most 10,000 in a batch. Git keeps them, `ask` no longer returns those
+answers, and `board check` reports each record that still names one.
 
 ## The Claude Code mod
 
