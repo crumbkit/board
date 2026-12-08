@@ -2,14 +2,24 @@
 
 ## Unreleased
 
-- Upgrade every machine that shares a board at the same time. The first plans
-  or artifacts command of this release in a board, even one that only reads,
-  refreshes that plugin's schemas there. Board 0.1.12 then still runs its own
-  plans and artifacts commands in the board, each with the warning
-  `board::plugin::schema_newer`. It lists the questions this release files in
-  `/questions/`, but refuses to answer or withdraw them, with
-  `plans::answer::not_a_question_path` or
-  `plans::withdraw::not_a_question_path`, until that machine is upgraded.
+- Upgrade every machine that shares a board before any of them uses Board on
+  it again. The first plans or artifacts command of this release in a board,
+  even one that only reads, refreshes that plugin's schemas there. Board
+  0.1.12 still runs on the board, with the warning
+  `board::plugin::schema_newer`, but it can miss questions, ask the owner
+  again and withdraw a question nobody answered:
+  - `plans open` and `plans waiting` count a question asked without a session
+    or a person only as unreadable, and `plans open --path <project>` leaves
+    out every question in `/questions/`, where this release files them.
+  - `plans ask` finds no question or answer in `/questions/` and `/answers/`,
+    so it files again one that is open or answered there.
+  - `plans sweep --apply true` can withdraw an unanswered question in
+    `/questions/` when the same words were answered there about something
+    else.
+  - `plans answer` and `plans withdraw` refuse a question in `/questions/`.
+  - After this release runs `board plugin enable` for the plans, artifacts or
+    projects plugin, Board 0.1.12 can refuse that plugin's commands with
+    `board::plugin::schema_differs` or `board::plugin::schema_missing`.
 - The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
   in place of the Rust crate `board-plugin-plans`. Records already stored
   stay where they are and stay valid.
