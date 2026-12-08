@@ -1,0 +1,256 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "runs",
+  "version": "0.1.0",
+  "description": "Suites of tests, benchmarks and evals, and the runs that record what each gave. `board runs latest --suite /suites/<name>` returns the latest full run of a clean revision; `board runs trend --suite /suites/<name> --measure <name>` returns a measure over such runs. README.md in the plugin's directory says how to record a run.",
+  "metadata": {
+    "area": "testing"
+  },
+  "types": [
+    "runs/suite/v1",
+    "runs/run/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "latest",
+      "description": "The latest full run of a clean revision of a suite, with its outcome, measures, failed cases and age, or null when no run qualifies.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The latest full run of a clean revision of `suite`.",
+        "properties": {
+          "suite": {
+            "description": "The suite's logical path, such as /suites/board-bench, here or in a mounted board.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite"
+        ],
+        "title": "LatestInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Latest": {
+            "additionalProperties": false,
+            "description": "A run, by path, and what it gave. `outcome` is `fail` when a result\nfailed or erred, else `pass`.\n\n`age_s` is the whole seconds since the run finished, or since it started\nwhen it records no finish.",
+            "properties": {
+              "age_s": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "failed": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "finished": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "measures": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              "outcome": {
+                "enum": [
+                  "pass",
+                  "fail"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "started": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "started",
+              "finished",
+              "outcome",
+              "measures",
+              "failed",
+              "age_s"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The latest qualifying run, or `null` when none qualifies.\n\n`not_counted` is how many runs of the suite were left out because they\nwere targeted, dirty or did not say. `unreadable` is how many were left\nout because Board marks them degraded for anything but a broken\nreference, or this plugin cannot read them.",
+        "properties": {
+          "not_counted": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Latest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unreadable": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run",
+          "not_counted",
+          "unreadable"
+        ],
+        "title": "LatestOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "timeout": 30,
+      "_meta": {}
+    },
+    {
+      "name": "trend",
+      "description": "One measure of a suite, or of one of its cases, over its full runs of clean revisions, newest first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "One measure over the full runs of a clean revision of `suite`, newest first.",
+        "properties": {
+          "case": {
+            "description": "The case whose measure to read, such as get; the run's own measure when left out.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "default": 1000,
+            "description": "The most points to return, 1 to 1000; 1000 when left out.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "measure": {
+            "description": "The measure's name, such as median_ms.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "suite": {
+            "description": "The suite's logical path, such as /suites/board-bench, here or in a mounted board.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "measure"
+        ],
+        "title": "TrendInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Point": {
+            "additionalProperties": false,
+            "description": "One run's value of the measure.",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "started": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "value": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "path",
+              "started",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Points, newest first.\n\n`total` counts every point and `truncated` says whether the limit left\nsome out. `without_measure` is how many qualifying runs give no number\nfor the measure. `not_counted` is how many runs were targeted, dirty or\ndid not say, and `unreadable` how many Board marks degraded or this\nplugin cannot read.",
+        "properties": {
+          "not_counted": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/$defs/Point"
+            },
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "unreadable": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "without_measure": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "points",
+          "total",
+          "truncated",
+          "without_measure",
+          "not_counted",
+          "unreadable"
+        ],
+        "title": "TrendOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "timeout": 30,
+      "_meta": {}
+    }
+  ]
+}

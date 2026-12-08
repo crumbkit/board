@@ -1,7 +1,7 @@
 # Writing a built-in plugin
 
-This file holds detail for docs/plugins/built-in.md. `autosync` and `runs`
-are built-in crates; `controls`, now `rules`, shows a Python plugin
+This file holds detail for docs/plugins/built-in.md. `autosync` is
+a built-in crate; `controls`, now `rules`, shows a Python plugin
 ported in #48 with its output, messages and codes unchanged then.
 
 ## What a built-in plugin can do

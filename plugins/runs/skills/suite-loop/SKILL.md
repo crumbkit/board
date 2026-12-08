@@ -112,7 +112,8 @@ stops then.
   cases, the run has a result for every listed case, passes included.
 - A task at `/tasks/<suite name>-<case>-<id>.md` for each failed case that
   no open task tracks. The run's result for the case names the task in
-  `task`, and the task names the suite and the run in `refs`.
+  `task`. The task names the suite in `context`, and the suite and the run
+  in `refs`.
 - A task whose case passed is done. A task whose case the suite no longer
   lists is dropped, and its refs name the run that left the case out. A task whose case was skipped or has no result stays
   open.

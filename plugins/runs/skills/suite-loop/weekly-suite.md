@@ -68,10 +68,10 @@ date '+%u %H %M' | awk -v day='{{day}}' -v time='{{time}}' 'day !~ /^[1-7]$/ || 
 ```sql
 SELECT DISTINCT json_extract(result.value, '$.case'), task.logical
 FROM records AS run
-JOIN json_each(run.body, '$.results') AS result
-JOIN records AS task ON task.logical = json_extract(result.value, '$.task')
-WHERE run.type = 'runs/run/v1'
-  AND json_extract(run.body, '$.suite') = '{{suite}}'
+CROSS JOIN json_each(run.body, '$.results') AS result
+CROSS JOIN records AS task ON task.logical = json_extract(result.value, '$.task')
+WHERE run.logical >= '{{suite}}/runs/' AND run.logical < '{{suite}}/runs0'
+  AND +run.type = 'runs/run/v1'
   AND json_extract(task.body, '$.status') = 'open'
 ORDER BY 1, 2
 ```
@@ -118,6 +118,7 @@ ORDER BY 1, 2
 $type: "tasks/task/v3"
 title: "<suite path>: <case> fails"
 status: "open"
+context: ["<suite path>"]
 reviewed: "<today>"
 refs: ["<suite path>", "<run path>"]
 ---

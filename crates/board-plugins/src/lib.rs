@@ -12,8 +12,6 @@ macro_rules! built_in {
         BuiltIn(&[
             #[cfg(feature = "autosync")]
             &board_plugin_autosync::Autosync,
-            #[cfg(feature = "runs")]
-            &board_plugin_runs::Runs,
             $($folder,)*
         ])
     };

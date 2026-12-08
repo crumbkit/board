@@ -81,6 +81,22 @@ fn the_prompt_routes_by_the_typed_runner_and_never_by_the_method() {
     );
 }
 
+/// The query reads only the paths of the suite's own runs, and `CROSS JOIN`
+/// keeps SQLite from starting at every record as a task, which passes the
+/// query's time limit on a board of tens of thousands of records.
+#[test]
+fn the_tracked_cases_query_starts_from_the_suites_own_runs() {
+    let sql = block(&shipped_file("weekly-suite.md"), "sql");
+    for part in [
+        "FROM records AS run\nCROSS JOIN json_each(",
+        "\nCROSS JOIN records AS task ON ",
+        "run.logical >= '{{suite}}/runs/' AND run.logical < '{{suite}}/runs0'",
+        "+run.type = 'runs/run/v1'",
+    ] {
+        assert!(sql.contains(part), "no {part:?} in {sql}");
+    }
+}
+
 /// A board that enables runs and tasks, holding the suite `/suites/app-tests`
 /// that lists the cases `login` and `signup`.
 fn board() -> Fixture {

@@ -19,14 +19,13 @@ projects = []
 prompts = []
 review = []
 rules = []
-runs = ["dep:board-plugin-runs"]
+runs = []
 tasks = []
 workflow = []
 
 [dependencies]
 board-ops.workspace = true
 board-plugin-autosync = { workspace = true, optional = true }
-board-plugin-runs = { workspace = true, optional = true }
 
 [build-dependencies]
 serde_json.workspace = true

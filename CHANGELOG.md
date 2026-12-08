@@ -2,45 +2,62 @@
 
 ## Unreleased
 
-- The tasks plugin, at 0.7.0, ships as the Starlark folder `plugins/tasks/`
-  in place of the Rust crate `board-plugin-tasks`.
-  - A task belongs to one or more records, such as a project, in its new
-    field `context`. `tasks add` takes `--context`, repeated, and is refused
-    with `tasks::add::no_context` without one. A record outside the task's
-    repository is stored as a foreign ref. `tasks available` lists the tasks
-    without a context in `without_context`.
-  - `tasks available --context <record>` keeps the tasks that belong to the
-    record or to a project under it, and those stored under its folder.
-  - The field `contexts`, which says where a task can be done, is `tags`, and
-    `tasks add` and `tasks available` take `--tag` for it. A board whose
-    tasks hold `contexts` keeps its schema, and each tasks call there is
-    refused with `board::plugin::schema_differs` naming those tasks, until
-    the key is `tags`. In a mounted notes repo whose schemas are older, a
-    read leaves out a task that holds `tags`.
-  - `tasks edit` replaces a task's text, its contexts or both.
-  - `tasks next` lists the first tasks of the ranked `/queue`, a new
-    `tasks/queue/v1` record, that can be started now. A `tasks/focus/v1`
-    record at `/focus` holds the owner's focus and goals.
-  - `tasks sync` syncs each notes repo and moves this board's mount to it.
-    No other tasks call syncs, fetches or pushes: each reads a notes repo at
-    the commit its mount pins. A write to a clone that has moved past its pin
-    is refused with `board::mount::stale`, and `tasks sync` mends it.
-    `tasks done` no longer takes `--push`.
-  - The owner is named with `--session`, `--program`, `--person` and
-    `--agent`. `--owner` is gone.
-  - A write's output no longer holds `commit`, `unsynced`, `unpushed`,
-    `conflicts`, `leaves_this_mac` or `remote`, and a listing no longer holds
-    `degraded`. `board check` names the tasks Board cannot read.
-  - A notes repo is a mount with `notes-repo.json`. A mount that only holds
-    `daily/` no longer counts as one.
-  - `tasks migrate --yes` commits 500 tasks at a time, and its listing no
-    longer holds `naming`.
-  - A call that reads tasks is refused once the tasks of the board and its
-    mounts pass about 50,000. `--repo` helps until about 70,000.
-  - A copy of the plugin that `board plugin copy` makes does not load,
-    because a copy may not run programs.
-- `board plugin copy`'s help no longer says that no built-in plugin ships
-  Starlark code.
+- Upgrade every computer that shares a board before any of them works on the
+  board again:
+  - On every computer that shares the board, stop the agents and autosync,
+    then run `board sync` once.
+  - Install this release on one of them. Before any `plans` command runs
+    there, raise the board's `min_board` to this release, `<version>` below,
+    and sync at once:
+
+    ```bash
+    board -C <board> get /.board/board | jq '.min_board.version = "<version>"' | board -C <board> put /.board/board && board -C <board> sync
+    ```
+
+  - Install this release on each of the others, then run `board sync` there.
+
+  Once a computer's copy of the board holds the raise, Board 0.1.12 refuses
+  every write to it and says what to install. The next `board sync` of 0.1.12
+  brings the raise in, and every later one is refused until the upgrade. To go
+  back to 0.1.12, first lower `min_board` with the same command while this
+  release is installed, because 0.1.12 cannot lower it.
+
+  Without the raise, Board 0.1.12 still writes to the board, with the warning
+  `board::plugin::schema_newer` once a plans or artifacts command of this
+  release has refreshed that plugin's schemas there. It can then miss
+  questions, ask the owner again and withdraw a question nobody answered:
+  - `plans open` and `plans waiting` count a question asked without a session
+    or a person only as unreadable, and `plans open --path <project>` leaves
+    out every question in `/questions/`, where this release files them.
+  - `plans ask` finds no question or answer in `/questions/` and `/answers/`,
+    so it files again one that is open or answered there.
+  - `plans sweep --apply true` can withdraw an unanswered question in
+    `/questions/` when the same words were answered there about something
+    else.
+  - `plans answer` and `plans withdraw` refuse a question in `/questions/`.
+
+  After this release runs `board plugin enable` for the plans, artifacts or
+  projects plugin, Board 0.1.12 can refuse that plugin's commands with
+  `board::plugin::schema_differs` or `board::plugin::schema_missing`.
+- The runs plugin ships as the Starlark folder `plugins/runs/`, and its Rust
+  crate is gone. `runs.latest` and `runs.trend` answer as before, with the
+  same input and output, and both schemas keep their bytes, so stored suites
+  and runs stay valid.
+  - `runs.migrate` is removed. It gave a `kind` to suites written before
+    `kind` existed. A call of it is refused with
+    `board::plugin::no_capability`.
+  - A run that only a mounted board's own looser schema admits is now read
+    when the fields the two capabilities use are sound. Before, a fault in
+    any field, such as a `written_by` that names no hook, made it
+    unreadable.
+  - A suite of more than about 42,000 short runs passes the heap limit of a
+    Starlark call and is refused with `runs::board::refused`, whose
+    `fields.code` is `board::plugin::run_memory`.
+  - The suite-loop skill's weekly prompt finds a suite's tracked cases by
+    the paths of its runs, and no longer reads every run in the board, which
+    timed out on a large board.
+- `board-types` no longer holds `Run`, `Suite` and the types of their
+  fields, which only the runs plugin's crate read.
 - The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
   in place of the Rust crate `board-plugin-plans`. Records already stored
   stay where they are and stay valid.
@@ -104,8 +121,14 @@
 - `projects show` and `projects list` count a decision in `/decisions/` that
   names the project, and an answer in `/answers/` to a question that belongs
   to it, with the decisions and answers under the project's folder.
-- The board-plans mod, at 0.9.1, labels a question with the name of the first
-  record its refs name, and with its project folder when it has none.
+- The board-plans mod, at 0.10.0, labels a question with the name of the first
+  record its refs name, and with its project folder when it has none. The
+  Ready to land button, its pane and the mod's `failing` option are gone,
+  because no plugin Board ships offers `changes.ready`. The mod no longer
+  writes `ready-failing.jsonl`, and a file it wrote earlier can be deleted.
+- The review skill checks a change's plan against the code whatever sections
+  the plan has, and no longer names the sections of the earlier changes
+  plugin's plans.
 - The artifacts plugin, at 0.2.0, ships as the Starlark folder
   `plugins/artifacts/`. `list`, `import`, `record`, `set` and `agree` keep
   their inputs and outputs, and the stored records keep their types.
@@ -426,6 +449,32 @@
   replaced, so a power loss leaves the old file or the new one, never an
   empty or partial one. The lock owner record `board-locks` is written
   through a temporary file of its own, so two writers never share one.
+- The tasks plugin, at 0.7.0, ships as the Starlark folder `plugins/tasks/`
+  in place of the Rust crate `board-plugin-tasks`.
+  - A task belongs to one or more records, such as a project, which its new
+    field `context` names. `tasks add` needs `--context`, repeated for each,
+    and `tasks available --context <record>` keeps the tasks that belong to a
+    record or to a project under it. `without_context` lists the rest.
+  - The field `contexts`, which says where a task can be done, is now `tags`,
+    and its flag is `--tag`. A board whose tasks hold `contexts` refuses each
+    tasks call with `board::plugin::schema_differs`, which names them. A
+    notes repo that has older schemas hides a task that holds `tags`.
+  - `tasks edit` replaces a task's text or contexts. `tasks next` lists the
+    first tasks of the ranked `/queue` that can be started now, and `/focus`
+    holds the owner's focus and goals.
+  - `tasks sync` syncs the notes repos and moves this board's mounts to them.
+    No other tasks call syncs or pushes, and each reads a notes repo at the
+    commit its mount pins. A write to a clone that moved past that commit is
+    refused with `board::mount::stale` until `tasks sync` runs.
+  - `--owner`, `tasks done --push`, the output fields `commit`, `unsynced`,
+    `unpushed`, `conflicts`, `leaves_this_mac`, `remote`, `origin_unread` and
+    `degraded`, and `naming` in `tasks migrate` are gone.
+  - A mount counts as a notes repo only when it holds `notes-repo.json`.
+  - `tasks migrate --yes` commits 500 tasks at a time.
+  - `tasks available` is refused once the board and its mounts hold about
+    50,000 tasks, where `--repo` still works up to about 65,000.
+  - A copy that `board plugin copy` makes of tasks does not load, because a
+    copy may not run programs. The command's help says so.
 
 ## 0.1.12 (2026-12-05)
 

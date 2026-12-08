@@ -10,6 +10,6 @@ ok projects 0.2.0 disabled offers list, show, new, edit, check
 ok prompts 0.2.0 disabled offers get, list
 ok review 0.3.0 disabled offers run, post, covered
 ok rules 0.2.0 disabled offers for-path
-ok runs 0.1.0 disabled offers latest, trend, migrate
+ok runs 0.1.0 disabled offers latest, trend
 ok tasks 0.7.0 disabled offers available, next, tree, add, edit, claim, done, defer, drop, reviewed, move, ref, sync, migrate
 ok workflow 0.2.0 disabled offers start, brief, next, list

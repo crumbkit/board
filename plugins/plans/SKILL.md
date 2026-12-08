@@ -155,8 +155,9 @@ from another board, such as a team board's lead:
          "context": ["<record>"], "refs": ["/exchange/sent/<id>.md"]}' |
          board -C <board> tasks add
 
-5. When a reply arrives, check it with action `exchange.receive`, copy it
-   under `/exchange/sent/<id>/replies/`, and add that copy the same way.
+5. When a reply arrives, check it as in step 2 with `to` naming your own
+   board, copy it under `/exchange/sent/<id>/replies/`, and add that copy as
+   in step 4.
 
 The plugin's README.md says where each record goes and what each refusal
 means.
