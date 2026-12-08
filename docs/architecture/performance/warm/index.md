@@ -15,7 +15,7 @@ alter, and the states of each.
   its stamp and pinned commit. It holds the repository's path, the commit's
   root tree, the common git directory and the stored `origin`.
 - `slots`: one row per build and board root. It holds the key of the
-  working tree whose rows the slot keeps, the frame, `HEAD`'s tree, the
+  working tree whose rows the slot keeps, `HEAD`'s tree, the
   directories and submodules the walk saw, and each working-tree mount
   pointer's probe digest.
 - `decided` rows of the working tree, under the slot. Each row keeps its
@@ -111,7 +111,6 @@ alter, and the states of each.
     keeps nothing;
   - the board root's path;
   - the tree `HEAD` names, which says whether each entry is committed;
-  - the moved prefixes a resolution tries;
   - for each entry the walk listed: its path, logical path, blob, status,
     size, and a symlink's blob and target;
   - each directory and submodule the walk saw, with which it is. A link
@@ -119,15 +118,13 @@ alter, and the states of each.
   - the working tree's mount probes, as a mounted source's key holds them.
 - Each entry's blob names its record, schema or file, so a changed record or
   schema changes the key.
-- The frame is a digest of the moved prefixes. A different frame makes
-  every entry decided.
 - A run that is not scoped computes the key after it walks the mounts. When
   the slot holds that key and the command reads kept rows (`query`, `call`,
   `enable` and `check`), the run reads the rows in place of deciding, and
   checks no record against its schema.
 - Otherwise the run reads `HEAD`'s tree and decides again only the entries
   below. It checks against its schema only each record it decides. It decides every entry when the
-  slot holds nothing or another frame, two entries share a path, or more
+  slot holds nothing, two entries share a path, or more
   than one entry in 20 would be decided.
 - The run keeps the rows when nothing failed to read, no two entries share a
   path, no entry is `board::repo::unreadable`, and every mount its
@@ -194,7 +191,7 @@ alter, and the states of each.
 | absent | a run decides the whole tree and the rows may be kept | holds the key, rows, references and inputs | board-ops snapshot |
 | holds key K | a run computes K | rows read, and for `refs` references; nothing written | board-ops snapshot |
 | holds key K | a run computes K2, and at most one entry in 20 is decided | changed rows, references and inputs replaced; holds K2; a prune counted | board-ops snapshot |
-| holds key K | a run computes K2, and the frame differs or more is decided | every row, reference and input replaced; holds K2; a prune counted | board-ops snapshot |
+| holds key K | a run computes K2, and more is decided | every row, reference and input replaced; holds K2; a prune counted | board-ops snapshot |
 | holds key K | the new rows may not be kept | the slot keeps key K, its rows and its inputs; no prune counted | board-ops snapshot |
 | holds key K | a scoped run | not read and not written | board-ops snapshot |
 | any | a prune in a run that did not reach the slot | slot, rows, references and inputs deleted | board-index prune |
@@ -233,8 +230,8 @@ alter, and the states of each.
 - Kept working-tree rows are read whole only when the slot holds a key that
   holds every entry and every directory the walk saw.
 - The slot's key, rows and inputs change together, in one transaction.
-- After a change, a row is read from the slot only when the frame is
-  unchanged and its entry read no name the change touched.
+- After a change, a row is read from the slot only when its entry read
+  no name the change touched.
 - A run opens no mounted repository whose stamp is unchanged.
 
 ## Limits

@@ -196,7 +196,6 @@ impl Board {
         bytes.push(0);
         bytes.extend_from_slice(root);
         let slot = Digest::of(&bytes);
-        let moved = format!("{:?}", self.repositories().moved());
         let directories = (listings.seen_directories().into_iter())
             .map(|(path, submodule)| {
                 let kind = if submodule { "s:" } else { "d:" };
@@ -205,7 +204,6 @@ impl Board {
             .collect();
         let now = Slot {
             key: key.hex(),
-            frame: Digest::of(moved.as_bytes()).hex(),
             head,
             directories,
             probes: (probes.into_iter())
@@ -228,7 +226,7 @@ impl Board {
     /// What to decide again after a change: each entry that changed, was
     /// added, is a pointer whose probe changed, or read a name a change
     /// touched. `None` when every entry is
-    /// decided: the slot holds nothing or another frame, two entries share
+    /// decided: the slot holds nothing, two entries share
     /// a path, the configuration changed, or more than one entry in
     /// [`SHARE`] would be decided.
     pub(super) fn again(
@@ -237,11 +235,7 @@ impl Board {
         entries: &[Entry],
         facts: &Facts,
     ) -> Result<Option<Again>, RefreshError> {
-        let Some(kept) = slotted
-            .kept
-            .as_ref()
-            .filter(|k| k.frame == slotted.now.frame)
-        else {
+        let Some(kept) = slotted.kept.as_ref() else {
             return Ok(None);
         };
         let inputs = writer.inputs(&slotted.slot)?;

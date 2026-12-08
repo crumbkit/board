@@ -82,8 +82,7 @@ impl Board {
         // A built-in plugin's stale schemas are replaced before the board's
         // copies are checked; a commit moves HEAD past the snapshots.
         if let Origin::BuiltIn { .. } = chosen.origin {
-            let refreshed =
-                self.refresh_schemas(&chosen.manifest.name, &chosen.origin, &chosen.schemas);
+            let refreshed = self.refresh_schemas(&chosen.manifest.name, &chosen.schemas);
             match refreshed.map_err(|failed| CallFailed::Refresh(Box::new(failed)))? {
                 Refreshed::Current => {}
                 Refreshed::Wrote => memo.forget(),
@@ -133,10 +132,8 @@ impl Board {
     /// schema the board lacks or holds otherwise refuses the call.
     fn schemas_held(&self, chosen: &Chosen) -> Result<Vec<String>, CallFailed> {
         let reader = &mut self.repository().reader();
-        let (newer, problems): (Vec<_>, Vec<_>) = (self
-            .problems(reader, &chosen.origin, &chosen.schemas)
-            .into_iter())
-        .partition(SchemaProblem::warns);
+        let (newer, problems): (Vec<_>, Vec<_>) =
+            (self.problems(reader, &chosen.schemas).into_iter()).partition(SchemaProblem::warns);
         if let Some(problem) = problems.into_iter().next() {
             return Err(CallFailed::Schema {
                 plugin: chosen.manifest.name.clone(),

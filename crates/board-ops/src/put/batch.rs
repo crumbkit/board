@@ -376,7 +376,7 @@ impl Board {
             boards.push((number, board));
             let Some(mut item) = item else { continue };
             if let Step::Write(prepared) = &mut item {
-                prepared.mends.line = Some(number);
+                prepared.drops.line = Some(number);
             }
             let Some(written) = item.file().map(str::to_owned) else {
                 steps.push((number, item));

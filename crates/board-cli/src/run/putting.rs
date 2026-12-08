@@ -1,10 +1,9 @@
-//! `put`'s arguments, and what a command-line put fills from.
+//! `put`'s arguments, and how its writes are scanned.
 
-use std::ffi::OsString;
 use std::time::Duration;
 
 use board_ops::gitleaks::Gitleaks;
-use board_ops::{Credentials, Expect, Mending, Settings, Variables};
+use board_ops::{Credentials, Expect};
 
 use super::Given;
 use crate::config::Context;
@@ -62,39 +61,15 @@ pub(crate) struct Putting {
     pub(crate) checking: Checking,
 }
 
-/// How `put` checks a record: as given with `--strict`, or after filling
-/// and dropping fields.
+/// How `put` checks a record: as given with `--strict`, or after
+/// dropping fields.
 #[derive(Debug, clap::Args)]
 pub(crate) struct Checking {
-    /// Fill and drop no field, and refuse what the schema refuses.
+    /// Drop no field, and refuse what the schema refuses.
     ///
-    /// Without it, a record's missing `by`, `asked`, `decided` and question `status` are
-    /// filled, and a field its schema does not name is dropped with a warning.
+    /// Without it, a field the record's schema does not name is dropped with a warning.
     #[arg(long)]
     pub(crate) strict: bool,
-}
-
-/// What a command-line put fills from: the session the environment names,
-/// the time now and the directory Board started in. No fill runs a program,
-/// so it passes no variables.
-pub(super) fn mending(context: &Context) -> Mending {
-    let environment = &context.environment;
-    let inherited = |name| environment.inherited.get(name).map(OsString::as_os_str);
-    let session = Mending::session(
-        inherited("BOARD_SESSION"),
-        inherited("CLAUDE_CODE_HOST_SESSION_ID"),
-    );
-    Mending {
-        session,
-        settings: Settings {
-            now: std::time::SystemTime::now(),
-            day_start: None,
-            utc_offset: environment.utc_offset,
-            caller: environment.caller.as_ref().map(std::path::PathBuf::from),
-            environment: Variables::default(),
-            cache_home: None,
-        },
-    }
 }
 
 /// How this run's writes are scanned for credentials: with the gitleaks

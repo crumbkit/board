@@ -15,8 +15,6 @@ use crate::store::Writer;
 pub struct Slot {
     /// The hex key of the tree its rows describe.
     pub key: String,
-    /// The hex digest of what, when it differs, makes every entry decided.
-    pub frame: String,
     /// The tree HEAD named.
     pub head: Option<ObjectId>,
     /// Each directory and submodule the walk saw.
@@ -56,27 +54,20 @@ fn split(bytes: &[u8]) -> Vec<String> {
 impl Writer {
     /// What the slot `slot` holds, or `None` when the index keeps none.
     pub fn slot(&self, slot: &Digest) -> Result<Option<Slot>, IndexError> {
-        type Row = (String, String, Option<String>, Vec<u8>, Vec<u8>);
+        type Row = (String, Option<String>, Vec<u8>, Vec<u8>);
         let row: Option<Row> = self
             .connection()
             .prepare_cached(
-                "SELECT key, frame, head, directories, probes FROM main.slots WHERE slot = ?1",
+                "SELECT key, head, directories, probes FROM main.slots WHERE slot = ?1",
             )?
             .query_row([slot.hex()], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })
             .optional()?;
-        Ok(row.map(|(key, frame, head, directories, probes)| {
+        Ok(row.map(|(key, head, directories, probes)| {
             let probes = split(&probes);
             Slot {
                 key,
-                frame,
                 head: head.and_then(|head| ObjectId::from_hex(&head)),
                 directories: split(&directories),
                 probes: (probes.as_chunks::<2>().0.iter())
@@ -111,13 +102,12 @@ impl Writer {
             joined((held.probes.iter()).flat_map(|(path, probe)| [path.as_str(), probe.as_str()]));
         self.connection()
             .prepare_cached(
-                "INSERT OR REPLACE INTO main.slots (slot, key, frame, head, directories, probes)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT OR REPLACE INTO main.slots (slot, key, head, directories, probes)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
             )?
             .execute(params![
                 slot.hex(),
                 held.key,
-                held.frame,
                 held.head.map(|head| head.to_string()),
                 directories,
                 probes

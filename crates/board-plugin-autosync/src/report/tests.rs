@@ -209,7 +209,7 @@ impl Host for Holding {
             removed: Vec::new(),
             absent: Vec::new(),
             commit: None,
-            mended: Vec::new(),
+            dropped: Vec::new(),
             referenced_softly: Vec::new(),
         })
     }

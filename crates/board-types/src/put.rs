@@ -20,9 +20,6 @@ pub struct PutReport {
     /// does not name it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dropped: Vec<Dropped>,
-    /// Each field a command-line put filled because the record left it out.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub filled: Vec<Filled>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<Removed>,
     /// Each referrer that still names a path rm removed, which rm warned of.
@@ -60,16 +57,6 @@ pub struct Degraded {
     pub failures: u64,
     pub pointer: Option<String>,
     pub reason: String,
-}
-
-/// A field a put filled: the logical path of the record, the field's JSON
-/// pointer, and in a batch the line that held the record.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Filled {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub line: Option<u64>,
-    pub path: String,
-    pub pointer: String,
 }
 
 /// A field a put dropped: the logical path of the record, the field's JSON

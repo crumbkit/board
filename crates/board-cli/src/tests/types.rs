@@ -6,9 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_types::{
-    Content, Degraded, Dropped, Excerpt, Failure, FailureSchema, FieldValue, File, Filled, Label,
-    Location, Pointer, Printed, PutReport, Recovery, Related, Removed, Report, Severity, Warning,
-    Write,
+    Content, Degraded, Dropped, Excerpt, Failure, FailureSchema, FieldValue, File, Label, Location,
+    Pointer, Printed, PutReport, Recovery, Related, Removed, Report, Severity, Warning, Write,
 };
 
 use super::*;
@@ -179,11 +178,6 @@ fn each_document_board_types_writes_is_admitted_by_its_schema_and_one_lacking_a_
                 path: "/decisions/a".to_owned(),
                 pointer: "/alternative".to_owned(),
             }],
-            filled: vec![Filled {
-                line: None,
-                path: "/decisions/a".to_owned(),
-                pointer: "/decided".to_owned(),
-            }],
             removed: vec![Removed {
                 blob: "0a853c868c31f8e9991aa72662ad9eab6eabbc6b".to_owned(),
                 path: "/old".to_owned(),
@@ -311,7 +305,6 @@ fn board_types_covers_every_property_and_recovery_kind_the_report_schemas_name()
             absent: Vec::new(),
             commit: None,
             dropped: Vec::new(),
-            filled: Vec::new(),
             removed: Vec::new(),
             warnings: Vec::new(),
             writes: Vec::new(),
