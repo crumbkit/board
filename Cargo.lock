@@ -341,20 +341,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-repos"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
- "regex",
- "serde_json",
- "unicode-general-category",
- "unicode-normalization",
-]
-
-[[package]]
 name = "board-scenario"
 version = "0.0.0"
 dependencies = [
