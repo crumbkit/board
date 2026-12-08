@@ -760,18 +760,3 @@ fn a_results_task_is_a_path_to_a_task() {
         ])
     );
 }
-
-#[test]
-fn latest_and_trend_read_a_suite_and_its_run_alike_when_they_hold_ids() {
-    let board = board();
-    board.write("suites/a.json", &suite(&json!({}))).write(
-        "suites/a/runs/1.json",
-        &day(1, &json!({"measures": {"wall_s": 1.5}})),
-    );
-    let files = ["suites/a.json", "suites/a/runs/1.json"];
-    board.reads_alike_with_ids(
-        &files,
-        "runs.trend",
-        &["--suite", "/suites/a", "--measure", "wall_s"],
-    );
-}

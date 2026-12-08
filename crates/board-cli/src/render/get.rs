@@ -94,10 +94,6 @@ struct FileAnswer {
     content: Bytes,
     #[serde(skip_serializing_if = "Option::is_none")]
     record: Option<Value>,
-    /// The record's stable id, which `record` leaves out, so a get followed
-    /// by a put keeps it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<String>,
 }
@@ -117,7 +113,6 @@ impl FileAnswer {
             blob,
             content: Bytes::new(report.bytes),
             record,
-            id: report.id.map(String::from),
             code,
         }
     }

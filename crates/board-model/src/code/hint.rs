@@ -158,30 +158,7 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         | Code::PluginNoCapability
         | Code::PluginBadInput => plugin(code, fields)?,
         Code::QueryInvalid => query(fields.known.as_ref()?),
-        _ => return identified(code, fields).or_else(|| at_offset(code, fields)),
-    })
-}
-
-/// The hint for an `id` code that names the path or the target at fault.
-fn identified(code: Code, fields: &Fields) -> Option<String> {
-    Some(match code {
-        Code::IdMissing => format!(
-            "`board get {} --json` prints the record; put its `record` back at that path, which gives it an id in this board",
-            fields.path.as_ref()?
-        ),
-        Code::IdDuplicate => format!(
-            "`board log {}` shows when this path took the id; keep the id at the path that held it first, and at each other path remove the copy and put its record again without `$id`, which gives it a new id",
-            fields.path.as_ref()?
-        ),
-        Code::IdChanged => format!(
-            "leave `$id` out, or send the id `board get {}` prints as `id`; a record's id never changes",
-            fields.path.as_ref()?
-        ),
-        Code::IdTaken => format!(
-            "leave `$id` out to give the record a new id, or remove {} in the same `board put --batch`, which moves the record",
-            fields.target.as_ref()?
-        ),
-        _ => return None,
+        _ => return at_offset(code, fields),
     })
 }
 
@@ -303,33 +280,17 @@ fn generic(code: Code) -> &'static str {
         Code::RecordNotARecord => {
             "only a record is put without `--file`, and nothing is put beneath a file; `board get <path>` prints any file's bytes, and `board ls <path>` shows what is there"
         }
-        Code::IdMalformed => {
-            "leave `$id` out, and Board keeps the record's stored id or gives a new record one; an id is 26 lowercase Crockford base32 characters, the first 0 to 7"
-        }
-        Code::IdMissing => {
-            "put the record again, without `$id`, which gives it an id in this board"
-        }
-        Code::IdDuplicate => {
-            "keep the id at the path that held it first, which board log shows; at each other path, remove the copy and put its record again without `$id`, which gives it a new id"
-        }
-        Code::IdChanged => {
-            "leave `$id` out, or send the id the record holds, which `board get <path>` prints as `id`; a record's id never changes"
-        }
-        Code::IdTaken => {
-            "leave `$id` out to give the record a new id, or remove the path that holds the id in the same `board put --batch`, which moves the record; the refusal's `target` field names that path"
-        }
-        Code::IdExhausted => "run the put again, which draws new ids",
         Code::ConfigNotFound => {
             "a board needs `.board/board.json` at its repository root, spelled exactly so; in a git repository, `board init` makes it a board; outside one, run `git init` first; for a board elsewhere, run `board -C <dir> check`"
         }
         Code::ConfigInvalid => {
-            "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (a version such as \"0.4.0\", a UTC timestamp such as \"2026-11-13T10:00:00Z\", or an object with one or more of `version`, `built` and `board_id`, the board's id of 26 lowercase Crockford base32 characters, and optionally `ids` (true or false)), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
+            "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (a version such as \"0.4.0\", a UTC timestamp such as \"2026-11-13T10:00:00Z\", or an object with one or more of `version`, `built` and `board_id`, the board's id of 26 lowercase Crockford base32 characters), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
         }
         Code::ConfigBoardTooOld => {
             "reads still work; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"
         }
         Code::ConfigMinBoardUnreadable => {
-            "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or, for a value an edit broke, such as a malformed `board_id`, restore the earlier `.board/board.json`: `board log /.board/board` names its commits, and `git checkout <commit> -- .board/board.json` restores it; commit the restored file with git when the broken one was committed"
+            "reads still work; this Board does not understand the `min_board` in `.board/board.json` that the message names; when it holds the key `ids`, which no newer Board reads, edit the key out of the file and commit the file with git; for a value a newer Board wrote, install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`); for a value an edit broke, such as a malformed `board_id`, restore the earlier `.board/board.json`: `board log /.board/board` names its commits, and `git checkout <commit> -- .board/board.json` restores it; commit the restored file with git when the broken one was committed"
         }
         Code::ConfigBoardIdChanged => {
             "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board get /.board/board` prints; a board's id never changes; when a sync is refused because two clones each drew an id, the clone whose id should go takes the remote's .board/board.json with git checkout of the remote branch, commits it with git, and syncs again; when the remote's file holds no id and its `min_board` is not an object, put the held `board_id` back into that `min_board` as an object before the commit"

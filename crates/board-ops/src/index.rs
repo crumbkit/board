@@ -319,8 +319,6 @@ struct Parsed {
     links: Vec<String>,
     /// What search reads in a Markdown file or a JSON file with no `$type`.
     text: Option<Text>,
-    /// Whether the reading's type gave the record its `$type`.
-    mapped: bool,
 }
 
 /// Classifies the `bytes` of `blob` in `reading`, or a blob too large to
@@ -328,7 +326,7 @@ struct Parsed {
 /// them; judging, which may compile a schema, waits until the index is
 /// known not to hold the blob.
 fn parse(blob: ObjectId, reading: Reading, bytes: Option<&[u8]>) -> Parsed {
-    let (classified, mapped) = reading.classify_mapped(bytes);
+    let classified = reading.classify(bytes);
     let reason = classified
         .code
         .and_then(|code| Fault::Code(code).reason(&reading, bytes));
@@ -355,7 +353,6 @@ fn parse(blob: ObjectId, reading: Reading, bytes: Option<&[u8]>) -> Parsed {
         body,
         links,
         text,
-        mapped,
     }
 }
 
@@ -433,7 +430,6 @@ impl Kept {
             body,
             links,
             text,
-            mapped,
         } = parsed;
         let (judged, compiled) = judged(&classified);
         self.compiled += usize::from(compiled);
@@ -445,14 +441,12 @@ impl Kept {
                 }
                 _ => None,
             },
-            id: classified.id().cloned(),
             code: judged.as_ref().err().map(Fault::code),
             reason: match &judged {
                 Ok(_) => None,
                 Err(fault) => reason.or_else(|| fault.reason(&reading, None)),
             },
             links,
-            mapped,
         };
         writer.put_blob(blob, &reading, &fact)?;
         if let Some(body) = &body {

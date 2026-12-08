@@ -26,11 +26,11 @@ TREE_CODES = [
 # record holds, then the ones a record may leave out.
 ARTIFACT_FIELDS = (
     {"$type": "string", "url": "string", "account": "dict", "first_seen": "string", "state": "string"},
-    {"$id": "string", "subject": "list", "shows": "string", "agreed_by": "string", "superseded_by": "string", "area": "list"},
+    {"subject": "list", "shows": "string", "agreed_by": "string", "superseded_by": "string", "area": "list"},
 )
 VERSION_FIELDS = (
     {"$type": "string", "by": "dict", "at": "string"},
-    {"$id": "string", "version": "string", "title": "string", "description": "string", "sha256": "string", "source": "string", "copy": "string"},
+    {"version": "string", "title": "string", "description": "string", "sha256": "string", "source": "string", "copy": "string"},
 )
 
 def readable(body, fields):

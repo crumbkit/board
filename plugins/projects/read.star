@@ -19,8 +19,8 @@ TREE_CODES = [
 
 STATUSES = ["active", "paused", "done", "dropped"]
 
-# The keys a project's frontmatter may hold, `$id` with them.
-KEYS = ["$id", "$type", "title", "status", "reason", "parent", "repositories", "tasks"]
+# The keys a project's frontmatter may hold.
+KEYS = ["$type", "title", "status", "reason", "parent", "repositories", "tasks"]
 
 def logical(mount, stored):
     """A path a record stores, which names a record in its own board, as a

@@ -20,7 +20,6 @@ pub(crate) mod credential;
 mod file;
 mod fill;
 mod folder;
-mod id;
 mod moved;
 mod new;
 mod parity;

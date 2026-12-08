@@ -81,7 +81,7 @@ refuses the whole command, and nothing is written.
 
 ## Not covered
 
-A target named by URL or by name alone, a target named by record id,
-foreign referrers in the `to` lines of `board refs`, fetching another
-board, and `board check` resolving targets. A plugin that needs the
-records naming a target scans `board/foreign/v1` records and reads `at`.
+A target named by URL or by name alone, foreign referrers in the `to`
+lines of `board refs`, fetching another board, and `board check` resolving
+targets. A plugin that needs the records naming a target scans
+`board/foreign/v1` records and reads `at`.

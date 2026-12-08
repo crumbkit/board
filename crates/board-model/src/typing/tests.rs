@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::{Code, Content, Kind, RecordId};
+use crate::{Code, Content, Kind};
 
 /// The types `items` give, as `board/config/v1` holds them.
 fn types(items: serde_json::Value) -> Types {
@@ -87,15 +87,6 @@ fn a_matched_markdown_file_that_names_its_own_type_keeps_it_as_its_unmatched_twi
         };
         assert_eq!(record_type.as_str(), "lr/task/v1", "{path}");
     }
-}
-
-#[test]
-fn a_matched_markdown_files_id_is_its_own_and_it_has_none_without_one() {
-    let types = adr();
-    let id = "0123456789abcdefghjkmnpqrs";
-    let held = read(&types, "docs/adr/1.md", &format!("---\n$id: {id}\n---\n"));
-    assert_eq!(held.id().map(RecordId::as_str), Some(id));
-    assert_eq!(read(&types, "docs/adr/2.md", "# x\n").id(), None);
 }
 
 #[test]

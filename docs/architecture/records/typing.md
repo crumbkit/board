@@ -53,9 +53,7 @@ type's own, in the board that holds the file; a type with no schema there
 is `record::unknown_type` for each file it types, and other files are
 unaffected.
 
-A typed file takes no `$id` unless it holds one, so a board whose ids are on
-does not degrade it with `id::missing`. A record that names its own type
-still needs one there. `put` and a batch's `text` line judge a Markdown
+`put` and a batch's `text` line judge a Markdown
 write by its own frontmatter; `check` judges it by `types` afterwards.
 
 ## Whose `types` apply
@@ -71,8 +69,6 @@ nothing, and its own entry is degraded as before.
 
 The index keys each blob's parse result by blob, role and the type its
 board gives the path, the `typed` column of `blobs`, empty when none does.
-Its `mapped` column says whether that type gave the record its `$type`,
-which is what exempts the record from `id::missing`.
 The same bytes at a typed and an untyped path therefore read two ways, and
 bytes typed two ways read as each type. A typed record's body is kept
 without the `$type` its board gave it, and the `records` view puts it back,

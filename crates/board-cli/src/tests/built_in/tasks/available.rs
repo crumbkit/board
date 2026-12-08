@@ -733,23 +733,3 @@ fn a_commit_mounted_twice_is_one_repo_whose_done_task_unblocks() {
         (&json!("tasks::repo::not_found"), &json!(["/", "/repos/a"]))
     );
 }
-
-#[test]
-fn available_and_tree_read_tasks_alike_when_they_hold_ids() {
-    let tasks = Tasks::new();
-    tasks.write("tasks/blocker.md", &open("Blocker", reviewed(json!({}))));
-    let after = reviewed(json!({"after": ["/tasks/blocker.md"]}));
-    tasks.write("tasks/waiter.md", &open("Waiter", after));
-    let answer = || {
-        json!([
-            tasks.call("available", &[]).unwrap(),
-            tasks.call("tree", &["--root", "true"]).unwrap(),
-        ])
-    };
-    alike_with_ids(
-        &["tasks/blocker.md", "tasks/waiter.md"],
-        |file| tasks.read(file),
-        |file, text| tasks.write(file, text),
-        answer,
-    );
-}

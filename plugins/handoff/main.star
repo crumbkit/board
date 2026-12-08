@@ -25,7 +25,7 @@ TREE_CODES = [
 ]
 
 # The order a record's fields are written in; any other field follows.
-ORDER = ["$id", "$type", "title", "kind", "subject", "role", "by", "written", "status", "superseded_by"]
+ORDER = ["$type", "title", "kind", "subject", "role", "by", "written", "status", "superseded_by"]
 
 SMALLEST = "board call handoff.write --kind handoff --subject /projects/<project> --title '<title>' --body '<what the next session needs>'"
 

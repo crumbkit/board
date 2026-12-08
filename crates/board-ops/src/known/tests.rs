@@ -477,17 +477,6 @@ fn two_known_boards_with_a_repo_record_for_one_remote_are_ambiguous_and_one_is_a
 }
 
 #[test]
-fn an_unmounted_clone_runs_with_the_path_of_a_repo_record_that_holds_an_id() {
-    let clone = clone_of("git@github.com:example-org/lib.git");
-    let board = board();
-    let record = json!({"$type": "board/repo/v1", "remote": "example-org/lib",
-        "$id": "01h8xgjwbwbkphmq0aqfj1kzy6"});
-    board.write("repos/lib.json", Item::File(&record.to_string()));
-    let xdg = listing(&[&board]);
-    assert_eq!(opened(clone.workdir(), &xdg, None).unwrap(), "/repos/lib");
-}
-
-#[test]
 fn a_board_that_mounts_the_clone_wins_over_its_own_repo_record_by_remote() {
     let library = clone_of("git@github.com:example-org/lib.git");
     let commit = library.commit(&[("x.json", "1")]);

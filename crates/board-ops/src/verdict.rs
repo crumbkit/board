@@ -4,8 +4,8 @@
 
 use board_model::{
     ATTACHMENT_TYPE, Attachment, CONFIG_TYPE, CONFLICT_TYPE, Classified, Code, Conflict, Content,
-    FOREIGN_TYPE, Fields, ForeignRecord, MANIFEST_TYPE, REPOSITORY_TYPE, Reading, RecordId,
-    RecordType, RepositoryError, RepositoryRecord, takes_id,
+    FOREIGN_TYPE, Fields, ForeignRecord, MANIFEST_TYPE, REPOSITORY_TYPE, Reading, RecordType,
+    RepositoryError, RepositoryRecord,
 };
 use board_plugin::{Manifest, ManifestError};
 use board_tree::Refused;
@@ -167,12 +167,7 @@ pub(crate) fn against(schema: &Schema, record: &Value) -> Result<Vec<Reference>,
 /// written, its target when it is a pointer or else its references.
 #[derive(Debug)]
 pub(crate) struct Admitted {
-    /// The record without its `$id`.
     pub(crate) value: Value,
-    /// The `$id` the record was given with, when it has one.
-    pub(crate) id: Option<RecordId>,
-    /// The record's type, when it is one Board gives an id.
-    pub(crate) takes_id: bool,
     pub(crate) pointer: bool,
     pub(crate) references: Vec<Reference>,
 }
@@ -185,37 +180,22 @@ pub(crate) fn record<'s>(
     find: impl FnOnce(&RecordType) -> Result<&'s Schema, SchemaFound>,
 ) -> Result<Admitted, Fault> {
     judge(&classified)?;
-    let admitted = |value, id, record_type: &RecordType, pointer| Admitted {
+    let admitted = |value, pointer| Admitted {
         value,
-        id,
-        takes_id: takes_id(record_type),
         pointer,
         references: Vec::new(),
     };
-    let (record_type, id, value) = match classified.content {
-        Content::Pointer {
-            value,
-            id,
-            record_type,
-            ..
-        } => return Ok(admitted(value, id, &record_type, true)),
-        Content::Record {
-            record_type,
-            value,
-            id,
-        } if record_type.is_known() => {
-            return Ok(admitted(value, id, &record_type, false));
+    let (record_type, value) = match classified.content {
+        Content::Pointer { value, .. } => return Ok(admitted(value, true)),
+        Content::Record { record_type, value } if record_type.is_known() => {
+            return Ok(admitted(value, false));
         }
-        Content::Record {
-            record_type,
-            value,
-            id,
-        } => (record_type, id, value),
+        Content::Record { record_type, value } => (record_type, value),
         Content::Json { .. } | Content::Schema { .. } | Content::File | Content::Unparsed(_) => {
             return Err(Fault::Code(Code::PutInvalid));
         }
     };
-    let unadmitted = admitted(value, id, &record_type, false);
+    let unadmitted = admitted(value, false);
     let schema = find(&record_type).map_err(|found| Fault::NoSchema { record_type, found })?;
     let references = against(schema, &unadmitted.value)?;
     Ok(Admitted {

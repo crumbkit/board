@@ -6,8 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use board_model::{
-    Canonical, Change, Code, Kind, LogicalPath, ObjectId, Reading, RecordId, RecordType, Role,
-    Source, Text,
+    Canonical, Change, Code, Kind, LogicalPath, ObjectId, Reading, RecordType, Role, Source, Text,
 };
 use board_tree::{MountPoint, TreeRow, TreeRows};
 use rusqlite::types::{ToSqlOutput, ValueRef};
@@ -22,8 +21,6 @@ use crate::schema::{COUNTED, KEPT, PRUNE, PRUNES, REACHED};
 pub struct BlobFact {
     pub kind: Kind,
     pub record_type: Option<RecordType>,
-    /// The record's `$id`, when it is a record with a well-formed one.
-    pub id: Option<RecordId>,
     pub code: Option<Code>,
     /// Why the blob fails with `code`, when the parser or schema compiler
     /// says more than the code.
@@ -31,10 +28,6 @@ pub struct BlobFact {
     /// For a Markdown file, the destination of each link that names a board
     /// path, as written and in order.
     pub links: Vec<String>,
-    /// Whether the board's `types` gave the record its `$type`, so it takes
-    /// no `$id` unless it holds one (docs/architecture/records/typing.md).
-    /// False for a file that names its own `$type`.
-    pub mapped: bool,
 }
 
 /// What checking one record blob against one schema blob found.
@@ -191,7 +184,7 @@ impl Writer {
         let mut fact = self
             .connection()
             .prepare_cached(
-                "SELECT kind, type, code, reason, id, mapped FROM main.blobs
+                "SELECT kind, type, code, reason FROM main.blobs
                  WHERE blob = ?1 AND role = ?2 AND typed = ?3",
             )?
             .query_row(
@@ -223,8 +216,8 @@ impl Writer {
         self.connection()
             .prepare_cached(
                 "INSERT OR REPLACE INTO main.blobs
-                 (blob, role, typed, kind, type, code, reason, id, mapped)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 (blob, role, typed, kind, type, code, reason)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?
             .execute(params![
                 blob.to_string(),
@@ -234,8 +227,6 @@ impl Writer {
                 fact.record_type.as_ref().map(RecordType::as_str),
                 fact.code.map(Code::as_str),
                 fact.reason,
-                fact.id.as_ref().map(RecordId::as_str),
-                fact.mapped,
             ])?;
         for (ordinal, link) in (0_i64..).zip(&fact.links) {
             self.connection()
@@ -627,7 +618,7 @@ impl Writer {
     }
 }
 
-/// The fact that the `kind`, `type`, `code`, `reason` and `id` columns of a
+/// The fact that the `kind`, `type`, `code` and `reason` columns of a
 /// `blobs` row hold, starting at column `at` of `row`, with no links, or
 /// `None` when they do not parse. Only the type and reason are copied out of
 /// the row.
@@ -650,19 +641,12 @@ pub(crate) fn fact(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Optio
         Some(None) => return Ok(None),
         None => None,
     };
-    let id = match text(at + 4)?.map(str::parse::<RecordId>) {
-        Some(Ok(id)) => Some(id),
-        Some(Err(_)) => return Ok(None),
-        None => None,
-    };
     Ok(Some(BlobFact {
         kind,
         record_type,
-        id,
         code,
         reason: row.get(at + 3)?,
         links: Vec::new(),
-        mapped: row.get(at + 5)?,
     }))
 }
 

@@ -12,7 +12,6 @@ use crate::check::{Failed, Tally};
 use crate::tests::{PROJECT_SCHEMA, TASK_SCHEMA, board, open, stand_in, task};
 use crate::{CheckReport, Checked, Detail, Refreshed};
 
-mod ids;
 mod kept;
 
 fn changes(scenario: &Scenario) -> Vec<(String, Change)> {

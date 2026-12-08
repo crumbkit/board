@@ -11,7 +11,7 @@ final newline; `--json` is the exact form. It is always one
 `board/get-report/v2`, for one path too. `data` holds, in the order
 asked, each file's Location, whose source is `worktree` or a commit id, its
 blob, its bytes, and either its `record` or the `code` saying why it is not
-one. A record's `id` is beside it ([ids.md](ids.md)). On an answer, `code: board::record::not_a_record` means a readable file
+one. On an answer, `code: board::record::not_a_record` means a readable file
 that holds no record, such as markdown. The bytes are a JSON string under
 `text` when they are UTF-8, and `base64` otherwise. A path that names a
 directory or nothing is refused in `failures`, with the `index` of its

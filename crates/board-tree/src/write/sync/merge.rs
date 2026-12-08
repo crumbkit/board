@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::{
-    CONFLICTS_DIRECTORY, ID_KEY, Mount, ObjectId, Pointer, Side, TYPES_DIRECTORY, can_hold_pointer,
+    CONFLICTS_DIRECTORY, Mount, ObjectId, Pointer, Side, TYPES_DIRECTORY, can_hold_pointer,
     canonical_json, is_json_file, parse_json, pointer, repinned,
 };
 use gix::bstr::BString;
@@ -129,7 +129,7 @@ impl Slot {
 /// `a` has `b` among its ancestors in the repository `mount` names; it
 /// settles two moved mount pins. The merged tree's conflict records still
 /// say the side they said before: [`settle_kept`] corrects them, once the
-/// caller knows it will write the merge, since it may draw ids.
+/// caller knows it will write the merge.
 pub(crate) fn merge_trees(
     repository: &Repository,
     base: Option<gix::ObjectId>,
@@ -158,7 +158,7 @@ pub(crate) fn merge_trees(
 }
 
 /// [`Merge::settle_kept`] on `tree`. A sync calls it only on a merge it
-/// goes on to write, so a refused sync draws no id.
+/// goes on to write.
 pub(crate) fn settle_kept(repository: &Repository, tree: ObjectId) -> Result<ObjectId, GitError> {
     let merge = Merge {
         repository,
@@ -500,10 +500,7 @@ impl Merge<'_> {
 
     /// `root` with the `kept` of each conflict record under `conflicts/`
     /// set to the side whose blob `root` holds at the record's path. A
-    /// record whose path holds neither side's blob is left as it is. A
-    /// record's `$id`, well-formed or not, is kept as it was; a record
-    /// without one is given a fresh one when the repository gives ids, as
-    /// a put of it would be.
+    /// record whose path holds neither side's blob is left as it is.
     fn settle_kept(&self, root: gix::ObjectId) -> Result<gix::ObjectId, GitError> {
         let top = self.entries(Some(root))?;
         let name = CONFLICTS_DIRECTORY.trim_end_matches('/');
@@ -518,12 +515,9 @@ impl Merge<'_> {
             let Some(bytes) = self.repository.read_blob(blob)? else {
                 continue;
             };
-            let Ok(mut value) = parse_json(&bytes) else {
+            let Ok(value) = parse_json(&bytes) else {
                 continue;
             };
-            // `$id` is set aside unread, as `classify` sets it aside, and
-            // put back as it was: a malformed one is for `board check`.
-            let id = (value.as_object_mut()).and_then(|object| object.remove(ID_KEY));
             let Ok(mut record) = board_model::Conflict::from_value(&value) else {
                 continue;
             };
@@ -537,15 +531,10 @@ impl Merge<'_> {
                 continue;
             }
             record.kept = kept;
-            let mut value = record.to_value();
-            let id = id.or_else(|| (self.repository.fresh_id()).map(|id| id.to_string().into()));
-            if let (Some(id), Some(object)) = (id, value.as_object_mut()) {
-                object.insert(ID_KEY.to_owned(), id);
-            }
             let written = self
                 .repository
                 .git()
-                .write_blob(canonical_json(&value).into_bytes())
+                .write_blob(canonical_json(&record.to_value()).into_bytes())
                 .map_err(|e| self.unreadable(e))?;
             fixed.push((format!("{CONFLICTS_DIRECTORY}{file}"), written.detach()));
         }

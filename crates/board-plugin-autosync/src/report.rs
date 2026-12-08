@@ -95,7 +95,7 @@ impl Outcome {
 pub(crate) struct Entry {
     pub(crate) name: String,
     /// The board's id, when its settings hold one
-    /// (docs/architecture/records/ids/board.md).
+    /// (docs/architecture/records/board-id.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<board_plugin::shape::BoardId>")]
     pub(crate) board_id: Option<String>,

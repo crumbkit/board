@@ -146,10 +146,6 @@
     "type": "string",
     "x-board-prose": true
   },
-  "RecordId": {
-    "pattern": "^[0-7][0-9a-hjkmnp-tv-z]{25}$",
-    "type": "string"
-  },
   "Remote": {
     "pattern": "^([a-z0-9-]+/[a-z0-9._-]+|[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)$",
     "type": "string"

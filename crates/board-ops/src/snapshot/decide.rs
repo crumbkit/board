@@ -390,7 +390,7 @@ impl Decide<'_> {
     }
 
     /// The JSON value the record `entry`, whose fact is `indexed`, holds,
-    /// read from the source being decided, without its `$id`.
+    /// read from the source being decided.
     fn value(&self, entry: &Entry, indexed: &Indexed) -> Option<serde_json::Value> {
         let board = match self.mounted {
             Some(mounted) => Board {
@@ -410,7 +410,7 @@ impl Decide<'_> {
             follow: None,
         };
         let contents = self.read(&location, indexed.blob).ok()??;
-        board_model::record_without_id(&contents.bytes).ok()
+        board_model::parse_json(&contents.bytes).ok()
     }
 
     /// Follows the links of a Markdown file, each from the file's own path,

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use board_model::{
     CONFLICT_TYPE, CONFLICTS_DIRECTORY, Conflict, ConflictKind, Mount, ObjectId, RecordType, Side,
-    Version, canonical_json, is_json_file, parse_json, with_id,
+    Version, canonical_json, is_json_file, parse_json,
 };
 use board_validate::Schema;
 use gix::object::tree::EntryKind;
@@ -179,7 +179,6 @@ impl Repository {
             failing,
             ..Outcome::default()
         };
-        // Settled only now, past the refusal, so a refused sync draws no id.
         let mut tree = self.gix_id(merge::settle_kept(self, kept)?)?;
         if !merged.conflicts.is_empty() {
             let mut editor = git
@@ -189,15 +188,9 @@ impl Repository {
                 let record = self.conflict_record(found, local, remote, base)?;
                 let path = format!("{CONFLICTS_DIRECTORY}{}.json", self.name_of(&record));
                 // A record that is already there is about this same
-                // conflict, and is not replaced, so it keeps its commits
-                // and its `$id`, or its lack of one.
+                // conflict, and is not replaced, so it keeps its commits.
                 if self.entry_in(tree, &path)?.is_none() {
-                    // The name ignores the record's bytes, so a drawn
-                    // `$id` leaves it as it is. A fresh id is not looked up:
-                    // one is held elsewhere about once in 2^64 draws, and
-                    // `board check` reports it as `board::id::duplicate`.
-                    let value = with_id(record.to_value(), self.fresh_id().as_ref());
-                    let bytes = canonical_json(&value).into_bytes();
+                    let bytes = canonical_json(&record.to_value()).into_bytes();
                     let blob = git
                         .write_blob(&bytes)
                         .map_err(|source| self.unreadable(source))?
@@ -433,7 +426,7 @@ impl Repository {
 
     /// The records the local side added or changed since `base` that
     /// fail a schema both sides changed, as the remote's schema reads
-    /// them without their `$id`: their paths in the repository.
+    /// them: their paths in the repository.
     fn failing_records(
         &self,
         clashes: &[merge::SchemaClash],
@@ -472,9 +465,7 @@ impl Repository {
                 let Some(bytes) = self.read_blob(model_id(&entry.0))? else {
                     continue;
                 };
-                // Judged without `$id`, as `classify`, `put` and `check`
-                // judge a record.
-                let Ok(record) = board_model::record_without_id(&bytes) else {
+                let Ok(record) = parse_json(&bytes) else {
                     continue;
                 };
                 let is_type = record.get("$type").and_then(|tag| tag.as_str());

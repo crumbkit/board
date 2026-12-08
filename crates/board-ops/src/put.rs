@@ -79,11 +79,11 @@ impl Board {
     fn apply(
         repository: &board_tree::Repository,
         lock: &Lock,
-        (prepared, written): (&[Prepared], &[std::borrow::Cow<'_, [u8]>]),
+        prepared: &[Prepared],
         removed: &[Removal],
     ) -> Result<(), WriteError> {
-        for (item, bytes) in prepared.iter().zip(written) {
-            repository.write_file(lock, &item.target.path, bytes)?;
+        for item in prepared {
+            repository.write_file(lock, &item.target.path, &item.canonical)?;
         }
         for removal in removed {
             repository.store_working(lock, &removal.file)?;
@@ -336,13 +336,12 @@ impl Board {
         }
         self.keep_board_id(prepared, removed)
             .map_err(Failure::Lines)?;
-        let written = self.identified(prepared, removed)?;
         let scan = self
-            .scan_credentials(prepared, &written, &self.marked(message))
+            .scan_credentials(prepared, &self.marked(message))
             .map_err(Failure::Error)?;
         Self::refuse_found(scan)?;
-        for ((item, bytes), previous) in prepared.iter().zip(&written).zip(previous) {
-            let blob = repository.blob_id(bytes);
+        for (item, previous) in prepared.iter().zip(previous) {
+            let blob = repository.blob_id(&item.canonical);
             let location = Location {
                 path: item.target.path.clone(),
                 object: Object::Blob(blob),
@@ -360,8 +359,8 @@ impl Board {
         // The commit is made ready before anything is renamed, so a put
         // with no identity to commit as writes nothing.
         let message = &self.marked(message);
-        let files: Vec<_> = (prepared.iter().zip(&written))
-            .map(|(item, bytes)| (item.target.path.as_str(), Some(&**bytes)))
+        let files: Vec<_> = (prepared.iter())
+            .map(|item| (item.target.path.as_str(), Some(item.canonical.as_slice())))
             .chain(removed.iter().map(|removal| (removal.file.as_str(), None)))
             .collect();
         let staged = if self.config().commit_on_put {
@@ -371,7 +370,7 @@ impl Board {
         } else {
             None
         };
-        Self::apply(repository, &lock, (prepared, &written), removed)
+        Self::apply(repository, &lock, prepared, removed)
             .map_err(|error| Failure::Error(error.into()))?;
         let commit = self.finish_put(&lock, staged, seen, &files, message, writes.clone())?;
         drop(lock);
@@ -493,8 +492,9 @@ impl Board {
     }
 }
 
-/// Why `write_all` wrote nothing: stale expects or refused ids, by their
-/// index among the prepared records then the removals, or any other error.
+/// Why `write_all` wrote nothing: stale expects or a refused board id, by
+/// their index among the prepared records then the removals, or any other
+/// error.
 #[derive(Debug)]
 pub(crate) enum Failure {
     Lines(Vec<(usize, PutError)>),
@@ -598,10 +598,6 @@ pub enum PutError {
     Records(Box<CheckError>),
     #[error(transparent)]
     Effect(Box<EffectError>),
-    /// A record's id refused: changed, held elsewhere, or none could be
-    /// drawn.
-    #[error(transparent)]
-    Id(Box<crate::id::IdRefused>),
     /// A built-in plugin's put under a `BOARD_PLUGIN` that is not a
     /// plugin's name.
     #[error("BOARD_PLUGIN is {text:?}, which is not a plugin's name")]
@@ -661,7 +657,6 @@ impl PutError {
             Self::Type(error) => error.code(),
             Self::Records(error) => error.code(),
             Self::Effect(error) => error.code(),
-            Self::Id(error) => error.code(),
             Self::Open(error) => error.code(),
             Self::BadPlugin { .. } => Code::ConfigInvalid,
             Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
@@ -722,7 +717,6 @@ impl PutError {
             Self::Mount(error) => error.fields(),
             Self::Type(error) => error.fields(),
             Self::Effect(error) => error.fields(),
-            Self::Id(error) => error.fields(),
             Self::Open(error) => error.fields(),
             Self::Credential(found) => Fields {
                 pointer: found.pointer.clone(),
