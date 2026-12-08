@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Upgrade every machine that shares a board at the same time. The first plans
+  or artifacts command of this release in a board, even one that only reads,
+  refreshes that plugin's schemas there. Board 0.1.12 then still runs its own
+  plans and artifacts commands in the board, each with the warning
+  `board::plugin::schema_newer`. It lists the questions this release files in
+  `/questions/`, but refuses to answer or withdraw them, with
+  `plans::answer::not_a_question_path` or
+  `plans::withdraw::not_a_question_path`, until that machine is upgraded.
 - The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
   in place of the Rust crate `board-plugin-plans`. Records already stored
   stay where they are and stay valid.
@@ -65,8 +73,14 @@
 - `projects show` and `projects list` count a decision in `/decisions/` that
   names the project, and an answer in `/answers/` to a question that belongs
   to it, with the decisions and answers under the project's folder.
-- The board-plans mod, at 0.9.1, labels a question with the name of the first
-  record its refs name, and with its project folder when it has none.
+- The board-plans mod, at 0.10.0, labels a question with the name of the first
+  record its refs name, and with its project folder when it has none. The
+  Ready to land button, its pane and the mod's `failing` option are gone,
+  because no plugin Board ships offers `changes.ready`. The mod no longer
+  writes `ready-failing.jsonl`, and a file it wrote earlier can be deleted.
+- The review skill checks a change's plan against the code whatever sections
+  the plan has, and no longer names the sections of the earlier changes
+  plugin's plans.
 - The artifacts plugin, at 0.2.0, ships as the Starlark folder
   `plugins/artifacts/`. `list`, `import`, `record`, `set` and `agree` keep
   their inputs and outputs, and the stored records keep their types.

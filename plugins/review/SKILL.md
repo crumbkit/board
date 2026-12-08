@@ -49,18 +49,16 @@ in.
 
        git log --reverse -p --diff-algorithm=myers --full-index --no-renames --no-ext-diff --no-textconv <base>..<head> | git patch-id --verbatim | cut -d' ' -f1
 
-4. When the review belongs to a change, read the plan's Failure paths,
-   Consumers and Lifecycle sections and check them against the code. File
-   each gap as a finding with `severity`, `text`, `file` and `line`.
-   - For each Failure paths row, find the code that leaves the stated state
-     and the recovery. File a finding when either is missing, or when the
-     destructive step runs before its check.
-   - For each Consumers entry, run the stated search. File a finding for a
-     reader the diff changes that the list omits.
-   - For a `changes/lifecycle/v1` record, read its text. Check that every
-     transition in the table has one owner in the code, that no `_ =>` arm
-     covers a state enum the record names, that a test exists for each
-     crash point, and that the landed `doc` matches the record.
+4. When the review belongs to a change that has a plan, read the plan and
+   check what it says against the code. The change's `links` or its brief
+   name the plan. File each gap as a finding, with `file` and `line`.
+   - For each failure the plan names, find the code that leaves the stated
+     state and the recovery. File a finding when either is missing, or when
+     a destructive step runs before its check.
+   - Search for the readers of what the diff changes. File a finding for a
+     reader that the diff breaks.
+   - For each test the plan promises, find the test and check that it would
+     fail without the change.
 
 `board -C <board> review post --report /reviews/<id>/report --pr <url>`
 comments a report on a pull request with gh and sets the report's `source`
