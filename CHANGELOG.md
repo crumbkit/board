@@ -2,12 +2,30 @@
 
 ## Unreleased
 
-- Upgrade every machine that shares a board before any of them uses Board on
-  it again. The first plans or artifacts command of this release in a board,
-  even one that only reads, refreshes that plugin's schemas there. Board
-  0.1.12 still runs on the board, with the warning
-  `board::plugin::schema_newer`, but it can miss questions, ask the owner
-  again and withdraw a question nobody answered:
+- Upgrade every computer that shares a board before any of them works on the
+  board again:
+  - On every computer that shares the board, stop the agents and autosync,
+    then run `board sync` once.
+  - Install this release on one of them. Before any `plans` command runs
+    there, raise the board's `min_board` to this release, `<version>` below,
+    and sync at once:
+
+    ```bash
+    board -C <board> get /.board/board | jq '.min_board.version = "<version>"' | board -C <board> put /.board/board && board -C <board> sync
+    ```
+
+  - Install this release on each of the others, then run `board sync` there.
+
+  Once a computer's copy of the board holds the raise, Board 0.1.12 refuses
+  every write to it and says what to install. The next `board sync` of 0.1.12
+  brings the raise in, and every later one is refused until the upgrade. To go
+  back to 0.1.12, first lower `min_board` with the same command while this
+  release is installed, because 0.1.12 cannot lower it.
+
+  Without the raise, Board 0.1.12 still writes to the board, with the warning
+  `board::plugin::schema_newer` once a plans or artifacts command of this
+  release has refreshed that plugin's schemas there. It can then miss
+  questions, ask the owner again and withdraw a question nobody answered:
   - `plans open` and `plans waiting` count a question asked without a session
     or a person only as unreadable, and `plans open --path <project>` leaves
     out every question in `/questions/`, where this release files them.
@@ -17,9 +35,10 @@
     `/questions/` when the same words were answered there about something
     else.
   - `plans answer` and `plans withdraw` refuse a question in `/questions/`.
-  - After this release runs `board plugin enable` for the plans, artifacts or
-    projects plugin, Board 0.1.12 can refuse that plugin's commands with
-    `board::plugin::schema_differs` or `board::plugin::schema_missing`.
+
+  After this release runs `board plugin enable` for the plans, artifacts or
+  projects plugin, Board 0.1.12 can refuse that plugin's commands with
+  `board::plugin::schema_differs` or `board::plugin::schema_missing`.
 - The plans plugin, at 0.2.0, ships as the Starlark folder `plugins/plans/`
   in place of the Rust crate `board-plugin-plans`. Records already stored
   stay where they are and stay valid.
