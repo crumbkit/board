@@ -24,8 +24,8 @@ test('with nothing to add the tree beneath comes back unchanged', () => {
 test('the parts sit in slot order whichever mod draws first, with a bar between sections', () => {
   const waiting = joinBand(ENGINE, [part(SLOT.waiting, 'Questions 3')])
   const state = joinBand(waiting, [part(SLOT.state, 'Board personal')])
-  const all = joinBand(state, [part(SLOT.controls, 'Rules 5'), part(SLOT.ready, 'Ready to land 2')])
-  expect(row(all)).toEqual([SLOT.state, '|', SLOT.controls, SLOT.ready, SLOT.waiting])
+  const all = joinBand(state, [part(SLOT.controls, 'Rules 5')])
+  expect(row(all)).toEqual([SLOT.state, '|', SLOT.controls, SLOT.waiting])
 })
 
 test('a part replaces the part of the same slot, so a mod drawn twice shows once', () => {
@@ -47,11 +47,11 @@ test('the lines a mod adds follow the row, and a tree that is not a band is kept
 
 test('the band rows keep one band, the one with the most parts, and pass other plugins\' rows unchanged', () => {
   const other = { plugin: 'turn-band', tree: { type: 'Text', children: ['Last turn: 4s'] } as RenderElement }
-  const ready = { plugin: 'board-plans', tree: joinBand(ENGINE, [part(SLOT.ready, 'Ready to land 2')]) }
-  const both = { plugin: 'board-rules', tree: joinBand(ready.tree, [part(SLOT.controls, 'Rules 5')]) }
-  expect(oneBand([other, ready, both])).toEqual([other, both])
+  const waiting = { plugin: 'board-plans', tree: joinBand(ENGINE, [part(SLOT.waiting, 'Questions 3')]) }
+  const both = { plugin: 'board-rules', tree: joinBand(waiting.tree, [part(SLOT.controls, 'Rules 5')]) }
+  expect(oneBand([other, waiting, both])).toEqual([other, both])
   expect(oneBand([both, other, { ...both, plugin: 'board-plans' }])).toEqual([both, other])
-  expect(oneBand([other, ready])).toEqual([other, ready])
+  expect(oneBand([other, waiting])).toEqual([other, waiting])
 })
 
 test('a mod draws into a Board mod\'s row and not into another plugin\'s row', () => {

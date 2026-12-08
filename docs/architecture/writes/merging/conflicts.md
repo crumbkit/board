@@ -47,9 +47,8 @@ conflict, then merge each other's work, therefore stay at one record.
 | merge tree built | a conflict record's path holds one side's blob | the record's `kept` names that side | sync |
 | conflict found | no record at its path | record written | sync |
 | checking | git state reports a merge, rebase, cherry-pick or revert | refused (`board::sync::merging`) | a person finishes or aborts it |
-| note write | sync refused `merging` | write fails with `notes::board::refused` (`code` field `board::sync::merging`) | a person finishes or aborts the operation, then writes again |
 | task write | sync refused `merging` | the put refuses, and the write fails with `tasks::board::refused` (`code` field `board::put::locked`) | a person finishes or aborts the operation, then writes again |
-| `notes.daily` | sync refused `merging` | the note is returned as the clone holds it, with `unsynced` set to `board::sync::merging` | a person finishes or aborts the operation |
+| `tasks.available` | sync refused `merging` | the tasks are listed as the clone holds them, and `unsynced` names the repository with the `code` `board::sync::merging` | a person finishes or aborts the operation |
 
 Every decision above is made while the merge tree is built in memory, before
 integrate writes a file, so the clone is left as [merging.md](../merging.md) describes it after a kill.

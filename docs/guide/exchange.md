@@ -95,8 +95,8 @@ A sample boundary that covers the team board:
 ## The sender's copies
 
 The sender keeps a copy of each request it sends in its own repository, at
-`/exchange/sent/<id>.md`. When a reply arrives, the sender checks it with the
-action `exchange.receive`, then copies it to
+`/exchange/sent/<id>.md`. When a reply arrives, the sender checks it with
+`boundary.check`, with `to` naming its own board, then copies it to
 `/exchange/sent/<id>/replies/<reply id>.md`. A reply that fails the check is
 not copied; the sender records a question for the owner that gives only the
 code.

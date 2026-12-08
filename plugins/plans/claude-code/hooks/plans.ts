@@ -27,8 +27,8 @@ export function refused(stdout: string): string | null {
 export const failure = (exitCode: number, stdout: string, stderr: string): string =>
   refused(stdout) ?? `exit ${exitCode} ${stderr.trim().slice(0, 500)}`.trim()
 
-/** What `board --json call plans.answer` returned: the answer's path, and the change it attached the answer to. */
-export type Answered = { answer?: string; attached?: { change: string; refused?: string } }
+/** What `board --json call plans.answer` returned: the answer's path. */
+export type Answered = { answer?: string }
 
 /** Reads `board --json call plans.answer`'s output; empty when it printed no call report. */
 export function parseAnswered(stdout: string): Answered {
