@@ -1,0 +1,2090 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "tasks",
+  "former_names": [
+    "notes"
+  ],
+  "version": "0.7.0",
+  "description": "Checks for an open task that covers a bug or feature, then claims and closes it. Use it before that work, to add a task, or when the person asks to sweep or go through their tasks or to-do list.",
+  "metadata": {
+    "area": "planning"
+  },
+  "types": [
+    "tasks/task/v2",
+    "tasks/task/v3",
+    "notes/repo/v1",
+    "tasks/focus/v1",
+    "tasks/queue/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "available",
+      "description": "List the open tasks that can be started now, then those due within 7 days, the stale ones, those an owner holds and those without a context, from the repos the caller's remote chooses, at the commits their mounts pin. `tasks.sync` fetches newer ones.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Which tasks to list.",
+        "properties": {
+          "context": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "Only tasks that belong to this record, such as /projects/garden.md: those whose context names it or a project under it, and those stored under its folder."
+          },
+          "tag": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "Only tasks with this tag of where they can be done, such as errands."
+          },
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "One repo's tasks: / for the board's own tree, or a notes repo's mount path such as /repos/notes-personal; the caller's git remote chooses the repos when left out."
+          },
+          "remote": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A git remote, or owner/name, to choose the repos by in place of the origin of the directory board was started in."
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$",
+            "description": "With program, person and agent, the owner: only tasks it holds or nobody holds, and in held the ones it holds that are not available. The owner's session, by its local_ id."
+          },
+          "program": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "The program that holds the task, such as claude-code."
+          },
+          "person": {
+            "type": "string",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "description": "The person who holds the task, such as ana."
+          },
+          "agent": {
+            "type": "string",
+            "x-board-prose": true,
+            "description": "The name of the agent that holds the task, such as inbox foundation builder."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Each section holds at most 100 tasks, by repo and title, and `total` counts them all.",
+        "properties": {
+          "available": {
+            "$ref": "#/$defs/Section",
+            "description": "Open, undeferred and unblocked."
+          },
+          "due_soon": {
+            "$ref": "#/$defs/Section",
+            "description": "Due within 7 days or overdue."
+          },
+          "stale": {
+            "$ref": "#/$defs/Section",
+            "description": "Neither available nor deferred, and not reviewed for 14 days."
+          },
+          "held": {
+            "$ref": "#/$defs/Section",
+            "description": "Held by the owner given, and not available."
+          },
+          "without_context": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Tasks that name no record they belong to; at most 20 are listed.",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "A task.",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "format": "board-path",
+                      "pattern": "^/"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "title"
+                  ]
+                },
+                "description": "The first of them."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "tasks",
+              "total"
+            ]
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "The repos read."
+          },
+          "cross_repo": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "after": {
+                  "type": "string"
+                },
+                "parent": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Each `after` or `parent`, as written, that names a task in another repo, which is not followed."
+          }
+        },
+        "required": [
+          "available",
+          "due_soon",
+          "stale",
+          "held",
+          "without_context",
+          "repos",
+          "cross_repo"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          },
+          "Subtasks": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How many tasks are under one, open and in every status.",
+            "properties": {
+              "open": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "open",
+              "total"
+            ]
+          },
+          "SweptTask": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "An open task. `blocked_by` holds its `after` targets that are not done, then the open tasks nearest under it, and `waiting` counts the open tasks that wait on it. `refs` holds its first 10 refs, and `refs_total` counts them.",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "path": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "title": {
+                "type": "string"
+              },
+              "due": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "defer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reviewed": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "context": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "description": "The records it belongs to, as paths in this board; one outside its repo is a foreign ref."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Where it can be done."
+              },
+              "owner": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Actor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "blocked_by": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "description": "What it waits on."
+              },
+              "waiting": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subtasks": {
+                "$ref": "#/$defs/Subtasks"
+              },
+              "tree_path": {
+                "type": "string",
+                "description": "The file names from its tree's root to it, joined by /."
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "description": "Its first refs."
+              },
+              "refs_total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "repo",
+              "path",
+              "title",
+              "due",
+              "defer",
+              "reviewed",
+              "context",
+              "tags",
+              "owner",
+              "blocked_by",
+              "waiting",
+              "parent",
+              "subtasks",
+              "tree_path",
+              "refs",
+              "refs_total"
+            ]
+          },
+          "Section": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Some tasks, and how many there are.",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/SweptTask"
+                },
+                "description": "At most 100."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "tasks",
+              "total"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "next",
+      "description": "List the first tasks of the ranked queue at /queue that can be started now, each with its rank, the goal it advances and why it ranks there. Finished, held, blocked and deferred tasks are skipped and counted.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "How many tasks to list, and of which context.",
+        "properties": {
+          "context": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "Only tasks that belong to this record, as tasks.available reads it."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 5,
+            "description": "The most tasks to list, 5 when left out."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The tasks to do next. `total` counts every queued task that can be started now.",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "A queued task.",
+              "properties": {
+                "rank": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Its place in the queue, from 1."
+                },
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "goal": {
+                  "type": "string",
+                  "description": "The id of the goal it advances, as /focus lists it."
+                },
+                "why": {
+                  "type": "string",
+                  "description": "Why it ranks here."
+                },
+                "due": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "rank",
+                "path",
+                "title",
+                "goal",
+                "why",
+                "due"
+              ]
+            },
+            "description": "In the queue's order."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How many queued tasks were passed over, and why: `unreadable` names no task Board can read, and `other_context` does not belong to the context given.",
+            "properties": {
+              "finished": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "held": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "blocked": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "deferred": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unreadable": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "other_context": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "finished",
+              "held",
+              "blocked",
+              "deferred",
+              "unreadable",
+              "other_context"
+            ]
+          }
+        },
+        "required": [
+          "tasks",
+          "total",
+          "skipped"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "tree",
+      "description": "List one task's tree, or with --root true every top-level tree in the repos the caller's remote chooses, at the commits their mounts pin.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The tree to list: one task's, or every top-level task's in the repos in scope.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task whose tree to list, such as /tasks/ship-flows-editor.md."
+          },
+          "root": {
+            "type": "boolean",
+            "description": "Whether to list every top-level task of the repos in scope, with those under it."
+          },
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "One repo's tasks: / for the board's own tree, or a notes repo's mount path such as /repos/notes-personal; the caller's git remote chooses the repos when left out."
+          },
+          "remote": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A git remote, or owner/name, to choose the repos by in place of the origin of the directory board was started in."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "With --path, `tree`. With --root true, `roots` holds at most 100 top-level tasks, open ones first and then by title, and `total` counts them all.",
+        "properties": {
+          "tree": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TreeNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/TreeNode"
+            },
+            "description": "The top-level trees."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "The repos read."
+          },
+          "cycles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "The tasks where a loop of parents was cut."
+          },
+          "cross_repo": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "after": {
+                  "type": "string"
+                },
+                "parent": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Each `after` or `parent`, as written, that names a task in another repo, which is not followed."
+          }
+        },
+        "required": [
+          "tree",
+          "roots",
+          "total",
+          "repos",
+          "cycles",
+          "cross_repo"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          },
+          "Subtasks": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How many tasks are under one, open and in every status.",
+            "properties": {
+              "open": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "open",
+              "total"
+            ]
+          },
+          "TreeNode": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "A task, with those under it by title.",
+            "properties": {
+              "path": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "done",
+                  "dropped"
+                ]
+              },
+              "kind": {
+                "type": "string"
+              },
+              "brief": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "owner": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Actor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "blocked_by": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "description": "What it waits on."
+              },
+              "subtasks": {
+                "$ref": "#/$defs/Subtasks"
+              },
+              "tree_path": {
+                "type": "string"
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "description": "Its first 10 refs."
+              },
+              "refs_total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TreeNode"
+                },
+                "description": "The tasks whose parent it is."
+              }
+            },
+            "required": [
+              "path",
+              "title",
+              "status",
+              "kind",
+              "brief",
+              "owner",
+              "blocked_by",
+              "subtasks",
+              "tree_path",
+              "refs",
+              "refs_total",
+              "children"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "add",
+      "description": "Write a new open task to tasks/<slug>.md in the repo the caller's remote routes to, and say in `about` which repo took it. --context names each record the task belongs to and is needed; --repo / needs --reason. It sets reviewed and pushes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A new open task, and the fields it starts with.",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "x-board-prose": true,
+            "description": "The task's title, which names its file once and for all."
+          },
+          "text": {
+            "type": "string",
+            "x-board-prose": true,
+            "description": "The task's prose, written as its body."
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "Each record the task belongs to, such as /projects/garden.md, by its path in this board; at least one. A record outside the task's repo is stored as a foreign ref."
+          },
+          "due": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "The date, YYYY-MM-DD, the task is due by."
+          },
+          "defer": {
+            "type": "string",
+            "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2}|not-today|not-this-week|soon|someday)$",
+            "description": "A date, YYYY-MM-DD, or a horizon from today: not-today (1 day), not-this-week (6), soon (20) or someday (90). The task is written with the date."
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "The paths, in the task's own repo, of the tasks it waits on, such as /tasks/agree-scope.md."
+          },
+          "repeat": {
+            "type": "string",
+            "pattern": "^(daily|weekdays|weekly-(mon|tue|wed|thu|fri|sat|sun)|monthly-([1-9]|[12][0-9]|3[01])|annually-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))$",
+            "description": "When it comes back once done: daily, weekdays, weekly-mon, monthly-15 or annually-10-25."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "Whether a missed day of a repeating task is dropped."
+          },
+          "from_hour": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23,
+            "description": "The hour of the person's day, 0 to 23, the task is available from."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "description": "Tags of where it can be done, such as errands."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "project"
+            ],
+            "description": "task, as when left out. project is refused: a project is a projects/project/v1 record, which board projects new writes."
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "maxItems": 100,
+            "description": "The board paths, in the task's own repo, of the records and files the task names, such as /exchange/sent/20261122T0329Z-lead-scope.md."
+          },
+          "brief": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The board path, in the task's own repo, of a project's brief, such as /projects/flows/README.md."
+          },
+          "parent": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The board path, in the task's own repo, of the task it is part of, such as /tasks/ship-flows-editor.md."
+          },
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repo to write the task to: / for the board's own tree, which needs reason, or a notes repo's mount path; the caller's git remote chooses it when left out."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "x-board-prose": true,
+            "description": "Why a task given repo / belongs with this board, such as a queue item; repo / needs it, and one that is only spaces is missing. It is printed in the output's about and stored nowhere, and ignored for any other repo."
+          },
+          "remote": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A git remote, or owner/name, to choose the repos by in place of the origin of the directory board was started in."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The new task.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repo that holds it."
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The task."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "dropped"
+            ]
+          },
+          "defer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "The records it belongs to, as paths in this board; one outside its repo is a foreign ref."
+          },
+          "about": {
+            "type": "string",
+            "description": "Which repo holds the task, and why."
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "status",
+          "defer",
+          "owner",
+          "reviewed",
+          "context",
+          "about"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "writes": [
+          "tasks/task/v3"
+        ]
+      },
+      "timeout": 30
+    },
+    {
+      "name": "edit",
+      "description": "Replace a task's body, the records it belongs to, or both, and set reviewed. Every other byte stays.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task and what to replace; what is left out stays.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task's path in the board, such as /tasks/call-the-bank.md or /repos/personal/tasks/x.md."
+          },
+          "text": {
+            "type": "string",
+            "x-board-prose": true,
+            "description": "The new body; an empty text removes it."
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "minItems": 1,
+            "description": "Every record the task belongs to, replacing those it names, by path in this board."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task as written.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repo that holds it."
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The task."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "dropped"
+            ]
+          },
+          "defer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "The records it belongs to, as paths in this board; one outside its repo is a foreign ref."
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "status",
+          "defer",
+          "owner",
+          "reviewed",
+          "context"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "claim",
+      "description": "Claim an open task for an owner, refused when another owner holds it. It sets reviewed.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task to claim, and who claims it.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task's path in the board, such as /tasks/call-the-bank.md or /repos/personal/tasks/x.md."
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$",
+            "description": "The session that holds the task, by its local_ id."
+          },
+          "program": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "The program that holds the task, such as claude-code."
+          },
+          "person": {
+            "type": "string",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "description": "The person who holds the task, such as ana."
+          },
+          "agent": {
+            "type": "string",
+            "x-board-prose": true,
+            "description": "The name of the agent that holds the task, such as inbox foundation builder."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task as written.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repo that holds it."
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The task."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "dropped"
+            ]
+          },
+          "defer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "status",
+          "defer",
+          "owner",
+          "reviewed"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "done",
+      "description": "Mark a task done, or defer a repeating one to its next occurrence; a task done already is left as it is, with outcome already_done. It sets reviewed.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task to mark done.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task's path in the board, such as /tasks/call-the-bank.md or /repos/personal/tasks/x.md."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task as written.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repo that holds it."
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The task."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "dropped"
+            ]
+          },
+          "defer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "already_done"
+            ],
+            "description": "already_done when the task was done and nothing was written; left out otherwise."
+          },
+          "line": {
+            "type": "string",
+            "description": "What `outcome` means, in a sentence."
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "status",
+          "defer",
+          "owner",
+          "reviewed"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "defer",
+      "description": "Defer a task until a date or a horizon from today, written as a date. It sets reviewed.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task to defer, and until when.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task's path in the board, such as /tasks/call-the-bank.md or /repos/personal/tasks/x.md."
+          },
+          "until": {
+            "type": "string",
+            "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2}|not-today|not-this-week|soon|someday)$",
+            "description": "A date, YYYY-MM-DD, or a horizon from today: not-today (1 day), not-this-week (6), soon (20) or someday (90). The task is written with the date."
+          }
+        },
+        "required": [
+          "path",
+          "until"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task as written.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repo that holds it."
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The task."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "dropped"
+            ]
+          },
+          "defer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "status",
+          "defer",
+          "owner",
+          "reviewed"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "drop",
+      "description": "Mark a task dropped. It sets reviewed.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task to drop.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task's path in the board, such as /tasks/call-the-bank.md or /repos/personal/tasks/x.md."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task as written.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repo that holds it."
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The task."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "dropped"
+            ]
+          },
+          "defer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "status",
+          "defer",
+          "owner",
+          "reviewed"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "reviewed",
+      "description": "Mark a task reviewed today.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task looked at.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task's path in the board, such as /tasks/call-the-bank.md or /repos/personal/tasks/x.md."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task as written.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repo that holds it."
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The task."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "dropped"
+            ]
+          },
+          "defer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "status",
+          "defer",
+          "owner",
+          "reviewed"
+        ],
+        "$defs": {
+          "Actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who holds a task: the session, the program, the person and the agent's name, each when known.",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "person": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              }
+            },
+            "minProperties": 1
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "move",
+      "description": "Set a task's parent to another task in its repo, or clear it with none, refused when the parent is the task or under it. It changes nothing else.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task to move, and its new parent.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task's path in the board, such as /tasks/call-the-bank.md or /repos/personal/tasks/x.md."
+          },
+          "parent": {
+            "type": "string",
+            "pattern": "^(none|/.*\\.md)$",
+            "description": "The new parent's path in the board, in the task's own repo, such as /tasks/ship-flows-editor.md, or none to clear it."
+          }
+        },
+        "required": [
+          "path",
+          "parent"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task as moved.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The parent given, or null once cleared."
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "parent"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "ref",
+      "description": "Add a record or file in a tasks/task/v3 task's own repository to the end of its refs, or remove one, refused when the path holds nothing or is reached through a mount. It sets reviewed, and writes nothing when the refs stay as they were.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task whose refs to change, the path to add and the path to remove.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$",
+            "description": "The task's path in the board, such as /tasks/call-the-bank.md or /repos/personal/tasks/x.md."
+          },
+          "add": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The board path, in the task's own repo, of a record or file to add to the end of refs, such as /exchange/sent/20261122T0329Z-lead-scope.md; one already there stays where it is."
+          },
+          "remove": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The board path of an entry to remove from refs."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task's refs.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "Every ref, as paths in this board."
+          },
+          "unchanged": {
+            "type": "boolean",
+            "description": "Whether nothing changed, so nothing was written."
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "refs",
+          "unchanged"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "sync",
+      "description": "Merge each notes repo with its remote and push it, then move this board's mount to it. A repo that fails is listed with its code, and the others go on. No other call fetches or pushes.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Which repos to sync, and whether to push.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "One notes repo, by its mount path such as /repos/notes-personal; the caller's git remote chooses the repos when left out."
+          },
+          "remote": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A git remote, or owner/name, to choose the repos by in place of the origin of the directory board was started in."
+          },
+          "push": {
+            "type": "boolean",
+            "description": "Whether to push, true when left out; false fetches and merges alone."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The notes repos synced.",
+        "properties": {
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "A notes repo.",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Board's code for why it was not synced or its mount not moved; null when both were."
+                }
+              },
+              "required": [
+                "repo",
+                "code"
+              ]
+            },
+            "description": "By path."
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many have a code."
+          }
+        },
+        "required": [
+          "repos",
+          "failed"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {},
+      "timeout": 300
+    },
+    {
+      "name": "migrate",
+      "description": "List each tasks/task/v2 task that is not a project and the tasks/task/v3 record it becomes, and with --yes rewrite them, one commit for each 500 tasks of a repo; refused while a v2 project task remains.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Which repo's v2 tasks to list, and whether to rewrite them.",
+        "properties": {
+          "yes": {
+            "type": "boolean",
+            "description": "Rewrite the tasks listed; without it, list them and write nothing."
+          },
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "One repo alone, / or a notes repo's mount path, of which --yes rewrites the first 500 tasks in one commit; every repo, and every task, when left out."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The v2 tasks.",
+        "properties": {
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "One repo's v2 tasks.",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "A v2 task and the v3 record it becomes.",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "format": "board-path",
+                        "pattern": "^/"
+                      },
+                      "record": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "record"
+                    ]
+                  },
+                  "description": "At most 100, by path."
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "wrote": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many were rewritten."
+                },
+                "refused": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "description": "Why the rest were not.",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "repo",
+                "tasks",
+                "total",
+                "wrote",
+                "refused"
+              ]
+            },
+            "description": "/ first."
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "At most 20 v2 project tasks, which stay v2."
+          },
+          "projects_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "wrote": {
+            "type": "boolean"
+          },
+          "unchanged": {
+            "type": "boolean",
+            "description": "Whether no v2 task was found."
+          }
+        },
+        "required": [
+          "repos",
+          "projects",
+          "projects_total",
+          "wrote",
+          "unchanged"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 600
+    }
+  ],
+  "programs": {
+    "get": {
+      "program": "board",
+      "args": [
+        "get",
+        "--json",
+        "--fields",
+        "location",
+        {
+          "name": "path",
+          "kind": "path"
+        }
+      ]
+    },
+    "sync": {
+      "program": "board",
+      "args": [
+        "sync",
+        "--json"
+      ],
+      "directory": "clone",
+      "timeout": 10
+    },
+    "fetch": {
+      "program": "board",
+      "args": [
+        "sync",
+        "--no-push",
+        "--json"
+      ],
+      "directory": "clone",
+      "timeout": 10
+    },
+    "pin": {
+      "program": "board",
+      "args": [
+        "mount",
+        "update",
+        "--json",
+        {
+          "name": "mount",
+          "kind": "path"
+        }
+      ],
+      "timeout": 10
+    }
+  }
+}

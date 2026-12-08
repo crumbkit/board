@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::records::BOARDS;
 use crate::scan::Finding;
 
 /// The status file and the log, in the state directory.
@@ -277,6 +278,7 @@ pub(crate) fn task(host: &dyn Host, entry: &Entry, before: Option<&Entry>) -> Op
             json!({
                 "title": title(&entry.name),
                 "text": body(entry),
+                "context": [format!("{BOARDS}{}", entry.name)],
                 "repo": "/",
                 "reason": "a failing sync of a board on this Mac belongs with that Mac's board",
             }),
@@ -290,7 +292,7 @@ pub(crate) fn task(host: &dyn Host, entry: &Entry, before: Option<&Entry>) -> Op
                 .then(|| rewrite(host, &open.path, &open.blob, &body(entry)))
                 .flatten()
         }
-        (false, Some(open)) => called("done", json!({"path": open.path, "push": false})),
+        (false, Some(open)) => called("done", json!({"path": open.path})),
         (false, None) => None,
     }
 }

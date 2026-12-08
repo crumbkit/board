@@ -8,7 +8,6 @@ members = [
     "crates/board-plugin-autosync",
     "crates/board-plugin-runtime",
     "crates/board-plugin-runs",
-    "crates/board-plugin-tasks",
     "crates/board-plugins",
     "crates/board-repos",
     "crates/board-scenario",
@@ -43,7 +42,6 @@ board-search = { path = "crates/board-search", version = "0.0.0" }
 board-plugin-autosync = { path = "crates/board-plugin-autosync", version = "0.0.0" }
 board-plugin-runtime = { path = "crates/board-plugin-runtime", version = "0.0.0" }
 board-plugin-runs = { path = "crates/board-plugin-runs", version = "0.0.0" }
-board-plugin-tasks = { path = "crates/board-plugin-tasks", version = "0.0.0" }
 board-plugins = { path = "crates/board-plugins", version = "0.0.0" }
 board-scenario = { path = "crates/board-scenario", version = "0.0.0" }
 board-tree = { path = "crates/board-tree", version = "0.0.0" }

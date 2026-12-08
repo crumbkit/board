@@ -1,20 +1,11 @@
-//! What `add` says about where a task went: the remote its repo pushes
-//! to, whether the call pushed it off this Mac, and the sentence that
-//! says both; the reason `--repo /` needs; and the commands its routing
-//! refusals give, each run as printed.
+//! What `add` says about where a task went, the reason `--repo /` needs,
+//! and the commands its routing refusals give, each run as printed.
 
-use super::write::write_hook;
 use super::*;
 
 const EXAMPLE_ORG: &str = "git@github.com:example-org/home.git";
 /// A remote that holds a token, which no sentence may show.
 const TOKENED: &str = "https://someone:not-a-real-token@github.com/example-org/home.git";
-
-/// The remote of the notes repo `name`, as its clone's origin names it.
-fn remote_of(tasks: &Tasks, name: &str) -> String {
-    let remote = tasks.beside.path().join(format!("{name}.git"));
-    remote.to_str().unwrap().to_owned()
-}
 
 /// The words of `command` as a POSIX shell splits them, for the plain and
 /// single-quoted words a hint prints.
@@ -104,68 +95,18 @@ fn a_board_that_enables_only_tasks_admits_a_notes_repo_record_and_routes_a_task_
 }
 
 #[test]
-fn a_task_pushed_to_a_notes_repo_names_the_remote_and_has_left_this_mac() {
-    let tasks = Tasks::new();
-    tasks.mounted();
-    let output = tasks
-        .call("add", &["--title", "Ship it", "--remote", EXAMPLE_ORG])
-        .unwrap();
-    let remote = remote_of(&tasks, "work");
-    assert_eq!(
-        (&output["remote"], &output["leaves_this_mac"]),
-        (&json!(remote), &json!(true))
-    );
-    assert_eq!(
-        output["about"],
-        format!("Wrote /repos/work/tasks/ship-it.md to /repos/work and pushed it to {remote}.")
-    );
-}
-
-#[test]
-fn a_task_whose_push_fails_has_not_left_this_mac_and_the_sentence_gives_the_code() {
-    let tasks = Tasks::new();
-    tasks.mounted();
-    let hook = tasks.beside.path().join("work.git/hooks/pre-receive");
-    write_hook(&hook);
-    let output = tasks
-        .call("add", &["--title", "Ship it", "--remote", EXAMPLE_ORG])
-        .unwrap();
-    let code = output["unpushed"].as_str().unwrap();
-    assert_eq!(
-        (&output["remote"], &output["leaves_this_mac"]),
-        (&json!(remote_of(&tasks, "work")), &json!(false))
-    );
-    assert_eq!(
-        output["about"],
-        format!(
-            "Wrote /repos/work/tasks/ship-it.md to /repos/work, but the push failed with {code}, \
-             so the task is only on this Mac until the next sync."
-        )
-    );
-}
-
-#[test]
 fn repo_root_without_a_reason_is_refused_naming_the_personal_repo_and_with_one_is_written() {
     let tasks = Tasks::new();
     tasks.mounted();
     let refused = tasks.refused("add", &["--title", "Queue it", "--repo", "/"]);
     assert_eq!(refused["code"], "tasks::repo::reason_needed");
-    let remote = remote_of(&tasks, "personal");
-    assert_eq!(
-        (&refused["fields"]["personal"], &refused["fields"]["remote"]),
-        (&json!("/repos/personal"), &json!(remote))
-    );
-    let message = refused["message"].as_str().unwrap();
-    assert!(
-        message.contains(&format!("/repos/personal, which pushes to {remote}")),
-        "{message}"
-    );
+    assert_eq!(refused["fields"]["personal"], "/repos/personal");
     let hinted = commands(&tasks, &refused);
     assert_eq!(
         hinted,
         [
-            "board tasks add --title='Queue it' --repo /repos/personal",
-            "board tasks add --title='Queue it' --repo / --reason '<why it belongs with this \
+            "board tasks add --title='Queue it' --context /projects/garden.md --repo /repos/personal",
+            "board tasks add --title='Queue it' --context /projects/garden.md --repo / --reason '<why it belongs with this \
              board>'",
         ]
     );
@@ -179,19 +120,11 @@ fn repo_root_without_a_reason_is_refused_naming_the_personal_repo_and_with_one_i
         "a queue item for the lead",
     ];
     let output = tasks.call("add", &flags).unwrap();
-    assert_eq!(
-        (
-            &output["path"],
-            &output["remote"],
-            &output["leaves_this_mac"]
-        ),
-        (&json!("/tasks/queue-it.md"), &Value::Null, &json!(false))
-    );
+    assert_eq!(output["path"], "/tasks/queue-it.md");
     assert_eq!(
         output["about"],
-        "Wrote /tasks/queue-it.md to this board's own tree. tasks add does not push it, so it \
-         stays on this Mac unless something else pushes this board. The reason given: a queue \
-         item for the lead."
+        "Wrote /tasks/queue-it.md to this board's own tree. It leaves this computer when this \
+         board is pushed. The reason given: a queue item for the lead."
     );
     assert!(!tasks.read("tasks/queue-it.md").contains("queue item"));
 }
@@ -201,10 +134,7 @@ fn repo_root_without_a_reason_in_a_board_with_no_personal_repo_names_none() {
     let tasks = Tasks::new();
     let refused = tasks.refused("add", &["--title", "Queue it", "--repo", "/"]);
     assert_eq!(refused["code"], "tasks::repo::reason_needed");
-    assert_eq!(
-        (&refused["fields"]["personal"], &refused["fields"]["remote"]),
-        (&Value::Null, &Value::Null)
-    );
+    assert_eq!(refused["fields"]["personal"], Value::Null);
     let hinted = commands(&tasks, &refused);
     assert_eq!(hinted.len(), 1, "{hinted:?}");
     let output = ran(&tasks, &printed(&refused)[0], tasks.outside.path());
@@ -217,23 +147,12 @@ fn a_task_routed_to_the_boards_own_tree_needs_no_reason_and_says_no_notes_repo_t
     let output = tasks
         .call("add", &["--title", "Call the bank", "--remote", TOKENED])
         .unwrap();
-    assert_eq!(
-        (
-            &output["path"],
-            &output["remote"],
-            &output["leaves_this_mac"]
-        ),
-        (
-            &json!("/tasks/call-the-bank.md"),
-            &Value::Null,
-            &json!(false)
-        )
-    );
+    assert_eq!(output["path"], "/tasks/call-the-bank.md");
     assert_eq!(
         output["about"],
         "Wrote /tasks/call-the-bank.md to this board's own tree, because no notes repo covers \
-         example-org/home and the board lists no personal notes repo. tasks add does not push \
-         it, so it stays on this Mac unless something else pushes this board."
+         example-org/home and the board lists no personal notes repo. It leaves this computer \
+         when this board is pushed."
     );
     let outside = tasks.call("add", &["--title", "Buy milk"]).unwrap();
     assert!(
@@ -244,44 +163,19 @@ fn a_task_routed_to_the_boards_own_tree_needs_no_reason_and_says_no_notes_repo_t
 }
 
 #[test]
-fn the_origin_unread_hint_names_the_personal_repo_first_and_each_command_runs_as_printed() {
-    let tasks = Tasks::new();
-    tasks.mounted();
-    let checkout = tasks.checkout();
-    let refused = tasks
-        .call_with("add", &["--title", "Ship it"], 0, &checkout, "")
-        .unwrap_err();
-    assert_eq!(refused["code"], "tasks::repo::origin_unread");
-    let hinted = commands(&tasks, &refused);
-    assert_eq!(
-        hinted,
-        [
-            "board tasks add --title='Ship it' --repo /repos/personal",
-            "board tasks add --title='Ship it' --repo / --reason '<why it belongs with this \
-             board>'",
-        ]
-    );
-    let printed = printed(&refused);
-    let first = ran(&tasks, &printed[0], &checkout);
-    assert_eq!(first["path"], "/repos/personal/tasks/ship-it.md");
-    let second = ran(&tasks, &printed[1], &checkout);
-    assert_eq!(second["path"], "/tasks/ship-it.md");
-}
-
-#[test]
 fn the_ambiguous_hint_gives_a_command_for_each_candidate_and_each_runs_as_printed() {
     let tasks = Tasks::new();
     tasks.mounted();
     let covers = json!({"covers": ["example-org/home"]});
-    tasks.notes_repo("more", Some(covers), &[], true);
+    tasks.notes_repo("more", Some(covers), &[]);
     let refused = tasks.refused("add", &["--title", "Ship it", "--remote", EXAMPLE_ORG]);
     assert_eq!(refused["code"], "tasks::repo::ambiguous");
     let hinted = commands(&tasks, &refused);
     assert_eq!(
         hinted,
         [
-            "board tasks add --title='Ship it' --repo /repos/more",
-            "board tasks add --title='Ship it' --repo /repos/work",
+            "board tasks add --title='Ship it' --context /projects/garden.md --repo /repos/more",
+            "board tasks add --title='Ship it' --context /projects/garden.md --repo /repos/work",
         ]
     );
     let paths: Vec<Value> = (printed(&refused).iter())
@@ -349,19 +243,10 @@ fn a_reason_given_for_a_notes_repo_is_ignored_and_one_for_the_boards_tree_is_pri
 fn every_routing_hint_says_to_add_the_calls_other_flags() {
     let tasks = Tasks::new();
     tasks.mounted();
-    let checkout = tasks.checkout();
-    let unread = tasks
-        .call_with("add", &["--title", "Ship it"], 0, &checkout, "")
-        .unwrap_err();
     let reason = tasks.refused("add", &["--title", "Ship it", "--repo", "/"]);
-    tasks.notes_repo(
-        "more",
-        Some(json!({"covers": ["example-org/home"]})),
-        &[],
-        true,
-    );
+    tasks.notes_repo("more", Some(json!({"covers": ["example-org/home"]})), &[]);
     let ambiguous = tasks.refused("add", &["--title", "Ship it", "--remote", EXAMPLE_ORG]);
-    for refused in [unread, reason, ambiguous] {
+    for refused in [reason, ambiguous] {
         let hint = refused["recovery"]["text"].as_str().unwrap();
         assert!(hint.ends_with(", with the call's other flags"), "{hint}");
     }
@@ -371,18 +256,16 @@ fn every_routing_hint_says_to_add_the_calls_other_flags() {
 fn a_title_that_starts_with_a_dash_runs_as_printed_in_a_hint() {
     let tasks = Tasks::new();
     tasks.mounted();
-    let checkout = tasks.checkout();
-    let stdin = json!({"title": "-v is broken"}).to_string();
-    let refused = tasks
-        .call_with("add", &[], 0, &checkout, &stdin)
-        .unwrap_err();
-    assert_eq!(refused["code"], "tasks::repo::origin_unread");
+    let outside = tasks.outside.path();
+    let stdin = json!({"title": "-v is broken", "context": [GARDEN], "repo": "/"}).to_string();
+    let refused = tasks.call_with("add", &[], 0, outside, &stdin).unwrap_err();
+    assert_eq!(refused["code"], "tasks::repo::reason_needed");
     let printed = printed(&refused);
     assert!(
         printed[0].contains(" --title='-v is broken' "),
         "{printed:?}"
     );
-    let output = ran(&tasks, &printed[0], &checkout);
+    let output = ran(&tasks, &printed[0], outside);
     let path = output["path"].as_str().unwrap();
     assert!(path.starts_with("/repos/personal/tasks/"), "{path}");
 }
@@ -433,7 +316,7 @@ fn a_notes_repo_two_mounts_reach_takes_the_task_at_its_shorter_mount() {
     assert_eq!(routed["path"], "/repos/work/tasks/ship-it.md", "{routed}");
     let about = routed["about"].as_str().unwrap();
     assert!(
-        about.starts_with("Wrote /repos/work/tasks/ship-it.md to /repos/work "),
+        about.starts_with("Wrote /repos/work/tasks/ship-it.md to /repos/work. "),
         "{about}"
     );
     let personal = tasks.call("add", &["--title", "Call home"]).unwrap();
@@ -448,7 +331,7 @@ fn two_different_notes_repos_covering_the_remote_still_refuse_when_one_is_mounte
     let tasks = Tasks::new();
     tasks.mounted();
     let covers = json!({"covers": ["example-org/home"]});
-    tasks.notes_repo("more", Some(covers), &[], true);
+    tasks.notes_repo("more", Some(covers), &[]);
     let _team = mounted_twice(&tasks, &["work"]);
     let refused = tasks.refused("add", &["--title", "Ship it", "--remote", EXAMPLE_ORG]);
     assert_eq!(refused["code"], "tasks::repo::ambiguous");
@@ -537,7 +420,7 @@ fn a_direct_mount_deeper_than_the_nested_one_takes_the_task() {
 }
 
 #[test]
-fn available_reads_a_repo_two_mounts_reach_once_and_after_its_pin_moves_onto_the_others() {
+fn available_reads_a_repo_two_mounts_reach_once_when_the_direct_mount_is_behind() {
     let tasks = Tasks::new();
     tasks.mounted();
     let _team = twinned(&tasks, "work", "repos/work", ("t", "a/w"), Behind::Direct);
@@ -548,7 +431,6 @@ fn available_reads_a_repo_two_mounts_reach_once_and_after_its_pin_moves_onto_the
         .filter(|task| task["title"] == "Report")
         .collect();
     assert_eq!(report.len(), 1, "{swept}");
-    assert_eq!(swept["unsynced"], json!([]), "{swept}");
 }
 
 #[test]
@@ -580,7 +462,7 @@ fn available_and_tree_show_a_task_of_a_repo_two_mounts_reach_once() {
 }
 
 #[test]
-fn a_task_added_to_a_mount_is_written_there_with_no_foreign_reference_and_stands_for_is_refused() {
+fn a_task_added_to_a_mount_writes_nothing_in_the_calling_board_and_stands_for_is_refused() {
     let tasks = Tasks::new();
     let work = tasks.mounted();
     let output = tasks
@@ -590,7 +472,7 @@ fn a_task_added_to_a_mount_is_written_there_with_no_foreign_reference_and_stands
     let written = std::fs::read_to_string(work.join("tasks/ship-it.md")).unwrap();
     assert!(!written.contains("stands_for"), "{written}");
     assert!(!tasks.board.workdir().join("foreign").exists());
-    let input = json!({"title": "Stand in", "remote": EXAMPLE_ORG,
+    let input = json!({"title": "Stand in", "context": [GARDEN], "remote": EXAMPLE_ORG,
         "stands_for": "/repos/work/tasks/ship-it.md"});
     let refused = tasks
         .call_with(

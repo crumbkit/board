@@ -14,8 +14,6 @@ macro_rules! built_in {
             &board_plugin_autosync::Autosync,
             #[cfg(feature = "runs")]
             &board_plugin_runs::Runs,
-            #[cfg(feature = "tasks")]
-            &board_plugin_tasks::Tasks,
             $($folder,)*
         ])
     };

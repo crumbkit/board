@@ -12,12 +12,12 @@ may be on a phone, so keep each message short.
 
 ## Before you start work
 
-1. Run `board -C <board> tasks available` from the repository you work
-   in. It syncs the notes repos and shows only the tasks that are ready, so
-   it can miss a deferred or blocked task that covers the work. Then run
-   `board -C <board> tasks tree --root true`, which lists every task in
-   every status at the synced pins. Run them in that order, because
-   `tasks.tree` does not sync. Look for an open task that covers the work.
+1. Run `board -C <board> tasks sync` from the repository you work in. It
+   fetches and pushes the notes repos, and no other call does. A repo with a
+   `code` did not sync, so its tasks may be old.
+   Then run `board -C <board> tasks available`, which shows only the tasks
+   that are ready, and `board -C <board> tasks tree --root true`, which lists
+   every task in every status. Look for an open task that covers the work.
    To find tasks by their words, run
    `board -C <board> search 'type:task <words>'`, which lists the matching
    tasks of every status with their paths and titles. Search finds a
@@ -28,21 +28,22 @@ may be on a phone, so keep each message short.
    `tasks.claim --path <path> --session <your session's local_ id>` and
    finish it with `tasks.done --path <path>`. When another session holds
    the task, stop and tell the person.
-3. When none covers the work, add one with `tasks.add`.
+3. When none covers the work, add one with
+   `tasks.add --title '<title>' --context <record>`.
 4. When the work goes through a workflow, start its change with
    `workflow.start --task <path> --workflow <workflow>`.
 5. Close the task with `tasks.done --path <path>` when the work it names is
-   committed. When you are told not to push, close it with
-   `tasks.done --path <path> --push false`, which commits in the notes clone
-   and pushes nothing; a later write call pushes that commit.
+   committed, then run `board -C <board> tasks sync`, which pushes it. When
+   you are told not to push, leave that out: the commit stays in the notes
+   clone until the next sync.
 
 ## Sweep
 
-1. Run `board -C <board> tasks available` from the repository you work
-   in. Add `--context <tag>` when the person names a place, such as
-   `errands`. Tell the person once, in a line each, when `unsynced`,
-   `cross_repo` or `origin_unread` is non-empty or non-null, or `degraded` is
-   non-zero.
+1. Run `board -C <board> tasks sync`, then `board -C <board> tasks available`,
+   from the repository you work in. Add `--tag <tag>` when the person names a
+   place, such as `errands`, and `--context <record>` when they name a
+   project. Tell the person once, in a line each, when a repo did not sync or
+   `cross_repo` is not empty.
 2. Sweep `due_soon`, then `available`, then `stale`. Show a task once, even
    when two sections hold it. When a section's `total` is more than its
    tasks, say how many were left out.
@@ -58,16 +59,30 @@ may be on a phone, so keep each message short.
    6. Keep: `tasks.reviewed --path <path>`, which a stale task needs to leave
       the stale section.
 4. The sweep is complete when every task listed has an answer, or the person
-   stops. Then say how many were done, deferred and dropped.
+   stops. Run `board -C <board> tasks sync`, then say how many were done,
+   deferred and dropped.
 
-To add a task, run `board -C <board> tasks add --title '<title>'` with
-the fields the person gives; `tasks add --help` describes each flag. A task
-the person should see off this Mac goes to the personal notes repo, such as
-`--repo /repos/personal`. The board's own tree, `--repo /`, stays on this
-Mac; use it only for tasks that belong with the board, such as queue items.
-Read `about` in the output, which says where the task went, and tell the
-person when it did not leave this Mac. To point someone else at a task in a
-shared board, give the task's path and name the board that holds it.
+To add a task, run
+`board -C <board> tasks add --title '<title>' --context <record>` with the
+fields the person gives; `tasks add --help` describes each flag. `--context`
+names each record the task belongs to, such as `/projects/garden.md`, and the
+call is refused without one; `board projects list` lists the projects. A task
+the person should see on another device goes to the personal notes repo, such
+as `--repo /repos/personal`, and reaches it with `tasks sync`. Use the board's
+own tree, `--repo /`, only for tasks that belong with the board, such as queue
+items. Read `about` in the output, which says where the task went. To point
+someone else at a task in a shared board, give the task's path and name the
+board that holds it.
+
+To give tasks in `without_context` a context, run
+`tasks.edit --path <path> --context <record>` for each.
+
+## What to do next
+
+When the board ranks its work, `board -C <board> tasks next` lists the first
+tasks of `/queue` that can be started now, each with the goal it advances and
+why it ranks there. `--context <record>` keeps one project's. On
+`tasks::next::no_queue` the board ranks nothing; use `tasks available`.
 
 ## Sweep as a lead
 
@@ -75,7 +90,7 @@ An agent that coordinates other agents keeps the work it owes in tasks, not in
 its conversation, which forgets in a busy period. Use one id for yourself,
 such as your session's `local_` id as `--session`, in every call.
 
-1. At the start of each turn, run
+1. At the start of each turn, run `board -C <board> tasks sync`, then
    `board -C <board> tasks available --session <your id>`. `held` lists
    your tasks that wait, and `available` the ones you hold or may take.
 2. Before you start a task, run
@@ -83,7 +98,8 @@ such as your session's `local_` id as `--session`, in every call.
    On `tasks::task::held`, another owner has it; take another task.
 3. When a turn leaves work owed, add a task for it with `tasks.add` and claim
    it. Never hold owed work only in the conversation.
-4. Finish a task with `tasks.done`, or `tasks.drop` when it is no longer owed.
+4. Finish a task with `tasks.done`, or `tasks.drop` when it is no longer owed,
+   and end the turn with `tasks.sync`.
 5. Now and then, run `board -C <board> tasks available` without
    `--session`. A task held by a session that has ended is hidden from every
    other owner's sweep. Hand each one on by changing its `owner` line, as
@@ -98,7 +114,7 @@ projects new` (the projects skill), never with `tasks add`, which refuses
 `--kind project` with `tasks::add::project_kind`.
 
 1. When agreed work belongs to a larger goal, add it under that goal:
-   `tasks.add --title '<title>' --parent <path>`, with the path as
+   `tasks.add --title '<title>' --context <project> --parent <path>`, with the path as
    `tasks.tree` lists it, and `--brief <path>` when it has a brief.
 2. A task that needs a project another task holds lists the project in
    `after`. Never give a task a second parent.
@@ -112,28 +128,31 @@ projects new` (the projects skill), never with `tasks add`, which refuses
 5. A task names the records and files it depends on in `refs`, never as
    paths in its body: `tasks.ref --path <task> --add <path>`, and
    `--remove <path>` to drop one. A ref names a file in the task's own
-   repository only. For something in another board, send an exchange
-   message (docs/guide/exchange.md) and name your copy of it.
+   repository only. A record in another board goes in the task's context
+   instead.
 
 ## Edit
+
+`tasks.edit --path <path> --text '<new body>'` replaces the body, and
+`--context <record>`, given once for each, every context. For any other field:
 
 1. Run `board -C <board> --json get <path>`, which gives the task's `text`
    and `blob`.
 2. Change the text as the person says, keeping the frontmatter valid.
-   Change `refs` with `tasks.ref` instead, and never add a path in another
-   board.
+   Change `refs` with `tasks.ref` instead.
 3. Write it with `board -C <board> put --batch`, one JSON line on stdin:
    `{"path": "<path>", "expect": "<blob>", "text": "<new text>"}`. When
    the write is refused as stale, do what the message says, then go back to
    step 1 once.
-4. Run `tasks.reviewed --path <path>`, which pushes the edit and sets
-   `reviewed`.
+4. Run `tasks.reviewed --path <path>`, which sets `reviewed`.
 
 ## Refusals and results
 
 A refusal's or warning's message names its next step. In a sweep, tell the
 person a code once and go on to the next task. These need judgement:
 
-- `tasks::task::busy`: call again once, then tell the person.
+- `board::mount::stale` or `board::put::stale`: the task changed since the
+  board read it. Run `tasks.sync` and call again once, then tell the person.
 - `tasks::task::not_plain` or `tasks::task::not_task`: offer Edit.
-- `tasks::repo::schema_stale`: work on without the claim.
+- `tasks::add::no_context`: choose the project the work belongs to; ask the
+  person when none fits.

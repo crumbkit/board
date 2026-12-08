@@ -329,28 +329,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-tasks"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-repos",
- "board-scenario",
- "board-tree",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugins"
 version = "0.0.0"
 dependencies = [
  "board-ops",
  "board-plugin-autosync",
  "board-plugin-runs",
- "board-plugin-tasks",
  "serde_json",
  "tempfile",
  "toml",
@@ -3941,7 +3925,6 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
- "board-plugin-tasks",
  "board-plugins",
  "board-tree",
  "board-validate",
