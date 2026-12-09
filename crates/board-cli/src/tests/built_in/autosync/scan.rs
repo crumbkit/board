@@ -112,7 +112,10 @@ fn messages_too_long_for_one_round_hold_that_board_and_the_next_board_still_sync
     let held = &boards["a-long"];
     assert_eq!(held["outcome"], "scan_error", "{held}");
     assert_eq!(held["code"], "autosync::scan::failed");
-    assert!(held["message"].as_str().unwrap().contains("6000000"), "{held}");
+    assert!(
+        held["message"].as_str().unwrap().contains("6000000"),
+        "{held}"
+    );
     assert_eq!(long.remote_head(), before);
     assert_eq!(boards["b-short"]["outcome"], "synced");
     assert_eq!(short.remote_head(), new);
