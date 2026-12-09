@@ -155,15 +155,43 @@ def routed(found):
     cannot be read, since no call can then route by remote."""
     kept = [found[at] for at in once(found)]
     for repo in kept:
-        if repo["code"] == None:
-            continue
-        at = repo["root"]
-        path = logical(at, "/notes-repo")
-        clone = "the board" if at == "/" else "the clone mounted at %s" % at
-        refuse(
-            "tasks::repo::invalid_record",
-            "%s is not a valid %s record (%s), so no call can route by remote" % (path, REPO, repo["code"]),
-            "run `board -C <%s> plugin enable tasks` so it holds the schema, fix the record, then `board mount update %s`" % (clone, at),
-            fields = {"path": path, "code": repo["code"]},
-        )
+        if repo["code"] != None:
+            refuse_invalid(repo["root"], repo["code"])
     return kept
+
+def unparsed(found):
+    """Refuses when the notes-repo.json of this board, or of a mount it can
+    read, does not parse or is a link to nothing, where `found` holds the
+    notes repos `notes` gives. The index holds no record for either, so
+    `notes` leaves the repo out, although it may cover the remote a call
+    routes by. A mount Board cannot read is left to `unread`."""
+    rows = pointers()
+    roots = ["/"] + sorted([
+        path
+        for path, row in rows.items()
+        if row["type"] != None and row["body"] == None and row["degraded"] == None
+    ])
+    for at in roots:
+        if at in found:
+            continue
+        path = logical(at, "/notes-repo")
+
+        # `board.get` ends the call at a link to nothing.
+        through = rows.get(path)
+        if through != None:
+            if through["degraded"] != None:
+                refuse_invalid(at, through["degraded"])
+            continue
+        held = board.get(path)
+        if held != None and held["type"] == None:
+            refuse_invalid(at, held["degraded"])
+
+def refuse_invalid(at, code):
+    path = logical(at, "/notes-repo")
+    clone = "the board" if at == "/" else "the clone mounted at %s" % at
+    refuse(
+        "tasks::repo::invalid_record",
+        "%s is not a valid %s record (%s), so no call can route by remote" % (path, REPO, code),
+        "run `board -C <%s> plugin enable tasks` so it holds the schema, fix the record, then `board mount update %s`" % (clone, at),
+        fields = {"path": path, "code": code},
+    )

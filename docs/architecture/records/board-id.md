@@ -7,10 +7,10 @@ A board's id is 26 lowercase Crockford base32 characters that spell 128
 random bits, so the first character is 0 to 7 (`BoardId` in
 crates/board-model/src/id.rs). It holds no folder name, path or time.
 It is `board_id` in the `min_board` object of `.board/board.json`, beside
-`version` and `built` (docs/architecture/writes/minimum.md). The
-config is committed and pushed, so every clone of a board holds the same
-id. `Config::board_id` reads it, and a built-in plugin reads it through
-`Host::board_id`, or another board's through `Host::board_id_at`.
+`version` (docs/architecture/writes/minimum.md). The config is committed and
+pushed, so every clone of a board holds the same id. `Config::board_id` reads
+it, and a built-in plugin reads it through `Host::board_id`, or another
+board's through `Host::board_id_at`.
 
 A Board from before the key reads a `min_board` that holds it as one it
 cannot read. It still reads the board, and refuses every write and sync

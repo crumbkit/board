@@ -181,10 +181,12 @@ fn a_starlark_hint_given_the_plugin_names_a_command_that_parses_and_the_generic_
 }
 
 #[test]
-fn the_invalid_config_hint_offers_the_keys_a_min_board_may_hold_and_not_ids() {
+fn the_invalid_config_hint_offers_a_min_board_object_with_the_keys_it_may_hold_and_no_other() {
     let text = hint(Code::ConfigInvalid);
-    for key in ["`version`", "`built`", "`board_id`"] {
-        assert!(text.contains(key), "{key}: {text}");
+    for offered in ["`version`", "`board_id`", r#"{"version": "0.4.0"}"#] {
+        assert!(text.contains(offered), "{offered}: {text}");
     }
-    assert!(!text.contains("`ids`"), "{text}");
+    for gone in ["`ids`", "`built`", "timestamp"] {
+        assert!(!text.contains(gone), "{gone}: {text}");
+    }
 }

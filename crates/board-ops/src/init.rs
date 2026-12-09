@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use board_model::{CONFIG_TYPE, Code, LogicalPath, Source, canonical_json};
+use board_model::{BOARD_ID_KEY, CONFIG_TYPE, Code, LogicalPath, Source, canonical_json};
 use board_tree::{GitError, LOCK_WAIT, Repositories, WriteError, repository_root};
 use serde_json::json;
 
@@ -60,7 +60,7 @@ pub fn init(start: &Path) -> Result<InitReport, InitError> {
     let drawn = crate::id::draw_board_id();
     let config = match &drawn {
         Some(id) => {
-            json!({ "$type": CONFIG_TYPE, "min_board": crate::id::with_board_id(None, id) })
+            json!({ "$type": CONFIG_TYPE, "min_board": { BOARD_ID_KEY: id.to_string() } })
         }
         None => json!({ "$type": CONFIG_TYPE }),
     };

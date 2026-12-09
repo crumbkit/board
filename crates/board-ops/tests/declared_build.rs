@@ -9,9 +9,6 @@ use board_model::Code;
 use board_ops::{Board, Expect};
 use board_scenario::{Item, Scenario};
 
-/// 2026-11-13T00:00:00Z.
-const NOV_13: i64 = 1_794_528_000;
-
 fn gated(min_board: &str) -> Scenario {
     let scenario = Scenario::board();
     scenario.write(
@@ -30,8 +27,8 @@ fn gated(min_board: &str) -> Scenario {
 
 #[test]
 fn a_board_opened_plainly_is_gated_as_the_declared_build() {
-    board_ops::declare_build("0.0.0+abc123", Some(NOV_13 - 1));
-    let scenario = gated(r#""2026-11-13T00:00:00Z""#);
+    board_ops::declare_build("9.8.7+abc123");
+    let scenario = gated(r#"{"version": "9.8.8"}"#);
     let board = Board::open(scenario.workdir(), None).unwrap();
     let error = board
         .put(
@@ -41,9 +38,9 @@ fn a_board_opened_plainly_is_gated_as_the_declared_build() {
         )
         .unwrap_err();
     assert_eq!(error.code(), Code::ConfigBoardTooOld);
-    assert!(error.to_string().contains("Board 0.0.0+abc123"), "{error}");
+    assert!(error.to_string().contains("Board 9.8.7+abc123"), "{error}");
 
-    let admitting = gated(r#""2026-11-12T00:00:00Z""#);
+    let admitting = gated(r#"{"version": "9.8.7"}"#);
     let board = Board::open(admitting.workdir(), None).unwrap();
     board
         .put(

@@ -108,13 +108,15 @@ def resolved(scanned, row, stored, looked):
 
 def leads(scanned, row, path, stored, looked):
     """Whether `board.get` can read `path`, which the task of `row` names as
-    `stored`. It ends the call at a link whose target is gone and at a mount
-    that Board cannot read. Every reference of a task that is not degraded
-    resolves. For another, the pointer that `path` goes through says it, and
-    `board.refs` only when there may be a second one behind that, since it
-    takes as long as the rest of a listing."""
-    if row["degraded"] == None:
-        return True
+    `stored`. It ends the call at a link whose target is gone, at a mount
+    that Board cannot read and at a relative path or one with an empty, `.`
+    or `..` part. A task that is not degraded proves nothing, since a repo's
+    own copy of the schema may not check references. The pointer that
+    `path` goes through says it, and `board.refs` only when there may be a
+    second one behind that, since it takes as long as the rest of a
+    listing."""
+    if not path.startswith("/") or any([part in ("", ".", "..") for part in path.split("/")[1:]]):
+        return False
     at = path
     for _ in range(path.count("/")):
         if at in scanned.pointers:

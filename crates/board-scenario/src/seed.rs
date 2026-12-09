@@ -50,12 +50,12 @@ pub const NOT_REPRODUCED: [(Code, &str); 35] = [
     ),
     (
         Code::ConfigBoardTooOld,
-        "the running Board must be older than the board's min_board, by version or by build date, which is \
-         a build from source's only gate; board-ops/src/version/tests.rs names an older version and date",
+        "the running Board must be older than the board's min_board; \
+         board-ops/src/version/tests.rs names an older version",
     ),
     (
         Code::ConfigMinBoardUnreadable,
-        "the board's min_board must be a value this Board cannot read, which a newer Board wrote; \
+        "the board's min_board must be a value this Board cannot read, which a put refuses to write; \
          board-ops/src/version/tests.rs reads a key and a form it does not know",
     ),
     (
