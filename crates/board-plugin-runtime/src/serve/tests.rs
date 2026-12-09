@@ -24,7 +24,7 @@ impl Serve for Memory {
                 {"path": "/effects/a", "type": record_type, "repo": null, "degraded": null, "body": {}},
                 {"path": "/schedules/a", "type": record_type, "repo": null, "degraded": null, "body": {"summary": "a"}},
             ])),
-            Ask::Get { path } if path == "/schedules/a" => Ok(json!({
+            Ask::Get { path, .. } if path == "/schedules/a" => Ok(json!({
                 "path": path, "type": "schedules/schedule/v1", "repo": null,
                 "degraded": null, "body": {"summary": "a"}
             })),

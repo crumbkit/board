@@ -161,10 +161,11 @@ def routed(found):
 
 def unparsed(found):
     """Refuses when the notes-repo.json of this board, or of a mount it can
-    read, does not parse or is a link to nothing, where `found` holds the
-    notes repos `notes` gives. The index holds no record for either, so
-    `notes` leaves the repo out, although it may cover the remote a call
-    routes by. A mount Board cannot read is left to `unread`."""
+    read, does not parse or is a link or symbolic link to nothing, where
+    `found` holds the notes repos `notes` gives. The index holds no record
+    for any of them, so `notes` leaves the repo out, although it may cover
+    the remote a call routes by. A mount Board cannot read is left to
+    `unread`."""
     rows = pointers()
     roots = ["/"] + sorted([
         path
@@ -176,13 +177,14 @@ def unparsed(found):
             continue
         path = logical(at, "/notes-repo")
 
-        # `board.get` ends the call at a link to nothing.
+        # `board.get` ends the call at a Board link to nothing, and at a
+        # symbolic link to nothing unless asked with `dangling`.
         through = rows.get(path)
         if through != None:
             if through["degraded"] != None:
                 refuse_invalid(at, through["degraded"])
             continue
-        held = board.get(path)
+        held = board.get(path, dangling = True)
         if held != None and held["type"] == None:
             refuse_invalid(at, held["degraded"])
 

@@ -558,11 +558,9 @@ fn add_from_a_bare_repository_or_one_git_cannot_read_is_refused_and_its_twins_ar
 }
 
 /// A mounted notes repo whose notes-repo.json does not parse, or is a link
-/// to nothing, says nothing of what it covers, so no add can route by
-/// remote, nor to the personal repo. A file that is a symbolic link to
-/// nothing is refused by Board itself as the plugin reads it. An add that
-/// names its repo is written, and with the record repaired the add routes
-/// again.
+/// or a symbolic link to nothing, says nothing of what it covers, so no add
+/// can route by remote, nor to the personal repo. An add that names its
+/// repo is written, and with the record repaired the add routes again.
 #[test]
 fn add_that_routes_is_refused_while_a_notes_record_cannot_be_read_and_one_naming_its_repo_is_not() {
     let tasks = Tasks::new();

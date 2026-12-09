@@ -141,19 +141,20 @@ def named(found, name):
 
 def listed(scanned):
     """The notes repos by root, as `notes` gives them, and each mounted
-    repo among the tasks of `scanned` whose notes-repo.json does not parse,
-    which the index holds as no record."""
+    repo among the tasks of `scanned` whose notes-repo.json does not parse
+    or is a symbolic link to nothing, which the index holds as no record."""
     found = notes()
     boards = {row["board"]: True for row in scanned.rows.values()}
     for at in boards:
         if at in found or at in ("/", None):
             continue
 
-        # `board.get` ends the call at a link to nothing.
+        # `board.get` ends the call at a Board link to nothing, and at a
+        # symbolic link to nothing unless asked with `dangling`.
         through = scanned.pointers.get(at + "/notes-repo")
         if through != None and through["degraded"] != None:
             continue
-        held = board.get(at + "/notes-repo")
+        held = board.get(at + "/notes-repo", dangling = True)
         if held != None and held["type"] == None:
             found[at] = {"root": at, "code": held["degraded"], "body": {}, "blob": held["blob"]}
     return found

@@ -509,6 +509,13 @@
   - A `parent` or `after` that is a link to nothing, goes through a mount
     Board cannot read or holds `..` never ends `available`, `tree` or `next`,
     also in a notes repo whose own task schema does not check references.
+  - A notes repo whose `notes-repo.json` is a symbolic link to nothing is
+    listed with its tasks by `available`, `tree` and `next`, as 0.1.12 listed
+    it, and `tasks add` without `--repo` is refused for it with
+    `tasks::repo::invalid_record`, as 0.1.12 refused it.
+  - Starlark plugin code can call `board.get(path, dangling = True)`, which
+    gives a symbolic link to nothing as a degraded row. Without `dangling`,
+    `board.get` ends the call there as before.
 - Board no longer gives records ids, which no known board turned on.
   - `$id` is an ordinary field of a record. A type that admits other fields
     keeps it. For a type that admits none, `board put` of a JSON record drops

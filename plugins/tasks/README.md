@@ -71,8 +71,8 @@ So is `add` in a bare repository, and wherever git cannot say which
 repository the caller is in; only a directory in no repository goes on
 without a remote. `add` without `--repo` is refused with
 `tasks::repo::invalid_record` while the `notes-repo.json` of this board or of
-a mount it can read does not parse or is a link to nothing, since that repo
-may cover the remote. One clone reached through two mounts counts once.
+a mount it can read does not parse or is a link or symbolic link to nothing,
+since that repo may cover the remote. One clone reached through two mounts counts once.
 
 Every call reads a repo at the commit its mount pins, and no call but `sync`
 fetches or pushes. A write commits in the repo's clone and moves the pin.

@@ -79,8 +79,9 @@ pub enum Ask {
         glob: Option<String>,
     },
     /// `board.get`: one record, answered as one element of `Records`, or
-    /// null when nothing is at the path.
-    Get { path: String },
+    /// null when nothing is at the path. With `dangling`, a symbolic link
+    /// to nothing is answered as a degraded element rather than refused.
+    Get { path: String, dangling: bool },
     /// `board.refs`: the references of the record at `path`, resolved with
     /// Board's mount rules, answered as `board refs` reports them.
     Refs { path: String },
