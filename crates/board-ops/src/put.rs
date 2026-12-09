@@ -327,6 +327,7 @@ impl Board {
                 Some((prepared.len() + at, removal.stale(repository)?))
             }),
         );
+        stale.extend(Self::unreadable_floors(prepared));
         if !stale.is_empty() {
             let stale = (stale.into_iter())
                 .map(|(at, error)| match prepared.get(at) {

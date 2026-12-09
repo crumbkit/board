@@ -65,7 +65,7 @@ schema at .board/types/runs/suite/v1.schema.json.";
 #[derive(Debug, Parser)]
 #[command(
     name = BINARY_NAME,
-    version = crate::version::VERSION,
+    version = crate::version::BUILD,
     about = format!("{DISPLAY_NAME}: a fast, validated view of a git tree."),
     after_help = ROOT_EXAMPLES,
 )]
@@ -329,8 +329,6 @@ pub(crate) fn run(
     context: &Context,
     stdin: &mut dyn Read,
 ) -> Output {
-    // Every exit prints the warnings for the undated writes it made.
-    board_ops::take_undated_gate_notes();
     let output = run_command(arguments, context, stdin);
     shown(context, output.warned())
 }
@@ -359,7 +357,7 @@ fn run_command(
 ) -> Output {
     // The one place the binary names its build: every board opened after
     // this, by whatever code, gates its writes as it.
-    board_ops::declare_build(crate::version::BUILD, crate::version::built());
+    board_ops::declare_build(crate::version::BUILD);
     let mut arguments: Vec<OsString> = arguments.into_iter().collect();
     let root = crate::alias::before(&mut arguments, context, Cli::command());
     let found = graft::find(&arguments, context.built_in, context.plugins.as_deref());

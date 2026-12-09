@@ -2,80 +2,46 @@
 
 `min_board` in `.board/board.json` names the oldest Board that may write the
 board. A Board older than it refuses every write (put, rm, batch) and every
-sync with `board::config::board_too_old`. The message names what the board
-needs, what is running (the version, the `+<commit>` of a source build, and
-the build date), and the install step that satisfies the gate. Reads and
-`check` still work. A write through a mount lands in the mounted board, so it
-obeys that board's own `min_board`; it also obeys the root board's, because
-the root board takes its write lock before it finds that the path crosses a
-mount. A mounted board that sets none is therefore still gated by the root.
+sync with `board::config::board_too_old`. The message names the version the
+board needs, what is running (the version, and the `+<commit>` of a build
+that knows its commit), and the step that installs a release new enough.
+Reads and `check` still work. A write through a mount lands in the mounted
+board, so it obeys that board's own `min_board`; it also obeys the root
+board's, because the root board takes its write lock before it finds that the
+path crosses a mount. A mounted board that sets none is therefore still gated
+by the root.
 
-`min_board` is one of:
+`min_board` is an object with one or both of these keys:
 
-- a version, `"0.4.0"`: `major.minor.patch`, with a `+` suffix ignored. A `-`
-  suffix, as in `1.2.0-rc1`, marks a pre-release, which is older than `1.2.0`;
-- a UTC timestamp, `"2026-11-13T10:00:00Z"` (any RFC 3339 timestamp with a
-  zone, which the board reads with jiff);
-- an object, `{"version": "0.4.0", "built": "2026-11-13T10:00:00Z"}`, with
-  either key or both, and optionally `board_id`
-  (docs/architecture/records/board-id.md).
-
-## The build date
-
-Every build embeds the commit date of its source: the committer date of the
-commit `BOARD_BUILD_COMMIT` names when that is set, otherwise of git's HEAD,
-otherwise `SOURCE_DATE_EPOCH` when it is set, otherwise none. `board
---version` prints it, as `0.0.0+a598bc545d84 (built 2026-11-13T00:00:00Z)`. A
-build is refused when it is older than the version named, or when its date is
-before the timestamp named. A build with no date is judged by the version
-alone, and writes a board with a date gate anyway. It prints a warning on
-stderr when it does, whichever board it wrote: the root, one through a mount,
-or one that a built-in
-plugin's request opens in the same process. The warning says that it could not
-check the date.
-
-Source builds are numbered `0.0.0`, so a `min_board` version above `0.0.0`
-refuses them; a timestamp gates them by date.
-
-A date gate trusts the date of the commit the build was made from, and does
-not check that the build contains any particular change. A branch cut before
-the change, with one new commit made after the gate's date, builds a Board
-dated after the gate that lacks the change. So do an amended commit, a
-cherry-pick of old code onto an old base, and a rebase of an old branch onto
-another old base. Decision /projects/board/decisions/20261113T1034Z-c504
-chose the commit date, with this limit, because every Board on the owner's
-machines is a source build and no other fact about a build is embedded. A
-gate that must hold against an old branch needs a build that embeds whether a
-named commit is an ancestor of its HEAD; no build does yet.
-
-## The refusal's install step
-
-A published release is numbered above `0.0.0` and also prints
-`+<commit>`; a build numbered `0.0.0`, with or without a commit, is a source
-build.
-
-The message ends with what to do, chosen from the build and the gate:
-
-- a release build older than a version: install a release of that version or
-  newer (README.md, "Installing a release");
-- a release build older than a date: install a release built from source
-  committed at or after it;
-- a source build older than a version: check out the tag `v<version>` or a
-  later commit, then run `cargo install --path crates/board-cli --locked`;
-- a source build older than a date: check out a commit dated at or after it,
-  then run the same command. A `git pull` on an older branch is not enough.
+- `version`, such as `{"version": "0.4.0"}`: `major.minor.patch`, with a `+`
+  suffix ignored. A `-` suffix, as in `1.2.0-rc1`, marks a pre-release, which
+  is older than `1.2.0`;
+- `board_id`, the board's own id
+  ([board-id.md](../records/board-id.md)), which names no floor.
 
 ## A `min_board` this Board cannot read
 
-A `min_board` that this Board does not understand, such as an unknown key or a
-string form a newer Board introduced, or the `ids` key that Boards 0.1.10 to
-0.1.12 read, does not stop the board opening. The
-board reads as usual, and every write and sync is refused with
-`board::config::min_board_unreadable`, whose message names the `min_board`
-field and says why it could not be read. No newer Board reads `ids`, so to
-write that board again, edit the key out of `.board/board.json` and commit
-the file with git. `board::config::invalid` still covers the rest of the
-config.
+Any other value is one this Board cannot read: a string such as `"0.4.0"` or
+a date, which Boards up to 0.1.12 read, an unknown key such as their `built`
+and `ids`, a malformed version or `board_id`, or a key a newer Board
+introduced.
+
+A put or a batch that would write such a value to the board's own
+`.board/board.json` writes nothing and is refused with
+`board::config::invalid`, whose help shows the object form. A plugin's write
+never reaches that file (`board::settings::from_plugin`).
+
+A hand edit, a git merge or a sync from an older Board can still bring one
+in. The board then opens and reads as usual, and every write and sync is
+refused with `board::config::min_board_unreadable`, whose message says why
+the value could not be read. Board refuses the put that would repair it too,
+so when no newer Board wrote the value:
+
+1. Edit `.board/board.json` so that `min_board` is an object such as
+   `{"version": "0.4.0"}`, and keep the `board_id` it holds.
+2. Commit the file with git.
+
+`board::config::invalid` covers the rest of the config.
 
 A Board from before this field cannot open the board at all, since it reads
 the field as an unknown one, so it loses reads too. Run from a repository that
@@ -92,4 +58,4 @@ The binary declares its build once, at the start of every run
 (`board_ops::declare_build`), and every board opened after that gates its
 writes as that build, including a board that a built-in plugin's request
 opens and a mounted board reached through a put. A process that never
-declares runs as `board-ops`' own version with no date.
+declares runs as `board-ops`' own version.
