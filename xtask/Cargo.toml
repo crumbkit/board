@@ -11,7 +11,6 @@ rust-version.workspace = true
 board-model.workspace = true
 board-ops.workspace = true
 board-plugin.workspace = true
-board-plugin-tasks.workspace = true
 board-plugins = { workspace = true, features = ["plans", "rules", "runs", "tasks", "workflow"] }
 board-tree.workspace = true
 jiff.workspace = true

@@ -24,10 +24,10 @@ private export locally with `--board`. The work-count tests are the hard gate.
 
 The plugin call row calls the built-in tasks plugin in process, as the other
 rows run. The generated board enables tasks and holds 100 open tasks; one in
-five waits on another. The row calls `tasks.available` with `--repo /`, so it
-syncs no mount and reads no git remote. The call that syncs notes repos waits
-on git and their remotes, and has no budget. The row times the snapshot and
-the query and refs the plugin makes. The first call is discarded. Bench skips
+five waits on another. The row calls `tasks.available` with `--repo /`.
+`tasks.sync`, the one tasks call that syncs notes repos, waits on git and
+their remotes, and has no budget. The row times the snapshot, the start of the
+plugin's Starlark code and the records it reads. The first call is discarded. Bench skips
 the row, and says why, when the board does not enable tasks.
 
 A built-in plugin call takes at most one snapshot of each kind. Its queries
@@ -143,8 +143,8 @@ added the medians and the `ls`, `changes.advance` and `changes.brief` rows
 (/projects/board/answers/20261125T0018Z-speed-check-live). The
 `workflow.list` and `workflow.brief` rows replaced the last two when the
 workflow plugin replaced the changes plugin. A call is named
-by its capability. `tasks.available` is judged as it usually runs, syncing
-notes repositories; the bench rows time it with `--repo /`.
+by its capability. `tasks.available` is judged as it usually runs, reading the
+notes repositories the board mounts; the bench rows time it with `--repo /`.
 
 | Command | Budget (p90) | Budget (median) | Session start |
 | --- | --- | --- | --- |

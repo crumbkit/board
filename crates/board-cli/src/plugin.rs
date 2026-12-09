@@ -54,12 +54,12 @@ Examples:
     },
     /// Copy a built-in plugin's starlark code into the board to customise it.
     #[command(after_help = "\
-Note: no built-in plugin ships starlark code yet, so copy refuses every name with
-board::plugin::code_missing until one does.
+Note: a copy may not run programs, so a copy of a plugin whose code runs one,
+such as tasks, does not load.
 
 Examples:
-  board plugin copy --name tasks
-  board plugin copy --name tasks --json")]
+  board plugin copy --name plans
+  board plugin copy --name plans --json")]
     Copy {
         /// The built-in plugin whose shipped code to copy.
         #[arg(long)]
