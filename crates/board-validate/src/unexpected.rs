@@ -1,7 +1,7 @@
 //! The fields a record holds that its schema does not name, where the
 //! schema closes an object with `additionalProperties: false` or
 //! `unevaluatedProperties: false`, which `board put` drops
-//! (docs/architecture/writes.md, Fills and drops).
+//! (docs/architecture/records/drops.md).
 
 use jsonschema::error::ValidationErrorKind;
 use serde_json::Value;

@@ -7,7 +7,6 @@ mod git;
 mod history;
 mod lexical;
 mod mounts;
-mod moved;
 pub mod reads;
 mod repositories;
 mod resolve;

@@ -10,7 +10,7 @@ use crate::{Board, CheckReport, OpenError};
 mod complete;
 mod frontmatter;
 mod markdown;
-mod moved;
+mod renamed;
 mod repos;
 mod symlinks;
 mod typing;

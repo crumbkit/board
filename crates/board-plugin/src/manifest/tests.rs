@@ -494,14 +494,6 @@ fn a_former_name_that_is_the_plugins_own_is_refused_and_another_admitted() {
 }
 
 #[test]
-fn an_installed_manifest_that_declares_moved_prefixes_is_refused_and_one_without_admitted() {
-    // Only a built-in plugin moves its records, through `Plugin::moved`.
-    let error = refused(&set("moved", json!([{"from": "/chores", "to": "/tasks"}])));
-    assert!(matches!(error, ManifestError::Shape { .. }), "{error}");
-    assert!(parse(&set("former_names", json!(["chores"]))).is_ok());
-}
-
-#[test]
 fn a_board_enables_a_plugin_by_its_name_first_and_else_by_a_former_name() {
     let manifest = parse(&set("former_names", json!(["chores"]))).unwrap();
     let names = |names: &[&str]| -> Vec<PluginName> {

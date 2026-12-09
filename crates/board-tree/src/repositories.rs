@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use board_model::{Board, Location, Mount, Moved, ObjectId, Source};
+use board_model::{Board, Location, Mount, ObjectId, Source};
 
 use crate::git::{Contents, GitError, ObjectReads, Repository};
 use crate::worktree::Reader;
@@ -31,9 +31,6 @@ pub struct Repositories {
     /// The working tree's mount pointer read at another commit for this
     /// run: see [`Repositories::read_at`].
     checkout: Option<Checkout>,
-    /// The moved prefixes a resolution that names nothing tries: see
-    /// [`Repositories::moving`].
-    pub(crate) moved: Vec<Moved>,
     /// What the board's `min_board` makes of writes: see
     /// [`Repositories::gate_writes`].
     gate: Option<WriteGate>,
@@ -125,11 +122,6 @@ impl Opened {
 }
 
 impl Repositories {
-    /// The moved prefixes a resolution that names nothing tries.
-    pub fn moved(&self) -> &[Moved] {
-        &self.moved
-    }
-
     /// Opens the repository at `root`. `home` is what a mount's `~/` means.
     pub fn open(root: &Path, home: Option<PathBuf>) -> Result<Self, GitError> {
         let root = Repository::open(root)?;
@@ -141,7 +133,6 @@ impl Repositories {
             open: Mutex::new(open),
             opened: AtomicUsize::new(0),
             checkout: None,
-            moved: Vec::new(),
             gate: None,
         })
     }

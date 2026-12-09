@@ -521,6 +521,20 @@
     `board::id::duplicate`, `board::id::changed`, `board::id::taken` and
     `board::id::exhausted` are gone, and so is the `RecordId` shape.
   - A board's own id, `board_id` in `min_board`, is unchanged.
+- Three hooks that no shipped plugin uses any more are removed.
+  - `board put` fills no field of any type. It still drops a field the
+    record's schema does not name, with a warning, and `--strict` still turns
+    that off. `board/put-report/v2` and board-types' `PutReport` have no
+    `filled`, which was optional and is empty since the plans and review
+    plugins stopped declaring fills.
+  - A path under `/controls` no longer reaches the record of the same name
+    under `/rules`, nor the other way round, in the board or through a mount.
+    Change a reference that still names `/controls/<name>` to
+    `/rules/<name>`; `board check` lists each typed reference that resolves
+    to nothing.
+  - In board-ops, `Plugin::fills`, `Plugin::moved` and
+    `Plugin::renamed_types` are gone. `Board::drop_unnamed_fields` replaces
+    `Board::mend`. Each board's index is rebuilt once.
 
 ## 0.1.12 (2026-12-05)
 

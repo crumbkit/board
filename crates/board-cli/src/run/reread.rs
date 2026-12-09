@@ -8,7 +8,7 @@ use board_model::Refusal;
 use board_ops::{Board, Bulk};
 
 use super::mount::MountCommand;
-use super::putting::{Checking, credentials, mending};
+use super::putting::{Checking, credentials};
 use super::{Command, Putting, run};
 use crate::config::Context;
 use crate::render::{self, Printer};
@@ -39,7 +39,7 @@ pub(super) fn reread(
 
 /// Tells `board` who writes what `command` writes, marks a
 /// `put --bulk` as a bulk commit, refusing a reason a trailer cannot hold,
-/// and makes a put without `--strict` fill and drop fields.
+/// and makes a put without `--strict` drop the fields its schema does not name.
 pub(super) fn ask(
     board: &mut Board,
     context: &Context,
@@ -59,7 +59,7 @@ pub(super) fn ask(
         ..
     }) = command
     {
-        board.mend(mending(context));
+        board.drop_unnamed_fields();
     }
     if let Command::Put(_)
     | Command::Rm(_)

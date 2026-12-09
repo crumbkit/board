@@ -40,15 +40,14 @@ impl Board {
     }
 
     /// The type of the record `bytes` and the folder its schema declares.
-    /// The record is checked first, after a command-line put's fills and
-    /// drops, as the put that follows checks it, so one that no put admits
-    /// keeps its code. Known cost: the put that follows mends and checks the
+    /// The record is checked first, after a command-line put's drops, as the put that follows checks it, so one that no put admits
+    /// keeps its code. Known cost: the put that follows drops and checks the
     /// record and compiles its schema again under its lock, because each
     /// name it draws takes the lock afresh.
     fn declared(&self, bytes: &[u8]) -> Result<(RecordType, String), PutError> {
         let unplaced = |refused| PutError::Unplaced { refused };
         let mut schemas = Schemas::default();
-        let applied = self.mended(&mut schemas, bytes);
+        let applied = self.dropped(&mut schemas, bytes);
         let classified = checked(&applied.bytes).map_err(unplaced)?;
         let record_type = match &classified.content {
             Content::Record { record_type, .. } | Content::Pointer { record_type, .. } => {

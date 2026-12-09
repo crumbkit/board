@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 
 use board_model::RecordType;
-use board_plugin::Origin;
 use board_tree::{Lock, Resolver};
 use board_validate::Schema;
 
@@ -113,15 +112,11 @@ impl Board {
             return Vec::new();
         }
         let plugin = self.built_in.0[index];
-        let origin = Origin::BuiltIn {
-            index,
-            shadows: None,
-        };
         let schemas = plugin.schemas();
-        if self.stale(&origin, &schemas).is_empty() {
+        if self.stale(&schemas).is_empty() {
             return Vec::new();
         }
-        match self.plan(&plugin.manifest().name, &origin, &schemas) {
+        match self.plan(&plugin.manifest().name, &schemas) {
             Ok(Planned::Lines(lines)) => (lines.into_iter())
                 .map(|(line, compiled)| {
                     let record_type = line.record_type.clone();
