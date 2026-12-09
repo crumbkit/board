@@ -52,16 +52,31 @@ fn logical(path: &str) -> Result<LogicalPath, Refusal> {
     path.parse().map_err(|_| malformed(path))
 }
 
-/// The SQL that selects the records `Records` asks for, in path order.
+/// The type of a pointer, a mount or a link. `Records` gives pointers to a
+/// plugin that asks for this type alone.
+const MOUNT_TYPE: &str = "board/mount/v1";
+
+/// The SQL that selects the records `Records` asks for, in path order. A
+/// pointer is no record in the index, which keeps its path, code and blob
+/// and not its body, so for [`MOUNT_TYPE`] it selects the mounts and links
+/// instead, each with the type the pointer has: that one, `board/repo/v1`
+/// for a repo record's mount, or none when the pointer is malformed. A mount
+/// has no body and any other pointer an empty one.
 pub(crate) fn records_sql(
     record_type: Option<&str>,
     under: Option<&str>,
     glob: Option<&str>,
 ) -> String {
-    let mut sql =
+    let mut sql = if record_type == Some(MOUNT_TYPE) {
+        "SELECT logical, type, source, code, \
+         CASE WHEN (source, path) IN (SELECT source, path FROM mounts) THEN NULL ELSE '{}' END, \
+         blob, path FROM entries WHERE kind = 'pointer' AND logical IS NOT NULL"
+            .to_owned()
+    } else {
         "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL"
-            .to_owned();
-    if let Some(record_type) = record_type {
+            .to_owned()
+    };
+    if let Some(record_type) = record_type.filter(|each| *each != MOUNT_TYPE) {
         let _ = write!(sql, " AND type = {}", literal(record_type));
     }
     if let Some(under) = under {

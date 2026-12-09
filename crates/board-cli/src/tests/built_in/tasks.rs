@@ -1,11 +1,7 @@
 //! The tasks plugin through the binary, against real git repositories: a
 //! board enabling tasks, notes repos it mounts with bare remotes beside
-//! them, and phones that clone those remotes. These were the plugin's
-//! pytest suite (`test_available.py`, `test_blockers.py`, `test_trees.py`,
-//! `test_write.py`, `test_schema.py` and the listing test of
-//! `test_manifest.py`). The rules of the sweep, the tree, the line editor
-//! and repeats are the crate's own tests, and so are the counts of Board's
-//! work and the retries of a write against a real mount.
+//! them, and phones that clone those remotes. The plugin runs the built
+//! `board` to find the clone of a path and to sync it.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -14,18 +10,31 @@ use super::*;
 
 mod added;
 mod available;
+mod context;
+mod dates;
+mod edit;
+mod lines;
 mod migrate;
+mod next;
 mod owner;
 mod refs;
 mod schema;
+mod sync;
 mod trees;
+mod unread;
 mod write;
 
 /// The schemas the tasks plugin ships, which a notes repo holds so its
 /// tasks read as valid there.
-const SCHEMA: &str = include_str!("../../../../board-plugin-tasks/types/tasks/task/v2.schema.json");
+const SCHEMA: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v2.schema.json");
 const SCHEMA_V3: &str =
-    include_str!("../../../../board-plugin-tasks/types/tasks/task/v3.schema.json");
+    include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
+
+/// The id of the board under test, which a foreign ref to it names.
+const ID: &str = "05h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// The file in the board's own tree that a test's new task is about.
+const GARDEN: &str = "/projects/garden.md";
 
 /// Runs git in `directory` and returns what it printed, trimmed.
 #[expect(
@@ -155,6 +164,7 @@ impl Tasks {
             clones: RefCell::default(),
         };
         tasks.config.write("board/config.json", Item::File("{}"));
+        tasks.write("projects/garden.md", "The garden.\n");
         tasks.configure(false);
         let enabled = tasks.run(&["plugin", "enable", "tasks"], 0, None, "");
         assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
@@ -167,7 +177,13 @@ impl Tasks {
     fn configure(&self, commit: bool) {
         let path = self.board.workdir().join(".board/board.json");
         let mut config: Value = std::fs::read_to_string(path).map_or_else(
-            |_| json!({"$type": "board/config/v1", "plugins": []}),
+            |_| {
+                json!({
+                    "$type": "board/config/v1",
+                    "min_board": {"version": "0.0.0", "board_id": ID},
+                    "plugins": [],
+                })
+            },
             |text| serde_json::from_str(&text).unwrap(),
         );
         config["commit_on_put"] = json!(commit);
@@ -188,15 +204,9 @@ impl Tasks {
 
     /// A notes repo pushed to a bare remote beside the board, holding
     /// `tasks` by slug and `record` as its `notes-repo.json`, mounted at
-    /// `/repos/<name>`: its clone. Without `daily` it has no daily/, so it
+    /// `/repos/<name>`: its clone. Without `record` it
     /// is a mount that is not a notes repo.
-    fn notes_repo(
-        &self,
-        name: &str,
-        record: Option<Value>,
-        tasks: &[(&str, &str)],
-        daily: bool,
-    ) -> PathBuf {
+    fn notes_repo(&self, name: &str, record: Option<Value>, tasks: &[(&str, &str)]) -> PathBuf {
         let remote = self.beside.path().join(format!("{name}.git"));
         git(
             self.beside.path(),
@@ -230,9 +240,6 @@ impl Tasks {
             "",
         );
         assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
-        if daily {
-            clone.write("daily/.gitkeep", Item::Fresh(""));
-        }
         if let Some(mut record) = record {
             record["$type"] = json!("notes/repo/v1");
             clone.write("notes-repo.json", Item::Fresh(&record.to_string()));
@@ -270,14 +277,12 @@ impl Tasks {
             "personal",
             Some(json!({"covers": [], "personal": true})),
             &[],
-            true,
         );
         let report = open("Report", json!({"reviewed": day(-30)}));
         self.notes_repo(
             "work",
             Some(json!({"covers": ["example-org/*"]})),
             &[("report", &report)],
-            true,
         )
     }
 
@@ -335,10 +340,9 @@ impl Tasks {
             plugins: None,
             boards: Some(self.config.workdir().join("board/config.json")),
             environment: board_plugin::Environment {
-                path: Some(PATH.into()),
                 caller: Some(start.into_os_string()),
                 utc_offset: offset,
-                ..board_plugin::Environment::default()
+                ..running_board(environment(PATH, &[]), &self.cache.path().join("home"))
             },
             terminal: false,
             built_in: board_plugins::BUILT_IN,
@@ -356,7 +360,8 @@ impl Tasks {
 
     /// `board --json call tasks.<capability> <flags>` from `caller`, in the
     /// zone `offset` seconds east of UTC, with `stdin`: its output, or its
-    /// failure.
+    /// failure. An `add` whose flags name no context is about [`GARDEN`],
+    /// since `add` refuses a task about nothing.
     fn call_with(
         &self,
         capability: &str,
@@ -368,6 +373,9 @@ impl Tasks {
         let target = format!("tasks.{capability}");
         let mut arguments = vec!["--json", "call", target.as_str()];
         arguments.extend(flags);
+        if capability == "add" && stdin.is_empty() && !flags.contains(&"--context") {
+            arguments.extend(["--context", GARDEN]);
+        }
         let output = self.run(&arguments, offset, Some(caller), stdin);
         let document = json(&output);
         if output.code == 0 {
@@ -411,8 +419,10 @@ fn board_lists_tasks_as_built_in_enabled_and_working_and_enabling_wrote_the_sche
     let listed = rows.iter().find(|row| row["name"] == "tasks").unwrap();
     let offers = json!([
         "available",
+        "next",
         "tree",
         "add",
+        "edit",
         "claim",
         "done",
         "defer",
@@ -420,6 +430,7 @@ fn board_lists_tasks_as_built_in_enabled_and_working_and_enabling_wrote_the_sche
         "reviewed",
         "move",
         "ref",
+        "sync",
         "migrate"
     ]);
     assert_eq!(
@@ -451,8 +462,7 @@ fn board_lists_tasks_as_built_in_enabled_and_working_and_enabling_wrote_the_sche
 fn done_twice_succeeds_both_times_with_one_commit_and_done_on_a_dropped_task_is_refused() {
     let tasks = Tasks::new();
     let clone = tasks.mounted();
-    let remote = tasks.beside.path().join("work.git");
-    let count = || git(&remote, &["rev-list", "--count", "main"]);
+    let count = || git(&clone, &["rev-list", "--count", "main"]);
     let before: u32 = count().parse().unwrap();
     let path = "/repos/work/tasks/report.md";
     let first = tasks.call("done", &["--path", path]).unwrap();
@@ -464,18 +474,8 @@ fn done_twice_succeeds_both_times_with_one_commit_and_done_on_a_dropped_task_is_
     let committed = git(&clone, &["rev-parse", "HEAD"]);
     let again = tasks.call("done", &["--path", path]).unwrap();
     assert_eq!(
-        (
-            &again["outcome"],
-            &again["path"],
-            &again["status"],
-            &again["commit"]
-        ),
-        (
-            &json!("already_done"),
-            &json!(path),
-            &json!("done"),
-            &Value::Null
-        ),
+        (&again["outcome"], &again["path"], &again["status"]),
+        (&json!("already_done"), &json!(path), &json!("done")),
         "{again}"
     );
     assert_eq!(again["reviewed"], first["reviewed"]);
@@ -493,39 +493,18 @@ fn done_twice_succeeds_both_times_with_one_commit_and_done_on_a_dropped_task_is_
     );
 }
 
-/// A repeat `done` answers from its own sync, so on the board's own tree,
-/// which is never synced, it reports `tasks::repo::not_synced` as the first
-/// call did, and writes nothing.
+/// `done` again on a done task in the board's own tree leaves its file as
+/// the first call wrote it.
 #[test]
-fn done_twice_in_the_boards_own_tree_reports_the_sync_code_both_times() {
+fn done_twice_in_the_boards_own_tree_leaves_the_file_as_the_first_call_wrote_it() {
     let tasks = Tasks::new();
     tasks.write("tasks/call.md", &task("Call", "open", &json!({}), ""));
     let first = tasks.call("done", &["--path", "/tasks/call.md"]).unwrap();
     let written = tasks.read("tasks/call.md");
     let again = tasks.call("done", &["--path", "/tasks/call.md"]).unwrap();
-    let synced = |output: &Value| {
-        (
-            output.get("outcome").cloned(),
-            output["unsynced"].clone(),
-            output["unpushed"].clone(),
-            output["commit"].clone(),
-        )
-    };
-    let not_synced = json!("tasks::repo::not_synced");
     assert_eq!(
-        synced(&first),
-        (None, not_synced.clone(), not_synced.clone(), Value::Null),
-        "{first}"
-    );
-    assert_eq!(
-        synced(&again),
-        (
-            Some(json!("already_done")),
-            not_synced,
-            Value::Null,
-            Value::Null
-        ),
-        "{again}"
+        (first.get("outcome"), &again["outcome"]),
+        (None, &json!("already_done"))
     );
     assert_eq!(tasks.read("tasks/call.md"), written);
 }

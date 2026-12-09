@@ -462,6 +462,45 @@
   replaced, so a power loss leaves the old file or the new one, never an
   empty or partial one. The lock owner record `board-locks` is written
   through a temporary file of its own, so two writers never share one.
+- The tasks plugin, at 0.7.0, ships as the Starlark folder `plugins/tasks/`
+  in place of the Rust crate `board-plugin-tasks`.
+  - A task belongs to one or more records, such as a project, which its new
+    field `context` names. `tasks add` needs `--context`, repeated for each,
+    and `tasks available --context <record>` keeps the tasks that belong to a
+    record or to a project under it. `without_context` lists the rest. A
+    project's folder names its record, and one without a record is refused
+    with `tasks::context::no_record`.
+  - The field `contexts`, which says where a task can be done, is now `tags`,
+    and its flag is `--tag`. A board whose tasks hold `contexts` refuses each
+    tasks call with `board::plugin::schema_differs`, which names them. A
+    notes repo that has older schemas lists a task that holds `tags` in
+    `unreadable`.
+  - `tasks edit` replaces a task's text or contexts. `tasks next` lists the
+    first tasks of the ranked `/queue` that can be started now, and `/focus`
+    holds the owner's focus and goals.
+  - `tasks sync` syncs every notes repo the board mounts and moves the mounts
+    to them. When a repo fails it syncs the others and is then refused with
+    `tasks::sync::failed`. It also fetches a commit that a mount names and
+    this computer's clone lacks. No other tasks call syncs or pushes, and each
+    reads a notes repo at the commit its mount pins. A write to a task that
+    changed in the clone since is refused with `board::mount::stale` until
+    `tasks sync` runs.
+  - `--owner`, `tasks done --push`, the output fields `commit`, `unsynced`,
+    `unpushed`, `conflicts`, `leaves_this_mac`, `remote`, `origin_unread` and
+    `degraded`, and `naming` in `tasks migrate` are gone. `available`, `tree`
+    and `next` name the tasks they cannot read in `unreadable`, and the notes
+    repos that Board cannot read in `unreadable_repos`.
+  - In a plugin's code, `board.records(type = "board/mount/v1")` gives the
+    mounts and links of the board and of the boards it mounts, with Board's
+    code for each one it cannot follow. It gave none before.
+  - A mount counts as a notes repo only when it holds `notes-repo.json`.
+  - `tasks migrate --yes` commits 500 tasks at a time.
+  - A call that reads every task, such as `tasks available`, is refused once
+    the board and its mounts hold about 40,000. It then still runs inside a
+    notes repo's own clone. `tasks tree` is refused for a tree that is more
+    than 63 levels deep.
+  - A copy that `board plugin copy` makes of tasks does not load, because a
+    copy may not run programs. The command's help says so.
 - Board no longer gives records ids, which no known board turned on.
   - `$id` is an ordinary field of a record. A type that admits other fields
     keeps it. For a type that admits none, `board put` of a JSON record drops

@@ -1,8 +1,7 @@
 # Writing a built-in plugin
 
-This file holds detail for docs/plugins/built-in.md. `autosync`,
-`changes`, `evals`, `github`, `handoff`, `plans`, `projects`, `prompts`, `review`, `rules`, `runs`,
-`tasks` and `workflow` are built-in crates; `controls`, now `rules`, shows a Python plugin
+This file holds detail for docs/plugins/built-in.md. `autosync` is
+a built-in crate; `controls`, now `rules`, shows a Python plugin
 ported in #48 with its output, messages and codes unchanged then.
 
 ## What a built-in plugin can do
@@ -123,8 +122,7 @@ in `plugin list` and `plugin find`.
 
 - Keep the schema's bytes. A board that already enables the plugin then
   needs no `plugin enable`. When `schema_of` cannot produce the old bytes,
-  ship the committed file as it is, as `tasks` does for `tasks/task/v2`
-  with `V2_SCHEMA`.
+  ship the committed file as it is.
   Keeping the bytes may put `$type` after the other
   fields.
 - Keep each capability's output, messages and codes. Drop codes that only a

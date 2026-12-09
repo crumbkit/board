@@ -1,0 +1,57 @@
+{
+  "$defs": {
+    "Entry": {
+      "additionalProperties": false,
+      "description": "A ranked task.",
+      "properties": {
+        "goal": {
+          "description": "The goal it advances, by the `id` that `/focus` gives it.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task.",
+          "format": "board-ref",
+          "type": "string",
+          "x-board-type": [
+            "tasks/task/v2",
+            "tasks/task/v3"
+          ]
+        },
+        "why": {
+          "description": "Why the task ranks here, in one line.",
+          "pattern": "^\\S+( \\S+){0,24}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "goal",
+        "why"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`tasks/queue/v1`, at `/queue`: a board's tasks in the order they are worth\ndoing.",
+  "properties": {
+    "$type": {
+      "const": "tasks/queue/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "entries": {
+      "description": "The ranked tasks; the first is next.",
+      "items": {
+        "$ref": "#/$defs/Entry"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "$type",
+    "entries"
+  ],
+  "title": "Queue",
+  "type": "object"
+}

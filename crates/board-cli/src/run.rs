@@ -259,7 +259,7 @@ Examples:
   board plugin list
   board plugin find --capability available
   board plugin enable tasks
-  board plugin copy --name tasks  refused: no built-in plugin ships starlark code yet
+  board plugin copy --name plans
   board plugin check --name count
   board plugin run --name count --capability count"
     )]

@@ -34,17 +34,16 @@ there to check that it shows no commit you still need, since the fresh clone
 does not hold its unpushed commits. After a fetch the same command also lists
 the commits the rewrite dropped.
 
-A tasks writer, such as `tasks.add`, treats `rewound`, `shallow` and
-`no_branch` ([first push](#first-push)) as a sync it can write beside, like
-`board::sync::edited`: it writes the task in the clone and leaves the sync for
-a person. During `merging` nothing is written: the task write goes on to the
-put, which refuses during a git operation too, so it fails with
-`tasks::board::refused`, whose `code` field is `board::put::locked`.
-Finish or abort the operation, then write again.
+A tasks writer, such as `tasks.add`, syncs nothing, so no refusal of a sync
+stops it. A put refuses during a git operation too, so during `merging` a task
+write fails with `tasks::board::refused`, whose `code` field is
+`board::put::locked`, and nothing is written. Finish or abort the operation,
+then write again. When the sync of a clone is refused, `tasks.sync` goes on to
+the next clone and is then refused with `tasks::sync::failed`, which lists the
+clone's mount with the code, such as `board::sync::merging`.
 
-A call that only reads, such as `tasks.available`, goes on after `merging` as
-it does after the other four: it lists the tasks as the clone holds them, and
-`unsynced` names the repository with the `code` `board::sync::merging`.
+A call that only reads, such as `tasks.available`, reads the clone at the
+commit the mount pins, whatever state the clone is in.
 
 `board::sync::edited` does not fire for a file that a killed sync wrote: the
 checkout record lets the next sync tell it from a person's edit

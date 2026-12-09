@@ -121,9 +121,9 @@ fn ephemeral_needs_repeat() {
 }
 
 #[test]
-fn from_hour_is_an_hour_of_the_day_and_contexts_are_lowercase_tags() {
+fn from_hour_is_an_hour_of_the_day_and_tags_are_lowercase() {
     let tasks = Tasks::new();
-    let evening = json!({"from_hour": 23, "contexts": ["phone", "errands"]});
+    let evening = json!({"from_hour": 23, "tags": ["phone", "errands"]});
     tasks.write("tasks/evening.md", &open("Evening", evening));
     tasks.write(
         "tasks/midnight.md",
@@ -131,7 +131,7 @@ fn from_hour_is_an_hour_of_the_day_and_contexts_are_lowercase_tags() {
     );
     tasks.write(
         "tasks/shouting.md",
-        &open("Shouting", json!({"contexts": ["Phone"]})),
+        &open("Shouting", json!({"tags": ["Phone"]})),
     );
     assert_eq!(
         checked(&tasks),
@@ -300,4 +300,34 @@ fn kind_is_task_or_project_and_brief_references_any_file() {
             ("/tasks/lost.md", Some("board::ref::dangling")),
         ])
     );
+}
+
+/// A board whose stored schema is from before `contexts` became `tags`,
+/// with a task that still holds `contexts`, is refused naming the task,
+/// and answers once the key is renamed.
+#[test]
+fn a_task_that_holds_contexts_keeps_the_old_schema_and_its_renamed_twin_is_listed() {
+    let tasks = Tasks::new();
+    let mut schema: Value = serde_json::from_str(SCHEMA).unwrap();
+    let properties = schema["properties"].as_object_mut().unwrap();
+    let tags = properties.remove("tags").unwrap();
+    properties.remove("context").unwrap();
+    properties.insert("contexts".to_owned(), tags);
+    let stored = ".board/types/tasks/task/v2.schema.json";
+    tasks.write(stored, &schema.to_string());
+    let held = open("Milk", json!({"contexts": ["errands"]}));
+    tasks.write("tasks/milk.md", &held);
+    let refused = tasks.refused("available", &[]);
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["needed_by"]),
+        (
+            &json!("board::plugin::schema_differs"),
+            &json!(["/tasks/milk.md"])
+        ),
+        "{refused}"
+    );
+    tasks.write("tasks/milk.md", &held.replace("contexts:", "tags:"));
+    let output = tasks.call("available", &["--tag", "errands"]).unwrap();
+    assert_eq!(shown(&output), ["Milk"]);
+    assert_eq!(unstamped(&tasks.read(stored)), unstamped(SCHEMA));
 }

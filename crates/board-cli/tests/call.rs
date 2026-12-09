@@ -481,7 +481,7 @@ fn a_while_read_loop_that_calls_tasks_add_with_flags_writes_a_task_for_each_line
         .arg("-c")
         .arg(
             r#"board plugin enable tasks > /dev/null || exit 1
-while read t; do board call tasks.add --repo / --reason r --title "$t" || exit 1; done < titles"#,
+while read t; do board call tasks.add --repo / --reason r --context /titles --title "$t" || exit 1; done < titles"#,
         )
         .current_dir(board.workdir())
         .env_clear()

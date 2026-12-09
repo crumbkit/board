@@ -30,12 +30,9 @@ const MOUNTS: usize = 20;
 /// `tasks.available` shows.
 const TASKS: usize = 100;
 /// The schemas the tasks plugin ships, which `board plugin enable` writes.
-const TASK_SCHEMA: &str =
-    include_str!("../../crates/board-plugin-tasks/types/tasks/task/v2.schema.json");
-const TASK_SCHEMA_V3: &str =
-    include_str!("../../crates/board-plugin-tasks/types/tasks/task/v3.schema.json");
-const NOTES_REPO_SCHEMA: &str =
-    include_str!("../../crates/board-plugin-tasks/types/notes/repo/v1.schema.json");
+const TASK_SCHEMA: &str = include_str!("../../plugins/tasks/types/tasks/task/v2.schema.json");
+const TASK_SCHEMA_V3: &str = include_str!("../../plugins/tasks/types/tasks/task/v3.schema.json");
+const NOTES_REPO_SCHEMA: &str = include_str!("../../plugins/tasks/types/notes/repo/v1.schema.json");
 
 /// The operation that times a call to the built-in tasks plugin.
 pub(crate) const CALL: &str = "`board call tasks.available --repo /`, warm";
@@ -267,7 +264,7 @@ pub(crate) fn warmed(root: &Path) -> Result<(Board, tempfile::TempDir, CheckRepo
     // One name serves every build, as each bench's cache is a new temporary
     // directory.
     board.built_by("xtask-bench");
-    board.build_in(&[&board_plugin_tasks::Tasks]);
+    board.build_in(board_plugins::BUILT_IN.0);
     let warm = tempfile::tempdir().map_err(|error| failed(&error))?;
     let checked = board
         .check(None, Some(warm.path()))

@@ -94,6 +94,18 @@ fn records_select_by_type_folder_and_glob_with_each_value_quoted() {
 }
 
 #[test]
+fn records_select_the_mounts_and_links_for_the_mount_type_alone() {
+    assert_eq!(
+        served::records_sql(Some("board/mount/v1"), Some("/repos"), None),
+        "SELECT logical, type, source, code, \
+         CASE WHEN (source, path) IN (SELECT source, path FROM mounts) THEN NULL ELSE '{}' END, \
+         blob, path FROM entries WHERE kind = 'pointer' AND logical IS NOT NULL \
+         AND logical GLOB '/repos/*' ORDER BY logical"
+    );
+    assert!(!served::records_sql(Some("board/repo/v1"), None, None).contains("mounts"));
+}
+
+#[test]
 fn a_records_row_names_the_mount_of_its_board_and_a_row_reached_another_way_names_none() {
     let row = |logical: &str, path: &str| {
         served::row(&[

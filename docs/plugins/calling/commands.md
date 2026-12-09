@@ -21,8 +21,8 @@ in its place is a usage error.
 ## List and path flags
 
 An input property that is a list of strings is a flag given once for each
-item, in order: `board call tasks.add --title t --after /tasks/a.md --after
-/tasks/b.md` sends `"after": ["/tasks/a.md", "/tasks/b.md"]`, and `--after
+item, in order: `board call tasks.add --title t --context /p.md --after
+/tasks/a.md --after /tasks/b.md` sends `"after": ["/tasks/a.md", "/tasks/b.md"]`, and `--after
 none` alone sends an empty list. A list of objects has no flag. It goes on stdin, in place of the other flags
 or beside them with `--stdin`. The command's `--help` lists each property
 that goes only on stdin on its own line, with the description its input
@@ -43,7 +43,7 @@ With no flag, Board reads the whole input as JSON on stdin when the schema
 admits a property that is not a flag. A call given a flag reads stdin only
 when it is also given `--stdin` or a lone `-`. Without either, Board never
 reads stdin and never waits on it, so a loop such as `while read t; do
-board call tasks.add --title "$t"; done < titles` keeps its lines, and a
+board call tasks.add --context /p.md --title "$t"; done < titles` keeps its lines, and a
 pipe left open does not hold the call. With `--stdin`, Board reads stdin to
 its end, however late the data comes, so a pipe left open holds the call
 until it closes. The stdin must then be one JSON object, and each flag

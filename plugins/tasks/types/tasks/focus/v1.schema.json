@@ -1,0 +1,53 @@
+{
+  "$defs": {
+    "Goal": {
+      "additionalProperties": false,
+      "description": "A goal that ranks tasks.",
+      "properties": {
+        "id": {
+          "description": "What a queue entry names the goal by, such as `ship-the-editor`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "title": {
+          "description": "What the goal is, in a line.",
+          "type": "string",
+          "x-board-prose": true
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`tasks/focus/v1`, at `/focus`: what the owner works towards now, in the owner's\nwords, and the goals that rank the tasks of `/queue`.",
+  "properties": {
+    "$type": {
+      "const": "tasks/focus/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "goals": {
+      "description": "The goals, the most important first.",
+      "items": {
+        "$ref": "#/$defs/Goal"
+      },
+      "type": "array"
+    },
+    "words": {
+      "description": "The focus in the owner's own words.",
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "$type",
+    "words",
+    "goals"
+  ],
+  "title": "Focus",
+  "type": "object"
+}
