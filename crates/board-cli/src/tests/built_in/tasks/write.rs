@@ -586,7 +586,7 @@ fn add_that_routes_is_refused_while_a_notes_record_cannot_be_read_and_one_naming
                 git(&work, &["rm", "-qf", "notes-repo.json"]);
                 std::os::unix::fs::symlink("gone.json", &file).unwrap();
             },
-            "tasks::board::refused",
+            "tasks::repo::invalid_record",
             "board::symlink::dangling",
         ),
     ];

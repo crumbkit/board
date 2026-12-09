@@ -558,6 +558,47 @@ fn a_listing_reads_a_repo_whose_notes_record_is_invalid_or_does_not_parse() {
     }
 }
 
+/// A notes-repo.json that is a symbolic link to nothing says nothing of
+/// what the repo covers either, so every listing reads the repo and its
+/// tasks. The twin is the same repo with its record back, which a remote
+/// it does not cover leaves out.
+#[test]
+fn a_listing_reads_a_repo_whose_notes_record_is_a_symlink_to_nothing_and_its_twin_by_its_record() {
+    let tasks = Tasks::new();
+    let work = tasks.mounted();
+    tasks.write("queue.json", &ranked(&["/repos/work/tasks/report.md"]));
+    let file = work.join("notes-repo.json");
+    let record = std::fs::read_to_string(&file).unwrap();
+    git(&work, &["rm", "-qf", "notes-repo.json"]);
+    std::os::unix::fs::symlink("gone.json", &file).unwrap();
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "a symlink to nothing"]);
+    tasks.mount("work", &work);
+    let elsewhere = ["--remote", "elsewhere/a"];
+    for flags in [&[][..], &elsewhere] {
+        let output = tasks.call("available", flags).unwrap();
+        assert_eq!(titles(&output, "available"), ["Report"], "{flags:?}");
+        assert_eq!(output["repos"], json!(["/", "/repos/personal", WORK]));
+        let tree = tasks.call("tree", &[&["--root", "true"][..], flags].concat());
+        assert_eq!(tree.unwrap()["total"], 1, "{flags:?}");
+        let next = tasks.call("next", flags).unwrap();
+        assert_eq!(titles_of(&next), ["Report"], "{flags:?}");
+    }
+
+    git(&work, &["rm", "-qf", "notes-repo.json"]);
+    write_file(&file, &record);
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "the record"]);
+    tasks.mount("work", &work);
+    let output = tasks.call("available", &[]).unwrap();
+    assert_eq!(titles(&output, "available"), ["Report"]);
+    let output = tasks.call("available", &elsewhere).unwrap();
+    assert_eq!(titles(&output, "available"), Vec::<String>::new());
+    assert_eq!(output["repos"], json!(["/", "/repos/personal"]));
+    let next = tasks.call("next", &elsewhere).unwrap();
+    assert_eq!(titles_of(&next), Vec::<&str>::new());
+}
+
 /// What `board.records` gives a plugin of the board for the arguments
 /// `input`.
 fn rows(tasks: &Tasks, input: &Value) -> Vec<Value> {
