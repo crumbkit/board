@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use board_model::{Board, Location, Mount, Moved, ObjectId, Source};
+use board_model::{Board, Location, Mount, ObjectId, Source};
 
 use crate::git::{Contents, GitError, ObjectReads, Repository};
 use crate::worktree::Reader;
@@ -31,26 +31,9 @@ pub struct Repositories {
     /// The working tree's mount pointer read at another commit for this
     /// run: see [`Repositories::read_at`].
     checkout: Option<Checkout>,
-    /// The moved prefixes a resolution that names nothing tries: see
-    /// [`Repositories::moving`].
-    pub(crate) moved: Vec<Moved>,
     /// What the board's `min_board` makes of writes: see
     /// [`Repositories::gate_writes`].
     gate: Option<WriteGate>,
-}
-
-std::thread_local! {
-    /// The notes of the writes this thread admitted past a
-    /// [`WriteGate::Unchecked`] gate, from every board it wrote, whichever
-    /// [`Repositories`] held the gate.
-    static UNCHECKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Takes the notes of the writes this thread admitted without checking a
-/// build date, because the build has none, from every board it wrote since
-/// the last call. Each note is there once.
-pub fn take_unchecked_notes() -> Vec<String> {
-    UNCHECKED.with(|notes| std::mem::take(&mut *notes.borrow_mut()))
 }
 
 /// What a board's `min_board` makes of this Board's writes, when it makes
@@ -69,10 +52,6 @@ pub enum WriteGate {
     /// whether it is old enough: every write and sync is refused with
     /// `board::config::min_board_unreadable`.
     Unreadable { detail: String },
-    /// `min_board` names a build date and this build has none, so the date
-    /// cannot be checked: writes are admitted, and
-    /// [`take_unchecked_notes`] says so. Holds the text of the note to show.
-    Unchecked { note: String },
 }
 
 /// A mount pointer in the working tree that one run reads at a checkout's
@@ -125,11 +104,6 @@ impl Opened {
 }
 
 impl Repositories {
-    /// The moved prefixes a resolution that names nothing tries.
-    pub fn moved(&self) -> &[Moved] {
-        &self.moved
-    }
-
     /// Opens the repository at `root`. `home` is what a mount's `~/` means.
     pub fn open(root: &Path, home: Option<PathBuf>) -> Result<Self, GitError> {
         let root = Repository::open(root)?;
@@ -141,7 +115,6 @@ impl Repositories {
             open: Mutex::new(open),
             opened: AtomicUsize::new(0),
             checkout: None,
-            moved: Vec::new(),
             gate: None,
         })
     }
@@ -209,12 +182,6 @@ impl Repositories {
                     detail: detail.clone(),
                 });
             }
-            Some(WriteGate::Unchecked { note }) => UNCHECKED.with(|notes| {
-                let mut notes = notes.borrow_mut();
-                if !notes.contains(note) {
-                    notes.push(note.clone());
-                }
-            }),
             None => {}
         }
         match &self.checkout {

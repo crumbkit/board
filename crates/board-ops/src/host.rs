@@ -47,28 +47,10 @@ pub trait Plugin: Sync {
         capability: &CapabilityName,
         input: Value,
     ) -> Result<Value, PluginError>;
-    /// The prefixes its records moved from, and to, as logical paths, which
-    /// a resolution that names nothing follows (docs/plugins/calling/
-    /// commands.md, Renamed plugins). Each pair must pass `Moved::new`.
-    fn moved(&self) -> &'static [(&'static str, &'static str)] {
-        &[]
-    }
     /// The starlark code it ships, which its `call` runs through
     /// [`crate::run_shipped`] and `board plugin copy` copies into a board.
     fn starlark(&self) -> Option<&'static crate::Shipped> {
         None
-    }
-    /// Each type it shipped under a former name, and the type that replaces
-    /// it. A board may hold the schema of either one of a pair alone: one
-    /// that has not taken the new schemas yet holds the old, and one that
-    /// has migrated may hold only the new.
-    fn renamed_types(&self) -> &'static [(&'static str, &'static str)] {
-        &[]
-    }
-    /// The fields of its types that a command-line `board put` fills when the
-    /// caller leaves them out (docs/architecture/writes.md, Fills and drops).
-    fn fills(&self) -> &'static [crate::Fill] {
-        &[]
     }
 }
 

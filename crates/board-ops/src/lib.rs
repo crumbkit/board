@@ -66,9 +66,9 @@ pub use crate::plugins::{
     SchemaProblem,
 };
 pub use crate::put::{
-    Bulk, Credential, Credentials, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED, Mended,
-    Mending, Mends, Named, PluginTrailer, PutError, PutReport, Redacted, Referrer, Referrers,
-    Refused, Removed, Removing, Unmatched, Vars, With, Written, folder_text, shown_output,
+    Bulk, Credential, Credentials, Dropped, Expect, MAX_BATCH_LINES, MAX_LISTED, Named,
+    PluginTrailer, PutError, PutReport, Redacted, Referrer, Referrers, Refused, Removed, Removing,
+    Unmatched, Vars, Written, folder_text, shown_output,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};
@@ -82,9 +82,7 @@ pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced}
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;
 pub use crate::verdict::{Fault, SchemaFound};
-pub use crate::version::{
-    MinBoard, Version, declare_build, running_release, take_undated_gate_notes,
-};
+pub use crate::version::{MinBoard, Version, declare_build, running_release};
 pub use board_tree::LOCK_WAIT;
 
 #[cfg(test)]

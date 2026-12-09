@@ -77,7 +77,7 @@ fn board(min_board: &str) -> Scenario {
 #[test]
 fn a_build_older_than_min_board_is_refused_a_put_and_a_sync_but_reads() {
     let home = tempfile::tempdir().unwrap();
-    let old = board(r#""1.0.0""#);
+    let old = board(r#"{"version": "1.0.0"}"#);
     let put = put(&old, home.path());
     assert_eq!(put.status.code(), Some(1));
     let error: serde_json::Value = serde_json::from_slice(&put.stdout).unwrap();
@@ -94,68 +94,22 @@ fn a_build_older_than_min_board_is_refused_a_put_and_a_sync_but_reads() {
 #[test]
 fn a_build_at_min_board_is_admitted_a_put() {
     let home = tempfile::tempdir().unwrap();
-    let admitted = board(r#""0.0.0""#);
+    let admitted = board(r#"{"version": "0.0.0"}"#);
     let put = put(&admitted, home.path());
     assert_eq!(put.status.code(), Some(0), "{put:?}");
     assert!(admitted.workdir().join("note.json").exists());
 }
 
-/// The build date `board --version` prints, in seconds since the Unix epoch,
-/// when it prints one.
-fn version_date(scenario: &Scenario, home: &std::path::Path) -> Option<i64> {
-    let output = run(scenario, home, &["--version"]);
-    let text = String::from_utf8(output.stdout).unwrap();
-    let (_, date) = text.split_once(" (built ")?;
-    let date = date.trim_end().strip_suffix(')').unwrap();
-    assert_eq!(date.len(), 20, "{text}");
-    assert!(date.ends_with('Z') && date.as_bytes()[10] == b'T', "{text}");
-    let at: jiff::Timestamp = date.parse().unwrap();
-    Some(at.as_second())
-}
-
-/// Whether the source this test builds from is a git checkout, so that the
-/// build had a commit date to embed.
-fn in_a_checkout() -> bool {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.git")
-        .exists()
-}
-
 #[test]
-fn the_version_names_the_commit_date_of_the_source_when_the_build_has_one() {
-    let home = tempfile::tempdir().unwrap();
-    let scenario = board(r#""0.0.0""#);
-    let date = version_date(&scenario, home.path());
-    if in_a_checkout() && std::env::var_os("SOURCE_DATE_EPOCH").is_none() {
-        assert!(date.is_some(), "a build in a git checkout has a date");
+fn a_min_board_this_build_cannot_read_still_reads_and_refuses_a_write_naming_the_field() {
+    for floor in [r#"{"version": "1.0.0", "commit": "abc"}"#, r#""0.0.0""#] {
+        refused_naming_the_field(floor);
     }
 }
 
-#[test]
-fn the_binary_gates_a_date_by_the_build_date_it_prints() {
+fn refused_naming_the_field(floor: &str) {
     let home = tempfile::tempdir().unwrap();
-    let Some(date) = version_date(&board(r#""0.0.0""#), home.path()) else {
-        assert!(!in_a_checkout(), "a build in a git checkout has a date");
-        return;
-    };
-    let after = |seconds: i64| {
-        let at = jiff::Timestamp::from_second(seconds).unwrap();
-        board(&format!("\"{at}\""))
-    };
-    // One second after the build's source was committed: this build is
-    // older than the board allows.
-    let refused = put(&after(date + 1), home.path());
-    let error: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
-    assert_eq!(error["code"], "board::config::board_too_old", "{error}");
-    // At the date itself it is not.
-    let admitted = put(&after(date), home.path());
-    assert_eq!(admitted.status.code(), Some(0), "{admitted:?}");
-}
-
-#[test]
-fn a_min_board_this_build_cannot_read_still_reads_and_refuses_a_write_naming_the_field() {
-    let home = tempfile::tempdir().unwrap();
-    let future = board(r#"{"version": "1.0.0", "commit": "abc"}"#);
+    let future = board(floor);
     assert!(run(&future, home.path(), &["check"]).status.success());
     let put = put(&future, home.path());
     assert_eq!(put.status.code(), Some(1));

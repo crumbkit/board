@@ -66,7 +66,8 @@ reads `schema_newer` and does not refresh back.
 - The owner installs the new version in the plugin's directory.
 - Calls refuse with `schema_missing` or `schema_differs` until
   `board plugin enable <name>` runs again.
-- Enable writes each schema the plugin ships. For each schema in its
+- Enable writes each schema the plugin ships, stamped as a refresh stamps
+  it. For each schema in its
   namespace that it no longer ships:
   - with no record of that type in the board's own tree, enable removes it
     and lists it in `removed`;

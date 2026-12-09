@@ -11,8 +11,15 @@
     and sync at once:
 
     ```bash
-    board -C <board> get /.board/board | jq '.min_board = ((.min_board | objects) // {}) + {version: "<version>"}' | board -C <board> put /.board/board && board -C <board> sync
+    board -C <board> get /.board/board | jq '.min_board.version = "<version>"' | board -C <board> put /.board/board && board -C <board> sync
     ```
+
+    When `min_board` is a plain string, such as `"0.1.9"`, jq stops with an
+    error and the command writes nothing. This release refuses every put to
+    such a board with `board::config::min_board_unreadable`, so edit
+    `.board/board.json` in the board's directory by hand so that
+    `min_board` is `{"version": "<version>"}`, commit the file with git,
+    and run `board sync`.
 
   - Install this release on each of the others, then run `board sync` there.
 
@@ -529,6 +536,45 @@
     `board::id::duplicate`, `board::id::changed`, `board::id::taken` and
     `board::id::exhausted` are gone, and so is the `RecordId` shape.
   - A board's own id, `board_id` in `min_board`, is unchanged.
+- Three hooks that no shipped plugin uses any more are removed.
+  - `board put` fills no field of any type. It still drops a field the
+    record's schema does not name, with a warning, and `--strict` still turns
+    that off. `board/put-report/v2` and board-types' `PutReport` have no
+    `filled`, which was optional and is empty since the plans and review
+    plugins stopped declaring fills.
+  - A path under `/controls` no longer reaches the record of the same name
+    under `/rules`, nor the other way round, in the board or through a mount.
+    Change a reference that still names `/controls/<name>` to
+    `/rules/<name>`; `board check` lists each typed reference that resolves
+    to nothing.
+  - In board-ops, `Plugin::fills`, `Plugin::moved` and
+    `Plugin::renamed_types` are gone. `Board::drop_unnamed_fields` replaces
+    `Board::mend`. Each board's index is rebuilt once.
+- `min_board` in `.board/board.json` is an object with `version`, `board_id`
+  or both, and the version alone decides which Board may write the board.
+  - A plain version string, a date string and `built` are forms this Board
+    cannot read. Reads work, and every write and sync is refused with
+    `board::config::min_board_unreadable`. The refusal says to install a
+    newer Board when one wrote the value, and otherwise to edit the file to
+    the object form by hand, keep its `board_id` and commit the file with
+    git.
+  - A put or a batch that would give `.board/board.json` a `min_board` this
+    Board cannot read writes nothing and is refused with
+    `board::config::invalid`, whose help shows the object form. Before, a
+    put of a plain string worked in a board without an id.
+  - A board can no longer refuse a build by its commit date, and a build
+    with no date no longer writes past a date floor with a warning.
+  - `board --version` prints the version and commit, such as
+    `board 0.1.12+dd1a2401c50e`, without `(built <date>)`. A build no longer
+    reads `SOURCE_DATE_EPOCH`.
+  - `board::config::board_too_old` names the running Board without a date
+    and gives one step, to install the named release or a newer one.
+  - `board plugin enable` stamps each schema it writes with the release that
+    wrote it, also on a board whose `min_board` names no version or one
+    below 0.1.10. On such a board, Board 0.1.10 to 0.1.12 then refuse their
+    own `plugin enable` of that plugin with `board::plugin::schema_newer`
+    when its schema differs, where before they put their older schema back.
+    Board 0.1.9 and older refuse a stamped schema.
 
 ## 0.1.12 (2026-12-05)
 

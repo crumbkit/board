@@ -124,25 +124,13 @@ impl Repositories {
         })
     }
 
-    /// Resolves `path` in `tree` as written, with no moved prefix swapped,
-    /// as a write must.
+    /// Resolves `path` in `tree`, following a pointer at its end when
+    /// `follow_last` is set.
     pub(crate) fn resolve_tree<T: Tree>(
         &self,
         tree: &mut T,
         path: &LogicalPath,
         follow_last: bool,
-        found: (&mut Pointers, &mut Chains<T::Directory>),
-    ) -> Result<Location, ResolveError> {
-        self.resolve_as(tree, path, (follow_last, false), found)
-    }
-
-    /// Resolves `path` in `tree`; with `moved`, a path that names nothing
-    /// is tried under a moved prefix, as [`Repositories::follow`] says.
-    pub(crate) fn resolve_as<T: Tree>(
-        &self,
-        tree: &mut T,
-        path: &LogicalPath,
-        (follow_last, moved): (bool, bool),
         (pointers, chains): (&mut Pointers, &mut Chains<T::Directory>),
     ) -> Result<Location, ResolveError> {
         let mut trail = Trail {
@@ -151,10 +139,9 @@ impl Repositories {
             visited: HashSet::new(),
             link: None,
             follow_last,
-            moved,
         };
         let segments = path.segments().map(str::to_owned).collect();
-        self.follow(tree, segments, 0, &mut trail, (pointers, chains))
+        self.walk(tree, segments, 0, &mut trail, (pointers, chains))
     }
 
     /// Resolves `remaining` from the root of `tree`, recording on `trail`
@@ -162,7 +149,7 @@ impl Repositories {
     /// continues in the mounted repository with what remains. The first
     /// `from_link` segments came from the last link's target, so a miss
     /// among them is that link dangling.
-    pub(crate) fn walk<T: Tree>(
+    fn walk<T: Tree>(
         &self,
         tree: &mut T,
         mut remaining: VecDeque<String>,
@@ -393,7 +380,7 @@ impl Repositories {
         // a link cycle met through a mount.
         let followed = if trail.visited.insert((board, remaining.clone())) {
             let chains = &mut chains;
-            self.follow(&mut tree, remaining, from_link, trail, (pointers, chains))
+            self.walk(&mut tree, remaining, from_link, trail, (pointers, chains))
         } else {
             Err(ResolveError::Cycle {
                 path: trail.path.clone(),
@@ -455,19 +442,8 @@ impl<'k> Resolver<'_, 'k> {
     }
 
     /// Resolves `path` as [`Repositories::resolve`] does in the working
-    /// tree, trying a moved prefix when `path` names nothing.
+    /// tree.
     pub fn resolve(&mut self, path: &LogicalPath) -> Result<Location, ResolveError> {
-        self.repositories.resolve_as(
-            &mut self.tree,
-            path,
-            (true, true),
-            (&mut self.pointers, &mut self.chains),
-        )
-    }
-
-    /// Resolves `path` as [`Resolver::resolve`] does, with no moved prefix
-    /// tried, so a write lands where its path says.
-    pub(crate) fn resolve_exact(&mut self, path: &LogicalPath) -> Result<Location, ResolveError> {
         self.repositories.resolve_tree(
             &mut self.tree,
             path,
@@ -537,7 +513,7 @@ impl<'k> Resolver<'_, 'k> {
         let segments: Vec<&str> = path.segments().collect();
         for depth in (0..segments.len()).rev() {
             let ancestor = path.prefix(depth);
-            match self.resolve_exact(&ancestor) {
+            match self.resolve(&ancestor) {
                 Ok(location) => {
                     return Ok(Ancestor {
                         location,
@@ -586,13 +562,12 @@ impl<'r> InCommit<'r> {
         std::mem::take(&mut self.pointers.crossed)
     }
 
-    /// Resolves `path` in the commit, trying a moved prefix when `path`
-    /// names nothing.
+    /// Resolves `path` in the commit.
     pub fn resolve(&mut self, path: &LogicalPath) -> Result<Location, ResolveError> {
-        self.repositories.resolve_as(
+        self.repositories.resolve_tree(
             &mut self.tree,
             path,
-            (true, true),
+            true,
             (&mut self.pointers, &mut self.chains),
         )
     }
@@ -635,8 +610,6 @@ pub(crate) struct Trail {
     pub(crate) link: Option<(LogicalPath, LogicalPath)>,
     /// Whether a pointer at the end is followed.
     follow_last: bool,
-    /// Whether a path that names nothing is tried under a moved prefix.
-    pub(crate) moved: bool,
 }
 
 impl Trail {

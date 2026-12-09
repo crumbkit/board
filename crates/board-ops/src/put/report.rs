@@ -2,7 +2,7 @@
 
 use board_model::{Code, Location, LogicalPath, ObjectId};
 
-use super::{Mended, Named};
+use super::{Dropped, Named};
 use crate::check::Detail;
 
 /// One file a put wrote.
@@ -38,9 +38,9 @@ pub struct PutReport {
     /// The paths a removal that ignores what names nothing found absent.
     pub absent: Vec<LogicalPath>,
     pub commit: Option<ObjectId>,
-    /// What a command-line put filled and dropped in each record it wrote
-    /// that it changed, in the order written.
-    pub mended: Vec<Mended>,
+    /// Each field a command-line put dropped because the record's type does
+    /// not name it, in the order written.
+    pub dropped: Vec<Dropped>,
     /// Each path rm removed that only a change's `surfaced` list or a
     /// Markdown link still names, with those referrers, which rm warns of.
     pub referenced_softly: Vec<Named>,
@@ -54,7 +54,7 @@ impl PutReport {
             removed: Vec::new(),
             absent: Vec::new(),
             commit,
-            mended: Vec::new(),
+            dropped: Vec::new(),
             referenced_softly: Vec::new(),
         }
     }

@@ -21,11 +21,11 @@ pub enum Refused {
     #[error("it has no $type")]
     NoType,
     /// A record still refused after a command-line put dropped the fields
-    /// its type does not name, or could not fill one.
+    /// its type does not name, or kept one.
     #[error("{refused}{}", lost(notes))]
-    Mended {
+    AfterDrops {
         refused: Box<Self>,
-        /// What the put changed or kept, each a clause after "; ".
+        /// What the put dropped or kept, each a clause after "; ".
         notes: Vec<String>,
     },
 }
@@ -36,7 +36,7 @@ impl Refused {
             Self::Json(error) => error.code(),
             Self::Frontmatter(error) => error.code(),
             Self::Fault(fault) => fault.code(),
-            Self::Mended { refused, .. } => refused.code(),
+            Self::AfterDrops { refused, .. } => refused.code(),
             Self::Empty => Code::JsonParse,
             Self::NotAnObject | Self::NoType => Code::PutInvalid,
         }
@@ -47,7 +47,7 @@ impl Refused {
     pub fn fields(&self) -> Fields {
         match self {
             Self::Fault(fault) => fault.fields(),
-            Self::Mended { refused, .. } => refused.fields(),
+            Self::AfterDrops { refused, .. } => refused.fields(),
             Self::Json(_)
             | Self::Frontmatter(_)
             | Self::Empty
@@ -62,7 +62,7 @@ pub(super) fn said(refused: &Refused) -> String {
     match refused {
         Refused::Fault(Fault::Code(_)) => "is refused".to_owned(),
         Refused::Fault(Fault::Record(error)) => error.to_string(),
-        Refused::Mended { refused, notes } => said(refused) + &lost(notes),
+        Refused::AfterDrops { refused, notes } => said(refused) + &lost(notes),
         _ => format!("is refused: {refused}"),
     }
 }

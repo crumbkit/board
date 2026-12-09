@@ -1,13 +1,13 @@
-//! A board's own id: drawing it, writing it once into `min_board`, reading
-//! it at a board's root, and refusing a write of the configuration that
-//! drops or changes it (docs/architecture/records/board-id.md).
+//! A board's own id: drawing it, reading it at a board's root, and refusing
+//! a write of the configuration that drops or changes it
+//! (docs/architecture/records/board-id.md), or whose `min_board` this Board
+//! cannot read (docs/architecture/writes/minimum.md).
 
 use std::path::Path;
 
 use board_model::{BOARD_ID_KEY, BoardId, Code, parse_json};
-use serde_json::{Map, Value};
 
-use crate::board::{Board, read_config};
+use crate::board::{Board, Config, read_config};
 use crate::put::{Prepared, PutError, Removal};
 
 /// The configuration's path in a board's working tree.
@@ -39,26 +39,6 @@ pub fn board_id_at(root: &Path) -> Option<BoardId> {
     board.config().board_id().cloned()
 }
 
-/// `min_board`, the value `.board/board.json` holds under that key, with
-/// `id` added as its `board_id`. A version or a date written as a string
-/// becomes the object's `version` or `built`, so the floor it names stays.
-pub(crate) fn with_board_id(min_board: Option<&Value>, id: &BoardId) -> Value {
-    let mut pair = match min_board {
-        Some(Value::Object(pair)) => pair.clone(),
-        Some(Value::String(text)) => {
-            let key = if text.parse::<crate::version::Version>().is_ok() {
-                "version"
-            } else {
-                "built"
-            };
-            Map::from_iter([(key.to_owned(), Value::String(text.clone()))])
-        }
-        _ => Map::new(),
-    };
-    pair.insert(BOARD_ID_KEY.to_owned(), Value::String(id.to_string()));
-    Value::Object(pair)
-}
-
 /// The `board_id` the configuration `bytes` gives in its `min_board`, as
 /// text, if it gives one.
 fn given_board_id(bytes: &[u8]) -> Option<String> {
@@ -86,6 +66,25 @@ impl Board {
     /// The board's id as the configuration it opened with holds it.
     pub fn board_id(&self) -> Option<&BoardId> {
         self.config().board_id()
+    }
+
+    /// The refusal, by its index in `prepared`, of each write of this board's
+    /// configuration whose `min_board` this Board cannot read. Written, it
+    /// would make Board refuse every later write, its own repair included.
+    pub(crate) fn unreadable_floors(
+        prepared: &[Prepared],
+    ) -> impl Iterator<Item = (usize, PutError)> {
+        (prepared.iter().enumerate())
+            .filter(|(_, item)| item.target.path == CONFIG_FILE)
+            .filter_map(|(at, item)| {
+                let config = Config::from_value(&parse_json(&item.canonical).ok()?)?;
+                let floor = config.min_board?;
+                let detail = floor.unreadable()?;
+                let reason = format!(
+                    "this write gives `.board/board.json` a `min_board` this Board cannot read ({detail}), after which Board would refuse every write, so nothing is written"
+                );
+                Some((at, PutError::Line { code: Code::ConfigInvalid, reason }))
+            })
     }
 
     /// Refuses, by its index among `prepared` then `removed`, each write of
