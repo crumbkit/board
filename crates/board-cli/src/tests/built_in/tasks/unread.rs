@@ -761,3 +761,82 @@ fn a_notes_repo_mounted_by_a_repo_records_checkout_is_named_and_synced() {
         (vec![], vec!["Plan".to_owned(), "Report".to_owned()])
     );
 }
+
+/// A notes repo whose own copy of the task schemas checks no reference, so
+/// a task with a broken one is not degraded: a parent or blocker that is a
+/// link to nothing, goes through a mount Board cannot read, or holds `..`
+/// stops no listing. The task has no parent, the blocker counts as not
+/// done, and the twins, a parent and a blocker through a working link, are
+/// followed.
+#[test]
+fn a_broken_reference_its_repos_schema_does_not_check_stops_no_listing_and_a_working_link_is_followed()
+{
+    let tasks = Tasks::new();
+    let work = tasks.mounted();
+    for version in ["v2", "v3"] {
+        let file = work.join(format!(".board/types/tasks/task/{version}.schema.json"));
+        let mut schema: Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        schema["properties"]["parent"] = json!({"type": "string"});
+        schema["properties"]["after"] = json!({"type": "array", "items": {"type": "string"}});
+        write_file(&file, &schema.to_string());
+    }
+    write_file(
+        &work.join("tasks/linked.md.json"),
+        &link("/tasks/report.md"),
+    );
+    write_file(&work.join("tasks/dead.md.json"), &link("/tasks/gone.md"));
+    let lost = json!({
+        "$type": "board/mount/v1", "repo": "/nowhere/clone",
+        "commit": "1111111111111111111111111111111111111111",
+    });
+    write_file(&work.join("repos/lost.json"), &lost.to_string());
+    let broken = [
+        "/tasks/dead.md",
+        "/repos/lost/tasks/x.md",
+        "/tasks/../tasks/report.md",
+    ];
+    for (at, target) in broken.iter().enumerate() {
+        let child = open(&format!("Child {at}"), json!({"parent": target}));
+        write_file(&work.join(format!("tasks/child-{at}.md")), &child);
+        let later = open(&format!("Later {at}"), json!({"after": [target]}));
+        write_file(&work.join(format!("tasks/later-{at}.md")), &later);
+    }
+    let child = open("Linked child", json!({"parent": "/tasks/linked.md"}));
+    write_file(&work.join("tasks/linked-child.md"), &child);
+    let later = open("Linked later", json!({"after": ["/tasks/linked.md"]}));
+    write_file(&work.join("tasks/linked-later.md"), &later);
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "references the schema does not check"]);
+    tasks.mount("work", &work);
+
+    let [available, tree, _] = listings(&tasks);
+    assert_eq!(
+        shown(&available),
+        ["Child 0", "Child 1", "Child 2", "Linked child", "Report"],
+        "{available}"
+    );
+    for each in available["available"]["tasks"].as_array().unwrap() {
+        let parent = (each["title"] == "Linked child").then_some("/repos/work/tasks/report.md");
+        assert_eq!(each["parent"], json!(parent), "{each}");
+    }
+    assert_eq!(available["unreadable"]["total"], 0, "{available}");
+    assert_eq!(tree["total"], 9, "{tree}");
+    for (at, target) in broken.iter().enumerate() {
+        let path = format!("/repos/work/tasks/later-{at}.md");
+        let waits = tasks.call("tree", &["--path", &path]).unwrap();
+        let blocker = format!("{WORK}{target}");
+        assert_eq!(waits["tree"]["blocked_by"], json!([blocker]), "{waits}");
+    }
+    let report = (tasks.call("tree", &["--path", "/repos/work/tasks/report.md"])).unwrap();
+    let under: Vec<&Value> = (report["tree"]["children"].as_array().unwrap().iter())
+        .map(|child| &child["title"])
+        .collect();
+    assert_eq!(under, [&json!("Linked child")], "{report}");
+    let path = "/repos/work/tasks/linked-later.md";
+    let waits = tasks.call("tree", &["--path", path]).unwrap();
+    assert_eq!(
+        waits["tree"]["blocked_by"],
+        json!(["/repos/work/tasks/report.md"])
+    );
+}

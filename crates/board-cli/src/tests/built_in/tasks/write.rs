@@ -504,6 +504,108 @@ fn add_in_the_boards_own_repository_without_origin_writes_to_the_board_from_its_
     );
 }
 
+/// A bare repository has no working tree to say where the caller is, and
+/// git cannot read a repository of a format it does not know, so neither
+/// gives an origin, and the task may be about work. The twins: a clone with
+/// an origin, and a directory in no repository, write where they did.
+#[test]
+fn add_from_a_bare_repository_or_one_git_cannot_read_is_refused_and_its_twins_are_written() {
+    let tasks = Tasks::new();
+    let work = tasks.mounted();
+    let bare = tasks.beside.path().join("bare.git");
+    git(
+        tasks.beside.path(),
+        &["init", "-q", "--bare", bare.to_str().unwrap()],
+    );
+    let future = tasks.beside.path().join("future");
+    git(tasks.beside.path(), &["init", "-q", future.to_str().unwrap()]);
+    let config = future.join(".git/config");
+    let known = std::fs::read_to_string(&config).unwrap();
+    let unknown = known.replace("repositoryformatversion = 0", "repositoryformatversion = 99");
+    assert_ne!(known, unknown);
+    write_file(&config, &unknown);
+    for caller in [&bare, &future] {
+        let refused = tasks
+            .call_with("add", &["--title", "Ship it"], 0, caller, "")
+            .unwrap_err();
+        assert_eq!(refused["code"], "tasks::repo::origin_unread", "{refused}");
+        let hint = refused["recovery"]["text"].as_str().unwrap();
+        assert!(hint.contains("--remote <owner/name>"), "{hint}");
+    }
+    let clones = tasks.clones.borrow();
+    let personal = clones[0].1.workdir().join("tasks");
+    assert!(!personal.exists(), "no task went to the personal repo");
+
+    let clone = tasks.beside.path().join("home");
+    git(tasks.beside.path(), &["init", "-q", clone.to_str().unwrap()]);
+    git(&clone, &["remote", "add", "origin", EXAMPLE_ORG]);
+    let output = tasks
+        .call_with("add", &["--title", "Ship it"], 0, &clone, "")
+        .unwrap();
+    assert_eq!(output["path"], "/repos/work/tasks/ship-it.md");
+    assert!(work.join("tasks/ship-it.md").exists());
+    let output = tasks.call("add", &["--title", "Buy milk"]).unwrap();
+    assert_eq!(output["path"], "/repos/personal/tasks/buy-milk.md");
+}
+
+/// A mounted notes repo whose notes-repo.json does not parse, or is a link
+/// to nothing, says nothing of what it covers, so no add can route by
+/// remote, nor to the personal repo. An add that names its repo is written,
+/// and with the record repaired the add routes again.
+#[test]
+fn add_that_routes_is_refused_while_a_notes_record_cannot_be_read_and_one_naming_its_repo_is_not()
+{
+    let tasks = Tasks::new();
+    let work = tasks.mounted();
+    let record = std::fs::read_to_string(work.join("notes-repo.json")).unwrap();
+    let dead = json!({"$type": "board/mount/v1", "path": "/gone"}).to_string();
+    let file = work.join("notes-repo.json");
+    let broken: [&dyn Fn(); 3] = [
+        &|| write_file(&file, r#"{"$type": "notes/repo/v1", "covers": ["#),
+        &|| write_file(&file, &dead),
+        &|| {
+            std::fs::remove_file(&file).unwrap();
+            std::os::unix::fs::symlink("gone.json", &file).unwrap();
+        },
+    ];
+    for (at, breaking) in broken.iter().enumerate() {
+        breaking();
+        git(&work, &["add", "-A"]);
+        git(&work, &["commit", "-qm", "broken"]);
+        tasks.mount("work", &work);
+        for flags in [
+            &["--title", "Ship it", "--remote", EXAMPLE_ORG][..],
+            &["--title", "Buy milk"],
+        ] {
+            let refused = tasks.refused("add", flags);
+            assert_eq!(
+                refused["code"], "tasks::repo::invalid_record",
+                "{at} {flags:?}: {refused}"
+            );
+            assert_eq!(refused["fields"]["path"], "/repos/work/notes-repo");
+        }
+        let named = ["--title", &format!("Named {at}"), "--repo", "/repos/personal"];
+        let output = tasks.call("add", &named).unwrap();
+        assert_eq!(output["repo"], "/repos/personal", "{at}");
+        std::fs::remove_file(&file).unwrap();
+        write_file(&file, &record);
+    }
+    let clones = tasks.clones.borrow();
+    let personal = clones[0].1.workdir().join("tasks");
+    assert!(!personal.join("ship-it.md").exists());
+    assert!(!personal.join("buy-milk.md").exists());
+
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "the record"]);
+    tasks.mount("work", &work);
+    let output = tasks
+        .call("add", &["--title", "Ship it", "--remote", EXAMPLE_ORG])
+        .unwrap();
+    assert_eq!(output["path"], "/repos/work/tasks/ship-it.md");
+    let output = tasks.call("add", &["--title", "Buy milk"]).unwrap();
+    assert_eq!(output["path"], "/repos/personal/tasks/buy-milk.md");
+}
+
 #[test]
 fn a_write_before_the_configured_day_start_is_reviewed_on_the_day_before() {
     let tasks = Tasks::new();
