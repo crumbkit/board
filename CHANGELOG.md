@@ -501,6 +501,14 @@
     than 63 levels deep.
   - A copy that `board plugin copy` makes of tasks does not load, because a
     copy may not run programs. The command's help says so.
+  - `tasks add` without `--repo` is refused with `tasks::repo::invalid_record`
+    while a mounted notes repo's `notes-repo.json` does not parse or is a link
+    to nothing, as 0.1.12 refused it, and with `tasks::repo::origin_unread` in
+    a bare git repository or where git cannot read the caller's repository.
+    Both wrote the task to the personal notes repo before.
+  - A `parent` or `after` that is a link to nothing, goes through a mount
+    Board cannot read or holds `..` never ends `available`, `tree` or `next`,
+    also in a notes repo whose own task schema does not check references.
 - Board no longer gives records ids, which no known board turned on.
   - `$id` is an ordinary field of a record. A type that admits other fields
     keeps it. For a type that admits none, `board put` of a JSON record drops

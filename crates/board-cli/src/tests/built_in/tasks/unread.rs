@@ -770,7 +770,7 @@ fn a_notes_repo_mounted_by_a_repo_records_checkout_is_named_and_synced() {
 /// followed.
 #[test]
 fn a_broken_reference_its_repos_schema_does_not_check_stops_no_listing_and_a_working_link_is_followed()
-{
+ {
     let tasks = Tasks::new();
     let work = tasks.mounted();
     for version in ["v2", "v3"] {
@@ -787,7 +787,7 @@ fn a_broken_reference_its_repos_schema_does_not_check_stops_no_listing_and_a_wor
     );
     write_file(&work.join("tasks/dead.md.json"), &link("/tasks/gone.md"));
     let lost = json!({
-        "$type": "board/mount/v1", "repo": "/nowhere/clone",
+        "$type": "board/mount/v1", "repo": "/nowhere/clone", "follow": "main",
         "commit": "1111111111111111111111111111111111111111",
     });
     write_file(&work.join("repos/lost.json"), &lost.to_string());
@@ -807,13 +807,26 @@ fn a_broken_reference_its_repos_schema_does_not_check_stops_no_listing_and_a_wor
     let later = open("Linked later", json!({"after": ["/tasks/linked.md"]}));
     write_file(&work.join("tasks/linked-later.md"), &later);
     git(&work, &["add", "."]);
-    git(&work, &["commit", "-qm", "references the schema does not check"]);
+    git(
+        &work,
+        &["commit", "-qm", "references the schema does not check"],
+    );
     tasks.mount("work", &work);
+    let queued: Vec<String> = (0..broken.len())
+        .flat_map(|at| {
+            [
+                format!("/repos/work/tasks/child-{at}.md"),
+                format!("/repos/work/tasks/later-{at}.md"),
+            ]
+        })
+        .collect();
+    let queued: Vec<&str> = queued.iter().map(String::as_str).collect();
+    tasks.write("queue.json", &ranked(&queued));
 
-    let [available, tree, _] = listings(&tasks);
+    let [available, tree, next] = listings(&tasks);
     assert_eq!(
         shown(&available),
-        ["Child 0", "Child 1", "Child 2", "Linked child", "Report"],
+        ["Child 0", "Child 1", "Child 2", "Linked child"],
         "{available}"
     );
     for each in available["available"]["tasks"].as_array().unwrap() {
@@ -821,7 +834,13 @@ fn a_broken_reference_its_repos_schema_does_not_check_stops_no_listing_and_a_wor
         assert_eq!(each["parent"], json!(parent), "{each}");
     }
     assert_eq!(available["unreadable"]["total"], 0, "{available}");
-    assert_eq!(tree["total"], 9, "{tree}");
+    // Nine tasks in eight trees: the linked child is under Report.
+    assert_eq!(tree["total"], 8, "{tree}");
+    assert_eq!(
+        titles_of(&next),
+        ["Child 0", "Child 1", "Child 2"],
+        "{next}"
+    );
     for (at, target) in broken.iter().enumerate() {
         let path = format!("/repos/work/tasks/later-{at}.md");
         let waits = tasks.call("tree", &["--path", &path]).unwrap();
