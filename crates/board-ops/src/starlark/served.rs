@@ -136,7 +136,7 @@ fn markdown(path: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
 }
 
 impl Served<'_> {
-    fn get(&self, path: &str) -> Result<Value, Refusal> {
+    fn get(&self, path: &str, dangling: bool) -> Result<Value, Refusal> {
         let at = logical(path)?;
         let mut read = (self.host.get_each(std::slice::from_ref(&at)))
             .map_err(|error| refusal(&error.refusal("get")))?;
@@ -173,6 +173,20 @@ impl Served<'_> {
             // as a schedule whose record is gone but whose runs remain.
             Some(Err(crate::ReadError::NotARecord { .. })) | None => Ok(Value::Null),
             Some(Err(error)) if error.code() == Code::PathNotFound => Ok(Value::Null),
+            // A symbolic link to nothing is a file the board holds, which
+            // the index marks degraded as it marks a file that does not
+            // parse. Code that asks with `dangling` reads on past it; for
+            // all other code it ends the call.
+            Some(Err(error)) if dangling && error.code() == Code::SymlinkDangling => Ok(json!({
+                "path": at.to_string(),
+                "type": null,
+                "repo": null,
+                "degraded": Code::SymlinkDangling.as_str(),
+                "body": null,
+                "blob": null,
+                "text": null,
+                "prose": null,
+            })),
             Some(Err(error)) => Err(refusal(&error.refusal("get"))),
         }
     }
@@ -293,7 +307,7 @@ impl Serve for Served<'_> {
                     .map_err(|error| refusal(&error.refusal()))?;
                 Ok(Value::Array(report.rows.iter().map(|r| row(r)).collect()))
             }
-            Ask::Get { path } => self.get(&path),
+            Ask::Get { path, dangling } => self.get(&path, dangling),
             Ask::Context => Ok(context(self.host)),
             Ask::Refs { path } => self.refs(&path),
             Ask::Foreign { target, into } => self.foreign(&target, &into),

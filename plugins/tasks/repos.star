@@ -97,10 +97,13 @@ def once(found):
     one of a board it mounts. The root that the fewest mounts lead to stands
     for it, since a put writes only through a mount of this board, then the
     shortest. Two mounts of one clone hold the same record unless it changed
-    between their commits, so only roots with equal records are looked up."""
+    between their commits, so only roots with equal records are looked up.
+    A root whose record has no blob, such as a symlink to nothing, stands
+    alone, since Board cannot say which clone holds it."""
     alike = {}
     for at in found:
-        alike.setdefault(found[at]["blob"] if at != "/" else at, []).append(at)
+        blob = found[at]["blob"]
+        alike.setdefault(blob if at != "/" and blob != None else at, []).append(at)
     kept = []
     for roots in alike.values():
         best = {}
@@ -161,10 +164,11 @@ def routed(found):
 
 def unparsed(found):
     """Refuses when the notes-repo.json of this board, or of a mount it can
-    read, does not parse or is a link to nothing, where `found` holds the
-    notes repos `notes` gives. The index holds no record for either, so
-    `notes` leaves the repo out, although it may cover the remote a call
-    routes by. A mount Board cannot read is left to `unread`."""
+    read, does not parse or is a link or symbolic link to nothing, where
+    `found` holds the notes repos `notes` gives. The index holds no record
+    for any of them, so `notes` leaves the repo out, although it may cover
+    the remote a call routes by. A mount Board cannot read is left to
+    `unread`."""
     rows = pointers()
     roots = ["/"] + sorted([
         path
@@ -176,13 +180,14 @@ def unparsed(found):
             continue
         path = logical(at, "/notes-repo")
 
-        # `board.get` ends the call at a link to nothing.
+        # `board.get` ends the call at a Board link to nothing, and at a
+        # symbolic link to nothing unless asked with `dangling`.
         through = rows.get(path)
         if through != None:
             if through["degraded"] != None:
                 refuse_invalid(at, through["degraded"])
             continue
-        held = board.get(path)
+        held = board.get(path, dangling = True)
         if held != None and held["type"] == None:
             refuse_invalid(at, held["degraded"])
 
