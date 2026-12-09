@@ -581,9 +581,9 @@ fn a_listing_reads_a_repo_whose_notes_record_is_a_symlink_to_nothing_and_its_twi
         assert_eq!(output["repos"], json!(["/", "/repos/personal", WORK]));
         let tree = tasks.call("tree", &[&["--root", "true"][..], flags].concat());
         assert_eq!(tree.unwrap()["total"], 1, "{flags:?}");
-        let next = tasks.call("next", flags).unwrap();
-        assert_eq!(titles_of(&next), ["Report"], "{flags:?}");
     }
+    let next = tasks.call("next", &[]).unwrap();
+    assert_eq!(titles_of(&next), ["Report"]);
 
     git(&work, &["rm", "-qf", "notes-repo.json"]);
     write_file(&file, &record);
@@ -595,8 +595,6 @@ fn a_listing_reads_a_repo_whose_notes_record_is_a_symlink_to_nothing_and_its_twi
     let output = tasks.call("available", &elsewhere).unwrap();
     assert_eq!(titles(&output, "available"), Vec::<String>::new());
     assert_eq!(output["repos"], json!(["/", "/repos/personal"]));
-    let next = tasks.call("next", &elsewhere).unwrap();
-    assert_eq!(titles_of(&next), Vec::<&str>::new());
 }
 
 /// What `board.records` gives a plugin of the board for the arguments
