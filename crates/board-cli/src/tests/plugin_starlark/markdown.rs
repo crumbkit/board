@@ -1,7 +1,7 @@
 //! Markdown text through a board's own plugin `md`, which writes
 //! `sample/note/v1`: `board.get` gives a Markdown record's text and prose
-//! and none for a JSON record, and a symbolic link to nothing as a degraded
-//! row, each form of `board.put` writes the bytes it
+//! and none for a JSON record, and with `dangling = True` a symbolic link
+//! to nothing as a degraded row, each form of `board.put` writes the bytes it
 //! names, a rendered record its schema refuses and a stale `expect` each
 //! write nothing beside their admitted twins, and `board.context()` names
 //! the board's root.
@@ -77,14 +77,16 @@ def go(input):
     );
 }
 
-/// A symbolic link to nothing is a file whose row says so, where the call
-/// used to end, and its twin, a symbolic link to a record, reads as that
-/// record.
+/// Asked with `dangling = True`, `get` gives a symbolic link to nothing as
+/// a row that says so, and a symbolic link to a record as that record. Its
+/// twin, asked without `dangling`, ends the call at the same link with
+/// Board's code, as `get` always did.
 #[test]
-fn get_gives_a_symlink_to_nothing_as_a_degraded_row_and_one_to_a_record_as_the_record() {
+fn get_with_dangling_gives_a_symlink_to_nothing_as_a_degraded_row_and_without_it_ends_the_call() {
     let source = "\
 def go(input):
-    return {'dead': board.get('/notes/dead'), 'kept': board.get('/notes/kept')['body']}
+    dead = board.get('/notes/dead', dangling = True) if input['dangling'] else board.get('/notes/dead')
+    return {'dead': dead, 'kept': board.get('/notes/kept', dangling = True)['body']}
 ";
     let code = md(source);
     code.write(
@@ -94,7 +96,9 @@ def go(input):
     let notes = code.board.workdir().join("notes");
     std::os::unix::fs::symlink("gone.json", notes.join("dead.json")).unwrap();
     std::os::unix::fs::symlink("b.json", notes.join("kept.json")).unwrap();
-    let ran = go(&code, &json!({})).unwrap();
+    let refused = go(&code, &json!({"dangling": false})).expect_err("refused");
+    assert_eq!(refused["code"], "board::symlink::dangling", "{refused}");
+    let ran = go(&code, &json!({"dangling": true})).unwrap();
     assert_eq!(
         ran["output"],
         json!({
