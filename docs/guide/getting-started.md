@@ -124,19 +124,20 @@ board --personal check
 ## Write a first record
 
 A project is a record at `/projects/<name>.md` that lists its root tasks.
-Add a task and a project that lists it:
+Add a project, a task that belongs to it, and list the task in the project:
 
 ```sh
 cd ~/board
-board --personal tasks add --title 'My first task'
-board --personal projects new --name my-first-project --title 'My first project' --tasks /tasks/my-first-task.md
+board --personal projects new --name my-first-project --title 'My first project'
+board --personal tasks add --title 'My first task' --context /projects/my-first-project.md
+board --personal projects edit --path /projects/my-first-project.md --tasks /tasks/my-first-task.md
 board --personal projects show --path /projects/my-first-project.md
 ```
 
-- `tasks add` prints the task it wrote, with its path
-  `/tasks/my-first-task.md`.
 - `projects new` writes `/projects/my-first-project.md` and a README in
   each folder under `/projects/my-first-project/`.
+- `tasks add` prints the task it wrote, with its path
+  `/tasks/my-first-task.md`. `--context` names what the task belongs to.
 - `projects show` lists the project with the task under it.
 - In Claude Code, the projects skill does the same. Type: "Add a project
   called My first project to my board, with a task called My first task

@@ -1,11 +1,9 @@
 //! The write calls through the binary: add, claim, done, defer, drop,
-//! reviewed and move, in the board's own tree and in a mount. These were
-//! `test_write.py`; its unit test of the write's retries is the crate's,
-//! against a real mount. Dates are counted from today in UTC.
+//! reviewed and move, in the board's own tree and in a mount. Dates are
+//! counted from today in UTC.
 
 use super::*;
 
-const NOT_SYNCED: &str = "tasks::repo::not_synced";
 const EXAMPLE_ORG: &str = "git@github.com:example-org/home.git";
 
 #[test]
@@ -22,32 +20,28 @@ fn add_writes_an_open_task_named_by_its_title_reviewed_today_and_a_second_one_be
     let output = tasks.call("add", &flags).unwrap();
     let expected = json!({
         "about": "Wrote /tasks/call-the-bank.md to this board's own tree, because the call gave \
-                  no git remote and the board lists no personal notes repo. tasks add does not \
-                  push it, so it stays on this Mac unless something else pushes this board.",
-        "remote": null,
-        "leaves_this_mac": false,
+                  no git remote and the board lists no personal notes repo. It leaves this \
+                  computer when this board is pushed.",
+        "context": [GARDEN],
         "repo": "/",
         "path": "/tasks/call-the-bank.md",
         "status": "open",
         "defer": day(20),
         "owner": null,
         "reviewed": day(0),
-        "commit": null,
-        "unsynced": NOT_SYNCED,
-        "unpushed": NOT_SYNCED,
-        "conflicts": [],
     });
     assert_eq!(output, expected);
     assert_eq!(
         tasks.read("tasks/call-the-bank.md"),
         format!(
-            "---\n$type: \"tasks/task/v3\"\ntitle: \"Call the bank\"\nstatus: \"open\"\ndefer: \"{}\"\n\
-             reviewed: \"{}\"\n---\n\nAsk about fees.\n",
+            "---\n$type: \"tasks/task/v3\"\ntitle: \"Call the bank\"\nstatus: \"open\"\n\
+             context: [\"/projects/garden.md\"]\ndefer: \"{}\"\nreviewed: \"{}\"\n---\n\nAsk about fees.\n",
             day(20),
             day(0)
         )
     );
-    let stdin = json!({"title": "Call the bank", "contexts": ["phone"]}).to_string();
+    let stdin =
+        json!({"title": "Call the bank", "context": [GARDEN], "tag": ["phone"]}).to_string();
     let again = (tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin)).unwrap();
     assert_eq!(
         (&again["path"], &again["defer"]),
@@ -56,7 +50,7 @@ fn add_writes_an_open_task_named_by_its_title_reviewed_today_and_a_second_one_be
     assert!(
         tasks
             .read("tasks/call-the-bank-2.md")
-            .contains("contexts: [\"phone\"]\n")
+            .contains("tags: [\"phone\"]\n")
     );
     let listed = tasks.call("available", &[]).unwrap();
     let paths: Vec<&Value> = (listed["available"]["tasks"].as_array().unwrap().iter())
@@ -66,10 +60,10 @@ fn add_writes_an_open_task_named_by_its_title_reviewed_today_and_a_second_one_be
 }
 
 #[test]
-fn add_refuses_a_context_that_is_not_a_slug_before_it_writes_and_admits_its_slug_twin() {
+fn add_refuses_a_tag_that_is_not_a_slug_before_it_writes_and_admits_its_slug_twin() {
     let tasks = Tasks::new();
-    let given = |contexts: Value| {
-        let stdin = json!({"title": "Tagged", "contexts": contexts}).to_string();
+    let given = |tags: Value| {
+        let stdin = json!({"title": "Tagged", "context": [GARDEN], "tag": tags}).to_string();
         tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin)
     };
     for bad in ["a--b", "-x", "x-"] {
@@ -82,15 +76,11 @@ fn add_refuses_a_context_that_is_not_a_slug_before_it_writes_and_admits_its_slug
     assert!(!tasks.board.workdir().join("tasks/tagged.md").exists());
     let admitted = given(json!(["a-b"])).unwrap();
     assert_eq!(admitted["path"], "/tasks/tagged.md");
-    assert!(
-        tasks
-            .read("tasks/tagged.md")
-            .contains("contexts: [\"a-b\"]\n")
-    );
+    assert!(tasks.read("tasks/tagged.md").contains("tags: [\"a-b\"]\n"));
 }
 
 #[test]
-fn add_goes_to_the_repo_covering_the_remote_and_pushes_and_outside_one_to_the_personal_repo() {
+fn add_goes_to_the_repo_covering_the_remote_unpushed_and_outside_one_to_the_personal_repo() {
     let tasks = Tasks::new();
     let work = tasks.mounted();
     let output = tasks
@@ -103,15 +93,10 @@ fn add_goes_to_the_repo_covering_the_remote_and_pushes_and_outside_one_to_the_pe
             &json!("/repos/work/tasks/ship-it.md")
         )
     );
-    assert_eq!(
-        (&output["unsynced"], &output["unpushed"]),
-        (&Value::Null, &Value::Null)
-    );
-    let head = git(&work, &["rev-parse", "HEAD"]);
-    assert_eq!(output["commit"], json!(head));
-    assert_eq!(git(&work, &["rev-parse", "origin/main"]), head);
-    let tracked = git(&work, &["ls-tree", "-r", "--name-only", "origin/main"]);
+    let tracked = git(&work, &["ls-tree", "-r", "--name-only", "HEAD"]);
     assert!(tracked.contains("tasks/ship-it.md"), "{tracked}");
+    let pushed = git(&work, &["ls-tree", "-r", "--name-only", "origin/main"]);
+    assert!(!pushed.contains("tasks/ship-it.md"), "{pushed}");
     let personal = tasks.call("add", &["--title", "Buy milk"]).unwrap();
     assert_eq!(personal["path"], "/repos/personal/tasks/buy-milk.md");
 }
@@ -121,7 +106,7 @@ fn add_refuses_a_remote_two_repos_cover_and_writes_to_one_named_with_repo() {
     let tasks = Tasks::new();
     let work = tasks.mounted();
     let covers = json!({"covers": ["example-org/home"]});
-    tasks.notes_repo("more", Some(covers), &[], true);
+    tasks.notes_repo("more", Some(covers), &[]);
     let refused = tasks.refused("add", &["--title", "Ship it", "--remote", EXAMPLE_ORG]);
     assert_eq!(refused["code"], "tasks::repo::ambiguous");
     assert_eq!(
@@ -150,8 +135,8 @@ fn done_sets_status_and_reviewed_and_keeps_every_other_byte() {
     tasks.write("tasks/rent.md", text);
     let output = tasks.call("done", &["--path", "/tasks/rent.md"]).unwrap();
     assert_eq!(
-        (&output["status"], &output["reviewed"], &output["commit"]),
-        (&json!("done"), &json!(day(0)), &Value::Null)
+        (&output["status"], &output["reviewed"]),
+        (&json!("done"), &json!(day(0)))
     );
     let done = format!("status: \"done\"\nid: \"r1\"\nreviewed: \"{}\"\n", day(0));
     assert_eq!(
@@ -393,182 +378,52 @@ fn a_path_holding_no_task_is_refused_and_a_task_beside_it_is_admitted() {
         "tasks/real.md",
         &open("Real", json!({"repeat": "weekly-mon"})),
     );
-    let mut last = Value::Null;
     for (path, code) in [
         ("/tasks/gone.md", "tasks::task::not_found"),
         ("/tasks/note.md", "tasks::task::not_task"),
         ("/notes/elsewhere.md", "tasks::task::not_task"),
-        ("/tasks/fortnightly.md", "tasks::task::not_task"),
     ] {
-        last = tasks.refused("done", &["--path", path]);
+        let refused = tasks.refused("done", &["--path", path]);
         assert_eq!(
-            (&last["code"], &last["fields"]["path"]),
+            (&refused["code"], &refused["fields"]["path"]),
             (&json!(code), &json!(path))
         );
     }
-    let message = last["message"].as_str().unwrap();
-    assert!(
-        message.contains("`board check /tasks/fortnightly.md`"),
-        "{message}"
+    // A task that fails its schema is refused as it is written, with the
+    // field that fails.
+    let before = tasks.read("tasks/fortnightly.md");
+    let refused = tasks.refused("done", &["--path", "/tasks/fortnightly.md"]);
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["code"]),
+        (
+            &json!("tasks::board::refused"),
+            &json!("board::put::invalid")
+        )
     );
+    assert_eq!(
+        refused["fields"]["refusals"][0]["fields"]["pointer"],
+        "/repeat"
+    );
+    assert_eq!(tasks.read("tasks/fortnightly.md"), before);
     assert!(tasks.call("done", &["--path", "/tasks/real.md"]).is_ok());
 }
 
 #[test]
-fn done_in_a_mount_pushes_the_commit_and_moves_the_pin() {
+fn done_in_a_mount_commits_in_its_clone_moves_the_pin_and_pushes_nothing() {
     let tasks = Tasks::new();
     let work = tasks.mounted();
+    let pushed = git(&work, &["rev-parse", "origin/main"]);
     let output = tasks
         .call("done", &["--path", "/repos/work/tasks/report.md"])
         .unwrap();
+    assert_eq!(output["repo"], "/repos/work");
     let head = git(&work, &["rev-parse", "HEAD"]);
-    assert_eq!(
-        (&output["repo"], &output["commit"], &output["unpushed"]),
-        (&json!("/repos/work"), &json!(head), &Value::Null)
-    );
-    assert_eq!(git(&work, &["rev-parse", "origin/main"]), head);
+    assert_eq!(git(&work, &["rev-parse", "HEAD~1"]), pushed, "one commit");
+    let remote = tasks.beside.path().join("work.git");
+    assert_eq!(git(&remote, &["rev-parse", "main"]), pushed);
     let pointer: Value = serde_json::from_str(&tasks.read("repos/work.json")).unwrap();
     assert_eq!(pointer["commit"], json!(head));
     assert!(git(&work, &["show", "HEAD:tasks/report.md"]).contains("status: \"done\""));
-}
-
-#[test]
-fn done_with_push_false_commits_in_the_clone_and_leaves_the_remote_and_the_next_call_pushes_it() {
-    let tasks = Tasks::new();
-    let work = tasks.mounted();
-    let remote = tasks.beside.path().join("work.git");
-    let before = git(&remote, &["rev-parse", "main"]);
-    let output = tasks
-        .call(
-            "done",
-            &["--path", "/repos/work/tasks/report.md", "--push", "false"],
-        )
-        .unwrap();
-    let head = git(&work, &["rev-parse", "HEAD"]);
-    assert_eq!(
-        (
-            &output["status"],
-            &output["commit"],
-            &output["unsynced"],
-            &output["unpushed"]
-        ),
-        (
-            &json!("done"),
-            &json!(head),
-            &Value::Null,
-            &json!("tasks::repo::not_pushed")
-        )
-    );
-    assert_eq!(git(&remote, &["rev-parse", "main"]), before);
-    assert!(git(&work, &["show", "HEAD:tasks/report.md"]).contains("status: \"done\""));
-    let pointer: Value = serde_json::from_str(&tasks.read("repos/work.json")).unwrap();
-    assert_eq!(pointer["commit"], json!(head));
-    let output = tasks
-        .call("reviewed", &["--path", "/repos/work/tasks/report.md"])
-        .unwrap();
-    assert_eq!(output["unpushed"], Value::Null);
-    let pushed = git(&remote, &["show", "main:tasks/report.md"]);
-    assert_eq!(pushed.matches("status: \"done\"").count(), 1);
-}
-
-/// The work clone of `tasks.mounted()` holding a commit its remote lacks,
-/// and that commit.
-fn unpushed_commit(tasks: &Tasks) -> (PathBuf, String) {
-    let work = tasks.mounted();
-    write_file(&work.join("daily/2026-11-07.md"), "Offline note.\n");
-    git(&work, &["add", "daily/2026-11-07.md"]);
-    git(&work, &["commit", "-q", "-m", "an offline note"]);
-    let earlier = git(&work, &["rev-parse", "HEAD"]);
-    (work, earlier)
-}
-
-#[test]
-fn done_with_push_false_leaves_an_earlier_unpushed_commit_unpushed() {
-    let tasks = Tasks::new();
-    let (work, earlier) = unpushed_commit(&tasks);
-    let remote = tasks.beside.path().join("work.git");
-    let before = git(&remote, &["rev-parse", "main"]);
-    let output = tasks
-        .call(
-            "done",
-            &["--path", "/repos/work/tasks/report.md", "--push", "false"],
-        )
-        .unwrap();
-    assert_eq!(
-        (&output["unsynced"], &output["unpushed"]),
-        (&Value::Null, &json!("tasks::repo::not_pushed"))
-    );
-    assert_eq!(git(&remote, &["rev-parse", "main"]), before);
-    assert_eq!(git(&work, &["rev-parse", "HEAD~1"]), earlier);
-}
-
-#[test]
-fn done_without_the_flag_pushes_an_earlier_unpushed_commit_and_its_own() {
-    let tasks = Tasks::new();
-    let (work, earlier) = unpushed_commit(&tasks);
-    let remote = tasks.beside.path().join("work.git");
-    let output = tasks
-        .call("done", &["--path", "/repos/work/tasks/report.md"])
-        .unwrap();
-    assert_eq!(
-        (&output["unsynced"], &output["unpushed"]),
-        (&Value::Null, &Value::Null)
-    );
-    let head = git(&work, &["rev-parse", "HEAD"]);
-    assert_eq!(git(&remote, &["rev-parse", "main"]), head);
-    assert_eq!(git(&remote, &["rev-parse", "main~1"]), earlier);
-}
-
-#[test]
-fn done_with_push_true_pushes_as_done_without_the_flag_does() {
-    let tasks = Tasks::new();
-    let work = tasks.mounted();
-    let output = tasks
-        .call(
-            "done",
-            &["--path", "/repos/work/tasks/report.md", "--push", "true"],
-        )
-        .unwrap();
-    let head = git(&work, &["rev-parse", "HEAD"]);
-    assert_eq!(
-        (&output["commit"], &output["unpushed"]),
-        (&json!(head), &Value::Null)
-    );
-    assert_eq!(git(&work, &["rev-parse", "origin/main"]), head);
-}
-
-#[test]
-fn a_write_after_a_sync_that_cannot_reach_the_remote_is_committed_and_the_next_call_pushes_it() {
-    let tasks = Tasks::new();
-    let work = tasks.mounted();
-    let remote = tasks.beside.path().join("work.git");
-    let away = tasks.beside.path().join("away.git");
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the fixture takes the remote away"
-    )]
-    std::fs::rename(&remote, &away).unwrap();
-    let output = tasks
-        .call("done", &["--path", "/repos/work/tasks/report.md"])
-        .unwrap();
-    assert_eq!(output["unsynced"], "board::sync::failed");
-    let head = git(&work, &["rev-parse", "HEAD"]);
-    assert_eq!(output["commit"], json!(head));
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the fixture brings the remote back"
-    )]
-    std::fs::rename(&away, &remote).unwrap();
-    assert_ne!(git(&work, &["rev-parse", "origin/main"]), head);
-    let output = tasks
-        .call("reviewed", &["--path", "/repos/work/tasks/report.md"])
-        .unwrap();
-    assert_eq!(
-        (&output["unsynced"], &output["unpushed"]),
-        (&Value::Null, &Value::Null)
-    );
-    let pushed = git(&remote, &["show", "main:tasks/report.md"]);
-    assert_eq!(pushed.matches("status: \"done\"").count(), 1);
 }
 
 #[test]
@@ -576,7 +431,7 @@ fn a_task_in_a_mount_that_is_not_a_notes_repo_is_refused_and_one_in_a_notes_repo
     let tasks = Tasks::new();
     tasks.mounted();
     let chore = open("Chore", json!({}));
-    let plain = tasks.notes_repo("plain", None, &[("chore", &chore)], false);
+    let plain = tasks.notes_repo("plain", None, &[("chore", &chore)]);
     let before = git(&plain, &["rev-list", "--count", "HEAD"]);
     let refused = tasks.refused("done", &["--path", "/repos/plain/tasks/chore.md"]);
     assert_eq!(refused["code"], "tasks::repo::not_found");
@@ -591,53 +446,41 @@ fn a_task_in_a_mount_that_is_not_a_notes_repo_is_refused_and_one_in_a_notes_repo
 }
 
 #[test]
-fn a_push_that_fails_after_the_write_is_reported_and_the_write_stays_committed() {
-    let tasks = Tasks::new();
-    let work = tasks.mounted();
-    let hook = tasks.beside.path().join("work.git/hooks/pre-receive");
-    write_hook(&hook);
-    let output = tasks
-        .call("done", &["--path", "/repos/work/tasks/report.md"])
-        .unwrap();
-    assert!(!output["unpushed"].is_null(), "{output}");
-    let head = git(&work, &["rev-parse", "HEAD"]);
-    assert_eq!(output["commit"], json!(head));
-    assert_ne!(git(&work, &["rev-parse", "origin/main"]), head);
-    assert!(git(&work, &["show", "HEAD:tasks/report.md"]).contains("status: \"done\""));
-}
-
-/// A `pre-receive` hook at `hook` that refuses every push.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the remote's hook is git's, which the fixture writes as its owner would"
-)]
-pub(super) fn write_hook(hook: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(hook, "#!/bin/sh\nexit 1\n").unwrap();
-    std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-#[test]
 fn add_inside_a_git_repository_without_origin_is_refused_and_admitted_with_remote() {
     let tasks = Tasks::new();
     tasks.mounted();
     let checkout = tasks.checkout();
-    let refused = tasks
-        .call_with("add", &["--title", "Ship it"], 0, &checkout, "")
-        .unwrap_err();
-    assert_eq!(refused["code"], "tasks::repo::origin_unread");
-    let why = refused["fields"]["origin_unread"].as_str().unwrap();
-    assert!(why.starts_with("git gave no origin for "), "{why}");
-    let hint = refused["recovery"]["text"].as_str().unwrap();
-    assert!(hint.contains("--repo /"), "{hint}");
-    assert!(hint.contains("--remote <owner/name>"), "{hint}");
+    let below = checkout.join("src");
+    write_file(&below.join("main.rs"), "");
+    for caller in [&checkout, &below] {
+        let refused = tasks
+            .call_with("add", &["--title", "Ship it"], 0, caller, "")
+            .unwrap_err();
+        assert_eq!(refused["code"], "tasks::repo::origin_unread", "{refused}");
+        let hint = refused["recovery"]["text"].as_str().unwrap();
+        assert!(hint.contains("--remote <owner/name>"), "{hint}");
+    }
     let flags = ["--title", "Ship it", "--remote", EXAMPLE_ORG];
     let output = tasks.call_with("add", &flags, 0, &checkout, "").unwrap();
     assert_eq!(output["path"], "/repos/work/tasks/ship-it.md");
     let clones = tasks.clones.borrow();
     let personal = clones[0].1.workdir().join("tasks");
     assert!(!personal.exists(), "no task went to the personal repo");
+}
+
+#[test]
+fn add_in_a_clone_without_origin_nested_in_the_board_is_refused_and_admitted_with_repo_root() {
+    let tasks = Tasks::new();
+    let nested = tasks.board.workdir().join("clone");
+    let nested_at = nested.to_str().unwrap();
+    git(tasks.board.workdir(), &["init", "-q", nested_at]);
+    let mut flags = vec!["--title", "Ship it"];
+    let refused = tasks.call_with("add", &flags, 0, &nested, "").unwrap_err();
+    assert_eq!(refused["code"], "tasks::repo::origin_unread", "{refused}");
+    assert!(!tasks.board.workdir().join("tasks/ship-it.md").exists());
+    flags.extend(["--repo", "/", "--reason", "it belongs here"]);
+    let output = tasks.call_with("add", &flags, 0, &nested, "").unwrap();
+    assert_eq!(output["path"], "/tasks/ship-it.md");
 }
 
 #[test]
@@ -659,37 +502,6 @@ fn add_in_the_boards_own_repository_without_origin_writes_to_the_board_from_its_
             .read("tasks/ship-it.md")
             .contains("title: \"Ship it\"")
     );
-}
-
-#[test]
-fn add_in_a_clone_without_origin_nested_in_the_board_is_refused_and_admitted_with_repo_root() {
-    let tasks = Tasks::new();
-    let nested = tasks.board.workdir().join("clone");
-    git(
-        tasks.board.workdir(),
-        &["init", "-q", nested.to_str().unwrap()],
-    );
-    let refused = tasks
-        .call_with("add", &["--title", "Ship it"], 0, &nested, "")
-        .unwrap_err();
-    assert_eq!(refused["code"], "tasks::repo::origin_unread");
-    assert!(
-        refused["recovery"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("--repo /")
-    );
-    assert!(!tasks.board.workdir().join("tasks/ship-it.md").exists());
-    let flags = [
-        "--title",
-        "Ship it",
-        "--repo",
-        "/",
-        "--reason",
-        "it belongs here",
-    ];
-    let output = tasks.call_with("add", &flags, 0, &nested, "").unwrap();
-    assert_eq!(output["path"], "/tasks/ship-it.md");
 }
 
 #[test]
@@ -721,7 +533,7 @@ fn a_write_before_the_configured_day_start_is_reviewed_on_the_day_before() {
 }
 
 #[test]
-fn a_task_with_an_edit_not_committed_in_its_clone_is_busy_and_admitted_once_the_edit_is_gone() {
+fn a_task_with_an_edit_not_committed_in_its_clone_is_refused_and_admitted_once_the_edit_is_gone() {
     let tasks = Tasks::new();
     let work = tasks.mounted();
     let report = work.join("tasks/report.md");
@@ -730,10 +542,12 @@ fn a_task_with_an_edit_not_committed_in_its_clone_is_busy_and_admitted_once_the_
         .1
         .write("tasks/report.md", Item::Fresh(&edited));
     let refused = tasks.refused("done", &["--path", "/repos/work/tasks/report.md"]);
-    assert_eq!(refused["code"], "tasks::task::busy");
-    assert_eq!(refused["fields"]["code"], "board::mount::stale");
-    assert!(
-        refused["message"].as_str().unwrap().contains("call again"),
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["refusals"][0]["code"]),
+        (
+            &json!("tasks::board::refused"),
+            &json!("board::mount::stale")
+        ),
         "{refused}"
     );
     assert!(
@@ -745,10 +559,7 @@ fn a_task_with_an_edit_not_committed_in_its_clone_is_busy_and_admitted_once_the_
     let output = tasks
         .call("done", &["--path", "/repos/work/tasks/report.md"])
         .unwrap();
-    assert_eq!(
-        (&output["status"], &output["unsynced"]),
-        (&json!("done"), &Value::Null)
-    );
+    assert_eq!(output["status"], "done");
 }
 
 #[test]
@@ -804,10 +615,6 @@ fn move_sets_the_parent_of_any_task_and_keeps_every_other_byte_and_none_clears_i
         "repo": "/",
         "path": "/tasks/piece.md",
         "parent": "/tasks/plan.md",
-        "commit": null,
-        "unsynced": NOT_SYNCED,
-        "unpushed": NOT_SYNCED,
-        "conflicts": [],
     });
     assert_eq!(output.unwrap(), expected);
     let moved = PIECE.replace(
@@ -981,25 +788,18 @@ fn move_inside_a_mount_writes_the_parent_as_a_path_in_that_repo() {
 }
 
 #[test]
-fn add_finds_a_parent_its_sync_just_pulled_and_refuses_one_nobody_pushed() {
+fn a_task_under_a_second_name_of_its_mount_is_written_to_the_same_clone() {
     let tasks = Tasks::new();
     let work = tasks.mounted();
-    let phone = tasks.phone("work");
-    write_file(&phone.join("tasks/plan.md"), &open("Plan", json!({})));
-    git(&phone, &["add", "."]);
-    git(&phone, &["commit", "-qm", "from the phone"]);
-    git(&phone, &["push", "-q"]);
-    let flags = ["--title", "Child", "--repo", "/repos/work"];
-    let refused = tasks.refused(
-        "add",
-        &[&flags[..], &["--parent", "/repos/work/tasks/elsewhere.md"]].concat(),
+    tasks.write(
+        "also.json",
+        r#"{"$type": "board/mount/v1", "path": "/repos/work"}"#,
     );
-    assert_eq!(refused["code"], "tasks::add::parent_not_found");
-    let output = tasks.call(
-        "add",
-        &[&flags[..], &["--parent", "/repos/work/tasks/plan.md"]].concat(),
+    let flags = ["--path", "/also/tasks/report.md"];
+    assert_eq!(
+        tasks.call("reviewed", &flags).unwrap()["repo"],
+        "/repos/work"
     );
-    assert_eq!(output.unwrap()["path"], "/repos/work/tasks/child.md");
-    let text = std::fs::read_to_string(work.join("tasks/child.md")).unwrap();
-    assert!(text.contains("parent: \"/tasks/plan.md\"\n"), "{text}");
+    let written = std::fs::read_to_string(work.join("tasks/report.md")).unwrap();
+    assert!(written.contains(&day(0)), "{written}");
 }

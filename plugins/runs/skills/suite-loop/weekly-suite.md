@@ -118,6 +118,7 @@ ORDER BY 1, 2
 $type: "tasks/task/v3"
 title: "<suite path>: <case> fails"
 status: "open"
+context: ["<suite path>"]
 reviewed: "<today>"
 refs: ["<suite path>", "<run path>"]
 ---

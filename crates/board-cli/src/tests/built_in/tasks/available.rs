@@ -1,6 +1,5 @@
-//! `tasks.available` through the binary: sections, scope by remote, sync,
-//! degraded files and what blocks a task. These were `test_available.py`
-//! and `test_blockers.py`. Dates are counted from today in UTC, at least
+//! `tasks.available` through the binary: sections, scope by remote, files
+//! that are no task and what blocks a task. Dates are counted from today in UTC, at least
 //! three days apart, so a call that crosses midnight answers the same.
 
 use super::*;
@@ -13,16 +12,15 @@ fn estate() -> Tasks {
     tasks.write("tasks/board.md", &open("Board task", recent.clone()));
     let home = open("Home task", recent.clone());
     let personal = json!({"covers": [], "personal": true});
-    tasks.notes_repo("personal", Some(personal), &[("home", &home)], true);
+    tasks.notes_repo("personal", Some(personal), &[("home", &home)]);
     let work = open("Work task", recent.clone());
     let covers = json!({"covers": ["example-org/*"]});
-    tasks.notes_repo("work", Some(covers), &[("work", &work)], true);
+    tasks.notes_repo("work", Some(covers), &[("work", &work)]);
     let acme = open("Acme task", recent);
     tasks.notes_repo(
         "other",
         Some(json!({"covers": ["acme/*"]})),
         &[("acme", &acme)],
-        true,
     );
     tasks
 }
@@ -31,16 +29,6 @@ fn estate() -> Tasks {
 fn reviewed(mut fields: Value) -> Value {
     fields["reviewed"] = json!(day(0));
     fields
-}
-
-/// Commits `files` in `clone` and pushes them.
-fn push(clone: &Path, files: &[(&str, &str)]) {
-    for (path, text) in files {
-        write_file(&clone.join(path), text);
-    }
-    git(clone, &["add", "."]);
-    git(clone, &["commit", "-qm", "from the phone"]);
-    git(clone, &["push", "-q"]);
 }
 
 #[test]
@@ -66,10 +54,7 @@ fn available_lists_open_tasks_neither_deferred_nor_blocked_by_title() {
     );
     let output = tasks.call("available", &[]).unwrap();
     assert_eq!(shown(&output), ["A", "B"]);
-    assert_eq!(
-        (&output["repos"], &output["degraded"], &output["unsynced"]),
-        (&json!(["/"]), &json!(0), &json!([]))
-    );
+    assert_eq!(output["repos"], json!(["/"]));
 }
 
 #[test]
@@ -141,25 +126,25 @@ fn titles_of(names: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_context_that_is_not_a_slug_is_refused_and_its_slug_twin_is_admitted() {
+fn a_tag_that_is_not_a_slug_is_refused_and_its_slug_twin_is_admitted() {
     let tasks = Tasks::new();
-    let tagged = reviewed(json!({"contexts": ["a-b"]}));
+    let tagged = reviewed(json!({"tags": ["a-b"]}));
     tasks.write("tasks/tagged.md", &open("Tagged", tagged));
-    let refused = tasks.refused("available", &["--context", "a--b"]);
+    let refused = tasks.refused("available", &["--tag", "a--b"]);
     assert_eq!(refused["code"], "board::plugin::bad_input", "{refused}");
-    let output = tasks.call("available", &["--context", "a-b"]).unwrap();
+    let output = tasks.call("available", &["--tag", "a-b"]).unwrap();
     assert_eq!(shown(&output), titles_of(&["Tagged"]));
 }
 
 #[test]
-fn context_narrows_every_section_to_tasks_with_that_tag() {
+fn tag_narrows_every_section_to_tasks_with_that_tag() {
     let tasks = Tasks::new();
-    let milk = reviewed(json!({"contexts": ["errands"], "due": day(3)}));
+    let milk = reviewed(json!({"tags": ["errands"], "due": day(3)}));
     tasks.write("tasks/milk.md", &open("Milk", milk));
-    let call = reviewed(json!({"contexts": ["phone"], "due": day(3)}));
+    let call = reviewed(json!({"tags": ["phone"], "due": day(3)}));
     tasks.write("tasks/call.md", &open("Call", call));
     tasks.write("tasks/think.md", &open("Think", reviewed(json!({}))));
-    let output = tasks.call("available", &["--context", "errands"]).unwrap();
+    let output = tasks.call("available", &["--tag", "errands"]).unwrap();
     assert_eq!(
         (shown(&output), titles(&output, "due_soon")),
         (titles_of(&["Milk"]), titles_of(&["Milk"]))
@@ -171,10 +156,19 @@ fn context_narrows_every_section_to_tasks_with_that_tag() {
 }
 
 #[test]
-fn a_task_file_that_is_not_a_readable_task_is_counted_as_degraded() {
+fn a_task_that_cannot_be_read_is_named_with_its_code_and_its_readable_twin_is_listed() {
     let tasks = Tasks::new();
     tasks.write("tasks/good.md", &open("Good", reviewed(json!({}))));
-    assert_eq!(tasks.call("available", &[]).unwrap()["degraded"], 0);
+    let every = |tasks: &Tasks| {
+        let listed = tasks.call("available", &[]).unwrap();
+        let tree = tasks.call("tree", &["--root", "true"]).unwrap();
+        assert_eq!(listed["unreadable"], tree["unreadable"]);
+        listed
+    };
+    assert_eq!(
+        every(&tasks)["unreadable"],
+        json!({"tasks": [], "total": 0})
+    );
     tasks.write(
         "tasks/broken.md",
         "---\n$type: tasks/task/v2\ntitle: [Broken\n---\n",
@@ -190,54 +184,47 @@ fn a_task_file_that_is_not_a_readable_task_is_counted_as_degraded() {
         "notes/elsewhere.md",
         &open("Elsewhere", reviewed(json!({}))),
     );
-    let output = tasks.call("available", &[]).unwrap();
+    // The schema takes a date that no day follows, and the plugin cannot
+    // count from it.
+    let last = |date: &str| open("Last", reviewed(json!({"due": date})));
+    tasks.write("tasks/last.md", &last("9999-12-31"));
+    let output = every(&tasks);
+    assert_eq!(shown(&output), ["Good"]);
+    // Board reads no type from a header that does not parse, so broken.md is
+    // no task to it, and `board check` names it.
+    let invalid = json!({"path": "/tasks/invalid.md", "code": "board::record::invalid"});
+    let far = json!({"path": "/tasks/last.md", "code": "tasks::task::not_task"});
     assert_eq!(
-        (&output["degraded"], shown(&output)),
-        (&json!(3), titles_of(&["Good"]))
+        output["unreadable"],
+        json!({"tasks": [invalid, far], "total": 2})
     );
+    tasks.write("tasks/invalid.md", &open("Invalid", reviewed(json!({}))));
+    tasks.write("tasks/last.md", &last(&day(60)));
+    let output = every(&tasks);
+    assert_eq!(shown(&output), ["Good", "Invalid", "Last"]);
+    assert_eq!(output["unreadable"]["total"], 0);
 }
 
 #[test]
-fn a_done_task_check_degrades_counts_as_degraded_and_its_valid_done_twin_neither_shows_nor_counts()
-{
+fn only_the_unreadable_tasks_of_the_repos_in_scope_are_counted_and_the_first_twenty_named() {
     let tasks = Tasks::new();
-    tasks.write("tasks/good.md", &open("Good", reviewed(json!({}))));
-    let home = json!({"contexts": ["home"]});
-    tasks.write("tasks/finished.md", &task("Finished", "done", &home, ""));
-    let output = tasks.call("available", &[]).unwrap();
+    let bad = task("Bad", "waiting", &json!({}), "");
+    for number in 0..21 {
+        tasks.write(&format!("tasks/bad-{number:02}.md"), &bad);
+    }
+    let personal = Some(json!({"covers": [], "personal": true}));
+    tasks.notes_repo("personal", personal, &[("bad", &bad)]);
+    let unreadable = |repo: &str| {
+        let listed = tasks.call("available", &["--repo", repo]).unwrap();
+        listed["unreadable"].clone()
+    };
+    let own = unreadable("/");
+    assert_eq!(own["total"], 21);
+    assert_eq!(own["tasks"].as_array().unwrap().len(), 20);
+    let one = json!({"path": "/repos/personal/tasks/bad.md", "code": "board::record::invalid"});
     assert_eq!(
-        (&output["degraded"], shown(&output)),
-        (&json!(0), titles_of(&["Good"]))
-    );
-    let bad = json!({"contexts": ["Not A Tag"]});
-    tasks.write("tasks/finished.md", &task("Finished", "done", &bad, ""));
-    let output = tasks.call("available", &[]).unwrap();
-    assert_eq!(
-        (&output["degraded"], shown(&output)),
-        (&json!(1), titles_of(&["Good"]))
-    );
-}
-
-#[test]
-fn a_done_task_the_schema_admits_and_the_model_refuses_counts_as_degraded_and_its_valid_twin_does_not()
- {
-    // JSON Schema's date-time admits a leap second, which Python's
-    // datetime, and so the plugin, refuses.
-    let tasks = Tasks::new();
-    tasks.write("tasks/good.md", &open("Good", reviewed(json!({}))));
-    let valid = json!({"defer": "2026-06-30T23:59:59Z"});
-    tasks.write("tasks/finished.md", &task("Finished", "done", &valid, ""));
-    let output = tasks.call("available", &[]).unwrap();
-    assert_eq!(
-        (&output["degraded"], shown(&output)),
-        (&json!(0), titles_of(&["Good"]))
-    );
-    let leap = json!({"defer": "2026-06-30T23:59:60Z"});
-    tasks.write("tasks/finished.md", &task("Finished", "done", &leap, ""));
-    let output = tasks.call("available", &[]).unwrap();
-    assert_eq!(
-        (&output["degraded"], shown(&output)),
-        (&json!(1), titles_of(&["Good"]))
+        unreadable("/repos/personal"),
+        json!({"tasks": [one], "total": 1})
     );
 }
 
@@ -289,132 +276,6 @@ fn without_a_remote_every_repo_is_read_and_repo_names_one() {
 }
 
 #[test]
-fn a_call_syncs_the_repos_in_scope_and_an_after_in_a_mount_resolves_in_that_mount() {
-    let tasks = Tasks::new();
-    let personal = json!({"covers": [], "personal": true});
-    let clone = tasks.notes_repo("personal", Some(personal), &[], true);
-    tasks.write("tasks/first.md", &open("Board first", reviewed(json!({}))));
-    let second = open("Second", reviewed(json!({"after": ["/tasks/first.md"]})));
-    let mobile = tasks.phone("personal");
-    let first = open("First", reviewed(json!({})));
-    push(
-        &mobile,
-        &[("tasks/first.md", &first), ("tasks/second.md", &second)],
-    );
-    let output = tasks
-        .call("available", &["--repo", "/repos/personal"])
-        .unwrap();
-    assert_eq!(
-        (&output["unsynced"], shown(&output)),
-        (&json!([]), titles_of(&["First"]))
-    );
-    let listed = &output["available"]["tasks"][0];
-    assert_eq!(
-        (&listed["path"], &listed["waiting"]),
-        (&json!("/repos/personal/tasks/first.md"), &json!(1))
-    );
-    assert!(clone.join("tasks/second.md").exists(), "the clone synced");
-    push(
-        &mobile,
-        &[("tasks/first.md", &task("First", "done", &json!({}), ""))],
-    );
-    let output = tasks
-        .call("available", &["--repo", "/repos/personal"])
-        .unwrap();
-    assert_eq!(
-        shown(&output),
-        titles_of(&["First"]),
-        "a clone fetched within the minute is read as it is"
-    );
-    fetch_forgotten(&clone);
-    let output = tasks
-        .call("available", &["--repo", "/repos/personal"])
-        .unwrap();
-    assert_eq!(
-        shown(&output),
-        ["Second"],
-        "the open /tasks/first.md is the board's"
-    );
-}
-
-/// Empties `clone`'s `FETCH_HEAD`, as git leaves it after a fetch that
-/// failed, so the next call fetches as one a minute later would.
-fn fetch_forgotten(clone: &Path) {
-    write_file(&clone.join(".git/FETCH_HEAD"), "");
-}
-
-#[test]
-fn a_pin_that_cannot_move_lists_its_repo_as_unsynced_with_the_code_and_the_call_still_answers() {
-    use std::os::unix::fs::PermissionsExt;
-    let tasks = estate();
-    let more = open("More", reviewed(json!({})));
-    push(&tasks.phone("work"), &[("tasks/more.md", &more)]);
-    let repos = tasks.board.workdir().join("repos");
-    let permit = |mode| std::fs::set_permissions(&repos, std::fs::Permissions::from_mode(mode));
-    permit(0o555).unwrap();
-    let output = tasks.call("available", &["--repo", "/repos/work"]);
-    permit(0o755).unwrap();
-    let output = output.unwrap();
-    let unsynced = output["unsynced"].as_array().unwrap();
-    assert_eq!(unsynced.len(), 1, "{output}");
-    assert_eq!(unsynced[0]["repo"], "/repos/work");
-    assert!(
-        unsynced[0]["code"].as_str().unwrap().starts_with("board::"),
-        "{output}"
-    );
-    assert_eq!(shown(&output), ["Work task"], "read at the pin");
-    let output = tasks.call("available", &["--repo", "/repos/work"]).unwrap();
-    assert_eq!(
-        (&output["unsynced"], shown(&output)),
-        (&json!([]), titles_of(&["More", "Work task"]))
-    );
-}
-
-/// Python left a sync past its deadline running; Board stops git at the
-/// deadline, so the clone is left as it was and its lock released.
-#[test]
-fn a_sync_past_its_deadline_is_stopped_and_its_repo_read_at_its_pin() {
-    let tasks = estate();
-    let clone = tasks.clones.borrow()[1].1.workdir().to_path_buf();
-    git(&clone, &["config", "core.sshCommand", "sleep 6 #"]);
-    let unreachable = "ssh://git@example.invalid/work.git";
-    git(&clone, &["remote", "set-url", "origin", unreachable]);
-    let output = tasks.call("available", &["--repo", "/repos/work"]).unwrap();
-    let timed_out = json!([{"repo": "/repos/work", "code": "tasks::repo::sync_timeout"}]);
-    assert_eq!(output["unsynced"], timed_out);
-    assert_eq!(shown(&output), ["Work task"]);
-    let remote = tasks.beside.path().join("work.git");
-    git(
-        &clone,
-        &["remote", "set-url", "origin", remote.to_str().unwrap()],
-    );
-    assert!(
-        !clone.join(".git/board.lock").exists(),
-        "the stopped sync released Board's lock"
-    );
-    let output = tasks.call("available", &["--repo", "/repos/work"]).unwrap();
-    assert_eq!(output["unsynced"], json!([]));
-}
-
-#[test]
-fn a_repo_that_cannot_sync_is_listed_with_its_code_and_read_as_its_clone_holds_it() {
-    let tasks = estate();
-    let remote = tasks.beside.path().join("work.git");
-    let away = tasks.beside.path().join("away.git");
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the fixture takes the remote away, as a network outage would"
-    )]
-    std::fs::rename(&remote, &away).unwrap();
-    let output = tasks
-        .call("available", &["--remote", "example-org/home"])
-        .unwrap();
-    let failed = json!([{"repo": "/repos/work", "code": "board::sync::failed"}]);
-    assert_eq!(output["unsynced"], failed);
-    assert_eq!(shown(&output), ["Board task", "Home task", "Work task"]);
-}
-
-#[test]
 fn available_answers_the_same_from_a_cold_cache() {
     let tasks = estate();
     let warm = tasks.call("available", &[]).unwrap();
@@ -439,55 +300,18 @@ fn a_board_with_no_task_answers_with_empty_sections() {
 }
 
 #[test]
-fn a_mount_whose_clone_has_not_moved_keeps_its_pin_unwritten() {
-    let tasks = estate();
-    let pointer = tasks.board.workdir().join("repos/work.json");
-    let modified = || std::fs::metadata(&pointer).unwrap().modified().unwrap();
-    let written = modified();
-    let output = tasks.call("available", &["--repo", "/repos/work"]).unwrap();
-    assert_eq!(shown(&output), ["Work task"]);
-    assert_eq!(modified(), written);
-    let clone = tasks.clones.borrow()[1].1.workdir().to_path_buf();
-    write_file(
-        &clone.join("tasks/more.md"),
-        &open("More", reviewed(json!({}))),
-    );
-    git(&clone, &["add", "."]);
-    git(&clone, &["commit", "-qm", "more"]);
-    let output = tasks.call("available", &["--repo", "/repos/work"]).unwrap();
-    assert_eq!(shown(&output), ["More", "Work task"]);
-    assert_ne!(modified(), written);
-}
-
-#[test]
-fn inside_a_git_repository_without_origin_only_the_boards_tree_and_the_personal_repo_are_read_and_why()
- {
+fn inside_a_git_repository_without_origin_every_repo_is_read_and_with_one_those_it_chooses() {
     let tasks = estate();
     let checkout = tasks.checkout();
     let output = tasks.call_with("available", &[], 0, &checkout, "").unwrap();
-    assert_eq!(output["repos"], json!(["/", "/repos/personal"]));
-    let why = output["origin_unread"].as_str().unwrap();
-    let resolved = checkout.canonicalize().unwrap();
-    assert!(
-        why.starts_with(&format!("git gave no origin for {}: ", resolved.display()))
-            || why.starts_with(&format!("git gave no origin for {}: ", checkout.display())),
-        "{why}"
-    );
+    let every = json!(["/", "/repos/other", "/repos/personal", "/repos/work"]);
+    assert_eq!(output["repos"], every);
     let origin = "git@github.com:example-org/home.git";
     git(&checkout, &["remote", "add", "origin", origin]);
     let output = tasks.call_with("available", &[], 0, &checkout, "").unwrap();
     assert_eq!(
-        (&output["repos"], &output["origin_unread"]),
-        (
-            &json!(["/", "/repos/personal", "/repos/work"]),
-            &Value::Null
-        )
-    );
-    let output = tasks.call("available", &[]).unwrap();
-    let every = json!(["/", "/repos/other", "/repos/personal", "/repos/work"]);
-    assert_eq!(
-        (&output["repos"], &output["origin_unread"]),
-        (&every, &Value::Null)
+        output["repos"],
+        json!(["/", "/repos/personal", "/repos/work"])
     );
 }
 
@@ -720,7 +544,7 @@ fn a_commit_mounted_twice_is_one_repo_whose_done_task_unblocks() {
         ("pending", &pending),
         ("after", &after),
     ];
-    let clone = tasks.notes_repo("a", Some(json!({"covers": []})), &files, true);
+    let clone = tasks.notes_repo("a", Some(json!({"covers": []})), &files);
     tasks.mount("z", &clone);
     let blocked = blocking(&tasks, "/repos/a");
     assert_eq!(

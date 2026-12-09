@@ -343,6 +343,12 @@ fn a_task_that_names_another_boards_id_is_left_and_a_new_task_is_added_for_this_
     let called = host.called.borrow();
     assert_eq!(called.len(), 1, "{called:?}");
     assert_eq!(called[0].0, "tasks.add");
+    let record = format!("{BOARDS}{}", identified(Outcome::Findings).name);
+    assert_eq!(
+        called[0].1["context"],
+        json!([record]),
+        "its board's record"
+    );
     let text = called[0].1["text"].as_str().unwrap();
     assert!(text.ends_with(&format!("Board id: {ID}")), "{text}");
 }

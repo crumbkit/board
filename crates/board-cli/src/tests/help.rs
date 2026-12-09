@@ -74,9 +74,6 @@ const NO_COMMIT: &str = "the fixture board has no commit of its own, so its sync
 const NO_HOME: &str = "the example names a clone in the home directory, and the example runs have no HOME; tests.rs runs it with one";
 /// tests/repo.rs runs `repo add --from` in a clone with a hosted origin.
 const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its origin, which names no repository; tests/repo.rs runs `repo add --from` on a clone with a hosted one";
-/// No built-in plugin ships starlark code, so `plugin copy` has nothing to
-/// copy; `plugin_starlark.rs` registers a shipped plugin and copies it.
-const NO_SHIPPED_CODE: &str = "no built-in plugin ships starlark code, so the copy refuses; plugin_starlark.rs copies a shipped plugin it registers";
 /// A foreign ref holds the time it was written, so the commit that writes
 /// it differs on each run; tests/foreign.rs runs these on a board with a
 /// mount.
@@ -111,12 +108,6 @@ const ALLOW: &[Allow] = &[
     ),
     Allow::example("log", &["/tasks/a"], NO_COMMIT),
     Allow::example("log", &["/tasks/a", "--limit", "1", "--json"], NO_COMMIT),
-    Allow::example("plugin copy", &["--name", "tasks"], NO_SHIPPED_CODE),
-    Allow::example(
-        "plugin copy",
-        &["--name", "tasks", "--json"],
-        NO_SHIPPED_CODE,
-    ),
     Allow::example("call", &["tasks.available"], NO_CALL),
     Allow::example("call", &["tasks.add"], NO_CALL),
     Allow::example("call", &["--capability", "available"], NO_CALL),

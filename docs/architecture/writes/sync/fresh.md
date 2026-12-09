@@ -1,9 +1,9 @@
 # A sync that skips a fresh fetch
 
 `Board::sync_unless_fetched` is the sync a plugin runs when reading a
-clone a moment old is good enough. tasks.available runs it on each notes
-clone it reads, with a window of 60 seconds, so a sweep of several calls in
-a row fetches once.
+clone a moment old is good enough, given a window in which a fetch counts as
+fresh. No plugin that ships with Board calls it: `tasks.sync` runs `board
+sync`, and the other tasks calls fetch nothing.
 
 - With `push`, it is a plain sync.
 - Without `push`, it runs no fetch when all of these hold:

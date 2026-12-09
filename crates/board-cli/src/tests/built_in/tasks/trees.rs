@@ -200,7 +200,8 @@ fn tree_returns_the_task_and_its_descendants_in_every_status_nested_by_title() {
         }))],
     }));
     let expected = json!({
-        "tree": tree, "roots": [], "total": 0, "repos": ["/"], "cycles": [], "cross_repo": [],
+        "tree": tree, "roots": [], "total": 0, "repos": ["/"], "cycles": [], "unreadable_repos": [], "cross_repo": [],
+        "unreadable": {"tasks": [], "total": 0},
     });
     assert_eq!(output, expected);
 }
@@ -303,12 +304,7 @@ fn tree_takes_either_a_path_or_root_and_refuses_both_or_neither() {
 fn a_parent_in_another_repo_is_listed_and_not_followed_and_one_in_its_own_repo_is() {
     let tasks = Tasks::new();
     let plan = open("Work plan", json!({}));
-    tasks.notes_repo(
-        "work",
-        Some(json!({"covers": []})),
-        &[("plan", &plan)],
-        true,
-    );
+    tasks.notes_repo("work", Some(json!({"covers": []})), &[("plan", &plan)]);
     tasks.write("tasks/plan.md", &open("Plan", json!({})));
     let crossing = json!({"parent": "/repos/work/tasks/plan.md"});
     tasks.write("tasks/crossing.md", &open("Crossing", crossing));
@@ -347,7 +343,6 @@ fn a_parent_in_a_mount_resolves_in_that_mount() {
         "personal",
         Some(personal),
         &[("plan", &plan), ("piece", &piece)],
-        true,
     );
     tasks.write(
         "tasks/plan.md",

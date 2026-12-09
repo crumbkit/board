@@ -150,10 +150,12 @@ from another board, such as a team board's lead:
 
    A project task is v2 and takes no refs until projects move to their own
    records, so `tasks ref` on it is refused with `tasks::ref::not_v3`. Add a
-   v3 child task that names the copy instead, with JSON on stdin:
+   v3 child task that names the copy instead, with JSON on stdin. `context`
+   names the records it belongs to:
 
        echo '{"title": "<what waits>", "parent": "<project task>",
-         "refs": ["/exchange/sent/<id>.md"]}' | board -C <board> tasks add
+         "context": ["<record>"], "refs": ["/exchange/sent/<id>.md"]}' |
+         board -C <board> tasks add
 
 5. When a reply arrives, check it as in step 2 with `to` naming your own
    board, copy it under `/exchange/sent/<id>/replies/`, and add that copy as

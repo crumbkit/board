@@ -653,7 +653,11 @@ fn commands_list_lists_an_installed_plugins_capabilities_with_the_effects_their_
         [false, false, true, false]
     );
     assert_eq!(effects("board call chores.list"), [true, false, true, true]);
-    assert_eq!(effects("board call tasks.add"), [false, false, false, true]);
+    assert_eq!(
+        effects("board call tasks.add"),
+        [false, false, false, false]
+    );
+    assert!(effects("board call tasks.sync")[3]);
     // hintless.due declares no hint, so it has MCP's defaults.
     assert_eq!(
         effects("board call hintless.due"),
@@ -801,7 +805,8 @@ fn a_string_array_input_of_a_built_in_capability_is_a_flag_that_takes_many_value
     };
     for (path, name) in [
         ("board call tasks.add", "--after"),
-        ("board call tasks.add", "--contexts"),
+        ("board call tasks.add", "--context"),
+        ("board call tasks.add", "--tag"),
         ("board call tasks.add", "--refs"),
         ("board call workflow.start", "--link"),
         ("board call workflow.next", "--link"),

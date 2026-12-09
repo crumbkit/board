@@ -29,7 +29,9 @@ fn committing(paths: &[&str]) -> Tasks {
 #[test]
 fn add_with_refs_writes_a_v3_task_whose_refs_board_refs_lists() {
     let tasks = committing(&["exchange/sent/a.md"]);
-    let stdin = json!({"title": "Wait on the lead", "refs": ["/exchange/sent/a.md"]}).to_string();
+    let stdin =
+        json!({"title": "Wait on the lead", "context": [GARDEN], "refs": ["/exchange/sent/a.md"]})
+            .to_string();
     let output = (tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin)).unwrap();
     assert_eq!(output["path"], "/tasks/wait-on-the-lead.md");
     let written = tasks.read("tasks/wait-on-the-lead.md");
@@ -48,8 +50,8 @@ fn add_with_refs_writes_a_v3_task_whose_refs_board_refs_lists() {
         "",
     ));
     let from = &refs["data"][0]["from"];
-    assert_eq!(from[0]["pointer"], "/refs/0", "{refs}");
-    assert_eq!(from[0]["target"], "/exchange/sent/a.md", "{refs}");
+    assert_eq!(from[1]["pointer"], "/refs/0", "{refs}");
+    assert_eq!(from[1]["target"], "/exchange/sent/a.md", "{refs}");
     let listed = tasks.call("available", &["--repo", "/"]).unwrap();
     let row = &listed["available"]["tasks"][0];
     assert_eq!(
@@ -85,10 +87,7 @@ fn ref_add_appends_once_keeps_the_body_and_remove_drops_it() {
     assert!(text.contains("\nreviewed: "), "{text}");
     let before = head(&tasks);
     let again = call(&["--add", "/exchange/sent/b.md"]);
-    assert_eq!(
-        (&again["unchanged"], &again["commit"]),
-        (&json!(true), &Value::Null)
-    );
+    assert_eq!(again["unchanged"], true);
     assert_eq!(head(&tasks), before);
     assert_eq!(tasks.read("tasks/wait.md"), text);
     let removed = call(&["--remove", "/exchange/sent/a.md"]);
@@ -107,7 +106,6 @@ fn ref_refuses_a_missing_path_a_path_through_a_mount_and_a_v2_task_writing_nothi
         "personal",
         Some(json!({"covers": [], "personal": true})),
         &[],
-        true,
     );
     tasks.write("tasks/wait.md", &v3("Wait", "", ""));
     tasks.write("tasks/old.md", &open("Old", json!({})));
@@ -146,7 +144,6 @@ fn check_degrades_a_v3_ref_through_a_mount_and_still_lists_the_task_while_a_v2_b
         "personal",
         Some(json!({"covers": [], "personal": true})),
         &[],
-        true,
     );
     tasks.write(
         "tasks/through.md",
@@ -167,58 +164,35 @@ fn check_degrades_a_v3_ref_through_a_mount_and_still_lists_the_task_while_a_v2_b
     assert_eq!(code("/tasks/brief.md"), Value::Null);
     let listed = tasks.call("available", &["--repo", "/"]).unwrap();
     assert_eq!(shown(&listed), ["Brief", "Through"]);
-    assert_eq!(listed["degraded"], 0);
 }
 
 #[test]
-fn add_refuses_refs_in_a_notes_repo_that_holds_only_the_v2_schema_and_its_first_write_there_adds_the_v3_schema()
- {
+fn the_first_add_in_a_notes_repo_that_holds_only_the_v2_schema_adds_the_v3_schema_there() {
     let tasks = Tasks::new();
     tasks.configure(true);
     let personal = tasks.notes_repo(
         "personal",
         Some(json!({"covers": [], "personal": true})),
         &[],
-        true,
     );
-    git(
-        &personal,
-        &["rm", "-q", ".board/types/tasks/task/v3.schema.json"],
-    );
+    let v3 = ".board/types/tasks/task/v3.schema.json";
+    git(&personal, &["rm", "-q", v3]);
     git(&personal, &["commit", "-qm", "only v2"]);
-    git(&personal, &["push", "-q"]);
     tasks.mount("personal", &personal);
     git(tasks.board.workdir(), &["add", "."]);
     git(tasks.board.workdir(), &["commit", "-qm", "mount"]);
-    let before = git(&personal, &["rev-parse", "HEAD"]);
-    let stdin = json!({"title": "Wait", "refs": ["/repos/personal/repo.txt"]}).to_string();
-    let refused = tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin);
-    let refused = refused.unwrap_err();
-    assert_eq!(refused["code"], "tasks::add::no_v3_schema", "{refused}");
-    assert_eq!(git(&personal, &["rev-parse", "HEAD"]), before);
-    let output = tasks.call("add", &["--title", "Buy milk"]).unwrap();
-    assert_eq!(output["path"], "/repos/personal/tasks/buy-milk.md");
-    let written = std::fs::read_to_string(personal.join("tasks/buy-milk.md")).unwrap();
-    assert!(
-        written.starts_with("---\n$type: \"tasks/task/v2\"\n"),
-        "{written}"
-    );
-    assert_eq!(git(&personal, &["rev-parse", "HEAD~1"]), before);
-    let changed = git(&personal, &["show", "--format=", "--name-only", "HEAD"]);
-    assert_eq!(
-        changed.lines().collect::<Vec<_>>(),
-        [
-            ".board/types/tasks/task/v3.schema.json",
-            "tasks/buy-milk.md"
-        ]
-    );
-    let output = tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin);
-    assert_eq!(output.unwrap()["path"], "/repos/personal/tasks/wait.md");
+    let flags = ["--title", "Wait", "--refs", "/repos/personal/repo.txt"];
+    let output = tasks.call("add", &flags).unwrap();
+    assert_eq!(output["path"], "/repos/personal/tasks/wait.md");
     let written = std::fs::read_to_string(personal.join("tasks/wait.md")).unwrap();
     assert!(
         written.starts_with("---\n$type: \"tasks/task/v3\"\n"),
         "{written}"
     );
+    let changed = git(&personal, &["show", "--format=", "--name-only", "HEAD"]);
+    let changed: Vec<&str> = changed.lines().collect();
+    assert!(changed.contains(&v3), "{changed:?}");
+    assert!(changed.contains(&"tasks/wait.md"), "{changed:?}");
 }
 
 #[test]
@@ -237,7 +211,7 @@ fn ref_refuses_a_101st_ref_and_add_refuses_101_refs_writing_nothing() {
     let refused = tasks.refused("ref", &flags);
     assert_eq!(refused["code"], "tasks::ref::too_many", "{refused}");
     assert_eq!(head(&tasks), before);
-    let stdin = json!({"title": "Too many", "refs": paths}).to_string();
+    let stdin = json!({"title": "Too many", "context": [GARDEN], "refs": paths}).to_string();
     let refused = (tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin)).unwrap_err();
     assert_eq!(
         (&refused["code"], &refused["fields"]["pointer"]),
@@ -263,6 +237,8 @@ fn add_reads_relative_after_and_refs_flags_from_the_current_directory() {
         "tasks.add",
         "--title",
         "Second",
+        "--context",
+        "notes/a.md",
         "--after",
         "first.md",
         "--refs",
@@ -273,6 +249,10 @@ fn add_reads_relative_after_and_refs_flags_from_the_current_directory() {
     let written = tasks.read("tasks/second.md");
     assert!(
         written.contains("after: [\"/tasks/first.md\"]\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("context: [\"/tasks/notes/a.md\"]\n"),
         "{written}"
     );
     assert!(

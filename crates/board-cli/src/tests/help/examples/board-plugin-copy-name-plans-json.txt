@@ -1,0 +1,1 @@
+{"schema":"board/plugin-copy-report/v2","data":{"name":"plans","record":"/plugins/plans/plugin","source":"/plugins/plans/main.star"},"failures":[]}
