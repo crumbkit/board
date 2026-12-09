@@ -1,25 +1,17 @@
 //! A board's `min_board`, the oldest Board that may write it, as this
 //! Board reads it (docs/architecture/writes/minimum.md).
 
-use std::fmt;
-
 use board_model::{BOARD_ID_KEY, BoardId};
 use board_tree::WriteGate;
 use serde::{Deserialize, Deserializer};
 
-use super::{Built, Running, STAMPS_FROM, Version, install};
+use super::{BREW_STEP, Running, Version};
 
-/// A board's `min_board`: the oldest Board that may write it. It is a
-/// version string (`"0.4.0"`), a UTC timestamp (`"2026-11-13T10:00:00Z"`),
-/// or an object with `version`, `built` and `board_id`, any one or more.
-/// `board_id` is the board's own id, written once
-/// (docs/architecture/records/board-id.md); a malformed one is read as a
-/// value this Board cannot read. A Board older on a count that is named is
-/// refused; a build with no date is judged by the version alone. Any other
-/// value, such as a key or a string form a newer Board introduced, is one
-/// this Board cannot read, so it refuses to write the board and still reads
-/// it. A Board from before `board_id` reads every `min_board` that names it
-/// so.
+/// A board's `min_board`: an object with `version`, the oldest Board that may
+/// write the board, `board_id`, the board's own id, written once
+/// (docs/architecture/records/board-id.md), or both. Any other value, such as
+/// a string, an unknown key or a malformed `board_id`, is one this Board
+/// cannot read, so it refuses to write the board and still reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MinBoard(Reading);
 
@@ -27,30 +19,12 @@ pub struct MinBoard(Reading);
 enum Reading {
     Named {
         version: Option<Version>,
-        built: Option<Built>,
         board_id: Option<BoardId>,
     },
     Unreadable(String),
 }
 
-/// The counts a readable `min_board` names.
-type Named = (Option<Version>, Option<Built>, Option<BoardId>);
-
 impl MinBoard {
-    /// The version this `min_board` names, if it names one.
-    pub(crate) fn version(&self) -> Option<Version> {
-        match &self.0 {
-            Reading::Named { version, .. } => *version,
-            Reading::Unreadable(_) => None,
-        }
-    }
-
-    /// Whether every Board this `min_board` admits as a writer tolerates a
-    /// schema stamped by a newer release.
-    pub(crate) fn admits_stamps(&self) -> bool {
-        self.version().is_some_and(|floor| floor >= STAMPS_FROM)
-    }
-
     /// The board's id this `min_board` holds, if it holds one.
     pub(crate) fn board_id(&self) -> Option<&BoardId> {
         match &self.0 {
@@ -59,52 +33,30 @@ impl MinBoard {
         }
     }
 
-    /// What this `min_board` makes of writes by `running`, if anything.
-    pub(crate) fn gate(&self, running: &Running) -> Option<WriteGate> {
-        let (version, built) = match &self.0 {
-            Reading::Unreadable(detail) => {
-                return Some(WriteGate::Unreadable {
-                    detail: detail.clone(),
-                });
-            }
-            Reading::Named { version, built, .. } => (version, built),
-        };
-        let old_version = version.filter(|min| running.version < *min);
-        let old_build = match (built, running.built) {
-            (Some(min), Some(built)) if built < *min => Some(*min),
-            _ => None,
-        };
-        if old_version.is_some() || old_build.is_some() {
-            return Some(WriteGate::TooOld {
-                min_board: self.to_string(),
-                running: running.to_string(),
-                install: install(running, old_version, old_build),
-            });
-        }
-        match (built, running.built) {
-            (Some(min), None) => Some(WriteGate::Unchecked {
-                note: format!(
-                    "this Board has no build date, so it cannot check the build date {min} that this board's `min_board` names, and it wrote the board anyway; build it from a git checkout, or set SOURCE_DATE_EPOCH or BOARD_BUILD_COMMIT, so that it embeds one"
-                ),
-            }),
-            _ => None,
+    /// Why this Board cannot read this `min_board`, when it cannot.
+    pub(crate) fn unreadable(&self) -> Option<&str> {
+        match &self.0 {
+            Reading::Named { .. } => None,
+            Reading::Unreadable(detail) => Some(detail),
         }
     }
-}
 
-impl fmt::Display for MinBoard {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Reading::Named { version, built, .. } = &self.0 else {
-            return write!(f, "a `min_board` this Board cannot read");
-        };
-        let mut parts = Vec::new();
-        if let Some(version) = version {
-            parts.push(format!("version {version} or newer"));
+    /// What this `min_board` makes of writes by `running`, if anything.
+    pub(crate) fn gate(&self, running: &Running) -> Option<WriteGate> {
+        match &self.0 {
+            Reading::Unreadable(detail) => Some(WriteGate::Unreadable {
+                detail: detail.clone(),
+            }),
+            Reading::Named { version, .. } => version
+                .filter(|floor| running.version < *floor)
+                .map(|floor| WriteGate::TooOld {
+                    min_board: format!("version {floor} or newer"),
+                    running: running.to_string(),
+                    install: format!(
+                        "install a release of version {floor} or newer (README.md, \"Installing a release\"): `{BREW_STEP}`"
+                    ),
+                }),
         }
-        if let Some(built) = built {
-            parts.push(format!("a build dated {built} or later"));
-        }
-        write!(f, "{}", parts.join(" and "))
     }
 }
 
@@ -114,63 +66,38 @@ impl<'de> Deserialize<'de> for MinBoard {
     /// reads.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer)?;
-        Ok(Self(match read(&value) {
-            Ok((version, built, board_id)) => Reading::Named {
-                version,
-                built,
-                board_id,
-            },
-            Err(detail) => Reading::Unreadable(detail),
-        }))
+        Ok(Self(read(&value).unwrap_or_else(Reading::Unreadable)))
     }
 }
 
-/// The version, the build date and the board id `value` names, or why it
-/// names none of the three.
-fn read(value: &serde_json::Value) -> Result<Named, String> {
+/// The version and the board id `value` names, or why this Board cannot read
+/// it.
+fn read(value: &serde_json::Value) -> Result<Reading, String> {
     use serde_json::Value;
-    match value {
-        Value::String(text) => match (text.parse::<Version>(), text.parse::<Built>()) {
-            (Ok(version), _) => Ok((Some(version), None, None)),
-            (_, Ok(built)) => Ok((None, Some(built), None)),
-            _ => Err(format!(
-                "{text:?} is neither a version (major.minor.patch, such as 0.4.0) nor an RFC 3339 UTC timestamp (such as 2026-11-13T00:00:00Z)"
-            )),
-        },
-        Value::Object(pair) => {
-            if let Some(key) = pair
-                .keys()
-                .find(|key| !matches!(key.as_str(), "version" | "built" | BOARD_ID_KEY))
-            {
-                return Err(format!(
-                    "the key {key:?} is not one of `version`, `built` and `board_id`"
-                ));
-            }
-            let text = |key: &str| match pair.get(key) {
-                None => Ok(None),
-                Some(Value::String(text)) => Ok(Some(text)),
-                Some(_) => Err(format!("`{key}` is not a string")),
-            };
-            let version = text("version")?.map(|text| text.parse()).transpose()?;
-            let built = text("built")?.map(|text| text.parse()).transpose()?;
-            let board_id = match pair.get(BOARD_ID_KEY) {
-                None => None,
-                Some(Value::String(text)) => Some(
-                    text.parse()
-                        .map_err(|error: board_model::BoardIdError| error.to_string())?,
-                ),
-                Some(other) => {
-                    return Err(board_model::BoardIdError {
-                        found: other.to_string(),
-                    }
-                    .to_string());
-                }
-            };
-            if version.is_none() && built.is_none() && board_id.is_none() {
-                return Err("it names neither a version, a build date nor a board id".to_owned());
-            }
-            Ok((version, built, board_id))
-        }
-        _ => Err("it is neither a string nor an object".to_owned()),
+    let Value::Object(pair) = value else {
+        return Err(format!("{value} is not an object"));
+    };
+    if let Some(key) = (pair.keys()).find(|key| !matches!(key.as_str(), "version" | BOARD_ID_KEY)) {
+        return Err(format!(
+            "the key {key:?} is not one of `version` and `board_id`"
+        ));
     }
+    let version = match pair.get("version") {
+        None => None,
+        Some(Value::String(text)) => Some(text.parse()?),
+        Some(_) => return Err("`version` is not a string".to_owned()),
+    };
+    let malformed = |error: board_model::BoardIdError| error.to_string();
+    let board_id = match pair.get(BOARD_ID_KEY) {
+        None => None,
+        Some(Value::String(text)) => Some(text.parse().map_err(malformed)?),
+        Some(other) => {
+            let found = other.to_string();
+            return Err(malformed(board_model::BoardIdError { found }));
+        }
+    };
+    if version.is_none() && board_id.is_none() {
+        return Err("it names neither a version nor a board id".to_owned());
+    }
+    Ok(Reading::Named { version, board_id })
 }

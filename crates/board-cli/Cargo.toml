@@ -51,8 +51,5 @@ proptest.workspace = true
 tempfile.workspace = true
 unicode-general-category.workspace = true
 
-[build-dependencies]
-jiff.workspace = true
-
 [lints]
 workspace = true

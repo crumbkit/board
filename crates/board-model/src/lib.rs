@@ -12,7 +12,6 @@ mod id;
 mod json;
 mod location;
 mod markdown;
-mod moved;
 mod name;
 mod path;
 mod pointer;
@@ -42,7 +41,6 @@ pub use crate::id::{BOARD_ID_KEY, BoardId, BoardIdError};
 pub use crate::json::{Canonical, JsonError, canonical_json, parse_json};
 pub use crate::location::{Board, Location, Object, ObjectId, Source};
 pub use crate::markdown::{TEXT_BYTES, Text, links, reached, text};
-pub use crate::moved::{Moved, swapped};
 pub use crate::name::{CapabilityName, NameError, PluginCode, PluginCodeError, PluginName};
 pub use crate::path::{
     LogicalPath, MAX_PATH_BYTES, MAX_SEGMENT_BYTES, MAX_SYMLINKS, Malformation, PathError, escaped,

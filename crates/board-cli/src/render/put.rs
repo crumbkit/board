@@ -57,24 +57,17 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
             written.display
         )))
     });
-    let dropped = (report.mended.iter()).flat_map(|mended| {
-        let at = match mended.mends.line {
-            Some(line) => format!("line {line}, {}", mended.path),
-            None => mended.path.to_string(),
+    let dropped = report.dropped.iter().map(|dropped| {
+        let at = match dropped.line {
+            Some(line) => format!("line {line}, {}", dropped.path),
+            None => dropped.path.to_string(),
         };
-        let unfilled = (mended.mends.unfilled.iter()).map({
-            let at = at.clone();
-            move |why| format!("warning: {at}: could not fill {why}")
-        });
-        let dropped = (mended.mends.dropped.iter()).map(move |dropped| {
-            let near = (dropped.near.as_ref())
-                .map_or_else(String::new, |near| format!("; the type has {near}"));
-            format!(
-                "warning: {at}: dropped {}, which its type does not name{near}",
-                dropped.pointer
-            )
-        });
-        dropped.chain(unfilled).map(Note::Always)
+        let near = (dropped.near.as_ref())
+            .map_or_else(String::new, |near| format!("; the type has {near}"));
+        Note::Always(format!(
+            "warning: {at}: dropped {}, which its type does not name{near}",
+            dropped.pointer
+        ))
     });
     let answer = said(json!(put_data(report)), text);
     let notes = (dropped.chain(notes).chain(temporary))
@@ -134,27 +127,16 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
         location: location(&written.location, &written.display.to_string()),
         previous: written.previous.map(|blob| blob.to_string()),
     };
-    let line = |mended: &board_ops::Mended| mended.mends.line.map(|line| line as u64);
-    let filled = (report.mended.iter()).flat_map(|mended| {
-        (mended.mends.filled.iter()).map(move |pointer| board_types::Filled {
-            line: line(mended),
-            path: mended.path.to_string(),
-            pointer: pointer.clone(),
-        })
-    });
-    let dropped = (report.mended.iter()).flat_map(|mended| {
-        (mended.mends.dropped.iter()).map(move |dropped| board_types::Dropped {
-            line: line(mended),
-            near: dropped.near.clone(),
-            path: mended.path.to_string(),
-            pointer: dropped.pointer.clone(),
-        })
+    let dropped = report.dropped.iter().map(|dropped| board_types::Dropped {
+        line: dropped.line.map(|line| line as u64),
+        near: dropped.near.clone(),
+        path: dropped.path.to_string(),
+        pointer: dropped.pointer.clone(),
     });
     board_types::PutReport {
         absent: report.absent.iter().map(ToString::to_string).collect(),
         commit: report.commit.map(|commit| commit.to_string()),
         dropped: dropped.collect(),
-        filled: filled.collect(),
         removed: (report.removed.iter())
             .map(|removed| board_types::Removed {
                 blob: removed.blob.to_string(),

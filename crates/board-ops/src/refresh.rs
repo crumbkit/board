@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 
 use board_model::{Code, LogicalPath, PluginName, RecordType, Refusal, parse_json};
-use board_plugin::Origin;
 use board_tree::{LOCK_WAIT, Working, WriteError};
 use board_validate::Schema;
 use serde_json::Value;
@@ -123,21 +122,20 @@ impl RefreshFailed {
 
 impl Board {
     /// Refreshes the board's copies of the schemas `schemas` that the
-    /// built-in plugin `plugin` at `origin` ships, under the board's put
+    /// built-in plugin `plugin` ships, under the board's put
     /// lock, as one commit of their own. Takes no lock when no copy is
     /// absent or stale.
     pub(crate) fn refresh_schemas(
         &self,
         plugin: &PluginName,
-        origin: &Origin,
         schemas: &[(RecordType, Value)],
     ) -> Result<Refreshed, RefreshFailed> {
-        if self.stale(origin, schemas).is_empty() {
+        if self.stale(schemas).is_empty() {
             return Ok(Refreshed::Current);
         }
         let lock = self.repositories().lock(LOCK_WAIT)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
-        let lines = match self.plan(plugin, origin, schemas)? {
+        let lines = match self.plan(plugin, schemas)? {
             Planned::Current => return Ok(Refreshed::Current),
             Planned::Needed(needed) => return Ok(Refreshed::Needed(needed)),
             Planned::Lines(lines) => lines,
@@ -182,13 +180,9 @@ impl Board {
 
     /// The types among `schemas` whose copy in the board is absent or
     /// differs and was not stamped by a newer Board, as a call finds them.
-    pub(crate) fn stale(
-        &self,
-        origin: &Origin,
-        schemas: &[(RecordType, Value)],
-    ) -> Vec<RecordType> {
+    pub(crate) fn stale(&self, schemas: &[(RecordType, Value)]) -> Vec<RecordType> {
         let reader = &mut self.repository().reader();
-        (self.problems(reader, origin, schemas).into_iter())
+        (self.problems(reader, schemas).into_iter())
             .filter(|problem| {
                 matches!(
                     problem.code,
@@ -204,10 +198,9 @@ impl Board {
     pub(crate) fn plan(
         &self,
         plugin: &PluginName,
-        origin: &Origin,
         schemas: &[(RecordType, Value)],
     ) -> Result<Planned, RefreshFailed> {
-        let stale = self.stale(origin, schemas);
+        let stale = self.stale(schemas);
         if stale.is_empty() {
             return Ok(Planned::Current);
         }

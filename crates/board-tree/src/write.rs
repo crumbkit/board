@@ -86,7 +86,7 @@ impl Resolver<'_, '_> {
     /// a write that would leave its own path degraded is refused with that
     /// path's code.
     pub fn target(&mut self, path: &LogicalPath, is_pointer: bool) -> Result<Target, WriteError> {
-        let (location, physical, reached) = match self.resolve_exact(path) {
+        let (location, physical, reached) = match self.resolve(path) {
             Ok(location) => {
                 let physical = record_file(&location);
                 (location, physical, path.clone())
@@ -115,7 +115,7 @@ impl Resolver<'_, '_> {
     /// that names a directory, or a JSON file, which is read as a record,
     /// is refused.
     pub fn file_target(&mut self, path: &LogicalPath) -> Result<Target, WriteError> {
-        let (location, physical, reached) = match self.resolve_exact(path) {
+        let (location, physical, reached) = match self.resolve(path) {
             Ok(location) => {
                 let physical = match location.object {
                     Object::Blob(_) => Some(location.path.clone()),
@@ -689,7 +689,7 @@ pub enum WriteError {
     },
     /// The board's `min_board` is a value this Board cannot read.
     #[error(
-        "`min_board` in `.board/board.json` is a value this Board cannot read ({detail}), so it cannot tell whether this Board may write the board; reads still work; to write it, when it holds the key `ids`, which no newer Board reads, edit the key out of the file and commit the file with git; for a value a newer Board wrote, install a newer Board; for a value an edit broke, such as a malformed `board_id`, restore the earlier file: `board log /.board/board` names its commits, and `git checkout <commit> -- .board/board.json` restores it"
+        "`min_board` in `.board/board.json` is a value this Board cannot read ({detail}), so it cannot tell whether this Board may write the board; reads still work; when a newer Board wrote it, install a newer Board; otherwise edit the file by hand, since Board refuses the put that would repair it: make `min_board` an object with `version`, `board_id` or both, such as {{\"version\": \"0.4.0\"}}, keep the `board_id` it holds, and commit the file with git; `board log /.board/board` names its earlier commits, and `git checkout <commit> -- .board/board.json` restores one"
     )]
     MinBoardUnreadable { detail: String },
     #[error("{path:?} could not be written")]

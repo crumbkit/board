@@ -106,8 +106,9 @@ pub struct Board {
     /// commit gives in a `Board-Plugin:` trailer: see
     /// [`Board::mark_traced`].
     pub(crate) traced: Option<crate::PluginTrailer>,
-    /// The fills and drops of a command-line put: see [`Board::mend`].
-    pub(crate) mend: Option<crate::put::fill::Mend>,
+    /// Whether a put drops each field its schema does not name: see
+    /// [`Board::drop_unnamed_fields`].
+    pub(crate) drops_unnamed_fields: bool,
     /// Runs before each attempt to move HEAD for a put's commit. Nothing in
     /// production; a test uses it to move HEAD at that moment.
     pub(crate) between: Between,
@@ -200,7 +201,7 @@ impl Board {
             started: None,
             bulk: None,
             traced: None,
-            mend: None,
+            drops_unnamed_fields: false,
             between: Between::default(),
             cache: None,
             credentials: None,
@@ -211,13 +212,11 @@ impl Board {
     }
 
     /// Names the Board this run is: its version, as `major.minor.patch`
-    /// with an optional `-` or `+` suffix, and the commit date of its
-    /// source in seconds since the Unix epoch, when the build embedded one.
-    /// A board whose `min_board` this Board is older than refuses every
-    /// write and sync from now on. Text that is no version leaves the
-    /// running version as it was.
-    pub fn running(&mut self, version: &str, built: Option<i64>) {
-        if let Ok(running) = Running::parse(version, built) {
+    /// with an optional `-` or `+` suffix. A board whose `min_board` this
+    /// Board is older than refuses every write and sync from now on. Text
+    /// that is no version leaves the running version as it was.
+    pub fn running(&mut self, version: &str) {
+        if let Ok(running) = version.parse() {
             self.running_as(running);
         }
     }
@@ -278,11 +277,6 @@ impl Board {
     /// every write.
     pub(crate) fn read_checkout(&mut self, checkout: Checkout) {
         self.repositories.read_at(checkout);
-    }
-
-    /// Follows `moved` when a resolution names nothing.
-    pub(crate) fn moving(&mut self, moved: Vec<board_model::Moved>) {
-        self.repositories.moving(moved);
     }
 
     /// Records that this run started in `directory`, in a checkout of the
@@ -464,7 +458,7 @@ pub(crate) fn config_file(
 }
 
 /// What is wrong with the configuration that `config_file` refused, as
-/// serde reports it, such as the `min_board` that is not a version, or
+/// serde reports it, such as a `commit_on_put` that is not a boolean, or
 /// empty when the file is not a record that parses as the configuration.
 fn config_problem(repositories: &Repositories) -> String {
     let problem = || -> Option<String> {

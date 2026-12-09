@@ -10,9 +10,9 @@ use board_scenario::Item;
 use serde_json::json;
 
 use super::{CONFIG, board, flagged, gitleaks, path, put, scanned, secret, shown};
-use crate::put::{Expect, Mending};
+use crate::Board;
+use crate::put::Expect;
 use crate::tests::open;
-use crate::{Board, Settings, Variables};
 
 /// A closed type with an enum, a pattern, an integer and a map of
 /// integers, so each kind of schema refusal quotes what it refuses.
@@ -90,44 +90,29 @@ fn a_batch_line_refused_by_its_schema_shows_a_token_as_a_star() {
     assert!(lines[1].message.contains("\"c\""), "{lines:?}");
 }
 
-/// The probe board, mending its puts, so a field its type does not name
-/// is dropped, and scanning them.
-fn mending(scenario: &board_scenario::Scenario) -> Board {
+/// The probe board, dropping each field its type does not name, and
+/// scanning its puts.
+fn dropping(scenario: &board_scenario::Scenario) -> Board {
     let mut board = open(scenario);
     board.scan_with(super::credentials(
         scenario,
         gitleaks(),
         std::time::Duration::from_secs(30),
     ));
-    let settings = Settings {
-        now: std::time::UNIX_EPOCH,
-        day_start: None,
-        utc_offset: 0,
-        caller: None,
-        environment: Variables::default(),
-        cache_home: None,
-    };
-    board.mend_with(
-        Mending {
-            session: None,
-            settings,
-        },
-        Vec::new(),
-    );
+    board.drop_unnamed_fields();
     board
 }
 
 #[test]
 fn a_dropped_field_named_by_a_token_is_reported_as_a_star_and_a_plain_one_by_its_name() {
     let (scenario, token) = (probing(), secret());
-    let board = mending(&scenario);
+    let board = dropping(&scenario);
     // A long mixed key gitleaks finds nothing in keeps its name.
     let long = "fieldName2026RenamedV2Key";
     let record = probe(&json!({token.clone(): 1, "extra": 2, long: 3}));
     let report = board.put(&path("/notes/p"), Expect::Any, record.as_bytes());
     let report = report.unwrap();
-    let mut dropped: Vec<String> = (report.mended.iter())
-        .flat_map(|mended| mended.mends.dropped.iter())
+    let mut dropped: Vec<String> = (report.dropped.iter())
         .map(|dropped| dropped.pointer.clone())
         .collect();
     dropped.sort();
@@ -137,7 +122,7 @@ fn a_dropped_field_named_by_a_token_is_reported_as_a_star_and_a_plain_one_by_its
 #[test]
 fn a_record_still_refused_after_a_drop_names_the_dropped_token_as_a_star() {
     let (scenario, token) = (probing(), secret());
-    let board = mending(&scenario);
+    let board = dropping(&scenario);
     let record = probe(&json!({token.clone(): 1, "kind": "c"}));
     let error = (board.put(&path("/notes/p"), Expect::Any, record.as_bytes())).unwrap_err();
     assert_eq!(error.code(), Code::RecordInvalid, "{error}");
