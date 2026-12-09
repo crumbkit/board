@@ -2293,7 +2293,7 @@
       "program": "sh",
       "args": [
         "-c",
-        "git -C \"$BOARD_CALLER_DIR\" rev-parse --show-toplevel && git -C \"$1\" rev-parse --show-toplevel",
+        "if top=$(git -C \"$BOARD_CALLER_DIR\" rev-parse --show-toplevel 2> /dev/null); then printf \"%s\\n\" \"$top\"; git -C \"$1\" rev-parse --show-toplevel; else why=$(LC_ALL=C git -C \"$BOARD_CALLER_DIR\" rev-parse --show-toplevel 2>&1 > /dev/null); case $why in *\"not a git repository\"*) echo outside ;; *) printf \"%s\\n\" \"$BOARD_CALLER_DIR\"; printf \"%s\\n\" \"$why\" >&2; exit 1 ;; esac; fi",
         "sh",
         {
           "name": "root",

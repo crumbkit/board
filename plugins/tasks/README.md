@@ -67,7 +67,12 @@ that covers the remote, and `add` writes to the one that covers it, else the
 personal one, else `/`. Without a remote a read covers every repo. `add` in a
 git repository that has no `origin`, other than the board's own, is refused
 with `tasks::repo::origin_unread`, and `--repo` or `--remote` names the repo.
-One clone reached through two mounts counts once.
+So is `add` in a bare repository, and wherever git cannot say which
+repository the caller is in; only a directory in no repository goes on
+without a remote. `add` without `--repo` is refused with
+`tasks::repo::invalid_record` while the `notes-repo.json` of this board or of
+a mount it can read does not parse or is a link to nothing, since that repo
+may cover the remote. One clone reached through two mounts counts once.
 
 Every call reads a repo at the commit its mount pins, and no call but `sync`
 fetches or pushes. A write commits in the repo's clone and moves the pin.
@@ -135,8 +140,9 @@ frontmatter does not parse has no type, so it is no task to these two; `board
 check` names it.
 
 A reference that Board cannot follow, such as a link whose target was deleted,
-names a task that is not there: a `parent` is left out, and an `after` still
-blocks. A repo whose `notes-repo.json` cannot be read is listed for every
+a path through a mount Board cannot read, or a path with `..`, names a task
+that is not there: a `parent` is left out, and an `after` still blocks. This
+holds also in a notes repo whose own task schema does not check references. A repo whose `notes-repo.json` cannot be read is listed for every
 remote, since it may cover it.
 
 `unreadable_repos` in `available`, `tree --root true` and `next` names each

@@ -4,7 +4,7 @@ load("context.star", "stored")
 load("dates.star", "until")
 load("lines.star", "fresh", "slug")
 load("mounts.star", "named", "refuse_unread", "unread")
-load("repos.star", "TASK", "covers", "github", "logical", "notes", "personal", "routed")
+load("repos.star", "TASK", "covers", "github", "logical", "notes", "personal", "routed", "unparsed")
 load("write.star", "in_repo", "joined", "local_ref", "parented", "written")
 
 # How many names a new task tries, `<slug>.md`, then `<slug>-2.md` and on.
@@ -43,23 +43,30 @@ def ways(input, found):
 
 def origin(input, found):
     """The caller's origin, which routes a task, or None outside a git
-    repository and in this board's own. Any other repository without one is
-    refused: it may be about work, so its task must not go to the personal
-    repo."""
+    repository and in this board's own. Any other place without one is
+    refused, a bare repository and one where git fails included: it may be
+    about work, so its task must not go to the personal repo."""
     remote = board.context()["remote"]
     root = board.context()["root"]
     if remote != None or root == None:
         return remote
-    out, _ = board.run(programs.caller, root = root)
-    lines = out["stdout"].splitlines() if out != None and out["exit"] == 0 else []
-    if len(lines) == 2 and lines[0] != lines[1]:
-        refuse(
-            "tasks::repo::origin_unread",
-            "the git repository %s has no origin, so the repo the task belongs to is not known; nothing was written" % lines[0],
-            "name it with `--remote <owner/name>`, or run %s, with the call's other flags" % ", or ".join(ways(input, found)[1]),
-            fields = {"repository": lines[0]},
-        )
-    return None
+    out, err = board.run(programs.caller, root = root)
+    lines = out["stdout"].splitlines() if out != None else []
+    if out != None and out["exit"] == 0 and (lines == ["outside"] or (len(lines) == 2 and lines[0] == lines[1])):
+        return None
+    if out != None and out["exit"] == 0 and len(lines) == 2:
+        why = "the git repository %s has no origin" % lines[0]
+    elif out != None:
+        said = out["stderr"].strip() or "it exited with %s" % out["exit"]
+        why = "git gives no origin for %s (%s)" % (lines[0] if lines else "the caller's directory", said)
+    else:
+        why = "git cannot be asked where the caller is (%s)" % err["message"]
+    refuse(
+        "tasks::repo::origin_unread",
+        "%s, so the repo the task belongs to is not known; nothing was written" % why,
+        "name it with `--remote <owner/name>`, or run %s, with the call's other flags" % ", or ".join(ways(input, found)[1]),
+        fields = {"repository": lines[0] if lines else None},
+    )
 
 def reason_needed(input, found):
     home, each = ways(input, found)
@@ -76,9 +83,11 @@ def choose(input, found, remote):
     """The root of the repo a new task goes to: the one named; else the one
     that covers the remote; else the personal one; else `/`. Two that could
     hold it are refused, since a task must not go to the wrong one, and so is
-    one that Board cannot read now."""
+    one that Board cannot read now, and every call while a repo's record
+    cannot be read."""
     if input.get("repo") != None:
         return named(found, input["repo"])
+    unparsed(found)
     lost = unread(found)
     repos = routed(found) + [dict(each, root = at) for at, each in lost.items() if each["body"] != None]
     homes = [repo["root"] for repo in repos if covers(repo, github(remote))] or [repo["root"] for repo in repos if personal(repo)]
