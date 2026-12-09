@@ -1,6 +1,7 @@
 //! Markdown text through a board's own plugin `md`, which writes
 //! `sample/note/v1`: `board.get` gives a Markdown record's text and prose
-//! and none for a JSON record, each form of `board.put` writes the bytes it
+//! and none for a JSON record, and a symbolic link to nothing as a degraded
+//! row, each form of `board.put` writes the bytes it
 //! names, a rendered record its schema refuses and a stale `expect` each
 //! write nothing beside their admitted twins, and `board.context()` names
 //! the board's root.
@@ -72,6 +73,37 @@ def go(input):
             "prose": "# Note\n\nSome prose.\n",
             "printed": "hi",
             "json": [null, null],
+        })
+    );
+}
+
+/// A symbolic link to nothing is a file whose row says so, where the call
+/// used to end, and its twin, a symbolic link to a record, reads as that
+/// record.
+#[test]
+fn get_gives_a_symlink_to_nothing_as_a_degraded_row_and_one_to_a_record_as_the_record() {
+    let source = "\
+def go(input):
+    return {'dead': board.get('/notes/dead'), 'kept': board.get('/notes/kept')['body']}
+";
+    let code = md(source);
+    code.write(
+        "notes/b.json",
+        r#"{"$type": "sample/note/v1", "printed": "b"}"#,
+    );
+    let notes = code.board.workdir().join("notes");
+    std::os::unix::fs::symlink("gone.json", notes.join("dead.json")).unwrap();
+    std::os::unix::fs::symlink("b.json", notes.join("kept.json")).unwrap();
+    let ran = go(&code, &json!({})).unwrap();
+    assert_eq!(
+        ran["output"],
+        json!({
+            "dead": {
+                "path": "/notes/dead", "type": null, "repo": null,
+                "degraded": "board::symlink::dangling", "body": null, "blob": null,
+                "text": null, "prose": null,
+            },
+            "kept": {"$type": "sample/note/v1", "printed": "b"},
         })
     );
 }
