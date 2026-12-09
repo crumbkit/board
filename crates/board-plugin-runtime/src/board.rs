@@ -94,9 +94,11 @@ fn board(builder: &mut GlobalsBuilder) {
     }
 
     /// The record at `path`, or None when no record is there, such as at a
-    /// folder.
+    /// folder. With `dangling = True`, a symbolic link to nothing is a
+    /// degraded row rather than the end of the call.
     fn get<'v>(
         #[starlark(require = pos)] path: &str,
+        #[starlark(require = named, default = false)] dangling: bool,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge>(eval)?;
@@ -105,6 +107,7 @@ fn board(builder: &mut GlobalsBuilder) {
             bridge,
             bridge.ask(Ask::Get {
                 path: path.to_owned(),
+                dangling,
             })?,
         )?;
         Ok(frozen(eval, &record))

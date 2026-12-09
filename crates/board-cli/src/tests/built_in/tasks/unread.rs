@@ -558,6 +558,73 @@ fn a_listing_reads_a_repo_whose_notes_record_is_invalid_or_does_not_parse() {
     }
 }
 
+/// Replaces the notes-repo.json of the clone `root`, mounted as `name`, with
+/// `record`, or with a symbolic link to nothing when `record` is None, and
+/// mounts the commit.
+fn renote(tasks: &Tasks, name: &str, root: &Path, record: Option<&str>) {
+    let file = root.join("notes-repo.json");
+    git(root, &["rm", "-qf", "notes-repo.json"]);
+    match record {
+        Some(record) => write_file(&file, record),
+        None => std::os::unix::fs::symlink("gone.json", &file).unwrap(),
+    }
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "the notes record"]);
+    tasks.mount(name, root);
+}
+
+/// The titles of `section`, sorted.
+fn sorted(output: &Value, section: &str) -> Vec<String> {
+    let mut all = titles(output, section);
+    all.sort();
+    all
+}
+
+/// A notes-repo.json that is a symbolic link to nothing says nothing of
+/// what the repo covers either, so every listing reads the repo and its
+/// tasks, also when two mounted repos each have one. The twin is the same
+/// repos with their records back, which a remote neither covers leaves out.
+#[test]
+fn a_listing_reads_repos_whose_notes_records_are_symlinks_to_nothing_and_their_twins_by_their_records()
+ {
+    let tasks = Tasks::new();
+    let work = tasks.mounted();
+    let plan = open("Plan", json!({"reviewed": day(-30)}));
+    let other = tasks.notes_repo(
+        "other",
+        Some(json!({"covers": ["other-org/*"]})),
+        &[("plan", &plan)],
+    );
+    tasks.write("queue.json", &ranked(&["/repos/work/tasks/report.md"]));
+    let record = std::fs::read_to_string(work.join("notes-repo.json")).unwrap();
+    let records = std::fs::read_to_string(other.join("notes-repo.json")).unwrap();
+    renote(&tasks, "work", &work, None);
+    renote(&tasks, "other", &other, None);
+    let repos = json!(["/", "/repos/other", "/repos/personal", WORK]);
+    let elsewhere = ["--remote", "elsewhere/a"];
+    for flags in [&[][..], &elsewhere] {
+        let output = tasks.call("available", flags).unwrap();
+        assert_eq!(
+            sorted(&output, "available"),
+            ["Plan", "Report"],
+            "{flags:?}"
+        );
+        assert_eq!(output["repos"], repos, "{flags:?}");
+        let tree = tasks.call("tree", &[&["--root", "true"][..], flags].concat());
+        assert_eq!(tree.unwrap()["total"], 2, "{flags:?}");
+    }
+    let next = tasks.call("next", &[]).unwrap();
+    assert_eq!(titles_of(&next), ["Report"]);
+
+    renote(&tasks, "work", &work, Some(&record));
+    renote(&tasks, "other", &other, Some(&records));
+    let output = tasks.call("available", &[]).unwrap();
+    assert_eq!(sorted(&output, "available"), ["Plan", "Report"]);
+    let output = tasks.call("available", &elsewhere).unwrap();
+    assert_eq!(titles(&output, "available"), Vec::<String>::new());
+    assert_eq!(output["repos"], json!(["/", "/repos/personal"]));
+}
+
 /// What `board.records` gives a plugin of the board for the arguments
 /// `input`.
 fn rows(tasks: &Tasks, input: &Value) -> Vec<Value> {
