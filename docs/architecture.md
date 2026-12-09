@@ -243,8 +243,8 @@ tables and views, how a refresh decides what to redo, and `board query` and
    milliseconds for 5 seconds, or for as long as `--wait` says, then refusing with `board::put::locked`. It first takes `board.flock` and clears the lock files `board-locks` names. Concurrent puts each land in their own commit. The steps below
    run under the lock, so a record is checked against the board it is written
    to;
-2. fills and drops fields ([records/fills.md](architecture/records/fills.md))
-   and checks it with the codes `check` uses: size and strict parse, `$type`,
+2. drops the fields its schema does not name
+   ([records/drops.md](architecture/records/drops.md)) and checks it with the codes `check` uses: size and strict parse, `$type`,
    schema, validity, and that references parse. A reference need not resolve.
    Input that is not one JSON object with a `$type` is `board::put::invalid`.
    `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1` and `board/attachment/v1` are checked

@@ -9,7 +9,6 @@ mod killing;
 mod links;
 mod merging;
 mod mounts;
-mod moved;
 // The mount tests again, each mount written as a repo record with a checkout.
 mod places;
 mod planned;

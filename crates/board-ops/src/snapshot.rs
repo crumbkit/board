@@ -292,9 +292,8 @@ impl Board {
     /// The key of the working tree's decision and the mounts it may cross
     /// ([`board_tree::Reached::worktree_key`]): it holds every entry the
     /// walk listed as a decision reads it, each directory and submodule the
-    /// walk saw, which a resolution can reach though it holds no entry, the
-    /// tree `HEAD` names, which says whether each entry is committed, and
-    /// the moved prefixes a resolution tries.
+    /// walk saw, which a resolution can reach though it holds no entry, and
+    /// the tree `HEAD` names, which says whether each entry is committed.
     fn worktree_key(
         &self,
         mounts: &Mounts,
@@ -302,10 +301,9 @@ impl Board {
         head: Option<ObjectId>,
     ) -> Option<(Digest, HashSet<board_tree::Crossing>)> {
         let head = head.map_or_default(|tree| tree.to_string());
-        let moved = format!("{:?}", self.repositories().moved());
         let listed = listed(entries);
         let directories = seen_directories(listings);
-        let fields: [&[u8]; 4] = [head.as_bytes(), moved.as_bytes(), &listed, &directories];
+        let fields: [&[u8]; 3] = [head.as_bytes(), &listed, &directories];
         mounts.worktree_key(self.build, self.repository(), &fields)
     }
 

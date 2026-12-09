@@ -27,15 +27,16 @@ use crate::verdict::{self, Admitted, Fault, SchemaFound};
 mod bulk;
 mod commit;
 mod credential;
+pub(crate) mod drops;
 mod echo;
-pub(crate) mod fill;
 mod refreshing;
 mod report;
 mod trailer;
 pub use bulk::Bulk;
 pub use credential::{Credential, Credentials, shown_output};
+pub use drops::Dropped;
+pub(crate) use drops::Drops;
 pub use echo::Redacted;
-pub use fill::{Dropped, Fill, Mended, Mending, Mends, With};
 pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
 pub use trailer::PluginTrailer;
@@ -61,8 +62,8 @@ pub(crate) struct Prepared {
     pub(crate) canonical: Vec<u8>,
     pub(crate) target: board_tree::Target,
     pub(crate) admitted: Admitted,
-    /// What a command-line put filled and dropped in the record.
-    pub(crate) mends: Mends,
+    /// What a command-line put dropped from the record.
+    pub(crate) drops: Drops,
 }
 
 /// A working-tree file a put removes, only if it still holds `blob`.
@@ -247,7 +248,7 @@ impl Board {
         bytes: &[u8],
     ) -> Result<Prepared, PutError> {
         let _timed = self.timed("put.validate");
-        let applied = self.mended(schemas, bytes);
+        let applied = self.dropped(schemas, bytes);
         let admitted = (self.check_record(schemas, &applied.bytes))
             .map_err(|refused| applied.refused(refused));
         let pointer = admitted.as_ref().is_ok_and(|admitted| admitted.pointer);
@@ -272,21 +273,22 @@ impl Board {
             canonical,
             target,
             admitted,
-            mends: applied.mends,
+            drops: applied.drops,
         })
     }
 
-    /// `bytes` with the fills and drops of a command-line put, or as given
-    /// when this board makes none, with each span gitleaks flags in a
+    /// `bytes` after the drops of a command-line put, or as given when this
+    /// board makes none, with each span gitleaks flags in a
     /// dropped or kept key's pointer shown as `*`.
-    pub(crate) fn mended<'a, 'b>(
+    pub(crate) fn dropped<'a, 'b>(
         &'b self,
         schemas: &mut Schemas<'b>,
         bytes: &'a [u8],
-    ) -> fill::Applied<'a> {
-        let mut applied = match &self.mend {
-            Some(mend) => mend.apply(bytes, |record_type| schemas.schema(self, record_type).ok()),
-            None => fill::Applied::none(bytes),
+    ) -> drops::Applied<'a> {
+        let mut applied = if self.drops_unnamed_fields {
+            drops::Applied::dropping(bytes, |record_type| schemas.schema(self, record_type).ok())
+        } else {
+            drops::Applied::none(bytes)
         };
         self.redacting(&mut |each| applied.pointers(each));
         applied
@@ -387,12 +389,12 @@ impl Board {
             };
         }
         let removed = removed.iter().map(Removal::removed).collect();
-        let mended = (prepared.iter().zip(&writes))
-            .filter_map(|(item, written)| item.mends.at(&written.display))
+        let dropped = (prepared.iter().zip(&writes))
+            .flat_map(|(item, written)| item.drops.at(&written.display))
             .collect();
         Ok(PutReport {
             removed,
-            mended,
+            dropped,
             ..PutReport::new(writes, commit)
         })
     }

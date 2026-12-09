@@ -89,7 +89,7 @@ impl Board {
         mounted.ask_as(self.asker.clone());
         mounted.bulk.clone_from(&self.bulk);
         mounted.traced.clone_from(&self.traced);
-        mounted.mend.clone_from(&self.mend);
+        mounted.drops_unnamed_fields = self.drops_unnamed_fields;
         // The mounted board refreshes the schemas of the built-in plugins
         // it enables, as a put made in it would.
         mounted.built_in = self.built_in;
@@ -119,10 +119,10 @@ impl Board {
             &mut |path: &LogicalPath| repositories.resolve_in(repositories.root(), new, path);
         let root = &mut repositories.root().reader();
         let mut writes = Vec::with_capacity(written.prepared.len());
-        let mut mended = Vec::new();
+        let mut dropped = Vec::new();
         let items = written.prepared.iter().zip(written.crossed);
         for ((item, crossing), previous) in items.zip(written.pinned) {
-            mended.extend(item.mends.at(&crossing.path));
+            dropped.extend(item.drops.at(&crossing.path));
             let blob = mounted.repository().blob_id(&item.canonical);
             let location = view
                 .as_mut()
@@ -149,7 +149,7 @@ impl Board {
             });
         }
         Ok(PutReport {
-            mended,
+            dropped,
             ..PutReport::new(writes, commit)
         })
     }

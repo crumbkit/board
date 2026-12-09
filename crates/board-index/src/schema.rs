@@ -3,7 +3,7 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 36;
+pub const INDEX_VERSION: u32 = 37;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A blob's
@@ -157,14 +157,12 @@ CREATE TABLE probes (
 ) WITHOUT ROWID;
 -- The working tree's decision one build keeps for one board root, whose
 -- rows `decided` holds under `slot`: `key` is the key of the tree they
--- describe, `frame` the digest of the moved prefixes, `head` the tree HEAD
--- named, `directories` each directory and submodule the walk saw and
--- `probes` each mount pointer's path and probe digest, each ended by a zero
--- byte.
+-- describe, `head` the tree HEAD named, `directories` each directory and
+-- submodule the walk saw and `probes` each mount pointer's path and probe
+-- digest, each ended by a zero byte.
 CREATE TABLE slots (
     slot TEXT PRIMARY KEY,
     key TEXT NOT NULL,
-    frame TEXT NOT NULL,
     head TEXT,
     directories BLOB NOT NULL,
     probes BLOB NOT NULL

@@ -106,8 +106,9 @@ pub struct Board {
     /// commit gives in a `Board-Plugin:` trailer: see
     /// [`Board::mark_traced`].
     pub(crate) traced: Option<crate::PluginTrailer>,
-    /// The fills and drops of a command-line put: see [`Board::mend`].
-    pub(crate) mend: Option<crate::put::fill::Mend>,
+    /// Whether a put drops each field its schema does not name: see
+    /// [`Board::drop_unnamed_fields`].
+    pub(crate) drops_unnamed_fields: bool,
     /// Runs before each attempt to move HEAD for a put's commit. Nothing in
     /// production; a test uses it to move HEAD at that moment.
     pub(crate) between: Between,
@@ -200,7 +201,7 @@ impl Board {
             started: None,
             bulk: None,
             traced: None,
-            mend: None,
+            drops_unnamed_fields: false,
             between: Between::default(),
             cache: None,
             credentials: None,
@@ -276,11 +277,6 @@ impl Board {
     /// every write.
     pub(crate) fn read_checkout(&mut self, checkout: Checkout) {
         self.repositories.read_at(checkout);
-    }
-
-    /// Follows `moved` when a resolution names nothing.
-    pub(crate) fn moving(&mut self, moved: Vec<board_model::Moved>) {
-        self.repositories.moving(moved);
     }
 
     /// Records that this run started in `directory`, in a checkout of the
