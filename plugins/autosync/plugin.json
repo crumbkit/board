@@ -1,0 +1,731 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "autosync",
+  "version": "0.2.0",
+  "description": "Keeps each board the owner listed in step with its remote on an interval, pushing only commits a gitleaks scan passed. Use it to see why a board stopped syncing.",
+  "metadata": {
+    "area": "delivery"
+  },
+  "types": [
+    "autosync/board/v1"
+  ],
+  "needs": [
+    "tasks"
+  ],
+  "capabilities": [
+    {
+      "name": "add",
+      "description": "Write the record of a board to keep in step, at /autosync/boards/<name>. The record names the board's directory, its branch and every URL it may push to.",
+      "inputSchema": {
+        "type": "object",
+        "description": "The board to add.",
+        "required": [
+          "name",
+          "path",
+          "origin"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The board's name, the last segment of its record's path.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "path": {
+            "type": "string",
+            "description": "The board's directory: absolute, or under the home as `~/...`.",
+            "pattern": "^(/|~/).+"
+          },
+          "origin": {
+            "type": "string",
+            "description": "Each URL the board may push to, separated by spaces.",
+            "pattern": "\\S"
+          },
+          "branch": {
+            "type": "string",
+            "description": "The branch to keep in step, `main` when left out.",
+            "pattern": "^[A-Za-z0-9._/-]+$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "The record written.",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The record's path."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "writes": [
+          "autosync/board/v1"
+        ]
+      }
+    },
+    {
+      "name": "run",
+      "description": "Sync every board with a record, one at a time: check its checkout and origins, fetch and merge through `board sync --guarded --no-push`, scan exactly the commits to push with gitleaks, ignoring gitleaks:allow, and push the scanned commit only after a clean scan, under a lease that the remote branch is still the commit the scan started from. A failing board gets one open task in this board, closed once it syncs cleanly. With --dry-run it scans what a push would send and changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "description": "What `run` takes.",
+        "additionalProperties": false,
+        "properties": {
+          "dry-run": {
+            "type": "boolean",
+            "description": "Checks each board, scans the commits between its remote branch and its own, and prints each finding with its fingerprint; fetches, merges, pushes and writes nothing."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "Each board's round, and each task write that failed.",
+        "required": [
+          "boards",
+          "warnings"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "boards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One board's round.",
+              "required": [
+                "name",
+                "path",
+                "time",
+                "outcome",
+                "message",
+                "merged",
+                "pushed",
+                "found",
+                "findings"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The board's name, the rest of its record's path after /autosync/boards/."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "The board's directory, or its record's path when the record names no directory autosync can use."
+                },
+                "time": {
+                  "type": "string",
+                  "description": "When the round ended, in UTC."
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "synced",
+                    "checked",
+                    "invalid",
+                    "missing",
+                    "nested",
+                    "origin_not_allowed",
+                    "skipped",
+                    "unreachable",
+                    "refused",
+                    "board_config",
+                    "findings",
+                    "scan_error",
+                    "scanner_missing",
+                    "push_failed"
+                  ],
+                  "description": "How the round ended. synced and checked are clean; every other outcome opens the board's task."
+                },
+                "code": {
+                  "type": "string",
+                  "description": "The code of what stopped the round: Board's refusal of the guarded sync, or autosync's own."
+                },
+                "message": {
+                  "type": "string",
+                  "description": "What happened, in one sentence."
+                },
+                "merged": {
+                  "type": "boolean",
+                  "description": "Whether HEAD moved to take in the remote's commits."
+                },
+                "pushed": {
+                  "type": "boolean",
+                  "description": "Whether the scanned commit was pushed."
+                },
+                "found": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many findings the scan made."
+                },
+                "findings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "What a finding keeps: never the secret or its line's text.",
+                    "required": [
+                      "rule",
+                      "commit",
+                      "file",
+                      "line",
+                      "fingerprint"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "rule": {
+                        "type": "string",
+                        "description": "The gitleaks rule that matched, such as github-pat."
+                      },
+                      "commit": {
+                        "type": "string",
+                        "description": "The commit's full id."
+                      },
+                      "file": {
+                        "type": "string",
+                        "description": "The file the finding is in, or `commit message` or `file name` for one in a commit's message or in a path it touches."
+                      },
+                      "line": {
+                        "type": "integer",
+                        "description": "The line, from 1, in the file, or among the commit's message lines or paths."
+                      },
+                      "fingerprint": {
+                        "type": "string",
+                        "description": "`<commit>:<file>:<rule>:<line>`, the line that lets this finding through once it is added to ~/.config/board/autosync/gitleaksignore; empty for a finding in a commit message or a file name, which no fingerprint lets through."
+                      }
+                    }
+                  },
+                  "description": "Each finding, with the fingerprint that lets a file's finding through."
+                }
+              }
+            },
+            "description": "Each board's round, in its record's path order."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each refusal of the tasks plugin, which leaves a board's task as it was."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "env": [
+        "BOARD_MACHINE"
+      ],
+      "timeout": 3600,
+      "_meta": {}
+    },
+    {
+      "name": "status",
+      "description": "List each board with a record, and the outcome its open task on this machine names, if it has one. It writes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "description": "What `status` takes: nothing.",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "This machine's label, and each board.",
+        "required": [
+          "machine",
+          "boards"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "This machine's label, which each task's title names."
+          },
+          "boards": {
+            "type": "array",
+            "description": "Each board with a record, in path order.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "path",
+                "branch",
+                "outcome",
+                "task"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The board's name."
+                },
+                "path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The directory its record names, or null when it names none autosync can use."
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "The branch autosync keeps in step."
+                },
+                "outcome": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The outcome of the round that opened or last rewrote the board's task, or null when it has no open task on this machine."
+                },
+                "task": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The open task's path, or null."
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "env": [
+        "BOARD_MACHINE"
+      ],
+      "_meta": {}
+    },
+    {
+      "name": "install",
+      "description": "Write and load the launchd agent that runs `board --personal call autosync.run` every 300 seconds, or --interval, and at load. --dry-run prints its plist.",
+      "inputSchema": {
+        "type": "object",
+        "description": "What `install` takes.",
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 3600,
+            "description": "Seconds between runs, 60 to 3,600; 300 when left out."
+          },
+          "dry-run": {
+            "type": "boolean",
+            "description": "Prints the plist and loads nothing."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "What `install` and `uninstall` did.",
+        "required": [
+          "plist",
+          "text",
+          "loaded"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "plist": {
+            "type": "string",
+            "description": "The plist's path."
+          },
+          "text": {
+            "type": "string",
+            "description": "The plist's text; empty for `uninstall`."
+          },
+          "loaded": {
+            "type": "boolean",
+            "description": "Whether launchd was told, false for a dry run."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {}
+    },
+    {
+      "name": "uninstall",
+      "description": "Unload the launchd agent and delete its plist.",
+      "inputSchema": {
+        "type": "object",
+        "description": "What `uninstall` takes.",
+        "additionalProperties": false,
+        "properties": {
+          "dry-run": {
+            "type": "boolean",
+            "description": "Says what it would remove and removes nothing."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "What `install` and `uninstall` did.",
+        "required": [
+          "plist",
+          "text",
+          "loaded"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "plist": {
+            "type": "string",
+            "description": "The plist's path."
+          },
+          "text": {
+            "type": "string",
+            "description": "The plist's text; empty for `uninstall`."
+          },
+          "loaded": {
+            "type": "boolean",
+            "description": "Whether launchd was told, false for a dry run."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {}
+    }
+  ],
+  "programs": {
+    "printenv": {
+      "program": "/usr/bin/printenv",
+      "args": [
+        {
+          "name": "variable",
+          "kind": "pattern",
+          "pattern": "HOME|PATH"
+        }
+      ],
+      "timeout": 10
+    },
+    "checkout": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "cd -- \"$1\" 2> /dev/null || exit 3; pwd -P; git rev-parse --show-toplevel 2> /dev/null || echo; if git -C .. rev-parse --show-toplevel > /dev/null 2>&1; then echo inside; else echo alone; fi",
+        "sh",
+        {
+          "name": "directory",
+          "kind": "path"
+        }
+      ],
+      "timeout": 30
+    },
+    "push-urls": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "remote=$(git -C \"$1\" config --get \"branch.$2.remote\") || exit 4; printf '%s\\n' \"$remote\"; git -C \"$1\" remote get-url --push --all \"$remote\"",
+        "sh",
+        {
+          "name": "directory",
+          "kind": "path"
+        },
+        {
+          "name": "branch",
+          "kind": "pattern",
+          "pattern": "[A-Za-z0-9._/][A-Za-z0-9._/-]*"
+        }
+      ],
+      "timeout": 30
+    },
+    "sync": {
+      "program": "board",
+      "args": [
+        "sync",
+        "--no-push",
+        "--guarded",
+        "--branch",
+        {
+          "name": "branch",
+          "kind": "pattern",
+          "pattern": "[A-Za-z0-9._/][A-Za-z0-9._/-]*"
+        },
+        "--json"
+      ],
+      "directory": "board",
+      "timeout": 300
+    },
+    "head": {
+      "program": "git",
+      "args": [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        {
+          "name": "revision",
+          "kind": "pattern",
+          "pattern": "(HEAD|refs/heads/[A-Za-z0-9._/][A-Za-z0-9._/-]*|[A-Za-z0-9._/][A-Za-z0-9._/-]*@\\{upstream\\})\\^\\{commit\\}"
+        }
+      ],
+      "directory": "board",
+      "timeout": 30
+    },
+    "gitleaks-files": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "for f in .gitleaks.toml .gitleaksignore; do if git -C \"$1\" cat-file -e \"$2:$f\" 2> /dev/null || [ -e \"$1/$f\" ] || [ -L \"$1/$f\" ]; then echo \"$f\"; fi; done",
+        "sh",
+        {
+          "name": "directory",
+          "kind": "path"
+        },
+        {
+          "name": "commit",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40}([0-9a-f]{24})?"
+        }
+      ],
+      "timeout": 30
+    },
+    "gitleaks-version": {
+      "program": "gitleaks",
+      "args": [
+        "version"
+      ],
+      "timeout": 30
+    },
+    "scan-diffs": {
+      "program": "gitleaks",
+      "args": [
+        "git",
+        "--no-banner",
+        "--redact",
+        "--exit-code",
+        "3",
+        "--report-format",
+        "json",
+        "--report-path",
+        "-",
+        "--ignore-gitleaks-allow",
+        "--gitleaks-ignore-path",
+        {
+          "name": "fingerprints",
+          "kind": "path"
+        },
+        "--log-opts",
+        {
+          "name": "range",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40}([0-9a-f]{24})?(\\.\\.[0-9a-f]{40}([0-9a-f]{24})?)? --text --no-textconv --diff-merges=first-parent"
+        },
+        {
+          "name": "board",
+          "kind": "path"
+        }
+      ],
+      "timeout": 600
+    },
+    "commits": {
+      "program": "git",
+      "args": [
+        "-c",
+        "core.quotePath=false",
+        "-c",
+        "i18n.logOutputEncoding=UTF-8",
+        "log",
+        "--format=%x00%H",
+        "--name-only",
+        "--diff-merges=first-parent",
+        {
+          "name": "range",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40}([0-9a-f]{24})?(\\.\\.[0-9a-f]{40}([0-9a-f]{24})?)?"
+        },
+        "--"
+      ],
+      "directory": "board",
+      "timeout": 120
+    },
+    "messages": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "exec git -C \"$1\" cat-file \"--batch=%(objectname) %(objecttype) $2\"",
+        "sh",
+        {
+          "name": "directory",
+          "kind": "path"
+        },
+        {
+          "name": "nonce",
+          "kind": "pattern",
+          "pattern": "[A-Za-z0-9]{36}"
+        }
+      ],
+      "timeout": 120
+    },
+    "token": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "LC_ALL=C tr -dc A-Za-z0-9 < /dev/urandom | head -c 36"
+      ],
+      "timeout": 10
+    },
+    "scan-names": {
+      "program": "gitleaks",
+      "args": [
+        "stdin",
+        "--no-banner",
+        "--redact",
+        "--exit-code",
+        "3",
+        "--report-format",
+        "json",
+        "--report-path",
+        "-",
+        "--ignore-gitleaks-allow"
+      ],
+      "timeout": 600
+    },
+    "push": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "ssh=$(git -C \"$1\" config --get core.sshCommand) || ssh=ssh; case $3 in none) lease=\"refs/heads/$2:\" ;; *) lease=\"refs/heads/$2:$3\" ;; esac; GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=\"$ssh -o BatchMode=yes\" exec git -C \"$1\" -c push.recurseSubmodules=no -c push.followTags=false push --atomic --porcelain --no-recurse-submodules --no-follow-tags \"--force-with-lease=$lease\" -- \"$4\" \"$5:refs/heads/$2\"",
+        "sh",
+        {
+          "name": "board",
+          "kind": "path"
+        },
+        {
+          "name": "branch",
+          "kind": "pattern",
+          "pattern": "[A-Za-z0-9._/][A-Za-z0-9._/-]*"
+        },
+        {
+          "name": "fetched",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40}([0-9a-f]{24})?|none"
+        },
+        {
+          "name": "remote",
+          "kind": "pattern",
+          "pattern": "[A-Za-z0-9._/][A-Za-z0-9._/-]*"
+        },
+        {
+          "name": "new",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40}([0-9a-f]{24})?"
+        }
+      ],
+      "timeout": 300
+    },
+    "notify": {
+      "program": "osascript",
+      "args": [
+        "-e",
+        "on run argv",
+        "-e",
+        "display notification (item 1 of argv) with title \"Board sync\"",
+        "-e",
+        "end run",
+        {
+          "name": "text",
+          "kind": "pattern",
+          "pattern": "The [^\\n]{1,250}"
+        }
+      ],
+      "timeout": 10
+    },
+    "uid": {
+      "program": "id",
+      "args": [
+        "-u"
+      ],
+      "timeout": 10
+    },
+    "bootout": {
+      "program": "launchctl",
+      "args": [
+        "bootout",
+        {
+          "name": "target",
+          "kind": "pattern",
+          "pattern": "gui/[0-9]+/board\\.autosync"
+        }
+      ],
+      "timeout": 30
+    },
+    "bootstrap": {
+      "program": "launchctl",
+      "args": [
+        "bootstrap",
+        {
+          "name": "domain",
+          "kind": "pattern",
+          "pattern": "gui/[0-9]+"
+        },
+        {
+          "name": "plist",
+          "kind": "path"
+        }
+      ],
+      "timeout": 30
+    },
+    "plist": {
+      "program": "plutil",
+      "args": [
+        "-convert",
+        "xml1",
+        "-o",
+        "-",
+        "-"
+      ],
+      "timeout": 10
+    },
+    "write-plist": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "mkdir -p -- \"${1%/*}\" && exec plutil -convert xml1 -o \"$1\" -",
+        "sh",
+        {
+          "name": "plist",
+          "kind": "path"
+        }
+      ],
+      "timeout": 10
+    },
+    "remove-plist": {
+      "program": "/bin/rm",
+      "args": [
+        "-f",
+        "--",
+        {
+          "name": "plist",
+          "kind": "path"
+        }
+      ],
+      "timeout": 10
+    }
+  }
+}

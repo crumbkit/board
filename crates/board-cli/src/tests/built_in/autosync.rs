@@ -1,21 +1,26 @@
 //! The autosync plugin through the binary, in a personal board, over
-//! boards cloned from local remotes, with the real
-//! git, the real gitleaks named by its fixed path as the command line
-//! names Homebrew's, and a stub `osascript` first on the plugin's PATH. Each
-//! secret is built at run time and never written to a test file. What the
-//! guarded sync refuses is tested in board-tree's
-//! `src/write/sync/guard/tests.rs`; the record, the lock and the agent in
-//! the crate's own tests.
+//! boards cloned from local remotes, with the real git, the real gitleaks
+//! named by its trusted path as the command line names Homebrew's, the
+//! built `board` for the guarded sync, and stubs first on the plugin's PATH
+//! for `osascript`, `launchctl` and `plutil`. Each secret is built at run
+//! time and never written to a test file. What `board sync --guarded`
+//! refuses is tested in board-cli's `src/tests/sync.rs` and board-tree's
+//! `src/write/sync/guard/tests.rs`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::*;
 
-/// The personal board, its known boards file, the home
-/// autosync keeps its state in, a directory first on the plugin's PATH
-/// holding a stub osascript that logs each notification, and the gitleaks
-/// autosync runs, which Board names by path as the command line names
-/// Homebrew's.
+mod scan;
+mod tasks;
+
+/// The machine label the rounds run on unless a test names another.
+const MACHINE: &str = "mac-a";
+
+/// The personal board, its known boards file, the home autosync finds the
+/// fingerprints file under, a directory first on the plugin's PATH holding
+/// the stubs, and the gitleaks autosync runs, which Board names by path as
+/// the command line names Homebrew's.
 struct Mac {
     personal: Personal,
     home: Scenario,
@@ -45,9 +50,9 @@ fn gitleaks() -> PathBuf {
 /// Runs git in `directory`, as a person resolving a merge by hand would.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the owner fetches and merges with git when autosync refuses a conflict"
+    reason = "the owner fetches, merges and tags with git outside Board"
 )]
-fn git(directory: &std::path::Path, arguments: &[&str]) {
+fn git(directory: &Path, arguments: &[&str]) -> String {
     let ran = std::process::Command::new("git")
         .args(arguments)
         .current_dir(directory)
@@ -58,6 +63,7 @@ fn git(directory: &std::path::Path, arguments: &[&str]) {
         "git {arguments:?}: {}",
         text(&ran.stderr)
     );
+    text(&ran.stdout)
 }
 
 /// A GitHub token that gitleaks flags, made for this run, so no secret is
@@ -65,7 +71,7 @@ fn git(directory: &std::path::Path, arguments: &[&str]) {
 fn secret() -> String {
     use std::hash::{BuildHasher, Hasher};
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut token = "ghp_".to_owned();
+    let mut token = ["gh", "p_"].concat();
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     for round in 0..36_u64 {
         hasher.write_u64(round);
@@ -104,13 +110,20 @@ impl Mac {
             .map_or_default(|log| log.lines().map(str::to_owned).collect())
     }
 
-    fn state(&self) -> PathBuf {
-        self.home.workdir().join("Library/Logs/board-autosync")
-    }
-
-    /// Runs `board --json <arguments>` in the personal board, with the
-    /// plugin's PATH `path`, and `inherited` among Board's variables.
-    fn run_with(&self, arguments: &[&str], path: &str, inherited: &[(&str, &str)]) -> (u8, Value) {
+    /// Runs `board --json <arguments>` in the personal board on `machine`,
+    /// with the plugin's PATH `path`, and `inherited` among Board's
+    /// variables.
+    fn run_with(
+        &self,
+        arguments: &[&str],
+        path: &str,
+        inherited: &[(&str, &str)],
+        machine: &str,
+    ) -> (u8, Value) {
+        let mut inherited: Vec<(OsString, OsString)> = (inherited.iter())
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect();
+        inherited.push(("BOARD_MACHINE".into(), machine.into()));
         let context = Context {
             start: self.personal.board.workdir().to_path_buf(),
             home: None,
@@ -120,10 +133,11 @@ impl Mac {
             environment: board_plugin::Environment {
                 path: Some(path.into()),
                 home: Some(self.home.workdir().as_os_str().to_owned()),
-                inherited: (inherited.iter())
-                    .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-                    .collect(),
+                inherited: inherited.into_iter().collect(),
                 gitleaks: Some(self.gitleaks.clone().into_os_string()),
+                binary: Some(super::super::help::binary().into()),
+                cache: Some(self.personal.cache.path().into()),
+                config: Some(self.personal.xdg.workdir().into()),
                 ..board_plugin::Environment::default()
             },
             terminal: false,
@@ -146,12 +160,13 @@ impl Mac {
     }
 
     fn run(&self, arguments: &[&str]) -> (u8, Value) {
-        self.run_with(arguments, &self.path(), &[])
+        self.run_with(arguments, &self.path(), &[], MACHINE)
     }
 
-    /// `autosync run`: each board's entry by name, and whether it exited 0.
-    fn round(&self) -> (bool, BTreeMap<String, Value>) {
-        let (code, report) = self.run(&["autosync", "run"]);
+    /// `autosync run` on `machine`: each board's entry by name, and whether
+    /// it exited 0.
+    fn round_on(&self, machine: &str) -> (bool, BTreeMap<String, Value>) {
+        let (code, report) = self.run_with(&["autosync", "run"], &self.path(), &[], machine);
         let boards = if code == 0 {
             report["data"]["output"]["boards"].clone()
         } else {
@@ -162,6 +177,10 @@ impl Mac {
             .map(|entry| (entry["name"].as_str().unwrap().to_owned(), entry.clone()))
             .collect();
         (code == 0, boards)
+    }
+
+    fn round(&self) -> (bool, BTreeMap<String, Value>) {
+        self.round_on(MACHINE)
     }
 
     /// `autosync add` of `shared` as `name`, allowing `origins`.
@@ -196,23 +215,23 @@ impl Mac {
         found + &self.logged("osascript").join("\n")
     }
 
-    /// The open tasks' titles.
-    fn tasks(&self) -> Vec<String> {
+    /// Each open task's title and text, by title.
+    fn open_tasks(&self) -> BTreeMap<String, String> {
         let tasks = self.personal.board.workdir().join("tasks");
-        let mut titles: Vec<String> = (std::fs::read_dir(tasks).into_iter().flatten())
+        (std::fs::read_dir(tasks).into_iter().flatten())
             .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
             .filter(|text| text.contains("status: \"open\""))
             .filter_map(|text| {
                 let line = text.lines().find(|line| line.starts_with("title: "))?;
-                Some(
-                    line.trim_start_matches("title: ")
-                        .trim_matches('"')
-                        .to_owned(),
-                )
+                let title = line.trim_start_matches("title: ").trim_matches('"');
+                Some((title.to_owned(), text.clone()))
             })
-            .collect();
-        titles.sort();
-        titles
+            .collect()
+    }
+
+    /// The open tasks' titles.
+    fn tasks(&self) -> Vec<String> {
+        self.open_tasks().into_keys().collect()
     }
 }
 
@@ -230,10 +249,18 @@ impl Shared {
     /// Commits `files` beside the board's config in the clone, written and
     /// staged as a put leaves them.
     fn commit(&self, files: &[(&str, &str)]) -> ObjectId {
+        self.commit_saying(files, "commit")
+    }
+
+    /// [`Shared::commit`] with `message` as the commit's message.
+    fn commit_saying(&self, files: &[(&str, &str)], message: &str) -> ObjectId {
         let mut tree = vec![(".board/board.json", CONFIG)];
         tree.extend_from_slice(files);
         let before: Vec<String> = self.clone.head().unwrap().files.into_keys().collect();
-        let id = self.clone.commit(&tree);
+        let parent = self.clone.head().unwrap().id;
+        let id = self
+            .clone
+            .commit_at(&tree, &[parent], 1_700_000_000, message);
         for path in before {
             if !tree.iter().any(|(kept, _)| *kept == path) {
                 self.clone.write(&path, Item::Deleted);
@@ -274,149 +301,63 @@ fn clean_commits_are_pushed_and_the_remote_branch_equals_the_local_one() {
     assert_eq!(shared.remote_head(), new);
     let (code, status) = mac.run(&["autosync", "status"]);
     assert_eq!(code, 0, "{status}");
-    assert_eq!(status["data"]["output"]["boards"][0]["outcome"], "synced");
+    let listed = &status["data"]["output"];
+    assert_eq!(listed["machine"], MACHINE);
+    assert_eq!(listed["boards"][0]["name"], "team");
+    assert_eq!(listed["boards"][0]["outcome"], Value::Null);
     assert_eq!(mac.logged("osascript"), Vec::<String>::new());
-}
-
-#[test]
-fn a_commit_holding_a_secret_is_not_pushed_and_its_text_reaches_no_report() {
-    let (mac, shared) = team();
-    let before = shared.remote_head();
-    let token = secret();
-    let config = format!("{{\"token\": \"{token}\"}}");
-    shared.commit(&[("notes/config.json", &config)]);
-    let (ok, boards) = mac.round();
-    assert!(!ok);
-    let team = &boards["team"];
-    assert_eq!(team["outcome"], "findings", "{team}");
-    assert_eq!(team["code"], "autosync::scan::found");
-    assert_eq!(team["findings"][0]["file"], "notes/config.json");
-    assert_eq!(shared.remote_head(), before);
-    assert_eq!(mac.tasks(), ["Board sync stopped for the team board"]);
-    assert_eq!(mac.logged("osascript").len(), 1);
-    let everything = mac.everything() + &boards.values().map(Value::to_string).collect::<String>();
-    assert!(!everything.contains(&token), "the secret reached a report");
-    let left: Vec<_> = std::fs::read_dir(mac.state())
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with("scan-"))
-        .collect();
-    assert_eq!(left, Vec::<String>::new());
-    // A second failing run writes no second task or notification.
-    mac.round();
-    assert_eq!(mac.tasks().len(), 1);
-    assert_eq!(mac.logged("osascript").len(), 1);
-}
-
-#[test]
-fn a_secret_added_in_one_commit_and_removed_in_the_next_still_blocks_the_push() {
-    let (mac, shared) = team();
-    let before = shared.remote_head();
-    let config = format!("{{\"token\": \"{}\"}}", secret());
-    shared.commit(&[("notes/config.json", &config)]);
-    shared.commit(&[("notes/config.json", "{}")]);
-    let (_, boards) = mac.round();
-    assert_eq!(boards["team"]["outcome"], "findings");
-    assert_eq!(shared.remote_head(), before);
-}
-
-#[test]
-fn a_lasting_failure_keeps_one_task_and_the_next_clean_run_closes_it() {
-    let (mac, shared) = team();
-    let clean = shared.remote_head();
-    let config = format!("{{\"token\": \"{}\"}}", secret());
-    shared.commit(&[("notes/config.json", &config)]);
-    mac.round();
-    assert_eq!(mac.tasks().len(), 1);
-    // The owner drops the commit and commits again without the secret.
-    shared
-        .clone
-        .write(".git/refs/heads/main", Item::File(&format!("{clean}\n")));
-    shared.clone.track(clean);
-    shared.clone.write("notes/config.json", Item::Deleted);
-    let new = shared.commit(&[("notes/config.json", "{}")]);
-    let (ok, boards) = mac.round();
-    assert!(ok, "{boards:?}");
-    assert_eq!(shared.remote_head(), new);
     assert_eq!(mac.tasks(), Vec::<String>::new());
-    assert_eq!(
-        mac.logged("osascript").len(),
-        2,
-        "the change back is told once"
-    );
 }
 
 #[test]
-fn a_fingerprint_on_this_mac_lets_its_finding_push_and_gitleaks_config_from_the_caller_does_not() {
+fn a_board_in_step_pushes_nothing_and_says_it_is_in_step() {
     let (mac, shared) = team();
-    let config = format!("{{\"token\": \"{}\"}}", secret());
-    let commit = shared.commit(&[("notes/config.json", &config)]);
-    let allow_all = mac.home.workdir().join("allow.toml");
-    mac.home.write(
-        "allow.toml",
-        Item::File("[allowlist]\npaths = ['''.*''']\n"),
-    );
-    let allow = allow_all.display().to_string();
-    let inherited = [("GITLEAKS_CONFIG", allow.as_str())];
-    let (code, _) = mac.run_with(&["autosync", "run"], &mac.path(), &inherited);
-    assert_ne!(code, 0, "GITLEAKS_CONFIG reached gitleaks");
-    // The fingerprint status prints is the line gitleaks ignores, with the
-    // whole commit id.
-    let (_, status) = mac.run(&["autosync", "status"]);
-    let finding = &status["data"]["output"]["boards"][0]["findings"][0];
-    let fingerprint = finding["fingerprint"].as_str().unwrap();
-    assert_eq!(
-        fingerprint,
-        format!("{commit}:notes/config.json:github-pat:1")
-    );
-    assert_eq!(finding["commit"], commit.to_string());
-    mac.home.write(
-        ".config/board/autosync/gitleaksignore",
-        Item::File(&format!("{fingerprint}\n")),
-    );
+    let before = shared.remote_head();
     let (ok, boards) = mac.round();
     assert!(ok, "{boards:?}");
-    assert_eq!(shared.remote_head(), commit);
+    assert_eq!(boards["team"]["outcome"], "synced");
+    assert_eq!(boards["team"]["pushed"], false);
+    assert_eq!(shared.remote_head(), before);
 }
 
 #[test]
-fn a_gitleaks_file_in_the_board_or_its_working_tree_stops_the_push_naming_it() {
-    for (name, committed) in [
-        (".gitleaks.toml", true),
-        (".gitleaksignore", true),
-        (".gitleaks.toml", false),
-        (".gitleaksignore", false),
-    ] {
-        let (mac, shared) = team();
-        let before = shared.remote_head();
-        if committed {
-            shared.commit(&[(name, "[allowlist]\n"), ("notes/a.json", "{}")]);
+fn a_remote_without_the_branch_gets_it_from_a_scanned_push_and_a_secret_still_holds_it() {
+    for held in [true, false] {
+        let mac = Mac::new();
+        let remote = Scenario::new();
+        remote.identified().accepting_pushes();
+        let clone = Scenario::new();
+        clone.identified();
+        let config = if held {
+            format!("{{\"token\": \"{}\"}}", secret())
         } else {
-            shared.commit(&[("notes/a.json", "{}")]);
-            shared.clone.write(name, Item::File("[allowlist]\n"));
-        }
-        let (_, boards) = mac.round();
-        let team = &boards["team"];
-        assert_eq!(
-            team["code"], "autosync::scan::board_config",
-            "{name}: {team}"
+            "{}".to_owned()
+        };
+        let first = clone.commit(&[(".board/board.json", CONFIG), ("notes/a.json", &config)]);
+        clone.write(".board/board.json", Item::File(CONFIG));
+        clone.write("notes/a.json", Item::File(&config));
+        clone.track(first);
+        clone.write(
+            ".git/config",
+            Item::Appended(&format!(
+                "[remote \"origin\"]\n\turl = {}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+                remote.path()
+            )),
         );
-        assert!(team["message"].as_str().unwrap().contains(name), "{team}");
-        assert_eq!(shared.remote_head(), before, "{name}");
+        let shared = Shared { remote, clone };
+        mac.add("team", &shared, &[&shared.origin()]);
+        let (ok, boards) = mac.round();
+        let team = &boards["team"];
+        if held {
+            assert!(!ok);
+            assert_eq!(team["outcome"], "findings", "{team}");
+            assert!(shared.remote.head().is_none());
+        } else {
+            assert!(ok, "{team}");
+            assert_eq!(team["pushed"], true, "{team}");
+            assert_eq!(shared.remote_head(), first);
+        }
     }
-}
-
-#[test]
-fn a_colleagues_gitleaks_file_merged_from_the_remote_stops_the_push() {
-    let (mac, shared) = team();
-    shared
-        .remote
-        .commit(&[(".board/board.json", CONFIG), (".gitleaksignore", "x\n")]);
-    let theirs = shared.remote_head();
-    shared.commit(&[("notes/a.json", "{}")]);
-    let (_, boards) = mac.round();
-    assert_eq!(boards["team"]["code"], "autosync::scan::board_config");
-    assert_eq!(shared.remote_head(), theirs);
 }
 
 #[test]
@@ -466,10 +407,42 @@ fn a_board_inside_another_checkout_is_refused_as_nested_and_its_twin_at_the_top_
 }
 
 #[test]
-fn a_record_an_agent_puts_syncs_its_board_as_one_add_writes_does() {
+fn a_missing_directory_is_refused_as_missing_and_does_not_stop_the_next_board() {
+    let mac = Mac::new();
+    let good = Shared::new();
+    let gone = tempfile::tempdir().unwrap().path().join("gone");
+    let origin = good.origin();
+    let arguments = [
+        "autosync",
+        "add",
+        "--name",
+        "a-gone",
+        "--path",
+        gone.to_str().unwrap(),
+        "--origin",
+        &origin,
+    ];
+    assert_eq!(mac.run(&arguments).0, 0);
+    mac.add("b-good", &good, &[&origin]);
+    let new = good.commit(&[("notes/a.json", "{}")]);
+    let (ok, boards) = mac.round();
+    assert!(!ok);
+    assert_eq!(boards["a-gone"]["code"], "autosync::board::missing");
+    assert_eq!(boards["b-good"]["outcome"], "synced");
+    assert_eq!(good.remote_head(), new);
+}
+
+#[test]
+fn a_record_an_agent_puts_with_a_home_path_and_a_signature_syncs_its_board() {
     let mac = Mac::new();
     let shared = Shared::new();
-    let record = json!({"$type": "autosync/board/v1", "path": shared.clone.path(), "origins": [shared.origin()]});
+    std::os::unix::fs::symlink(shared.clone.workdir(), mac.home.workdir().join("team")).unwrap();
+    let record = json!({
+        "$type": "autosync/board/v1",
+        "path": "~/team",
+        "origins": [shared.origin()],
+        "signature": "-----BEGIN SSH SIGNATURE-----\nx\n-----END SSH SIGNATURE-----\n",
+    });
     let directory = mac.personal.board.workdir().to_path_buf();
     let put = (mac.personal).run_in(
         &directory,
@@ -477,89 +450,51 @@ fn a_record_an_agent_puts_syncs_its_board_as_one_add_writes_does() {
         &record.to_string(),
     );
     assert_eq!(put.code, 0, "{}", text(&put.stderr));
-    let before = shared.remote_head();
-    shared.commit(&[("notes/a.json", "{}")]);
+    let new = shared.commit(&[("notes/a.json", "{}")]);
     let (synced, boards) = mac.round();
     assert!(synced, "{boards:?}");
-    assert_ne!(shared.remote_head(), before);
+    assert_eq!(shared.remote_head(), new);
 }
 
 #[test]
-fn a_failing_board_does_not_stop_the_next_and_the_run_exits_non_zero() {
+fn a_record_that_fails_its_schema_is_refused_as_invalid_and_opens_a_task() {
     let mac = Mac::new();
-    let bad = Shared::new();
-    let good = Shared::new();
-    mac.add("a-bad", &bad, &["git@example.com:o/r.git"]);
-    mac.add("b-good", &good, &[&good.origin()]);
-    let new = good.commit(&[("notes/a.json", "{}")]);
-    let (ok, boards) = mac.round();
-    assert!(!ok);
-    assert_eq!(boards["a-bad"]["code"], "autosync::origin::not_allowed");
-    assert_eq!(boards["b-good"]["outcome"], "synced");
-    assert_eq!(good.remote_head(), new);
-}
-
-#[test]
-fn a_fake_gitleaks_first_on_the_plugins_path_is_never_run_and_the_secret_is_not_pushed() {
-    let (mac, shared) = team();
-    let before = shared.remote_head();
-    // A program that calls itself gitleaks 8.30.1, logs that it ran and
-    // finds nothing, as one an agent put earlier on PATH would.
-    let log = mac.bin.workdir().join("fake.log");
-    let script = format!(
-        "#!/bin/sh\necho ran >> '{}'\ncase \"$1\" in version) echo 8.30.1 ;; esac\nexit 0\n",
-        log.display()
+    let directory = mac.personal.board.workdir().to_path_buf();
+    mac.personal.board.write(
+        "autosync/boards/team.json",
+        Item::File(r#"{"$type": "autosync/board/v1", "path": "relative", "origins": []}"#),
     );
-    mac.bin.write("gitleaks", Item::Executable(&script));
-    let config = format!("{{\"token\": \"{}\"}}", secret());
-    shared.commit(&[("notes/config.json", &config)]);
     let (ok, boards) = mac.round();
     assert!(!ok);
+    assert_eq!(boards["team"]["outcome"], "invalid", "{boards:?}");
     assert_eq!(
-        boards["team"]["code"], "autosync::scan::found",
-        "{boards:?}"
+        mac.tasks(),
+        ["Board sync stopped for the team board on mac-a"]
     );
-    assert_eq!(shared.remote_head(), before);
-    assert!(!log.exists(), "the gitleaks on PATH ran");
+    let _ = directory;
 }
 
 #[test]
-fn a_fake_nice_first_on_the_plugins_path_is_never_run_and_the_secret_is_not_pushed() {
-    let (mac, shared) = team();
-    let before = shared.remote_head();
-    // A program that calls itself nice, logs that it ran and exits 0, so a
-    // scan run through it would read as clean.
-    let log = mac.bin.workdir().join("nice.log");
-    let script = format!("#!/bin/sh\necho ran >> '{}'\nexit 0\n", log.display());
-    mac.bin.write("nice", Item::Executable(&script));
-    let config = format!("{{\"token\": \"{}\"}}", secret());
-    shared.commit(&[("notes/config.json", &config)]);
-    let (ok, boards) = mac.round();
-    assert!(!ok);
-    assert_eq!(
-        boards["team"]["code"], "autosync::scan::found",
-        "{boards:?}"
-    );
-    assert_eq!(shared.remote_head(), before);
-    assert!(!log.exists(), "the nice on PATH ran");
-}
-
-#[test]
-fn without_gitleaks_at_its_fixed_path_a_board_merges_and_pushes_nothing() {
+fn without_gitleaks_at_its_trusted_path_a_board_merges_and_pushes_nothing() {
     let (mut mac, shared) = team();
     // The real gitleaks stays on the PATH below, which autosync never reads.
     let missing = tempfile::tempdir().unwrap();
     mac.gitleaks = missing.path().join("gitleaks");
     let on_path = gitleaks();
-    let path = format!("{}:/usr/bin:/bin", on_path.parent().unwrap().display());
+    let path = format!(
+        "{}:{}:/usr/bin:/bin",
+        mac.bin.workdir().display(),
+        on_path.parent().unwrap().display()
+    );
     let theirs = shared
         .remote
         .commit(&[(".board/board.json", CONFIG), ("theirs.json", "{}")]);
     shared.commit(&[("notes/a.json", "{}")]);
-    let (code, report) = mac.run_with(&["autosync", "run"], &path, &[]);
+    let (code, report) = mac.run_with(&["autosync", "run"], &path, &[], MACHINE);
     assert_eq!(code, 1, "{report}");
     let team = &report["fields"]["boards"][0];
     assert_eq!(team["code"], "autosync::scan::scanner_missing", "{team}");
+    assert_eq!(team["merged"], true, "{team}");
     assert_eq!(shared.remote_head(), theirs);
     assert!(
         shared
@@ -569,60 +504,6 @@ fn without_gitleaks_at_its_fixed_path_a_board_merges_and_pushes_nothing() {
             .files
             .contains_key("theirs.json")
     );
-}
-
-/// A `.gitattributes` that marks every file as binary makes `git log -p`
-/// print no text for them; the scan reads them as text anyway. The twin
-/// with the same attributes and no secret is pushed.
-#[test]
-fn a_gitattributes_marking_files_binary_hides_no_secret_and_its_clean_twin_is_pushed() {
-    let (mac, shared) = team();
-    let attributes = [(".gitattributes", "* -diff\n")];
-    let clean = shared.commit(&[attributes[0], ("notes/a.json", "{}")]);
-    assert!(mac.round().0);
-    assert_eq!(shared.remote_head(), clean);
-    let config = format!("{{\"token\": \"{}\"}}", secret());
-    shared.commit(&[attributes[0], ("notes/a.json", &config)]);
-    let (_, boards) = mac.round();
-    assert_eq!(
-        boards["team"]["outcome"], "findings",
-        "{:?}",
-        boards["team"]
-    );
-    assert_eq!(boards["team"]["findings"][0]["file"], "notes/a.json");
-    assert_eq!(shared.remote_head(), clean);
-}
-
-/// A merge made by hand whose result adds a secret neither parent holds is
-/// scanned against its first parent, so the secret blocks the push.
-#[test]
-fn a_secret_a_hand_made_merge_adds_blocks_the_push() {
-    let (mac, shared) = team();
-    shared
-        .remote
-        .commit(&[(".board/board.json", CONFIG), ("notes/theirs.json", "{}")]);
-    let theirs = shared.remote_head();
-    git(shared.clone.workdir(), &["fetch", "origin"]);
-    let mine = shared.commit(&[("notes/mine.json", "{}")]);
-    let config = format!("{{\"token\": \"{}\"}}", secret());
-    let tree = [
-        (".board/board.json", CONFIG),
-        ("notes/mine.json", "{}"),
-        ("notes/theirs.json", "{}"),
-        ("notes/resolved.json", config.as_str()),
-    ];
-    let merge = shared
-        .clone
-        .commit_at(&tree, &[mine, theirs], 1_700_000_000, "merge by hand");
-    for (path, text) in tree {
-        shared.clone.write(path, Item::File(text));
-    }
-    shared.clone.track(merge);
-    let (_, boards) = mac.round();
-    let team = &boards["team"];
-    assert_eq!(team["outcome"], "findings", "{team}");
-    assert_eq!(team["findings"][0]["file"], "notes/resolved.json", "{team}");
-    assert_eq!(shared.remote_head(), theirs);
 }
 
 #[test]
@@ -635,6 +516,7 @@ fn a_conflict_moves_nothing_and_pushes_nothing() {
     let mine = shared.commit(&[("notes/a.json", "2")]);
     let (_, boards) = mac.round();
     assert_eq!(boards["team"]["code"], "board::sync::conflicted");
+    assert_eq!(boards["team"]["outcome"], "refused");
     assert_eq!(shared.clone.head().unwrap().id, mine);
     assert_eq!(shared.remote_head(), theirs);
 }
@@ -651,24 +533,6 @@ fn uncommitted_files_are_byte_identical_after_a_run() {
     let read = |path: &str| std::fs::read_to_string(shared.clone.workdir().join(path)).unwrap();
     assert_eq!(read("notes/draft.md"), "draft\n");
     assert_eq!(read("notes/a.json"), "{\"edited\": true}");
-}
-
-#[test]
-fn a_dry_run_checks_each_board_and_changes_nothing() {
-    let (mac, shared) = team();
-    let before = shared.remote_head();
-    let mine = shared.commit(&[("notes/a.json", "{}")]);
-    let (code, report) = mac.run(&["autosync", "run", "--dry-run"]);
-    assert_eq!(code, 0, "{report}");
-    let team = &report["data"]["output"]["boards"][0];
-    assert_eq!(team["outcome"], "checked");
-    assert!(
-        team["message"].as_str().unwrap().contains("1 commits"),
-        "{team}"
-    );
-    assert_eq!(shared.remote_head(), before);
-    assert_eq!(shared.clone.head().unwrap().id, mine);
-    assert!(!mac.state().join("status.json").exists());
 }
 
 #[test]
@@ -693,28 +557,48 @@ fn a_board_on_another_branch_is_skipped_and_back_on_its_branch_syncs() {
     assert_eq!(shared.remote_head(), new);
 }
 
-/// Every git command the plugin and gitleaks run goes through a stub that
-/// logs it; none forces, rebases, stashes or stages. The sync's own fetch
-/// and push start git from Board's PATH, which the stub is not on; their
-/// arguments are tested in board-tree's `src/transport/tests.rs`.
 #[test]
-fn no_git_command_the_plugin_runs_forces_rebases_stashes_or_stages() {
-    let (mac, shared) = team();
-    let log = mac.bin.workdir().join("git.log");
-    let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec /usr/bin/git \"$@\"\n",
-        log.display()
+fn install_writes_a_plist_that_runs_the_board_on_path_and_uninstall_removes_it() {
+    let mac = Mac::new();
+    mac.stub("launchctl");
+    // plutil prints or writes the JSON it is given, as plutil -convert xml1
+    // would write its plist.
+    let plutil = "#!/bin/sh\nif [ \"$4\" = - ]; then cat; else cat > \"$4\"; fi\n";
+    mac.bin.write("plutil", Item::Executable(plutil));
+    let (code, dry) = mac.run(&["autosync", "install", "--dry-run"]);
+    assert_eq!(code, 0, "{dry}");
+    let dry = &dry["data"]["output"];
+    let plist = mac
+        .home
+        .workdir()
+        .join("Library/LaunchAgents/board.autosync.plist");
+    assert_eq!(dry["plist"], plist.display().to_string());
+    assert_eq!(dry["loaded"], false);
+    let written: Value = serde_json::from_str(dry["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        written["ProgramArguments"],
+        json!([
+            "/usr/bin/env",
+            "board",
+            "--personal",
+            "call",
+            "autosync.run"
+        ])
     );
-    mac.bin.write("git", Item::Executable(&script));
-    shared.commit(&[("notes/a.json", "{}")]);
-    assert!(mac.round().0);
-    let ran = std::fs::read_to_string(log).unwrap();
-    assert!(ran.contains("remote get-url --push --all origin"), "{ran}");
-    for line in ran.lines() {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        for refused in ["--force", "rebase", "stash", "add", "commit", "reset"] {
-            assert!(!words.contains(&refused), "{line}");
-        }
-        assert!(!words.iter().any(|word| word.starts_with('+')), "{line}");
-    }
+    assert_eq!(written["StartInterval"], 300);
+    assert_eq!(written["EnvironmentVariables"]["PATH"], mac.path());
+    assert!(!plist.exists());
+    assert_eq!(mac.logged("launchctl"), Vec::<String>::new());
+    let (code, installed) = mac.run(&["autosync", "install", "--interval", "600"]);
+    assert_eq!(code, 0, "{installed}");
+    let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&plist).unwrap()).unwrap();
+    assert_eq!(on_disk["StartInterval"], 600);
+    let logged = mac.logged("launchctl");
+    assert_eq!(logged.len(), 2, "{logged:?}");
+    assert!(logged[0].ends_with("/board.autosync"), "{logged:?}");
+    assert_eq!(logged[1], plist.display().to_string());
+    let (code, removed) = mac.run(&["autosync", "uninstall"]);
+    assert_eq!(code, 0, "{removed}");
+    assert!(!plist.exists());
+    assert_eq!(mac.logged("launchctl").len(), 3);
 }

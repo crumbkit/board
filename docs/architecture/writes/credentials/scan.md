@@ -34,8 +34,9 @@ that knows no cache directory refuses every write with
 opened in a test that names no gitleaks checks nothing.
 
 - A credential is anything gitleaks 8.27.0 or later finds with its built-in
-  rules. `board_ops::gitleaks` runs it, and autosync uses the same version
-  check, hidden variables and report reader. Releases 8.19 to 8.26 number
+  rules. `board_ops::gitleaks` runs it. The autosync plugin runs the same
+  trusted gitleaks through its `gitleaks` program, which hides the same
+  variables, and checks the version itself. Releases 8.19 to 8.26 number
   each chunk's lines from 1, so a finding past the first chunk would map to
   an early line that HEAD may hold; 8.27.0 numbers lines from the start of
   the input.
@@ -189,13 +190,12 @@ the push, so a message whose bytes make gitleaks skip the input cannot
 carry a token to the remote. A finding there
 names its commit, `commit message` or `file name` and its line, holds
 neither text, and has no fingerprint, so no line in the fingerprints file
-lets it through. Autosync runs gitleaks under `/usr/bin/nice`, by its
-absolute path, so a program earlier on `PATH` that calls itself nice
-cannot stand in for the scan. Both of its gitleaks processes run in a
-fresh `scan-` scratch directory under autosync's state folder, because
-`gitleaks stdin` reads `.gitleaks.toml` and `.gitleaksignore` from its
-working directory, and a file in the state folder could otherwise let a
-secret in a message or a path through.
+lets it through. Both scans pass `--ignore-gitleaks-allow`, so a
+`gitleaks:allow` comment in a file or a message hides nothing. Both of its
+gitleaks processes run through the plugin's trusted `gitleaks` program,
+which starts them in an empty directory, because `gitleaks stdin` reads
+`.gitleaks.toml` and `.gitleaksignore` from its working directory, and a
+file there could otherwise let a secret in a message or a path through.
 
 Scanning every put costs one gitleaks process per write; the put row of
 /suites/bench-put-row records what it takes against put's 300 ms budget.
@@ -251,5 +251,5 @@ These gaps are known and not closed by this scan.
 
 No flag lets a put store a value gitleaks finds: every finding refuses
 the write. A test value is a placeholder gitleaks allows, or is built at
-run time. Autosync's push scan still honours `gitleaks:allow` on a line
-edited by hand.
+run time. Autosync's push scan ignores `gitleaks:allow` too; only a
+fingerprint in its fingerprints file lets a finding in a file through.

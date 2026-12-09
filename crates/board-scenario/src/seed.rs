@@ -123,7 +123,7 @@ pub const NOT_REPRODUCED: [(Code, &str); 35] = [
     (Code::SyncOtherBranch, GUARDED),
     (Code::SyncStaged, GUARDED),
     (Code::SyncConflicted, GUARDED),
-    (Code::SyncHeld, GUARDED),
+    (Code::SyncHeld, HELD),
     (
         Code::PluginFormerName,
         "a call prints it as a warning beside its output and refuses nothing; \
@@ -191,8 +191,12 @@ pub const NOT_REPRODUCED: [(Code, &str); 35] = [
     ),
 ];
 
-/// Why the guarded sync's refusals are not provoked through `board sync`.
-const GUARDED: &str = "only a guarded sync, which the autosync plugin asks for, refuses with it; \
+/// Why the guarded sync's refusals are not provoked here.
+const GUARDED: &str = "only `board sync --guarded`, which the autosync plugin runs, refuses with it; \
+     board-cli/src/tests/sync.rs and board-tree/src/write/sync/guard/tests.rs pair it with a sync that is admitted";
+
+/// Why a guard's held push is not provoked through any command.
+const HELD: &str = "only a guarded sync whose guard holds the push refuses with it, and no command's guard does; \
      board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted";
 
 const PUT: &str = "put refuses a write with it; check writes nothing";

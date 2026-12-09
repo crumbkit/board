@@ -1,19 +1,14 @@
 //! The plugins built into the `board` binary, each behind a Cargo feature
-//! of its name (docs/plugins/built-in.md): a crate written in Rust, or a
-//! shipped folder `plugins/<name>/`, which build.rs embeds
-//! (docs/plugins/starlark.md, Shipped folders).
+//! of its name (docs/plugins/built-in.md): a shipped folder
+//! `plugins/<name>/`, which build.rs embeds (docs/plugins/starlark.md,
+//! Shipped folders).
 
 use board_ops::BuiltIn;
 
-/// `BUILT_IN` with the plugins written in Rust, then each shipped folder
-/// the build script passes in.
+/// `BUILT_IN` with each shipped folder the build script passes in.
 macro_rules! built_in {
     ($($folder:expr),* $(,)?) => {
-        BuiltIn(&[
-            #[cfg(feature = "autosync")]
-            &board_plugin_autosync::Autosync,
-            $($folder,)*
-        ])
+        BuiltIn(&[$($folder,)*])
     };
 }
 

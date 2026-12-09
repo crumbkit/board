@@ -4,9 +4,9 @@ artifacts.record disabled Write the artifact record a session published or read 
 artifacts.set disabled Add a subject or area to an artifact, set what it shows or whether it was shown, and mark the artifact it replaces superseded.
 artifacts.agree disabled Move an artifact to agreed once the owner approves it, naming the decision that accepts it.
 autosync.add disabled Write the record of a board to keep in step, at /autosync/boards/<name>. The record names the board's directory, its branch and every URL it may push to.
-autosync.run disabled Sync every board with a record, one at a time: check its origins, fetch, merge without a conflict, scan exactly the commits to push with gitleaks, and push only a clean scan. With --dry-run it checks each board and changes nothing.
-autosync.status disabled Print each board's last result from this Mac's status file. It writes nothing.
-autosync.install disabled Write and load the launchd agent that runs `board --personal autosync run` every 300 seconds, or --interval, and at load. --dry-run prints its plist.
+autosync.run disabled Sync every board with a record, one at a time: check its checkout and origins, fetch and merge through `board sync --guarded --no-push`, scan exactly the commits to push with gitleaks, ignoring gitleaks:allow, and push the scanned commit only after a clean scan, under a lease that the remote branch is still the commit the scan started from. A failing board gets one open task in this board, closed once it syncs cleanly. With --dry-run it scans what a push would send and changes nothing.
+autosync.status disabled List each board with a record, and the outcome its open task on this machine names, if it has one. It writes nothing.
+autosync.install disabled Write and load the launchd agent that runs `board --personal call autosync.run` every 300 seconds, or --interval, and at load. --dry-run prints its plist.
 autosync.uninstall disabled Unload the launchd agent and delete its plist.
 boundary.check disabled Check text against the pattern file of every boundary under /boundaries/ that covers the destination. Refuses naming each boundary, line and match; writes nothing.
 evals.about disabled The evals that name a subject, or that name a repository's mount or live in it, whatever their status, here and in mounted boards.

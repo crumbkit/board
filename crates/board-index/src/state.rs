@@ -1,5 +1,5 @@
-//! Files a built-in plugin keeps on this machine outside every board, such
-//! as autosync's status, log, run lock and launchd agent. board-index owns
+//! Files Board keeps on this machine outside every board, such as the
+//! cache's tag and the secret scan's scratch directories. board-index owns
 //! them as it owns the cache's files (STANDARDS.md 7).
 
 use std::io::{self, Write as _};

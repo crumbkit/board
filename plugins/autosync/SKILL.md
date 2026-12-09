@@ -7,31 +7,39 @@ description: 'Keeps each board the owner listed in step with its remote on an in
 
 ## See why a board stopped syncing
 
-1. Run `board --personal autosync status`. Each board has its last
-   `outcome`, `code` and `message`.
-2. Tell the owner the message. It names what to fix. Do not fix a refused
-   board yourself: each refusal waits for the owner.
-3. A failing board also has an open task titled `Board sync stopped for the
-   <name> board` in the personal board. It closes itself after the next
-   clean sync.
+1. Run `board --personal call autosync.status`. A board that failed on this
+   machine has its last `outcome` and the path of its open `task`.
+2. Read the task with `board --personal get <task>`. Tell the owner what it
+   says. Do not fix a refused board yourself: each refusal waits for the
+   owner.
+3. For findings, run `board --personal call autosync.run --dry-run`, which
+   prints each finding's rule, file, line and fingerprint and changes
+   nothing. Never print the secret.
+4. The task is titled `Board sync stopped for the <name> board on
+   <machine>`. It closes itself after the next clean round on that machine.
 
 ## Add a board
 
-- Only the owner adds a board. `board --personal autosync add --name <name>
-  --path <directory> --origin '<url> <url>'` writes the record.
+- Only the owner adds a board. `board --personal call autosync.add --name
+  <name> --path <directory> --origin '<url> <url>'` writes the record.
 
 ## Codes
 
 - `autosync::origin::not_allowed`: the board would push to a URL its record
   does not list. Tell the owner the URL.
-- `autosync::board::nested`, `autosync::board::missing`: the record's path
-  is not a checkout of its own. Tell the owner.
-- `autosync::scan::found`: the scan flagged commits. Tell the owner the
-  rule, file and line from `status`. Never print the secret.
+- `autosync::board::nested`, `autosync::board::missing`,
+  `autosync::board::invalid`: the record or its path is not a checkout of
+  its own. Tell the owner.
+- `autosync::scan::found`: the scan flagged commits. The only way through
+  is a fingerprint the owner adds to
+  `~/.config/board/autosync/gitleaksignore`; a `gitleaks:allow` comment
+  does not let a finding through.
 - `autosync::scan::board_config`: the board holds `.gitleaks.toml` or
-  `.gitleaksignore`. Tell the owner the hint.
+  `.gitleaksignore`. Tell the owner the message.
 - `autosync::scan::scanner_missing`: gitleaks 8.27.0 or later is not at
   Homebrew's fixed path (`/opt/homebrew/bin/gitleaks` on an Apple silicon
   Mac). Autosync never runs a gitleaks found on PATH.
+- `autosync::scan::failed`, `autosync::push::failed`: the scan or the push
+  failed, and nothing unscanned left the Mac. The next round tries again.
 - `board::sync::*`: the guarded sync refused. Tell the owner the message.
 - Any other code: tell the owner the message.

@@ -10,13 +10,13 @@ use board_plugin::{CallReport, Manifest, Target};
 pub use board_tree::Origin;
 use serde_json::Value;
 
-use crate::known::{self, KnownBoards};
+use crate::known;
 use crate::mount::{MountError, MountUpdateReport};
 use crate::put::{PutError, PutReport};
 use crate::query::{QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
 use crate::refs::{Absent, RefsError, RefsReport};
-use crate::sync::{Guard, SyncError, Synced};
+use crate::sync::{SyncError, Synced};
 
 mod built_in;
 mod error;
@@ -164,17 +164,6 @@ pub trait Host {
     ) -> Result<Synced, SyncError> {
         self.sync_waiting(push, deadline, wait)
     }
-    /// Syncs this host's board as [`crate::Board::sync_guarded`] does, with
-    /// `guard`'s checks. A host with no board of its own, such as a test's,
-    /// follows no remote, which is `board::sync::no_remote`.
-    fn sync_guarded(
-        &self,
-        _push: bool,
-        _guard: &mut Guard<'_>,
-        _deadline: Duration,
-    ) -> Result<Synced, SyncError> {
-        Err(board_tree::SyncError::NoRemote { branch: None }.into())
-    }
     /// Moves the mount at `path` to the commit its `follow` names, as
     /// `board mount update` does, waiting for the board lock no longer than
     /// `deadline` or that command, whichever is shorter; past it, the update
@@ -285,11 +274,6 @@ pub trait Host {
             Some(directory) => board_index::cache(&directory, digest, value),
             None => Ok(()),
         }
-    }
-    /// Each board the known boards file lists. A host with no known boards
-    /// file, such as a test's, lists none.
-    fn known_boards(&self) -> Vec<PathBuf> {
-        Vec::new()
     }
     /// Foreign refs made and read through the board this host acts on, as
     /// `board foreign` makes and reads them. A host with no board of its
@@ -466,16 +450,6 @@ impl Host for Hosted<'_> {
         (self.board).sync_unless_fetched(push, within, deadline, wait)
     }
 
-    fn sync_guarded(
-        &self,
-        push: bool,
-        guard: &mut Guard<'_>,
-        deadline: Duration,
-    ) -> Result<Synced, SyncError> {
-        self.memo.forget();
-        self.board.sync_guarded(push, guard, deadline)
-    }
-
     fn mount_update(
         &self,
         path: &LogicalPath,
@@ -512,10 +486,6 @@ impl Host for Hosted<'_> {
             HostBoard::Called(board) => board.started_in(),
             HostBoard::Opened(_) => None,
         }
-    }
-
-    fn known_boards(&self) -> Vec<PathBuf> {
-        self.plugins.known.map_or_default(KnownBoards::boards)
     }
 }
 

@@ -52,6 +52,42 @@
   projects, boundary, handoff or prompts plugin, Board 0.1.12 can refuse that
   plugin's commands with `board::plugin::schema_differs` or
   `board::plugin::schema_missing`.
+- The autosync plugin, at 0.2.0, ships as the Starlark folder
+  `plugins/autosync/`, and the crate `board-plugin-autosync` is gone.
+  `autosync/board/v1` keeps its bytes, so stored records stay valid.
+  - A round runs `board sync --guarded --branch <branch> --no-push`, scans
+    the commits from the fetched remote commit to the merged one, and pushes
+    the merged commit by its id under `--force-with-lease` on the fetched
+    commit, with `--atomic` and no tags or submodules. A push URL whose
+    branch moved after the fetch refuses the push with
+    `autosync::push::failed`, so only scanned commits leave the Mac, and the
+    next round scans again. Before, a rejected push started up to 3 more
+    rounds in the same run.
+  - Both scans pass `--ignore-gitleaks-allow`, so a `gitleaks:allow` comment
+    in a pushed file no longer lets a secret through. The fingerprints file
+    is the only way to let a finding through.
+  - A failing board's state is one open task per machine, titled `Board sync
+    stopped for the <name> board on <machine>`, with the board's record in
+    its context. A notification shows each time the task is written.
+  - The status file, `autosync.log` and `run.lock` under
+    `~/Library/Logs/board-autosync` are gone, and so are `not_synced`
+    entries for known boards with no record, board ids in reports, the
+    1 MiB cap on the fingerprints file, `out_of_time` and
+    `run --scan-timeout`. `status` lists each record with its open task's
+    outcome; `run --dry-run` prints each finding with its fingerprint.
+  - `run` exits 1 with `autosync::run::failed` when any board failed.
+  - The launchd agent runs `/usr/bin/env board --personal call
+    autosync.run`, so it finds `board` on the `PATH` `install` ran with.
+  - gitleaks no longer runs under `nice`.
+  - One board's scan reads at most 6,000,000 characters of commit listing
+    and commit objects, about 13,000 commits with short messages. A longer
+    range, such as the first push of a long history to an empty remote,
+    stops that board with `autosync::scan::failed`, and the next board
+    still syncs. Before, a scan had 600 seconds, or `--scan-timeout`.
+- `board sync --guarded --branch <name>` runs the guarded sync that
+  autosync used to run in-process. It refuses another branch, staged files
+  and a git operation in progress before it fetches, and a merge with any
+  conflict before HEAD moves, and it never accepts a rewritten remote.
 - The runs plugin ships as the Starlark folder `plugins/runs/`, and its Rust
   crate is gone. `runs.latest` and `runs.trend` answer as before, with the
   same input and output, and both schemas keep their bytes, so stored suites

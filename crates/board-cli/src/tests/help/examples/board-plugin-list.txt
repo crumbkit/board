@@ -1,5 +1,5 @@
 ok artifacts 0.2.0 disabled offers list, import, record, set, agree
-ok autosync 0.1.0 disabled offers add, run, status, install, uninstall
+ok autosync 0.2.0 disabled offers add, run, status, install, uninstall
 ok boundary 0.2.0 disabled offers check
 ok count disabled
 ok evals 0.2.0 disabled offers about, open

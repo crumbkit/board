@@ -9,7 +9,7 @@ rust-version.workspace = true
 
 [features]
 artifacts = []
-autosync = ["dep:board-plugin-autosync"]
+autosync = []
 boundary = []
 evals = []
 handoff = []
@@ -25,7 +25,6 @@ workflow = []
 
 [dependencies]
 board-ops.workspace = true
-board-plugin-autosync = { workspace = true, optional = true }
 
 [build-dependencies]
 serde_json.workspace = true
