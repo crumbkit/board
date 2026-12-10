@@ -70,18 +70,26 @@ impl Drop for Ceiling {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     /// `board.records`: the records of `record_type`, under the folder
-    /// `under`, whose logical path matches the SQLite GLOB `glob`, each one
-    /// given. Answered with an array of `{path, type, repo, degraded, body,
-    /// blob}` in path order; `blob` is what `board.put`'s `expect` takes.
+    /// `under`, whose logical path matches the SQLite GLOB `glob` and is
+    /// one of `paths`, each one given. Answered with an array of `{path,
+    /// type, repo, degraded, body, blob}` in path order; `blob` is what
+    /// `board.put`'s `expect` takes.
     Records {
         record_type: Option<String>,
         under: Option<String>,
         glob: Option<String>,
+        paths: Option<Vec<String>>,
     },
     /// `board.get`: one record, answered as one element of `Records`, or
     /// null when nothing is at the path. With `dangling`, a symbolic link
-    /// to nothing is answered as a degraded element rather than refused.
-    Get { path: String, dangling: bool },
+    /// to nothing is answered as a degraded element rather than refused,
+    /// and with `folder`, a folder is answered as a degraded element
+    /// rather than null.
+    Get {
+        path: String,
+        dangling: bool,
+        folder: bool,
+    },
     /// `board.refs`: the references of the record at `path`, resolved with
     /// Board's mount rules, answered as `board refs` reports them.
     Refs { path: String },

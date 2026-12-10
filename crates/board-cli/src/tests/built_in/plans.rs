@@ -8,6 +8,7 @@ use super::*;
 mod answering;
 mod asking;
 mod context;
+mod counting;
 mod deciding;
 mod digest;
 mod racing;

@@ -1,7 +1,7 @@
 # The open questions in the order the owner reads them, each with what they
 # need to answer it.
 
-load("read.star", "ACTOR", "TREE_CODES", "answers", "fields", "of_context", "project", "questions", "unanswered", "work")
+load("read.star", "ACTOR", "TREE_CODES", "answers", "fields", "of_context", "project", "questions", "unanswered", "work", "works")
 
 # The fields a question may hold as text or leave out, as `open` lists them.
 TEXTS = ["recommendation", "why", "blocks", "blocked_work", "note", "mount", "context_path"]
@@ -38,11 +38,11 @@ def choice(value):
             out[key] = value[key]
     return out
 
-def read(row):
+def read(row, held):
     """The question `row` as `open` lists it, with the row, when it was
-    asked and the state of the work it blocks; None when Board marks it
-    degraded for more than a broken reference, or its body has another
-    shape."""
+    asked and the state of the work it blocks, which `held` holds as
+    `works` read it; None when Board marks it degraded for more than a
+    broken reference, or its body has another shape."""
     if row["degraded"] != None and row["degraded"] not in TREE_CODES:
         return None
     body = fields(row)
@@ -59,7 +59,7 @@ def read(row):
     options = [choice(each) for each in options]
     if None in options:
         return None
-    state = work(row)
+    state = work(row, held)
     listed = {
         "path": row["path"],
         "question": body["question"],
@@ -93,7 +93,8 @@ def digest(found):
 def readable(rows):
     """Each of the questions `rows` that `read` reads, and how many it
     cannot."""
-    found = [read(row) for row in rows]
+    held = works(rows)
+    found = [read(row, held) for row in rows]
     return [each for each in found if each != None], len([each for each in found if each == None])
 
 def waits(context):

@@ -10,6 +10,7 @@ use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::values::Value;
+use starlark::values::list::UnpackList;
 use starlark::values::none::{NoneOr, NoneType};
 
 use crate::run::host;
@@ -67,12 +68,14 @@ fn reachable(bridge: &Bridge, records: Json) -> Json {
 #[starlark_module]
 fn board(builder: &mut GlobalsBuilder) {
     /// The records of `type`, under the folder `under`, whose path matches
-    /// `glob`, in path order. Each has `path`, `type`, `repo`, `degraded`,
-    /// a frozen `body` and the `blob` that `board.put`'s `expect` takes.
+    /// `glob` and is one of `paths`, in path order. Each has `path`, `type`,
+    /// `repo`, `degraded`, a frozen `body` and the `blob` that
+    /// `board.put`'s `expect` takes.
     fn records<'v>(
         #[starlark(require = named, default = NoneOr::None)] r#type: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] under: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] glob: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] paths: NoneOr<UnpackList<String>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge>(eval)?;
@@ -88,6 +91,7 @@ fn board(builder: &mut GlobalsBuilder) {
             record_type: r#type.map(str::to_owned),
             under: under.map(str::to_owned),
             glob: glob.map(str::to_owned),
+            paths: paths.into_option().map(|paths| paths.items),
         };
         let records = answered(bridge, bridge.ask(ask)?)?;
         Ok(frozen(eval, &reachable(bridge, records)))
@@ -95,10 +99,12 @@ fn board(builder: &mut GlobalsBuilder) {
 
     /// The record at `path`, or None when no record is there, such as at a
     /// folder. With `dangling = True`, a symbolic link to nothing is a
-    /// degraded row rather than the end of the call.
+    /// degraded row rather than the end of the call. With `folder = True`,
+    /// a folder is a degraded row rather than None.
     fn get<'v>(
         #[starlark(require = pos)] path: &str,
         #[starlark(require = named, default = false)] dangling: bool,
+        #[starlark(require = named, default = false)] folder: bool,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge>(eval)?;
@@ -108,6 +114,7 @@ fn board(builder: &mut GlobalsBuilder) {
             bridge.ask(Ask::Get {
                 path: path.to_owned(),
                 dangling,
+                folder,
             })?,
         )?;
         Ok(frozen(eval, &record))

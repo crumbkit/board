@@ -61,11 +61,13 @@ const MOUNT_TYPE: &str = "board/mount/v1";
 /// and not its body, so for [`MOUNT_TYPE`] it selects the mounts and links
 /// instead, each with the type the pointer has: that one, `board/repo/v1`
 /// for a repo record's mount, or none when the pointer is malformed. A mount
-/// has no body and any other pointer an empty one.
+/// has no body and any other pointer an empty one. `paths` selects the rows
+/// whose logical path is one of them, and none when it is empty.
 pub(crate) fn records_sql(
     record_type: Option<&str>,
     under: Option<&str>,
     glob: Option<&str>,
+    paths: Option<&[String]>,
 ) -> String {
     let mut sql = if record_type == Some(MOUNT_TYPE) {
         "SELECT logical, type, source, code, \
@@ -85,6 +87,10 @@ pub(crate) fn records_sql(
     }
     if let Some(glob) = glob {
         let _ = write!(sql, " AND logical GLOB {}", literal(glob));
+    }
+    if let Some(paths) = paths {
+        let quoted: Vec<String> = paths.iter().map(|path| literal(path)).collect();
+        let _ = write!(sql, " AND logical IN ({})", quoted.join(", "));
     }
     sql.push_str(" ORDER BY logical");
     sql
@@ -123,6 +129,21 @@ fn mount(logical: &str, path: &str) -> Option<String> {
     })
 }
 
+/// The row `get` gives for a file or folder at `at` that holds no record,
+/// with Board's `code` for it as its `degraded` and every other field null.
+fn degraded(at: &LogicalPath, code: Code) -> Value {
+    json!({
+        "path": at.to_string(),
+        "type": null,
+        "repo": null,
+        "degraded": code.as_str(),
+        "body": null,
+        "blob": null,
+        "text": null,
+        "prose": null,
+    })
+}
+
 /// A Markdown record's whole text and the prose after the frontmatter
 /// that claims its `$type`, or none for a JSON record or text that is not
 /// UTF-8.
@@ -136,7 +157,7 @@ fn markdown(path: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
 }
 
 impl Served<'_> {
-    fn get(&self, path: &str, dangling: bool) -> Result<Value, Refusal> {
+    fn get(&self, path: &str, dangling: bool, folder: bool) -> Result<Value, Refusal> {
         let at = logical(path)?;
         let mut read = (self.host.get_each(std::slice::from_ref(&at)))
             .map_err(|error| refusal(&error.refusal("get")))?;
@@ -169,24 +190,21 @@ impl Served<'_> {
                 }
                 Ok(record)
             }
-            // Nothing is there, or a folder is, which holds no record, such
-            // as a schedule whose record is gone but whose runs remain.
+            // A folder holds no record, such as a schedule whose record is
+            // gone but whose runs remain. Code that asks with `folder` is
+            // told one is there; for all other code it is as nothing.
+            Some(Err(crate::ReadError::NotARecord { .. })) if folder => {
+                Ok(degraded(&at, Code::RecordNotARecord))
+            }
             Some(Err(crate::ReadError::NotARecord { .. })) | None => Ok(Value::Null),
             Some(Err(error)) if error.code() == Code::PathNotFound => Ok(Value::Null),
             // A symbolic link to nothing is a file the board holds, which
             // the index marks degraded as it marks a file that does not
             // parse. Code that asks with `dangling` reads on past it; for
             // all other code it ends the call.
-            Some(Err(error)) if dangling && error.code() == Code::SymlinkDangling => Ok(json!({
-                "path": at.to_string(),
-                "type": null,
-                "repo": null,
-                "degraded": Code::SymlinkDangling.as_str(),
-                "body": null,
-                "blob": null,
-                "text": null,
-                "prose": null,
-            })),
+            Some(Err(error)) if dangling && error.code() == Code::SymlinkDangling => {
+                Ok(degraded(&at, Code::SymlinkDangling))
+            }
             Some(Err(error)) => Err(refusal(&error.refusal("get"))),
         }
     }
@@ -301,13 +319,23 @@ impl Serve for Served<'_> {
                 record_type,
                 under,
                 glob,
+                paths,
             } => {
-                let sql = records_sql(record_type.as_deref(), under.as_deref(), glob.as_deref());
+                let sql = records_sql(
+                    record_type.as_deref(),
+                    under.as_deref(),
+                    glob.as_deref(),
+                    paths.as_deref(),
+                );
                 let report = (self.host.query(&sql, Limit::ALL))
                     .map_err(|error| refusal(&error.refusal()))?;
                 Ok(Value::Array(report.rows.iter().map(|r| row(r)).collect()))
             }
-            Ask::Get { path, dangling } => self.get(&path, dangling),
+            Ask::Get {
+                path,
+                dangling,
+                folder,
+            } => self.get(&path, dangling, folder),
             Ask::Context => Ok(context(self.host)),
             Ask::Refs { path } => self.refs(&path),
             Ask::Foreign { target, into } => self.foreign(&target, &into),

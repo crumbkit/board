@@ -181,6 +181,16 @@
   - `migrate`, `stale`, the line `board get` printed beside a question, the
     fields `board put` filled in a question or decision, and the warnings
     `plans::decide::new_project` and `plans::project::no_record` are gone.
+- `plans open`, `plans waiting` and `plans sweep` read the work every open
+  question blocks in one query, so they no longer slow down as questions
+  that block work pile up. `plans ask` and `plans decide` find a folder or a
+  mount named in `--refs` without reading the whole board again. Their
+  output and refusals are unchanged.
+  - Starlark code can pass `board.records(paths = [...])`, which selects the
+    records at those logical paths, and `board.get(path, folder = True)`,
+    which gives a folder as a row whose `degraded` is
+    `board::record::not_a_record`. Without the keywords both behave as
+    before.
 - Starlark code can call `board.absent(path)`, which refuses the call's writes
   when a file is at the path as they commit. The line of `board put --batch`
   that it queues, a removal with `"expect": "none"` and

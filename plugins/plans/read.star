@@ -178,15 +178,25 @@ def of_context(rows, context):
                 reached[each["path"]] = True
     return [row for row in rows if row["path"] in stored or row["path"] in named or row["path"] in reached]
 
-def work(row):
+def blocked(row):
+    """The path here of the work that the question `row` blocks, or None
+    when `blocks` is absent."""
+    blocks = fields(row).get("blocks")
+    return mount(row) + blocks if type(blocks) == "string" else None
+
+def works(rows):
+    """The work that each of the questions `rows` blocks, by its path here,
+    read in one query however many questions block work."""
+    paths = {path: True for path in [blocked(row) for row in rows] if path != None}
+    return {row["path"]: row for row in board.records(paths = sorted(paths))} if paths else {}
+
+def work(row, held):
     """`done` or `dropped` when the work that the question `row` blocks has
     ended, `active` while it goes on, and None when `blocks` is absent or
-    names no change or task that says."""
-    blocks = fields(row).get("blocks")
-    if type(blocks) != "string":
+    names no change or task that says. `held` is what `works` read."""
+    path = blocked(row)
+    found = held.get(path) if path != None else None
+    if found == None or found["type"] not in STATES:
         return None
-    held = at(mount(row) + blocks)
-    if held == None or held["type"] not in STATES:
-        return None
-    state = fields(held).get(STATES[held["type"]])
+    state = fields(found).get(STATES[found["type"]])
     return state if state == None or state in ENDED else "active"
