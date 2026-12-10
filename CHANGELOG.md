@@ -2,23 +2,25 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-10)
+
 - Upgrade every computer that shares a board before any of them works on the
   board again:
   - On every computer that shares the board, stop the agents and autosync,
     then run `board sync` once.
   - Install this release on one of them. Before any `plans` command runs
-    there, raise the board's `min_board` to this release, `<version>` below,
+    there, raise the board's `min_board` to this release, `0.2.0` below,
     and sync at once:
 
     ```bash
-    board -C <board> get /.board/board | jq '.min_board.version = "<version>"' | board -C <board> put /.board/board && board -C <board> sync
+    board -C <board> get /.board/board | jq '.min_board.version = "0.2.0"' | board -C <board> put /.board/board && board -C <board> sync
     ```
 
     When `min_board` is a plain string, such as `"0.1.9"`, jq stops with an
     error and the command writes nothing. This release refuses every put to
     such a board with `board::config::min_board_unreadable`, so edit
     `.board/board.json` in the board's directory by hand so that
-    `min_board` is `{"version": "<version>"}`, commit the file with git,
+    `min_board` is `{"version": "0.2.0"}`, commit the file with git,
     and run `board sync`.
 
   - Install this release on each of the others, then run `board sync` there.
@@ -29,10 +31,10 @@
 
   To go back to 0.1.12, first lower `min_board` on one computer while this
   release is installed, because 0.1.12 cannot lower it. Use the same command
-  with 0.1.12 as `<version>`. Then run `board sync` with this release on every
-  other computer before 0.1.12 is installed there. On a computer that missed
-  that sync, 0.1.12 refuses to write and sync until `git pull --ff-only` in
-  the board brings the lowering in.
+  with 0.1.12 in place of that version. Then run `board sync` with this
+  release on every other computer before 0.1.12 is installed there. On a
+  computer that missed that sync, 0.1.12 refuses to write and sync until
+  `git pull --ff-only` in the board brings the lowering in.
 
   Without the raise, Board 0.1.12 still writes to the board, with the warning
   `board::plugin::schema_newer` once a plans or artifacts command of this
@@ -537,7 +539,11 @@
     and its flag is `--tag`. A board whose tasks hold `contexts` refuses each
     tasks call with `board::plugin::schema_differs`, which names them. A
     notes repo that has older schemas lists a task that holds `tags` in
-    `unreadable`.
+    `unreadable`. Until a notes repo's tasks no longer hold `contexts`, an
+    `add` with a context into it is refused with "Additional properties are
+    not allowed ('context' was unexpected)", which does not name the cause.
+    After the rename, a computer still on 0.1.12 lists nothing for
+    `tasks available --context <tag>` and gives no warning.
   - `tasks edit` replaces a task's text or contexts. `tasks next` lists the
     first tasks of the ranked `/queue` that can be started now, and `/focus`
     holds the owner's focus and goals.
