@@ -315,3 +315,134 @@ fn the_first_sync_of_a_clone_of_an_empty_remote_prints_that_it_pushed_the_new_br
     );
     assert_eq!(remote.head().unwrap().id, first);
 }
+
+/// The remote of `clones` with one more commit that changes `projects/p.json`
+/// to `value`, so a clone that changed it too conflicts.
+fn remote_changes_p(remote: &Scenario, value: u32) -> ObjectId {
+    remote.commit(&[
+        (".board/board.json", CONFIG),
+        (
+            ".board/types/lr/project/v1.schema.json",
+            r#"{"type": "object"}"#,
+        ),
+        (
+            "projects/p.json",
+            &format!(r#"{{"$type": "lr/project/v1", "x": {value}}}"#),
+        ),
+    ])
+}
+
+/// `board sync --guarded --branch main --no-push --json` in `clone`.
+fn guarded(clone: &Scenario) -> Output {
+    let arguments = [
+        "sync",
+        "--guarded",
+        "--branch",
+        "main",
+        "--no-push",
+        "--json",
+    ];
+    board_in(clone.workdir(), &arguments)
+}
+
+#[test]
+fn a_guarded_sync_refuses_a_conflict_moving_nothing_and_its_twin_without_one_merges_and_pushes_nothing()
+ {
+    let (remote, a, _) = clones();
+    let theirs = remote_changes_p(&remote, 1);
+    board_with(
+        a.workdir(),
+        None,
+        &["put", "/projects/p"],
+        br#"{"$type": "lr/project/v1", "x": 2}"#,
+    );
+    let mine = a.head().unwrap().id;
+    let output = guarded(&a);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    assert_eq!(json(&output)["code"], "board::sync::conflicted");
+    assert_eq!(a.head().unwrap().id, mine);
+    assert!(!a.workdir().join(".board/conflicts").exists());
+    // The twin: the clone's commit touches another file, so it merges.
+    let (remote, a, _) = clones();
+    let theirs_twin = remote_changes_p(&remote, 1);
+    board_with(
+        a.workdir(),
+        None,
+        &["put", "/projects/a"],
+        PROJECT.as_bytes(),
+    );
+    let output = guarded(&a);
+    assert_eq!(output.code, 0, "{}", text(&output.stdout));
+    let data = &json(&output)["data"];
+    assert_eq!(data["fetched"], theirs_twin.to_string());
+    assert_eq!(data["merged"], true);
+    assert_eq!(data["pushed"], false);
+    assert_eq!(remote.head().unwrap().id, theirs_twin);
+    assert_eq!(a.head().unwrap().id.to_string(), data["new"]);
+    let _ = theirs;
+}
+
+#[test]
+fn a_guarded_sync_refuses_another_branch_before_it_fetches_and_its_twin_on_the_branch_syncs() {
+    let (remote, a, _) = clones();
+    let theirs = remote_changes_p(&remote, 1);
+    let head = a.head().unwrap().id;
+    a.write(".git/HEAD", Item::File("ref: refs/heads/other\n"));
+    a.write(".git/refs/heads/other", Item::File(&format!("{head}\n")));
+    let output = guarded(&a);
+    assert_eq!(json(&output)["code"], "board::sync::other_branch");
+    let tracking = std::fs::read_to_string(a.workdir().join(".git/refs/remotes/origin/main"));
+    assert_ne!(tracking.unwrap().trim(), theirs.to_string());
+    a.write(".git/HEAD", Item::File("ref: refs/heads/main\n"));
+    let output = guarded(&a);
+    assert_eq!(output.code, 0, "{}", text(&output.stdout));
+    assert_eq!(json(&output)["data"]["new"], theirs.to_string());
+}
+
+#[test]
+fn a_guarded_sync_refuses_a_staged_change_and_leaves_it_and_its_twin_syncs() {
+    let (remote, a, _) = clones();
+    let theirs = remote.commit(&[
+        (".board/board.json", CONFIG),
+        (
+            ".board/types/lr/project/v1.schema.json",
+            r#"{"type": "object"}"#,
+        ),
+        ("projects/p.json", PROJECT),
+        ("projects/q.json", PROJECT),
+    ]);
+    let before = a.head().unwrap().id;
+    let staged = a.commit(&[
+        (".board/board.json", CONFIG),
+        (
+            ".board/types/lr/project/v1.schema.json",
+            r#"{"type": "object"}"#,
+        ),
+        ("projects/p.json", r#"{"$type": "lr/project/v1", "x": 9}"#),
+    ]);
+    a.track(staged);
+    a.write(".git/refs/heads/main", Item::File(&format!("{before}\n")));
+    let index = a.index();
+    let output = guarded(&a);
+    assert_eq!(json(&output)["code"], "board::sync::staged");
+    assert_eq!(a.index(), index);
+    assert_eq!(a.head().unwrap().id, before);
+    a.track(before);
+    let output = guarded(&a);
+    assert_eq!(output.code, 0, "{}", text(&output.stdout));
+    assert_eq!(json(&output)["data"]["new"], theirs.to_string());
+}
+
+#[test]
+fn guarded_needs_a_branch_and_a_branch_needs_guarded_and_both_together_are_admitted() {
+    let (_remote, a, _) = clones();
+    for arguments in [
+        &["sync", "--guarded", "--no-push"][..],
+        &["sync", "--branch", "main", "--no-push"][..],
+        &["sync", "--guarded", "--branch", "main", "--accept-rewrite"][..],
+    ] {
+        let output = board_in(a.workdir(), arguments);
+        assert_eq!(output.code, 2, "{arguments:?}: {}", text(&output.stderr));
+    }
+    assert_eq!(guarded(&a).code, 0);
+}

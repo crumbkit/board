@@ -1,8 +1,9 @@
 # Guarded sync
 
 `Board::sync_guarded` is the sync a program runs for the owner, with nobody
-watching. The autosync plugin runs it. It refuses more than `board sync`
-and asks before each push.
+watching. `board sync --guarded --branch <name>` runs it, and the autosync
+plugin runs that with `--no-push` and pushes only after its own scan. It
+refuses more than `board sync` and asks before each push.
 
 - Before the fetch it refuses:
   - HEAD on another branch than the one named, with `board::sync::other_branch`.

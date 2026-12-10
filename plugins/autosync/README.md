@@ -11,9 +11,9 @@ Board has the plugin built in. Enable it in the personal board:
 
 Then, for each board, the owner runs `add`, which writes the record, and installs the launchd agent:
 
-    board --personal autosync add --name team --path ~/Code/team --origin git@github.com:team/board.git
-    board --personal autosync run --dry-run
-    board --personal autosync install
+    board --personal call autosync.add --name team --path ~/Code/team --origin git@github.com:team/board.git
+    board --personal call autosync.run --dry-run
+    board --personal call autosync.install
 
 ## Records
 
@@ -38,15 +38,18 @@ personal board:
 ## Commands
 
 - `add`: builds the record and writes it.
-- `run`: one round over every record, one board at a time, under an
-  exclusive lock on `run.lock`. `--dry-run` checks each board's
-  origins, prints the range a push would scan, and changes nothing.
-  `--scan-timeout <seconds>` gives the scan longer than 600 seconds.
-- `status`: each board's last round, from the status file.
-- `install`: writes `~/Library/LaunchAgents/board.autosync.plist` to a
-  temporary name, renames it into place and bootstraps it. It runs
-  `board --personal autosync run` every 300 seconds, or `--interval`, 60 to
-  3,600, and at load, with the `PATH` `install` ran with, and sends its
+- `run`: one round over every record, one board at a time. It exits
+  non-zero with `autosync::run::failed` when any board failed, and the
+  refusal's fields hold every board's round. `--dry-run` checks each
+  board's checkout and origins, scans the commits between its remote
+  branch and its own, prints each finding with its fingerprint, and
+  fetches, merges, pushes and writes nothing.
+- `status`: each board's name, directory and branch, and for a board that
+  failed on this machine, the outcome and path of its open task.
+- `install`: writes `~/Library/LaunchAgents/board.autosync.plist` with
+  `plutil` and bootstraps it. It runs `board --personal call autosync.run`
+  through `/usr/bin/env` every 300 seconds, or `--interval`, 60 to 3,600,
+  and at load, with the `PATH` and `HOME` `install` ran with, and sends its
   output to /dev/null. A loaded agent is booted out first, so when the
   bootstrap fails no agent is loaded and the new plist stays; run `install`
   again. `--dry-run` prints the plist.
@@ -59,60 +62,69 @@ personal board:
 2. Every push URL of the remote its branch follows, as git gives it with
    `pushInsteadOf` applied, must equal an entry of `origins` once scheme,
    user, `.git` and trailing slash are dropped (`autosync::origin::not_allowed`).
-3. The guarded sync (docs/architecture/writes/sync/guarded.md) refuses another
-   branch, staged files and a git operation in progress before it fetches,
-   and a merge with any conflict before HEAD moves. It never accepts a
-   rewritten remote. Uncommitted edits are never staged, stashed or pushed.
-4. Before each push, autosync looks for `.gitleaks.toml` or
+3. `board sync --guarded --branch <branch> --no-push`
+   (docs/architecture/writes/sync/guarded.md) fetches and merges. It refuses
+   another branch, staged files and a git operation in progress before it
+   fetches, and a merge with any conflict before HEAD moves. It never accepts
+   a rewritten remote. Uncommitted edits are never staged, stashed or pushed.
+   The fetch and the push get `SSH_AUTH_SOCK` from Board's environment, so
+   a key an ssh agent holds reaches an ssh remote.
+4. Before the push, autosync looks for `.gitleaks.toml` or
    `.gitleaksignore` in the tree at the commit it would push and in the
    working tree. Either one stops the push with
    `autosync::scan::board_config`, since gitleaks would read it. Shared
    boards keep them out.
-5. Then it runs `nice -n 10 gitleaks git` over exactly the commits the push
-   sends: `<fetched>..<new>`, or every commit reachable from `<new>` when
-   the remote has no branch yet. A finding, an error, a timeout or a missing
-   gitleaks 8.27.0 holds the push; the board stays merged locally.
+5. Then it runs `gitleaks git --ignore-gitleaks-allow` over exactly the
+   commits the push sends: `<fetched>..<new>`, or every commit reachable from
+   `<new>` when the remote has no branch yet. A finding, an error or a
+   missing gitleaks 8.27.0 holds the push; the board stays merged locally.
    gitleaks reads each commit's diff with `--text --no-textconv`, so a
    `.gitattributes` cannot hide a file as binary, and with
    `--diff-merges=first-parent`, so a merge resolved by hand is scanned
    too. A secret only the remote side added then also holds the push.
-   A second `gitleaks stdin` scans each pushed commit's message, read from
-   the commit object's bytes, and the paths it touches, ending with a check
-   token whose absence holds the push. A finding there has no fingerprint,
-   so the fingerprints file cannot let it through.
-6. A rejected push starts another round, up to 3, each scanned again.
-   The scan's time is not charged to the sync's 60 seconds.
+   A second `gitleaks stdin` scans each pushed commit's message and the
+   paths it touches, ending with a check token whose absence holds the push.
+   A finding there has no fingerprint, so the fingerprints file cannot let
+   it through.
+6. A clean scan pushes `<new>` by its id to every push URL with
+   `--force-with-lease=refs/heads/<branch>:<fetched>`, `--atomic`, no tags
+   and no submodules. A push URL whose branch moved after the fetch refuses
+   the push with `autosync::push::failed`, and the next round fetches and
+   scans again. Only commits the scan passed leave this Mac.
+7. `--atomic` covers one push URL, so one URL can take a push another
+   refuses. A board with several push URLs also pushes when in step, under
+   the lease `<new>`, so a lagging URL keeps it `push_failed`, named in the
+   message, until the owner pushes the branch there by hand.
 
 ## False positives
 
 The fingerprints file is `~/.config/board/autosync/gitleaksignore` on each
-Mac. Each line is a gitleaks fingerprint. `<commit>:<file>:<rule>:<line>`
-ignores one finding in one commit; `status` prints it as each finding's
-`fingerprint`, which the owner copies by hand. `<file>:<rule>:<line>`
-ignores that finding in every commit. A file over 1 MiB
-stops every push with `autosync::scan::fingerprints_too_large`.
+Mac, and it is the only way a finding is let through: the scan ignores
+`gitleaks:allow` comments and the `GITLEAKS_CONFIG` variable. Each line is
+a gitleaks fingerprint. `<commit>:<file>:<rule>:<line>` ignores one finding
+in one commit; `run --dry-run` prints it as each finding's `fingerprint`,
+which the owner copies by hand. `<file>:<rule>:<line>` ignores that finding
+in every commit.
 
 ## Reports
 
-- `~/Library/Logs/board-autosync/status.json` holds each board's last
-  round: its outcome, code, message and, for findings, each one's rule,
-  commit, file, line and fingerprint, at most 50. Each entry names its
-  board by `board_id` (docs/architecture/records/board-id.md) and by
-  `path`, its canonical directory, and a run finds a board's last round by
-  its id, or by its path when it has none, and by its name only in an
-  entry written before boards had ids. `autosync.log` beside it gets one
-  line per board per run, rotated above 1 MB.
-- A notification shows when a board's outcome changes.
-- A failing board has one open task in the personal board, written with
-  `tasks.add`, rewritten when its outcome or number of findings changes, and
-  closed with `tasks.done` after the next clean round. Its text ends with
-  `Board id: <id>`, or `Board path: <path>` for a board with no id, which is
-  how the next run finds it. A task written before that line is found once
-  by its title and rewritten with it.
-- No report holds a secret's text.
+- A failing board has one open task in the personal board, under `/tasks/`,
+  titled `Board sync stopped for the <name> board on <machine>`, with the
+  board's record in its context. The task is written with `tasks.add`,
+  rewritten with `tasks.edit` when its outcome or number of findings
+  changes, and closed with `tasks.done` after the next clean round on the
+  same machine. Its last line, `Outcome: <outcome>`, is what `status` reads.
+- A notification shows each time a board's task is opened, rewritten or
+  closed.
+- No task, notification or report holds a secret's text.
 
 ## Limits
 
-- gitleaks still honours a `gitleaks:allow` comment on a committed line.
 - A secret no gitleaks rule matches is pushed.
-- A run has 30 minutes; boards left after that are `out_of_time`.
+- Every board in a run shares one 64 MiB Starlark heap, whose overflow
+  would stop every round, so the run's scans of messages and paths share
+  one cap of 6,000,000: each character read counts 1 and each line scanned
+  64 more, about 9,000 short commits. A board whose scan would pass what is
+  left stops with `autosync::scan::failed` and its own task, and later
+  boards still sync. A board past the cap alone, such as a long history's
+  first push, needs a scan and a push by hand.

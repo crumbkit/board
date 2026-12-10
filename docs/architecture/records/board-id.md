@@ -21,9 +21,6 @@ work, and every write and sync is refused with
 
 ## Who names boards by it
 
-- Autosync matches each board's status entry by its id, or by its canonical
-  path when it has none, and a failing board's task ends with `Board id:
-  <id>`, or `Board path: <path>` (plugins/autosync/README.md).
 - A URI `board://~<id>/<path>` resolves to the board that holds the id, as
   below.
 
@@ -53,7 +50,7 @@ two clones of one origin are.
 
 | State | Meaning | Entered by | Left by |
 | --- | --- | --- | --- |
-| no id | `min_board` holds no `board_id`; the board matches nothing that names boards by id, and autosync names it by its canonical path | every board made before the key | `board init` for a new board, or a put of `/.board/board` that adds the key |
+| no id | `min_board` holds no `board_id`; the board matches nothing that names boards by id | every board made before the key | `board init` for a new board, or a put of `/.board/board` that adds the key |
 | id held | `min_board` holds `board_id`, which never changes | init or a put that adds the key | nothing in Board: a put and a sync whose merge would change it are refused; a hand edit can change it, which Board does not detect unless the id is malformed |
 
 Owners: `board init` (crates/board-ops/src/init.rs) writes the id. Every

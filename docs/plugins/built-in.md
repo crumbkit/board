@@ -5,14 +5,11 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `
 [`handoff`](built-in/handoff.md), [`lint`](../../plugins/lint/README.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, `tasks` and [`workflow`](built-in/workflow/README.md) are built in.
 [built-in/writing.md](built-in/writing.md) says how to write one.
 
-- A built-in plugin is a crate, `board-plugin-<name>`, behind a Cargo feature
-  of `board-plugins` that board-cli enables by default. It generates its
-  capability and record schemas from Rust structs with schemars
-  (docs/architecture/records/shapes.md).
-- Or it is a shipped folder, `plugins/<name>/`, behind an empty feature
-  `<name> = []`, whose `plugin.json`, schemas and `main.star` the build
-  embeds as a `board_ops::Folder` (docs/plugins/starlark.md, Shipped
-  folders).
+- A built-in plugin is a shipped folder, `plugins/<name>/`, behind an empty
+  feature `<name> = []` of `board-plugins` that board-cli enables by
+  default. The build embeds its `plugin.json`, schemas and `main.star` as a
+  `board_ops::Folder` (docs/plugins/starlark.md, Shipped folders). No
+  built-in plugin is a Rust crate any more.
 
 ## The traits
 

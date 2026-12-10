@@ -964,10 +964,10 @@ codes that no start provokes:
   board::sync::kept: a file must be edited inside the sync's integrate step, between its check and its write; board-ops/src/sync/tests.rs holds the write at an earlier file with a FIFO
   board::sync::busy: a second sync must start while the first holds sync.lock; board-ops/src/sync/tests.rs holds a fetch open
   board::plugin::timeout: the CLI's 30-second plugin limit is too slow for a test; board-ops/src/call/tests.rs uses a 500 ms limit
-  board::sync::other_branch: only a guarded sync, which the autosync plugin asks for, refuses with it; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
-  board::sync::staged: only a guarded sync, which the autosync plugin asks for, refuses with it; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
-  board::sync::conflicted: only a guarded sync, which the autosync plugin asks for, refuses with it; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
-  board::sync::held: only a guarded sync, which the autosync plugin asks for, refuses with it; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
+  board::sync::other_branch: only `board sync --guarded`, which the autosync plugin runs, refuses with it; board-cli/src/tests/sync.rs and board-tree/src/write/sync/guard/tests.rs pair it with a sync that is admitted
+  board::sync::staged: only `board sync --guarded`, which the autosync plugin runs, refuses with it; board-cli/src/tests/sync.rs and board-tree/src/write/sync/guard/tests.rs pair it with a sync that is admitted
+  board::sync::conflicted: only `board sync --guarded`, which the autosync plugin runs, refuses with it; board-cli/src/tests/sync.rs and board-tree/src/write/sync/guard/tests.rs pair it with a sync that is admitted
+  board::sync::held: only a guarded sync whose guard holds the push refuses with it, and no command's guard does; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
   board::plugin::former_name: a call prints it as a warning beside its output and refuses nothing; board-cli/src/tests/aliases.rs runs a former name and the plugin's own name
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
   board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names

@@ -212,7 +212,13 @@ Merge the remote branch and push
 ### Arguments
 
 - `--no-push`: Fetch and merge, and leave the push for later
-- `--accept-rewrite`: Merge a remote branch that was rewritten since the last fetch, which otherwise stops the sync. The clone's commits, including any the rewrite removed, are pushed again, so a deliberate rewrite such as removing a secret needs a fresh clone instead
+- `--accept-rewrite`: Merge a remote branch that was rewritten since the last fetch.
+
+  Without it, a rewrite stops the sync. With it, the clone's commits, including any the rewrite removed, are pushed again, so a deliberate rewrite such as removing a secret needs a fresh clone instead.
+- `--guarded`: Refuse what an unattended sync must not guess.
+
+  It refuses HEAD on another branch than --branch, a staged change or a git operation in progress before the fetch, and a merge with a conflict, a failing record or a rewritten remote before HEAD moves.
+- `--branch <name>`: The branch HEAD must be on, with --guarded
 
 Effects: additive, not idempotent, open-world.
 

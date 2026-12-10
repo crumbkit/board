@@ -353,8 +353,7 @@ STANDARDS.md 23 to 26 hold the rules.
 | `board-index` | the index and the cache directory | board-model, board-tree, rusqlite |
 | `board-plugin` | manifests, discovery, child processes, signals, schema shapes | board-model, board-validate, schemars, rustix and signal-hook (Unix) |
 | `board-ops` | every operation as a typed function returning its report; opening the board a directory is in, or the known board that mounts it; what a plugin may not write; the host of built-in plugins | all of the above |
-| `board-plugins` | plugins built into the binary, each behind a feature | board-ops, each `board-plugin-<name>` |
-| `board-plugin-<name>` | one built-in plugin, such as rules; [plugins/built-in.md](plugins/built-in.md) lists them | board-model, board-ops, board-plugin, schemars |
+| `board-plugins` | plugins built into the binary, each a shipped folder `plugins/<name>/` behind a feature; [plugins/built-in.md](plugins/built-in.md) lists them | board-ops |
 | `board-cli` | the `board` binary: arguments (clap), configuration, the one printer | board-model, board-ops, board-plugin, board-plugins, board-tree, board-types |
 
 `board-cli` only parses arguments, reads configuration and prints, so a later

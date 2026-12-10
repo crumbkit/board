@@ -3,8 +3,8 @@
 # PATH, and copies it to Homebrew's fixed prefix, the only gitleaks the
 # board binary runs (board_ops::gitleaks::TRUSTED); the binary never looks on
 # PATH. Each platform's directory is the one TRUSTED names for it:
-# /usr/local/bin on an Intel Mac. The autosync and put tests and the
-# release's install check run it.
+# /usr/local/bin on an Intel Mac. The put tests, the autosync plugin's
+# tests and the release's install check run it.
 #
 # It builds as Homebrew does, with Go's own regexp. The release archives are
 # built with the gore2regex tag, which runs RE2 compiled to WebAssembly and
