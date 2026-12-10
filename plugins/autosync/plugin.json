@@ -226,7 +226,8 @@
         "openWorldHint": true
       },
       "env": [
-        "BOARD_MACHINE"
+        "BOARD_MACHINE",
+        "SSH_AUTH_SOCK"
       ],
       "timeout": 3600,
       "_meta": {}
@@ -580,6 +581,15 @@
           "pattern": "[A-Za-z0-9]{36}"
         }
       ],
+      "timeout": 120
+    },
+    "sizes": {
+      "program": "git",
+      "args": [
+        "cat-file",
+        "--batch-check=%(objectsize)"
+      ],
+      "directory": "board",
       "timeout": 120
     },
     "token": {

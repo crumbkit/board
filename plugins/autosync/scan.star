@@ -31,13 +31,30 @@ LEAD = "board"
 WINDOW = 20000
 OVERLAP = 12000
 
-# The most characters of commit listing and commit objects one board's
-# scan of messages and paths reads. Starlark frees nothing during a call,
-# and the scan holds about nine bytes for each byte it reads, so this keeps
-# a board's scan well inside the call's 64 MiB heap, whose overflow would
-# stop every board's round: about 13,000 commits of a board whose commits
-# carry short messages and few paths.
+# The scans of messages and paths in one call cost at most MAX_INPUT, counted
+# across every board the call scans: each character of commit listing and
+# commit objects they read costs 1, and each message line or path they scan
+# costs LINE_COST more. Starlark frees nothing during a call, and every board
+# in it shares the call's 64 MiB heap, whose overflow would stop every
+# board's round. One board's dry run overflowed the heap at a cost of about
+# 9,500,000, measured on 9 December 2026 with lines of 40, 200 and 800
+# characters, so MAX_INPUT leaves about a third of the heap for the rest of
+# the call: about 9,000 commits whose commits carry short messages and few
+# paths. A board whose scan would pass what is left stops with scan_error,
+# before it reads the messages when their size alone passes it, and the
+# boards after it still have their rounds. What a stopped scan read stays in
+# the heap, so half of it is taken from what is left.
 MAX_INPUT = 6000000
+LINE_COST = 64
+
+def budget():
+    """What one call's scans of messages and paths may still cost, which
+    every board's scan in the call takes from."""
+    return {"left": MAX_INPUT}
+
+def take(budget, cost):
+    """Takes `cost` from `budget`, leaving at least 0."""
+    budget["left"] = max(0, budget["left"] - cost)
 
 # What stands for a line of only spaces, tabs and carriage returns, so the
 # only blank lines gitleaks sees end windows.
@@ -143,9 +160,33 @@ def token():
     made = out["stdout"].strip() if err == None and out["exit"] == 0 else ""
     return made if len(made) == 36 else None
 
-def too_long():
-    """Why a scan that would read `read` characters stopped before it."""
-    return "the commits to push have more than %d characters of commit messages and paths, more than one round scans; scan and push them by hand, or push fewer at a time" % MAX_INPUT
+def too_long(left):
+    """Why a scan stopped before it cost more than the `left` its call had
+    left."""
+    if left == MAX_INPUT:
+        return "the commits to push have more commit messages and paths than one round scans, which is %d characters with each line costing %d more; scan and push them by hand, or push fewer at a time" % (MAX_INPUT, LINE_COST)
+    return "the commits to push have more commit messages and paths than the %d of the round's %d that the boards before it left; a later round scans them once those boards are in step, or scan and push them by hand" % (left, MAX_INPUT)
+
+def sizes(path, ids):
+    """How many bytes `git cat-file --batch` prints for the commits `ids`
+    names, from each commit's size, without reading them; None when git
+    fails or names a commit it lacks."""
+    if not ids:
+        return 0
+    out, err = board.run(programs.sizes, board = path, stdin = "\n".join(ids) + "\n")
+    if err != None or out["exit"] != 0:
+        return None
+    lines = out["stdout"].split("\n")[:-1]
+    if len(lines) != len(ids):
+        return None
+    total = 0
+    for id, line in zip(ids, lines):
+        if line == "" or not line.isdigit():
+            return None
+        # The header line `<id> commit <nonce>`, the object and the newline
+        # cat-file adds after it.
+        total += len(id) + len(" commit ") + 36 + 1 + int(line) + 1
+    return total
 
 def messages(path, ids, nonce, budget):
     """The message lines of each commit `ids` names, read from the commit
@@ -167,7 +208,7 @@ def messages(path, ids, nonce, budget):
     if err != None or out["exit"] != 0:
         return None, None
     if len(out["stdout"]) > budget:
-        return None, too_long()
+        return None, "git printed more of the commits' messages than their sizes say, so they were not scanned"
     lines = out["stdout"].split("\n")
     headers = [id + " commit " + nonce for id in ids]
     bodies = []
@@ -252,28 +293,47 @@ def layout(lines, token):
     sent.append(token)
     return "\n".join(sent) + "\n", origins, len(sent)
 
-def names(path, range):
+def names(path, range, budget):
     """The findings in the messages of the commits `range` names, and in the
-    paths each touches, from `gitleaks stdin`, or a failure. Its input ends
-    with a fresh check token, and a report that lacks it is a skipped input.
+    paths each touches, from `gitleaks stdin`, or a failure. Its cost is
+    taken from `budget`, and a scan that would cost more than is left stops,
+    before it reads the messages when their size alone passes it. Its input
+    ends with a fresh check token, and a report that lacks it is a skipped input.
     A finding names its commit, `commit message` or `file name` as its file,
     and its line among that commit's message lines or paths, and has no
     fingerprint: none lets it through."""
     out, err = board.run(programs.commits, board = path, range = range)
     if err != None or out["exit"] != 0:
         return None, "git could not list the commits to push"
-    if len(out["stdout"]) > MAX_INPUT:
-        return None, too_long()
+    left = budget["left"]
+    read = len(out["stdout"])
+    take(budget, (read + 1) // 2)
+    if read > left:
+        return None, too_long(left)
     commits = listed(out["stdout"])
+    ids = [id for id, _ in commits]
+    size = sizes(path, ids)
+    if size == None:
+        return None, "git could not read the messages of the commits to push"
+    if read + size > left:
+        return None, too_long(left)
     nonce = token()
     check = token()
     if nonce == None or check == None:
         return None, "Board could not make the random tokens a scan needs"
-    bodies, failed = messages(path, [id for id, _ in commits], nonce, MAX_INPUT - len(out["stdout"]))
+    take(budget, (size + 1) // 2)
+    bodies, failed = messages(path, ids, nonce, left - read)
     if failed != None:
         return None, failed
     if bodies == None:
         return None, "git could not read the messages of the commits to push"
+    scanned = 0
+    for (_, paths), body in zip(commits, bodies):
+        scanned += len(paths) + len(body)
+    cost = read + size + LINE_COST * scanned
+    if cost > left:
+        return None, too_long(left)
+    budget["left"] = left - cost
     lines = []
     for (id, paths), body in zip(commits, bodies):
         for number, text in enumerate(body):
@@ -311,12 +371,12 @@ def names(path, range):
         })
     return findings, None
 
-def scan(path, range, fingerprints):
+def scan(path, range, fingerprints, budget):
     """Every finding in the commits `range` names, those in files first,
-    or the failure that stopped the scan. Messages and paths are scanned
-    first, so a range too long for one round stops before gitleaks reads
-    every diff in it."""
-    named, failed = names(path, range)
+    or the failure that stopped the scan, taking what it reads from
+    `budget`. Messages and paths are scanned first, so a range too long for
+    one round stops before gitleaks reads every diff in it."""
+    named, failed = names(path, range, budget)
     if failed != None:
         return None, failed
     files, failed = diffs(path, range, fingerprints)

@@ -7,6 +7,7 @@ load("agent.star", _install = "install", _uninstall = "uninstall")
 load("boards.star", "BOARDS", "TYPE", "directory", "home", "records")
 load("report.star", "failed", "open_task", "outcome_of", "task")
 load("round.star", "one_board")
+load("scan.star", "budget")
 
 install = _install
 uninstall = _uninstall
@@ -29,8 +30,11 @@ def run(input):
     named = machine()
     boards = []
     warnings = []
+    # Every board's scan shares the call's heap, so one budget counts them
+    # all.
+    left = budget()
     for name, record in records():
-        made = one_board(name, record, found, dry_run)
+        made = one_board(name, record, found, dry_run, left)
         boards.append(made)
         if not dry_run:
             warning = task(made, named)

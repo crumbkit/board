@@ -67,6 +67,8 @@ personal board:
    another branch, staged files and a git operation in progress before it
    fetches, and a merge with any conflict before HEAD moves. It never accepts
    a rewritten remote. Uncommitted edits are never staged, stashed or pushed.
+   The fetch and the push get `SSH_AUTH_SOCK` from Board's environment, so
+   a key an ssh agent holds reaches an ssh remote.
 4. Before the push, autosync looks for `.gitleaks.toml` or
    `.gitleaksignore` in the tree at the commit it would push and in the
    working tree. Either one stops the push with
@@ -89,6 +91,10 @@ personal board:
    and no submodules. A push URL whose branch moved after the fetch refuses
    the push with `autosync::push::failed`, and the next round fetches and
    scans again. Only commits the scan passed leave this Mac.
+7. `--atomic` covers one push URL, so one URL can take a push another
+   refuses. A board with several push URLs also pushes when in step, under
+   the lease `<new>`, so a lagging URL keeps it `push_failed`, named in the
+   message, until the owner pushes the branch there by hand.
 
 ## False positives
 
@@ -115,10 +121,10 @@ in every commit.
 ## Limits
 
 - A secret no gitleaks rule matches is pushed.
-- One board's scan reads at most 6,000,000 characters of commit listing and
-  commit objects, about 13,000 commits with short messages. A longer range
-  stops that board with `autosync::scan::failed`, before gitleaks reads its
-  diffs, and the next board still syncs. The cap keeps the scan inside the
-  64 MiB heap of a Starlark call, whose overflow would stop every board's
-  round. The first push of a long history to an empty remote therefore
-  needs a scan and a push by hand.
+- Every board in a run shares one 64 MiB Starlark heap, whose overflow
+  would stop every round, so the run's scans of messages and paths share
+  one cap of 6,000,000: each character read counts 1 and each line scanned
+  64 more, about 9,000 short commits. A board whose scan would pass what is
+  left stops with `autosync::scan::failed` and its own task, and later
+  boards still sync. A board past the cap alone, such as a long history's
+  first push, needs a scan and a push by hand.

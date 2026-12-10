@@ -121,6 +121,63 @@ fn messages_too_long_for_one_round_hold_that_board_and_the_next_board_still_sync
     assert_eq!(short.remote_head(), new);
 }
 
+/// Every board in one run shares one Starlark heap, so two boards each
+/// under the scan cap but past it together would overflow it. The run's
+/// cap counts both: the second board's scan stops with its own task, the
+/// board after it still syncs, and the dry run gives every board's round.
+#[test]
+fn two_boards_past_the_runs_scan_cap_together_hold_the_second_and_the_next_board_still_syncs() {
+    let mac = Mac::new();
+    let first = Shared::new();
+    let second = Shared::new();
+    let short = Shared::new();
+    mac.add("a-first", &first, &[&first.origin()]);
+    mac.add("b-second", &second, &[&second.origin()]);
+    mac.add("c-short", &short, &[&short.origin()]);
+    // Each board's scan costs about 5,300,000 of the round's 6,000,000:
+    // 2,960,000 characters and 37,000 lines.
+    let line = format!("{}\n", "word ".repeat(16).trim_end());
+    let message = format!("note\n\n{}", line.repeat(37_000));
+    first.commit_saying(&[("notes/a.json", "{}")], &message);
+    let before = second.remote_head();
+    second.commit_saying(&[("notes/a.json", "{}")], &message);
+    short.commit_saying(&[("notes/a.json", "{}")], "note\n\nshort\n");
+    let (code, report) = mac.run(&["autosync", "run", "--dry-run"]);
+    assert_eq!(code, 1, "{report}");
+    let outcomes: Vec<&Value> = (report["fields"]["boards"].as_array())
+        .unwrap_or_else(|| panic!("{report}"))
+        .iter()
+        .map(|board| &board["outcome"])
+        .collect();
+    assert_eq!(outcomes, ["checked", "scan_error", "checked"], "{report}");
+    let (ok, boards) = mac.round();
+    assert!(!ok);
+    assert_eq!(
+        boards["a-first"]["outcome"], "synced",
+        "{}",
+        boards["a-first"]
+    );
+    let held = &boards["b-second"];
+    assert_eq!(held["outcome"], "scan_error", "{held}");
+    assert!(
+        held["message"]
+            .as_str()
+            .unwrap()
+            .contains("boards before it"),
+        "{held}"
+    );
+    assert_eq!(second.remote_head(), before);
+    assert_eq!(boards["c-short"]["outcome"], "synced");
+    assert_eq!(
+        mac.tasks(),
+        ["Board sync stopped for the b-second board on mac-a"]
+    );
+    let (ok, boards) = mac.round();
+    assert!(ok, "{boards:?}");
+    assert_eq!(boards["b-second"]["pushed"], true);
+    assert_eq!(mac.tasks(), Vec::<String>::new());
+}
+
 #[test]
 fn a_secret_marked_gitleaks_allow_holds_the_push_in_a_file_and_in_a_message() {
     let (mac, shared, before, _) = secret_in_a_file(" // gitleaks:allow");
@@ -339,6 +396,65 @@ fn a_push_url_that_lacks_the_fetched_commit_refuses_the_lease_and_its_twin_in_st
             assert_eq!(other.head().unwrap().id, before);
         }
     }
+}
+
+/// git's `--atomic` covers the refs of one push URL, so a second URL can
+/// refuse the lease while the first takes the push. The board then stays
+/// failed, round after round, naming the lagging URL, until the owner
+/// brings that URL up to date, and then it syncs and its task closes.
+#[test]
+fn a_second_push_url_that_refused_the_lease_keeps_the_board_failed_and_named_until_it_is_brought_up_to_date()
+ {
+    let mac = Mac::new();
+    let shared = Shared::new();
+    let mirror = Scenario::clone_of(&shared.remote);
+    mirror.identified().accepting_pushes();
+    let lagging = mirror.head().unwrap().id;
+    shared
+        .remote
+        .commit(&[(".board/board.json", CONFIG), ("notes/r.json", "{}")]);
+    shared.clone.write(
+        ".git/config",
+        Item::Appended(&format!(
+            "[remote \"origin\"]\n\tpushurl = {}\n\tpushurl = {}\n",
+            shared.origin(),
+            mirror.path()
+        )),
+    );
+    mac.add("team", &shared, &[&shared.origin(), &mirror.path()]);
+    shared.commit(&[("notes/a.json", "{}")]);
+    for round in 1..=2 {
+        let (ok, boards) = mac.round();
+        let team = &boards["team"];
+        assert!(!ok, "round {round}: {team}");
+        assert_eq!(team["outcome"], "push_failed", "round {round}: {team}");
+        assert!(
+            team["message"].as_str().unwrap().contains(&mirror.path()),
+            "round {round}: {team}"
+        );
+        assert_eq!(mirror.head().unwrap().id, lagging);
+        assert_eq!(
+            mac.tasks(),
+            ["Board sync stopped for the team board on mac-a"],
+            "round {round}"
+        );
+    }
+    let new = shared.remote_head();
+    git(
+        shared.clone.workdir(),
+        &[
+            "push",
+            "--quiet",
+            &mirror.path(),
+            &format!("{new}:refs/heads/main"),
+        ],
+    );
+    let (ok, boards) = mac.round();
+    assert!(ok, "{boards:?}");
+    assert_eq!(boards["team"]["outcome"], "synced");
+    assert_eq!(boards["team"]["pushed"], false);
+    assert_eq!(mirror.head().unwrap().id, new);
+    assert_eq!(mac.tasks(), Vec::<String>::new());
 }
 
 #[test]

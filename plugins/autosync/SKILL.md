@@ -41,5 +41,8 @@ description: 'Keeps each board the owner listed in step with its remote on an in
   Mac). Autosync never runs a gitleaks found on PATH.
 - `autosync::scan::failed`, `autosync::push::failed`: the scan or the push
   failed, and nothing unscanned left the Mac. The next round tries again.
+  When the message names a push URL that refused the push, or says the
+  commits are more than one round scans, the next round fails the same
+  way: tell the owner the message.
 - `board::sync::*`: the guarded sync refused. Tell the owner the message.
 - Any other code: tell the owner the message.

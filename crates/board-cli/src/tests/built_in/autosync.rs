@@ -557,6 +557,42 @@ fn a_board_on_another_branch_is_skipped_and_back_on_its_branch_syncs() {
     assert_eq!(shared.remote_head(), new);
 }
 
+/// A key held in an ssh agent reaches git's ssh through `SSH_AUTH_SOCK`,
+/// so the guarded sync's fetch and the push both get it from Board's
+/// environment, and a variable the capability does not name gets to
+/// neither.
+#[test]
+fn the_fetch_and_the_push_get_ssh_auth_sock_and_no_variable_the_capability_does_not_name() {
+    let (mac, shared) = team();
+    let log = mac.bin.workdir().join("git.log");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s sock=%s other=%s\\n' \"$*\" \"${{SSH_AUTH_SOCK-unset}}\" \"${{OTHER_SECRET-unset}}\" >> '{}'\nexec /usr/bin/git \"$@\"\n",
+        log.display()
+    );
+    mac.bin.write("git", Item::Executable(&script));
+    let new = shared.commit(&[("notes/a.json", "{}")]);
+    let inherited = [
+        ("SSH_AUTH_SOCK", "/tmp/agent.sock"),
+        ("OTHER_SECRET", "kept"),
+    ];
+    let (code, report) = mac.run_with(&["autosync", "run"], &mac.path(), &inherited, MACHINE);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(shared.remote_head(), new);
+    let ran = std::fs::read_to_string(log).unwrap();
+    for verb in ["fetch", "push"] {
+        let lines: Vec<&str> = (ran.lines())
+            .filter(|line| line.split_whitespace().any(|word| word == verb))
+            .collect();
+        assert!(!lines.is_empty(), "no {verb} in {ran}");
+        for line in lines {
+            assert!(line.contains("sock=/tmp/agent.sock"), "{line}");
+        }
+    }
+    for line in ran.lines() {
+        assert!(line.contains("other=unset"), "{line}");
+    }
+}
+
 #[test]
 fn install_writes_a_plist_that_runs_the_board_on_path_and_uninstall_removes_it() {
     let mac = Mac::new();

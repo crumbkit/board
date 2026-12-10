@@ -70,6 +70,12 @@
     `autosync::push::failed`, so only scanned commits leave the Mac, and the
     next round scans again. Before, a rejected push started up to 3 more
     rounds in the same run.
+  - A board with more than one push URL pushes under the lease even when it
+    is in step, so a URL that refused the lease while another took the push
+    keeps the board `push_failed`, with its task open and that URL named,
+    until it is brought up to date by hand.
+  - The fetch and the push get `SSH_AUTH_SOCK` from Board's environment, as
+    they did before, so a key an ssh agent holds reaches an ssh remote.
   - Both scans pass `--ignore-gitleaks-allow`, so a `gitleaks:allow` comment
     in a pushed file no longer lets a secret through. The fingerprints file
     is the only way to let a finding through.
@@ -86,11 +92,15 @@
   - The launchd agent runs `/usr/bin/env board --personal call
     autosync.run`, so it finds `board` on the `PATH` `install` ran with.
   - gitleaks no longer runs under `nice`.
-  - One board's scan reads at most 6,000,000 characters of commit listing
-    and commit objects, about 13,000 commits with short messages. A longer
-    range, such as the first push of a long history to an empty remote,
-    stops that board with `autosync::scan::failed`, and the next board
-    still syncs. Before, a scan had 600 seconds, or `--scan-timeout`.
+  - The scans of messages and paths in one run share one cap, because every
+    board in the run shares one 64 MiB Starlark heap: each character of
+    commit listing and commit objects counts 1, each message line or path
+    counts 64 more, and the run counts at most 6,000,000, about 9,000
+    commits with short messages. A board whose scan would pass what the
+    boards before it left, or a board past the cap on its own such as the
+    first push of a long history to an empty remote, stops with
+    `autosync::scan::failed` and gets its own task, and the boards after it
+    still sync. Before, a scan had 600 seconds, or `--scan-timeout`.
 - `board sync --guarded --branch <name>` runs the guarded sync that
   autosync used to run in-process. It refuses another branch, staged files
   and a git operation in progress before it fetches, and a merge with any
