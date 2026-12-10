@@ -82,27 +82,41 @@ fn shipped_code_writes_its_plugins_own_types_and_a_board_plugin_only_the_types_i
 #[test]
 fn records_select_by_type_folder_and_glob_with_each_value_quoted() {
     assert_eq!(
-        served::records_sql(Some("a/b/v1"), Some("/x/"), Some("/x/*'y")),
+        served::records_sql(Some("a/b/v1"), Some("/x/"), Some("/x/*'y"), None),
         "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL \
          AND type = 'a/b/v1' AND logical GLOB '/x/*' AND logical GLOB '/x/*''y' ORDER BY logical"
     );
     assert_eq!(
-        served::records_sql(None, None, None),
+        served::records_sql(None, None, None, None),
         "SELECT logical, type, source, code, body, blob, path FROM records \
          WHERE logical IS NOT NULL ORDER BY logical"
     );
 }
 
 #[test]
+fn records_select_exactly_the_paths_given_each_quoted_and_nothing_for_no_paths() {
+    let paths = ["/a".to_owned(), "/b'c".to_owned()];
+    assert_eq!(
+        served::records_sql(Some("a/b/v1"), None, None, Some(&paths)),
+        "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL \
+         AND type = 'a/b/v1' AND logical IN ('/a', '/b''c') ORDER BY logical"
+    );
+    assert!(
+        served::records_sql(None, None, None, Some(&[]))
+            .ends_with(" AND logical IN () ORDER BY logical")
+    );
+}
+
+#[test]
 fn records_select_the_mounts_and_links_for_the_mount_type_alone() {
     assert_eq!(
-        served::records_sql(Some("board/mount/v1"), Some("/repos"), None),
+        served::records_sql(Some("board/mount/v1"), Some("/repos"), None, None),
         "SELECT logical, type, source, code, \
          CASE WHEN (source, path) IN (SELECT source, path FROM mounts) THEN NULL ELSE '{}' END, \
          blob, path FROM entries WHERE kind = 'pointer' AND logical IS NOT NULL \
          AND logical GLOB '/repos/*' ORDER BY logical"
     );
-    assert!(!served::records_sql(Some("board/repo/v1"), None, None).contains("mounts"));
+    assert!(!served::records_sql(Some("board/repo/v1"), None, None, None).contains("mounts"));
 }
 
 #[test]

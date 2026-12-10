@@ -12,6 +12,7 @@ use board_plugin::Manifest;
 use super::*;
 
 mod loads;
+mod lookups;
 mod markdown;
 
 /// Shipped code that counts the plugin records it can read, stamps a

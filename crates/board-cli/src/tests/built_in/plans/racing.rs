@@ -23,6 +23,8 @@ thread_local! {
     /// Whether it lands before the call looks at the answer's own path,
     /// after it listed every answer, rather than before its put.
     static EARLY: Cell<bool> = const { Cell::new(false) };
+    /// How many queries and `refs` calls a [`Between`] host has answered.
+    static ASKED: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
 }
 
 /// The built-in plugin it holds, called with a [`Between`] host.
@@ -65,6 +67,8 @@ impl Between<'_> {
 
 impl Host for Between<'_> {
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {
+        let (queries, refs) = ASKED.get();
+        ASKED.set((queries + 1, refs));
         self.0.query(sql, limit)
     }
 
@@ -74,6 +78,8 @@ impl Host for Between<'_> {
         absent: Absent,
         fields: &[String],
     ) -> Result<Vec<Result<RefsReport, RefsError>>, RefsError> {
+        let (queries, refs) = ASKED.get();
+        ASKED.set((queries, refs + 1));
         self.0.refs(paths, absent, fields)
     }
 
@@ -173,6 +179,15 @@ fn raced(
     let output = crate::tests::run(arguments, &context, &mut &b""[..], &mut Ran::default());
     assert!(BETWEEN.take().is_none(), "{target} put nothing");
     json(&output)
+}
+
+/// The output of `board call <target>` with `flags`, and how many queries
+/// and `refs` calls the plans plugin made through its host.
+pub(super) fn counted(board: &Fixture, target: &str, flags: &[&str]) -> (Value, usize, usize) {
+    ASKED.set((0, 0));
+    let printed = raced(board, target, flags, None);
+    let (queries, refs) = ASKED.get();
+    (printed["data"]["output"].clone(), queries, refs)
 }
 
 /// Asserts that `refusal` refuses a put as stale and says to run the
