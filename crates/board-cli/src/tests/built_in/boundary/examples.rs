@@ -563,6 +563,7 @@ fn a_new_branch_pushed_to_a_url_sends_only_what_no_remote_branch_has_and_new_tex
     let machine = Machine::new();
     let known = machine.commit("a.txt", "fine\n", "Mention acme-555", "a@example.com");
     machine.git(&["update-ref", "refs/remotes/origin/main", &known]);
+    machine.serve(&[(&known, "refs/heads/main")]);
     let clean = machine.commit("b.txt", "fine\n", "Fix the bug", "a@example.com");
     let passed = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
@@ -1055,6 +1056,7 @@ fn a_push_to_a_url_checks_what_only_another_repositorys_remote_holds_and_skips_t
         "git@github.com:Octo/Widgets.git",
     ]);
     machine.git(&["update-ref", "refs/remotes/widgets/main", &known]);
+    machine.serve(&[(&known, "refs/heads/main")]);
     let passed = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
 }

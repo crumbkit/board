@@ -1,7 +1,8 @@
 //! The example pre-push hook with a remote whose push URL is another
 //! repository, an ssh host alias, files git shows as binary, a root
 //! commit a user's setting hides, commit names, paths of renamed and
-//! empty files, and a branch rebased past commits the target already has.
+//! empty files, a branch rebased past commits the target already has,
+//! and a new branch built on commits a stale tracking ref holds.
 
 use super::*;
 
@@ -16,6 +17,7 @@ fn a_remote_that_pushes_elsewhere_does_not_hide_commits_and_one_that_pushes_to_t
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     assert!(text(&refused.stderr).contains("acme-555"), "{refused:?}");
     machine.git(&["config", "--unset-all", "remote.origin.pushurl"]);
+    machine.serve(&[(&known, "refs/heads/main")]);
     let passed = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
 }
@@ -237,4 +239,83 @@ fn a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on
     ]);
     let passed = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_new_branch_on_a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_target_has_passes()
+ {
+    let machine = Machine::new();
+    let base = machine.base();
+    let public = machine.commit(
+        "p.txt",
+        "fine\n",
+        "Merge a pull request",
+        "dev@acme-789.example",
+    );
+    machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
+    let head = machine.commit("f.txt", "fine\n", "Add a feature", "a@example.com");
+    machine.serve(&[(&base, "refs/heads/main")]);
+    let refused = machine.push(GITHUB, &head, ZERO);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    machine.serve(&[(&public, "refs/heads/main")]);
+    let passed = machine.push(GITHUB, &head, ZERO);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_new_branch_on_a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes()
+ {
+    let machine = Machine::new();
+    let base = machine.base();
+    let public = machine.commit(
+        "p.txt",
+        "fine\n",
+        "Merge a pull request",
+        "dev@acme-789.example",
+    );
+    machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
+    let head = machine.commit("f.txt", "fine\n", "Add a feature", "a@example.com");
+    machine.serve(&[(&base, "refs/heads/main"), (&public, "refs/pull/1/head")]);
+    let refused = machine.push(GITHUB, &head, ZERO);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    machine.serve(&[(&public, "refs/heads/main"), (&public, "refs/pull/1/head")]);
+    let passed = machine.push(GITHUB, &head, ZERO);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_asked_once_per_push() {
+    let machine = Machine::new();
+    let public = machine.commit(
+        "p.txt",
+        "fine\n",
+        "Merge a pull request",
+        "dev@acme-789.example",
+    );
+    let head = machine.commit("f.txt", "fine\n", "Add a feature", "a@example.com");
+    machine.unreachable();
+    let refused = machine.push(GITHUB, &head, ZERO);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    assert_eq!(machine.listed(), 0);
+    machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
+    let refused = machine.push(GITHUB, &head, ZERO);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    assert_eq!(machine.listed(), 1);
+
+    let clean = Machine::new();
+    let known = clean.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    clean.git(&["update-ref", "refs/remotes/origin/main", &known]);
+    let one = clean.commit("b.txt", "fine\n", "Add a feature", "a@example.com");
+    let two = clean.commit("c.txt", "fine\n", "Add another", "a@example.com");
+    clean.unreachable();
+    let lines = format!(
+        "refs/heads/one {one} refs/heads/one {ZERO}\nrefs/heads/two {two} refs/heads/two {ZERO}\n"
+    );
+    let passed = clean.run(PRE_PUSH, &["origin", GITHUB], &lines);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(clean.listed(), 1);
 }

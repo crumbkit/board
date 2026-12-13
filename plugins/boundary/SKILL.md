@@ -48,15 +48,16 @@ cannot resolve or whose path is not `owner/repo`.
   `branch:`, `email:` and `name:` lines for authors and committers,
   commit and tag messages, and each diff's added lines, which start with
   `+`, including the lines a merge adds, a root commit's lines and files
-  git calls binary. A new branch sends what no remote of the same
-  repository already holds, or its whole history when the checkout has
-  no such remote; a remote counts only when its fetch URL and every push
-  URL name the target. An existing branch sends what the target's branch
-  lacks, less what the target already holds: after a rebase, when those
-  remotes' refs would leave commits out, it asks the target for its
-  branches and tags with `git ls-remote`, and checks the whole range when
-  it cannot read them. Other refs, such as GitHub's `refs/pull/*`, do not
-  count, because a push does not see them. A ref deletion sends nothing. It then runs the
+  git calls binary. A new branch sends its history less what the
+  target's branches and tags hold. An existing branch sends what the
+  target's branch lacks, less what the target's branches and tags hold.
+  The hook reads those with `git ls-remote`, once per push, only when the
+  tracking refs of the remotes of the same repository would leave commits
+  out; otherwise it checks the whole range. A remote counts only when its
+  fetch URL and every push URL name the target. When `git ls-remote`
+  fails, the hook checks the whole range. Other refs, such as GitHub's
+  `refs/pull/*`, do not count, because a push does not see them. A ref
+  deletion sends nothing. It then runs the
   checkout's own `.git/hooks/pre-push`.
 - `gh` sits ahead of gh on `PATH`. A short list of reads runs unchecked
   when its command and subcommand are the first two arguments: `pr view`,
