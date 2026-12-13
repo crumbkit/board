@@ -3,6 +3,46 @@
 Rules 1 to 29 cover the Rust workspace, built-in plugins included. Each
 rule says what enforces it. A rule without a gate is still a rule.
 
+## The rules in AGENTS.md
+
+AGENTS.md states nine rules that no gate can check, one sentence each,
+because every agent loads that file. This section gives the detail behind
+each one, under the same number.
+
+- **AGENTS.md 1, stay small.** A pull request adds code, a guard, a crate
+  or a concept only for a need someone has today. A new core concept waits
+  until two plugins use it. Each pull request reports how many production
+  lines it adds or removes.
+- **AGENTS.md 2, the tree is the truth.** A correct answer never depends on
+  a cache, an index or a database: a query run after a cold rebuild returns
+  what it returned before. Data derived from the tree is keyed by a blob or
+  tree hash, and never by a commit or a time.
+- **AGENTS.md 3, one resolver.** `board-tree` is the one crate that reads
+  git objects or the working tree, and the one that knows links and mounts
+  exist. Every other crate works on the Locations it resolves.
+- **AGENTS.md 4, validate in, report out.** `put` refuses a record that
+  fails its schema. `check` and the index accept every file and mark a
+  broken one degraded, with a stable code.
+- **AGENTS.md 5, mounting brings data and schemas, never code.** A mounted
+  board adds records and their schemas, and nothing in it runs.
+- **AGENTS.md 6, copy, don't invent.** Board takes its semantics from git,
+  POSIX symlinks, JSON Schema and SQL. SQL is the only query language.
+- **AGENTS.md 7, pair refusals.** Each test that something is refused has a
+  twin that differs only in what makes it valid, and that twin is admitted.
+  The refusal test asserts the exact code (rule 19).
+- **AGENTS.md 8, docs say what exists.** docs/ describes the design as
+  built and marks what is not built yet.
+- **AGENTS.md 9, the CLI serves agents and people equally.** Rules 23 to 26
+  set out how output, help and errors meet it.
+
+The owner's preferences in AGENTS.md carry this detail. The owner writes
+Ruby, Rust and sometimes Elixir, which is why error codes read as domain
+words. "Name everything board" covers the repository (crumbkit/board), its
+crates, error codes, record types, plugin ids, configuration, the `board`
+binary and its help. A plugin is a Rust crate built into Board, and never a
+Python program. The check suite `/suites/board-gates` runs `bin/lint` and
+`bin/test` on the commit under test.
+
 ## Types
 
 1. **Parse once at the boundary.** Convert input to its canonical type where it enters, and pass that type inward. A `.to_string()` that is parsed again further in is a defect. Use enums, not `bool`, `Option<Option<T>>` or `String`. Keep malformed, absent and unsupported values distinct.

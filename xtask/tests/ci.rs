@@ -529,3 +529,54 @@ fn a_renamed_workflow_is_refused_and_ci_yml_with_its_own_name_is_admitted() {
     );
     assert_eq!(compliance_problems(&ci().unwrap()), Vec::<String>::new());
 }
+
+/// The `uses:` of trew's reusable compliance workflow at its release v0.4.0,
+/// the first that judges a word limit such as REPO-1.
+const TREW_V0_4_0: &str = "crumbkit/trew/.github/workflows/compliance.yml@cd60456f7be7be10003c1bc1c2ecb1e9f4304a57 # v0.4.0";
+
+/// What is wrong with the `standards` job, which runs `trew report --gate`
+/// on each pull request so that an AGENTS.md over REPO-1's limit fails it,
+/// and with the `compliance` job's pin, which must name the same release.
+fn standards_problems(workflow: &str) -> Vec<String> {
+    let jobs = jobs(workflow);
+    let job = |id: &str| {
+        jobs.iter()
+            .find(|(name, _)| name == id)
+            .map(|(_, lines)| lines)
+    };
+    let Some(standards) = job("standards") else {
+        return vec!["there is no `standards` job".to_owned()];
+    };
+    let mut problems = Vec::new();
+    if key(standards, "if") != Some("github.event_name == 'pull_request'") {
+        problems.push("the `standards` job does not run on pull requests alone".to_owned());
+    }
+    if key(standards, "uses") != Some(TREW_V0_4_0) {
+        problems.push(format!("the `standards` job does not call `{TREW_V0_4_0}`"));
+    }
+    if !standards.iter().any(|line| line.trim() == "gate: true") {
+        problems.push("the `standards` job does not set `gate: true`".to_owned());
+    }
+    if job("compliance").and_then(|lines| key(lines, "uses")) != Some(TREW_V0_4_0) {
+        problems.push(format!(
+            "the `compliance` job does not call `{TREW_V0_4_0}`, the commit the `standards` job calls"
+        ));
+    }
+    problems
+}
+
+#[test]
+fn ci_yml_as_written_gates_each_pull_request_with_trew_v0_4_0() {
+    assert_eq!(standards_problems(&ci().unwrap()), Vec::<String>::new());
+}
+
+#[test]
+fn a_standards_job_without_the_gate_is_refused_and_ci_yml_with_it_is_admitted() {
+    let workflow = edited(&ci().unwrap(), "gate: true", "gate: false");
+    assert!(
+        standards_problems(&workflow)
+            .iter()
+            .any(|problem| problem.contains("`gate: true`"))
+    );
+    assert_eq!(standards_problems(&ci().unwrap()), Vec::<String>::new());
+}
