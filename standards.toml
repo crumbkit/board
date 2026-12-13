@@ -1,8 +1,9 @@
 # Board's standards as trew reads them, to write the report that the
 # `compliance` job in .github/workflows/ci.yml uploads from every run of
-# ci.yml on main that is not a pull request. STANDARDS.md stays Board's own
+# ci.yml on main that is not a pull request, and that the `standards` job
+# runs with `--gate` on each pull request. STANDARDS.md stays Board's own
 # list of standards; this file only declares what the report covers.
-# https://github.com/crumbkit/trew/blob/v0.2.0/docs/standards-toml.md
+# https://github.com/crumbkit/trew/blob/v0.4.0/docs/standards-toml.md
 # describes this file.
 schema = "trew/standards/v1"
 repository = "crumbkit/board"
@@ -22,3 +23,10 @@ rule = "rust-version"
 file = "rust-toolchain.toml"
 key = "toolchain.channel"
 release = "x.y.z"
+
+# crumbkit/standards' repo-standards, whose REPO-1 holds each AGENTS.md to
+# at most 200 words. standards/repo-standards.toml is its index, which
+# trew's scripts/write-index writes from crumbkit/standards' commit.
+[[adopt]]
+file = "repo-standards.toml"
+index = "standards/repo-standards.toml"

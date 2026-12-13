@@ -204,6 +204,21 @@ jobs:
           tool: zizmor@1.30.1
       - run: zizmor --offline .github/workflows
 
+  # trew's judgement of standards.toml on each pull request: `trew report
+  # --gate` fails when a rule is failing or not_readable, such as an
+  # AGENTS.md over REPO-1's limit of 200 words (repo-standards.toml). It
+  # uploads nothing. When release.yml calls this workflow, github.event_name
+  # is release.yml's, so the job skips a release's run. The ruleset requires
+  # its check, `standards / compliance`. xtask/tests/ci.rs checks that it
+  # and `compliance` call the same trew release.
+  standards:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read # The reusable workflow's actions/checkout reads the repository.
+    uses: crumbkit/trew/.github/workflows/compliance.yml@cd60456f7be7be10003c1bc1c2ecb1e9f4304a57 # v0.4.0
+    with:
+      gate: true
+
   # trew's report of standards.toml, which compliance-site's
   # `github-artifact` source reads as the artifact `compliance`. The reusable
   # workflow runs `trew validate` and `trew report`, which judges the Rust pin
@@ -226,10 +241,12 @@ jobs:
   # started by hand on main would otherwise run the job, and its failure
   # would fail release.yml's `ci` job.
   # `trew report` judges the Rust pin that standards.toml's
-  # `language-version` group declares. It exits with 0 whatever state the
-  # rule is in, so the job fails only when standards.toml is invalid.
+  # `language-version` group declares and REPO-1's word limit. It exits with
+  # 0 whatever state the rules are in, so the job fails only when
+  # standards.toml or an index is invalid. It calls the same commit as
+  # `standards`.
   compliance:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main' && github.workflow == 'ci'
     permissions:
       contents: read # The reusable workflow's actions/checkout reads the repository.
-    uses: crumbkit/trew/.github/workflows/compliance.yml@0a812e558920213f93bbbf21a1cfdac56d73bdbe # v0.2.0
+    uses: crumbkit/trew/.github/workflows/compliance.yml@cd60456f7be7be10003c1bc1c2ecb1e9f4304a57 # v0.4.0
