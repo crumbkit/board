@@ -157,8 +157,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       # An existing branch rebased past commits the target already holds
       # sends only what the target lacks. A tracking ref can be stale, so
       # when the remotes' refs would leave commits out, the target's own
-      # list of refs, read once per push, says which commits it holds.
-      # When that list cannot be read, the whole range is checked.
+      # branches and tags, read once per push, say which commits it holds.
+      # Only those count: a host such as GitHub lists other refs, such as
+      # refs/pull/*, to ls-remote but hides them from a push, which then
+      # sends what only they hold. When the list cannot be read, the whole
+      # range is checked.
       if [ -n "$known" ]; then
         # shellcheck disable=SC2086 # one argument per remote
         narrow=$(git rev-list --count "$local_sha^{commit}" --not "$remote_sha" $known) || exit 1
@@ -166,8 +169,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         if [ "$narrow" != "$wide" ]; then
           if [ -z "$listed" ]; then
             listed=1
-            if git ls-remote "$url" < /dev/null > "$text.refs" 2> /dev/null; then
-              cut -f1 < "$text.refs" | sort -u |
+            if git ls-remote --heads --tags "$url" < /dev/null > "$text.refs" 2> /dev/null; then
+              awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | sort -u |
                 git cat-file --batch-check='%(objecttype) %(objectname)' |
                 awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
               held_read=1

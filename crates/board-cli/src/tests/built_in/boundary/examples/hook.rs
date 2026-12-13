@@ -168,7 +168,10 @@ fn a_new_empty_file_at_a_matching_path_refuses_and_one_at_a_clean_path_passes() 
 fn a_branch_rebased_past_a_refused_public_commit_passes_and_a_new_refused_commit_is_refused() {
     let machine = Machine::new();
     let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
-    machine.serve(&[(&merged, "main"), (&feature, "feature")]);
+    machine.serve(&[
+        (&merged, "refs/heads/main"),
+        (&feature, "refs/heads/feature"),
+    ]);
     let passed = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
     let added = machine.commit("g.txt", "fine\n", "Add more", "dev@acme-790.example");
@@ -186,11 +189,14 @@ fn a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_targe
     let machine = Machine::new();
     let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
     let base = machine.base();
-    machine.serve(&[(&base, "main"), (&feature, "feature")]);
+    machine.serve(&[(&base, "refs/heads/main"), (&feature, "refs/heads/feature")]);
     let refused = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
-    machine.serve(&[(&merged, "main"), (&feature, "feature")]);
+    machine.serve(&[
+        (&merged, "refs/heads/main"),
+        (&feature, "refs/heads/feature"),
+    ]);
     let passed = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
 }
@@ -209,4 +215,26 @@ fn a_rebase_push_the_target_cannot_confirm_is_refused_and_a_fast_forward_never_a
     let passed = machine.push(GITHUB, &added, &rebased);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
     assert_eq!(machine.listed(), 1);
+}
+
+#[test]
+fn a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes() {
+    let machine = Machine::new();
+    let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
+    let base = machine.base();
+    machine.serve(&[
+        (&base, "refs/heads/main"),
+        (&feature, "refs/heads/feature"),
+        (&merged, "refs/pull/1/head"),
+    ]);
+    let refused = machine.push(GITHUB, &rebased, &feature);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    machine.serve(&[
+        (&merged, "refs/heads/main"),
+        (&feature, "refs/heads/feature"),
+        (&merged, "refs/pull/1/head"),
+    ]);
+    let passed = machine.push(GITHUB, &rebased, &feature);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
 }

@@ -277,30 +277,33 @@ impl Machine {
     }
 
     /// Makes a local bare repository stand in for the push target, holding
-    /// each `(commit, branch)` of `branches` and nothing else, so that
+    /// each `(commit, ref)` of `refs` and nothing else, so that
     /// `git ls-remote` of [`GITHUB`] in the checkout reads it offline
     /// through `url.<bare>.insteadOf`. origin's URL spells the repository
     /// in capitals, so the rewrite leaves origin, and the remotes the hook
-    /// counts from it, alone.
+    /// counts from it, alone. As GitHub does, the target lists its
+    /// `refs/pull/*` refs to a fetch and hides them from a push.
     #[expect(
         clippy::disallowed_methods,
         reason = "the test replaces the bare repository that stands in for GitHub"
     )]
-    fn serve(&self, branches: &[(&str, &str)]) {
+    fn serve(&self, refs: &[(&str, &str)]) {
         let bare = self.home.path().join("target.git");
         if bare.exists() {
             std::fs::remove_dir_all(&bare).unwrap();
         }
         let bare = bare.display().to_string();
         self.git(&["init", "-q", "--bare", &bare]);
-        for (commit, branch) in branches {
-            self.git(&[
-                "push",
-                "-q",
-                &bare,
-                &format!("{commit}:refs/heads/{branch}"),
-            ]);
+        for (commit, name) in refs {
+            self.git(&["push", "-q", &bare, &format!("{commit}:{name}")]);
         }
+        self.git(&[
+            "--git-dir",
+            &bare,
+            "config",
+            "receive.hideRefs",
+            "refs/pull",
+        ]);
         self.git(&["config", &format!("url.{bare}.insteadOf"), GITHUB]);
     }
 
