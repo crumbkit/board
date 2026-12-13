@@ -1,61 +1,26 @@
 # Board
 
-Board is a fast, validated view of a git tree. It indexes every file in a
-board, validates JSON records against schemas stored in the tree, resolves
-typed references through links and mounts, and gives agents an easy way to
-read and write records. Plugins add higher-level constructs; a new plugin
-is a Rust crate built into Board, never a Python program. DOCS.md is the
-map.
+Board indexes a git tree fast, validates its records and resolves links
+and mounts. Plugins are Rust crates built into Board. DOCS.md is the map.
 
-## Gates
-
-Run `bin/lint` and `bin/test` before every push. CI runs the same scripts on
-Linux, split across parallel jobs, and runs the tests that spawn git against
-git 2.39 on every pull request. A slow lane runs the scripts on macOS weekly.
-The slow lane also runs fuzzing,
-timing and mutants nightly. A scheduled slow-lane job that fails opens or
-comments on its own issue labelled `red-lane`, and the next scheduled run in
-which it passes closes that issue. A release runs CI only.
-STANDARDS.md lists what they enforce and the rules they cannot.
-The check suite is `/suites/board-gates`, which runs these gates on the commit
-under test.
+Run `bin/lint` and `bin/test` before every push.
+[STANDARDS.md](STANDARDS.md) lists their checks and explains these rules.
 
 ## Rules tooling cannot enforce
 
-1. **Stay small.** Add code, a guard, a crate or a concept only for a need that
-   exists now. A new core concept needs two plugins that use it. Every pull
-   request states its net change in production lines.
-2. **The tree is the truth.** No cache, index or database may be needed for a
-   correct answer; every query answers the same from a cold rebuild. Key
-   derived data by blob or tree hash, never by commit or time.
-3. **One resolver.** Only `board-tree` reads git objects or the working tree,
-   and only it knows that links and mounts exist. Everything else takes
-   resolved Locations.
-4. **Validate in, report out.** `put` refuses an invalid record. `check` and the
-   index never refuse a file; they mark it degraded with a stable code.
+1. **Stay small.** Add only what a present need requires.
+2. **The tree is the truth.** A cold rebuild gives every answer.
+3. **One resolver.** Only `board-tree` reads git and knows links and mounts.
+4. **Validate in, report out.** `put` refuses invalid records; `check` marks them degraded.
 5. **Mounting brings data and schemas, never code.**
-6. **Copy, don't invent.** Use the semantics of git, POSIX symlinks, JSON
-   Schema and SQL. There is no query language beyond SQL.
-7. **Pair refusals.** A test that something is refused has an otherwise
-   identical twin that is admitted, and asserts the exact code.
-8. **Docs say what exists.** docs/ describes the design and says what is built.
-9. **The CLI serves agents and people equally.** Output is bounded by default
-   and says what it left out. Help lets a reader start from one line per
-   command and drill down to examples. Every error carries its code, says what
-   was wrong with which value, and suggests the next thing to try.
-   STANDARDS.md 23 to 26 make this concrete.
+6. **Copy, don't invent.** Follow git, POSIX, JSON Schema and SQL.
+7. **Pair refusals.** Each refusal test has an admitted twin and asserts the code.
+8. **Docs say what exists.** docs/ says what is built.
+9. **The CLI serves agents and people equally.** See STANDARDS.md 23 to 26.
 
 ## Owner preferences
 
-The owner decides scope, budgets, repositories and merges. The owner wants lean, reluctant growth. Push back on scope, including the
-owner's own. The owner writes Ruby, Rust and sometimes Elixir, and prefers
-error codes named after the domain. When you report a test, explain what it
-proves and what it does not.
-
-All code, identifiers and docs are named board: the repository
-(crumbkit/board), the crates, error codes, record types, plugin ids, config,
-the `board` binary and its help.
-
-## Writing
-
-Use short sentences and plain words. Say each thing once.
+The owner decides scope, budgets, repositories and merges. Keep growth
+lean and push back on scope, even the owner's. Name error codes after the
+domain. Say what a test proves and does not. Name everything board. Write
+short, plain sentences, and say each thing once.
