@@ -275,6 +275,78 @@ impl Machine {
         std::fs::write(&file, content).unwrap();
         file.display().to_string()
     }
+
+    /// Makes a local bare repository stand in for the push target, holding
+    /// each `(commit, ref)` of `refs` and nothing else, so that
+    /// `git ls-remote` of [`GITHUB`] in the checkout reads it offline
+    /// through `url.<bare>.insteadOf`. origin's URL spells the repository
+    /// in capitals, so the rewrite leaves origin, and the remotes the hook
+    /// counts from it, alone. As GitHub does, the target lists its
+    /// `refs/pull/*` refs to a fetch and hides them from a push.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test replaces the bare repository that stands in for GitHub"
+    )]
+    fn serve(&self, refs: &[(&str, &str)]) {
+        let bare = self.home.path().join("target.git");
+        if bare.exists() {
+            std::fs::remove_dir_all(&bare).unwrap();
+        }
+        let bare = bare.display().to_string();
+        self.git(&["init", "-q", "--bare", &bare]);
+        for (commit, name) in refs {
+            self.git(&["push", "-q", &bare, &format!("{commit}:{name}")]);
+        }
+        self.git(&[
+            "--git-dir",
+            &bare,
+            "config",
+            "receive.hideRefs",
+            "refs/pull",
+        ]);
+        self.git(&["config", &format!("url.{bare}.insteadOf"), GITHUB]);
+    }
+
+    /// Makes `git ls-remote` of [`GITHUB`] in the checkout fail, as it does
+    /// when GitHub cannot be reached, and record each attempt, which
+    /// [`Self::listed`] counts.
+    fn unreachable(&self) {
+        let script = format!(
+            "#!/bin/sh\necho listed >> '{}/listed.txt'\nexit 1\n",
+            self.bin.workdir().display()
+        );
+        self.bin.write("unreachable", Item::Executable(&script));
+        let ext = format!("ext::{}", self.bin.workdir().join("unreachable").display());
+        self.git(&["config", "protocol.ext.allow", "always"]);
+        self.git(&["config", &format!("url.{ext}.insteadOf"), GITHUB]);
+    }
+
+    /// How many times the hook tried `git ls-remote` since
+    /// [`Self::unreachable`].
+    fn listed(&self) -> usize {
+        std::fs::read_to_string(self.bin.workdir().join("listed.txt"))
+            .map_or(0, |listed| listed.lines().count())
+    }
+
+    /// A branch rebased past a public commit by `public`: the target's main
+    /// holds that commit on top of the first one, and its `feature` holds
+    /// a clean commit on top of the first one, as do origin's tracking
+    /// refs. The checkout's HEAD is `feature` rebased onto main. Returns
+    /// the public commit, the target's `feature` and the rebased one.
+    fn rebased_past(&self, public: &str) -> (String, String, String) {
+        let main = self.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        self.git(&["checkout", "-qb", "feature"]);
+        let feature = self.commit("f.txt", "fine\n", "Add a feature", "a@example.com");
+        self.git(&["checkout", "-q", &main]);
+        let merged = self.commit("p.txt", "fine\n", "Merge a pull request", public);
+        self.git(&["checkout", "-q", "feature"]);
+        let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+        self.git(&[&who[..], &["rebase", "-q", &main]].concat());
+        let rebased = self.git(&["rev-parse", "HEAD"]);
+        self.git(&["update-ref", "refs/remotes/origin/main", &merged]);
+        self.git(&["update-ref", "refs/remotes/origin/feature", &feature]);
+        (merged, feature, rebased)
+    }
 }
 
 mod hook;

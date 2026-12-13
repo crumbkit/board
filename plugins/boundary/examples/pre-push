@@ -20,7 +20,8 @@ newline='
 IFS_was=$IFS
 refs=$(mktemp) || exit 1
 text=$(mktemp) || exit 1
-trap 'rm -f "$refs" "$text" "$text.diff"' EXIT
+held=$(mktemp) || exit 1
+trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$held"' EXIT
 cat > "$refs"
 
 # `?` when the text mentions GitHub, so it may name a repository this
@@ -132,7 +133,10 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     IFS=$IFS_was
     [ -z "$target" ] || known="$known --remotes=$name"
   done
+  listed=
+  held_read=
   while read -r local_ref local_sha remote_ref remote_sha; do
+    input=/dev/null
     # A deletion sends nothing.
     [ "$local_sha" = "$zero" ] && continue
     printf 'branch: %s\n' "${remote_ref#refs/heads/}" >> "$text"
@@ -150,8 +154,36 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       fi
     else
       set -- "$remote_sha..$local_sha^{commit}"
+      # An existing branch rebased past commits the target already holds
+      # sends only what the target lacks. A tracking ref can be stale, so
+      # when the remotes' refs would leave commits out, the target's own
+      # branches and tags, read once per push, say which commits it holds.
+      # Only those count: a host such as GitHub lists other refs, such as
+      # refs/pull/*, to ls-remote but hides them from a push, which then
+      # sends what only they hold. When the list cannot be read, the whole
+      # range is checked.
+      if [ -n "$known" ]; then
+        # shellcheck disable=SC2086 # one argument per remote
+        narrow=$(git rev-list --count "$local_sha^{commit}" --not "$remote_sha" $known) || exit 1
+        wide=$(git rev-list --count "$remote_sha..$local_sha^{commit}") || exit 1
+        if [ "$narrow" != "$wide" ]; then
+          if [ -z "$listed" ]; then
+            listed=1
+            if git ls-remote --heads --tags "$url" < /dev/null > "$text.refs" 2> /dev/null; then
+              awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | sort -u |
+                git cat-file --batch-check='%(objecttype) %(objectname)' |
+                awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
+              held_read=1
+            fi
+          fi
+          if [ -n "$held_read" ]; then
+            set -- "$local_sha^{commit}" "^$remote_sha" --stdin
+            input=$held
+          fi
+        fi
+      fi
     fi
-    git log --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" >> "$text" || exit 1
+    git log --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,
@@ -160,7 +192,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # new path is read from its +++ line, and the diff --git and diff --cc
     # headers hold the path of a new file that adds no line, such as an
     # empty one; core.quotePath=false prints a non-ASCII path as itself.
-    git -c core.quotePath=false log -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" > "$text.diff" || exit 1
+    git -c core.quotePath=false log -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
     grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then

@@ -51,7 +51,12 @@ cannot resolve or whose path is not `owner/repo`.
   git calls binary. A new branch sends what no remote of the same
   repository already holds, or its whole history when the checkout has
   no such remote; a remote counts only when its fetch URL and every push
-  URL name the target. A ref deletion sends nothing. It then runs the
+  URL name the target. An existing branch sends what the target's branch
+  lacks, less what the target already holds: after a rebase, when those
+  remotes' refs would leave commits out, it asks the target for its
+  branches and tags with `git ls-remote`, and checks the whole range when
+  it cannot read them. Other refs, such as GitHub's `refs/pull/*`, do not
+  count, because a push does not see them. A ref deletion sends nothing. It then runs the
   checkout's own `.git/hooks/pre-push`.
 - `gh` sits ahead of gh on `PATH`. A short list of reads runs unchecked
   when its command and subcommand are the first two arguments: `pr view`,
