@@ -19,6 +19,11 @@ inherited=$(mktemp -d)
 config=$(mktemp -d)
 trap 'rm -rf "$inherited" "$config"' EXIT
 export XDG_CONFIG_HOME="$config"
+# Git reads no developer config: an empty global file and no system file,
+# so a global setting such as core.hooksPath cannot replace a test's hooks.
+: > "$config/gitconfig"
+export GIT_CONFIG_GLOBAL="$config/gitconfig"
+export GIT_CONFIG_NOSYSTEM=1
 
 if [ "$part" = all ] || [ "$part" = rust ]; then
   XDG_CACHE_HOME="$inherited" cargo nextest run --workspace --all-features --locked "$@"
