@@ -133,8 +133,27 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     IFS=$IFS_was
     [ -z "$target" ] || known="$known --remotes=$name"
   done
+  # The commits the target holds: its own branches and tags, read with
+  # ls-remote at most once per push, written to $held as `^<sha>` lines
+  # for --stdin, with held_read set once they are read. A tracking ref can
+  # be stale, and git sends what the target does not advertise now, so
+  # only the target's own list can leave a commit out of the check. Only
+  # branches and tags count: a host such as GitHub lists other refs, such
+  # as refs/pull/*, to ls-remote but hides them from a push, which then
+  # sends what only they hold. When the list cannot be read, held_read
+  # stays empty and the caller checks the whole range.
   listed=
   held_read=
+  read_held() {
+    [ -z "$listed" ] || return 0
+    listed=1
+    if git ls-remote --heads --tags "$url" < /dev/null > "$text.refs" 2> /dev/null; then
+      awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | sort -u |
+        git cat-file --batch-check='%(objecttype) %(objectname)' |
+        awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
+      held_read=1
+    fi
+  }
   while read -r local_ref local_sha remote_ref remote_sha; do
     input=/dev/null
     # A deletion sends nothing.
@@ -143,39 +162,35 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     if [ "$(git cat-file -t "$local_sha")" = tag ]; then
       git cat-file tag "$local_sha" >> "$text" || exit 1
     fi
-    # A new branch, or a remote commit this checkout lacks, sends what no
-    # ref of a remote of the same repository has, and with no such remote
-    # its whole history.
+    # A push of a new branch, or over a remote commit this checkout lacks,
+    # sends the commits that the target's branches and tags do not hold.
+    # A push of an existing branch sends the commits that the target's
+    # branch does not hold, less those its other branches and tags hold.
+    # The remotes' tracking refs only decide whether to ask the target:
+    # when leaving out what they hold would leave no commit out, the hook
+    # makes no network call and checks the whole range.
     if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
       set -- "$local_sha^{commit}"
       if [ -n "$known" ]; then
         # shellcheck disable=SC2086 # one argument per remote
-        set -- "$@" --not $known
+        narrow=$(git rev-list --count "$local_sha^{commit}" --not $known) || exit 1
+        whole=$(git rev-list --count "$local_sha^{commit}") || exit 1
+        if [ "$narrow" != "$whole" ]; then
+          read_held
+          if [ -n "$held_read" ]; then
+            set -- "$local_sha^{commit}" --stdin
+            input=$held
+          fi
+        fi
       fi
     else
       set -- "$remote_sha..$local_sha^{commit}"
-      # An existing branch rebased past commits the target already holds
-      # sends only what the target lacks. A tracking ref can be stale, so
-      # when the remotes' refs would leave commits out, the target's own
-      # branches and tags, read once per push, say which commits it holds.
-      # Only those count: a host such as GitHub lists other refs, such as
-      # refs/pull/*, to ls-remote but hides them from a push, which then
-      # sends what only they hold. When the list cannot be read, the whole
-      # range is checked.
       if [ -n "$known" ]; then
         # shellcheck disable=SC2086 # one argument per remote
         narrow=$(git rev-list --count "$local_sha^{commit}" --not "$remote_sha" $known) || exit 1
         wide=$(git rev-list --count "$remote_sha..$local_sha^{commit}") || exit 1
         if [ "$narrow" != "$wide" ]; then
-          if [ -z "$listed" ]; then
-            listed=1
-            if git ls-remote --heads --tags "$url" < /dev/null > "$text.refs" 2> /dev/null; then
-              awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | sort -u |
-                git cat-file --batch-check='%(objecttype) %(objectname)' |
-                awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
-              held_read=1
-            fi
-          fi
+          read_held
           if [ -n "$held_read" ]; then
             set -- "$local_sha^{commit}" "^$remote_sha" --stdin
             input=$held
