@@ -1,7 +1,7 @@
 //! The example pre-push hook with a remote whose push URL is another
 //! repository, an ssh host alias, files git shows as binary, a root
-//! commit a user's setting hides, commit names, and paths of renamed
-//! and empty files.
+//! commit a user's setting hides, commit names, paths of renamed and
+//! empty files, and a branch rebased past commits the target already has.
 
 use super::*;
 
@@ -162,4 +162,51 @@ fn a_new_empty_file_at_a_matching_path_refuses_and_one_at_a_clean_path_passes() 
             "{file}: {ran:?}"
         );
     }
+}
+
+#[test]
+fn a_branch_rebased_past_a_refused_public_commit_passes_and_a_new_refused_commit_is_refused() {
+    let machine = Machine::new();
+    let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
+    machine.serve(&[(&merged, "main"), (&feature, "feature")]);
+    let passed = machine.push(GITHUB, &rebased, &feature);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    let added = machine.commit("g.txt", "fine\n", "Add more", "dev@acme-790.example");
+    let refused = machine.push(GITHUB, &added, &feature);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(
+        said.contains("acme-790") && !said.contains("acme-789"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_target_has_passes() {
+    let machine = Machine::new();
+    let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
+    let base = machine.base();
+    machine.serve(&[(&base, "main"), (&feature, "feature")]);
+    let refused = machine.push(GITHUB, &rebased, &feature);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    machine.serve(&[(&merged, "main"), (&feature, "feature")]);
+    let passed = machine.push(GITHUB, &rebased, &feature);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_rebase_push_the_target_cannot_confirm_is_refused_and_a_fast_forward_never_asks_it() {
+    let machine = Machine::new();
+    let (_, feature, rebased) = machine.rebased_past("dev@acme-789.example");
+    machine.unreachable();
+    let refused = machine.push(GITHUB, &rebased, &feature);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    assert_eq!(machine.listed(), 1);
+    machine.git(&["update-ref", "refs/remotes/origin/feature", &rebased]);
+    let added = machine.commit("g.txt", "fine\n", "Add more", "a@example.com");
+    let passed = machine.push(GITHUB, &added, &rebased);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(machine.listed(), 1);
 }
