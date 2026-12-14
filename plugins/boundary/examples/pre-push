@@ -126,10 +126,12 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # mailmap or pager; a root commit's diff; paths as themselves; and the
   # diff of every file and submodule with git's own a/ and b/ prefixes.
   # The reads add the flags that settle the rest: --no-color, --no-notes,
-  # --no-ext-diff, --no-textconv, --no-renames, --encoding and an explicit
-  # format, which override diff.external, notes.displayRef, diff.renames,
-  # i18n.logOutputEncoding and format.pretty. git ls-remote, which reads
-  # none of these, runs as git.
+  # --no-ext-diff, --no-textconv, --no-renames, --ignore-submodules,
+  # --encoding and an explicit format, which override diff.external,
+  # notes.displayRef, diff.renames, submodule.<name>.ignore,
+  # i18n.logOutputEncoding and format.pretty. git ls-remote and git
+  # rev-parse --git-common-dir, whose output none of these change and no
+  # pattern reads, run as git.
   plain() {
     git --no-pager --no-replace-objects \
       -c color.ui=never -c color.diff=never -c color.decorate=never \
@@ -310,7 +312,10 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # new path is read from its +++ line, and the diff --git and diff --cc
     # headers hold the path of a new file that adds no line, such as an
     # empty one; `plain` prints a non-ASCII path as itself.
-    plain log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
+    # --ignore-submodules=none shows every submodule change, which a
+    # submodule.<name>.ignore setting would otherwise hide, since that
+    # setting wins over diff.ignoreSubmodules.
+    plain log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" > "$text.diff" || exit 1
     grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
