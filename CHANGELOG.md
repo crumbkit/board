@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- `board put`, `put --batch`, `put --file` and a plugin's `board.put` now
+  write a record that fails a check whose class warns, and return a warning,
+  where they used to refuse it. These checks change from refusing to
+  warning: a record its schema refuses or whose type has no usable schema
+  (`board::record::invalid`, `board::record::unknown_type`,
+  `board::schema::invalid`, `board::repo::unreadable`), a JSON object with no
+  `$type` (`board::put::invalid`), a `$type` that is not a type name
+  (`board::record::bad_type`), a reference that is not a path
+  (`board::ref::malformed`), a plugin manifest or repository record that does
+  not read, and text holding NUL (`board::put::nul`). A record of a type in
+  the `board` namespace, and every harmful code, still refuses.
+  docs/architecture/errors.md gives each code's class.
+- A batch with one warned line writes every line. A batch over 10,000 lines
+  lands in several commits instead of being refused.
+- Each warned write files one task at
+  `/tasks/board-<area>-<reason>-<type>.md` in the same commit, when the board
+  holds the `tasks/task/v3` schema.
+- To keep a refusal, run `board put --strict`, add `"strict": true` to a
+  batch line, pass `strict = True` to `board.put`, or list the code in
+  `refuse` in `.board/board.json`, which needs `$type` `board/config/v2`.
+  Board 0.2.0 and earlier cannot open a board whose configuration is v2.
+- `board put` and `board rm` print `board/put-report/v3`: each write's
+  `degraded` is replaced by a `warnings` list. `board_types::put_report_v2`
+  still reads v2.
+- A plugin call runs, with a warning, when the board lacks a schema the
+  plugin ships or holds a different copy, instead of being refused with
+  `board::plugin::schema_missing` or `board::plugin::schema_differs`.
+
 ## 0.2.0 (2026-12-10)
 
 - Upgrade every computer that shares a board before any of them works on the

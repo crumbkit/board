@@ -22,7 +22,9 @@ use crate::board::Board;
 use crate::guard::{Change, Shape};
 use crate::types::TypeError;
 
-/// The most lines one batch may hold.
+/// The most lines one commit of a batch holds. A longer batch is written
+/// in parts of this many lines, each with its own commit; a strict put
+/// refuses it.
 pub const MAX_BATCH_LINES: usize = 10_000;
 
 /// A batch line read with its number, or why it is refused.
@@ -38,6 +40,8 @@ pub(crate) struct Line {
     expect: Expect,
     content: Content,
     new: Option<LogicalPath>,
+    /// Whether the line is refused where Board would write it and warn.
+    strict: bool,
 }
 
 /// What a batch line writes: a record, or a file's bytes as given; or
@@ -117,6 +121,47 @@ impl Board {
         draw: Draw<'_>,
     ) -> Result<PutReport, PutError> {
         let lines = Self::read_lines(input)?;
+        if lines.len() > self.batch_part {
+            if self.strict {
+                return Err(PutError::TooManyLines);
+            }
+            return self.put_parts(lines, wait, draw);
+        }
+        self.put_lines(lines, wait, draw)
+    }
+
+    /// Writes `lines` in parts of at most `batch_part` lines, in order,
+    /// each with its own commit, and reports them as one put. A part
+    /// refused leaves the parts before it written and committed, and its
+    /// refusal names its lines by their numbers in the whole batch.
+    fn put_parts(
+        &self,
+        mut lines: Vec<ReadLine>,
+        wait: Duration,
+        draw: Draw<'_>,
+    ) -> Result<PutReport, PutError> {
+        let mut report = PutReport::new(Vec::new(), None);
+        while !lines.is_empty() {
+            let rest = lines.split_off(lines.len().min(self.batch_part));
+            let part = self.put_lines(lines, wait, &mut *draw)?;
+            report.writes.extend(part.writes);
+            report.removed.extend(part.removed);
+            report.absent.extend(part.absent);
+            report.dropped.extend(part.dropped);
+            report.referenced_softly.extend(part.referenced_softly);
+            report.commit = part.commit.or(report.commit);
+            lines = rest;
+        }
+        Ok(report)
+    }
+
+    /// Writes the lines of one commit as [`Board::put_batch_named`] says.
+    fn put_lines(
+        &self,
+        lines: Vec<ReadLine>,
+        wait: Duration,
+        draw: Draw<'_>,
+    ) -> Result<PutReport, PutError> {
         if lines.is_empty() {
             return Ok(PutReport::new(Vec::new(), None));
         }
@@ -255,6 +300,7 @@ impl Board {
         // The refreshed schemas follow the batch's writes, numbered 0, which
         // no failure names, so a removal keeps its line number.
         let written = prepared.len();
+        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared);
         let prepared = schemas.beside(&lock, &mut view, prepared)?;
         numbers.splice(
             written..written,
@@ -287,9 +333,6 @@ impl Board {
                 .map_err(|source| PutError::Input { source })?;
             if read == 0 {
                 break;
-            }
-            if number > MAX_BATCH_LINES {
-                return Err(PutError::TooManyLines);
             }
             let text = line.strip_suffix(b"\n").unwrap_or(&line);
             if text.len() > MAX_RECORD_BYTES {
@@ -351,6 +394,11 @@ impl Board {
             };
             let shown = line.shown.clone();
             let (item, board) = match self.check_line(lock, view, schemas, &line) {
+                Ok(Some(Step::Write(prepared))) if line.strict && !prepared.warnings.is_empty() => {
+                    let error = PutError::Strict(Box::new(prepared.warnings[0].clone()));
+                    refusals.push(Lined::new(number, error.code(), &error, error.fields()));
+                    continue;
+                }
                 Ok(item) => (item, None),
                 // `inside` is only set for one mount.
                 Err(PutError::Write(WriteError::ThroughMount {
@@ -516,10 +564,15 @@ impl Board {
                 "the line is not {{path, expect, record}}, {{path, expect, text}}, {{path, expect, remove}} or {{new, record}}: {reason}"
             ),
         };
-        let value = parse_json(line).map_err(|error| PutError::Line {
+        let mut value = parse_json(line).map_err(|error| PutError::Line {
             code: error.code(),
             reason: error.to_string(),
         })?;
+        let strict = match value.as_object_mut().and_then(|line| line.remove("strict")) {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => return Err(invalid("strict is not true or false".to_owned())),
+        };
         let line: BatchLine<Value> =
             serde_json::from_value(value).map_err(|error| invalid(error.to_string()))?;
         let record = |record: &Value| {
@@ -572,6 +625,7 @@ impl Board {
             path,
             expect: if new { Expect::Absent } else { expect },
             content,
+            strict,
         })
     }
 }

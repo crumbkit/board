@@ -27,6 +27,7 @@ mod removing;
 mod through;
 mod trailer;
 mod waiting;
+mod warn;
 
 /// The test board, set not to commit: committing is tested on its own,
 /// with an identity in the repository's own configuration.

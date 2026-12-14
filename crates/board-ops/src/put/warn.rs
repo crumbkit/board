@@ -1,0 +1,256 @@
+//! Writes that warn: a record or file Board writes although a check fails,
+//! and the task each such write files in the board it writes
+//! (docs/architecture/writes.md, Warnings).
+
+use std::collections::BTreeMap;
+
+use board_model::{
+    Code, Fields, LogicalPath, RecordType, frontmatter, frontmatter_prose, render_frontmatter,
+};
+use board_tree::{Lock, Resolver, Working};
+use serde_json::{Map, Value, json};
+
+use super::{Expect, Prepared, PutError, Refused, Schemas};
+use crate::board::Board;
+use crate::verdict::{Fault, SchemaFound};
+
+/// The type of the task a warned write files.
+pub const TASK_TYPE: &str = "tasks/task/v3";
+
+/// The most paths a filed task lists; it counts the rest.
+pub const MAX_TASK_PATHS: usize = 50;
+
+/// What a check found wrong with a record or file that a put wrote anyway.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Warning {
+    pub code: Code,
+    /// What failed, as the refusal says it under `--strict`.
+    pub message: String,
+    pub fields: Fields,
+    /// The type the record claims, when it claims a well-formed one.
+    pub record_type: Option<RecordType>,
+    /// The task the write filed or extended, or `None` when the board holds
+    /// no schema for [`TASK_TYPE`].
+    pub task: Option<LogicalPath>,
+}
+
+impl Refused {
+    /// Whether Board writes the record and warns, rather than refusing it:
+    /// a record of a user's type that fails its schema or has no usable
+    /// one, a record with no `$type` or one that is not a type name, and a
+    /// plugin manifest or repository record that does not read. Every
+    /// other refusal, and a record of Board's own types, keeps its
+    /// refusal.
+    pub(crate) fn warns(&self) -> bool {
+        match self {
+            Self::NoType => true,
+            Self::AfterDrops { refused, .. } => refused.warns(),
+            Self::Fault(fault) => match fault {
+                Fault::Record(_) | Fault::Manifest(_) | Fault::Repository(_) => true,
+                Fault::NoSchema { found, .. } => !matches!(found, SchemaFound::Symlink(_)),
+                Fault::Code(code) => *code == Code::RecordBadType,
+                Fault::Schema(_) => false,
+            },
+            Self::Json(_) | Self::Frontmatter(_) | Self::Empty | Self::NotAnObject => false,
+        }
+    }
+}
+
+impl PutError {
+    /// Whether the class of this refusal warns (docs/architecture/errors.md).
+    pub(crate) fn warns(&self) -> bool {
+        match self {
+            Self::Record { refused, .. } => refused.warns(),
+            Self::Nul { .. } => true,
+            _ => false,
+        }
+    }
+}
+
+impl Board {
+    /// Makes every put of this board, and of a board it puts through a
+    /// mount, refuse what it would otherwise write with a warning.
+    pub const fn put_strictly(&mut self) {
+        self.strict = true;
+    }
+
+    /// `error`, a refusal of a write that lands at the physical `file`, as
+    /// a warning, when its class warns and neither a strict put nor the
+    /// board's `refuse` list keeps it a refusal; otherwise `error`.
+    pub(crate) fn warned(
+        &self,
+        error: PutError,
+        file: &str,
+        record_type: Option<RecordType>,
+    ) -> Result<Warning, PutError> {
+        if !error.warns() || self.strict || self.config().refuses(error.code(), file) {
+            return Err(error);
+        }
+        Ok(Warning {
+            code: error.code(),
+            message: error.to_string(),
+            fields: error.fields(),
+            record_type,
+            task: None,
+        })
+    }
+
+    /// `prepared`, with a task for each code and record type its warnings
+    /// name, filed or extended in this board, when the board holds the
+    /// schema of [`TASK_TYPE`]. A task the put cannot place, or that the
+    /// put already writes, is left out, and its warnings name no task.
+    pub(crate) fn file_tasks<'b>(
+        &'b self,
+        lock: &Lock,
+        view: &mut Resolver<'_, '_>,
+        schemas: &mut Schemas<'b>,
+        mut prepared: Vec<Prepared>,
+    ) -> Vec<Prepared> {
+        if prepared.iter().all(|item| item.warnings.is_empty()) {
+            return prepared;
+        }
+        let Ok(task_type) = TASK_TYPE.parse::<RecordType>() else {
+            return prepared;
+        };
+        if schemas.schema(self, &task_type).is_err() {
+            return prepared;
+        }
+        let mut tasks: BTreeMap<LogicalPath, Vec<(usize, usize)>> = BTreeMap::new();
+        for (at, item) in prepared.iter().enumerate() {
+            for (each, warning) in item.warnings.iter().enumerate() {
+                let Some(path) = task_path(warning.code, warning.record_type.as_ref()) else {
+                    continue;
+                };
+                tasks.entry(path).or_default().push((at, each));
+            }
+        }
+        for (path, warned) in tasks {
+            let listed: Vec<(LogicalPath, &Warning)> = (warned.iter())
+                .map(|(at, each)| (prepared[*at].path.clone(), &prepared[*at].warnings[*each]))
+                .collect();
+            let Some(task) = self.task(lock, view, schemas, &path, &listed) else {
+                continue;
+            };
+            if (prepared.iter()).any(|other| other.target.path == task.target.path) {
+                continue;
+            }
+            for (at, each) in warned {
+                prepared[at].warnings[each].task = Some(path.clone());
+            }
+            prepared.push(task);
+        }
+        prepared
+    }
+
+    /// The task at `path` with each of `listed` added, ready to write, or
+    /// `None` when it cannot be read or placed or would itself warn.
+    fn task<'b>(
+        &'b self,
+        lock: &Lock,
+        view: &mut Resolver<'_, '_>,
+        schemas: &mut Schemas<'b>,
+        path: &LogicalPath,
+        listed: &[(LogicalPath, &Warning)],
+    ) -> Option<Prepared> {
+        let target = view.file_target(path).ok()?;
+        let (held, expect) = match self.repository().read_working(&target.path).ok()? {
+            Working::Missing => (None, Expect::Absent),
+            Working::Read(contents) => (
+                Some(String::from_utf8(contents.bytes).ok()?),
+                Expect::Blob(contents.blob),
+            ),
+            Working::TooLarge => return None,
+        };
+        let text = task_text(held.as_deref(), listed)?;
+        let task = (self.prepare_file(lock, view, schemas, path, expect, text.as_bytes())).ok()?;
+        task.warnings.is_empty().then_some(task)
+    }
+}
+
+/// Where the task for `code` and `record_type` lives:
+/// `/tasks/board-<area>-<reason>-<type>.md`, with `untyped` for a record
+/// that claims no well-formed type.
+pub(crate) fn task_path(code: Code, record_type: Option<&RecordType>) -> Option<LogicalPath> {
+    let code = code.as_str().replace("::", "-").replace('_', "-");
+    let kind = record_type.map_or_else(|| "untyped".to_owned(), |kind| kind.as_str().replace('/', "-"));
+    format!("/tasks/{code}-{kind}.md").parse().ok()
+}
+
+/// The task's text: `held`'s frontmatter, open again, or a new task's,
+/// and its list of paths with each of `listed` added or brought up to
+/// date, up to [`MAX_TASK_PATHS`], then a count of the rest. `None` when
+/// `listed` is empty.
+fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<String> {
+    let (_, first) = listed.first()?;
+    let mut record = held
+        .and_then(|text| frontmatter(text.as_bytes()).ok().flatten())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_else(|| new_task(first));
+    record.insert("status".to_owned(), json!("open"));
+    let (mut entries, mut more) = held
+        .and_then(frontmatter_prose)
+        .map(entries_in)
+        .unwrap_or_default();
+    for (path, warning) in listed {
+        let path = path.to_string();
+        let message = warning.message.replace('\n', " ");
+        if let Some(entry) = entries.iter_mut().find(|(listed, _)| *listed == path) {
+            entry.1 = message;
+        } else if entries.len() < MAX_TASK_PATHS {
+            entries.push((path, message));
+        } else {
+            more += 1;
+        }
+    }
+    let mut prose = format!(
+        "\nBoard wrote these records although they fail `{}`.\n\n",
+        first.code
+    );
+    for (path, message) in &entries {
+        prose.push_str(&format!("- `{path}`: {message}\n"));
+    }
+    if more > 0 {
+        prose.push_str(&format!("\nand {more} more.\n"));
+    }
+    prose.push_str(&format!(
+        "\nTo fix each: {}. `board check <path>` says whether a record is clean; mark this task done once every record listed is.\n",
+        first.code.hint(&Fields {
+            path: None,
+            ..first.fields.clone()
+        })
+    ));
+    Some(render_frontmatter(&record, &prose))
+}
+
+/// The frontmatter of a new task for `warning`.
+fn new_task(warning: &Warning) -> Map<String, Value> {
+    let title = match &warning.record_type {
+        Some(record_type) => format!("Records of `{record_type}` fail `{}`", warning.code),
+        None => format!("Records with no record type fail `{}`", warning.code),
+    };
+    let mut record = Map::new();
+    record.insert("$type".to_owned(), json!(TASK_TYPE));
+    record.insert("title".to_owned(), json!(title));
+    record.insert("status".to_owned(), json!("open"));
+    record
+}
+
+/// The paths a task's `prose` lists, each with its message, and the count
+/// of the rest.
+fn entries_in(prose: &str) -> (Vec<(String, String)>, usize) {
+    let mut entries = Vec::new();
+    let mut more = 0;
+    for line in prose.lines() {
+        if let Some(rest) = line.strip_prefix("- `")
+            && let Some((path, message)) = rest.split_once("`: ")
+        {
+            entries.push((path.to_owned(), message.to_owned()));
+        } else if let Some(count) = (line.strip_prefix("and "))
+            .and_then(|rest| rest.strip_suffix(" more."))
+            .and_then(|count| count.parse().ok())
+        {
+            more = count;
+        }
+    }
+    (entries, more)
+}

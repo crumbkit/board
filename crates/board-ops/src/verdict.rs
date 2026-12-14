@@ -3,7 +3,7 @@
 //! (docs/architecture.md, Records).
 
 use board_model::{
-    ATTACHMENT_TYPE, Attachment, CONFIG_TYPE, CONFLICT_TYPE, Classified, Code, Conflict, Content,
+    ATTACHMENT_TYPE, Attachment, is_config_type, CONFLICT_TYPE, Classified, Code, Conflict, Content,
     FOREIGN_TYPE, Fields, ForeignRecord, MANIFEST_TYPE, REPOSITORY_TYPE, Reading, RecordType,
     RepositoryError, RepositoryRecord,
 };
@@ -123,7 +123,7 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
         Content::Schema { value } => Ok(Some(Schema::compile(value.clone())?)),
         Content::Record {
             record_type, value, ..
-        } if record_type.as_str() == CONFIG_TYPE => Config::from_value(value)
+        } if is_config_type(record_type.as_str()) => Config::from_value(value)
             .map(|_| None)
             .ok_or(Fault::Code(Code::ConfigInvalid)),
         Content::Record {

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use board_model::{
-    CONFIG_TYPE, Classified, Code, Content, Fields, LogicalPath, Object, ObjectId, PluginName,
-    Source, Types, classify,
+    Classified, Code, Content, Fields, LogicalPath, Object, ObjectId, PluginName,
+    Source, Types, classify, is_config_type,
 };
 use board_tree::{Checkout, GitError, Repositories, Repository, ResolveError, latest};
 use serde::Deserialize;
@@ -20,7 +20,7 @@ use crate::id::CONFIG_FILE;
 use crate::trace::Trace;
 use crate::version::{MinBoard, Running};
 
-/// `.board/board.json`, a `board/config/v1` record.
+/// `.board/board.json`, a `board/config/v1` or `board/config/v2` record.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -41,6 +41,36 @@ pub struct Config {
     /// a type (docs/architecture/records/typing.md).
     #[serde(default)]
     pub types: Types,
+    /// The codes this board keeps as refusals although Board would write
+    /// the record and warn (docs/architecture/writes.md, Warnings). Only a
+    /// `board/config/v2` holds it.
+    #[serde(default)]
+    pub refuse: Vec<Refuse>,
+}
+
+/// One entry of a board's `refuse` list: a code, and the patterns of the
+/// physical paths it refuses at, or every path when it has none.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Refuse {
+    pub code: Named,
+    #[serde(default)]
+    pub paths: Option<Vec<board_model::Glob>>,
+}
+
+/// A code as `refuse` names it, which must be one of Board's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Named(pub Code);
+
+impl TryFrom<String> for Named {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        Code::parse(&text)
+            .map(Self)
+            .ok_or_else(|| format!("{text:?} is not one of Board's codes"))
+    }
 }
 
 /// The object store a board uploads large and binary files to.
@@ -71,10 +101,23 @@ impl Config {
         self.min_board.as_ref().and_then(MinBoard::board_id)
     }
 
-    /// The configuration a parsed `board/config/v1` record holds. A plugin
-    /// enabled twice is refused.
+    /// Whether `refuse` keeps `code` a refusal at the physical `path`.
+    pub fn refuses(&self, code: Code, path: &str) -> bool {
+        self.refuse.iter().any(|entry| {
+            entry.code.0 == code
+                && (entry.paths.as_ref())
+                    .is_none_or(|paths| paths.iter().any(|glob| glob.matches(path)))
+        })
+    }
+
+    /// The configuration a parsed `board/config/v1` or `board/config/v2`
+    /// record holds. A plugin enabled twice is refused, and so is a
+    /// `refuse` list in a v1 record.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
         let config = Self::deserialize(value).ok()?;
+        if value["$type"] == board_model::CONFIG_TYPE && !config.refuse.is_empty() {
+            return None;
+        }
         let mut plugins: Vec<&PluginName> = config.plugins.iter().collect();
         plugins.sort();
         plugins.dedup();
@@ -109,6 +152,12 @@ pub struct Board {
     /// Whether a put drops each field its schema does not name: see
     /// [`Board::drop_unnamed_fields`].
     pub(crate) drops_unnamed_fields: bool,
+    /// Whether a put refuses what it would otherwise write with a warning:
+    /// see [`Board::put_strictly`].
+    pub(crate) strict: bool,
+    /// The most lines of a batch one commit holds: [`crate::MAX_BATCH_LINES`],
+    /// or fewer in a test.
+    pub(crate) batch_part: usize,
     /// Runs before each attempt to move HEAD for a put's commit. Nothing in
     /// production; a test uses it to move HEAD at that moment.
     pub(crate) between: Between,
@@ -202,6 +251,8 @@ impl Board {
             bulk: None,
             traced: None,
             drops_unnamed_fields: false,
+            strict: false,
+            batch_part: crate::MAX_BATCH_LINES,
             between: Between::default(),
             cache: None,
             credentials: None,
@@ -420,7 +471,7 @@ fn config_types(path: &str, bytes: &[u8]) -> Option<Types> {
                 record_type, value, ..
             },
             code: None,
-        } if record_type.as_str() == CONFIG_TYPE => Some(Config::from_value(&value)?.types),
+        } if is_config_type(record_type.as_str()) => Some(Config::from_value(&value)?.types),
         _ => None,
     }
 }
@@ -450,7 +501,7 @@ pub(crate) fn config_file(
                 record_type, value, ..
             },
             code: None,
-        } if record_type.as_str() == CONFIG_TYPE => Config::from_value(&value)
+        } if is_config_type(record_type.as_str()) => Config::from_value(&value)
             .map(|config| (contents.blob, value, config))
             .ok_or(None),
         _ => Err(None),

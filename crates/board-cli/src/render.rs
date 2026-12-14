@@ -160,9 +160,13 @@ pub(crate) const INIT: Document<Answer> = prose(
     "init-report",
     "Where the board is, and whether init made it.",
 );
-const PUT: Document<Answer> = prose(
+/// The put report is at version 3: each write's `degraded` gave way to a
+/// `warnings` list.
+const PUT: Document<Answer> = Document::new(
+    "board",
     "put-report",
-    "What each write wrote or removed, and its commit.",
+    3,
+    "What each write wrote or removed, the warnings it carries, and its commit.",
 );
 const ENABLE: Document<Answer> = prose("plugin-enable-report", "What enabling a plugin wrote.");
 const MOUNT_UPDATE: Document<Answer> =

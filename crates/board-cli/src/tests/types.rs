@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_types::{
-    Content, Degraded, Dropped, Excerpt, Failure, FailureSchema, FieldValue, File, Label, Location,
-    Pointer, Printed, PutReport, Recovery, Related, Removed, Report, Severity, Warning, Write,
+    Content, Dropped, Excerpt, Failure, FailureSchema, FieldValue, File, Label, Location,
+    Pointer, Printed, PutReport, Recovery, Related, Removed, Report, Severity, Warning, Write, WriteWarning,
 };
 
 use super::*;
@@ -190,15 +190,16 @@ fn each_document_board_types_writes_is_admitted_by_its_schema_and_one_lacking_a_
             }],
             writes: vec![Write {
                 blob: "350ab0b8b289baeaf217fc2914e660f59ee25faf".to_owned(),
-                degraded: Some(Degraded {
-                    code: "board::ref::dangling".to_owned(),
-                    failures: 1,
-                    pointer: Some("/see".to_owned()),
-                    reason: "nothing is at /x".to_owned(),
-                }),
                 display: "/lib/tasks/a".to_owned(),
                 location: mounted(),
                 previous: None,
+                warnings: vec![WriteWarning {
+                    code: "board::record::invalid".to_owned(),
+                    fields: vec!["/title".to_owned()],
+                    message: "the record for /lib/tasks/a fails its schema".to_owned(),
+                    pointer: Some("/title".to_owned()),
+                    task: Some("/tasks/board-record-invalid-lr-task-v1.md".to_owned()),
+                }],
             }],
         },
         failures: Some(every_recovery()),

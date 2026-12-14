@@ -188,6 +188,23 @@ def f(input):
     assert_eq!(serve(&twice, &Limits::default()).0.unwrap().writes.len(), 2);
 }
 
+#[test]
+fn a_strict_put_queues_a_line_that_asks_board_to_refuse_its_warnings_and_a_plain_put_does_not() {
+    let source = |strict: &str| {
+        format!("def f(input):\n    board.put('/schedules/a', {{'$type': 'schedules/schedule/v1'}}{strict})\n    return {{}}\n")
+    };
+    let strict = serve(&source(", strict = True"), &Limits::default()).0.unwrap();
+    assert_eq!(
+        strict.writes,
+        vec![json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1"}, "strict": true})]
+    );
+    let plain = serve(&source(", strict = False"), &Limits::default()).0.unwrap();
+    assert_eq!(
+        plain.writes,
+        vec![json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1"}})]
+    );
+}
+
 /// The line `board.absent` queues expects none, so Board refuses it while a
 /// file is there and never removes one. It names a path of any type, since
 /// it writes nothing, and no protected one.

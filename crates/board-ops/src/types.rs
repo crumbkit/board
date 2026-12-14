@@ -168,6 +168,7 @@ impl Board {
                 references: Vec::new(),
             },
             drops: crate::put::Drops::default(),
+            warnings: Vec::new(),
         })
     }
 }

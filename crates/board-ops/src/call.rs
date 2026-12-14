@@ -126,14 +126,17 @@ impl Board {
         Ok(report)
     }
 
-    /// The warning for each schema `chosen` ships that a newer Board wrote
-    /// the board's copy of, which the call runs against. A record Board
-    /// admits must be one the plugin's own schema admits, so any other
-    /// schema the board lacks or holds otherwise refuses the call.
+    /// The warning for each schema `chosen` ships that the board lacks,
+    /// holds otherwise, or holds as a newer Board wrote it, which the call
+    /// runs beside. A schema the board cannot read refuses the call, and so
+    /// does a code the board's `refuse` list names at the schema's path.
     fn schemas_held(&self, chosen: &Chosen) -> Result<Vec<String>, CallFailed> {
         let reader = &mut self.repository().reader();
-        let (newer, problems): (Vec<_>, Vec<_>) =
-            (self.problems(reader, &chosen.schemas).into_iter()).partition(SchemaProblem::warns);
+        let (newer, problems): (Vec<_>, Vec<_>) = (self.problems(reader, &chosen.schemas))
+            .into_iter()
+            .partition(|problem| {
+                problem.warns() && !self.config().refuses(problem.code, &problem.path)
+            });
         if let Some(problem) = problems.into_iter().next() {
             return Err(CallFailed::Schema {
                 plugin: chosen.manifest.name.clone(),

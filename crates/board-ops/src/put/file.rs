@@ -64,7 +64,8 @@ impl Board {
         let schemas = &mut Schemas::refreshing();
         let prepared = self.prepare_file(&lock, &mut view, schemas, path, expect, bytes)?;
         let message = format!("{BINARY_NAME} put {path}");
-        let prepared = schemas.beside(&lock, &mut view, vec![prepared])?;
+        let prepared = self.file_tasks(&lock, &mut view, schemas, vec![prepared]);
+        let prepared = schemas.beside(&lock, &mut view, prepared)?;
         self.write_all(lock, &prepared, &[], &message)
             .map_err(Failure::one)
     }
@@ -139,13 +140,15 @@ impl Board {
         let nul = std::str::from_utf8(bytes)
             .ok()
             .and_then(|text| text.find('\0'));
+        let target = view.file_target(path)?;
+        let mut warnings = Vec::new();
         if let Some(offset) = nul {
-            return Err(PutError::Nul {
+            let error = PutError::Nul {
                 path: path.clone(),
                 offset,
-            });
+            };
+            warnings.push(self.warned(error, &target.path, None)?);
         }
-        let target = view.file_target(path)?;
         // Read from where the file lands, as `check` reads it, and not from
         // a path through a link.
         let mut admitted = Admitted {
@@ -158,8 +161,14 @@ impl Board {
                 path: path.clone(),
                 refused,
             };
-            if let Some(record) = self.markdown_record(schemas, bytes) {
-                admitted = record.map_err(refused)?;
+            match self.markdown_record(schemas, bytes) {
+                Some(Ok(record)) => admitted = record,
+                Some(Err(record)) => {
+                    let record_type = (frontmatter(bytes).ok().flatten())
+                        .and_then(|value| value.get("$type")?.as_str()?.parse().ok());
+                    warnings.push(self.warned(refused(record), &target.path, record_type)?);
+                }
+                None => {}
             }
             if let Ok(landed) = format!("/{}", target.path).parse() {
                 admitted.references.extend(references(&landed, bytes));
@@ -174,6 +183,7 @@ impl Board {
             target,
             admitted,
             drops: Drops::default(),
+            warnings,
         })
     }
 

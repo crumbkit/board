@@ -246,9 +246,12 @@ tables and views, how a refresh decides what to redo, and `board query` and
 2. drops the fields its schema does not name
    ([records/drops.md](architecture/records/drops.md)) and checks it with the codes `check` uses: size and strict parse, `$type`,
    schema, validity, and that references parse. A reference need not resolve.
-   Input that is not one JSON object with a `$type` is `board::put::invalid`.
-   `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1` and `board/attachment/v1` are checked
-   as their own types;
+   Input that is not one JSON object is `board::put::invalid`.
+   `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1`, `board/config/v2` and `board/attachment/v1` are checked
+   as their own types. A record that fails a check whose class warns, such
+   as one with no `$type` or one its schema refuses, is written anyway with
+   a warning and a task, unless the put is strict
+   ([architecture/writes.md](architecture/writes.md), Warnings);
 3. resolves and checks the path, as architecture/paths.md says under Writes;
 4. with `--expect <blob>`, or `--expect none` for a new file, refuses with
    `board::put::stale` unless the target's current blob matches. Without
@@ -271,9 +274,9 @@ object, writes stdin as a file at its whole name. It takes steps 1, 3, 4, 5
 and 6, checks the size and frontmatter claiming a `$type`, and follows
 Markdown links for the report. A path that names a directory,
 or ends `.json`, which Board reads as a record, is `board::put::not_a_file`.
-Bytes that are UTF-8 are text, and text holding NUL is `board::put::nul`,
-whose hint gives the first NUL's byte offset; a file already in the tree that
-holds NUL is read as before.
+Bytes that are UTF-8 are text, and text holding NUL is written with the
+warning `board::put::nul`, whose hint gives the first NUL's byte offset; a
+file already in the tree that holds NUL is read as before.
 With a `store` in `.board/board.json`, a file over 1 MiB or not UTF-8 is
 uploaded under its digest and a `board/attachment/v1` record is written in
 its place, as [architecture/attachments.md](architecture/attachments.md)
@@ -283,7 +286,7 @@ says.
 folder when no folder is given, as
 [architecture/paths/writes.md](architecture/paths/writes.md) says.
 
-`board put --batch` reads at most 10,000 JSON Lines of `{path, expect,
+`board put --batch` reads JSON Lines of `{path, expect,
 record}`, `{path, expect, text}`, `{path, expect, remove}` or `{new, record}`, where `text` is written as a file, then
 takes the lock with the same wait; when no line parses, it is refused without the lock. A line
 holding both `record` and `text`, or neither and no `remove`, is `board::put::invalid`. A
@@ -293,14 +296,20 @@ takes no expect and is checked first: its type must be outside the reserved
 differs from the one the board holds is `board::schema::differs`; an equal schema
 is committed if HEAD lacks it, unless a symlink holds it. Every line is checked against one snapshot of
 the working tree, and every expect is compared before any write; two
-lines resolving to one file, one invalid line or one stale expect refuse the
+lines resolving to one file, one line refused or one stale expect refuse the
 whole batch, listing each failing line with its code, as
-[architecture/errors.md](architecture/errors.md) describes. Writes go in input
-order, then one commit.
+[architecture/errors.md](architecture/errors.md) describes. A line that
+only warns is written. A line may hold `"strict": true`, which refuses it
+where Board would write it with a warning. Writes go in input
+order, then one commit for each 10,000 lines: a longer batch lands in
+several commits, and a part refused leaves the parts before it committed.
+`put --strict` refuses a batch over 10,000 lines.
 
-The report is `board/put-report/v2`, whose `data` holds `writes`, each with its Location, display
-path, `previous` blob (null for a new file), `blob` and `degraded` (as `check`
-reports it, or null); and `commit` (null when none was made).
+The report is `board/put-report/v3`, whose `data` holds `writes`, each with its Location, display
+path, `previous` blob (null for a new file), `blob` and `warnings` (each
+warning's `code`, `message`, `fields`, `pointer` and the `task` it filed or
+null, and last what `check` finds wrong with the written record, as it
+reports it); and `commit` (null when none was made).
 
 `board rm <path>` removes one file, or with `-r` every file beneath a
 directory, and commits the removal, and a

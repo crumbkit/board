@@ -41,7 +41,7 @@ impl Board {
 
     /// The type of the record `bytes` and the folder its schema declares.
     /// The record is checked first, after a command-line put's drops, as the put that follows checks it, so one that no put admits
-    /// keeps its code. Known cost: the put that follows drops and checks the
+    /// or writes with a warning keeps its code. Known cost: the put that follows drops and checks the
     /// record and compiles its schema again under its lock, because each
     /// name it draws takes the lock afresh.
     fn declared(&self, bytes: &[u8]) -> Result<(RecordType, String), PutError> {
@@ -55,8 +55,16 @@ impl Board {
             }
             _ => None,
         };
-        (self.admit(&mut schemas, classified))
-            .map_err(|fault| unplaced(applied.refused(fault.into())))?;
+        // A record that only warns is placed, and the put that follows
+        // writes it with its warning, or refuses it under the board's
+        // `refuse` list once it knows the path.
+        // A record with no type name has no folder, so it keeps its code.
+        if let Err(fault) = self.admit(&mut schemas, classified) {
+            let refused = applied.refused(fault.into());
+            if self.strict || !refused.warns() || record_type.is_none() {
+                return Err(unplaced(refused));
+            }
+        }
         let record_type =
             record_type.expect("`admit` refuses every content but a record or a pointer");
         let declared = (schemas.held.get(&record_type))

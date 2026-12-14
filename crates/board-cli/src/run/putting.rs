@@ -62,12 +62,12 @@ pub(crate) struct Putting {
 }
 
 /// How `put` checks a record: as given with `--strict`, or after
-/// dropping fields.
+/// dropping fields and writing what fails a check with a warning.
 #[derive(Debug, clap::Args)]
 pub(crate) struct Checking {
-    /// Drop no field, and refuse what the schema refuses.
+    /// Drop no field, and refuse what a check would otherwise write with a warning.
     ///
-    /// Without it, a field the record's schema does not name is dropped with a warning.
+    /// Without it, a field the record's schema does not name is dropped with a warning, and a record that fails its schema, has none or has no `$type` is written with a warning and a task.
     #[arg(long)]
     pub(crate) strict: bool,
 }

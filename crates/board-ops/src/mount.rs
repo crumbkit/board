@@ -171,6 +171,7 @@ impl Board {
             target,
             admitted,
             drops: crate::put::Drops::default(),
+            warnings: Vec::new(),
         };
         self.write_all(lock, &[prepared], &[], message)
             .map_err(|failure| match failure {

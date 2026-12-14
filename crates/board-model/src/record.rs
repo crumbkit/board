@@ -17,8 +17,17 @@ use crate::json::{JsonError, parse_commented_json, parse_json};
 use crate::pointer::{POINTER_TYPE, Pointer, pointer_from_value};
 use crate::repo::{REPO_TYPE, REPOSITORY_TYPE};
 
-/// The `$type` of `.board/board.json`.
+/// The `$type` of `.board/board.json` that `board init` writes.
 pub const CONFIG_TYPE: &str = "board/config/v1";
+
+/// The `$type` of a `.board/board.json` that may hold a `refuse` list.
+/// Board reads a v1 configuration as a v2 one with an empty list.
+pub const CONFIG_V2_TYPE: &str = "board/config/v2";
+
+/// Whether `text` is a `$type` of `.board/board.json`.
+pub fn is_config_type(text: &str) -> bool {
+    matches!(text, CONFIG_TYPE | CONFIG_V2_TYPE)
+}
 
 /// The `$type` of a plugin's `plugin.json`.
 pub const MANIFEST_TYPE: &str = "board/plugin-manifest/v1";
@@ -63,6 +72,7 @@ impl RecordType {
         matches!(
             self.0.as_str(),
             CONFIG_TYPE
+                | CONFIG_V2_TYPE
                 | MANIFEST_TYPE
                 | PLUGIN_TYPE
                 | ATTACHMENT_TYPE

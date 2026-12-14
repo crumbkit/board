@@ -39,8 +39,8 @@ pointer is rewritten with `--expect` set to its own blob, and committed when
 the root sets `commit_on_put`, with the message `board put <path>`, or the
 batch's.
 
-The report is `board/put-report/v2`. The write's Location is in the new pinned
-commit, `previous` is the blob at the old pin, and `degraded` resolves the
+The report is `board/put-report/v3`. The write's Location is in the new pinned
+commit, `previous` is the blob at the old pin, and the last of `warnings` resolves the
 record's references in the mounted board at the new pin, as the root now sees
 it. A reference to a file only in the mounted working tree is dangling.
 
@@ -121,3 +121,57 @@ Every write that reaches `Board::write_all` is checked for credentials
 with gitleaks before it is staged, and a finding refuses it with
 `board::put::credential`; [credentials/scan.md](writes/credentials/scan.md)
 says how.
+
+# Warnings
+
+A check whose class warns does not refuse a write: the put writes the
+record or file, returns the warning in `warnings`, prints
+`warning: <code>: <message> (task <path>)` on stderr, and exits 0.
+[errors.md](errors.md) names each code's class: harmful, cannot write,
+refuses, or warns. These checks warn:
+
+- a record of a user's type that its schema refuses (`board::record::invalid`),
+  or that holds a reference that is not a path (`board::ref::malformed`);
+- a record whose type has no schema, or whose schema cannot be read or does
+  not compile (`board::record::unknown_type`, `board::repo::unreadable`,
+  `board::schema::invalid`), outside the `board` namespace;
+- a JSON object with no `$type` (`board::put::invalid`), or a `$type` that is
+  not a type name (`board::record::bad_type`);
+- a plugin manifest or a repository record that does not read
+  (`board::plugin::bad_manifest`, the `board::repo::` record codes);
+- a Markdown file whose frontmatter fails as a record does, and text holding
+  NUL (`board::put::nul`).
+
+A plugin call that finds the board lacks a schema the plugin ships, or holds
+a different copy, runs and warns with `board::plugin::schema_missing` or
+`board::plugin::schema_differs`.
+
+## Tasks
+
+Each warned write files one `tasks/task/v3` at
+`/tasks/board-<area>-<reason>-<type>.md` in the board it writes, in the same
+commit, when that board holds the `tasks/task/v3` schema; otherwise it only
+warns. `<type>` is the record's type with `-` for `/`, or `untyped`. A later
+warned write of the same code and type adds its path to the same task, which
+lists up to 50 paths, each with its message, then "and N more", and is set
+open again. Nothing closes the task; mark it done once `board check` shows
+each path clean.
+
+## Making a check refuse
+
+`put --strict`, a batch line's `"strict": true` and `board.put(..., strict =
+True)` in a plugin refuse a write that would warn, with the code and
+message of the warning. A board makes a code refuse for every writer by
+listing it in `refuse` in `.board/board.json`, which needs
+`board/config/v2`:
+
+```json
+{"$type": "board/config/v2", "refuse": [{"code": "board::record::invalid", "paths": ["tasks/*"]}]}
+```
+
+Each entry names a code and, optionally, `paths`: patterns over the
+physical paths from the board's root, as `types` takes them. An entry with
+no `paths` refuses the code everywhere. A code Board does not know, or a
+`refuse` list in a `board/config/v1`, makes the configuration
+`board::config::invalid`. Board reads a v1 configuration as a v2 with no
+`refuse` list. A plugin cannot write `.board/` (`board::settings::from_plugin`).

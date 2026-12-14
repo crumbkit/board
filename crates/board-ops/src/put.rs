@@ -32,6 +32,7 @@ mod echo;
 mod refreshing;
 mod report;
 mod trailer;
+mod warn;
 pub use bulk::Bulk;
 pub use credential::{Credential, Credentials, shown_output};
 pub use drops::Dropped;
@@ -40,6 +41,7 @@ pub use echo::Redacted;
 pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
 pub use trailer::PluginTrailer;
+pub use warn::{MAX_TASK_PATHS, TASK_TYPE, Warning};
 
 // owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
 /// What a put expects to find where it writes.
@@ -64,6 +66,8 @@ pub(crate) struct Prepared {
     pub(crate) admitted: Admitted,
     /// What a command-line put dropped from the record.
     pub(crate) drops: Drops,
+    /// What a check found wrong with what is written anyway.
+    pub(crate) warnings: Vec<Warning>,
 }
 
 /// A working-tree file a put removes, only if it still holds `blob`.
@@ -217,7 +221,8 @@ impl Board {
             prepared => prepared?,
         };
         let message = format!("{BINARY_NAME} put {path}");
-        let prepared = schemas.beside(&lock, &mut view, vec![prepared])?;
+        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, vec![prepared]);
+        let prepared = schemas.beside(&lock, &mut view, prepared)?;
         self.write_all(lock, &prepared, &[], &message)
             .map_err(Failure::one)
     }
@@ -252,6 +257,7 @@ impl Board {
         let admitted = (self.check_record(schemas, &applied.bytes))
             .map_err(|refused| applied.refused(refused));
         let pointer = admitted.as_ref().is_ok_and(|admitted| admitted.pointer);
+        let mut warnings = Vec::new();
         // A record through a mount is checked against the mounted board's
         // schemas, so the mount is named before this board's verdict.
         let target = match view.target(path, pointer) {
@@ -262,8 +268,25 @@ impl Board {
             path: path.clone(),
             refused,
         };
-        let admitted = admitted.map_err(refuse)?;
         let target = target?;
+        let admitted = match admitted {
+            Ok(admitted) => admitted,
+            Err(refused) => {
+                let error = refuse(refused);
+                // A refusal that warns follows a parse, so the bytes parse.
+                let Ok(value) = parse_json(&applied.bytes) else {
+                    return Err(error);
+                };
+                let record_type = (value.get("$type").and_then(serde_json::Value::as_str))
+                    .and_then(|text| text.parse().ok());
+                warnings.push(self.warned(error, &target.path, record_type)?);
+                Admitted {
+                    value,
+                    pointer: false,
+                    references: Vec::new(),
+                }
+            }
+        };
         let canonical = canonical_json(&admitted.value).into_bytes();
         let change = Change::Put(&admitted, Shape::Record);
         self.gate(&target, change)?;
@@ -274,6 +297,7 @@ impl Board {
             target,
             admitted,
             drops: applied.drops,
+            warnings,
         })
     }
 
@@ -356,6 +380,7 @@ impl Board {
                 previous,
                 blob,
                 degraded: None,
+                warnings: item.warnings.clone(),
                 temporary: temporary_repo(&item.admitted),
             });
         }
@@ -550,7 +575,7 @@ pub enum PutError {
     /// The referrers of a removal could not be found.
     #[error(transparent)]
     Refs(Box<RefsError>),
-    #[error("a batch holds more than {MAX_BATCH_LINES} lines")]
+    #[error("a strict batch holds more than {MAX_BATCH_LINES} lines, which one commit takes")]
     TooManyLines,
     #[error("{path} cannot be written: {bytes} bytes is over {MAX_RECORD_BYTES}")]
     TooLarge { path: LogicalPath, bytes: usize },
@@ -620,6 +645,10 @@ pub enum PutError {
     /// The credential scan could not finish.
     #[error("the credential scan could not finish, so nothing is written: {why}")]
     Unscanned { why: String },
+    /// A line of a batch that asks to be strict, refused for what Board
+    /// would otherwise write with this warning.
+    #[error("{}", .0.message)]
+    Strict(Box<Warning>),
     /// Another refusal whose text held a span gitleaks flags, shown with
     /// `*` in its place (`Board::echoless`).
     #[error("{}", .0.message)]
@@ -665,6 +694,7 @@ impl PutError {
             Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
             Self::Unscanned { .. } => Code::PutUnscanned,
             Self::Redacted(shown) => shown.code,
+            Self::Strict(warning) => warning.code,
         }
     }
 
@@ -726,6 +756,7 @@ impl PutError {
                 ..Fields::at(&found.path)
             },
             Self::Redacted(shown) => shown.fields.clone(),
+            Self::Strict(warning) => warning.fields.clone(),
             Self::HeadMoved { .. }
             | Self::Unscanned { .. }
             | Self::NamedCredential { .. }

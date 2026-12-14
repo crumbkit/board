@@ -1,0 +1,307 @@
+//! A put writes a record that fails a check whose class warns, returns the
+//! warning and files one task for it; a strict put, or a board whose
+//! `refuse` list names the code, refuses it as before. A check whose class
+//! is harmful refuses whatever the setting.
+
+use board_model::Code;
+use board_scenario::{Item, Scenario};
+
+use super::{board, file, path};
+use crate::put::{Expect, PutError, PutReport};
+use crate::tests::{open, task};
+
+/// The schema Board files warned writes' tasks with, as the tasks plugin
+/// ships it.
+const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
+
+/// The put test board, holding the task schema a warned write files with.
+fn tasked() -> Scenario {
+    let scenario = board();
+    scenario.write(
+        ".board/types/tasks/task/v3.schema.json",
+        Item::File(TASK_V3),
+    );
+    scenario
+}
+
+/// The board in `scenario` with `.board/board.json` holding `config`.
+fn configured(scenario: &Scenario, config: &str) {
+    scenario.write(".board/board.json", Item::File(config));
+}
+
+fn put(scenario: &Scenario, at: &str, record: &str) -> Result<PutReport, PutError> {
+    open(scenario).put(&path(at), Expect::Any, record.as_bytes())
+}
+
+/// How many commits HEAD reaches, 0 before the first.
+fn commits(scenario: &Scenario) -> usize {
+    scenario.head().map_or(0, |_| scenario.history().len())
+}
+
+fn task_text(scenario: &Scenario, name: &str) -> String {
+    String::from_utf8(file(scenario, &format!("tasks/{name}")).unwrap_or_default()).unwrap()
+}
+
+/// Each warn-class record, the code it warns with and the task it files.
+const WARNED: [(&str, Code, &str); 4] = [
+    (
+        r#"{"$type": "lr/task/v1"}"#,
+        Code::RecordInvalid,
+        "board-record-invalid-lr-task-v1.md",
+    ),
+    (
+        r#"{"$type": "lr/none/v1", "title": "t"}"#,
+        Code::RecordUnknownType,
+        "board-record-unknown-type-lr-none-v1.md",
+    ),
+    (
+        r#"{"title": "no type"}"#,
+        Code::PutInvalid,
+        "board-put-invalid-untyped.md",
+    ),
+    (
+        r#"{"$type": "Not A Type"}"#,
+        Code::RecordBadType,
+        "board-record-bad-type-untyped.md",
+    ),
+];
+
+#[test]
+fn each_warn_class_record_is_written_with_a_warning_and_one_task_and_a_valid_twin_carries_none() {
+    for (record, code, name) in WARNED {
+        let scenario = tasked();
+        let report = put(&scenario, "/notes/a", record).unwrap();
+        assert!(
+            file(&scenario, "notes/a.json").is_some(),
+            "{code}: the record is written"
+        );
+        let warnings = &report.writes[0].warnings;
+        assert_eq!(warnings.len(), 1, "{code}: {warnings:?}");
+        assert_eq!(warnings[0].code, code);
+        let task = format!("/tasks/{name}");
+        assert_eq!(warnings[0].task.as_ref().map(ToString::to_string), Some(task));
+        let text = task_text(&scenario, name);
+        assert!(text.starts_with("---\n$type: \"tasks/task/v3\"\n"), "{text}");
+        assert!(text.contains("status: \"open\""), "{text}");
+        assert!(text.contains(&format!("- `/notes/a`: {}", warnings[0].message)), "{text}");
+        assert!(text.contains(&format!("fail `{code}`")), "{text}");
+    }
+    let scenario = tasked();
+    let report = put(&scenario, "/notes/a", &task("")).unwrap();
+    assert_eq!(report.writes[0].warnings, []);
+    assert_eq!(report.writes.len(), 1, "a clean write files no task");
+}
+
+#[test]
+fn a_strict_put_refuses_each_warn_class_record_and_writes_nothing() {
+    for (record, code, name) in WARNED {
+        let scenario = tasked();
+        let mut board = open(&scenario);
+        board.put_strictly();
+        let refused = board
+            .put(&path("/notes/a"), Expect::Any, record.as_bytes())
+            .unwrap_err();
+        assert_eq!(refused.code(), code);
+        assert_eq!(file(&scenario, "notes/a.json"), None);
+        assert_eq!(file(&scenario, &format!("tasks/{name}")), None);
+    }
+}
+
+#[test]
+fn a_code_in_the_refuse_list_refuses_where_its_paths_match_and_warns_elsewhere() {
+    let scenario = tasked();
+    configured(
+        &scenario,
+        r#"{"$type": "board/config/v2", "commit_on_put": false,
+            "refuse": [{"code": "board::record::invalid", "paths": ["notes/*"]}, {"code": "board::put::invalid"}]}"#,
+    );
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let refused = put(&scenario, "/notes/a", invalid).unwrap_err();
+    assert_eq!(refused.code(), Code::RecordInvalid);
+    assert_eq!(file(&scenario, "notes/a.json"), None);
+    let elsewhere = put(&scenario, "/other/a", invalid).unwrap();
+    assert_eq!(elsewhere.writes[0].warnings[0].code, Code::RecordInvalid);
+    let untyped = put(&scenario, "/other/b", r#"{"title": "x"}"#).unwrap_err();
+    assert_eq!(untyped.code(), Code::PutInvalid, "no paths refuses everywhere");
+}
+
+#[test]
+fn a_v1_config_reads_with_no_refuse_list_and_one_that_holds_one_or_names_an_unknown_code_is_invalid()
+ {
+    let scenario = tasked();
+    configured(&scenario, r#"{"$type": "board/config/v1", "commit_on_put": false}"#);
+    assert_eq!(open(&scenario).config().refuse, []);
+    configured(&scenario, r#"{"$type": "board/config/v2", "refuse": []}"#);
+    assert_eq!(open(&scenario).config().refuse, []);
+    for config in [
+        r#"{"$type": "board/config/v1", "refuse": [{"code": "board::record::invalid"}]}"#,
+        r#"{"$type": "board/config/v2", "refuse": [{"code": "board::no::such"}]}"#,
+        r#"{"$type": "board/config/v2", "refuse": [{"code": "board::record::invalid", "other": 1}]}"#,
+    ] {
+        configured(&scenario, config);
+        let refused = crate::Board::open(scenario.workdir(), None).unwrap_err();
+        assert_eq!(refused.code(), Code::ConfigInvalid, "{config}");
+    }
+}
+
+#[test]
+fn a_second_warned_write_extends_the_same_task_and_a_listed_path_is_listed_once() {
+    let scenario = tasked();
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    put(&scenario, "/notes/a", invalid).unwrap();
+    put(&scenario, "/notes/b", invalid).unwrap();
+    put(&scenario, "/notes/a", r#"{"$type": "lr/task/v1", "title": 1}"#).unwrap();
+    let text = task_text(&scenario, "board-record-invalid-lr-task-v1.md");
+    assert_eq!(text.matches("- `/notes/a`:").count(), 1, "{text}");
+    assert_eq!(text.matches("- `/notes/b`:").count(), 1, "{text}");
+    assert!(text.contains("\"/title\""), "the newer message replaces the older: {text}");
+}
+
+#[test]
+fn a_task_lists_at_most_fifty_paths_and_counts_the_rest() {
+    let scenario = tasked();
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let lines: String = (0..crate::MAX_TASK_PATHS + 3)
+        .map(|at| format!(r#"{{"path": "/notes/{at}", "record": {invalid}}}"#) + "\n")
+        .collect();
+    open(&scenario).put_batch(&mut lines.as_bytes()).unwrap();
+    let text = task_text(&scenario, "board-record-invalid-lr-task-v1.md");
+    assert_eq!(text.matches("\n- `").count(), crate::MAX_TASK_PATHS, "{text}");
+    assert!(text.contains("\nand 3 more.\n"), "{text}");
+    put(&scenario, "/notes/more", invalid).unwrap();
+    let text = task_text(&scenario, "board-record-invalid-lr-task-v1.md");
+    assert!(text.contains("\nand 4 more.\n"), "{text}");
+}
+
+#[test]
+fn without_the_task_schema_a_warned_write_warns_and_files_no_task() {
+    let scenario = board();
+    let report = put(&scenario, "/notes/a", r#"{"$type": "lr/task/v1"}"#).unwrap();
+    assert_eq!(report.writes.len(), 1);
+    assert_eq!(report.writes[0].warnings[0].code, Code::RecordInvalid);
+    assert_eq!(report.writes[0].warnings[0].task, None);
+    assert!(!scenario.workdir().join("tasks").exists());
+}
+
+#[test]
+fn a_harmful_check_still_refuses_and_its_twin_is_written() {
+    let scenario = tasked();
+    for (record, code) in [
+        (r#"{"$type": "board/nope/v1"}"#, Code::RecordUnknownType),
+        (r#"{"$type": "board/config/v1", "commit_on_put": 1}"#, Code::ConfigInvalid),
+        (r#"{"a": 1, "a": 2}"#, Code::JsonDuplicateKey),
+        ("[1]", Code::PutInvalid),
+    ] {
+        let refused = put(&scenario, "/notes/a", record).unwrap_err();
+        assert_eq!(refused.code(), code, "{record}");
+        assert_eq!(file(&scenario, "notes/a.json"), None, "{record}");
+    }
+    assert!(put(&scenario, "/notes/a", &task("")).is_ok());
+}
+
+#[test]
+fn a_warned_record_and_its_task_land_in_one_commit() {
+    let scenario = super::committing();
+    scenario.write(
+        ".board/types/tasks/task/v3.schema.json",
+        Item::File(TASK_V3),
+    );
+    let before = commits(&scenario);
+    let report = put(&scenario, "/notes/a", r#"{"$type": "lr/task/v1"}"#).unwrap();
+    assert_eq!(commits(&scenario), before + 1);
+    let head = scenario.head().unwrap();
+    assert_eq!(Some(head.id), report.commit);
+    let index = scenario.index();
+    assert!(index.contains_key("notes/a.json"));
+    assert!(index.contains_key("tasks/board-record-invalid-lr-task-v1.md"));
+}
+
+#[test]
+fn a_batch_refused_at_write_time_writes_neither_its_warned_record_nor_the_task() {
+    let scenario = tasked();
+    put(&scenario, "/notes/b", &task("")).unwrap();
+    let other = "0".repeat(40);
+    let input = format!(
+        "{{\"path\": \"/notes/a\", \"record\": {{\"$type\": \"lr/task/v1\"}}}}\n\
+         {{\"path\": \"/notes/b\", \"expect\": \"{other}\", \"record\": {}}}\n",
+        task("")
+    );
+    let refused = open(&scenario).put_batch(&mut input.as_bytes()).unwrap_err();
+    assert_eq!(refused.code(), Code::PutStale);
+    assert_eq!(file(&scenario, "notes/a.json"), None);
+    assert_eq!(file(&scenario, "tasks/board-record-invalid-lr-task-v1.md"), None);
+}
+
+#[test]
+fn a_batch_writes_every_line_when_one_warns_and_a_strict_line_or_a_harmful_line_refuses_it() {
+    let scenario = tasked();
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let input = format!(
+        "{{\"path\": \"/notes/a\", \"record\": {}}}\n{{\"path\": \"/notes/b\", \"record\": {invalid}}}\n",
+        task("")
+    );
+    let report = open(&scenario).put_batch(&mut input.as_bytes()).unwrap();
+    assert_eq!(report.writes[0].warnings, []);
+    assert_eq!(report.writes[1].warnings[0].code, Code::RecordInvalid);
+    assert!(file(&scenario, "notes/b.json").is_some());
+    let strict = format!(r#"{{"path": "/notes/c", "strict": true, "record": {invalid}}}"#) + "\n";
+    let refused = open(&scenario).put_batch(&mut strict.as_bytes()).unwrap_err();
+    assert_eq!(refused.code(), Code::PutInvalid);
+    let PutError::Batch { refusals, .. } = refused else {
+        panic!("a batch refusal");
+    };
+    assert_eq!((refusals[0].line, refusals[0].code), (1, Code::RecordInvalid));
+    assert_eq!(file(&scenario, "notes/c.json"), None);
+    let harmful = format!(
+        "{{\"path\": \"/notes/d\", \"record\": {invalid}}}\n{{\"path\": \"/notes/e\", \"record\": {{\"$type\": \"board/nope/v1\"}}}}\n"
+    );
+    assert!(open(&scenario).put_batch(&mut harmful.as_bytes()).is_err());
+    assert_eq!(file(&scenario, "notes/d.json"), None);
+}
+
+#[test]
+fn a_batch_over_its_line_cap_lands_in_several_commits_and_a_strict_one_is_refused() {
+    let scenario = super::committing();
+    let lines: String = (0..5)
+        .map(|at| format!(r#"{{"path": "/notes/{at}", "record": {}}}"#, task("")) + "\n")
+        .collect();
+    let before = commits(&scenario);
+    let mut board = open(&scenario);
+    board.batch_part = 2;
+    let report = board.put_batch(&mut lines.as_bytes()).unwrap();
+    assert_eq!(report.writes.len(), 5);
+    assert_eq!(commits(&scenario), before + 3);
+    assert_eq!(report.commit, scenario.head().map(|head| head.id));
+    let mut strict = open(&scenario);
+    strict.batch_part = 2;
+    strict.put_strictly();
+    let refused = strict.put_batch(&mut lines.as_bytes()).unwrap_err();
+    assert!(matches!(refused, PutError::TooManyLines));
+}
+
+#[test]
+fn a_file_holding_nul_is_written_with_a_warning_and_refused_when_strict() {
+    let scenario = tasked();
+    let report = open(&scenario)
+        .put_file(&path("/notes/a.txt"), Expect::Any, b"a\0b")
+        .unwrap();
+    assert_eq!(report.writes[0].warnings[0].code, Code::PutNul);
+    assert_eq!(report.writes[0].warnings[0].task.as_ref().map(ToString::to_string), Some("/tasks/board-put-nul-untyped.md".to_owned()));
+    let mut strict = open(&scenario);
+    strict.put_strictly();
+    let refused = strict
+        .put_file(&path("/notes/b.txt"), Expect::Any, b"a\0b")
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::PutNul);
+}
+
+#[test]
+fn a_markdown_file_whose_frontmatter_fails_its_schema_is_written_with_a_warning() {
+    let scenario = tasked();
+    let text = "---\n$type: \"lr/task/v1\"\n---\nbody\n";
+    let report = open(&scenario)
+        .put_file(&path("/notes/a.md"), Expect::Any, text.as_bytes())
+        .unwrap();
+    assert_eq!(report.writes[0].warnings[0].code, Code::RecordInvalid);
+    assert_eq!(file(&scenario, "notes/a.md").unwrap(), text.as_bytes());
+}

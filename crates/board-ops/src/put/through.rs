@@ -90,6 +90,7 @@ impl Board {
         mounted.bulk.clone_from(&self.bulk);
         mounted.traced.clone_from(&self.traced);
         mounted.drops_unnamed_fields = self.drops_unnamed_fields;
+        mounted.strict = self.strict;
         // The mounted board refreshes the schemas of the built-in plugins
         // it enables, as a put made in it would.
         mounted.built_in = self.built_in;
@@ -145,6 +146,7 @@ impl Board {
                 previous,
                 blob,
                 degraded: mounted.degraded((resolve, root), item, &crossing.inside.path),
+                warnings: item.warnings.clone(),
                 temporary: None,
             });
         }
@@ -256,6 +258,7 @@ impl Board {
         } else {
             // The refreshed schemas follow the items that cross, which
             // `crossed` pairs with by position, so the report leaves them out.
+            prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared);
             prepared = schemas.beside(&lock, &mut view, prepared)?;
             self.write_all(lock, &prepared, &[], &message)
                 .map_err(Failure::one)?
