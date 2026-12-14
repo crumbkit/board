@@ -65,7 +65,11 @@ cannot resolve or whose path is not `owner/repo`.
     `diff --git` and `diff --cc` lines.
 
   A person's name and address appear only on `email: `, `name: ` and
-  `tagger ` lines. A new branch sends its history less what the
+  `tagger ` lines. The hook runs git with the settings that change these
+  shapes, such as colour, decoration, mailmap, notes and diff prefixes,
+  forced to the values it reads, whatever the repository config or
+  `git -c` say. When the stored read holds a line of another shape, it
+  refuses the push. A new branch sends its history less what the
   target's branches and tags hold. An existing branch sends what the
   target's branch lacks, less what the target's branches and tags hold.
   The hook reads those with `git ls-remote`, once per push, only when the

@@ -120,6 +120,27 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # changes what git log shows, but a push sends the original objects.
   # The checkout's own hook still runs with the environment git gave it.
   #
+  # `plain` runs git with each setting that changes what these reads print
+  # set to what the hook reads, whatever the repository config or `git -c`
+  # say: no colour, decoration, signature check, abbreviated commit name,
+  # mailmap or pager; a root commit's diff; paths as themselves; and the
+  # diff of every file and submodule with git's own a/ and b/ prefixes.
+  # The reads add the flags that settle the rest: --no-color, --no-notes,
+  # --no-ext-diff, --no-textconv, --no-renames, --encoding and an explicit
+  # format, which override diff.external, notes.displayRef, diff.renames,
+  # i18n.logOutputEncoding and format.pretty. git ls-remote, which reads
+  # none of these, runs as git.
+  plain() {
+    git --no-pager --no-replace-objects \
+      -c color.ui=never -c color.diff=never -c color.decorate=never \
+      -c log.decorate=no -c log.showSignature=false -c log.abbrevCommit=false \
+      -c log.mailmap=false -c log.showRoot=true -c core.quotePath=false \
+      -c diff.noprefix=false -c diff.mnemonicPrefix=false \
+      -c diff.srcPrefix=a/ -c diff.dstPrefix=b/ -c diff.relative=false \
+      -c diff.submodule=short -c diff.ignoreSubmodules=none \
+      -c diff.suppressBlankEmpty=false "$@"
+  }
+  #
   # The tracking refs that hold what the push target already has, written
   # to $text.known as `^<ref>` lines for --stdin: the refs of each remote
   # whose fetch URL and every push URL name the target, whether git pushes
@@ -128,10 +149,10 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # target but pushes elsewhere holds refs the target never received. A
   # ref that also lies under a longer remote name, such as `origin/fork`
   # beside `origin`, may be that remote's, so it is left out and checked.
-  remotes=$(git remote)
+  remotes=$(plain remote)
   : > "$text.known"
   for name in $remotes; do
-    urls=$(git remote get-url --all "$name" && git remote get-url --push --all "$name") || continue
+    urls=$(plain remote get-url --all "$name" && plain remote get-url --push --all "$name") || continue
     target=1
     IFS=$newline
     for each in $urls; do
@@ -140,7 +161,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     done
     IFS=$IFS_was
     [ -n "$target" ] || continue
-    git for-each-ref --format='%(refname)' "refs/remotes/$name/" > "$text.refs" || exit 1
+    plain for-each-ref --format='%(refname)' "refs/remotes/$name/" > "$text.refs" || exit 1
     while read -r ref; do
       for other in $remotes; do
         [ "${#other}" -gt "${#name}" ] || continue
@@ -170,7 +191,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     [ "$(git ls-remote --get-url "$url" 2> /dev/null)" = "$url" ] || return 0
     if git ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$text.refs" 2> /dev/null; then
       awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | sort -u |
-        git --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' |
+        plain cat-file --batch-check='%(objecttype) %(objectname)' |
         awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
       held_read=1
     fi
@@ -184,13 +205,13 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # chain, so each is read, up to a depth past which the push is refused.
     object=$local_sha
     depth=0
-    while [ "$(git --no-replace-objects cat-file -t "$object")" = tag ]; do
+    while [ "$(plain cat-file -t "$object")" = tag ]; do
       depth=$((depth + 1))
       if [ "$depth" -gt 10 ]; then
         echo "pre-push: $local_ref points at more than 10 tags in a chain, so the push to $to was not checked and is refused" >&2
         exit 1
       fi
-      git --no-replace-objects cat-file tag "$object" > "$text.tag" || exit 1
+      plain cat-file tag "$object" > "$text.tag" || exit 1
       cat "$text.tag" >> "$text"
       object=$(sed -n '1s/^object //p' "$text.tag")
     done
@@ -201,11 +222,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # The remotes' tracking refs only decide whether to ask the target:
     # when leaving out what they hold would leave no commit out, the hook
     # makes no network call and checks the whole range.
-    if [ "$remote_sha" = "$zero" ] || ! git --no-replace-objects cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
+    if [ "$remote_sha" = "$zero" ] || ! plain cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
       set -- "$local_sha^{commit}"
       if [ -s "$text.known" ]; then
-        narrow=$(git --no-replace-objects rev-list --count "$local_sha^{commit}" --stdin < "$text.known") || exit 1
-        whole=$(git --no-replace-objects rev-list --count "$local_sha^{commit}") || exit 1
+        narrow=$(plain rev-list --count "$local_sha^{commit}" --stdin < "$text.known") || exit 1
+        whole=$(plain rev-list --count "$local_sha^{commit}") || exit 1
         if [ "$narrow" != "$whole" ]; then
           read_held
           if [ -n "$held_read" ]; then
@@ -217,8 +238,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     else
       set -- "$remote_sha..$local_sha^{commit}"
       if [ -s "$text.known" ]; then
-        narrow=$(git --no-replace-objects rev-list --count "$local_sha^{commit}" "^$remote_sha" --stdin < "$text.known") || exit 1
-        wide=$(git --no-replace-objects rev-list --count "$remote_sha..$local_sha^{commit}") || exit 1
+        narrow=$(plain rev-list --count "$local_sha^{commit}" "^$remote_sha" --stdin < "$text.known") || exit 1
+        wide=$(plain rev-list --count "$remote_sha..$local_sha^{commit}") || exit 1
         if [ "$narrow" != "$wide" ]; then
           read_held
           if [ -n "$held_read" ]; then
@@ -235,8 +256,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # its header says, since a header can name an encoding that turns
     # plain text into other text. --no-mailmap reads each name as the
     # commit holds it.
-    git --no-replace-objects log --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
-    git --no-replace-objects log --encoding=none --pretty=raw --no-show-signature --no-mailmap "$@" < "$input" > "$text.raw" || exit 1
+    plain log --no-color --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
+    plain log --no-color --no-notes --no-show-signature --no-mailmap --no-decorate --no-abbrev-commit --encoding=none --pretty=raw "$@" < "$input" > "$text.raw" || exit 1
     # Pattern files read a person's name and address only on `email: `,
     # `name: ` and `tagger ` lines, so the raw read is rewritten into those
     # shapes. An author or committer header becomes an `email: ` and a
@@ -244,23 +265,28 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # its mergetag header becomes a `tagger ` line, as in a tag object.
     # Every other header line, the rest of a mergetag included, is printed
     # after `header: `, so that no header can pass for one of those lines.
-    # The message lines keep the four spaces git puts before them.
-    LC_ALL=C awk '
+    # The message lines keep the four spaces git puts before them. A line
+    # before the first `commit <name>` line, or of a shape git does not
+    # print, refuses the push rather than reach the patterns unread.
+    if ! LC_ALL=C awk '
       function ident(line, rest, lt, gt, name) {
         rest = substr(line, index(line, " ") + 1)
         lt = index(rest, "<")
         gt = index(rest, ">")
-        if (lt == 0 || gt < lt) {
-          print "header: " line
-          return
-        }
+        if (lt == 0 || gt < lt) exit 3
         name = substr(rest, 1, lt - 1)
         sub(/ +$/, "", name)
         print "email: " substr(rest, lt + 1, gt - lt - 1)
         print "name: " name
       }
-      /^commit [0-9a-f]+$/ { head = 1; tag = 0; next }
-      !head { print; next }
+      /^commit [0-9a-f]+$/ && (length($0) == 47 || length($0) == 71) {
+        seen = 1; head = 1; tag = 0; next
+      }
+      !seen { exit 3 }
+      !head {
+        if ($0 == "" || /^    /) { print; next }
+        exit 3
+      }
       $0 == "" { head = 0; next }
       /^(author|committer) / { tag = 0; ident($0); next }
       /^mergetag / { tag = 1; print "header: " $0; next }
@@ -270,8 +296,12 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         print "header: " $0
         next
       }
-      { tag = 0; print "header: " $0 }
-    ' < "$text.raw" >> "$text" || exit 1
+      /^[^ ]+ / { tag = 0; print "header: " $0; next }
+      { exit 3 }
+    ' < "$text.raw" >> "$text"; then
+      echo "pre-push: git printed a commit in a shape this hook does not read, so the push to $to was not checked and is refused" >&2
+      exit 1
+    fi
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,
@@ -279,8 +309,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # --no-renames shows a rename as a deletion and an addition, so the
     # new path is read from its +++ line, and the diff --git and diff --cc
     # headers hold the path of a new file that adds no line, such as an
-    # empty one; core.quotePath=false prints a non-ASCII path as itself.
-    git --no-replace-objects -c core.quotePath=false log --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
+    # empty one; `plain` prints a non-ASCII path as itself.
+    plain log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
     grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then

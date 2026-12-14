@@ -681,6 +681,9 @@ fn mergetag_merge(machine: &Machine, tagger: &str) -> String {
     head
 }
 
+/// Makes a commit in a machine; its SHA.
+type MakeCommit = fn(&Machine) -> String;
+
 /// The three commits the shaped pattern file must read right: a clean one
 /// by Zelphine, which passes; a misnamed-encoding one by a refused
 /// address, which is refused; and a merge whose mergetag tagger is a
@@ -688,7 +691,7 @@ fn mergetag_merge(machine: &Machine, tagger: &str) -> String {
 /// that reads the shaped pattern file, `setup` runs, and the hook runs with
 /// the variables `with`.
 fn the_three_commits_read_right(setup: fn(&Machine, &str), with: &[(&str, &str)]) {
-    let cases: [(&str, fn(&Machine) -> String, bool); 3] = [
+    let cases: [(&str, MakeCommit, bool); 3] = [
         (
             "a clean commit by Zelphine",
             |m| commit_as(m, "Clean change", ZELPHINE),
