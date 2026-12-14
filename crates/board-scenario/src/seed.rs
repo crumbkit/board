@@ -25,8 +25,8 @@ pub struct Exhibit {
 pub const NOT_REPRODUCED: [(Code, &str); 35] = [
     (
         Code::SchemaDiffers,
-        "only a line of `put --batch` gives it, and the batch then refuses as a whole with \
-         board::put::invalid; board-ops/src/put/tests/batch.rs pairs the line's code",
+        "only a line of `put --batch` gives it, as a warning, and a strict batch then refuses \
+         as a whole with board::put::invalid; board-ops/src/put/tests/batch.rs pairs the line's code",
     ),
     (
         Code::AttachmentMissing,

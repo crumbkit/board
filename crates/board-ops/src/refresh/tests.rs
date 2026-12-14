@@ -101,6 +101,14 @@ fn put(
     built(scenario, plugins).put(&path, Expect::Any, record.as_bytes())
 }
 
+/// [`built`], with puts that refuse what Board would otherwise write with
+/// a warning.
+fn strictly(scenario: &Scenario, plugins: &'static [&'static dyn Plugin]) -> Board {
+    let mut board = built(scenario, plugins);
+    board.put_strictly();
+    board
+}
+
 fn read(scenario: &Scenario, at: &str) -> Value {
     serde_json::from_slice(&std::fs::read(scenario.workdir().join(at)).unwrap()).unwrap()
 }
@@ -374,16 +382,16 @@ fn a_batch_of_a_shipped_type_and_a_removal_writes_the_refreshed_schema_in_its_co
 }
 
 #[test]
-fn a_put_of_a_shipped_type_refreshes_the_copy_in_the_puts_commit_and_is_checked_against_the_shipped_schema()
+fn a_put_of_a_shipped_type_refreshes_the_copy_in_the_puts_commit_and_is_checked_strictly_against_the_shipped_schema()
  {
     let scenario = enabling(&[(NOTE_COPY, OLD)]);
-    let refused = put(
-        &scenario,
-        &SHIPS_DUE,
-        "/notes/a",
-        r#"{"$type": "notes/note/v1", "due": 5}"#,
-    )
-    .unwrap_err();
+    let refused = strictly(&scenario, &SHIPS_DUE)
+        .put(
+            &"/notes/a".parse().unwrap(),
+            Expect::Any,
+            br#"{"$type": "notes/note/v1", "due": 5}"#,
+        )
+        .unwrap_err();
     assert_eq!(refused.code(), Code::RecordInvalid, "{refused}");
     assert!(scenario.head().is_none());
     assert_eq!(read(&scenario, NOTE_COPY), shipped(OLD));
@@ -527,7 +535,7 @@ fn with_schema_line(schema: bool, due: &str) -> String {
 fn a_batch_with_a_schema_line_of_a_shipped_type_refreshes_none_of_the_plugins_schemas_and_checks_records_against_the_boards_copies()
  {
     let scenario = enabling(&[(NOTE_COPY, DUE_NUMBER), (LOG_COPY, OLD_LOG)]);
-    let refused = (built(&scenario, &SHIPS_TWO))
+    let refused = strictly(&scenario, &SHIPS_TWO)
         .put_batch(&mut with_schema_line(true, r#""soon""#).as_bytes())
         .unwrap_err();
     let PutError::Batch { refusals, .. } = &refused else {

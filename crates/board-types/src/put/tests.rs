@@ -53,7 +53,10 @@ fn a_v2_put_report_still_reads_with_its_own_type() {
     let old = json!({"commit": null, "writes": [{"blob": "b", "degraded": {"code": "board::ref::dangling", "failures": 1, "pointer": "/see", "reason": "nothing is at /x"}, "display": "/a", "location": {"display": "/a", "path": "a.json", "pointers": [], "repository": "/r", "source": "worktree"}, "previous": null}]});
     let report: v2::PutReport = serde_json::from_value(old.clone()).unwrap();
     assert_eq!(serde_json::to_value(&report).unwrap(), old);
-    assert!(serde_json::from_value::<PutReport>(old).is_err(), "v3 needs `warnings`");
+    assert!(
+        serde_json::from_value::<PutReport>(old).is_err(),
+        "v3 needs `warnings`"
+    );
 }
 
 /// Each form of a batch line, as `board put --batch` reads it.

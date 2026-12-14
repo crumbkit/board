@@ -3,9 +3,9 @@
 //! (docs/architecture.md, Records).
 
 use board_model::{
-    ATTACHMENT_TYPE, Attachment, is_config_type, CONFLICT_TYPE, Classified, Code, Conflict, Content,
-    FOREIGN_TYPE, Fields, ForeignRecord, MANIFEST_TYPE, REPOSITORY_TYPE, Reading, RecordType,
-    RepositoryError, RepositoryRecord,
+    ATTACHMENT_TYPE, Attachment, CONFLICT_TYPE, Classified, Code, Conflict, Content, FOREIGN_TYPE,
+    Fields, ForeignRecord, MANIFEST_TYPE, REPOSITORY_TYPE, Reading, RecordType, RepositoryError,
+    RepositoryRecord, is_config_type,
 };
 use board_plugin::{Manifest, ManifestError};
 use board_tree::Refused;

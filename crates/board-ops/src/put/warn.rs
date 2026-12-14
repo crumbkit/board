@@ -3,6 +3,7 @@
 //! (docs/architecture/writes.md, Warnings).
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use board_model::{
     Code, Fields, LogicalPath, RecordType, frontmatter, frontmatter_prose, render_frontmatter,
@@ -12,6 +13,8 @@ use serde_json::{Map, Value, json};
 
 use super::{Expect, Prepared, PutError, Refused, Schemas};
 use crate::board::Board;
+use crate::put::Bulk;
+use crate::types::TypeError;
 use crate::verdict::{Fault, SchemaFound};
 
 /// The type of the task a warned write files.
@@ -61,7 +64,8 @@ impl PutError {
     pub(crate) fn warns(&self) -> bool {
         match self {
             Self::Record { refused, .. } => refused.warns(),
-            Self::Nul { .. } => true,
+            Self::Nul { .. } | Self::VarUnused { .. } | Self::BulkReason { .. } => true,
+            Self::Type(error) => matches!(**error, TypeError::Differs { .. }),
             _ => false,
         }
     }
@@ -72,6 +76,19 @@ impl Board {
     /// mount, refuse what it would otherwise write with a warning.
     pub const fn put_strictly(&mut self) {
         self.strict = true;
+    }
+
+    /// Marks every commit this board makes from now on as a bulk one, with
+    /// the trailer `Board-Bulk: <reason>`. A reason no trailer can hold is
+    /// left off, and each commit's first write carries a warning
+    /// for it, unless the put is strict or the board's `refuse` list names
+    /// `board::put::bulk_reason` with no paths, which refuses it.
+    pub fn mark_bulk_reason(&mut self, reason: &str) -> Result<(), PutError> {
+        match Bulk::new(reason) {
+            Ok(bulk) => self.mark_bulk(bulk),
+            Err(error) => self.bulk_warning = Some(self.warned(error, "", None)?),
+        }
+        Ok(())
     }
 
     /// `error`, a refusal of a write that lands at the physical `file`, as
@@ -172,7 +189,10 @@ impl Board {
 /// that claims no well-formed type.
 pub(crate) fn task_path(code: Code, record_type: Option<&RecordType>) -> Option<LogicalPath> {
     let code = code.as_str().replace("::", "-").replace('_', "-");
-    let kind = record_type.map_or_else(|| "untyped".to_owned(), |kind| kind.as_str().replace('/', "-"));
+    let kind = record_type.map_or_else(
+        || "untyped".to_owned(),
+        |kind| kind.as_str().replace('/', "-"),
+    );
     format!("/tasks/{code}-{kind}.md").parse().ok()
 }
 
@@ -207,18 +227,19 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
         first.code
     );
     for (path, message) in &entries {
-        prose.push_str(&format!("- `{path}`: {message}\n"));
+        let _ = writeln!(prose, "- `{path}`: {message}");
     }
     if more > 0 {
-        prose.push_str(&format!("\nand {more} more.\n"));
+        let _ = write!(prose, "\nand {more} more.\n");
     }
-    prose.push_str(&format!(
+    let _ = write!(
+        prose,
         "\nTo fix each: {}. `board check <path>` says whether a record is clean; mark this task done once every record listed is.\n",
         first.code.hint(&Fields {
             path: None,
             ..first.fields.clone()
         })
-    ));
+    );
     Some(render_frontmatter(&record, &prose))
 }
 

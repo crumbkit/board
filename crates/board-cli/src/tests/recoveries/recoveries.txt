@@ -532,7 +532,7 @@ board mount update /projects/zz
   run board ls /projects
     exits 0
 
-board put /notes/n.md --file
+board put --strict /notes/n.md --file
   fails with board::put::nul
   hint
 
@@ -553,23 +553,23 @@ board put /links/gone/new
   run board ls /links
     exits 0
 
-board put /projects/new
+board put --strict /projects/new
   fails with board::put::invalid
   hint
 
-board put /projects/new
+board put --strict /projects/new
   fails with board::json::parse
   hint
 
-board put /projects/new
+board put --strict /projects/new
   fails with board::json::parse
   hint
 
-board put /projects/new
+board put --strict /projects/new
   fails with board::record::unknown_type
   hint
 
-board put /projects/new
+board put --strict /projects/new
   fails with board::schema::invalid
   run board check /.board/types
     fails with board::schema::invalid
@@ -585,11 +585,11 @@ board put /symlinked
   fails with board::put::symlink
   hint
 
-board put /tasks/t
+board put --strict /tasks/t
   fails with board::record::invalid
   hint
 
-board put /tasks/t
+board put --strict /tasks/t
   fails with board::ref::malformed
   hint
 
@@ -605,11 +605,11 @@ board put --new
   fails with board::put::folder_unfilled
   hint
 
-board put --new --var project=board --var=team=a
+board put --new --strict --var project=board --var=team=a
   fails with board::put::var_unused
   hint
 
-board put --batch --bulk xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+board put --batch --strict --bulk xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
   fails with board::put::bulk_reason
   hint
 
@@ -945,7 +945,7 @@ board plugin run --name deep --capability go
   hint
 
 codes that no start provokes:
-  board::schema::differs: only a line of `put --batch` gives it, and the batch then refuses as a whole with board::put::invalid; board-ops/src/put/tests/batch.rs pairs the line's code
+  board::schema::differs: only a line of `put --batch` gives it, as a warning, and a strict batch then refuses as a whole with board::put::invalid; board-ops/src/put/tests/batch.rs pairs the line's code
   board::attachment::missing: the store must lose an object between the put and the fetch; board-ops/src/attachment/tests.rs removes one
   board::attachment::mismatch: the store must hold other bytes under the digest between the put and the fetch; board-ops/src/attachment/tests.rs alters one
   board::index::failed: the index fails only when SQLite does, even in memory; board-index/src/tests.rs maps SQLite's failures to it

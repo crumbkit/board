@@ -42,7 +42,9 @@ pub use board_index::{
 };
 
 pub use crate::attachment::{FetchError, MAX_INLINE_BYTES};
-pub use crate::board::{Backend, Board, Config, Named as RefusedCode, OpenError, Refuse, StartedIn, Store};
+pub use crate::board::{
+    Backend, Board, Config, Named as RefusedCode, OpenError, Refuse, StartedIn, Store,
+};
 pub use crate::check::{CheckError, CheckReport, Checked, Detail};
 pub use crate::checkout::Refused as CheckoutRefused;
 pub use crate::enable::{EnableError, EnableReport, Kept};
@@ -66,9 +68,9 @@ pub use crate::plugins::{
     SchemaProblem,
 };
 pub use crate::put::{
-    Bulk, Credential, Credentials, Dropped, Expect, MAX_BATCH_LINES, MAX_LISTED, Named,
-    PluginTrailer, PutError, PutReport, Redacted, Referrer, Referrers, Refused, Removed, Removing,
-    MAX_TASK_PATHS, TASK_TYPE, Unmatched, Vars, Warning, Written, folder_text, shown_output,
+    Bulk, Credential, Credentials, Dropped, Expect, MAX_BATCH_LINES, MAX_LISTED, MAX_TASK_PATHS,
+    Named, PluginTrailer, PutError, PutReport, Redacted, Referrer, Referrers, Refused, Removed,
+    Removing, TASK_TYPE, Unmatched, Vars, Warning, Written, folder_text, shown_output,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};

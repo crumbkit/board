@@ -28,6 +28,14 @@ const PROBE_SCHEMA: &str = r#"{
     }
 }"#;
 
+/// A board scanning its puts, which are strict, so a record its schema
+/// refuses is refused and its refusal shown.
+fn strictly(scenario: &board_scenario::Scenario) -> Board {
+    let mut board = scanned(scenario);
+    board.put_strictly();
+    board
+}
+
 fn probing() -> board_scenario::Scenario {
     let scenario = board();
     scenario.write(
@@ -48,7 +56,7 @@ fn probe(fields: &serde_json::Value) -> String {
 #[test]
 fn a_schema_refusal_of_a_token_shows_it_as_a_star_and_one_of_a_plain_value_quotes_it() {
     let (scenario, token) = (probing(), secret());
-    let board = scanned(&scenario);
+    let board = strictly(&scenario);
     for fields in [
         json!({"kind": token}),
         json!({"code": token}),
@@ -83,7 +91,7 @@ fn a_batch_line_refused_by_its_schema_shows_a_token_as_a_star() {
         json!({"path": "/notes/a", "record": {"$type": "lr/probe/v1", "kind": token}}),
         json!({"path": "/notes/b", "record": {"$type": "lr/probe/v1", "kind": "c"}}),
     );
-    let error = (scanned(&scenario).put_batch(&mut batch.as_bytes())).unwrap_err();
+    let error = (strictly(&scenario).put_batch(&mut batch.as_bytes())).unwrap_err();
     assert!(!shown(&error).contains(&token), "{}", shown(&error));
     let lines = error.fields().refusals;
     assert_eq!(lines.len(), 2, "{lines:?}");
@@ -100,6 +108,7 @@ fn dropping(scenario: &board_scenario::Scenario) -> Board {
         std::time::Duration::from_secs(30),
     ));
     board.drop_unnamed_fields();
+    board.put_strictly();
     board
 }
 
@@ -138,7 +147,7 @@ fn a_put_into_a_mount_that_takes_no_writes_never_prints_a_path_that_holds_a_toke
     scenario.write(".board/board.json", Item::File(CONFIG));
     library.write(".board/board.json", Item::Deleted);
     let token = secret();
-    let board = scanned(&scenario);
+    let board = strictly(&scenario);
     let at = format!("/vendor/{token}.md");
     let error = (board.put_file(&path(&at), Expect::Any, b"# Note\n")).unwrap_err();
     assert!(!shown(&error).contains(&token), "{}", shown(&error));
@@ -162,7 +171,7 @@ fn a_batch_whose_every_refused_line_holds_a_token_has_the_credential_hint_and_a_
         }
         line.to_string()
     };
-    let board = scanned(&scenario);
+    let board = strictly(&scenario);
     let tokens = format!(
         "{}\n{}\n",
         line("/notes/a", &token, None),
@@ -203,7 +212,7 @@ fn escapes(token: &str) -> [String; 2] {
 fn a_schema_refusal_of_an_escaped_token_shows_nothing_gitleaks_flags_and_a_long_plain_value_is_quoted()
  {
     let scenario = probing();
-    let board = scanned(&scenario);
+    let board = strictly(&scenario);
     for escaped in escapes(&secret()) {
         assert!(flagged(&escaped), "{escaped}");
         for fields in [

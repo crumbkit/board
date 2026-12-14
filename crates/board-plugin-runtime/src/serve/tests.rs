@@ -191,14 +191,22 @@ def f(input):
 #[test]
 fn a_strict_put_queues_a_line_that_asks_board_to_refuse_its_warnings_and_a_plain_put_does_not() {
     let source = |strict: &str| {
-        format!("def f(input):\n    board.put('/schedules/a', {{'$type': 'schedules/schedule/v1'}}{strict})\n    return {{}}\n")
+        format!(
+            "def f(input):\n    board.put('/schedules/a', {{'$type': 'schedules/schedule/v1'}}{strict})\n    return {{}}\n"
+        )
     };
-    let strict = serve(&source(", strict = True"), &Limits::default()).0.unwrap();
+    let strict = serve(&source(", strict = True"), &Limits::default())
+        .0
+        .unwrap();
     assert_eq!(
         strict.writes,
-        vec![json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1"}, "strict": true})]
+        vec![
+            json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1"}, "strict": true})
+        ]
     );
-    let plain = serve(&source(", strict = False"), &Limits::default()).0.unwrap();
+    let plain = serve(&source(", strict = False"), &Limits::default())
+        .0
+        .unwrap();
     assert_eq!(
         plain.writes,
         vec![json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1"}})]

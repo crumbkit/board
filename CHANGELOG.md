@@ -29,6 +29,12 @@
 - A plugin call runs, with a warning, when the board lacks a schema the
   plugin ships or holds a different copy, instead of being refused with
   `board::plugin::schema_missing` or `board::plugin::schema_differs`.
+- A batch's schema line that differs from the board's copy replaces it with
+  a warning (`board::schema::differs`), unless a newer Board stamped that
+  copy. A `put --new --var` that names no placeholder writes with a warning
+  (`board::put::var_unused`), and a `--bulk` reason no trailer can hold is
+  left off the commit with a warning (`board::put::bulk_reason`). Both used
+  to refuse.
 
 ## 0.2.0 (2026-12-10)
 

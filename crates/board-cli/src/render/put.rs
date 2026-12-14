@@ -48,8 +48,8 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
     let warned = (report.writes.iter())
         .flat_map(|written| &written.warnings)
         .map(|warning| {
-            let task = (warning.task.as_ref())
-                .map_or_else(String::new, |task| format!(" (task {task})"));
+            let task =
+                (warning.task.as_ref()).map_or_else(String::new, |task| format!(" (task {task})"));
             Note::Always(format!(
                 "warning: {}: {}{task}",
                 warning.code, warning.message
@@ -140,8 +140,8 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
                 pointer: warning.fields.pointer.clone(),
                 task: warning.task.as_ref().map(ToString::to_string),
             })
-            .chain((written.degraded.as_ref()).map(|(code, detail)| {
-                board_types::WriteWarning {
+            .chain(
+                (written.degraded.as_ref()).map(|(code, detail)| board_types::WriteWarning {
                     code: code.as_str().to_owned(),
                     fields: detail.pointer.iter().cloned().collect(),
                     message: format!(
@@ -151,8 +151,8 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
                     ),
                     pointer: detail.pointer.clone(),
                     task: None,
-                }
-            }))
+                }),
+            )
             .collect(),
     };
     let dropped = report.dropped.iter().map(|dropped| board_types::Dropped {

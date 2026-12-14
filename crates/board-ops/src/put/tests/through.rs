@@ -8,7 +8,7 @@ use board_scenario::seed::mount_of;
 use board_scenario::{Item, Scenario};
 use board_tree::LOCK_WAIT;
 
-use super::{board, canonical, file, path, put};
+use super::{board, canonical, file, path, put, put_strict};
 use crate::Board;
 use crate::put::{Expect, PutError, PutReport};
 
@@ -251,13 +251,13 @@ fn a_mounted_head_that_does_not_descend_from_the_pin_is_refused_and_one_that_doe
 }
 
 #[test]
-fn a_record_whose_schema_only_the_mounted_board_holds_is_admitted_and_one_neither_holds_is_refused()
-{
+fn a_record_whose_schema_only_the_mounted_board_holds_is_admitted_and_one_neither_holds_is_refused_strictly()
+ {
     let (library, commit) = library();
     let scenario = mounting(&library, commit);
     let note = r#"{"$type": "lr/note/v1"}"#;
     assert_eq!(
-        put(&scenario, "/vendor/notes/n", Expect::Any, note).unwrap_err(),
+        put_strict(&scenario, "/vendor/notes/n", Expect::Any, note).unwrap_err(),
         Code::RecordUnknownType
     );
     library.write(
@@ -265,7 +265,7 @@ fn a_record_whose_schema_only_the_mounted_board_holds_is_admitted_and_one_neithe
         Item::File(r#"{"type": "object"}"#),
     );
     assert_eq!(
-        put(&scenario, "/notes/n", Expect::Any, note).unwrap_err(),
+        put_strict(&scenario, "/notes/n", Expect::Any, note).unwrap_err(),
         Code::RecordUnknownType
     );
     put(&scenario, "/vendor/notes/n", Expect::Any, note).unwrap();
@@ -401,6 +401,14 @@ fn put_batch(scenario: &Scenario, input: &str) -> Result<PutReport, PutError> {
     open(scenario).put_batch(&mut input.as_bytes())
 }
 
+/// A strict batch, which refuses a line Board would otherwise write with a
+/// warning.
+fn put_batch_strictly(scenario: &Scenario, input: &str) -> Result<PutReport, PutError> {
+    let mut board = open(scenario);
+    board.put_strictly();
+    board.put_batch(&mut input.as_bytes())
+}
+
 #[test]
 fn a_batch_of_a_schema_records_and_files_through_a_mount_commits_once_there_and_moves_the_pin() {
     let (library, commit) = library();
@@ -532,7 +540,7 @@ fn a_batch_through_a_mount_off_its_branch_or_not_committing_is_refused_writing_n
 }
 
 #[test]
-fn a_batch_the_mounted_board_refuses_names_the_callers_paths_and_leaves_both_boards_and_its_twin_is_admitted()
+fn a_strict_batch_the_mounted_board_refuses_names_the_callers_paths_and_leaves_both_boards_and_its_twin_is_admitted()
  {
     let (library, commit) = library();
     let scenario = mounting(&library, commit);
@@ -540,7 +548,8 @@ fn a_batch_the_mounted_board_refuses_names_the_callers_paths_and_leaves_both_boa
     let expect =
         r#"{"path": "/vendor/.board/types/lr/other/v1.schema", "expect": "none", "record": {}}"#;
     let input = shared() + &unknown + expect + "\n";
-    let PutError::Batch { refusals, .. } = put_batch(&scenario, &input).unwrap_err() else {
+    let PutError::Batch { refusals, .. } = put_batch_strictly(&scenario, &input).unwrap_err()
+    else {
         panic!("not a batch refusal");
     };
     let lines: Vec<_> = refusals.iter().map(|r| (r.line, r.code)).collect();

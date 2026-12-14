@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::Board;
 use crate::host::{HostBoard, Hosted, Memo, PluginError, Settings, Variables};
-use crate::plugins::{Plugins, SchemaProblem};
+use crate::plugins::Plugins;
 use crate::refresh::Refreshed;
 
 pub use failed::CallFailed;

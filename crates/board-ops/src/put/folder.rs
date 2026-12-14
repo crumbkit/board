@@ -16,27 +16,41 @@ pub type Vars = BTreeMap<String, String>;
 
 impl Board {
     /// Writes the record `bytes` at a new name under the folder its type
-    /// declares, with `vars` filled in.
+    /// declares, with `vars` filled in. A `--var` that names no placeholder
+    /// changes nothing, so the write carries a warning for it, unless the
+    /// put is strict or the board's `refuse` list names
+    /// `board::put::var_unused` at the folder.
     pub fn put_declared_waiting(
         &self,
         vars: &Vars,
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        let folder = self.declared_folder(vars, bytes)?;
-        self.put_named(&folder, bytes, wait, &mut drawn())
+        let (record_type, folder, unused) = self.declared_folder(vars, bytes)?;
+        let warning = match unused {
+            Some(unused) => {
+                let at = folder.as_str().trim_start_matches('/');
+                Some(self.warned(unused, at, Some(record_type))?)
+            }
+            None => None,
+        };
+        let mut report = self.put_named(&folder, bytes, wait, &mut drawn())?;
+        if let (Some(warning), Some(written)) = (warning, report.writes.first_mut()) {
+            written.warnings.push(warning);
+        }
+        Ok(report)
     }
 
-    /// The folder the type of the record `bytes` declares, filled from
-    /// `vars`.
+    /// The type of the record `bytes`, the folder its type declares, filled
+    /// from `vars`, and the refusal of a `--var` that names no placeholder.
     pub(crate) fn declared_folder(
         &self,
         vars: &Vars,
         bytes: &[u8],
-    ) -> Result<LogicalPath, PutError> {
+    ) -> Result<(RecordType, LogicalPath, Option<PutError>), PutError> {
         let (record_type, declared) = self.declared(bytes)?;
-        let text = filled(&record_type, &declared, vars)?;
-        Ok(folder_text(&text).parse()?)
+        let (text, unused) = filled(&record_type, &declared, vars)?;
+        Ok((record_type, folder_text(&text).parse()?, unused))
     }
 
     /// The type of the record `bytes` and the folder its schema declares.
@@ -77,13 +91,14 @@ impl Board {
     }
 }
 
-/// `declared` with each `{name}` replaced by the value `vars` gives it. A
-/// `{` with no `}` after it is kept as written.
+/// `declared` with each `{name}` replaced by the value `vars` gives it,
+/// and the refusal of the first of `vars` that names no placeholder, which
+/// changes nothing. A `{` with no `}` after it is kept as written.
 pub(crate) fn filled(
     record_type: &RecordType,
     declared: &str,
     vars: &Vars,
-) -> Result<String, PutError> {
+) -> Result<(String, Option<PutError>), PutError> {
     let (mut text, mut rest, mut used) = (String::new(), declared, BTreeSet::new());
     while let Some((before, after)) = rest.split_once('{')
         && let Some((name, after)) = after.split_once('}')
@@ -99,11 +114,10 @@ pub(crate) fn filled(
         rest = after;
     }
     text.push_str(rest);
-    match vars.keys().find(|var| !used.contains(var.as_str())) {
-        Some(var) => Err(PutError::VarUnused {
+    let unused =
+        (vars.keys().find(|var| !used.contains(var.as_str()))).map(|var| PutError::VarUnused {
             var: var.clone(),
             folder: declared.to_owned(),
-        }),
-        None => Ok(text),
-    }
+        });
+    Ok((text, unused))
 }

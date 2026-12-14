@@ -293,7 +293,8 @@ holding both `record` and `text`, or neither and no `remove`, is `board::put::in
 record line at a schema's path, such as `/.board/types/lr/note/v1.schema`,
 takes no expect and is checked first: its type must be outside the reserved
 `board` namespace, its schema must be JSON that compiles, and a schema that
-differs from the one the board holds is `board::schema::differs`; an equal schema
+differs from the one the board holds replaces it with the warning
+`board::schema::differs`; an equal schema
 is committed if HEAD lacks it, unless a symlink holds it. Every line is checked against one snapshot of
 the working tree, and every expect is compared before any write; two
 lines resolving to one file, one line refused or one stale expect refuse the
@@ -301,15 +302,14 @@ whole batch, listing each failing line with its code, as
 [architecture/errors.md](architecture/errors.md) describes. A line that
 only warns is written. A line may hold `"strict": true`, which refuses it
 where Board would write it with a warning. Writes go in input
-order, then one commit for each 10,000 lines: a longer batch lands in
-several commits, and a part refused leaves the parts before it committed.
-`put --strict` refuses a batch over 10,000 lines.
+order, then one commit for each 10,000 lines; a part refused leaves the
+parts before it committed, and `put --strict` refuses a longer batch.
 
 The report is `board/put-report/v3`, whose `data` holds `writes`, each with its Location, display
 path, `previous` blob (null for a new file), `blob` and `warnings` (each
-warning's `code`, `message`, `fields`, `pointer` and the `task` it filed or
-null, and last what `check` finds wrong with the written record, as it
-reports it); and `commit` (null when none was made).
+with `code`, `message`, `fields`, `pointer` and the `task` it filed, then
+what `check` finds wrong with the written record); and `commit` (null when
+none was made).
 
 `board rm <path>` removes one file, or with `-r` every file beneath a
 directory, and commits the removal, and a

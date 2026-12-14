@@ -17,7 +17,7 @@ one edit away, such as
 A record still refused after a drop is refused with its code, and the
 message names the fields dropped.
 
-`--json` lists each field in `dropped` of `board/put-report/v2`, with the
+`--json` lists each field in `dropped` of `board/put-report/v3`, with the
 record's path and, in a batch, its line.
 
 Nothing on disk changes before every record is checked. A batch checks every

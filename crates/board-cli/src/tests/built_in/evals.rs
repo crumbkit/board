@@ -1043,11 +1043,11 @@ fn the_skills_example_eval_is_written_checked_and_found_in_a_board_that_mounts_n
 }
 
 #[test]
-fn the_skills_example_eval_with_a_bare_subject_is_refused_as_the_skill_warns() {
+fn the_skills_example_eval_with_a_bare_subject_is_refused_by_a_strict_put_as_the_skill_warns() {
     let board = board();
     let mut example = skill_example();
     example["subjects"] = json!(["clap"]);
-    let put = board.run_with(&["put", "/evals/example"], &example.to_string());
+    let put = board.run_with(&["put", "--strict", "/evals/example"], &example.to_string());
     assert_eq!(put.code, 1, "{}", text(&put.stderr));
     assert_eq!(put.error.as_deref(), INVALID, "{}", text(&put.stderr));
 }

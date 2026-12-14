@@ -1,8 +1,6 @@
 //! `board put`: checking a record and writing it in canonical form, or
 //! writing a file as given (docs/architecture.md, Writes).
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::convert::Infallible;
 use std::time::Duration;
 
@@ -31,6 +29,7 @@ pub(crate) mod drops;
 mod echo;
 mod refreshing;
 mod report;
+mod schemas;
 mod trailer;
 mod warn;
 pub use bulk::Bulk;
@@ -40,6 +39,7 @@ pub(crate) use drops::Drops;
 pub use echo::Redacted;
 pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
+pub(crate) use schemas::Schemas;
 pub use trailer::PluginTrailer;
 pub use warn::{MAX_TASK_PATHS, TASK_TYPE, Warning};
 
@@ -113,57 +113,6 @@ impl Removal {
             path: self.path.clone(),
             blob: self.blob,
         }
-    }
-}
-
-/// Each record type's schema, or what is there instead, read and compiled
-/// once while the lock is held, so a batch compiles a schema once per type
-/// and not once per line.
-#[derive(Debug, Default)]
-pub(crate) struct Schemas<'r> {
-    held: HashMap<RecordType, Result<Schema, SchemaFound>>,
-    /// How many schemas were compiled. Work-count tests assert it.
-    pub(crate) compiled: usize,
-    /// The working tree's reader, made by the first read, so the schemas
-    /// a command reads through symlinks share one snapshot.
-    reader: Option<Reader<'r>>,
-    /// The refresh of a built-in plugin's schemas that a put makes, when
-    /// its records have a type the plugin ships.
-    refresh: Option<Refreshing>,
-}
-
-impl<'r> Schemas<'r> {
-    /// The reader `reader` holds, made for `board` the first time. It
-    /// takes the field, so a caller can borrow the other fields beside it.
-    fn reader<'s>(reader: &'s mut Option<Reader<'r>>, board: &'r Board) -> &'s mut Reader<'r> {
-        reader.get_or_insert_with(|| board.repository().reader())
-    }
-
-    /// The schema of `record_type` in `board`'s working tree, read and
-    /// compiled the first time, or what is there instead, or the shipped
-    /// schema a refreshing put replaces a stale copy with.
-    pub(crate) fn schema(
-        &mut self,
-        board: &'r Board,
-        record_type: &RecordType,
-    ) -> Result<&Schema, SchemaFound> {
-        self.refresh_for(board, record_type);
-        let Self {
-            held,
-            compiled,
-            reader,
-            ..
-        } = self;
-        let schema = match held.entry(record_type.clone()) {
-            Entry::Occupied(held) => held.into_mut(),
-            Entry::Vacant(entry) => {
-                let reader = Self::reader(reader, board);
-                let schema = board.read_schema(reader, entry.key());
-                *compiled += usize::from(schema.is_ok());
-                entry.insert(schema)
-            }
-        };
-        schema.as_ref().map_err(SchemaFound::clone)
     }
 }
 
@@ -383,6 +332,11 @@ impl Board {
                 warnings: item.warnings.clone(),
                 temporary: temporary_repo(&item.admitted),
             });
+        }
+        // A `--bulk` reason the trailer cannot hold is left off the commit,
+        // and its warning goes on the commit's first write.
+        if let (Some(warning), Some(first)) = (&self.bulk_warning, writes.first_mut()) {
+            first.warnings.push(warning.clone());
         }
         // The commit is made ready before anything is renamed, so a put
         // with no identity to commit as writes nothing.

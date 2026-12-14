@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use board_model::{
-    Classified, Code, Content, Fields, LogicalPath, Object, ObjectId, PluginName,
-    Source, Types, classify, is_config_type,
+    Classified, Code, Content, Fields, LogicalPath, Object, ObjectId, PluginName, Source, Types,
+    classify, is_config_type,
 };
 use board_tree::{Checkout, GitError, Repositories, Repository, ResolveError, latest};
 use serde::Deserialize;
@@ -155,6 +155,9 @@ pub struct Board {
     /// Whether a put refuses what it would otherwise write with a warning:
     /// see [`Board::put_strictly`].
     pub(crate) strict: bool,
+    /// The warning for a `--bulk` reason no trailer can hold, which each
+    /// commit's first write carries: see [`Board::mark_bulk_reason`].
+    pub(crate) bulk_warning: Option<crate::put::Warning>,
     /// The most lines of a batch one commit holds: [`crate::MAX_BATCH_LINES`],
     /// or fewer in a test.
     pub(crate) batch_part: usize,
@@ -252,6 +255,7 @@ impl Board {
             traced: None,
             drops_unnamed_fields: false,
             strict: false,
+            bulk_warning: None,
             batch_part: crate::MAX_BATCH_LINES,
             between: Between::default(),
             cache: None,

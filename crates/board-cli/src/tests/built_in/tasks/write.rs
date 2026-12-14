@@ -368,7 +368,8 @@ fn done_defer_and_drop_leave_the_owner_and_claim_refuses_a_finished_task() {
 }
 
 #[test]
-fn a_path_holding_no_task_is_refused_and_a_task_beside_it_is_admitted() {
+fn a_path_holding_no_task_is_refused_a_task_failing_its_schema_warns_and_a_task_beside_it_is_admitted()
+ {
     let tasks = Tasks::new();
     tasks.write("tasks/note.md", "# A note, not a task\n");
     tasks.write("notes/elsewhere.md", &open("Elsewhere", json!({})));
@@ -389,22 +390,25 @@ fn a_path_holding_no_task_is_refused_and_a_task_beside_it_is_admitted() {
             (&json!(code), &json!(path))
         );
     }
-    // A task that fails its schema is refused as it is written, with the
-    // field that fails.
+    // A task that fails its schema is written, with a warning that names
+    // the field that fails.
     let before = tasks.read("tasks/fortnightly.md");
-    let refused = tasks.refused("done", &["--path", "/tasks/fortnightly.md"]);
-    assert_eq!(
-        (&refused["code"], &refused["fields"]["code"]),
-        (
-            &json!("tasks::board::refused"),
-            &json!("board::put::invalid")
-        )
+    let arguments = [
+        "--json",
+        "call",
+        "tasks.done",
+        "--path",
+        "/tasks/fortnightly.md",
+    ];
+    let output = tasks.run(&arguments, 0, Some(tasks.outside.path()), "");
+    let document = json(&output);
+    assert_eq!(output.code, 0, "{document}");
+    let warnings = text(&output.stderr);
+    assert!(
+        warnings.starts_with("warning: board::record::invalid: ") && warnings.contains("/repeat"),
+        "{warnings}"
     );
-    assert_eq!(
-        refused["fields"]["refusals"][0]["fields"]["pointer"],
-        "/repeat"
-    );
-    assert_eq!(tasks.read("tasks/fortnightly.md"), before);
+    assert_ne!(tasks.read("tasks/fortnightly.md"), before);
     assert!(tasks.call("done", &["--path", "/tasks/real.md"]).is_ok());
 }
 
