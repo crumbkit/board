@@ -233,7 +233,7 @@ says.
 folder when no folder is given, as
 [architecture/paths/writes.md](architecture/paths/writes.md) says.
 
-`board put --batch` reads JSON Lines of `{path, expect,
+`board put --batch` reads at most 10,000 JSON Lines of `{path, expect,
 record}`, `{path, expect, text}`, `{path, expect, remove}` or `{new, record}`, where `text` is written as a file, then
 takes the lock with the same wait; when no line parses, it is refused without the lock. A line
 holding both `record` and `text`, or neither and no `remove`, is `board::put::invalid`. A
