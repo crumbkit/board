@@ -1190,9 +1190,14 @@ struct Set {
     bulk: Option<&'static str>,
 }
 
-/// What a put gave: each warning's code, message and task, or the code of
-/// its refusal; then the message of the mounted board's HEAD.
-type Outcome = (Result<Vec<(Code, String, Option<String>)>, Code>, String);
+/// One warning as a put reports it: its code, its message, the refusal a
+/// strict put gives in its place, the path its fields name and its task.
+type Warned = (Code, String, String, Option<String>, Option<String>);
+
+/// What a put gave: the display path of each file it wrote, which the text
+/// report prints as `wrote` lines, and each warning; or the code of its
+/// refusal. Then the message of the mounted board's HEAD.
+type Outcome = (Result<(Vec<String>, Vec<Warned>), Code>, String);
 
 fn made(board: &mut Board, set: Set, prefix: &str, made: Made) -> Result<PutReport, PutError> {
     if set.strict {
@@ -1226,25 +1231,72 @@ fn made(board: &mut Board, set: Set, prefix: &str, made: Made) -> Result<PutRepo
 fn outcome(result: Result<PutReport, PutError>, library: &Scenario) -> Outcome {
     let warned = result
         .map(|report| {
-            (report.writes.iter())
+            let wrote = (report.writes.iter())
+                .map(|written| drawn(&written.display.to_string()))
+                .collect();
+            let warnings = (report.writes.iter())
                 .flat_map(|written| &written.warnings)
                 .map(|warning| {
                     (
                         warning.code,
-                        warning.message.replace("/vendor/", "/"),
+                        warning.message.clone(),
+                        warning.refusal.clone(),
+                        warning
+                            .fields
+                            .path
+                            .as_ref()
+                            .map(|path| drawn(path.as_str())),
                         warning.task.as_ref().map(ToString::to_string),
                     )
                 })
-                .collect()
+                .collect();
+            (wrote, warnings)
         })
         .map_err(|error| error.code());
-    // A record put in its type's folder has a name drawn at random.
     let message = library.head().unwrap().message;
-    let message = match message.strip_prefix("board put /notes/") {
-        Some(name) if !name.starts_with('a') => "board put /notes/<drawn>".to_owned(),
-        _ => message,
+    (warned, drawn(&message))
+}
+
+/// `text` with the name of a record put in its type's folder, which is
+/// drawn at random, shown as `<drawn>`.
+fn drawn(text: &str) -> String {
+    let Some((before, name)) = text.split_once("/notes/") else {
+        return text.to_owned();
     };
-    (warned, message)
+    match name {
+        "a" | "a.md" | "" => text.to_owned(),
+        _ => format!("{before}/notes/<drawn>"),
+    }
+}
+
+/// What the caller of a put through the mount at `/vendor` must see when
+/// the same put made directly in the mounted board gives `direct`: each
+/// path it shows, in a message, a refusal, a field, a task or a `wrote`
+/// line, named from the caller's board.
+fn through_vendor(direct: &Outcome) -> Outcome {
+    let prefixed = |path: &str| format!("/vendor{path}");
+    // The record a message names, and the folder an unused `--var` names.
+    let shown = |text: &str, path: Option<&str>| match path {
+        Some(path) if text.starts_with(path) => prefixed(text),
+        Some(path) => text.replace(&format!(" {path}"), &format!(" {}", prefixed(path))),
+        None => text.replace(" /notes/", " /vendor/notes/"),
+    };
+    let warned = (direct.0.as_ref()).map(|(wrote, warnings)| {
+        let wrote = wrote.iter().map(|path| prefixed(path)).collect();
+        let warnings = (warnings.iter())
+            .map(|(code, message, refusal, path, task)| {
+                (
+                    *code,
+                    shown(message, path.as_deref()),
+                    shown(refusal, path.as_deref()),
+                    path.as_deref().map(prefixed),
+                    task.as_deref().map(prefixed),
+                )
+            })
+            .collect();
+        (wrote, warnings)
+    });
+    (warned.map_err(|code| *code), direct.1.clone())
 }
 
 /// A type whose records are put in `/notes/`, or `/vendor/notes/` from the
@@ -1378,7 +1430,8 @@ fn cases() -> Vec<Case> {
 }
 
 #[test]
-fn a_put_through_a_mount_gives_the_warnings_trailers_and_refusals_of_the_same_put_made_directly() {
+fn a_put_through_a_mount_shows_the_caller_the_warnings_writes_and_refusals_of_the_same_put_made_directly_named_from_the_callers_board()
+ {
     // The same put made directly in the library reads only the library's
     // configuration.
     for case in cases() {
@@ -1393,24 +1446,46 @@ fn a_put_through_a_mount_gives_the_warnings_trailers_and_refusals_of_the_same_pu
         let direct = made(&mut open(&library), set, "", put);
         let direct = outcome(direct, &library);
         let code = (direct.0.as_ref())
-            .map(|warnings| warnings.first().map(|(code, ..)| *code))
+            .map(|(_, warnings)| warnings.first().map(|(code, ..)| *code))
             .map_err(|code| *code);
         assert_eq!(
             code,
             expected.map(Some),
             "{put:?} {set:?} {config:?}: {direct:?}"
         );
-        // An unused `--var` and a bad `--bulk` reason file no task.
-        if let Ok(warnings) = &direct.0 {
-            for (code, _, task) in warnings {
+        if let Ok((wrote, warnings)) = &direct.0 {
+            // An unused `--var` and a bad `--bulk` reason file no task;
+            // every other warning files one, which the put reports writing.
+            for (code, .., task) in warnings {
                 let filed = !matches!(code, Code::PutVarUnused | Code::PutBulkReason);
                 assert_eq!(task.is_some(), filed, "{put:?}: {warnings:?}");
+                if let Some(task) = task {
+                    assert!(wrote.contains(task), "{put:?}: {wrote:?} {task}");
+                }
             }
         }
         let (library, commit) = tasked_library(config);
         let scenario = mounting_with(&library, commit, root);
-        let through = made(&mut open(&scenario), set, "/vendor", put);
+        let mut board = open(&scenario);
+        let through = made(&mut board, set, "/vendor", put);
         let through = outcome(through, &library);
-        assert_eq!(through, direct, "{put:?} {set:?} {config:?} {root:?}");
+        assert_eq!(
+            through,
+            through_vendor(&direct),
+            "{put:?} {set:?} {config:?} {root:?}"
+        );
+        // Each task a warning names is, from the caller's board, the task
+        // that lists the record.
+        if let Ok((_, warnings)) = &through.0 {
+            for (.., path, task) in warnings {
+                let (Some(task), Some(path)) = (task, path) else {
+                    continue;
+                };
+                let listed = path.trim_start_matches("/vendor");
+                let held = board.get(&super::path(task)).unwrap();
+                let text = String::from_utf8(held.bytes).unwrap();
+                assert!(text.contains(&format!("- `{listed}`: ")), "{task}: {text}");
+            }
+        }
     }
 }

@@ -659,6 +659,29 @@ def count(input):
 }
 
 #[test]
+fn a_run_that_succeeds_prints_what_its_code_printed_with_a_credential_shown_as_a_star() {
+    let code = Code::runner(false);
+    let token = format!(
+        "{}{}",
+        ["glp", "tt-"].concat(),
+        "0123456789abcdef".repeat(2) + "01234567"
+    );
+    let source = format!("def count(input):\n    print('{token}')\n    return {{'count': 1}}\n");
+    code.count("count", &[], &source);
+    let printed = code.run(&["plugin", "run", "--name", "count", "--capability", "count"]);
+    let (stdout, stderr) = (text(&printed.stdout), text(&printed.stderr));
+    assert_eq!(printed.code, 0, "{stdout}{stderr}");
+    assert!(
+        stderr.contains("warning: board::plugin::printed: the plugin count printed: *"),
+        "{stderr}"
+    );
+    assert!(
+        !stdout.contains(&token) && !stderr.contains(&token),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn an_undeclared_type_is_refused_and_the_same_write_is_admitted_once_it_is_declared() {
     let code = Code::new();
     let source = "\

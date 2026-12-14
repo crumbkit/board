@@ -582,8 +582,8 @@ fn a_batch_without_a_schema_line_refreshes_every_stale_schema_of_the_plugin_in_i
 }
 
 #[test]
-fn a_batch_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_reports_only_its_records()
-{
+fn a_batch_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_reports_each_file_it_wrote()
+ {
     let (scenario, library, commit) = mounting_stale();
     let record = json!({"$type": "notes/note/v1", "due": "soon"});
     let batch = format!(
@@ -597,7 +597,13 @@ fn a_batch_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_reports
     let shown: Vec<String> = (report.writes.iter())
         .map(|written| written.display.to_string())
         .collect();
-    assert_eq!(shown, ["/vendor/notes/a", "/vendor/notes/b"]);
+    // The schema it refreshed is reported after the records, as a direct
+    // put reports it, at its path from the caller's root.
+    let schema = format!("/vendor/{}", NOTE_COPY.trim_end_matches(".json"));
+    assert_eq!(
+        shown,
+        ["/vendor/notes/a", "/vendor/notes/b", schema.as_str()]
+    );
     let mounted = library.head().unwrap();
     assert_eq!(mounted.parents, [commit]);
     assert_eq!(

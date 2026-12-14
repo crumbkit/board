@@ -156,8 +156,9 @@ pub(crate) fn plugin(
             let (plugins, cache) = (context.plugins.as_deref(), context.cache.as_deref());
             match board.plugin_enable(plugins, cache, &name, &commands) {
                 Ok(report) => {
-                    let warnings = (board.plugin_list(plugins).ok())
+                    let mut warnings = (board.plugin_list(plugins).ok())
                         .map_or_default(|listed| listed.needs_missing(Some(&name)));
+                    board.shown_warnings(&mut warnings);
                     warned(render::plugin_enable(printer, &report), &warnings)
                 }
                 Err(error) => render::refused(printer, plain(error.code(), &error)),
@@ -168,7 +169,8 @@ pub(crate) fn plugin(
                 match board.starlark_plugins(plugins) {
                     Ok(starlark_plugins) => {
                         report.coded(starlark_plugins);
-                        let warnings = report.needs_missing(None);
+                        let mut warnings = report.needs_missing(None);
+                        board.shown_warnings(&mut warnings);
                         warned(render::plugin_list(printer, &report, &page), &warnings)
                     }
                     Err(refusal) => render::refused(printer, *refusal),

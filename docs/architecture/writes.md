@@ -4,7 +4,10 @@
 commits there, and then the mount's pointer is rewritten to pin that
 commit. The mounted board puts with the root's settings, and judges each
 warning, a bad `--bulk` reason and an unused `--var` included, by its own
-`refuse` list alone, as a put made there is. `put --file` refuses a path
+`refuse` list alone, as a put made there is. Its report, warnings and tasks
+name each path from the root, as its refusals do, and it reports each task
+and schema it wrote there; a task it files lists the record by its path in
+the mounted board. `put --file` refuses a path
 through a mount with `board::put::through_mount`. A batch line writing in another board than its
 first line's is `board::put::through_mount`.
 
@@ -178,7 +181,8 @@ listing it in `refuse` in `.board/board.json`, which needs
 ```
 
 Each entry names a code and, optionally, `paths`: patterns over the
-physical paths from the board's root, as `types` takes them. An entry with
+physical paths from the board's root, as `types` takes them, with or
+without a leading `/`. An entry with
 no `paths` refuses the code everywhere. A code Board does not know, or a
 `refuse` list in a `board/config/v1`, makes the configuration
 `board::config::invalid`. Board reads a v1 configuration as a v2 with no

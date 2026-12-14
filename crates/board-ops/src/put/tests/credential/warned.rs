@@ -272,3 +272,48 @@ fn a_key_a_json_pointer_escapes_is_shown_as_a_star_in_a_warning_its_task_and_a_s
     assert!(!stored.contains(&tail), "{stored}");
     assert!(stored.contains("- `/notes/a`: "), "{stored}");
 }
+
+/// A type whose `see` is a reference.
+const SEEING: &str =
+    r#"{"type": "object", "properties": {"see": {"type": "string", "format": "board-ref"}}}"#;
+
+#[test]
+fn a_degraded_write_and_a_softly_named_removal_show_a_credential_head_holds_as_a_star() {
+    let token = super::secret();
+    let scenario = board();
+    let note = format!("notes/{token}.md");
+    let held = json!({"$type": "lr/see/v1", "see": format!("/gone/{token}")});
+    let held = String::from_utf8(canonical_json(&held).into_bytes()).unwrap();
+    let files = [
+        (".board/board.json", CONFIG),
+        (".board/types/lr/see/v1.schema.json", SEEING),
+        ("notes/a.json", held.as_str()),
+        ("notes/b.json", r#"{"$type":"lr/see/v1"}"#),
+        (note.as_str(), "See [b](/notes/b)."),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    let board = scanned(&scenario);
+    // A record whose reference HEAD already holds, and which leads nowhere.
+    let report = (board.put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap();
+    let (_, detail) = report.writes[0].degraded.clone().unwrap();
+    let shown = format!("{detail:?}");
+    assert!(!shown.contains(&token) && shown.contains('*'), "{shown}");
+    // A file HEAD holds at a path that holds the token links to the record
+    // removed.
+    let removing = crate::put::Removing::File(Expect::Any);
+    let referrers = crate::put::Referrers::Check(None);
+    let report = (board.remove_waiting(
+        &path("/notes/b"),
+        removing,
+        crate::put::Unmatched::Refuse,
+        referrers,
+        None,
+        LOCK_WAIT,
+    ))
+    .unwrap();
+    let shown = format!("{:?}", report.referenced_softly);
+    assert!(!shown.contains(&token) && shown.contains('*'), "{shown}");
+}

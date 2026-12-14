@@ -9,7 +9,8 @@ use board_tree::{Inside, Lock, PinError, Through, WriteError};
 
 use super::batch::{message, refused_lines, shown_as};
 use super::{
-    Checked, Expect, Failure, Prepared, PutError, PutReport, ReadLine, Schemas, UnusedVar, Written,
+    Checked, Expect, Failure, Prepared, PutError, PutReport, ReadLine, Schemas, ShownThrough,
+    UnusedVar, Written,
 };
 use crate::board::{Board, OpenError};
 
@@ -32,11 +33,13 @@ pub(crate) enum Sent<'a> {
 }
 
 /// What the mounted board wrote: each item with the line it came from and
-/// the blob at the pin, the commit they are in and the commit message.
+/// the blob at the pin, then each task and schema the put filed with the
+/// blob it replaced, the commit they are in and the commit message.
 struct Mounted<'a> {
     prepared: Vec<Prepared>,
     crossed: Vec<&'a Crossing>,
     pinned: Vec<Option<ObjectId>>,
+    filed: Vec<Option<ObjectId>>,
     commit: ObjectId,
     message: String,
 }
@@ -96,6 +99,14 @@ impl Board {
         // judged by the mounted board's `refuse` list alone, as the rest of
         // the put is.
         mounted.writing.clone_from(&self.writing);
+        // Its warnings name each record and task by its path from this
+        // board's root, as a strict put's refusal names the record.
+        mounted.writing.through = Some(ShownThrough {
+            mount: mount.clone(),
+            paths: (crossings.iter())
+                .map(|crossing| (crossing.inside.path.clone(), crossing.path.clone()))
+                .collect(),
+        });
         // The mounted board refreshes the schemas of the built-in plugins
         // it enables, as a put made in it would.
         mounted.built_in = self.built_in;
@@ -124,46 +135,65 @@ impl Board {
         let resolve =
             &mut |path: &LogicalPath| repositories.resolve_in(repositories.root(), new, path);
         let root = &mut repositories.root().reader();
+        let (items, filed) = written.prepared.split_at(written.crossed.len());
+        let crossed = written.crossed.iter().zip(items);
+        let dropped = (crossed.clone())
+            .flat_map(|(crossing, item)| item.drops.at(&crossing.path))
+            .collect();
+        // Each record at the path the caller gave, then each task and
+        // schema the put filed beside them at its path from this board's
+        // root.
+        let crossed = crossed
+            .zip(written.pinned)
+            .map(|((crossing, item), previous)| {
+                let inside = &crossing.inside;
+                (
+                    item,
+                    crossing.path.clone(),
+                    &inside.path,
+                    &inside.file,
+                    previous,
+                )
+            });
+        let beside = filed.iter().zip(written.filed).map(|(item, previous)| {
+            let shown = (mount.beneath(&item.path)).unwrap_or_else(|_| item.path.clone());
+            (item, shown, &item.path, &item.target.path, previous)
+        });
         let mut writes = Vec::with_capacity(written.prepared.len());
-        let mut dropped = Vec::new();
-        let items = written.prepared.iter().zip(written.crossed);
-        for ((item, crossing), previous) in items.zip(written.pinned) {
-            dropped.extend(item.drops.at(&crossing.path));
+        for (item, shown, landed, file, previous) in crossed.chain(beside) {
             let blob = mounted.repository().blob_id(&item.canonical);
-            let location = view
-                .as_mut()
-                .and_then(|view| view.resolve(&crossing.path).ok());
+            let location = (view.as_mut()).and_then(|view| view.resolve(&shown).ok());
             let location = location.unwrap_or_else(|| Location {
                 board: board_model::Board {
                     repository: inside.repository.clone(),
                     source: Source::Commit(new),
                 },
-                path: crossing.inside.file.clone(),
+                path: file.clone(),
                 object: Object::Blob(blob),
                 pointers: Vec::new(),
                 follow: None,
             });
             writes.push(Written {
-                display: location
-                    .display_path()
-                    .unwrap_or_else(|| crossing.path.clone()),
+                display: location.display_path().unwrap_or(shown),
                 location,
                 previous,
                 blob,
-                degraded: mounted.degraded((resolve, root), item, &crossing.inside.path),
+                degraded: mounted.degraded((resolve, root), item, landed),
                 warnings: item.warnings.clone(),
                 temporary: None,
             });
         }
+        // A task's path is shown as its warnings show it.
+        self.show_tasks(&mut writes[items.len()..], filed);
         // A `--bulk` reason the trailer cannot hold is left off the commit,
         // and its warning goes on the first write, as in a put made there.
         if let (Some(warning), Some(first)) = (&mounted.writing.bulk_warning, writes.first_mut()) {
             first.warnings.push(warning.clone());
         }
-        Ok(PutReport {
+        Ok(self.shown_report(PutReport {
             dropped,
             ..PutReport::new(writes, commit)
-        })
+        }))
     }
 
     /// In this board, mounted where `crossings` lead, puts what `sent`
@@ -259,22 +289,24 @@ impl Board {
                 failures.remove(0).1
             });
         }
-        let commit = if committed {
-            head
+        let (commit, filed) = if committed {
+            (head, Vec::new())
         } else {
-            // The refreshed schemas follow the items that cross, which
-            // `crossed` pairs with by position, so the report leaves them out.
+            // The tasks and refreshed schemas follow the items that cross,
+            // which `crossed` pairs with by position.
             prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared, &[]);
             prepared = schemas.beside(&lock, &mut view, prepared)?;
-            self.write_all(lock, &prepared, &[], &message)
-                .map_err(Failure::one)?
-                .commit
-                .unwrap_or(head)
+            let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
+            let filed = (report.writes.iter().skip(crossed.len()))
+                .map(|written| written.previous)
+                .collect();
+            (report.commit.unwrap_or(head), filed)
         };
         Ok(Mounted {
             prepared,
             crossed,
             pinned,
+            filed,
             commit,
             message,
         })

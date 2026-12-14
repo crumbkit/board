@@ -41,7 +41,7 @@ pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
 pub(crate) use schemas::Schemas;
 pub use trailer::PluginTrailer;
-pub(crate) use warn::Filed;
+pub(crate) use warn::{Filed, ShownThrough};
 pub use warn::{MAX_TASK_PATHS, TASK_TYPE, Warning};
 
 // owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
@@ -389,11 +389,11 @@ impl Board {
         let dropped = (prepared.iter().zip(&writes))
             .flat_map(|(item, written)| item.drops.at(&written.display))
             .collect();
-        Ok(PutReport {
+        Ok(self.shown_report(PutReport {
             removed,
             dropped,
             ..PutReport::new(writes, commit)
-        })
+        }))
     }
 
     /// Checks `bytes` as `check` checks a record, with its codes, and

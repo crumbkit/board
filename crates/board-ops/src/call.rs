@@ -123,6 +123,9 @@ impl Board {
             }
         };
         (report.warnings).splice(0..0, (chosen.warnings.into_iter()).chain(newer));
+        // A call that runs prints its warnings unmasked by the command line,
+        // and a schema warning names the plugin, its type and its path.
+        self.shown_warnings(&mut report.warnings);
         Ok(report)
     }
 

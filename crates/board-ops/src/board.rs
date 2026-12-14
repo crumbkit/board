@@ -101,12 +101,22 @@ impl Config {
         self.min_board.as_ref().and_then(MinBoard::board_id)
     }
 
-    /// Whether `refuse` keeps `code` a refusal at the physical `path`.
+    /// Whether `refuse` keeps `code` a refusal at the physical `path`. A
+    /// pattern that starts with `/` is read from the board's root, as a
+    /// logical path is written.
     pub fn refuses(&self, code: Code, path: &str) -> bool {
+        let rooted = format!("/{path}");
+        let matches = |glob: &board_model::Glob| {
+            let path = if glob.as_str().starts_with('/') {
+                rooted.as_str()
+            } else {
+                path
+            };
+            glob.matches(path)
+        };
         self.refuse.iter().any(|entry| {
             entry.code.0 == code
-                && (entry.paths.as_ref())
-                    .is_none_or(|paths| paths.iter().any(|glob| glob.matches(path)))
+                && (entry.paths.as_ref()).is_none_or(|paths| paths.iter().any(matches))
         })
     }
 
@@ -192,6 +202,9 @@ pub(crate) struct Writing {
     /// The warning for that reason, which each commit's first write
     /// carries: see [`Board::mark_bulk_reason`].
     pub(crate) bulk_warning: Option<crate::put::Warning>,
+    /// In a board a put reaches through a mount, the paths its warnings
+    /// show the caller: see [`Board::warned`].
+    pub(crate) through: Option<crate::put::ShownThrough>,
 }
 
 /// What a put runs, given the attempt number, after staging its commit and

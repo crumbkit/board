@@ -49,6 +49,36 @@ pub struct Warning {
     /// The path of the task for this warning, shown as [`Warning::task`]
     /// would show it, which the put names if it files the task.
     pub(crate) shown_task: Option<String>,
+    /// What the task lists the record with: [`Warning::message`], naming
+    /// the record by its path in the board that files the task, which
+    /// differs from the caller's through a mount.
+    pub(crate) listed: String,
+}
+
+/// The paths a put through a mount shows its caller: the mount, and each
+/// record's path from the caller's root by the path it lands at in the
+/// mounted board.
+#[derive(Clone, Debug)]
+pub(crate) struct ShownThrough {
+    pub(crate) mount: LogicalPath,
+    pub(crate) paths: BTreeMap<LogicalPath, LogicalPath>,
+}
+
+impl ShownThrough {
+    /// `error` naming the record or file it refuses by the caller's path.
+    fn shown(&self, mut error: PutError) -> PutError {
+        if let PutError::Record { path, .. } | PutError::Nul { path, .. } = &mut error
+            && let Some(shown) = self.paths.get(path)
+        {
+            path.clone_from(shown);
+        }
+        error
+    }
+
+    /// `path`, a path in the mounted board, from the caller's root.
+    fn beneath(&self, path: &LogicalPath) -> String {
+        (self.mount.beneath(path)).map_or_else(|_| path.to_string(), |shown| shown.to_string())
+    }
 }
 
 impl Refused {
@@ -123,12 +153,13 @@ impl Board {
                 if self.writing.strict {
                     return Err(self.echoless(error));
                 }
-                let mut warning = self.warning(&error, None);
+                let mut warning = self.warning(&error, None, None);
                 let shown = self.echoless(PutError::BulkReason {
                     reason: reason.to_owned(),
                 });
                 (warning.message, warning.fields) = (shown.to_string(), shown.fields());
                 warning.refusal.clone_from(&warning.message);
+                warning.listed.clone_from(&warning.message);
                 self.writing.bad_bulk_reason = Some(reason.to_owned());
                 self.writing.bulk_warning = Some(warning);
             }
@@ -155,7 +186,10 @@ impl Board {
     /// refusal; otherwise `error`. The
     /// warning shows each span gitleaks finds a credential in as `*`, as
     /// the refusal would (`Board::echoless`), so neither its message, its
-    /// fields nor the task it files echoes one.
+    /// fields nor the task it files echoes one. Through a mount it names
+    /// the record and its task by their paths from the caller's root, as
+    /// a strict put's refusal names the record, and the task it files
+    /// lists the record by its path in the mounted board.
     pub(crate) fn warned(
         &self,
         error: PutError,
@@ -170,13 +204,28 @@ impl Board {
         {
             return Err(error);
         }
-        Ok(self.warning(&error, record_type))
+        let Some(through) = &self.writing.through else {
+            return Ok(self.warning(&error, record_type, None));
+        };
+        let listed = error.warning_text();
+        Ok(self.warning(&through.shown(error), record_type, Some((through, listed))))
     }
 
     /// The warning in place of `error`, a refusal whose class warns, with
-    /// each span gitleaks finds a credential in shown as `*`.
-    fn warning(&self, error: &PutError, record_type: Option<RecordType>) -> Warning {
-        let mut shown_task = task_path(error.code(), record_type.as_ref()).map(String::from);
+    /// each span gitleaks finds a credential in shown as `*`. A put through
+    /// a mount gives `through`, and the message its task lists.
+    fn warning(
+        &self,
+        error: &PutError,
+        record_type: Option<RecordType>,
+        through: Option<(&ShownThrough, String)>,
+    ) -> Warning {
+        let task = task_path(error.code(), record_type.as_ref());
+        let mut shown_task = task.map(|task| match &through {
+            Some((through, _)) => through.beneath(&task),
+            None => task.to_string(),
+        });
+        let listed = through.map(|(_, listed)| listed);
         let mut warning = Warning {
             code: error.code(),
             message: error.warning_text(),
@@ -185,11 +234,13 @@ impl Board {
             record_type,
             task: None,
             shown_task: None,
+            listed: listed.unwrap_or_else(|| error.warning_text()),
         };
         // The task's path is named after the record's type, which may hold
         // a credential, so it is shown as every other text is.
         self.redacting(&mut |each| {
             each(&mut warning.message);
+            each(&mut warning.listed);
             each(&mut warning.refusal);
             credential::field_texts(&mut warning.fields, each);
             if let Some(task) = &mut shown_task {
@@ -361,7 +412,7 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
     let (mut entries, mut more) = entries_in(list);
     for (path, warning) in listed {
         let path = path.to_string();
-        let message = warning.message.replace('\n', " ");
+        let message = warning.listed.replace('\n', " ");
         if let Some(entry) = entries.iter_mut().find(|(listed, _)| *listed == path) {
             entry.1 = message;
         } else if entries.len() < MAX_TASK_PATHS {

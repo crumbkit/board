@@ -139,6 +139,24 @@ fn a_code_in_the_refuse_list_refuses_where_its_paths_match_and_warns_elsewhere()
 }
 
 #[test]
+fn a_refuse_pattern_written_from_the_root_with_a_leading_slash_refuses_as_one_without_it() {
+    for pattern in ["/notes/*", "notes/*"] {
+        let scenario = tasked();
+        let config = format!(
+            r#"{{"$type": "board/config/v2", "commit_on_put": false,
+                "refuse": [{{"code": "board::record::invalid", "paths": ["{pattern}"]}}]}}"#
+        );
+        configured(&scenario, &config);
+        let invalid = r#"{"$type": "lr/task/v1"}"#;
+        let refused = put(&scenario, "/notes/a", invalid).unwrap_err();
+        assert_eq!(refused.code(), Code::RecordInvalid, "{pattern}");
+        assert_eq!(file(&scenario, "notes/a.json"), None, "{pattern}");
+        let elsewhere = put(&scenario, "/other/a", invalid).unwrap();
+        assert_eq!(elsewhere.writes[0].warnings[0].code, Code::RecordInvalid);
+    }
+}
+
+#[test]
 fn a_v1_config_reads_with_no_refuse_list_and_one_that_holds_one_or_names_an_unknown_code_is_invalid()
  {
     let scenario = tasked();
