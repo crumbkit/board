@@ -25,12 +25,31 @@ IFS='
 # XDG_CACHE_HOME, XDG_DATA_HOME and SSH_AUTH_SOCK, which name the pusher's
 # configuration, board and ssh agent; every GIT_* variable git set, whose
 # settings `plain` below overrides where they change what git prints;
-# LC_ALL=C, so every tool reads bytes; and the BOARD_HOOK_* variables that
-# pass in the programs found and the private directory. The inner run
-# checks the push. board runs with the folders of that git and of rg
-# ahead of /usr/bin:/bin, since it runs both. The outer run calls each
-# program through `command`, which skips a shell function, and runs the
-# checkout's own hook with the environment git gave it.
+# LC_ALL=C, so every tool reads bytes; GIT_NO_LAZY_FETCH=1, so that in a
+# partial clone a read of an object the checkout lacks fails, which
+# refuses the push, and never fetches it from the promisor remote with
+# the pusher's credentials (git 2.45 and later; older git ignores it); and
+# the BOARD_HOOK_* variables that pass in the programs found and the
+# private directory. The inner run checks the push. board runs with the
+# folders of that git and of rg ahead of /usr/bin:/bin, since it runs
+# both. The outer run calls each program through `command`, which skips a
+# shell function, and runs the checkout's own hook with the environment
+# git gave it.
+#
+# The one network call, `git ls-remote` of the target, runs in the outer
+# run with the environment git gave the hook, so that git finds the
+# pusher's own credential helper, such as `!gh auth git-credential`, and
+# ssh: git puts its exec folder, which holds no gh, first on that PATH,
+# and the inner run's PATH has no folder of the pusher's. When the inner
+# run needs that list, it writes $work/ask and exits 75; the outer run
+# lists the target into $work/listed and runs the inner run again, which
+# then reads it. ls-remote never prompts: GIT_TERMINAL_PROMPT=0 and an
+# empty GIT_ASKPASS stop git asking for a user name or password,
+# GCM_INTERACTIVE=never stops Git Credential Manager, and the pusher's
+# ssh command runs with `-o BatchMode=yes`. When it fails, the push is
+# refused with what git said. A pusher who sets out to change what that
+# environment runs can skip the hook anyway, which this hook does not
+# guard against.
 if [ -z "${BOARD_HOOK_WORK-}" ]; then
   # `program` in the first absolute folder of PATH that holds it;
   # nothing when none does.
@@ -72,11 +91,35 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
   for name in HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME SSH_AUTH_SOCK $(command env | command sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
     eval "[ -z \"\${$name+1}\" ] || set -- \"\$@\" \"$name=\$$name\""
   done
-  command env -i "$@" LC_ALL=C PATH="/usr/bin:/bin${git_at:+:${git_at%/*}}" \
-    BOARD_HOOK_WORK="$work" BOARD_HOOK_GIT="$git_at" BOARD_HOOK_SSH="$ssh_at" \
-    BOARD_HOOK_JQ="$jq_at" BOARD_HOOK_BOARD="$board_at" \
-    BOARD_HOOK_BOARD_PATH="$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin" \
-    /bin/sh "$0" "$remote" "$url" < /dev/null || exit 1
+  while :; do
+    command env -i "$@" LC_ALL=C PATH="/usr/bin:/bin${git_at:+:${git_at%/*}}" \
+      GIT_NO_LAZY_FETCH=1 \
+      BOARD_HOOK_WORK="$work" BOARD_HOOK_GIT="$git_at" BOARD_HOOK_SSH="$ssh_at" \
+      BOARD_HOOK_JQ="$jq_at" BOARD_HOOK_BOARD="$board_at" \
+      BOARD_HOOK_BOARD_PATH="$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin" \
+      /bin/sh "$0" "$remote" "$url" < /dev/null
+    checked=$?
+    [ "$checked" -eq 0 ] && break
+    if [ "$checked" -ne 75 ] || ! [ -e "$work/ask" ] || [ -e "$work/listed" ]; then
+      exit 1
+    fi
+    # The pusher's ssh command, as git picks it: GIT_SSH_COMMAND, then
+    # core.sshCommand, then GIT_SSH, quoted for the shell git runs it
+    # with, then ssh on the pusher's PATH.
+    ssh_command=${GIT_SSH_COMMAND-}
+    [ -n "$ssh_command" ] || ssh_command=$("$git_at" config --get core.sshCommand)
+    if [ -z "$ssh_command" ] && [ -n "${GIT_SSH-}" ]; then
+      ssh_command="'$(printf '%s' "$GIT_SSH" | command sed "s/'/'\\\\''/g")'"
+    fi
+    if ! PATH=$given GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' GCM_INTERACTIVE=never \
+      GIT_SSH_COMMAND="${ssh_command:-ssh} -o BatchMode=yes" \
+      "$git_at" ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$work/listing" 2> "$work/listing.err"; then
+      echo "pre-push: git ls-remote could not list the branches and tags at $url, which the hook needs to leave out the commits the target already holds, so the push was not checked and is refused. It runs without prompting; git said:" >&2
+      command sed 's/^/pre-push:   /' "$work/listing.err" >&2
+      exit 1
+    fi
+    command mv "$work/listing" "$work/listed" || exit 1
+  done
   # The checkout's own hook, which core.hooksPath would otherwise skip.
   PATH=$given
   own=$(command git rev-parse --git-common-dir)/hooks/pre-push
@@ -208,7 +251,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # --encoding and an explicit format, which override diff.external,
   # notes.displayRef, diff.renames, submodule.<name>.ignore,
   # i18n.logOutputEncoding and format.pretty. git ls-remote, whose output
-  # none of these change and no pattern reads, runs as git is.
+  # none of these change and no pattern reads, runs in the outer run as
+  # git is.
   plain() {
     "$git_at" --no-pager --no-replace-objects \
       -c color.ui=never -c color.diff=never -c color.decorate=never \
@@ -239,6 +283,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # ref that also lies under a longer remote name, such as `origin/fork`
   # beside `origin`, may be that remote's, so it is left out and checked.
   remotes=$(plain remote)
+  : > "$text" || exit 1
   : > "$text.known"
   for name in $remotes; do
     urls=$(plain remote get-url --all "$name" && plain remote get-url --push --all "$name") || continue
@@ -270,20 +315,27 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # newer git calls --branches and may drop. ls-remote rewrites the URL
   # with url.<base>.insteadOf, which can name a fetch mirror that holds
   # commits the target dropped, so the target is asked only when no
-  # rewrite applies. When the list cannot be read or is not the target's,
-  # held_read stays empty and the caller checks the whole range.
+  # rewrite applies; when one does, the hook says so, held_read stays empty
+  # and the caller checks the whole range. The outer run reads the list,
+  # as the top of this hook says: until it has, this run asks for it and
+  # exits, and when the list cannot be read the outer run refuses the push.
   listed=
   held_read=
   read_held() {
     [ -z "$listed" ] || return 0
     listed=1
-    [ "$("$git_at" ls-remote --get-url "$url" 2> /dev/null)" = "$url" ] || return 0
-    if "$git_at" ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$text.refs" 2> /dev/null; then
-      LC_ALL=C awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | LC_ALL=C sort -u |
-        plain cat-file --batch-check='%(objecttype) %(objectname)' |
-        LC_ALL=C awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
-      held_read=1
+    if [ "$("$git_at" ls-remote --get-url "$url" 2> /dev/null)" != "$url" ]; then
+      echo "pre-push: url.<base>.insteadOf rewrites $url, so the hook does not ask it which commits it holds and checks every commit the push may send" >&2
+      return 0
     fi
+    if ! [ -e "$work/listed" ]; then
+      : > "$work/ask" || exit 1
+      exit 75
+    fi
+    LC_ALL=C awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$work/listed" | LC_ALL=C sort -u |
+      plain cat-file --batch-check='%(objecttype) %(objectname)' |
+      LC_ALL=C awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
+    held_read=1
   }
   while read -r local_ref local_sha remote_ref remote_sha; do
     input=/dev/null

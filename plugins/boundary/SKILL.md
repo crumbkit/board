@@ -85,8 +85,15 @@ cannot resolve or whose path is not `owner/repo`.
   The hook reads those with `git ls-remote`, once per push, only when the
   tracking refs of the remotes of the same repository would leave commits
   out; otherwise it checks the whole range. A remote counts only when its
-  fetch URL and every push URL name the target. When `git ls-remote`
-  fails, the hook checks the whole range. Other refs, such as GitHub's
+  fetch URL and every push URL name the target. `git ls-remote` is the
+  hook's one network call and the one command that runs with the
+  environment git gave the hook, so it uses the pusher's own credential
+  helper and ssh command; it never prompts, and when it fails the hook
+  refuses the push and shows what git said. When `url.<base>.insteadOf`
+  rewrites the target's URL, the hook says so and checks the whole range.
+  In a partial clone the hook reads only the objects the checkout holds,
+  with git 2.45 or later, and a read of a missing object refuses the
+  push. Other refs, such as GitHub's
   `refs/pull/*`, do not count, because a push does not see them. A ref
   deletion sends nothing. It then runs the
   checkout's own `.git/hooks/pre-push`.
