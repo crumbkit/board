@@ -33,8 +33,9 @@ pub(crate) enum Sent<'a> {
 }
 
 /// What the mounted board wrote: each item with the line it came from and
-/// the blob at the pin, then each task and schema the put filed with the
-/// blob it replaced, the commit they are in and the commit message.
+/// the blob at the pin, then each task and refreshed schema the put filed
+/// with the blob it replaced, the commit they are in and the commit
+/// message.
 struct Mounted<'a> {
     prepared: Vec<Prepared>,
     crossed: Vec<&'a Crossing>,
@@ -140,9 +141,10 @@ impl Board {
         let dropped = (crossed.clone())
             .flat_map(|(crossing, item)| item.drops.at(&crossing.path))
             .collect();
-        // Each record at the path the caller gave, then each task and
-        // schema the put filed beside them at its path from this board's
-        // root.
+        // Each record at the path the caller gave, then each task the put
+        // filed beside them at its path from this board's root. The
+        // schemas the mounted board refreshed are left out of the report,
+        // as Board 0.2.0 leaves them out.
         let crossed = crossed
             .zip(written.pinned)
             .map(|((crossing, item), previous)| {
@@ -155,6 +157,10 @@ impl Board {
                     previous,
                 )
             });
+        // The tasks come before the refreshed schemas in `filed`, so the
+        // tasks are its first items.
+        let tasks = filed.iter().take_while(|item| item.filed.is_some()).count();
+        let filed = &filed[..tasks];
         let beside = filed.iter().zip(written.filed).map(|(item, previous)| {
             let shown = (mount.beneath(&item.path)).unwrap_or_else(|_| item.path.clone());
             (item, shown, &item.path, &item.target.path, previous)

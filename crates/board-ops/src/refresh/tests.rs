@@ -468,15 +468,21 @@ fn a_put_of_a_type_no_enabled_plugin_ships_writes_no_schema() {
 /// A board that mounts at `/vendor` a library enabling notes whose note
 /// copy is stale, with the library and the pinned commit.
 fn mounting_stale() -> (Scenario, Scenario, board_model::ObjectId) {
+    mounting_stale_with(&[])
+}
+
+/// [`mounting_stale`], with `more` files in the library's commit.
+fn mounting_stale_with(more: &[(&str, &str)]) -> (Scenario, Scenario, board_model::ObjectId) {
     let library = Scenario::new();
-    let files = [
+    let mut files = vec![
         (
             ".board/board.json",
             r#"{"$type": "board/config/v1", "plugins": ["notes"]}"#,
         ),
         (NOTE_COPY, OLD),
     ];
-    for (at, text) in files {
+    files.extend_from_slice(more);
+    for &(at, text) in &files {
         library.write(at, Item::File(text));
     }
     let commit = library.commit(&files);
@@ -488,6 +494,45 @@ fn mounting_stale() -> (Scenario, Scenario, board_model::ObjectId) {
         Item::File(&mount_of(&library.path(), commit)),
     );
     (scenario, library, commit)
+}
+
+/// The task schema as the tasks plugin ships it, so a warned put files
+/// its task.
+const TASK_V3: &str = include_str!("../../../../plugins/tasks/types/tasks/task/v3.schema.json");
+
+#[test]
+fn a_batch_through_a_mount_that_warns_reports_what_board_0_2_0_reports_for_its_records_and_each_warnings_task()
+ {
+    let (scenario, library, _) =
+        mounting_stale_with(&[(".board/types/tasks/task/v3.schema.json", TASK_V3)]);
+    let batch = format!(
+        "{}\n{}\n",
+        json!({"path": "/vendor/notes/a", "record": {"$type": NOTE, "due": "soon"}}),
+        json!({"path": "/vendor/notes/b", "record": {"$type": NOTE, "due": 5}}),
+    );
+    let report = (built(&scenario, &SHIPS_DUE))
+        .put_batch(&mut batch.as_bytes())
+        .unwrap();
+    // The `wrote` lines and `--json`'s writes are each one per write in
+    // the report, in its order.
+    let shown: Vec<String> = (report.writes.iter())
+        .map(|written| written.display.to_string())
+        .collect();
+    let tasks: Vec<String> = (report.writes.iter())
+        .flat_map(|written| &written.warnings)
+        .filter_map(|warning| warning.task.as_ref().map(ToString::to_string))
+        .collect();
+    assert_eq!(tasks.len(), 1, "{shown:?}");
+    // Board 0.2.0 reports the records of a batch through a mount and not
+    // the schemas the mounted board refreshed; the only line added is the
+    // task the warning names.
+    assert_eq!(
+        shown,
+        ["/vendor/notes/a", "/vendor/notes/b", tasks[0].as_str()]
+    );
+    let mounted = library.head().unwrap();
+    let written: Value = serde_json::from_slice(&mounted.files[NOTE_COPY]).unwrap();
+    assert_eq!(unstamped(written), shipped(ADDS_DUE));
 }
 
 #[test]
@@ -582,8 +627,8 @@ fn a_batch_without_a_schema_line_refreshes_every_stale_schema_of_the_plugin_in_i
 }
 
 #[test]
-fn a_batch_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_reports_each_file_it_wrote()
- {
+fn a_batch_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_reports_only_its_records()
+{
     let (scenario, library, commit) = mounting_stale();
     let record = json!({"$type": "notes/note/v1", "due": "soon"});
     let batch = format!(
@@ -597,13 +642,7 @@ fn a_batch_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_reports
     let shown: Vec<String> = (report.writes.iter())
         .map(|written| written.display.to_string())
         .collect();
-    // The schema it refreshed is reported after the records, as a direct
-    // put reports it, at its path from the caller's root.
-    let schema = format!("/vendor/{}", NOTE_COPY.trim_end_matches(".json"));
-    assert_eq!(
-        shown,
-        ["/vendor/notes/a", "/vendor/notes/b", schema.as_str()]
-    );
+    assert_eq!(shown, ["/vendor/notes/a", "/vendor/notes/b"]);
     let mounted = library.head().unwrap();
     assert_eq!(mounted.parents, [commit]);
     assert_eq!(

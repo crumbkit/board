@@ -5,9 +5,10 @@ commits there, and then the mount's pointer is rewritten to pin that
 commit. The mounted board puts with the root's settings, and judges each
 warning, a bad `--bulk` reason and an unused `--var` included, by its own
 `refuse` list alone, as a put made there is. Its report, warnings and tasks
-name each path from the root, as its refusals do, and it reports each task
-and schema it wrote there; a task it files lists the record by its path in
-the mounted board. `put --file` refuses a path
+name each path from the root, as its refusals do. It reports each record
+and each task it wrote there, and leaves out the schemas the mounted board
+refreshed. A task it files lists the record by its path in the mounted
+board. `put --file` refuses a path
 through a mount with `board::put::through_mount`. A batch line writing in another board than its
 first line's is `board::put::through_mount`.
 
