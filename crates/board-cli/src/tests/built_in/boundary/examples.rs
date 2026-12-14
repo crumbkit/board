@@ -123,35 +123,75 @@ cat > "$(git rev-parse --git-dir)/own-stdin.txt"
 "#;
 const ZERO: &str = "0000000000000000000000000000000000000000";
 
+/// A text pattern in the shape the owner's build script gives it: it skips
+/// an added diff line and a line that starts, after any spaces, with the
+/// hook's `email: `, `name: ` or `tagger `, where a person's own name and
+/// address belong.
+macro_rules! installed_text {
+    ($pattern:literal) => {
+        concat!(r"^[ ]*(?:(?:[^ent +]|e(?:[^m]|m(?:[^a]|a(?:[^i]|i(?:[^l]|l(?:[^:]|:(?:[^ ]))))))|n(?:[^a]|a(?:[^m]|m(?:[^e]|e(?:[^:]|:(?:[^ ])))))|t(?:[^a]|a(?:[^g]|g(?:[^g]|g(?:[^e]|e(?:[^r]|r(?:[^ ]))))))).*|(?:email:|tagger|email|name:|tagge|emai|name|tagg|nam|tag|ema|na|em|ta|e|t|n))?(?:", $pattern, ")")
+    };
+}
+
+/// A text pattern like [`installed_text`] whose skip for the hook's
+/// `email: `, `name: ` and `tagger ` lines applies only at the start of
+/// the line, so an indented `name: ` line is read.
+macro_rules! anchored_text {
+    ($pattern:literal) => {
+        concat!(r"^(?:[ ]+(?:[^ +].*)?|(?:[^ent +]|e(?:[^m]|m(?:[^a]|a(?:[^i]|i(?:[^l]|l(?:[^:]|:(?:[^ ]))))))|n(?:[^a]|a(?:[^m]|m(?:[^e]|e(?:[^:]|:(?:[^ ])))))|t(?:[^a]|a(?:[^g]|g(?:[^g]|g(?:[^e]|e(?:[^r]|r(?:[^ ]))))))).*|(?:email:|tagger|email|name:|tagge|emai|name|tagg|nam|tag|ema|na|em|ta|e|t|n))?(?:", $pattern, ")")
+    };
+}
+
 /// A pattern file in the shape the owner's pattern files are built in,
-/// with a made-up person, Zelphine, and made-up addresses. Each text
-/// pattern skips added diff lines and the hook's `email: `, `name: ` and
-/// `tagger ` lines, where a person's own name and address belong. Each
-/// diff pattern matches an added line. The address patterns read only an
-/// `email: ` line and the address of an unindented `tagger ` line.
-const SHAPED_PATTERNS: &str = concat!(
-    r"^[ ]*(?:(?:[^ent +]|e(?:[^m]|m(?:[^a]|a(?:[^i]|i(?:[^l]|l(?:[^:]|:(?:[^ ]))))))|n(?:[^a]|a(?:[^m]|m(?:[^e]|e(?:[^:]|:(?:[^ ])))))|t(?:[^a]|a(?:[^g]|g(?:[^g]|g(?:[^e]|e(?:[^r]|r(?:[^ ]))))))).*|(?:email:|tagger|email|name:|tagge|emai|name|tagg|nam|tag|ema|na|em|ta|e|t|n))?(?:Zelphine)",
-    "\n",
-    r"^[ ]*(?:(?:[^ent +]|e(?:[^m]|m(?:[^a]|a(?:[^i]|i(?:[^l]|l(?:[^:]|:(?:[^ ]))))))|n(?:[^a]|a(?:[^m]|m(?:[^e]|e(?:[^:]|:(?:[^ ])))))|t(?:[^a]|a(?:[^g]|g(?:[^g]|g(?:[^e]|e(?:[^r]|r(?:[^ ]))))))).*|(?:email:|tagger|email|name:|tagge|emai|name|tagg|nam|tag|ema|na|em|ta|e|t|n))?(?:acme-\d{3})",
-    "\n",
-    r"^[ +]*\+.*Zelphine",
-    "\n",
-    r"^[ +]*\+.*acme-\d{3}",
-    "\n",
-    r"^email: [^@]*@(?:work-corp|acme-[0-9]{3})\.example$",
-    "\n",
-    r"^tagger [^<]*<(?:[^@]*@(?:work-corp|acme-[0-9]{3})\.example)> ",
-    "\n",
-);
+/// with text patterns made by `$text`, a made-up person, Zelphine, a
+/// made-up word, zorblax, and made-up addresses. Each diff pattern matches
+/// an added line. The address patterns read only an `email: ` line and the
+/// address of an unindented `tagger ` line.
+macro_rules! shaped_file {
+    ($text:ident) => {
+        concat!(
+            $text!("Zelphine"),
+            "\n",
+            $text!(r"acme-\d{3}"),
+            "\n",
+            $text!("zorblax"),
+            "\n",
+            r"^[ +]*\+.*Zelphine",
+            "\n",
+            r"^[ +]*\+.*acme-\d{3}",
+            "\n",
+            r"^[ +]*\+.*zorblax",
+            "\n",
+            r"^email: [^@]*@(?:work-corp|acme-[0-9]{3})\.example$",
+            "\n",
+            r"^tagger [^<]*<(?:[^@]*@(?:work-corp|acme-[0-9]{3})\.example)> ",
+            "\n",
+        )
+    };
+}
+
+/// The simple pattern file most tests read.
+const SIMPLE_PATTERNS: &str = "acme-\\d{3}\n";
+/// The shaped pattern file, with the installed shape's text patterns.
+const SHAPED_PATTERNS: &str = shaped_file!(installed_text);
+/// The shaped pattern file, with text patterns whose identity skip applies
+/// only at the start of a line.
+const ANCHORED_PATTERNS: &str = shaped_file!(anchored_text);
 
 thread_local! {
-    /// Whether each [`Machine`] this thread makes reads [`SHAPED_PATTERNS`].
-    static SHAPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The pattern file each [`Machine`] this thread makes reads.
+    static PATTERNS: std::cell::Cell<&'static str> = const { std::cell::Cell::new(SIMPLE_PATTERNS) };
 }
 
 /// Runs `test` with each [`Machine`] it makes reading [`SHAPED_PATTERNS`].
 fn with_shaped_patterns(test: fn()) {
-    SHAPED.set(true);
+    PATTERNS.set(SHAPED_PATTERNS);
+    test();
+}
+
+/// Runs `test` with each [`Machine`] it makes reading [`ANCHORED_PATTERNS`].
+fn with_anchored_patterns(test: fn()) {
+    PATTERNS.set(ANCHORED_PATTERNS);
     test();
 }
 
@@ -189,12 +229,7 @@ impl Machine {
         let personal = Personal::enabling(&["boundary"]);
         let home = tempfile::tempdir().unwrap();
         let patterns = home.path().join("octo.txt");
-        let lines = if SHAPED.get() {
-            SHAPED_PATTERNS
-        } else {
-            "acme-\\d{3}\n"
-        };
-        std::fs::write(&patterns, lines).unwrap();
+        std::fs::write(&patterns, PATTERNS.get()).unwrap();
         let boundary = json!({
             "$type": "boundary/boundary/v2",
             "to": ["github:octo/*"],

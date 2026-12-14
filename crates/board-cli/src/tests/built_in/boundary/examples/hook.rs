@@ -963,6 +963,102 @@ fn a_stored_read_with_a_message_line_that_lacks_gits_four_spaces_is_refused_and_
     });
 }
 
+#[test]
+fn an_added_line_that_starts_with_a_latin1_byte_is_read_under_a_utf8_locale_and_a_clean_one_passes()
+{
+    with_shaped_patterns(|| {
+        for (word, refuses) in [("zorblax", true), ("widgets", false)] {
+            let machine = Machine::new();
+            let base = machine.base();
+            // \311 is É in Latin-1 and starts no UTF-8 character.
+            let script = r"printf '\311quipe %s\n' $1 > latin.txt && git add latin.txt && git -c user.name=T -c user.email=a@example.com commit -qm 'Add a list'";
+            let committed = machine.run("sh", &["-c", script, "sh", word], "");
+            assert!(committed.status.success(), "{committed:?}");
+            let head = machine.git(&["rev-parse", "HEAD"]);
+            let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+            let with = [("LC_ALL", "en_US.UTF-8")];
+            let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &with);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{word}: {ran:?}"
+            );
+        }
+    });
+}
+
+/// Message lines shaped like the hook's identity lines, each refused when
+/// it holds a refused word and passed when it holds a clean one.
+const IDENTITY_SHAPED_LINES: [(&str, bool); 6] = [
+    ("name: zorblax-service", true),
+    ("tagger zorblax reviewed this", true),
+    ("name: Zelphine", true),
+    ("name: widgets-service", false),
+    ("tagger widgets reviewed this", false),
+    ("name: Wilma", false),
+];
+
+/// Pushes a commit whose message holds each of [`IDENTITY_SHAPED_LINES`].
+fn commit_message_lines_shaped_like_identity_lines_are_read() {
+    for (shaped, refuses) in IDENTITY_SHAPED_LINES {
+        let machine = Machine::new();
+        let base = machine.base();
+        let who = ["user.name=T", "user.email=a@example.com"];
+        let head = commit_as(&machine, &format!("Release notes\n\n{shaped}"), who);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{shaped}: {ran:?}"
+        );
+    }
+}
+
+/// Pushes a tag whose message holds each of [`IDENTITY_SHAPED_LINES`], and
+/// a clean tag that points at such a tag.
+fn tag_message_lines_shaped_like_identity_lines_are_read() {
+    for (shaped, refuses) in IDENTITY_SHAPED_LINES {
+        let message = format!("Release\n\n{shaped}");
+        let machine = Machine::new();
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let outer = tag(&machine, "outer", &head, &message, "a@example.com");
+        let ran = push_tag(&machine, "outer", &outer);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "outer {shaped}: {ran:?}"
+        );
+        let inner = tag(&machine, "inner", &head, &message, "a@example.com");
+        let nested = tag(&machine, "nested", &inner, "Release", "a@example.com");
+        let ran = push_tag(&machine, "nested", &nested);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "inner {shaped}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_commit_message_line_shaped_like_an_identity_line_is_read_by_the_installed_shape() {
+    with_shaped_patterns(commit_message_lines_shaped_like_identity_lines_are_read);
+}
+
+#[test]
+fn a_commit_message_line_shaped_like_an_identity_line_is_read_by_the_anchored_shape() {
+    with_anchored_patterns(commit_message_lines_shaped_like_identity_lines_are_read);
+}
+
+#[test]
+fn a_tag_message_line_shaped_like_an_identity_line_is_read_by_the_installed_shape() {
+    with_shaped_patterns(tag_message_lines_shaped_like_identity_lines_are_read);
+}
+
+#[test]
+fn a_tag_message_line_shaped_like_an_identity_line_is_read_by_the_anchored_shape() {
+    with_anchored_patterns(tag_message_lines_shaped_like_identity_lines_are_read);
+}
+
 // The author and committer name test is left out: the shaped pattern file
 // skips `name: ` lines, where a person's own name belongs.
 shaped_twins!(
