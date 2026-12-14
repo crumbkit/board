@@ -277,26 +277,24 @@ fn a_hook_in_a_partial_clone_never_fetches_a_missing_object() {
 
 /// A git that records, for each call from the hook's inner run, the
 /// `<GIT_TERMINAL_PROMPT>|<GIT_ASKPASS>|<GCM_INTERACTIVE>` it got, each
-/// value as given or `unset`, in HERE/inner.txt, and then runs the stub
-/// git at HERE/stub-git.
+/// value as given or `unset`, in HERE/inner.txt, and the `GIT_SSH_COMMAND`
+/// it got, or `unset`, in HERE/inner-ssh.txt, and then runs the stub git
+/// at HERE/stub-git.
 const RECORDING_GIT: &str = r#"#!/bin/sh
 if [ -n "${BOARD_HOOK_WORK-}" ]; then
   printf '%s|%s|%s\n' "${GIT_TERMINAL_PROMPT-unset}" "${GIT_ASKPASS-unset}" "${GCM_INTERACTIVE-unset}" >> 'HERE/inner.txt'
+  printf '%s\n' "${GIT_SSH_COMMAND-unset}" >> 'HERE/inner-ssh.txt'
 fi
 exec 'HERE/stub-git' "$@"
 "#;
 
-#[test]
+/// Puts [`RECORDING_GIT`] in front of the stub git in `machine`'s programs
+/// folder.
 #[expect(
     clippy::disallowed_methods,
     reason = "the test moves the stub git aside for one that records its environment"
 )]
-fn the_inner_run_never_prompts_whatever_the_pushers_prompt_variables_say() {
-    // A git older than 2.45 ignores GIT_NO_LAZY_FETCH, so in a partial
-    // clone a read in the inner run can fetch, and ask for a password.
-    let machine = Machine::new();
-    let base = machine.base();
-    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+fn recording(machine: &Machine) {
     let bin = machine.bin.workdir();
     std::fs::rename(bin.join("git"), bin.join("stub-git")).unwrap();
     let here = bin.display().to_string();
@@ -304,6 +302,16 @@ fn the_inner_run_never_prompts_whatever_the_pushers_prompt_variables_say() {
         "git",
         Item::Executable(&RECORDING_GIT.replace("HERE", &here)),
     );
+}
+
+#[test]
+fn the_inner_run_never_prompts_whatever_the_pushers_prompt_variables_say() {
+    // A git older than 2.45 ignores GIT_NO_LAZY_FETCH, so in a partial
+    // clone a read in the inner run can fetch, and ask for a password.
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    recording(&machine);
     let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
     let with = [
         ("GIT_TERMINAL_PROMPT", "1"),
@@ -314,4 +322,42 @@ fn the_inner_run_never_prompts_whatever_the_pushers_prompt_variables_say() {
     let calls = lines(&machine, "inner.txt");
     assert!(!calls.is_empty(), "{ran:?}");
     assert!(calls.iter().all(|call| call == "0||never"), "{calls:?}");
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test clears the record the recording git writes between pushes"
+)]
+fn the_inner_runs_ssh_runs_the_pushers_own_ssh_command_in_batch_mode() {
+    // A git older than 2.45 can fetch from an ssh promisor remote in the
+    // inner run, and ssh would ask for a passphrase or a host key.
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    recording(&machine);
+    let record = machine.bin.workdir().join("inner-ssh.txt");
+    let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+    let check = |with: &[(&str, &str)], expected: &str| {
+        let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, with);
+        assert_eq!(ran.status.code(), Some(0), "{expected}: {ran:?}");
+        let calls = lines(&machine, "inner-ssh.txt");
+        assert!(!calls.is_empty(), "{expected}: {ran:?}");
+        assert!(
+            calls.iter().all(|call| call == expected),
+            "{expected}: {calls:?}"
+        );
+        std::fs::remove_file(&record).unwrap();
+    };
+    check(&[], "ssh -o BatchMode=yes");
+    check(
+        &[("GIT_SSH_COMMAND", "other-ssh -i key")],
+        "other-ssh -i key -o BatchMode=yes",
+    );
+    check(
+        &[("GIT_SSH", "/opt/my ssh/it's")],
+        r"'/opt/my ssh/it'\''s' -o BatchMode=yes",
+    );
+    machine.git(&["config", "core.sshCommand", "fake-ssh -p 2222"]);
+    check(&[], "fake-ssh -p 2222 -o BatchMode=yes");
 }

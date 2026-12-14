@@ -94,10 +94,11 @@ cannot resolve or whose path is not `owner/repo`.
   rewrites the target's URL, the hook says so and checks the whole range.
   In a partial clone the hook reads only the objects the checkout holds,
   with git 2.45 or later, and a read of a missing object refuses the
-  push. An older git may fetch the object, but never prompts for it. Other refs, such as GitHub's
-  `refs/pull/*`, do not count, because a push does not see them. A ref
-  deletion sends nothing. It then runs the
-  checkout's own `.git/hooks/pre-push`.
+  push. An older git may fetch the object, but never prompts for it:
+  git's own prompts are off, and ssh runs the pusher's ssh command with
+  `-o BatchMode=yes`. Other refs, such as GitHub's `refs/pull/*`, do not
+  count, because a push does not see them. A ref deletion sends nothing.
+  It then runs the checkout's own `.git/hooks/pre-push`.
 - `gh` sits ahead of gh on `PATH`. A short list of reads runs unchecked
   when its command and subcommand are the first two arguments: `pr view`,
   `list`, `diff`, `checks` and `status`; `issue view`, `list` and

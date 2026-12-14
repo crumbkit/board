@@ -29,9 +29,10 @@ IFS='
 # partial clone a read of an object the checkout lacks fails, which
 # refuses the push, and never fetches it from the promisor remote with
 # the pusher's credentials (git 2.45 and later; older git ignores it);
-# GIT_TERMINAL_PROMPT=0, an empty GIT_ASKPASS and GCM_INTERACTIVE=never,
-# so that a fetch an older git still makes fails rather than prompts; and
-# the BOARD_HOOK_* variables that pass in the programs found and the
+# GIT_TERMINAL_PROMPT=0, an empty GIT_ASKPASS, GCM_INTERACTIVE=never and
+# GIT_SSH_COMMAND set to the pusher's ssh command with `-o BatchMode=yes`,
+# so that a fetch an older git still makes, over https or ssh, fails
+# rather than prompts; and the BOARD_HOOK_* variables that pass in the programs found and the
 # private directory. The inner run checks the push. board runs with the
 # folders of that git and of rg ahead of /usr/bin:/bin, since it runs
 # both. The outer run calls each program through `command`, which skips a
@@ -94,9 +95,21 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
   for name in HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME SSH_AUTH_SOCK $(command env | command sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
     eval "[ -z \"\${$name+1}\" ] || set -- \"\$@\" \"$name=\$$name\""
   done
+  # The pusher's ssh command, as git picks it: GIT_SSH_COMMAND, then
+  # core.sshCommand, then GIT_SSH, quoted for the shell git runs it with,
+  # then ssh. Both runs give it to git with `-o BatchMode=yes`.
+  ssh_command=${GIT_SSH_COMMAND-}
+  if [ -z "$ssh_command" ] && [ -n "$git_at" ]; then
+    ssh_command=$("$git_at" config --get core.sshCommand)
+  fi
+  if [ -z "$ssh_command" ] && [ -n "${GIT_SSH-}" ]; then
+    ssh_command="'$(printf '%s' "$GIT_SSH" | command sed "s/'/'\\\\''/g")'"
+  fi
+  batch_ssh="${ssh_command:-ssh} -o BatchMode=yes"
   while :; do
     command env -i "$@" LC_ALL=C PATH="/usr/bin:/bin${git_at:+:${git_at%/*}}" \
       GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= GCM_INTERACTIVE=never \
+      GIT_SSH_COMMAND="$batch_ssh" \
       BOARD_HOOK_WORK="$work" BOARD_HOOK_GIT="$git_at" BOARD_HOOK_SSH="$ssh_at" \
       BOARD_HOOK_JQ="$jq_at" BOARD_HOOK_BOARD="$board_at" \
       BOARD_HOOK_BOARD_PATH="$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin" \
@@ -106,16 +119,8 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
     if [ "$checked" -ne 75 ] || ! [ -e "$work/ask" ] || [ -e "$work/listed" ]; then
       exit 1
     fi
-    # The pusher's ssh command, as git picks it: GIT_SSH_COMMAND, then
-    # core.sshCommand, then GIT_SSH, quoted for the shell git runs it
-    # with, then ssh on the pusher's PATH.
-    ssh_command=${GIT_SSH_COMMAND-}
-    [ -n "$ssh_command" ] || ssh_command=$("$git_at" config --get core.sshCommand)
-    if [ -z "$ssh_command" ] && [ -n "${GIT_SSH-}" ]; then
-      ssh_command="'$(printf '%s' "$GIT_SSH" | command sed "s/'/'\\\\''/g")'"
-    fi
     if ! PATH=$given GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' GCM_INTERACTIVE=never \
-      GIT_SSH_COMMAND="${ssh_command:-ssh} -o BatchMode=yes" \
+      GIT_SSH_COMMAND="$batch_ssh" \
       "$git_at" ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$work/listing" 2> "$work/listing.err"; then
       echo "pre-push: git ls-remote could not list the branches and tags at $url, which the hook needs to leave out the commits the target already holds, so the push was not checked and is refused. It runs without prompting; git said:" >&2
       command sed 's/^/pre-push:   /' "$work/listing.err" >&2
