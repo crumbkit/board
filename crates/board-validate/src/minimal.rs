@@ -212,13 +212,12 @@ fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> String {
     let said = crate::faults::cut(&said, MAX_PLACEHOLDER);
     let prefix = (node.get("pattern").and_then(Value::as_str))
         .and_then(|pattern| pattern.strip_prefix('^'))
-        .map(|pattern| {
+        .map_or_else(String::new, |pattern| {
             pattern
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || "/_-:".contains(*c))
                 .collect::<String>()
-        })
-        .unwrap_or_default();
+        });
     format!("{prefix}<{said}>")
 }
 
