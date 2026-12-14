@@ -9,8 +9,9 @@ more", and opens the task again. The task's path passes every check a
 caller's path does. The task is left out, and the warning names none, when
 its file is not a task, differs only in case from a file HEAD holds or the
 write touches, or lies through a link outside the board or under `.board/`.
-A task path holding a credential refuses the write with
-`board::put::credential`, naming the record's `$type`. Where HEAD already
+A record whose new task path would hold a credential from its `$type` is
+refused with its warning's code and message, as `--strict` and Board 0.2.0
+refuse it, and no task is written. Where HEAD already
 holds such a task, the warning and the put's report show its path with the
 credential as `*`. Mark the task done once `board check` shows each path
 clean.

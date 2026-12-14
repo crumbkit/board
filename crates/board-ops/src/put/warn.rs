@@ -26,8 +26,6 @@ pub const MAX_TASK_PATHS: usize = 50;
 /// What a task a put files for its warnings is filed for.
 #[derive(Debug)]
 pub(crate) struct Filed {
-    /// The first path the task lists, whose `$type` its path is named after.
-    pub(crate) record: LogicalPath,
     /// The task's path as its warnings show it ([`Warning::task`]).
     pub(crate) shown: String,
 }
@@ -112,8 +110,9 @@ impl Board {
     /// Marks every commit this board makes from now on as a bulk one, with
     /// the trailer `Board-Bulk: <reason>`. A reason no trailer can hold is
     /// left off, and each commit's first write carries a warning
-    /// for it, unless the put is strict or the board's `refuse` list names
-    /// `board::put::bulk_reason` with no paths, which refuses it.
+    /// for it, unless the put is strict, which refuses it here, or the
+    /// `refuse` list of the board that writes names
+    /// `board::put::bulk_reason` with no paths, which refuses the write.
     pub fn mark_bulk_reason(&mut self, reason: &str) -> Result<(), PutError> {
         match Bulk::new(reason) {
             Ok(bulk) => self.mark_bulk(bulk),
@@ -121,8 +120,10 @@ impl Board {
                 // The reason is left off the commit, so no scan reads it:
                 // the warning, and a strict refusal, show a credential in it
                 // as `*`, as a refusal does.
-                let mut warning =
-                    (self.warned(error, "", None)).map_err(|error| self.echoless(error))?;
+                if self.writing.strict {
+                    return Err(self.echoless(error));
+                }
+                let mut warning = self.warning(&error, None);
                 let shown = self.echoless(PutError::BulkReason {
                     reason: reason.to_owned(),
                 });
@@ -133,6 +134,19 @@ impl Board {
             }
         }
         Ok(())
+    }
+
+    /// The refusal of a `--bulk` reason no trailer can hold, when this
+    /// board's `refuse` list names `board::put::bulk_reason` with no paths.
+    /// The board that writes judges it, so a put through a mount is judged
+    /// by the mounted board's list alone, as a put made there is.
+    pub(crate) fn refuses_bulk_reason(&self) -> Option<PutError> {
+        let reason = self.writing.bad_bulk_reason.as_ref()?;
+        (self.config().refuses(Code::PutBulkReason, "")).then(|| {
+            self.echoless(PutError::BulkReason {
+                reason: reason.clone(),
+            })
+        })
     }
 
     /// `error`, a refusal of a write that lands at the physical `file`, as
@@ -156,6 +170,12 @@ impl Board {
         {
             return Err(error);
         }
+        Ok(self.warning(&error, record_type))
+    }
+
+    /// The warning in place of `error`, a refusal whose class warns, with
+    /// each span gitleaks finds a credential in shown as `*`.
+    fn warning(&self, error: &PutError, record_type: Option<RecordType>) -> Warning {
         let mut shown_task = task_path(error.code(), record_type.as_ref()).map(String::from);
         let mut warning = Warning {
             code: error.code(),
@@ -177,7 +197,7 @@ impl Board {
             }
         });
         warning.shown_task = shown_task;
-        Ok(warning)
+        warning
     }
 
     /// `prepared`, with a task for each code and record type its warnings
@@ -231,9 +251,8 @@ impl Board {
             if clashes {
                 continue;
             }
-            let (first, warning) = &listed[0];
+            let (_, warning) = &listed[0];
             task.filed = Some(Filed {
-                record: first.clone(),
                 shown: (warning.shown_task.clone()).unwrap_or_else(|| path.to_string()),
             });
             for (at, each) in warned {
@@ -312,8 +331,12 @@ fn is_task(text: &str) -> bool {
 
 /// Where the task for `code` and `record_type` lives:
 /// `/tasks/board-<area>-<reason>-<type>.md`, with `untyped` for a record
-/// that claims no well-formed type.
+/// that claims no well-formed type. An unused `--var` and a `--bulk`
+/// reason no trailer holds change nothing stored, so they file no task.
 pub(crate) fn task_path(code: Code, record_type: Option<&RecordType>) -> Option<LogicalPath> {
+    if matches!(code, Code::PutVarUnused | Code::PutBulkReason) {
+        return None;
+    }
     let code = code.as_str().replace("::", "-").replace('_', "-");
     let kind = record_type.map_or_else(
         || "untyped".to_owned(),

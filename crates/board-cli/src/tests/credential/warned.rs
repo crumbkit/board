@@ -188,3 +188,63 @@ fn a_key_a_json_pointer_escapes_is_shown_as_a_star_in_a_warning_and_a_strict_ref
         );
     }
 }
+
+/// Board 0.2.0's refusal of a put of a record whose `$type`, which names
+/// no schema, holds a GitLab trigger token, on stderr and in `--json`.
+const REFUSED_IN_0_2_0: &str = "error: the record for /notes/a is refused: no schema for *x/v1 at .board/types/*x/v1.schema.json
+  help:  add the type's schema at `.board/types/*x/v1.schema.json`, or fix `$type`
+  code:  board::record::unknown_type
+";
+const REFUSED_IN_0_2_0_JSON: &str = r#"{"schema":"board/failure/v1","code":"board::record::unknown_type","message":"the record for /notes/a is refused: no schema for *x/v1 at .board/types/*x/v1.schema.json","fields":{"path":"/notes/a","schema":".board/types/*x/v1.schema.json"},"recovery":{"kind":"hint","text":"add the type's schema at `.board/types/*x/v1.schema.json`, or fix `$type`"}}
+"#;
+
+#[test]
+fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_refused_byte_for_byte_as_in_board_0_2_0()
+ {
+    let token = trigger_token();
+    let sent = format!(r#"{{"$type":"{token}/x/v1","n":1}}"#);
+    let canonical = canonical_json(&parse_json(sent.as_bytes()).unwrap()).into_bytes();
+    let canonical = String::from_utf8(canonical).unwrap();
+    // HEAD holds the record as the put writes it, so the scan of the
+    // record finds nothing new; holds it on one line, so the put adds the
+    // line that holds the token; or does not hold it.
+    for (case, held) in [Some(canonical.as_str()), Some(sent.as_str()), None]
+        .into_iter()
+        .enumerate()
+    {
+        let scenario = Scenario::board();
+        let mut files = vec![(".board/types/tasks/task/v3.schema.json", TASK_V3)];
+        files.extend(held.map(|held| ("notes/a.json", held)));
+        for (at, text) in &files {
+            scenario.write(at, Item::File(text));
+        }
+        scenario.commit(&files);
+        scenario.identified();
+        for (arguments, stdout, stderr) in [
+            (&["put", "/notes/a"][..], "", REFUSED_IN_0_2_0),
+            (
+                &["--json", "put", "/notes/a"][..],
+                REFUSED_IN_0_2_0_JSON,
+                "",
+            ),
+        ] {
+            let ran = scanned(
+                scenario.workdir(),
+                gitleaks(),
+                None,
+                arguments,
+                sent.as_bytes(),
+            );
+            assert_eq!(
+                (
+                    ran.code,
+                    text(&ran.stdout).as_str(),
+                    text(&ran.stderr).as_str()
+                ),
+                (1, stdout, stderr),
+                "case {case} {arguments:?}"
+            );
+        }
+        assert!(!scenario.workdir().join("tasks").exists());
+    }
+}

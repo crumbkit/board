@@ -141,15 +141,19 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        (self.put_record(path, expect, bytes, wait)).map_err(|error| self.echoless(error))
+        (self.put_record(path, expect, bytes, wait, None)).map_err(|error| self.echoless(error))
     }
 
-    fn put_record(
+    /// [`Board::put_waiting`], with the `--var` that names no placeholder
+    /// of the folder `path` was named in, if any, judged by the board that
+    /// writes the record.
+    pub(crate) fn put_record(
         &self,
         path: &LogicalPath,
         expect: Expect,
         bytes: &[u8],
         wait: Duration,
+        unused: Option<&UnusedVar>,
     ) -> Result<PutReport, PutError> {
         let lock = self.repositories().lock(wait)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
@@ -168,10 +172,12 @@ impl Board {
                     mount,
                     inside: *inside,
                 };
-                return self.put_through(lock, &[crossing], Sent::Record(expect, bytes), wait);
+                let sent = Sent::Record(expect, bytes, unused);
+                return self.put_through(lock, &[crossing], sent, wait);
             }
             prepared => prepared?,
         };
+        let prepared = self.warn_unused(prepared, unused)?;
         let message = format!("{BINARY_NAME} put {path}");
         let prepared = self.file_tasks(&lock, &mut view, &mut schemas, vec![prepared], &[]);
         let prepared = schemas.beside(&lock, &mut view, prepared)?;
@@ -280,8 +286,10 @@ impl Board {
     /// prepared under, and writes every prepared record in order, then
     /// removes each of `removed`, with one commit when `commit_on_put` is
     /// set. Writes nothing unless every expect holds and every file to
-    /// remove holds its blob.
-    pub(crate) fn write_all(
+    /// remove holds its blob. Only the commit that moves a mount's pin,
+    /// after the mounted board judged a `--bulk` reason and committed,
+    /// calls it in place of [`Board::write_all`].
+    pub(crate) fn write_judged(
         &self,
         lock: Lock,
         prepared: &[Prepared],
@@ -606,12 +614,6 @@ pub enum PutError {
         "a new path or the commit message of this write holds a credential that gitleaks's {rule} rule finds, so nothing is written"
     )]
     NamedCredential { rule: String },
-    /// The path of the task a warned write files would hold what gitleaks
-    /// finds as a credential, from the `$type` of the record at `path`.
-    #[error(
-        "the $type of {path} holds a credential that gitleaks's {rule} rule finds, so nothing is written"
-    )]
-    TypeCredential { path: LogicalPath, rule: String },
     /// The credential scan could not finish.
     #[error("the credential scan could not finish, so nothing is written: {why}")]
     Unscanned { why: String },
@@ -661,9 +663,7 @@ impl PutError {
             Self::Effect(error) => error.code(),
             Self::Open(error) => error.code(),
             Self::BadPlugin { .. } => Code::ConfigInvalid,
-            Self::Credential(_) | Self::NamedCredential { .. } | Self::TypeCredential { .. } => {
-                Code::PutCredential
-            }
+            Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
             Self::Unscanned { .. } => Code::PutUnscanned,
             Self::Redacted(shown) => shown.code,
             Self::Strict(warning) => warning.code,
@@ -705,8 +705,7 @@ impl PutError {
             },
             Self::TooLarge { path, .. }
             | Self::Upload { path, .. }
-            | Self::Changed { path, .. }
-            | Self::TypeCredential { path, .. } => Fields::at(path),
+            | Self::Changed { path, .. } => Fields::at(path),
             Self::NotAFolder { folder } | Self::NameTaken { folder, .. } => Fields::at(folder),
             Self::TooDeep { folder } => Fields {
                 directory: Some(folder.as_str().trim_start_matches('/').to_owned()),
@@ -789,6 +788,7 @@ mod through;
 
 pub use batch::MAX_BATCH_LINES;
 pub(crate) use batch::{Checked, ReadLine};
+pub(crate) use folder::UnusedVar;
 pub use folder::Vars;
 pub use new::folder_text;
 pub use refused::Refused;

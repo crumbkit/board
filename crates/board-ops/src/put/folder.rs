@@ -8,18 +8,39 @@ use std::time::Duration;
 use board_model::{Content, LogicalPath, RecordType};
 
 use super::new::{drawn, folder_text};
-use super::{PutError, PutReport, Schemas, checked};
+use super::{Prepared, PutError, PutReport, Schemas, checked};
 use crate::board::Board;
 
 /// The value each `--var` gives a placeholder, by its name.
 pub type Vars = BTreeMap<String, String>;
 
+/// A `--var` that names no placeholder of `folder`, the folder the type
+/// `record_type` declares, which the board that writes the record judges
+/// at the folder it lands in there ([`Board::warn_unused`]).
+#[derive(Clone, Debug)]
+pub(crate) struct UnusedVar {
+    pub(crate) var: String,
+    pub(crate) folder: String,
+    pub(crate) record_type: RecordType,
+}
+
+impl UnusedVar {
+    /// The refusal a strict put, or a `refuse` list, keeps.
+    pub(crate) fn refusal(&self) -> PutError {
+        PutError::VarUnused {
+            var: self.var.clone(),
+            folder: self.folder.clone(),
+        }
+    }
+}
+
 impl Board {
     /// Writes the record `bytes` at a new name under the folder its type
     /// declares, with `vars` filled in. A `--var` that names no placeholder
     /// changes nothing, so the write carries a warning for it, unless the
-    /// put is strict or the board's `refuse` list names
-    /// `board::put::var_unused` at the folder.
+    /// put is strict or the `refuse` list of the board that writes the
+    /// record names `board::put::var_unused` at the folder it lands in
+    /// there.
     pub fn put_declared_waiting(
         &self,
         vars: &Vars,
@@ -27,18 +48,33 @@ impl Board {
         wait: Duration,
     ) -> Result<PutReport, PutError> {
         let (record_type, folder, unused) = self.declared_folder(vars, bytes)?;
-        let warning = match unused {
-            Some(unused) => {
-                let at = folder.as_str().trim_start_matches('/');
-                Some(self.warned(unused, at, Some(record_type))?)
-            }
-            None => None,
+        let unused = match unused {
+            Some(PutError::VarUnused { var, folder }) => Some(UnusedVar {
+                var,
+                folder,
+                record_type,
+            }),
+            _ => None,
         };
-        let mut report = self.put_named(&folder, bytes, wait, &mut drawn())?;
-        if let (Some(warning), Some(written)) = (warning, report.writes.first_mut()) {
-            written.warnings.push(warning);
+        self.put_named_unused(&folder, bytes, wait, &mut drawn(), unused.as_ref())
+    }
+
+    /// `prepared`, with a warning for `unused`, a `--var` that names no
+    /// placeholder, unless the put is strict or this board's `refuse` list
+    /// names `board::put::var_unused` at the folder the record lands in.
+    pub(crate) fn warn_unused(
+        &self,
+        mut prepared: Prepared,
+        unused: Option<&UnusedVar>,
+    ) -> Result<Prepared, PutError> {
+        if let Some(unused) = unused {
+            let file = prepared.target.path.as_str();
+            let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
+            let record_type = Some(unused.record_type.clone());
+            let warning = self.warned(unused.refusal(), folder, record_type)?;
+            prepared.warnings.push(warning);
         }
-        Ok(report)
+        Ok(prepared)
     }
 
     /// The type of the record `bytes`, the folder its type declares, filled

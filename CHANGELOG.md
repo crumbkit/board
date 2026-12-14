@@ -25,14 +25,14 @@
   `/tasks/board-<area>-<reason>-<type>.md` in the same commit, when the board
   holds the `tasks/task/v3` schema. The task's path passes every check a
   caller's path does: a task whose path differs only in case from a file the
-  write touches or HEAD holds is left out, and one whose path would hold a
-  credential from the record's `$type` refuses the write with
-  `board::put::credential`, naming the `$type`. A warning and the put's
-  report show a task's path with a credential as `*`.
-- A put through a mount carries every put setting and pending warning to
-  the mounted board: a `--bulk` reason no trailer can hold warns there as it
-  does in a put made directly, and the mounted board's `refuse` list can
-  make it refuse.
+  write touches or HEAD holds is left out. A record whose new task path would
+  hold a credential from its `$type` is refused as Board 0.2.0 refuses it,
+  with the same code and message, and no task is written. A warning and the
+  put's report show a task's path with a credential as `*`.
+- A put through a mount carries every put setting to the mounted board,
+  which judges every warning, a `--bulk` reason no trailer can hold and an
+  unused `--var` included, by its own `refuse` list alone, as a put made
+  there does. The mounting board's list does not judge it.
 - A refusal or warning that names a key by its JSON pointer shows a
   credential in that key as `*`, such as a URL whose `/` the pointer writes
   as `~1`. Board 0.2.0 printed it in full.

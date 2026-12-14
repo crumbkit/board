@@ -6,7 +6,7 @@
 
 use board_model::{LogicalPath, parse_json};
 
-use super::{Failure, Prepared, PutError, WriteError};
+use super::{Failure, Prepared, PutError, Warning, WriteError};
 use crate::board::Board;
 use crate::gitleaks::Gitleaks;
 
@@ -44,6 +44,9 @@ pub struct Credential {
 pub(crate) struct Scan {
     /// Each finding, with the index of its prepared file.
     pub(crate) found: Vec<(usize, Credential)>,
+    /// Each warning whose new task's path holds a credential from the
+    /// record's `$type`, with the index of its record's prepared file.
+    pub(crate) typed: Vec<(usize, Warning)>,
 }
 
 /// Whether `old`, the lines HEAD's blob holds, holds `span` as consecutive
@@ -136,19 +139,22 @@ struct Scanning<'a> {
     old: Option<Vec<u8>>,
 }
 
-/// Scans `files`, `names`, the new paths and commit message, and the new
-/// paths of each of `tasks`, with one gitleaks process. A finding counts
-/// unless HEAD's blob held every line it spans, consecutive and in order.
-/// A finding in `names` refuses at once, naming only its rule; one in a
-/// task's paths refuses naming the `$type` of the record it is filed for,
-/// which its path is named after; and one gitleaks puts on a line Board
-/// did not send refuses as unscanned.
+/// What [`scan`] finds: each credential with the index of its file, and
+/// the index of each task whose new paths hold one.
+type Found = (Vec<(usize, Credential)>, Vec<usize>);
+
+/// Scans `files`, `names`, the new paths and commit message, and each of
+/// `tasks`, a new task's paths, with one gitleaks process. A finding
+/// counts unless HEAD's blob held every line it spans, consecutive and in
+/// order. A finding in `names` refuses at once, naming only its rule; one
+/// in a task's paths is returned by the task's index; and one gitleaks
+/// puts on a line Board did not send refuses as unscanned.
 fn scan(
     gitleaks: &Gitleaks,
     files: &[Scanning<'_>],
     names: &str,
-    tasks: &[(&LogicalPath, String)],
-) -> Result<Vec<(usize, Credential)>, PutError> {
+    tasks: &[String],
+) -> Result<Found, PutError> {
     let mut input = Input::default();
     for (at, file) in files.iter().enumerate() {
         let text = String::from_utf8_lossy(file.bytes);
@@ -156,11 +162,11 @@ fn scan(
         input.add(Holds::File(at), &text, old.as_deref());
     }
     input.add(Holds::Names, names, None);
-    for (at, (_, paths)) in tasks.iter().enumerate() {
+    for (at, paths) in tasks.iter().enumerate() {
         input.add(Holds::Task(at), paths, None);
     }
     if input.parts.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Found::default());
     }
     let reported = (gitleaks.stdin(&input.bytes)).map_err(|why| PutError::Unscanned {
         why: why.describe(),
@@ -170,6 +176,7 @@ fn scan(
     // The lines of each finding in a file, counted or held, whose keys a
     // pointer shows as `*`.
     let mut reported_spans: Vec<(usize, u64, u64)> = Vec::new();
+    let mut typed = Vec::new();
     for finding in reported {
         let Some(part) = input.part(finding.line) else {
             return Err(PutError::Unscanned {
@@ -191,10 +198,8 @@ fn scan(
             Holds::File(at) => at,
             Holds::Names => return Err(PutError::NamedCredential { rule: finding.rule }),
             Holds::Task(at) => {
-                return Err(PutError::TypeCredential {
-                    path: tasks[at].0.clone(),
-                    rule: finding.rule,
-                });
+                typed.push(at);
+                continue;
             }
         };
         counted.push((at, finding.rule, line, last));
@@ -227,12 +232,12 @@ fn scan(
             (*at, credential)
         })
         .collect();
-    Ok(found)
+    Ok((found, typed))
 }
 
 /// Refuses with the first finding [`scan`] makes in `files` and `names`.
 fn refuse_first(gitleaks: &Gitleaks, files: &[Scanning<'_>], names: &str) -> Result<(), PutError> {
-    match scan(gitleaks, files, names, &[])?.into_iter().next() {
+    match scan(gitleaks, files, names, &[])?.0.into_iter().next() {
         Some((_, found)) => Err(PutError::Credential(Box::new(found))),
         None => Ok(()),
     }
@@ -267,14 +272,14 @@ impl Board {
         let mut files = Vec::with_capacity(prepared.len());
         let mut names = String::new();
         let mut tasks = Vec::new();
-        for item in prepared {
+        for (at, item) in prepared.iter().enumerate() {
             let old = repository
                 .head_bytes(&item.target.path)
                 .map_err(|error| PutError::Write(error.into()))?;
             if old.is_none() {
                 let paths = format!("{}\n{}\n", item.path, item.target.path);
                 match &item.filed {
-                    Some(super::Filed { record, .. }) => tasks.push((record, paths)),
+                    Some(super::Filed { shown }) => tasks.push((at, shown, paths)),
                     None => names.push_str(&paths),
                 }
             }
@@ -286,8 +291,29 @@ impl Board {
             });
         }
         names.push_str(message);
-        let found = scan(&credentials.gitleaks, &files, &names, &tasks)?;
-        Ok(Scan { found })
+        let paths: Vec<String> = (tasks.iter()).map(|(_, _, paths)| paths.clone()).collect();
+        let (mut found, held) = scan(&credentials.gitleaks, &files, &names, &paths)?;
+        // A record whose task's path would hold a credential is refused as
+        // its warning would be under `--strict`, as Board 0.2.0 refused it
+        // before any scan, so that refusal stands in place of a finding in
+        // the record; its task, which is not written, is not refused for
+        // its text.
+        let mut typed: Vec<(usize, Warning)> = Vec::new();
+        for task in held {
+            let (unwritten, shown, _) = tasks[task];
+            found.retain(|(at, _)| *at != unwritten);
+            for (at, item) in prepared.iter().enumerate() {
+                let warned =
+                    (item.warnings.iter()).find(|warning| warning.task.as_ref() == Some(shown));
+                if let Some(warning) = warned
+                    && !typed.iter().any(|(other, _)| *other == at)
+                {
+                    typed.push((at, warning.clone()));
+                }
+            }
+        }
+        found.retain(|(at, _)| !typed.iter().any(|(other, _)| other == at));
+        Ok(Scan { found, typed })
     }
 
     /// Refuses `bytes`, a `put --file` at `path` that goes to the board's
@@ -341,10 +367,7 @@ impl Board {
         };
         let passed = matches!(
             error,
-            PutError::Credential(_)
-                | PutError::NamedCredential { .. }
-                | PutError::TypeCredential { .. }
-                | PutError::Unscanned { .. }
+            PutError::Credential(_) | PutError::NamedCredential { .. } | PutError::Unscanned { .. }
         );
         if passed {
             return error;
@@ -362,12 +385,17 @@ impl Board {
     /// Refuses the write when `scan` found a credential, naming each
     /// prepared file that holds one. No flag admits a finding.
     pub(crate) fn refuse_found(scan: Scan) -> Result<(), Failure> {
-        if scan.found.is_empty() {
+        if scan.found.is_empty() && scan.typed.is_empty() {
             return Ok(());
         }
-        let refused = (scan.found.into_iter())
+        let mut refused: Vec<(usize, PutError)> = (scan.found.into_iter())
             .map(|(at, found)| (at, PutError::Credential(Box::new(found))))
+            .chain(
+                (scan.typed.into_iter())
+                    .map(|(at, warning)| (at, PutError::Strict(Box::new(warning)))),
+            )
             .collect();
+        refused.sort_by_key(|(at, _)| *at);
         Err(Failure::Lines(refused))
     }
 

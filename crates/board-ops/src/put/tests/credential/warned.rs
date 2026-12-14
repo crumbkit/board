@@ -180,18 +180,52 @@ fn a_warnings_task_path_shows_a_credential_in_the_record_type_as_a_star() {
 }
 
 #[test]
-fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_refused_naming_the_type()
+fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_refused_as_board_0_2_0_refuses_it()
  {
     let token = trigger_token();
     let (scenario, held) = typed_after(&token, false);
     let refused =
         (scanned(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
-    assert_eq!(refused.code(), board_model::Code::PutCredential);
-    let shown = refused.to_string();
+    // Board 0.2.0 refuses this put with board::record::unknown_type, and the
+    // same put with --strict gives the same refusal.
+    assert_eq!(refused.code(), board_model::Code::RecordUnknownType);
+    let mut strict = scanned(&scenario);
+    strict.put_strictly();
+    let strictly = (strict.put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
+    assert_eq!(refused.to_string(), strictly.to_string());
+    assert_eq!(refused.refusal(), strictly.refusal());
+    assert_eq!(
+        refused.to_string(),
+        "the record for /notes/a is refused: no schema for *x/v1 at .board/types/*x/v1.schema.json"
+    );
+    assert!(
+        !scenario.workdir().join("tasks").exists(),
+        "nothing is written"
+    );
+}
+
+#[test]
+fn a_batch_line_whose_new_task_path_would_hold_a_credential_from_its_type_is_refused_as_board_0_2_0_refuses_it()
+ {
+    let token = trigger_token();
+    let (scenario, held) = typed_after(&token, false);
+    let record: Value = parse_json(held.as_bytes()).unwrap();
+    let lines = format!(
+        "{}\n{}\n",
+        json!({"path": "/notes/b", "record": {"$type": "lr/other/v1"}}),
+        json!({"path": "/notes/a", "record": record}),
+    );
+    let refused = (scanned(&scenario).put_batch(&mut lines.as_bytes())).unwrap_err();
+    let shown = format!("{refused} {:?}", refused.fields());
     assert!(!shown.contains(&token), "{shown}");
-    assert!(shown.contains("the $type of /notes/a"), "{shown}");
-    assert!(!shown.contains("new path"), "{shown}");
-    assert!(!shown.contains("/tasks/"), "{shown}");
+    let refusals = refused.fields().refusals;
+    assert_eq!(refusals.len(), 1, "{shown}");
+    assert_eq!(refusals[0].line, 2, "{shown}");
+    assert_eq!(
+        refusals[0].code,
+        board_model::Code::RecordUnknownType,
+        "{shown}"
+    );
     assert!(
         !scenario.workdir().join("tasks").exists(),
         "nothing is written"

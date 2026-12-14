@@ -1172,11 +1172,15 @@ fn a_new_record_through_a_mount_draws_again_past_a_name_the_pin_holds() {
 const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
 
 /// One put, made at `/notes/...` in a board or at `/vendor/notes/...` from
-/// the board that mounts it: a record, or a batch line holding `field`.
+/// the board that mounts it: a record, a record at another path, a batch
+/// line holding `field`, or a record put in the folder its type declares
+/// with one `--var` that names no placeholder.
 #[derive(Clone, Copy, Debug)]
 enum Made {
     Record(&'static str),
+    At(&'static str, &'static str),
     Line(&'static str, &'static str, &'static str),
+    Declared(&'static str),
 }
 
 /// How a board is set before a put: strict, and the `--bulk` reason.
@@ -1203,9 +1207,18 @@ fn made(board: &mut Board, set: Set, prefix: &str, made: Made) -> Result<PutRepo
             Expect::Any,
             record.as_bytes(),
         ),
+        Made::At(at, record) => board.put(
+            &path(&format!("{prefix}{at}")),
+            Expect::Any,
+            record.as_bytes(),
+        ),
         Made::Line(at, field, value) => {
             let line = batch_line(&format!("{prefix}{at}"), field, value);
             board.put_batch(&mut line.as_bytes())
+        }
+        Made::Declared(record) => {
+            let vars = [("team".to_owned(), "a".to_owned())].into();
+            board.put_declared_waiting(&vars, record.as_bytes(), LOCK_WAIT)
         }
     }
 }
@@ -1225,21 +1238,99 @@ fn outcome(result: Result<PutReport, PutError>, library: &Scenario) -> Outcome {
                 .collect()
         })
         .map_err(|error| error.code());
-    (warned, library.head().unwrap().message)
+    // A record put in its type's folder has a name drawn at random.
+    let message = library.head().unwrap().message;
+    let message = match message.strip_prefix("board put /notes/") {
+        Some(name) if !name.starts_with('a') => "board put /notes/<drawn>".to_owned(),
+        _ => message,
+    };
+    (warned, message)
 }
 
-/// A library holding the task schema and `config`, if given, and its HEAD.
+/// A type whose records are put in `/notes/`, or `/vendor/notes/` from the
+/// board that mounts the library.
+const NOTE: &str = r#"{"type": "object", "x-board-folder": "/notes/"}"#;
+const VENDOR_NOTE: &str = r#"{"type": "object", "x-board-folder": "/vendor/notes/"}"#;
+
+/// A library holding the task schema, the note type and `config`, if
+/// given, and its HEAD.
 fn tasked_library(config: Option<&str>) -> (Scenario, ObjectId) {
     let (library, _) = library();
-    let mut files = vec![(".board/types/tasks/task/v3.schema.json", TASK_V3)];
+    let mut files = vec![
+        (".board/types/tasks/task/v3.schema.json", TASK_V3),
+        (".board/types/lr/note/v1.schema.json", NOTE),
+    ];
     files.extend(config.map(|config| (".board/board.json", config)));
     let commit = commit_in(&library, &files);
     (library, commit)
 }
 
-#[test]
-fn a_put_through_a_mount_gives_the_warnings_trailers_and_refusals_of_the_same_put_made_directly() {
-    let valid = Box::leak(task("").into_boxed_str());
+/// A board that mounts `library` at `/vendor`, holding the note type that
+/// puts its records there, and `config`, if given, with no commit on put.
+fn mounting_with(library: &Scenario, commit: ObjectId, config: Option<&str>) -> Scenario {
+    let scenario = mounting(library, commit);
+    scenario.write(
+        ".board/types/lr/note/v1.schema.json",
+        Item::File(VENDOR_NOTE),
+    );
+    if let Some(config) = config {
+        let config = config.replacen('{', r#"{"commit_on_put": false, "#, 1);
+        scenario.write(".board/board.json", Item::File(&config));
+    }
+    scenario
+}
+
+/// A configuration whose `refuse` list names `code`.
+fn refusing(code: &str) -> &'static str {
+    Box::leak(
+        format!(r#"{{"$type": "board/config/v2", "refuse": [{{"code": "{code}"}}]}}"#)
+            .into_boxed_str(),
+    )
+}
+
+/// One put made directly and through a mount: how the boards are set,
+/// the library's configuration, the mounting board's, and the code the
+/// put warns with or is refused with.
+#[derive(Debug)]
+struct Case {
+    put: Made,
+    set: Set,
+    library: Option<&'static str>,
+    root: Option<&'static str>,
+    expected: Result<Code, Code>,
+}
+
+fn case(
+    put: Made,
+    set: Set,
+    library: Option<&'static str>,
+    root: Option<&'static str>,
+    expected: Result<Code, Code>,
+) -> Case {
+    Case {
+        put,
+        set,
+        library,
+        root,
+        expected,
+    }
+}
+
+/// Each warning kind a put through a mount can carry, and a refusal by the
+/// library's or the mounting board's `refuse` list.
+fn cases() -> Vec<Case> {
+    let valid_text = Box::leak(task("").into_boxed_str());
+    let (valid, valid_line) = (
+        Made::Record(valid_text),
+        Made::Line("/notes/a", "record", valid_text),
+    );
+    let malformed = Made::Record(Box::leak(task(r#", "see": "a//b""#).into_boxed_str()));
+    let invalid = Made::Record(r#"{"$type": "lr/task/v1"}"#);
+    let invalid_line = Made::Line("/notes/a", "record", r#"{"$type": "lr/task/v1"}"#);
+    let unknown = Made::Record(r#"{"$type": "lr/none/v1"}"#);
+    let untyped = Made::Record(r#"{"title": "no type"}"#);
+    let bad_type = Made::Record(r#"{"$type": "Not A Type"}"#);
+    let nul = Made::Line("/notes/a.md", "text", r#""a\u0000b""#);
     let plain = Set {
         strict: false,
         bulk: None,
@@ -1252,36 +1343,74 @@ fn a_put_through_a_mount_gives_the_warnings_trailers_and_refusals_of_the_same_pu
         strict: true,
         bulk: Some("bad\nreason"),
     };
-    let refusing =
-        r#"{"$type": "board/config/v2", "refuse": [{"code": "board::put::bulk_reason"}]}"#;
-    let cases: Vec<(Made, Set, Option<&str>)> = vec![
-        (Made::Record(r#"{"$type": "lr/task/v1"}"#), plain, None),
-        (Made::Record(r#"{"$type": "lr/none/v1"}"#), plain, None),
-        (Made::Record(r#"{"title": "no type"}"#), plain, None),
-        (Made::Record(r#"{"$type": "Not A Type"}"#), plain, None),
-        (
-            Made::Line("/notes/a", "record", r#"{"$type": "lr/task/v1"}"#),
-            plain,
-            None,
-        ),
-        (
-            Made::Line("/notes/a.md", "text", r#""a\u0000b""#),
-            plain,
-            None,
-        ),
-        (Made::Record(valid), bulk, None),
-        (Made::Line("/notes/a", "record", valid), bulk, None),
-        (Made::Record(valid), strict_bulk, None),
-        (Made::Record(valid), bulk, Some(refusing)),
-    ];
-    for (put, set, config) in cases {
+    let strict = Set {
+        strict: true,
+        bulk: None,
+    };
+    let repository = Made::At(
+        "/repositories/crumbkit/board",
+        r#"{"$type": "board/repo/v2", "remote": "CrumbKit/Board"}"#,
+    );
+    let unused = Made::Declared(r#"{"$type": "lr/note/v1"}"#);
+    let bulk_refused = Some(refusing("board::put::bulk_reason"));
+    let unused_refused = Some(refusing("board::put::var_unused"));
+    vec![
+        case(invalid, plain, None, None, Ok(Code::RecordInvalid)),
+        case(unknown, plain, None, None, Ok(Code::RecordUnknownType)),
+        case(untyped, plain, None, None, Ok(Code::PutInvalid)),
+        case(bad_type, plain, None, None, Ok(Code::RecordBadType)),
+        case(malformed, plain, None, None, Ok(Code::RefMalformed)),
+        case(malformed, strict, None, None, Err(Code::RefMalformed)),
+        case(repository, plain, None, None, Ok(Code::RepoInvalid)),
+        case(repository, strict, None, None, Err(Code::RepoInvalid)),
+        case(invalid_line, plain, None, None, Ok(Code::RecordInvalid)),
+        case(nul, plain, None, None, Ok(Code::PutNul)),
+        case(valid, bulk, None, None, Ok(Code::PutBulkReason)),
+        case(valid_line, bulk, None, None, Ok(Code::PutBulkReason)),
+        case(valid, strict_bulk, None, None, Err(Code::PutBulkReason)),
+        case(valid, bulk, bulk_refused, None, Err(Code::PutBulkReason)),
+        case(valid, bulk, None, bulk_refused, Ok(Code::PutBulkReason)),
+        case(unused, plain, None, None, Ok(Code::PutVarUnused)),
+        case(unused, strict, None, None, Err(Code::PutVarUnused)),
+        case(unused, plain, unused_refused, None, Err(Code::PutVarUnused)),
+        case(unused, plain, None, unused_refused, Ok(Code::PutVarUnused)),
+    ]
+}
+
+#[test]
+fn a_put_through_a_mount_gives_the_warnings_trailers_and_refusals_of_the_same_put_made_directly() {
+    // The same put made directly in the library reads only the library's
+    // configuration.
+    for case in cases() {
+        let Case {
+            put,
+            set,
+            library: config,
+            root,
+            expected,
+        } = case;
         let (library, _) = tasked_library(config);
         let direct = made(&mut open(&library), set, "", put);
         let direct = outcome(direct, &library);
+        let code = (direct.0.as_ref())
+            .map(|warnings| warnings.first().map(|(code, ..)| *code))
+            .map_err(|code| *code);
+        assert_eq!(
+            code,
+            expected.map(Some),
+            "{put:?} {set:?} {config:?}: {direct:?}"
+        );
+        // An unused `--var` and a bad `--bulk` reason file no task.
+        if let Ok(warnings) = &direct.0 {
+            for (code, _, task) in warnings {
+                let filed = !matches!(code, Code::PutVarUnused | Code::PutBulkReason);
+                assert_eq!(task.is_some(), filed, "{put:?}: {warnings:?}");
+            }
+        }
         let (library, commit) = tasked_library(config);
-        let scenario = mounting(&library, commit);
+        let scenario = mounting_with(&library, commit, root);
         let through = made(&mut open(&scenario), set, "/vendor", put);
         let through = outcome(through, &library);
-        assert_eq!(through, direct, "{put:?} {set:?} {config:?}");
+        assert_eq!(through, direct, "{put:?} {set:?} {config:?} {root:?}");
     }
 }

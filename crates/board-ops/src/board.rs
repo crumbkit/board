@@ -185,8 +185,9 @@ pub(crate) struct Writing {
     /// Whether a put refuses what it would otherwise write with a warning:
     /// see [`Board::put_strictly`].
     pub(crate) strict: bool,
-    /// A `--bulk` reason no trailer can hold, which a mounted board a put
-    /// goes through judges again against its own `refuse` list.
+    /// A `--bulk` reason no trailer can hold, which the board that writes
+    /// judges against its own `refuse` list: see
+    /// [`Board::refuses_bulk_reason`].
     pub(crate) bad_bulk_reason: Option<String>,
     /// The warning for that reason, which each commit's first write
     /// carries: see [`Board::mark_bulk_reason`].

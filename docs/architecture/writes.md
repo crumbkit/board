@@ -2,8 +2,9 @@
 
 `board put <path>` and `board put --batch` can write through one mount. Such a put is made in the mounted board as an ordinary put, which
 commits there, and then the mount's pointer is rewritten to pin that
-commit. The mounted board puts with the root's settings and pending `--bulk`
-warning, judged against its own `refuse` list. `put --file` refuses a path
+commit. The mounted board puts with the root's settings, and judges each
+warning, a bad `--bulk` reason and an unused `--var` included, by its own
+`refuse` list alone, as a put made there is. `put --file` refuses a path
 through a mount with `board::put::through_mount`. A batch line writing in another board than its
 first line's is `board::put::through_mount`.
 
@@ -146,7 +147,8 @@ These checks warn:
   neither files a task.
 
 `board::put::var_unused` is matched against a `refuse` entry's `paths` by
-the folder, and `board::put::bulk_reason` only by an entry with no `paths`.
+the folder the record lands in, and `board::put::bulk_reason` only by an
+entry with no `paths`, each in the list of the board that writes.
 
 Each still refuses under `.board/`, and for a record whose `$type` a put's
 drops would remove. A warning and its task entry show a credential as `*`,

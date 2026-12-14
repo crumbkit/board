@@ -8,7 +8,9 @@ use board_model::{BINARY_NAME, Location, LogicalPath, Object, ObjectId, Source, 
 use board_tree::{Inside, Lock, PinError, Through, WriteError};
 
 use super::batch::{message, refused_lines, shown_as};
-use super::{Checked, Expect, Failure, Prepared, PutError, PutReport, ReadLine, Schemas, Written};
+use super::{
+    Checked, Expect, Failure, Prepared, PutError, PutReport, ReadLine, Schemas, UnusedVar, Written,
+};
 use crate::board::{Board, OpenError};
 
 /// A line that leads through a mount: its number, its path from the root,
@@ -23,7 +25,9 @@ pub(crate) struct Crossing {
 /// What a put through a mount writes: one record, or the lines of a batch
 /// as the mounted board reads them.
 pub(crate) enum Sent<'a> {
-    Record(Expect, &'a [u8]),
+    /// A record, with the `--var` that names no placeholder of the folder
+    /// it was named in, if any.
+    Record(Expect, &'a [u8], Option<&'a UnusedVar>),
     Batch(Vec<ReadLine>),
 }
 
@@ -88,12 +92,10 @@ impl Board {
         // path the put lands in there, and writes as this board does: with
         // its trailers, drops, strictness and pending warnings.
         mounted.ask_as(self.asker.clone());
+        // A `--bulk` reason no trailer holds, and an unused `--var`, are
+        // judged by the mounted board's `refuse` list alone, as the rest of
+        // the put is.
         mounted.writing.clone_from(&self.writing);
-        // A `--bulk` reason no trailer holds is judged against the mounted
-        // board's own `refuse` list, as the rest of the put is.
-        if let Some(reason) = &self.writing.bad_bulk_reason {
-            mounted.mark_bulk_reason(reason)?;
-        }
         // The mounted board refreshes the schemas of the built-in plugins
         // it enables, as a put made in it would.
         mounted.built_in = self.built_in;
@@ -190,16 +192,12 @@ impl Board {
         let batch = matches!(sent, Sent::Batch(_));
         let mut schemas = Schemas::refreshing();
         let (message, mut prepared, crossed) = match sent {
-            Sent::Record(expect, bytes) => {
-                let item = self
-                    .prepare(
-                        &lock,
-                        &mut view,
-                        &mut schemas,
-                        &first.inside.path,
-                        expect,
-                        bytes,
-                    )
+            Sent::Record(expect, bytes, unused) => {
+                let inside = &first.inside.path;
+                // This board judges an unused `--var` at the folder the
+                // record lands in here, as a put made here does.
+                let item = (self.prepare(&lock, &mut view, &mut schemas, inside, expect, bytes))
+                    .and_then(|item| self.warn_unused(item, unused))
                     .map_err(|error| match error {
                         PutError::Write(WriteError::ThroughMount { .. }) => {
                             refuse(&first.path, Through::Nested)
