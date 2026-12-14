@@ -21,7 +21,7 @@ IFS_was=$IFS
 refs=$(mktemp) || exit 1
 text=$(mktemp) || exit 1
 held=$(mktemp) || exit 1
-trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$text.tag" "$held"' EXIT
+trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$text.tag" "$text.raw" "$held"' EXIT
 cat > "$refs"
 
 # `?` when the text mentions GitHub, so it may name a repository this
@@ -231,14 +231,47 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # Each commit is read twice, so that neither i18n.logOutputEncoding
     # nor a commit's own encoding header can hide its text. The first read
     # converts the commit to UTF-8 from the encoding its header names. The
-    # second, with --encoding=none, prints the commit as stored, whatever
+    # second, with --encoding=none, reads the commit as stored, whatever
     # its header says, since a header can name an encoding that turns
-    # plain text into other text. --pretty=raw prints every header of a
-    # commit, such as the mergetag header a merge of a signed tag carries
-    # with the tag's tagger and message; --no-mailmap prints each name as
-    # the commit holds it.
+    # plain text into other text. --no-mailmap reads each name as the
+    # commit holds it.
     git --no-replace-objects log --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
-    git --no-replace-objects log --encoding=none --pretty=raw --no-show-signature --no-mailmap "$@" < "$input" >> "$text" || exit 1
+    git --no-replace-objects log --encoding=none --pretty=raw --no-show-signature --no-mailmap "$@" < "$input" > "$text.raw" || exit 1
+    # Pattern files read a person's name and address only on `email: `,
+    # `name: ` and `tagger ` lines, so the raw read is rewritten into those
+    # shapes. An author or committer header becomes an `email: ` and a
+    # `name: ` line. The tagger of a signed tag that a merge copies into
+    # its mergetag header becomes a `tagger ` line, as in a tag object.
+    # Every other header line, the rest of a mergetag included, is printed
+    # after `header: `, so that no header can pass for one of those lines.
+    # The message lines keep the four spaces git puts before them.
+    LC_ALL=C awk '
+      function ident(line, rest, lt, gt, name) {
+        rest = substr(line, index(line, " ") + 1)
+        lt = index(rest, "<")
+        gt = index(rest, ">")
+        if (lt == 0 || gt < lt) {
+          print "header: " line
+          return
+        }
+        name = substr(rest, 1, lt - 1)
+        sub(/ +$/, "", name)
+        print "email: " substr(rest, lt + 1, gt - lt - 1)
+        print "name: " name
+      }
+      /^commit [0-9a-f]+$/ { head = 1; tag = 0; next }
+      !head { print; next }
+      $0 == "" { head = 0; next }
+      /^(author|committer) / { tag = 0; ident($0); next }
+      /^mergetag / { tag = 1; print "header: " $0; next }
+      /^ / {
+        if (tag && $0 == " ") tag = 0
+        if (tag && /^ tagger /) { print substr($0, 2); next }
+        print "header: " $0
+        next
+      }
+      { tag = 0; print "header: " $0 }
+    ' < "$text.raw" >> "$text" || exit 1
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,

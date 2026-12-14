@@ -44,17 +44,28 @@ host alias with `ssh -G`, as gh does, and refuse a URL whose host ssh
 cannot resolve or whose path is not `owner/repo`.
 
 - `pre-push` maps the URL that git pushes to onto
-  `github:<owner>/<repo>` and checks what each pushed ref sends:
-  `branch:`, `email:` and `name:` lines for authors and committers,
-  commit and tag messages, each commit's raw headers, and each diff's
-  added lines, which start with `+`, including the lines a merge adds, a
-  root commit's lines and files git calls binary. It reads every tag in a
-  chain of tags that point at tags, up to 10, and refuses a longer chain.
-  It reads each commit twice: converted to UTF-8 from the encoding the
-  commit names, whatever `i18n.logOutputEncoding` says, and raw, as
-  stored, whatever encoding the commit names. The raw headers hold the
-  tagger and message of a signed tag that a merge copies into its
-  `mergetag` header. A new branch sends its history less what the
+  `github:<owner>/<repo>` and checks what each pushed ref sends. A
+  pattern file depends on the shapes of the lines it prints:
+  - `branch: <ref>` for each pushed ref.
+  - Each tag object as git stores it, for every tag in a chain of tags
+    that point at tags, up to 10; it refuses a longer chain. A tag's
+    `tagger ` line holds the tagger's name, then the address between `<`
+    and `> `, then the time.
+  - Each commit read twice: once converted to UTF-8 from the encoding the
+    commit names, whatever `i18n.logOutputEncoding` says, and once as
+    stored, whatever encoding the commit names. Each read prints
+    `email: <address>` and `name: <name>` lines for the author and the
+    committer. The first read then prints the message as it is. The
+    second prints each mergetag's tagger, which a merge of a signed tag
+    copies from the tag, as an unindented `tagger ` line, every other
+    header line after `header: `, and the message with four spaces before
+    each line.
+  - Each diff's added lines, which start with `+`, including the lines a
+    merge adds, a root commit's lines and files git calls binary, and its
+    `diff --git` and `diff --cc` lines.
+
+  A person's name and address appear only on `email: `, `name: ` and
+  `tagger ` lines. A new branch sends its history less what the
   target's branches and tags hold. An existing branch sends what the
   target's branch lacks, less what the target's branches and tags hold.
   The hook reads those with `git ls-remote`, once per push, only when the
