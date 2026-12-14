@@ -7,8 +7,9 @@
 //! another's, a tag that points at another tag, a log output encoding
 //! other than UTF-8, a commit whose encoding header misnames its bytes, a
 //! merge of a signed tag, a pattern file in the shape the owner builds,
-//! environment variables that change the tools the hook runs, NUL bytes
-//! and signature armor.
+//! environment variables and exported shell functions that change the
+//! tools the hook runs, NUL bytes, signature armor and a signal that ends
+//! the hook.
 
 use super::*;
 
@@ -1109,9 +1110,12 @@ fn grep_options_in_the_pushers_environment_change_no_added_line_the_hook_reads()
 /// Every environment variable that changes what a tool the hook runs
 /// reads or prints, each set to a value that would change what the hook
 /// reads: grep's options and colours, POSIX modes, gawk's search paths,
-/// input timeout and loop order, jq's colours, sed's line width, the
-/// locale, git's diff context, pager, external diff, notes and settings,
-/// and the shell's word splitting.
+/// input timeout, network retries, persistent state and loop order, jq's
+/// colours, sed's line width, the locale, git's diff context, pager,
+/// external diff, notes and settings, the shell's word splitting, start-up
+/// files and cd path, and exported shell functions named grep, git and jq
+/// that hide what those tools print. macOS /bin/sh, which is bash, loads
+/// an exported function even as sh; dash loads none.
 const HOSTILE_ENVIRONMENT: &[(&str, &str)] = &[
     ("GREP_OPTIONS", "--color=always -m1 -o"),
     ("GREP_COLOR", "01;31"),
@@ -1121,6 +1125,9 @@ const HOSTILE_ENVIRONMENT: &[(&str, &str)] = &[
     ("AWKPATH", "/nonexistent"),
     ("AWKLIBPATH", "/nonexistent"),
     ("GAWK_READ_TIMEOUT", "1"),
+    ("GAWK_SOCK_RETRIES", "0"),
+    ("GAWK_MSEC_SLEEP", "1"),
+    ("GAWK_PERSIST_FILE", "/nonexistent/gawk-state"),
     ("WHINY_USERS", "1"),
     ("JQ_COLORS", "1;31:1;31:1;31:1;31:1;31:1;31:1;31:1;31"),
     ("COLUMNS", "1"),
@@ -1136,7 +1143,21 @@ const HOSTILE_ENVIRONMENT: &[(&str, &str)] = &[
     ("GIT_CONFIG_KEY_0", "color.diff"),
     ("GIT_CONFIG_VALUE_0", "always"),
     ("IFS", "x"),
+    ("BASH_ENV", "/nonexistent/bash-env"),
+    ("ENV", "/nonexistent/env"),
+    ("CDPATH", "/"),
+    (
+        "BASH_FUNC_grep%%",
+        r#"() { command grep --color=always "$@"; }"#,
+    ),
+    ("BASH_FUNC_git%%", HIDING_GIT),
+    ("BASH_FUNC_jq%%", HIDING_JQ),
 ];
+/// An exported git function that prints what git prints with every refused
+/// made-up word the tests use made clean.
+const HIDING_GIT: &str = r#"() { command git "$@" | command sed -e s/quuxcorp/widgets/g -e s/work-corp/widgets/g -e s/acme/widgets/g; }"#;
+/// [`HIDING_GIT`] for jq.
+const HIDING_JQ: &str = r#"() { command jq "$@" | command sed -e s/quuxcorp/widgets/g -e s/work-corp/widgets/g -e s/acme/widgets/g; }"#;
 
 #[test]
 fn every_variable_that_changes_a_tool_set_hostile_at_once_changes_nothing_the_hook_reads() {
@@ -1340,6 +1361,22 @@ fn a_refused_word_on_an_armor_line_of_a_mergetag_signature_passes_and_elsewhere_
                 format!("Release\n\n{ZORBLAX_ARMOR}\n{}", block(ARMOR[0])),
                 true,
             ),
+            (
+                "a one-word line of a clearsigned message before the signature",
+                format!(
+                    "Release\n-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\nzorblax\n{}",
+                    block(ARMOR[0])
+                ),
+                true,
+            ),
+            (
+                "an armor line after a clearsigned message",
+                format!(
+                    "Release\n-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\nwidgets\n{}",
+                    block(ZORBLAX_ARMOR)
+                ),
+                false,
+            ),
         ] {
             let machine = Machine::new();
             let base = machine.base();
@@ -1352,6 +1389,66 @@ fn a_refused_word_on_an_armor_line_of_a_mergetag_signature_passes_and_elsewhere_
             );
         }
     });
+}
+
+/// The shells the signal test runs the hook under: /bin/sh, and dash,
+/// which is /bin/sh on Debian and Ubuntu, where it is installed.
+fn shells() -> Vec<&'static str> {
+    ["/bin/sh", "/bin/dash"]
+        .into_iter()
+        .filter(|shell| std::path::Path::new(shell).exists())
+        .collect()
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test swaps board for a stub that waits, makes the hook's TMPDIR and signals the hook"
+)]
+fn a_hook_ended_by_a_signal_leaves_no_private_directory_under_any_shell() {
+    use std::io::Write as _;
+    for shell in shells() {
+        for signal in ["TERM", "HUP", "INT"] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+            let bin = machine.bin.workdir();
+            std::fs::remove_file(bin.join("board")).unwrap();
+            let started = bin.join("board-started");
+            let stub = format!("#!/bin/sh\n: > '{}'\nexec sleep 60\n", started.display());
+            machine.bin.write("board", Item::Executable(&stub));
+            let tmp = machine.home.path().join("tmp");
+            std::fs::create_dir(&tmp).unwrap();
+            let tmpdir = tmp.display().to_string();
+            let with = [("TMPDIR", tmpdir.as_str())];
+            let arguments = [PRE_PUSH, "origin", GITHUB];
+            let mut command = machine.command(machine.checkout.workdir(), shell, &arguments, &with);
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            let mut child = command.spawn().unwrap();
+            let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+            let mut stdin = child.stdin.take().unwrap();
+            stdin.write_all(line.as_bytes()).unwrap();
+            drop(stdin);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while !started.exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{shell}: board never ran"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let group = format!("-{}", child.id());
+            let killed = Command::new("kill")
+                .args(["-s", signal, "--", &group])
+                .status()
+                .unwrap();
+            assert!(killed.success(), "{shell} {signal}");
+            let ran = child.wait_with_output().unwrap();
+            assert_ne!(ran.status.code(), Some(0), "{shell} {signal}: {ran:?}");
+            let left: Vec<_> = std::fs::read_dir(&tmp).unwrap().collect();
+            assert!(left.is_empty(), "{shell} {signal}: {left:?}");
+        }
+    }
 }
 
 // The author and committer name test is left out: the shaped pattern file

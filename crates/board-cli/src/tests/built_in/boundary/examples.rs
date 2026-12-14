@@ -333,10 +333,6 @@ impl Machine {
     }
 
     /// [`Self::run_with`] in `directory`.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "git and a shell run the example scripts as child processes"
-    )]
     fn run_in(
         &self,
         directory: &std::path::Path,
@@ -346,7 +342,34 @@ impl Machine {
         with: &[(&str, &str)],
     ) -> Ran {
         use std::io::Write as _;
-        let mut child = Command::new(program)
+        let mut child = self
+            .command(directory, program, arguments, with)
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    /// The command [`Self::run_in`] starts, with its stdin, stdout and
+    /// stderr piped.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "git and a shell run the example scripts as child processes"
+    )]
+    fn command(
+        &self,
+        directory: &std::path::Path,
+        program: &str,
+        arguments: &[&str],
+        with: &[(&str, &str)],
+    ) -> Command {
+        let mut command = Command::new(program);
+        command
             .args(arguments)
             .current_dir(directory)
             .env_clear()
@@ -358,16 +381,8 @@ impl Machine {
             .envs(with.iter().copied())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(stdin.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+            .stderr(std::process::Stdio::piped());
+        command
     }
 
     /// git in the checkout, which must succeed; what it printed.
