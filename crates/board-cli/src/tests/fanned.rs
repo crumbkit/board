@@ -46,10 +46,16 @@ fn a_refused_put_against_a_fanned_schema_finishes_with_its_faults_and_no_smalles
     let scenario = board();
     let mut schema = fanned();
     schema["properties"]["$type"] = json!({"const": "lr/fanned/v1"});
-    scenario.write(
-        ".board/types/lr/fanned/v1.schema.json",
-        Item::File(&schema.to_string()),
-    );
+    // The board writes without committing, so the test needs no git identity.
+    scenario
+        .write(
+            ".board/board.json",
+            Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
+        )
+        .write(
+            ".board/types/lr/fanned/v1.schema.json",
+            Item::File(&schema.to_string()),
+        );
     let record = r#"{"$type": "lr/fanned/v1", "x": 7}"#;
     let refused = quick("the refused put", || {
         board_with(
