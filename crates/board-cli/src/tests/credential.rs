@@ -954,3 +954,140 @@ fn a_token_with_only_some_characters_written_as_doubled_u_escapes_is_masked_in_a
         "{stdout}{stderr}"
     );
 }
+
+/// Each character a refusal writes in Rust's debug form before a key in a
+/// name: NUL as `\0`, whose digit leaves no word boundary before `AKIA`,
+/// and a bell and U+0085 as `\u{...}`.
+const DEBUG_ESCAPED: [char; 3] = ['\0', '\u{7}', '\u{85}'];
+
+/// A schema whose `o` takes only `k` and whose other members take
+/// strings, so a name in `o` is an extra property the sentence quotes and
+/// a top-level name holding an integer is a failing key in the pointer.
+fn named_schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "o": {"type": "object", "properties": {"k": {}}, "additionalProperties": false}
+        },
+        "additionalProperties": {"type": "string"}
+    })
+}
+
+/// An object that holds, for each of [`DEBUG_ESCAPED`], its character and
+/// an AWS key as an extra name in `o` and as a failing top-level name, and
+/// the keys it holds.
+fn named_value() -> (serde_json::Map<String, Value>, Vec<String>) {
+    let mut keys = Vec::new();
+    let (mut extra, mut value) = (serde_json::Map::new(), serde_json::Map::new());
+    for escaped in DEBUG_ESCAPED {
+        let (named, failing) = (aws_key(), aws_key());
+        extra.insert(format!("{escaped}{named}"), Value::from(1));
+        value.insert(format!("{escaped}{failing}"), Value::from(1));
+        keys.extend([named, failing]);
+    }
+    value.insert("o".to_owned(), Value::Object(extra));
+    (value, keys)
+}
+
+/// Asserts that a refusal with `code` printed `stdout` and `stderr`,
+/// holds every fault of [`named_value`] and shows no part of `keys`.
+fn shows_no_named_key(code: u8, stdout: &str, stderr: &str, keys: &[String], at: &str) {
+    let shown = format!("{stdout}{stderr}");
+    assert_eq!(code, 1, "{at}: {shown}");
+    assert!(shown.contains("at /o: "), "{at}: {shown}");
+    for key in keys {
+        assert!(!shown.contains(&key[4..]), "{at}: {shown}");
+        if stdout.trim_start().starts_with('{') {
+            json_holds_faults_and_no(stdout, &key[4..], at);
+        }
+    }
+}
+
+#[test]
+fn a_key_after_a_nul_or_other_debug_escape_in_a_name_is_masked_in_a_put_refusal() {
+    let scenario = uncommitted();
+    scenario.write(
+        ".board/types/lr/named/v1.schema.json",
+        Item::File(&named_schema().to_string()),
+    );
+    let (mut record, keys) = named_value();
+    record.insert("$type".to_owned(), Value::String("lr/named/v1".to_owned()));
+    let record = Value::Object(record).to_string();
+    for json in [false, true] {
+        let arguments: &[&str] = if json {
+            &["--json", "put", "--strict", "/n/a"]
+        } else {
+            &["put", "--strict", "/n/a"]
+        };
+        let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
+        assert!(
+            format!("{stdout}{stderr}").contains("board::record::invalid"),
+            "{stdout}{stderr}"
+        );
+        shows_no_named_key(code, &stdout, &stderr, &keys, &format!("json {json}"));
+    }
+    // Its twin with plain names quotes them.
+    let plain = serde_json::json!({"$type": "lr/named/v1", "o": {"\0plainname": 1}}).to_string();
+    let (_, stdout, stderr) = scanned_run(&scenario, &["put", "--strict", "/n/a"], &plain);
+    assert!(
+        format!("{stdout}{stderr}").contains(r"\0plainname"),
+        "{stdout}{stderr}"
+    );
+}
+
+/// The board with a plugin `named` whose capability `go` takes any object
+/// as `input` and returns it as output checked against `output`.
+fn named_plugin(scenario: &Scenario, input: &Value, output: &Value) {
+    let plugin = serde_json::json!({
+        "$type": "board/plugin/v1",
+        "summary": "Return names.",
+        "capabilities": [{
+            "name": "go",
+            "description": "Return names.",
+            "input": input,
+            "output": output,
+            "read_only": true,
+        }],
+        "writes": [],
+    });
+    scenario
+        .write("plugins/named/plugin.json", Item::File(&plugin.to_string()))
+        .write(
+            "plugins/named/main.star",
+            Item::File("def go(input):\n    return input\n"),
+        );
+}
+
+#[test]
+fn a_key_after_a_nul_or_other_debug_escape_in_a_name_is_masked_in_a_plugins_refused_input_and_output()
+ {
+    let scenario = uncommitted();
+    let (value, keys) = named_value();
+    let input = Value::Object(value).to_string();
+    let any = serde_json::json!({"type": "object"});
+    for (refused, schemas) in [
+        ("bad_input", (named_schema(), any.clone())),
+        ("bad_output", (any.clone(), named_schema())),
+    ] {
+        named_plugin(&scenario, &schemas.0, &schemas.1);
+        for json in [false, true] {
+            let mut arguments = vec!["plugin", "run", "--name", "named", "--capability", "go"];
+            arguments.extend(["--input", &input]);
+            if json {
+                arguments.insert(0, "--json");
+            }
+            let (code, stdout, stderr) = scanned_run(&scenario, &arguments, "");
+            assert!(
+                format!("{stdout}{stderr}").contains(&format!("board::plugin::{refused}")),
+                "{stdout}{stderr}"
+            );
+            shows_no_named_key(
+                code,
+                &stdout,
+                &stderr,
+                &keys,
+                &format!("{refused} json {json}"),
+            );
+        }
+    }
+}

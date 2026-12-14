@@ -38,8 +38,9 @@
   prints, `at <pointer>: <fix>`, so a key that a rule finds only after a
   word such as `api_key` is masked in the JSON `faults` too. It also
   scans each text with every JSON string escape, such as `\n`, `\f` or
-  `\u0001`, as spaces, so a key right after one is masked in a refusal and
-  refuses a put.
+  `\u0001`, and with each escape a refusal writes in Rust's debug form,
+  `\0` for a NUL and `\u{…}`, as spaces, so a key right after one is
+  masked in a refusal and refuses a put.
   A third copy writes each `\u` escape behind an escaped backslash, such
   as in a token stored as `\\u0067\\u0068…` or with only some of its
   characters written so, with one backslash, so a refusal that quotes such

@@ -283,6 +283,30 @@ fn every_json_string_escape_is_spaced_to_its_own_length() {
 }
 
 #[test]
+fn every_rust_debug_escape_a_refusal_writes_is_spaced_to_its_own_length() {
+    // A refusal writes a control character in a name, and a pointer that
+    // needs escaping, in Rust's debug form: NUL as `\0` and others as
+    // `\u{...}` with one to six hex digits.
+    let text = r#"`\0AKIA` "/\0K" `a\u{7}K` `b\u{1b}K` `c\u{85}K` `d\u{10ffff}K` `e\u{FEFF}K`"#;
+    let spaced = super::spaced_escapes(text).expect("the text holds escapes");
+    assert_eq!(
+        spaced,
+        r#"`  AKIA` "/  K" `a     K` `b      K` `c      K` `d          K` `e        K`"#
+    );
+    assert_eq!(spaced.len(), text.len());
+    // An escaped backslash before `0` or `u{` is one escape, and a `\u{`
+    // with no hex digit, more than six or no closing brace is no escape.
+    assert_eq!(
+        super::spaced_escapes(r"`\\0K` `\\u{7}K`").as_deref(),
+        Some(r"`  0K` `  u{7}K`")
+    );
+    assert_eq!(
+        super::spaced_escapes(r"`\u{}K` `\u{1234567}K` `\u{12K` `\u{xy}K`"),
+        None
+    );
+}
+
+#[test]
 fn u_escapes_behind_escaped_backslashes_are_halved_wherever_they_sit_and_map_back_to_their_bytes() {
     // Four backslashes before each `u`, as a refusal quotes a value that
     // holds `\\u` escapes, and two, as JSON holds one.

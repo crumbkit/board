@@ -6,10 +6,11 @@ use super::{Gitleaks, Halved, REDACTED, Reported, Unscanned, halved_escapes, spa
 
 impl Gitleaks {
     /// [`Gitleaks::redact`] with one gitleaks process for all of `texts`.
-    /// Each text that holds an escaped newline, tab or carriage return is
-    /// scanned a second time as [`spaced_escapes`] gives it, and a span
-    /// found in that copy is cut from the text. Each text that holds `\u`
-    /// escapes behind an escaped backslash is also scanned as
+    /// Each text that holds a JSON escape or an escape of Rust's debug
+    /// form, such as `\n` or `\0`, is scanned a second time as
+    /// [`spaced_escapes`] gives it, and a span found in that copy is cut
+    /// from the text. Each text that holds `\u` escapes behind an escaped
+    /// backslash is also scanned as
     /// [`halved_escapes`] gives it, and a span found in that copy cuts the
     /// bytes of the text it came from, each escape whole.
     pub(super) fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {

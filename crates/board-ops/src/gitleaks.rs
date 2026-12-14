@@ -339,14 +339,17 @@ impl Gitleaks {
 /// What a redacted text shows in place of a span gitleaks flags.
 pub const REDACTED: &str = "*";
 
-/// `text` with each JSON string escape as spaces of its own length, or
-/// `None` when it holds none: `\b`, `\f`, `\n`, `\r`, `\t`, `\"`, `\\`
-/// and `\/` as two spaces, and `\u` with four hex digits as six. A JSON
-/// string shows a newline as the two characters `\n`, so a key right after
-/// one sits after a letter, where a gitleaks rule that needs a word
-/// boundary, such as aws-access-token, does not match it. The spaced copy
-/// keeps every byte where it was, so a span found in it is the same span
-/// of `text`. A backslash before any other character stays.
+/// `text` with each JSON string escape and each escape of Rust's debug
+/// form as spaces of its own length, or `None` when it holds none: `\b`,
+/// `\f`, `\n`, `\r`, `\t`, `\"`, `\\` and `\/` as two spaces, `\u` with
+/// four hex digits as six, and the debug form's own `\0` as two and `\u{`
+/// with one to six hex digits and `}` as its length. A JSON string shows a
+/// newline as the two characters `\n`, and a refusal shows a NUL in a name
+/// as `\0`, so a key right after one sits after a letter or a digit, where
+/// a gitleaks rule that needs a word boundary, such as aws-access-token,
+/// does not match it. The spaced copy keeps every byte where it was, so a
+/// span found in it is the same span of `text`. A backslash before any
+/// other character stays.
 pub(crate) fn spaced_escapes(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -354,13 +357,14 @@ pub(crate) fn spaced_escapes(text: &str) -> Option<String> {
     let mut at = 0;
     while at < bytes.len() {
         let length = match (bytes[at], bytes.get(at + 1)) {
-            (b'\\', Some(b'b' | b'f' | b'n' | b'r' | b't' | b'"' | b'\\' | b'/')) => 2,
+            (b'\\', Some(b'b' | b'f' | b'n' | b'r' | b't' | b'"' | b'\\' | b'/' | b'0')) => 2,
             (b'\\', Some(b'u'))
                 if (bytes.get(at + 2..at + 6))
                     .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)) =>
             {
                 6
             }
+            (b'\\', Some(b'u')) if let Some(length) = braced(&bytes[at..]) => length,
             (byte, _) => {
                 out.push(byte);
                 at += 1;
@@ -373,6 +377,17 @@ pub(crate) fn spaced_escapes(text: &str) -> Option<String> {
     }
     // Only ASCII bytes were replaced, by ASCII bytes, so `out` is UTF-8.
     changed.then(|| String::from_utf8(out).unwrap_or_default())
+}
+
+/// The length of the `\u{...}` escape of Rust's debug form that `bytes`
+/// starts with, one to six hex digits between the braces, or `None`.
+fn braced(bytes: &[u8]) -> Option<usize> {
+    let rest = bytes.strip_prefix(b"\\u{")?;
+    let digits = rest
+        .iter()
+        .take_while(|byte| byte.is_ascii_hexdigit())
+        .count();
+    ((1..=6).contains(&digits) && rest.get(digits) == Some(&b'}')).then_some(digits + 4)
 }
 
 /// A copy of a text with each `\uXXXX` escape whose backslash is itself
