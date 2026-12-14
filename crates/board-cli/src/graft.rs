@@ -1,6 +1,8 @@
 //! `board call <plugin>.<capability>` with the capability's input as flags
 //! (docs/plugins.md, Calling a capability).
 
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::Path;
@@ -50,6 +52,19 @@ pub(crate) const RESERVED_FLAGS: &[&str] = &[
     "no-input",
     "stdin",
 ];
+
+/// The most bytes of a property's description a flag's help gives; a
+/// longer one is cut there and ends in `…`.
+const MAX_FLAG_HELP: usize = 1_500;
+
+/// `text` cut to at most `most` bytes at a character boundary, ending in
+/// `…` when cut, found without reading past the cut.
+fn shortened(text: &str, most: usize) -> Cow<'_, str> {
+    if text.len() <= most {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(format!("{}…", &text[..text.floor_char_boundary(most)]))
+}
 
 /// The heading of the flags whose properties the input schema requires.
 const REQUIRED: &str = "Required";
@@ -327,11 +342,12 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
     let flags = flags(offered);
     let document = offered.input.document();
     let properties = document.get("properties").and_then(Value::as_object);
+    let flagged: BTreeSet<&str> = flags.iter().map(|flag| flag.name.as_str()).collect();
     let rest: Vec<&str> = (properties
         .into_iter()
         .flatten()
         .map(|(name, _)| name.as_str()))
-    .filter(|name| flags.iter().all(|flag| flag.name != *name))
+    .filter(|name| !flagged.contains(name))
     .collect();
     // A schema that admits properties it does not name takes them only on stdin.
     let open = document.get("additionalProperties") != Some(&Value::Bool(false))
@@ -425,7 +441,7 @@ fn unread(found: Option<&Grafted>) -> Option<String> {
 /// may be given bare, and an array flag's that it may be repeated.
 fn flags(capability: &Capability) -> Vec<Flag> {
     let document = capability.input.document();
-    let required: Vec<&str> = (document.get("required").and_then(Value::as_array))
+    let required: BTreeSet<&str> = (document.get("required").and_then(Value::as_array))
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
@@ -488,7 +504,7 @@ fn flags(capability: &Capability) -> Vec<Flag> {
             let help = property
                 .get("description")
                 .and_then(Value::as_str)
-                .unwrap_or(kind);
+                .map_or(Cow::Borrowed(kind), |help| shortened(help, MAX_FLAG_HELP));
             let boolean = kind == "boolean";
             let added = match (path, boolean) {
                 _ if many && path => REPEATED_PATHS.to_owned(),
@@ -504,14 +520,14 @@ fn flags(capability: &Capability) -> Vec<Flag> {
             let help = help
                 .strip_suffix('.')
                 .filter(|_| !added.is_empty())
-                .unwrap_or(help);
+                .unwrap_or(&help);
             Some(Flag {
                 name: name.clone(),
                 help: format!("{help}{added}"),
                 parser,
                 path,
                 holds,
-                required: required.contains(&name.as_str()),
+                required: required.contains(name.as_str()),
                 example: example_value(name, property, holds),
             })
         })

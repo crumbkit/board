@@ -184,3 +184,17 @@ opt-level = 3
 
 [profile.dev.package.starlark_syntax]
 opt-level = 3
+
+# A plugin's input schema of up to 16 MiB is parsed and compiled on every
+# `board call` of it. Unoptimised, parsing and compiling one that holds a
+# 1,000,000-value enum took about 0.8 s, so the tests that hold every Board
+# step on such a schema to one second measured the parser and the schema
+# compiler, which board-validate instantiates, instead of Board.
+[profile.dev.package.board-model]
+opt-level = 3
+
+[profile.dev.package.board-validate]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3

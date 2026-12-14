@@ -2,22 +2,32 @@
 //! the input it builds from many texts, where each line starts, the range
 //! each finding covers, and the cutting itself.
 
-use super::{Gitleaks, REDACTED, Reported, Unscanned, spaced_escapes};
+use super::{Gitleaks, REDACTED, Reported, Unscanned, halved_escapes, spaced_escapes};
 
 impl Gitleaks {
     /// [`Gitleaks::redact`] with one gitleaks process for all of `texts`.
     /// Each text that holds an escaped newline, tab or carriage return is
     /// scanned a second time as [`spaced_escapes`] gives it, and a span
-    /// found in that copy is cut from the text.
+    /// found in that copy is cut from the text. Each text that holds `\u`
+    /// escapes behind an escaped backslash is also scanned as
+    /// [`halved_escapes`] gives it, and a span found in one of its runs
+    /// cuts the whole run.
     pub(super) fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
         let mut changed = false;
         for round in 0..2 {
             let mut scanned: Vec<String> = texts.to_vec();
             let mut owner: Vec<usize> = (0..texts.len()).collect();
+            let mut runs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
             for (at, text) in texts.iter().enumerate() {
                 if let Some(spaced) = spaced_escapes(text) {
                     scanned.push(spaced);
                     owner.push(at);
+                    runs.push(Vec::new());
+                }
+                if let Some((halved, halved_runs)) = halved_escapes(text) {
+                    scanned.push(halved);
+                    owner.push(at);
+                    runs.push(halved_runs);
                 }
             }
             let (input, starts) = joined(&scanned);
@@ -33,10 +43,10 @@ impl Gitleaks {
             let mut cuts: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
             for finding in &found {
                 let (start, end) = span(&input, &lines, finding);
-                for ((from, to), at) in starts.iter().zip(&owner) {
+                for (((from, to), at), runs) in starts.iter().zip(&owner).zip(&runs) {
                     let (cut_start, cut_end) = (start.max(*from), end.min(*to));
                     if cut_start < cut_end {
-                        cuts[*at].push((cut_start - from, cut_end - from));
+                        cuts[*at].push(widened((cut_start - from, cut_end - from), runs));
                     }
                 }
             }
@@ -53,6 +63,17 @@ impl Gitleaks {
         }
         Ok(changed)
     }
+}
+
+/// `cut` widened to cover each of `runs` it touches.
+fn widened(cut: (usize, usize), runs: &[(usize, usize)]) -> (usize, usize) {
+    runs.iter().fold(cut, |(start, end), (from, to)| {
+        if start < *to && *from < end {
+            (start.min(*from), end.max(*to))
+        } else {
+            (start, end)
+        }
+    })
 }
 
 /// `texts` as one input, each ending with a newline, and the byte range

@@ -813,3 +813,55 @@ fn a_key_after_any_json_escape_is_masked_in_a_refusal_and_refuses_a_put() {
     let (code, _, stderr) = scanned_run(&scenario, &["put", "/tasks/k"], &plain);
     assert_eq!(code, 0, "{stderr}");
 }
+
+/// A GitHub token that gitleaks's github-pat rule flags, made for this run.
+fn github_token() -> String {
+    let tail = random(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+        36,
+    );
+    format!("{}{tail}", ["gh", "p_"].concat())
+}
+
+/// `text` as `\uXXXX` escapes with each backslash doubled, as a JSON
+/// string holds an escape written out: `\\u0067`.
+fn doubled_escapes(text: &str) -> String {
+    use std::fmt::Write as _;
+    text.chars().fold(String::new(), |mut out, c| {
+        let _ = write!(out, "\\\\u{:04x}", u32::from(c));
+        out
+    })
+}
+
+#[test]
+fn a_token_written_as_doubled_u_escapes_is_masked_in_a_refusal() {
+    let scenario = uncommitted();
+    scenario.write(
+        ".board/types/lr/wide/v1.schema.json",
+        Item::File(&wide_schema().to_string()),
+    );
+    let token = github_token();
+    let value = doubled_escapes(&token);
+    // What any output would show of the token's last 20 characters: as the
+    // refusal's text quotes the value, and as a JSON field decodes it.
+    let tail = doubled_escapes(&token[20..]);
+    let quoted = serde_json::to_string(&tail).unwrap();
+    let quoted = quoted.trim_matches('"');
+    let record = serde_json::json!({"$type": "lr/wide/v1", "a0": value}).to_string();
+    for json in [false, true] {
+        let arguments: &[&str] = if json {
+            &["--json", "put", "/tasks/w"]
+        } else {
+            &["put", "/tasks/w"]
+        };
+        let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
+        let shown = format!("{stdout}{stderr}");
+        assert_ne!(code, 0, "{shown}");
+        assert!(shown.contains("board::record::invalid"), "{shown}");
+        assert!(!shown.contains(quoted), "json {json}: {shown}");
+        assert!(!shown.contains(&tail), "json {json}: {shown}");
+        if json {
+            json_holds_faults_and_no(&stdout, &tail, "doubled");
+        }
+    }
+}

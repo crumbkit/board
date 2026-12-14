@@ -141,7 +141,13 @@ it starts, so the span then runs to the end of the line, and a match that
 crosses from one window into the next is cut as the whole lines it spans. A text gitleaks finds nothing in is shown as it
 is, however long. A text that holds a JSON string escape is scanned a
 second time as its spaced copy, and a span found in
-the copy is cut from the text at the same bytes.
+the copy is cut from the text at the same bytes. A text that holds `\u` escapes behind
+an escaped backslash, as a refusal prints a value stored as
+`\\u0067\\u0068…`, is scanned a third time with each run of them
+written with one backslash and padded with spaces to the run's length
+(`board_ops::gitleaks::halved_escapes`). gitleaks decodes `\u` escapes
+behind one or two backslashes but not four, and a span found in a run
+cuts the whole run from the text.
 
 A schema fault is read as the line its refusal prints, `at <pointer>:
 <fix>`, so a rule that needs the property's name before the value, such

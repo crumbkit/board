@@ -14,13 +14,22 @@
   than 4,096 schema nodes or it would print longer than 1,500 bytes, so a
   schema whose required `$ref`s fan out, or copy a large `const` many
   times, refuses quickly, and `-h` of a plugin command with such an input
-  prints no example.
+  prints no example. Every piece of schema text a refusal, a smallest
+  input or `-h` reads has a cap, so no step costs more for a larger
+  schema: a placeholder reads the first 320 characters of a description,
+  a fault leaves out a description, name, `const` or pattern longer than
+  1,500 bytes and lists `enum` values and property names only as far as
+  1,500 bytes, then `and <n> more`, and an example value longer than 200
+  bytes is shown as `<name>`.
 - The credential scan reads each schema fault as the line the refusal
   prints, `at <pointer>: <fix>`, so a key that a rule finds only after a
   word such as `api_key` is masked in the JSON `faults` too. It also
   scans each text with every JSON string escape, such as `\n`, `\f` or
   `\u0001`, as spaces, so a key right after one is masked in a refusal and
   refuses a put.
+  A third copy writes each run of `\u` escapes behind an escaped
+  backslash, such as a token stored as `\\u0067\\u0068…`, with one
+  backslash, so a refusal that quotes such a token masks it.
 - `-h` of a plugin command prints a usage line naming the required flags,
   those flags, one example and a line saying that `--help` lists every
   flag. The example also gives each flag the input schema lists in

@@ -229,3 +229,58 @@ fn a_schema_whose_fanned_refs_copy_a_large_const_has_no_smallest_input_and_a_sma
         compiled(json!({"type": "object", "required": ["a"], "properties": {"a": {"const": "k"}}}));
     assert_eq!(short.smallest(), Some(&json!({"a": "k"})));
 }
+
+#[test]
+fn a_placeholder_reads_only_the_first_320_characters_of_a_long_description() {
+    // A description whose words start past the cap gives an empty
+    // placeholder; an ordinary one gives the same placeholder as before.
+    let late = format!("{}late words", " ".repeat(4 * 1024 * 1024));
+    let schema = compiled(json!({
+        "type": "object",
+        "required": ["a", "b"],
+        "properties": {
+            "a": {"type": "string", "description": late},
+            "b": {"type": "string", "description": "What it holds.\n\nMore about it."}
+        }
+    }));
+    assert_eq!(
+        *schema.smallest().unwrap(),
+        json!({"a": "<>", "b": "<What it holds.>"})
+    );
+}
+
+#[test]
+fn a_fanned_schema_whose_leaf_has_a_long_whitespace_description_finishes_quickly() {
+    let mut schema = fanned_const(0);
+    schema["$defs"]["d5"] = json!({"type": "string", "description": " ".repeat(8 * 1024 * 1024)});
+    let schema = compiled(schema);
+    let started = std::time::Instant::now();
+    assert_eq!(schema.smallest(), None);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_ref_longer_than_1024_bytes_or_nesting_past_32_has_no_smallest_input() {
+    let named = "r".repeat(1_025);
+    let long = compiled(json!({
+        "type": "object",
+        "required": ["a"],
+        "properties": {"a": {"$ref": format!("#/$defs/{named}")}},
+        "$defs": {named: {"type": "string"}}
+    }));
+    assert_eq!(long.smallest(), None);
+    let nested = |levels: usize| {
+        let mut deep = json!({"type": "string"});
+        for _ in 0..levels {
+            deep = json!({"type": "array", "minItems": 1, "items": deep});
+        }
+        compiled(json!({"type": "object", "required": ["a"], "properties": {"a": deep}}))
+    };
+    assert_eq!(nested(40).smallest(), None);
+    let shallow = nested(2);
+    assert_eq!(*shallow.smallest().unwrap(), json!({"a": [["<a>"]]}));
+}

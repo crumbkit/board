@@ -281,3 +281,22 @@ fn every_json_string_escape_is_spaced_to_its_own_length() {
     // A backslash before a character that is no escape stays.
     assert_eq!(super::spaced_escapes(r#""x\qK" "\u12K""#), None);
 }
+
+#[test]
+fn u_escapes_behind_escaped_backslashes_are_halved_into_their_run_and_padded_in_place() {
+    // Four backslashes before each `u`, as a refusal quotes a value that
+    // holds `\\u` escapes, and two, as JSON holds one.
+    let text = r#"at /a: "\\\\u0067\\\\u0068" and "\\u0041é" "\\\u0042" "\u0043""#;
+    let (halved, runs) = super::halved_escapes(text).expect("the text holds doubled escapes");
+    assert_eq!(
+        halved,
+        r#"at /a: "\u0067\u0068      " and "\u0041 é" "\\\u0042" "\u0043""#
+    );
+    assert_eq!(halved.len(), text.len());
+    assert_eq!(runs, [(8, 26), (33, 40)]);
+    // An odd run of backslashes or a single escape is left to the plain scan.
+    assert_eq!(
+        super::halved_escapes(r#""\\\u0042" "\u0043" "\\uZZ""#),
+        None
+    );
+}

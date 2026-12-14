@@ -4,8 +4,12 @@
 
 use jsonschema::ValidationError;
 use jsonschema::error::{TypeKind, ValidationErrorKind};
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
 use serde_json::Value;
 
+use crate::minimal::printed_len;
 use crate::{REFERENCE_FORMAT, Schema};
 
 /// The most faults a refusal lists.
@@ -15,6 +19,27 @@ pub const MAX_FAULTS: usize = 8;
 /// unless its first fault line alone is longer: Board drops lines to fit and
 /// never cuts one.
 pub const MAX_REFUSAL: usize = 1_500;
+
+/// The most bytes of schema text a fault line quotes: a description, a
+/// property name, a pattern, a `const` value, or the joined `enum` values
+/// and property names it lists. Longer text is left out whole, never cut,
+/// and its length is read without reading the text, so a fault costs a
+/// bounded amount whatever the size of the schema.
+const MAX_SCHEMA_TEXT: usize = MAX_REFUSAL;
+
+/// The longest schema path, in bytes, at which a fault looks up the schema
+/// around its keyword, for a description or property names. A longer path
+/// passes through a property name past [`MAX_SCHEMA_TEXT`], and the fault
+/// is said without what the lookup would add.
+const MAX_SCHEMA_PATH: usize = 4 * MAX_SCHEMA_TEXT;
+
+/// The most branches of a `oneOf` or `anyOf`, and the most property names
+/// of each branch, that a fault reads to say how the branches differ.
+const MAX_BRANCHES: usize = 32;
+const MAX_BRANCH_NAMES: usize = 64;
+
+/// The most entries of a `type` list a fault names.
+const MAX_TYPES: usize = 8;
 
 /// One place a record fails its schema: the JSON pointer of the value at
 /// fault, and what to do about it.
@@ -141,88 +166,134 @@ impl Schema {
 
     /// What to do about `error`, by its kind.
     fn fix(&self, error: &ValidationError<'_>) -> String {
-        let keyword = error.schema_path().to_string();
+        // A path past the cap is looked up nowhere, so a fault never reads
+        // a long property name more than once.
+        let keyword =
+            Some(error.schema_path().as_str()).filter(|path| path.len() <= MAX_SCHEMA_PATH);
         let instance = error.instance();
         match error.kind() {
             ValidationErrorKind::AdditionalProperties { unexpected }
             | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
-                let named = self.named(&keyword);
-                let takes = match instance.get("$type").and_then(Value::as_str) {
-                    Some(record_type) => format!("{record_type} takes"),
-                    None => "it takes".to_owned(),
-                };
-                let dropped = ticked(unexpected.iter().map(String::as_str));
-                if named.is_empty() {
-                    format!("drop {dropped}; it takes no other property")
-                } else {
-                    format!("drop {dropped}; {takes} {}", named.join(", "))
+                self.unexpected_fix(keyword, instance, unexpected)
+            }
+            ValidationErrorKind::Required { property } => self.required_fix(keyword, property),
+            ValidationErrorKind::Enum { options } => {
+                let options = options.as_array().map_or(&[][..], Vec::as_slice);
+                match listing(options.iter(), options.len(), value_within) {
+                    Some(listed) => format!("{instance} is not allowed; use one of {listed}"),
+                    None => format!(
+                        "{instance} is not allowed; use one of the {} values its schema lists, \
+                         which are too long to print",
+                        options.len()
+                    ),
                 }
             }
-            ValidationErrorKind::Required { property } => {
-                let name = property.as_str().unwrap_or_default();
-                let description = self
-                    .at(&keyword)
-                    .and_then(|parent| parent.get("properties")?.get(name))
-                    .and_then(described);
-                match description {
-                    Some(description) => format!("add `{name}`: {description}"),
-                    None => format!("add `{name}`"),
-                }
-            }
-            ValidationErrorKind::Enum { options } => format!(
-                "{instance} is not allowed; use one of {}",
-                (options.as_array().into_iter().flatten())
-                    .map(Value::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
             ValidationErrorKind::Constant { expected_value } => {
-                format!("{instance} is not allowed; use {expected_value}")
-            }
-            ValidationErrorKind::Type { kind } => {
-                let wanted = match kind {
-                    TypeKind::Single(one) => article(&one.to_string()),
-                    TypeKind::Multiple(_) => {
-                        let names = (self.document.pointer(&keyword))
-                            .and_then(Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .filter_map(Value::as_str)
-                            .map(article);
-                        names.collect::<Vec<_>>().join(" or ")
-                    }
-                };
-                let fix = format!(
-                    "{instance} is {}; give {wanted}",
-                    article(kind_of(instance))
-                );
-                match self.at(&keyword).and_then(described) {
-                    Some(description) => format!("{fix}: {description}"),
-                    None => fix,
+                match value_within(expected_value, MAX_SCHEMA_TEXT) {
+                    Some(fixed) => format!("{instance} is not allowed; use {fixed}"),
+                    None => format!(
+                        "{instance} is not allowed; use the value its schema fixes, \
+                         which is longer than {MAX_SCHEMA_TEXT} bytes"
+                    ),
                 }
             }
+            ValidationErrorKind::Type { kind } => self.type_fix(keyword, instance, kind),
             ValidationErrorKind::Format { format } if format == REFERENCE_FORMAT => {
                 format!("{instance} is not a logical path; give one that starts with /")
             }
             ValidationErrorKind::OneOfNotValid { .. } | ValidationErrorKind::AnyOf { .. } => {
-                let telling = self.telling(&keyword);
-                if telling.is_empty() {
-                    "matches none of the forms its schema allows".to_owned()
-                } else {
-                    format!(
-                        "matches none of the forms its schema allows; they differ in {}",
-                        ticked(telling.iter().map(String::as_str))
-                    )
+                match self.telling(keyword) {
+                    Some(telling) => format!(
+                        "matches none of the forms its schema allows; they differ in {telling}"
+                    ),
+                    None => "matches none of the forms its schema allows".to_owned(),
                 }
             }
-            ValidationErrorKind::OneOfMultipleValid { .. } => {
-                let telling = self.telling(&keyword);
-                format!(
-                    "matches more than one form its schema allows; set {} to choose one",
-                    ticked(telling.iter().map(String::as_str))
-                )
-            }
+            ValidationErrorKind::OneOfMultipleValid { .. } => format!(
+                "matches more than one form its schema allows; set {} to choose one",
+                self.telling(keyword).unwrap_or_default()
+            ),
+            kind if quoted_len(kind) > MAX_SCHEMA_TEXT => format!(
+                "{instance} fails its schema's `{}`, which is longer than {MAX_SCHEMA_TEXT} bytes",
+                kind.keyword()
+            ),
             _ => error.to_string(),
+        }
+    }
+
+    /// What to do about the properties `unexpected` of `instance` that the
+    /// schema at `keyword` does not name.
+    fn unexpected_fix(
+        &self,
+        keyword: Option<&str>,
+        instance: &Value,
+        unexpected: &[String],
+    ) -> String {
+        let (named, all) =
+            keyword.map_or_else(|| (Vec::new(), 0), |keyword| self.named_within(keyword));
+        let takes = match instance.get("$type").and_then(Value::as_str) {
+            Some(record_type) => format!("{record_type} takes"),
+            None => "it takes".to_owned(),
+        };
+        let dropped = ticked(unexpected.iter().map(String::as_str));
+        if all == 0 {
+            return format!("drop {dropped}; it takes no other property");
+        }
+        let listed = listing(named.into_iter(), all, |name, left| {
+            (name.len() <= left).then(|| name.clone())
+        });
+        match listed {
+            Some(listed) => format!("drop {dropped}; {takes} {listed}"),
+            None => {
+                format!("drop {dropped}; {takes} only properties whose names are too long to list")
+            }
+        }
+    }
+
+    /// What to do about the missing required `property`, with its
+    /// description from the schema at `keyword`.
+    fn required_fix(&self, keyword: Option<&str>, property: &Value) -> String {
+        let Some(name) = property
+            .as_str()
+            .filter(|name| name.len() <= MAX_SCHEMA_TEXT)
+        else {
+            return format!(
+                "add the property its schema requires, whose name is longer than {MAX_SCHEMA_TEXT} bytes"
+            );
+        };
+        let description = (keyword.and_then(|keyword| self.at(keyword)))
+            .and_then(|parent| parent.get("properties")?.get(name))
+            .and_then(described);
+        match description {
+            Some(description) => format!("add `{name}`: {description}"),
+            None => format!("add `{name}`"),
+        }
+    }
+
+    /// What to do about `instance`, which is not of `kind`, with the
+    /// description of the schema at `keyword`.
+    fn type_fix(&self, keyword: Option<&str>, instance: &Value, kind: &TypeKind) -> String {
+        let wanted = match kind {
+            TypeKind::Single(one) => article(&one.to_string()),
+            TypeKind::Multiple(_) => {
+                let names = (keyword.and_then(|keyword| self.document.pointer(keyword)))
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .take(MAX_TYPES)
+                    .filter_map(Value::as_str)
+                    .filter(|name| name.len() <= MAX_SCHEMA_TEXT)
+                    .map(article);
+                names.collect::<Vec<_>>().join(" or ")
+            }
+        };
+        let fix = format!(
+            "{instance} is {}; give {wanted}",
+            article(kind_of(instance))
+        );
+        match (keyword.and_then(|keyword| self.at(keyword))).and_then(described) {
+            Some(description) => format!("{fix}: {description}"),
+            None => fix,
         }
     }
 
@@ -235,39 +306,50 @@ impl Schema {
 
     /// The properties that tell apart the branches of the `oneOf` or
     /// `anyOf` at `keyword`: each that a branch fixes with a `const`, and
-    /// each that some branch requires and another does not, in sorted order.
-    fn telling(&self, keyword: &str) -> Vec<String> {
-        let branches = self.document.pointer(keyword).and_then(Value::as_array);
-        let mut fixed: Vec<String> = Vec::new();
-        let mut sets: Vec<Vec<String>> = Vec::new();
-        for branch in branches.into_iter().flatten() {
+    /// each that some branch requires and another does not, in sorted order
+    /// and backticks, as [`listing`] joins them; `None` when there is none.
+    /// It reads at most [`MAX_BRANCHES`] branches and [`MAX_BRANCH_NAMES`]
+    /// property names of each, and skips a name longer than
+    /// [`MAX_SCHEMA_TEXT`].
+    fn telling(&self, keyword: Option<&str>) -> Option<String> {
+        let branches =
+            (keyword.and_then(|keyword| self.document.pointer(keyword))).and_then(Value::as_array);
+        let short = |name: &&str| name.len() <= MAX_SCHEMA_TEXT;
+        let mut telling: BTreeSet<&str> = BTreeSet::new();
+        let mut sets: Vec<BTreeSet<&str>> = Vec::new();
+        for branch in branches.into_iter().flatten().take(MAX_BRANCHES) {
             let branch = self.followed(branch);
             let properties = branch.get("properties").and_then(Value::as_object);
-            for (name, property) in properties.into_iter().flatten() {
-                if property.get("const").is_some() {
-                    fixed.push(name.clone());
+            for (name, property) in properties.into_iter().flatten().take(MAX_BRANCH_NAMES) {
+                if property.get("const").is_some() && short(&name.as_str()) {
+                    telling.insert(name);
                 }
             }
             sets.push(
                 (branch.get("required").and_then(Value::as_array))
                     .into_iter()
                     .flatten()
-                    .filter_map(|name| name.as_str().map(str::to_owned))
+                    .take(MAX_BRANCH_NAMES)
+                    .filter_map(Value::as_str)
+                    .filter(short)
                     .collect(),
             );
         }
-        let required = (sets.iter().flatten())
-            .filter(|name| !sets.iter().all(|set| set.contains(name)))
-            .cloned();
-        let mut telling: Vec<String> = fixed.into_iter().chain(required).collect();
-        telling.sort();
-        telling.dedup();
-        telling
+        for name in sets.iter().flatten() {
+            if !sets.iter().all(|set| set.contains(name)) {
+                telling.insert(name);
+            }
+        }
+        listing(telling.iter(), telling.len(), |name, left| {
+            (name.len() + 2 <= left).then(|| format!("`{name}`"))
+        })
     }
 
-    /// `schema`, or the schema its local `$ref` names when it is only one.
+    /// `schema`, or the schema its local `$ref` names when it is only one
+    /// and no longer than [`MAX_SCHEMA_PATH`].
     pub(crate) fn followed<'s>(&'s self, schema: &'s Value) -> &'s Value {
-        let target = schema.get("$ref").and_then(Value::as_str);
+        let target = (schema.get("$ref").and_then(Value::as_str))
+            .filter(|reference| reference.len() <= MAX_SCHEMA_PATH);
         let target = target.and_then(|reference| reference.strip_prefix('#'));
         target
             .and_then(|pointer| self.document.pointer(pointer))
@@ -275,10 +357,66 @@ impl Schema {
     }
 }
 
-/// A property schema's description.
+/// A property schema's description, when it is no longer than
+/// [`MAX_SCHEMA_TEXT`].
 fn described(schema: &Value) -> Option<String> {
     let description = schema.get("description")?.as_str()?;
-    Some(description.to_owned())
+    (description.len() <= MAX_SCHEMA_TEXT).then(|| description.to_owned())
+}
+
+/// The bytes of schema text that the validator's own message for `kind`
+/// quotes, read without reading the text, or more than
+/// [`MAX_SCHEMA_TEXT`] once it is past it.
+fn quoted_len(kind: &ValidationErrorKind) -> usize {
+    match kind {
+        ValidationErrorKind::Pattern { pattern } => pattern.len(),
+        ValidationErrorKind::Format { format } => format.len(),
+        ValidationErrorKind::ContentEncoding { content_encoding } => content_encoding.len(),
+        ValidationErrorKind::ContentMediaType { content_media_type } => content_media_type.len(),
+        ValidationErrorKind::Custom { keyword, message } => keyword.len() + message.len(),
+        ValidationErrorKind::RegexEngineFailure { message } => message.len(),
+        ValidationErrorKind::Not { schema } => printed_len(schema, MAX_SCHEMA_TEXT),
+        ValidationErrorKind::PropertyNames { error } => quoted_len(error.kind()),
+        _ => 0,
+    }
+}
+
+/// The most items a listing reads, listed or not.
+const MAX_LISTING: usize = 64;
+
+/// The first of `items` that fit, joined with commas, then `and <n> more`
+/// for the rest of the `all` there are; `None` when none fits. `say`
+/// writes an item when it fits in the bytes left of [`MAX_SCHEMA_TEXT`],
+/// measuring it before it writes it, and `None` when it does not. An item
+/// that does not fit is skipped, and the listing reads at most
+/// [`MAX_LISTING`] items.
+fn listing<T>(
+    items: impl Iterator<Item = T>,
+    all: usize,
+    say: impl Fn(T, usize) -> Option<String>,
+) -> Option<String> {
+    let mut listed: Vec<String> = Vec::new();
+    let mut left = MAX_SCHEMA_TEXT;
+    for item in items.take(MAX_LISTING) {
+        if let Some(said) = say(item, left.saturating_sub(2)) {
+            left = left.saturating_sub(said.len() + 2);
+            listed.push(said);
+        }
+    }
+    if listed.is_empty() {
+        return None;
+    }
+    let mut text = listed.join(", ");
+    if listed.len() < all {
+        let _ = write!(text, " and {} more", all - listed.len());
+    }
+    Some(text)
+}
+
+/// `value` as JSON when it fits in `left` bytes, measured before it is
+/// written.
+fn value_within(value: &Value, left: usize) -> Option<String> {
+    (printed_len(value, left) <= left).then(|| value.to_string())
 }
 
 /// Each name in backticks, joined with commas.

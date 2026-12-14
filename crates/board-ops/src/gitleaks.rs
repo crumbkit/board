@@ -375,6 +375,61 @@ pub(crate) fn spaced_escapes(text: &str) -> Option<String> {
     changed.then(|| String::from_utf8(out).unwrap_or_default())
 }
 
+/// `text` with each run of `\uXXXX` escapes whose backslash is itself
+/// escaped, once or more, written with one backslash each and padded with
+/// spaces to the run's length, and the byte range of each run; `None` when
+/// it holds none. A JSON string holds the value `\u0067` as `\\u0067`, and
+/// a refusal that quotes that JSON doubles each backslash again; gitleaks
+/// decodes `\u` escapes behind one or two backslashes but not four. A span
+/// found in the copy may sit anywhere in its run, so the caller cuts the
+/// whole run; every byte outside the runs keeps its place.
+pub(crate) fn halved_escapes(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
+    let bytes = text.as_bytes();
+    // The length of the escape at `at`: an even number of backslashes,
+    // two or more, then `u` and four hex digits.
+    let unit = |at: usize| -> Option<usize> {
+        let slashes = (bytes[at..].iter())
+            .take_while(|byte| **byte == b'\\')
+            .count();
+        let escape = bytes.get(at + slashes..at + slashes + 5)?;
+        (slashes >= 2
+            && slashes % 2 == 0
+            && escape[0] == b'u'
+            && escape[1..].iter().all(u8::is_ascii_hexdigit))
+        .then_some(slashes + 5)
+    };
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut runs = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] != b'\\' {
+            out.push(bytes[at]);
+            at += 1;
+            continue;
+        }
+        if unit(at).is_none() {
+            // A run of backslashes that starts no escape passes whole, so
+            // no escape starts partway through it.
+            while bytes.get(at) == Some(&b'\\') {
+                out.push(b'\\');
+                at += 1;
+            }
+            continue;
+        }
+        let start = at;
+        while let Some(length) = (at < bytes.len()).then(|| unit(at)).flatten() {
+            out.push(b'\\');
+            out.extend_from_slice(&bytes[at + length - 5..at + length]);
+            at += length;
+        }
+        out.resize(at, b' ');
+        runs.push((start, at));
+    }
+    // Only ASCII bytes were moved or replaced, by ASCII bytes, and each run
+    // keeps its length, so `out` is UTF-8 of the same length as `text`.
+    (!runs.is_empty()).then(|| (String::from_utf8(out).unwrap_or_default(), runs))
+}
+
 impl Gitleaks {
     /// Shows as `*` each span of `texts` that gitleaks finds a credential
     /// in, with one gitleaks process, and returns whether any changed.

@@ -72,7 +72,32 @@ impl Schema {
         named.sort();
         named
     }
+
+    /// The first [`MAX_NAMED`] property names of the schema object that
+    /// holds the keyword at `keyword`, in sorted order, skipping each
+    /// longer than [`MAX_NAME`] bytes, and how many it names in all, for a
+    /// fault that lists them.
+    pub(crate) fn named_within(&self, keyword: &str) -> (Vec<&String>, usize) {
+        let parent = keyword.rsplit_once('/').map_or("", |(parent, _)| parent);
+        let properties = (self.document.pointer(parent))
+            .and_then(|schema| schema.get("properties"))
+            .and_then(Value::as_object);
+        let Some(properties) = properties else {
+            return (Vec::new(), 0);
+        };
+        // A map's keys come in sorted order.
+        let named = (properties.keys().take(MAX_NAMED))
+            .filter(|name| name.len() <= MAX_NAME)
+            .collect();
+        (named, properties.len())
+    }
 }
+
+/// The most property names a fault reads to list them.
+const MAX_NAMED: usize = 64;
+
+/// The longest property name, in bytes, a fault lists.
+const MAX_NAME: usize = crate::faults::MAX_REFUSAL;
 
 /// `name` as one JSON pointer token.
 fn escaped(name: &str) -> String {

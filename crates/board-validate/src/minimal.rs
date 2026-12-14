@@ -11,8 +11,21 @@ use serde_json::{Map, Value};
 
 use crate::Schema;
 
-/// How deep the smallest input may nest before Board gives up on it.
+/// How many `$ref`s the walk may follow on one chain before Board gives up
+/// on the smallest input.
 const MAX_DEPTH: usize = 16;
+
+/// How deep the walk may descend through schema nodes, `$ref`s or not,
+/// before Board gives up on the smallest input.
+const MAX_NESTING: usize = 32;
+
+/// The longest `$ref` the walk follows, in bytes: a longer one ends the
+/// smallest input, so no `$ref` is compared or resolved at a cost that
+/// grows with its length.
+const MAX_REF: usize = 1_024;
+
+/// The most entries of a `type` list the walk reads.
+const MAX_TYPES: usize = 8;
 
 /// The most schema nodes the walk visits before Board gives up on the
 /// smallest input, so a schema whose required `$ref`s fan out without
@@ -28,11 +41,18 @@ const MAX_PRINTED: usize = crate::faults::MAX_REFUSAL;
 /// The most characters of a description a placeholder quotes.
 const MAX_PLACEHOLDER: usize = 80;
 
+/// The most characters of a description, or of a property's name, that a
+/// placeholder reads before it splits and joins the words: four times what
+/// it quotes, so each placeholder costs a bounded amount whatever the
+/// length of the text.
+const MAX_SAID: usize = 4 * MAX_PLACEHOLDER;
+
 impl Schema {
     /// The smallest input the schema admits, or `None` when it names a
-    /// recursive `$ref` on the way, nests deeper than 16, takes more than
-    /// 4,096 schema nodes to build, would print longer than 1,500 bytes, or
-    /// holds a form
+    /// recursive `$ref` on the way, follows more than 16 `$ref`s on one
+    /// chain, nests deeper than 32 schema nodes, names a `$ref` longer than
+    /// 1,024 bytes, takes more than 4,096 schema nodes to build, would print
+    /// longer than 1,500 bytes, or holds a form
     /// Board cannot fill, such as a `false` schema or an `if` whose input
     /// would fail for a reason other than a placeholder. A free string holds
     /// a placeholder such as `<What the task is, in a line.>`, which may
@@ -43,6 +63,7 @@ impl Schema {
                 let walk = Smallest {
                     schema: self,
                     visits: Cell::new(0),
+                    nesting: Cell::new(0),
                     printed: Cell::new(0),
                 };
                 let built = walk.of(&self.document, None, None, &mut Vec::new())?;
@@ -82,6 +103,8 @@ struct Smallest<'s> {
     schema: &'s Schema,
     /// The schema nodes visited so far, up to [`MAX_VISITS`].
     visits: Cell<usize>,
+    /// How deep the walk is now, up to [`MAX_NESTING`].
+    nesting: Cell<usize>,
     /// The bytes the values built so far print as JSON, counted before
     /// each is copied, up to [`MAX_PRINTED`].
     printed: Cell<usize>,
@@ -115,17 +138,35 @@ impl<'s> Smallest<'s> {
         outer: Outer<'s>,
         refs: &mut Vec<&'s str>,
     ) -> Option<Value> {
-        if refs.len() > MAX_DEPTH || self.visits.get() >= MAX_VISITS {
+        if refs.len() > MAX_DEPTH
+            || self.visits.get() >= MAX_VISITS
+            || self.nesting.get() >= MAX_NESTING
+        {
             return None;
         }
         self.visits.set(self.visits.get() + 1);
+        self.nesting.set(self.nesting.get() + 1);
+        let found = self.node(node, name, outer, refs);
+        self.nesting.set(self.nesting.get() - 1);
+        found
+    }
+
+    /// The smallest value `node` admits, once [`Smallest::of`] has counted
+    /// the visit.
+    fn node(
+        &self,
+        node: &'s Value,
+        name: Option<&str>,
+        outer: Outer<'s>,
+        refs: &mut Vec<&'s str>,
+    ) -> Option<Value> {
         let node = match node {
             Value::Bool(true) => return self.copied(&Value::Null),
             Value::Object(node) => node,
             _ => return None,
         };
         if let Some(reference) = node.get("$ref").and_then(Value::as_str) {
-            if refs.contains(&reference) {
+            if reference.len() > MAX_REF || refs.contains(&reference) {
                 return None;
             }
             let target = self.schema.document.pointer(reference.strip_prefix('#')?)?;
@@ -176,7 +217,7 @@ impl<'s> Smallest<'s> {
     ) -> Option<Value> {
         let kind = match node.get("type") {
             Some(Value::String(kind)) => kind.as_str(),
-            Some(Value::Array(kinds)) => (kinds.iter().filter_map(Value::as_str))
+            Some(Value::Array(kinds)) => (kinds.iter().take(MAX_TYPES).filter_map(Value::as_str))
                 .find(|kind| *kind != "null")
                 .unwrap_or("null"),
             _ if node.contains_key("properties") || node.contains_key("required") => "object",
@@ -189,13 +230,15 @@ impl<'s> Smallest<'s> {
                 let properties = node.get("properties").and_then(Value::as_object);
                 let required = node.get("required").and_then(Value::as_array);
                 for property in required.into_iter().flatten().filter_map(Value::as_str) {
+                    // The name is counted before it is looked up, so a long
+                    // one ends the walk before it is compared.
+                    self.charge(property.len() + 4)?;
                     let schema = (properties.and_then(|properties| properties.get(property)))
                         .or_else(|| outer?.get(property));
                     let value = match schema {
                         Some(schema) => self.of(schema, Some(property), None, refs)?,
                         None => self.copied(&Value::Null)?,
                     };
-                    self.charge(property.len() + 4)?;
                     object.insert(property.to_owned(), value);
                 }
                 // An object that needs more properties takes the first optional ones.
@@ -208,8 +251,8 @@ impl<'s> Smallest<'s> {
                         break;
                     }
                     if !object.contains_key(property) {
-                        let value = self.of(schema, Some(property), None, refs)?;
                         self.charge(property.len() + 4)?;
+                        let value = self.of(schema, Some(property), None, refs)?;
                         object.insert(property.clone(), value);
                     }
                 }
@@ -253,7 +296,7 @@ impl<'s> Smallest<'s> {
 /// The bytes `value` prints as compact JSON, counting no escapes, or a
 /// number past `most` once the count passes it, so a large value is never
 /// read to its end.
-fn printed_len(value: &Value, most: usize) -> usize {
+pub(crate) fn printed_len(value: &Value, most: usize) -> usize {
     fn add(value: &Value, most: usize, total: &mut usize) {
         if *total > most {
             return;
@@ -295,21 +338,33 @@ fn printed_len(value: &Value, most: usize) -> usize {
 /// `local_<session>`.
 fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> String {
     let said = (node.get("description").and_then(Value::as_str))
+        .map(|description| prefix(description, MAX_SAID))
         .map(|description| description.split("\n\n").next().unwrap_or(description))
         .map(|description| description.split("; ").next().unwrap_or(description))
-        .or(name)
+        .or_else(|| name.map(|name| prefix(name, MAX_SAID)))
         .unwrap_or("text");
     let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
     let said = crate::faults::cut(&said, MAX_PLACEHOLDER);
     let prefix = (node.get("pattern").and_then(Value::as_str))
         .and_then(|pattern| pattern.strip_prefix('^'))
         .map_or_else(String::new, |pattern| {
+            // Past the refusal's budget the smallest input is dropped, so
+            // no more of the pattern is read.
             pattern
                 .chars()
+                .take(MAX_PRINTED + 1)
                 .take_while(|c| c.is_alphanumeric() || "/_-:".contains(*c))
                 .collect::<String>()
         });
     format!("{prefix}<{said}>")
+}
+
+/// The first `most` characters of `text`, found without reading past them.
+fn prefix(text: &str, most: usize) -> &str {
+    match text.char_indices().nth(most) {
+        Some((end, _)) => &text[..end],
+        None => text,
+    }
 }
 
 #[cfg(test)]

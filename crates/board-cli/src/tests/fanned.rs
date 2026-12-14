@@ -161,3 +161,130 @@ fn plugin_command_finishes(schema: &Value) {
     assert!(stderr.contains("board::plugin::bad_input"), "{stderr}");
     assert!(!stderr.contains("smallest input"), "{stderr}");
 }
+
+/// One input schema with every oversized shape the reviews of this change
+/// used, within the 16 MiB a plugin manifest may hold: `x` may be a string
+/// or the `$defs` entry with a 512 KiB name, which requires four properties
+/// that fan out through `$ref`s to 256 leaves with a 5 MiB whitespace
+/// description; `deep` nests arrays 120 deep; `e` has 1,000,001 values, the
+/// first of them 4 MiB; `c` is a 256 KiB `const` reached through a `$ref`;
+/// `p` has a 1 MiB pattern prefix; `t` a 64 KiB description; and `o`
+/// requires a property with a 1 MiB name. The fanned description gets the
+/// bytes the other shapes leave, since only it is read once per leaf.
+fn oversized() -> Value {
+    let named = "r".repeat(512 * 1024);
+    let mut defs = serde_json::Map::new();
+    for at in 0..4 {
+        let next = json!({"$ref": format!("#/$defs/d{}", at + 1)});
+        let schema = json!({
+            "type": "object",
+            "required": ["a", "b", "c", "d"],
+            "properties": {"a": next, "b": next, "c": next, "d": next}
+        });
+        let name = if at == 0 {
+            named.clone()
+        } else {
+            format!("d{at}")
+        };
+        defs.insert(name, schema);
+    }
+    defs.insert(
+        "d4".to_owned(),
+        json!({"type": "string", "description": " ".repeat(5 * 1024 * 1024)}),
+    );
+    defs.insert("k".to_owned(), json!({"const": "k".repeat(256 * 1024)}));
+    let mut deep = json!({"type": "string"});
+    for _ in 0..120 {
+        deep = json!({"type": "array", "minItems": 1, "items": deep});
+    }
+    let mut values = vec![json!("v".repeat(4 * 1024 * 1024))];
+    values.extend(std::iter::repeat_n(json!(0), 1_000_000));
+    let key = "K".repeat(1024 * 1024);
+    json!({
+        "type": "object",
+        "required": ["x", "deep"],
+        "properties": {
+            "x": {"anyOf": [{"$ref": format!("#/$defs/{named}")}, {"type": "string"}]},
+            "deep": deep,
+            "e": {"enum": values},
+            "c": {"$ref": "#/$defs/k"},
+            "p": {"type": "string", "pattern": format!("^{}", "a".repeat(1024 * 1024))},
+            "t": {"type": "integer", "description": "word ".repeat(13 * 1024)},
+            "o": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [key],
+                "properties": {key.clone(): {"type": "string"}}
+            }
+        },
+        "$defs": defs
+    })
+}
+
+/// A value `deep` admits: a string inside 120 arrays.
+fn deep_value() -> Value {
+    (0..120).fold(json!("s"), |inner, _| json!([inner]))
+}
+
+#[test]
+fn a_plugin_command_whose_input_schema_is_oversized_everywhere_prints_its_help_and_refuses_quickly()
+{
+    let (board, data) = installed();
+    let manifest = json!({
+        "$type": "board/plugin-manifest/v1",
+        "name": "tasks",
+        "version": "0.1.0",
+        "description": "Open tasks.",
+        "run": ["./run"],
+        "capabilities": [{
+            "name": "due",
+            "description": "Open tasks due before a date.",
+            "inputSchema": oversized(),
+            "outputSchema": {"type": "object"}
+        }]
+    })
+    .to_string();
+    assert!(
+        manifest.len() <= board_model::MAX_RECORD_BYTES,
+        "{}",
+        manifest.len()
+    );
+    data.write("plugins/tasks/plugin.json", Item::File(&manifest))
+        .write("plugins/tasks/run", Item::Executable(&answering(RESULT, 0)));
+    let plugins = data.workdir().join("plugins");
+    let call = |arguments: &[&str], stdin: &str| {
+        board_full(
+            board.workdir(),
+            None,
+            Some(&plugins),
+            arguments,
+            stdin.as_bytes(),
+        )
+    };
+    let help = quick("-h", || call(&["call", "tasks.due", "-h"], ""));
+    assert_eq!(help.code, 0, "{}", text(&help.stderr));
+    assert!(
+        text(&help.stdout).contains("Give the input as JSON on stdin."),
+        "{}",
+        text(&help.stdout)
+    );
+    let valid = json!({"x": "a", "deep": deep_value()}).to_string();
+    let ran = quick("the valid call", || call(&["call", "tasks.due"], &valid));
+    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    let bad = json!({
+        "x": 7, "deep": deep_value(), "e": "w", "c": "w", "p": "w", "t": "w", "o": {"z": "w"}
+    })
+    .to_string();
+    for json in [false, true] {
+        let arguments: &[&str] = if json {
+            &["call", "tasks.due", "--json"]
+        } else {
+            &["call", "tasks.due"]
+        };
+        let refused = quick("the refused call", || call(arguments, &bad));
+        assert_ne!(refused.code, 0);
+        let said = format!("{}{}", text(&refused.stdout), text(&refused.stderr));
+        assert!(said.contains("board::plugin::bad_input"), "{said}");
+        assert!(said.len() < 64 * 1024, "{} bytes", said.len());
+    }
+}

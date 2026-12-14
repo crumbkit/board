@@ -839,3 +839,113 @@ fn a_key_a_pattern_matches_only_under_rust_rules_is_no_reference_and_its_ascii_t
         assert_eq!(checked, marked, "{key}");
     }
 }
+
+/// The fix of each fault of `record` against `schema`, by pointer.
+fn fixes(schema: Value, record: &Value) -> Vec<(String, String)> {
+    let error = Schema::compile(schema)
+        .unwrap()
+        .validate(record)
+        .unwrap_err();
+    let RecordError::Invalid { faults, .. } = error else {
+        panic!("{error}");
+    };
+    (faults.listed.into_iter())
+        .map(|fault| (fault.pointer, fault.fix))
+        .collect()
+}
+
+#[test]
+fn a_fault_lists_as_many_enum_values_as_fit_and_counts_the_rest() {
+    let mut values = vec![json!("v".repeat(4 * 1024 * 1024))];
+    values.extend((0..1_000_000).map(|n| json!(n)));
+    let found = fixes(
+        json!({"type": "object", "properties": {"e": {"enum": values}}}),
+        &json!({"e": "w"}),
+    );
+    let listed: Vec<String> = (0..63).map(|n| n.to_string()).collect();
+    assert_eq!(
+        found,
+        [(
+            "/e".to_owned(),
+            format!(
+                "\"w\" is not allowed; use one of {} and 999938 more",
+                listed.join(", ")
+            )
+        )]
+    );
+    // An ordinary enum lists every value, as before.
+    let found = fixes(
+        json!({"type": "object", "properties": {"e": {"enum": ["open", "done"]}}}),
+        &json!({"e": "w"}),
+    );
+    assert_eq!(
+        found[0].1,
+        r#""w" is not allowed; use one of "open", "done""#
+    );
+}
+
+#[test]
+fn a_fault_leaves_out_schema_text_longer_than_the_refusal_budget() {
+    let long = "K".repeat(1024 * 1024);
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "c": {"const": "k".repeat(256 * 1024)},
+            "p": {"type": "string", "pattern": format!("^{}", "a".repeat(1024 * 1024))},
+            "t": {"type": "integer", "description": "word ".repeat(13 * 1024)},
+            "o": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [long],
+                "properties": {long.clone(): {"type": "string"}}
+            }
+        }
+    });
+    let record = json!({"c": "w", "p": "w", "t": "w", "o": {"z": "w"}});
+    let found = fixes(schema, &record);
+    let fix = |pointer: &str| {
+        let found = found.iter().find(|(at, _)| at == pointer);
+        found.map_or_default(|(_, fix)| fix.as_str())
+    };
+    assert_eq!(
+        fix("/c"),
+        "\"w\" is not allowed; use the value its schema fixes, which is longer than 1500 bytes"
+    );
+    assert_eq!(
+        fix("/p"),
+        "\"w\" fails its schema's `pattern`, which is longer than 1500 bytes"
+    );
+    assert_eq!(fix("/t"), "\"w\" is a string; give an integer");
+    let missing = "add the property its schema requires, whose name is longer than 1500 bytes";
+    let unexpected = "drop `z`; it takes only properties whose names are too long to list";
+    let o: Vec<&str> = (found.iter())
+        .filter(|(at, _)| at == "/o")
+        .map(|(_, fix)| fix.as_str())
+        .collect();
+    assert!(o.contains(&missing) && o.contains(&unexpected), "{o:?}");
+    for (_, fix) in &found {
+        assert!(fix.len() < 4 * MAX_REFUSAL, "{} bytes", fix.len());
+    }
+}
+
+#[test]
+fn a_fault_says_how_many_branches_differ_from_the_first_names_that_fit() {
+    let branches: Vec<Value> = (0..100)
+        .map(|n| json!({"type": "object", "required": [format!("n{n}")]}))
+        .collect();
+    let found = fixes(
+        json!({"type": "object", "properties": {"x": {"anyOf": branches}}}),
+        &json!({"x": 7}),
+    );
+    // Only the first 32 branches are read.
+    let mut names: Vec<String> = (0..32).map(|n| format!("n{n}")).collect();
+    names.sort();
+    let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    assert_eq!(
+        found[0].1,
+        format!(
+            "matches none of the forms its schema allows; they differ in {}",
+            names.join(", ")
+        )
+    );
+}
