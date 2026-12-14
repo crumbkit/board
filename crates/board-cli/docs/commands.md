@@ -167,7 +167,7 @@ Write the record on stdin, or a file, at a path
 
   The value fills one path segment, so it holds no /. A later --var of the same name wins. Takes more than one value.
 - `--expect <EXPECT>`: The blob the file must hold, or `none` for a new file
-- `--batch`: Read JSON Lines of `{path, expect}` with a record, a text or `remove: true`; apply all or none of each 10,000 lines.
+- `--batch`: Read JSON Lines of `{path, expect}` with a record, a text or `remove: true`; apply all or none.
 
   A line `{new, record}` writes the record in the folder `new` names, as --new does. A record line at `/.board/types/<namespace>/<kind>/v<n>.schema` adds that schema and takes no expect. Schema lines are checked before the other lines, and a schema the board holds is committed if HEAD lacks it, unless a symlink holds it. Every line writes in one board: this board, or the board one mount leads to. A batch through a mount commits in the mounted board and moves the mount's pin.
 - `--bulk <REASON>`: Mark the batch's commit as a bulk one, ending its message in `Board-Bulk: <REASON>`.

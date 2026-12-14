@@ -301,26 +301,6 @@ fn a_batch_writes_every_line_when_one_warns_and_a_strict_line_or_a_harmful_line_
 }
 
 #[test]
-fn a_batch_over_its_line_cap_lands_in_several_commits_and_a_strict_one_is_refused() {
-    let scenario = super::committing();
-    let lines: String = (0..5)
-        .map(|at| format!(r#"{{"path": "/notes/{at}", "record": {}}}"#, task("")) + "\n")
-        .collect();
-    let before = commits(&scenario);
-    let mut board = open(&scenario);
-    board.batch_part = 2;
-    let report = board.put_batch(&mut lines.as_bytes()).unwrap();
-    assert_eq!(report.writes.len(), 5);
-    assert_eq!(commits(&scenario), before + 3);
-    assert_eq!(report.commit, scenario.head().map(|head| head.id));
-    let mut strict = open(&scenario);
-    strict.batch_part = 2;
-    strict.put_strictly();
-    let refused = strict.put_batch(&mut lines.as_bytes()).unwrap_err();
-    assert!(matches!(refused, PutError::TooManyLines));
-}
-
-#[test]
 fn a_file_holding_nul_is_written_with_a_warning_and_refused_when_strict() {
     let scenario = tasked();
     let report = open(&scenario)
@@ -515,41 +495,4 @@ fn a_file_at_a_tasks_path_that_is_not_a_task_is_kept_and_the_warning_names_no_ta
             held
         );
     }
-}
-
-#[test]
-fn a_part_refused_after_earlier_parts_landed_says_which_lines_were_written_and_committed() {
-    let scenario = super::committing();
-    let mut lines: String = (0..4)
-        .map(|at| format!(r#"{{"path": "/notes/{at}", "record": {}}}"#, task("")) + "\n")
-        .collect();
-    lines.push_str("{\"path\": \"/notes/x\", \"record\": {\"$type\": \"board/nope/v1\"}}\n");
-    let before = commits(&scenario);
-    let mut board = open(&scenario);
-    board.batch_part = 2;
-    let refused = board.put_batch(&mut lines.as_bytes()).unwrap_err();
-    assert_eq!(commits(&scenario), before + 2, "two parts landed");
-    let refusal = refused.refusal();
-    assert!(
-        refusal
-            .message
-            .starts_with("lines 1 to 4 of the batch were written and committed in "),
-        "{}",
-        refusal.message
-    );
-    let hint = refusal.hint.unwrap_or_default();
-    assert!(
-        !hint.contains("nothing was written") && hint.contains("after line 4"),
-        "{hint}"
-    );
-    let PutError::PartRefused { refused, .. } = refused else {
-        panic!("a part's refusal");
-    };
-    let PutError::Batch { refusals, .. } = *refused else {
-        panic!("the part's batch refusal");
-    };
-    assert_eq!(
-        refusals[0].line, 5,
-        "the line is numbered in the whole batch"
-    );
 }

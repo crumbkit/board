@@ -20,8 +20,7 @@
   not read, and text holding NUL (`board::put::nul`). A record of a type in
   the `board` namespace, and every harmful code, still refuses.
   docs/architecture/errors.md gives each code's class.
-- A batch with one warned line writes every line. A batch over 10,000 lines
-  lands in several commits instead of being refused.
+- A batch with one warned line writes every line.
 - Each warned write files one task at
   `/tasks/board-<area>-<reason>-<type>.md` in the same commit, when the board
   holds the `tasks/task/v3` schema.
@@ -43,9 +42,7 @@
   refused as before. A command-line put whose dropped fields would include
   `$type` is refused as before. A warning, and the task it files, show each
   span gitleaks finds a credential in as `*`, as a refusal does. A warned
-  put files no task over a file at the task's path that is not a task. A
-  batch over 10,000 lines commits in parts, and a part refused after
-  earlier parts landed says which lines were written and committed.
+  put files no task over a file at the task's path that is not a task.
   A `put --new --var` that names no placeholder writes with a warning
   (`board::put::var_unused`), and a `--bulk` reason no trailer can hold is
   left off the commit with a warning (`board::put::bulk_reason`). Both used

@@ -249,9 +249,7 @@ whole batch, listing each failing line with its code, as
 [architecture/errors.md](architecture/errors.md) describes. A line that
 only warns is written. A line may hold `"strict": true`, which refuses it
 where Board would write it with a warning. Writes go in input
-order, then one commit for each 10,000 lines; a part refused leaves the
-parts before it committed, and its refusal names the lines written. `put
---strict` refuses a longer batch.
+order, then one commit.
 
 The report is `board/put-report/v3`, whose `data` holds `writes`, each with its Location, display
 path, `previous` blob (null for a new file), `blob` and `warnings` (each

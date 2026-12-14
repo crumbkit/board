@@ -166,9 +166,6 @@ pub struct Board {
     /// The warning for a `--bulk` reason no trailer can hold, which each
     /// commit's first write carries: see [`Board::mark_bulk_reason`].
     pub(crate) bulk_warning: Option<crate::put::Warning>,
-    /// The most lines of a batch one commit holds: [`crate::MAX_BATCH_LINES`],
-    /// or fewer in a test.
-    pub(crate) batch_part: usize,
     /// Runs before each attempt to move HEAD for a put's commit. Nothing in
     /// production; a test uses it to move HEAD at that moment.
     pub(crate) between: Between,
@@ -264,7 +261,6 @@ impl Board {
             drops_unnamed_fields: false,
             strict: false,
             bulk_warning: None,
-            batch_part: crate::MAX_BATCH_LINES,
             between: Between::default(),
             cache: None,
             credentials: None,

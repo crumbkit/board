@@ -124,39 +124,36 @@ says how.
 
 # Warnings
 
-A check whose class warns does not refuse a write: the put writes the
-record or file, returns the warning in `warnings`, prints
-`warning: <code>: <message> (task <path>)` on stderr, and exits 0.
-[errors.md](errors.md) names each code's class: harmful, cannot write,
-refuses, or warns. These checks warn:
+A check whose class warns does not refuse a write: the put writes, returns
+the warning in `warnings`, prints `warning: <code>: <message> (task <path>)`
+on stderr, and exits 0. [errors.md](errors.md) gives each code's class.
+These checks warn:
 
 - a record of a user's type that its schema refuses (`board::record::invalid`),
   or that holds a reference that is not a path (`board::ref::malformed`);
-- a record whose type has no schema, or whose schema cannot be read or does
-  not compile (`board::record::unknown_type`, `board::repo::unreadable`,
-  `board::schema::invalid`), outside the `board` namespace;
+- a record whose type, outside the `board` namespace, has no schema that
+  reads and compiles (`board::record::unknown_type`, `board::repo::unreadable`,
+  `board::schema::invalid`);
 - a JSON object with no `$type` (`board::put::invalid`), or a `$type` that is
   not a type name (`board::record::bad_type`);
 - a plugin manifest or a repository record that does not read
   (`board::plugin::bad_manifest`, the `board::repo::` record codes);
-- a Markdown file whose frontmatter fails as a record does, and text holding
-  NUL (`board::put::nul`).
-- a `--var` that names no placeholder of the folder (`board::put::var_unused`),
-  and a `--bulk` reason no trailer can hold, which is left off the commit
-  (`board::put::bulk_reason`); neither files a task, since no record is wrong.
+- frontmatter that fails as a record does, and text holding NUL
+  (`board::put::nul`);
+- a `--var` naming no placeholder (`board::put::var_unused`), and a `--bulk`
+  reason no trailer can hold, left off the commit (`board::put::bulk_reason`);
+  neither files a task.
 
 `board::put::var_unused` is matched against a `refuse` entry's `paths` by
 the folder, and `board::put::bulk_reason` only by an entry with no `paths`.
 
-Each of these still refuses for a file under `.board/`, and for a record
-whose `$type` a command-line put's drops would remove. A warning's message
-and fields, and the task entry it files, show each span gitleaks finds a
-credential in as `*`, as a refusal does. A file at a task's path that is
-not a task is left as it is, and the warning names no task.
+Each still refuses under `.board/`, and for a record whose `$type` a put's
+drops would remove. A warning and its task entry show a credential as `*`,
+as a refusal does.
 
-A plugin call that finds the board lacks a schema the plugin ships, or holds
-a different copy, runs and warns with `board::plugin::schema_missing` or
-`board::plugin::schema_differs`.
+A plugin call beside a missing or different copy of a schema the plugin
+ships runs and warns (`board::plugin::schema_missing`,
+`board::plugin::schema_differs`).
 
 ## Tasks
 
@@ -166,8 +163,8 @@ commit, when that board holds the `tasks/task/v3` schema; otherwise it only
 warns. `<type>` is the record's type with `-` for `/`, or `untyped`. A later
 warned write of the same code and type adds its path to the same task, which
 lists up to 50 paths, each with its message, then "and N more", and is set
-open again. Nothing closes the task; mark it done once `board check` shows
-each path clean.
+open again. A file there that is not a task is left alone, and the warning
+names no task. Mark the task done once `board check` shows each path clean.
 
 ## Making a check refuse
 

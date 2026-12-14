@@ -32,7 +32,7 @@ pub(crate) struct Putting {
     /// The blob the file must hold, or `none` for a new file.
     #[arg(long, value_parser = expect)]
     pub(crate) expect: Option<Expect>,
-    /// Read JSON Lines of `{path, expect}` with a record, a text or `remove: true`; apply all or none of each 10,000 lines.
+    /// Read JSON Lines of `{path, expect}` with a record, a text or `remove: true`; apply all or none.
     ///
     /// A line `{new, record}` writes the record in the folder `new` names, as --new does. A record line at `/.board/types/<namespace>/<kind>/v<n>.schema` adds that schema and takes
     /// no expect. Schema lines are checked before the other lines, and a schema the board holds

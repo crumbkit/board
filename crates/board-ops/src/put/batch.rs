@@ -22,9 +22,7 @@ use crate::board::Board;
 use crate::guard::{Change, Shape};
 use crate::types::TypeError;
 
-/// The most lines one commit of a batch holds. A longer batch is written
-/// in parts of this many lines, each with its own commit; a strict put
-/// refuses it.
+/// The most lines one batch may hold.
 pub const MAX_BATCH_LINES: usize = 10_000;
 
 /// A batch line read with its number, or why it is refused.
@@ -121,55 +119,10 @@ impl Board {
         draw: Draw<'_>,
     ) -> Result<PutReport, PutError> {
         let lines = Self::read_lines(input)?;
-        if lines.len() > self.batch_part {
-            if self.strict {
-                return Err(PutError::TooManyLines);
-            }
-            return self.put_parts(lines, wait, draw);
-        }
         self.put_lines(lines, wait, draw)
     }
 
-    /// Writes `lines` in parts of at most `batch_part` lines, in order,
-    /// each with its own commit, and reports them as one put. A part
-    /// refused leaves the parts before it written and committed; its
-    /// refusal names its lines by their numbers in the whole batch and, as
-    /// [`PutError::PartRefused`], the lines already written.
-    fn put_parts(
-        &self,
-        mut lines: Vec<ReadLine>,
-        wait: Duration,
-        draw: Draw<'_>,
-    ) -> Result<PutReport, PutError> {
-        let mut report = PutReport::new(Vec::new(), None);
-        let mut written = 0;
-        while !lines.is_empty() {
-            let rest = lines.split_off(lines.len().min(self.batch_part));
-            let count = lines.len();
-            let part = match self.put_lines(lines, wait, &mut *draw) {
-                Ok(part) => part,
-                Err(refused) if written == 0 => return Err(refused),
-                Err(refused) => {
-                    return Err(PutError::PartRefused {
-                        written,
-                        commit: report.commit,
-                        refused: Box::new(self.echoless(refused)),
-                    });
-                }
-            };
-            written += count;
-            report.writes.extend(part.writes);
-            report.removed.extend(part.removed);
-            report.absent.extend(part.absent);
-            report.dropped.extend(part.dropped);
-            report.referenced_softly.extend(part.referenced_softly);
-            report.commit = part.commit.or(report.commit);
-            lines = rest;
-        }
-        Ok(report)
-    }
-
-    /// Writes the lines of one commit as [`Board::put_batch_named`] says.
+    /// Writes `lines` in one commit as [`Board::put_batch_named`] says.
     fn put_lines(
         &self,
         lines: Vec<ReadLine>,
@@ -347,6 +300,9 @@ impl Board {
                 .map_err(|source| PutError::Input { source })?;
             if read == 0 {
                 break;
+            }
+            if number > MAX_BATCH_LINES {
+                return Err(PutError::TooManyLines);
             }
             let text = line.strip_suffix(b"\n").unwrap_or(&line);
             if text.len() > MAX_RECORD_BYTES {

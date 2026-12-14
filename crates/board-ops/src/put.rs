@@ -534,19 +534,8 @@ pub enum PutError {
     /// The referrers of a removal could not be found.
     #[error(transparent)]
     Refs(Box<RefsError>),
-    #[error("a strict batch holds more than {MAX_BATCH_LINES} lines, which one commit takes")]
+    #[error("a batch holds more than {MAX_BATCH_LINES} lines")]
     TooManyLines,
-    /// A part of a batch over its line cap, refused after the parts before
-    /// it were written and committed.
-    #[error(
-        "lines 1 to {written} of the batch were written and committed in {}, and the rest is refused: {refused}",
-        commit.map_or_else(|| "the working tree".to_owned(), |id| id.to_string())
-    )]
-    PartRefused {
-        written: usize,
-        commit: Option<ObjectId>,
-        refused: Box<PutError>,
-    },
     #[error("{path} cannot be written: {bytes} bytes is over {MAX_RECORD_BYTES}")]
     TooLarge { path: LogicalPath, bytes: usize },
     #[error("{path} cannot be written: its text holds NUL at byte offset {offset}")]
@@ -638,7 +627,6 @@ impl PutError {
             Self::HeadMoved { .. } => Code::PutHeadMoved,
             Self::Record { refused, .. } | Self::Unplaced { refused } => refused.code(),
             Self::Batch { code, .. } | Self::Line { code, .. } => *code,
-            Self::PartRefused { refused, .. } => refused.code(),
             Self::Referenced { .. } => Code::RmReferenced,
             Self::Changed { .. } => Code::RmChanged,
             Self::Refs(error) => error.code(),
@@ -678,7 +666,6 @@ impl PutError {
                 ..refused.fields()
             },
             Self::Unplaced { refused } => refused.fields(),
-            Self::PartRefused { refused, .. } => refused.fields(),
             Self::NoFolder { record_type } => Fields {
                 record_type: Some(record_type.clone()),
                 ..Fields::default()

@@ -310,25 +310,43 @@ fn two_lines_that_write_one_file_are_refused_and_two_files_are_admitted() {
 }
 
 #[test]
-fn a_strict_batch_of_more_lines_than_one_commit_takes_is_refused_and_blank_lines_do_not_count() {
+fn a_batch_of_more_than_the_most_lines_is_refused_and_one_of_exactly_that_many_is_admitted() {
     let scenario = board();
-    assert_eq!(open(&scenario).batch_part, MAX_BATCH_LINES);
-    let most = "\n".repeat(MAX_BATCH_LINES + 1);
-    assert_eq!(strict_batch(&scenario, &most).unwrap().writes, []);
-    let mut board = open(&scenario);
-    board.batch_part = 2;
-    board.put_strictly();
-    let two = line("/tasks/a", None, &task("")) + "\n" + &line("/tasks/b", None, &task(""));
-    let refusal = (board
-        .put_batch(&mut (two.clone() + &line("/tasks/c", None, &task(""))).as_bytes()))
-    .unwrap_err();
+    let most = "\n".repeat(MAX_BATCH_LINES);
+    assert_eq!(batch(&scenario, &most).unwrap().writes, []);
+    let over = most + "\n";
+    let refusal = batch(&scenario, &over).unwrap_err();
     assert!(matches!(refusal, PutError::TooManyLines));
     assert_eq!(refusal.code(), Code::PutInvalid);
-    assert!(file(&scenario, "tasks/a.json").is_none());
-    assert_eq!(
-        board.put_batch(&mut two.as_bytes()).unwrap().writes.len(),
-        2
-    );
+}
+
+#[test]
+fn a_batch_over_the_most_lines_is_refused_whole_and_leaves_head_and_the_working_tree_as_they_were()
+{
+    let file_line = |at: usize| format!(r#"{{"path": "/f/a{at:05}.txt", "text": "x\n"}}"#) + "\n";
+    let valid: String = (0..=MAX_BATCH_LINES).map(file_line).collect();
+    // Line 11,000 of 12,000 is one Board refuses.
+    let refusable: String = (0..12_000)
+        .map(|at| match at {
+            10_999 => {
+                "{\"path\": \"/f/z\", \"record\": {\"$type\": \"board/nope/v1\"}}\n".to_owned()
+            }
+            at => file_line(at),
+        })
+        .collect();
+    for input in [valid, refusable] {
+        let scenario = committing();
+        scenario.commit(&[("notes.md", "committed")]);
+        let head = scenario.head().map(|head| head.id);
+        let refusal = batch(&scenario, &input).unwrap_err();
+        assert_eq!(
+            refusal.to_string(),
+            format!("a batch holds more than {MAX_BATCH_LINES} lines")
+        );
+        assert_eq!(refusal.code(), Code::PutInvalid);
+        assert_eq!(scenario.head().map(|head| head.id), head, "no commit");
+        assert!(!scenario.workdir().join("f").exists(), "no file written");
+    }
 }
 
 #[test]
