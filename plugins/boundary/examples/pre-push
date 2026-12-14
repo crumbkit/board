@@ -228,13 +228,17 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         fi
       fi
     fi
-    # --encoding=UTF-8 keeps i18n.logOutputEncoding from changing the
-    # bytes the patterns read. --pretty=raw prints every header of a
+    # Each commit is read twice, so that neither i18n.logOutputEncoding
+    # nor a commit's own encoding header can hide its text. The first read
+    # converts the commit to UTF-8 from the encoding its header names. The
+    # second, with --encoding=none, prints the commit as stored, whatever
+    # its header says, since a header can name an encoding that turns
+    # plain text into other text. --pretty=raw prints every header of a
     # commit, such as the mergetag header a merge of a signed tag carries
     # with the tag's tagger and message; --no-mailmap prints each name as
     # the commit holds it.
     git --no-replace-objects log --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
-    git --no-replace-objects log --encoding=UTF-8 --pretty=raw --no-show-signature --no-mailmap "$@" < "$input" >> "$text" || exit 1
+    git --no-replace-objects log --encoding=none --pretty=raw --no-show-signature --no-mailmap "$@" < "$input" >> "$text" || exit 1
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,

@@ -569,12 +569,13 @@ fn commit_encoded(
 fn a_commit_whose_encoding_header_misnames_its_bytes_is_read_as_stored_and_a_clean_one_passes() {
     for (message, author, refuses) in [
         ("hello there acme-123 text", "dev@acme-789.example", true),
-        ("hello there widgets text", "a@example.com", false),
+        ("hello there widget-1 text", "dev@widget-7.example", false),
     ] {
         let machine = Machine::new();
         let base = machine.base();
         // The bytes are plain ASCII, but the header says UTF-16LE, so git's
-        // conversion to UTF-8 turns the whole commit into other text.
+        // conversion to UTF-8 turns the whole commit into other text. Each
+        // twin's commit has an even length, which iconv converts whole.
         let head = commit_encoded(&machine, message, "UTF-8", "UTF-16LE", author);
         let converted = machine.git(&["log", "-1", "--encoding=UTF-8", "--format=%ae", &head]);
         assert_eq!(converted, "", "the conversion should hide the author");

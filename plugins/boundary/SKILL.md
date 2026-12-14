@@ -50,9 +50,11 @@ cannot resolve or whose path is not `owner/repo`.
   added lines, which start with `+`, including the lines a merge adds, a
   root commit's lines and files git calls binary. It reads every tag in a
   chain of tags that point at tags, up to 10, and refuses a longer chain.
-  It reads commits as UTF-8 whatever `i18n.logOutputEncoding` says, and
-  the raw headers hold the tagger and message of a signed tag that a
-  merge copies into its `mergetag` header. A new branch sends its history less what the
+  It reads each commit twice: converted to UTF-8 from the encoding the
+  commit names, whatever `i18n.logOutputEncoding` says, and raw, as
+  stored, whatever encoding the commit names. The raw headers hold the
+  tagger and message of a signed tag that a merge copies into its
+  `mergetag` header. A new branch sends its history less what the
   target's branches and tags hold. An existing branch sends what the
   target's branch lacks, less what the target's branches and tags hold.
   The hook reads those with `git ls-remote`, once per push, only when the
