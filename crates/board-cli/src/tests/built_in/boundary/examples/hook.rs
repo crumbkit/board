@@ -5,7 +5,8 @@
 //! new branch built on commits a stale tracking ref holds, a fetch mirror
 //! of the target, replaced commits, a remote whose name starts with
 //! another's, a tag that points at another tag, a log output encoding
-//! other than UTF-8 and a merge of a signed tag.
+//! other than UTF-8, a commit whose encoding header misnames its bytes, a
+//! merge of a signed tag and a pattern file in the shape the owner builds.
 
 use super::*;
 
@@ -611,3 +612,136 @@ fn a_commit_stored_in_the_encoding_its_header_names_is_read_as_utf8_and_a_clean_
         );
     }
 }
+
+/// Commits an empty change with `message` as `who`, a `user.name=` and a
+/// `user.email=` setting; its SHA.
+fn commit_as(machine: &Machine, message: &str, who: [&str; 2]) -> String {
+    machine.git(&[
+        "-c",
+        who[0],
+        "-c",
+        who[1],
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        message,
+    ]);
+    machine.git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_clean_commit_by_the_person_a_shaped_pattern_file_names_passes_and_their_name_in_a_message_is_refused()
+ {
+    with_shaped_patterns(|| {
+        let who = ["user.name=Zelphine Quill", "user.email=zq@quill.example"];
+        for (message, refuses) in [("Clean change", false), ("Thanks Zelphine", true)] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = commit_as(&machine, message, who);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{message}: {ran:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_refused_address_in_a_commit_whose_encoding_header_misnames_its_bytes_is_refused_and_a_clean_one_passes()
+ {
+    with_shaped_patterns(|| {
+        for (email, refuses) in [
+            ("dev@work-corp.example", true),
+            ("dev@work-corq.example", false),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = commit_encoded(&machine, "hello there text!", "UTF-8", "UTF-16LE", email);
+            let converted = machine.git(&["log", "-1", "--encoding=UTF-8", "--format=%ae", &head]);
+            assert_eq!(converted, "", "the conversion should hide the author");
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{email}: {ran:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_merge_of_a_signed_tag_by_a_refused_tagger_is_refused_by_a_shaped_pattern_file_and_a_clean_one_passes()
+ {
+    with_shaped_patterns(|| {
+        for (tagger, refuses) in [
+            ("user.email=dev@work-corp.example", true),
+            ("user.email=zq@quill.example", false),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let main = machine.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+            machine.git(&["checkout", "-qb", "side"]);
+            let side = machine.commit("s.txt", "fine\n", "Add a side file", "a@example.com");
+            let signed = "Release\n-----BEGIN PGP SIGNATURE-----\n\nnot checked\n-----END PGP SIGNATURE-----\n";
+            machine.git(&[
+                "-c",
+                "user.name=Zelphine Quill",
+                "-c",
+                tagger,
+                "tag",
+                "-a",
+                "v1",
+                "-m",
+                signed,
+                &side,
+            ]);
+            machine.git(&["checkout", "-q", &main]);
+            let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+            machine.git(
+                &[
+                    &who[..],
+                    &["merge", "-q", "--no-ff", "-m", "Merge v1", "v1"],
+                ]
+                .concat(),
+            );
+            let head = machine.git(&["rev-parse", "HEAD"]);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{tagger}: {ran:?}"
+            );
+        }
+    });
+}
+
+// The author and committer name test is left out: the shaped pattern file
+// skips `name: ` lines, where a person's own name belongs.
+shaped_twins!(
+    a_remote_that_pushes_elsewhere_does_not_hide_commits_and_one_that_pushes_to_the_target_does,
+    a_push_to_an_ssh_alias_for_github_is_checked_and_one_for_another_host_is_not,
+    a_push_whose_ssh_host_cannot_be_resolved_is_refused_and_a_resolved_one_is_checked,
+    a_file_git_shows_as_binary_is_read_as_text_and_a_clean_one_passes,
+    a_root_commit_is_checked_when_log_show_root_is_off_and_a_clean_one_passes,
+    a_pure_rename_into_a_matching_path_refuses_and_one_into_a_clean_path_passes,
+    a_new_empty_file_at_a_matching_path_refuses_and_one_at_a_clean_path_passes,
+    a_branch_rebased_past_a_refused_public_commit_passes_when_git_no_longer_reads_ls_remote_heads,
+    a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_target_has_passes,
+    a_rebase_push_the_target_cannot_confirm_is_refused_and_a_fast_forward_never_asks_it,
+    a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes,
+    a_new_branch_on_a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_target_has_passes,
+    a_new_branch_on_a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes,
+    a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_asked_once_per_push,
+    a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is_checked,
+    a_replaced_commit_is_checked_as_the_commit_the_push_sends,
+    only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target,
+    a_tag_that_points_at_a_tag_has_every_tag_in_its_chain_checked_and_a_clean_chain_passes,
+    a_tag_chain_deeper_than_the_hook_reads_is_refused_and_says_why,
+    a_refused_author_is_refused_whatever_log_output_encoding_git_is_given_and_a_clean_one_passes,
+    a_merge_of_a_signed_tag_has_its_mergetag_tagger_checked_and_a_clean_one_passes,
+    a_commit_whose_encoding_header_misnames_its_bytes_is_read_as_stored_and_a_clean_one_passes,
+    a_commit_stored_in_the_encoding_its_header_names_is_read_as_utf8_and_a_clean_one_passes,
+);

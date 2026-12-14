@@ -1,7 +1,9 @@
 //! The example pre-push hook and gh wrapper the boundary plugin ships,
 //! run as git and a shell run them: each calls the real `board` binary's
 //! `boundary.check` in a personal board whose boundary covers
-//! `github:octo/*` with a pattern file that holds `acme-\d{3}`.
+//! `github:octo/*` with a pattern file that holds `acme-\d{3}`, or, in
+//! the tests under a `shaped` module, the shaped pattern file
+//! [`SHAPED_PATTERNS`].
 
 use std::path::PathBuf;
 use std::process::{Command, Output as Ran};
@@ -105,6 +107,53 @@ cat > "$(git rev-parse --git-dir)/own-stdin.txt"
 "#;
 const ZERO: &str = "0000000000000000000000000000000000000000";
 
+/// A pattern file in the shape the owner's pattern files are built in,
+/// with a made-up person, Zelphine, and made-up addresses. Each text
+/// pattern skips added diff lines and the hook's `email: `, `name: ` and
+/// `tagger ` lines, where a person's own name and address belong. Each
+/// diff pattern matches an added line. The address patterns read only an
+/// `email: ` line and the address of an unindented `tagger ` line.
+const SHAPED_PATTERNS: &str = concat!(
+    r"^[ ]*(?:(?:[^ent +]|e(?:[^m]|m(?:[^a]|a(?:[^i]|i(?:[^l]|l(?:[^:]|:(?:[^ ]))))))|n(?:[^a]|a(?:[^m]|m(?:[^e]|e(?:[^:]|:(?:[^ ])))))|t(?:[^a]|a(?:[^g]|g(?:[^g]|g(?:[^e]|e(?:[^r]|r(?:[^ ]))))))).*|(?:email:|tagger|email|name:|tagge|emai|name|tagg|nam|tag|ema|na|em|ta|e|t|n))?(?:Zelphine)",
+    "\n",
+    r"^[ ]*(?:(?:[^ent +]|e(?:[^m]|m(?:[^a]|a(?:[^i]|i(?:[^l]|l(?:[^:]|:(?:[^ ]))))))|n(?:[^a]|a(?:[^m]|m(?:[^e]|e(?:[^:]|:(?:[^ ])))))|t(?:[^a]|a(?:[^g]|g(?:[^g]|g(?:[^e]|e(?:[^r]|r(?:[^ ]))))))).*|(?:email:|tagger|email|name:|tagge|emai|name|tagg|nam|tag|ema|na|em|ta|e|t|n))?(?:acme-\d{3})",
+    "\n",
+    r"^[ +]*\+.*Zelphine",
+    "\n",
+    r"^[ +]*\+.*acme-\d{3}",
+    "\n",
+    r"^email: [^@]*@(?:work-corp|acme-[0-9]{3})\.example$",
+    "\n",
+    r"^tagger [^<]*<(?:[^@]*@(?:work-corp|acme-[0-9]{3})\.example)> ",
+    "\n",
+);
+
+thread_local! {
+    /// Whether each [`Machine`] this thread makes reads [`SHAPED_PATTERNS`].
+    static SHAPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `test` with each [`Machine`] it makes reading [`SHAPED_PATTERNS`].
+fn with_shaped_patterns(test: fn()) {
+    SHAPED.set(true);
+    test();
+}
+
+/// Runs each named test of the module again, under the same name in a
+/// module `shaped`, with the pattern file [`SHAPED_PATTERNS`].
+macro_rules! shaped_twins {
+    ($($test:ident),* $(,)?) => {
+        mod shaped {
+            $(
+                #[test]
+                fn $test() {
+                    super::with_shaped_patterns(super::$test);
+                }
+            )*
+        }
+    };
+}
+
 /// The personal board, a checkout of octo/widgets, a directory of programs
 /// that holds `board` and the stub gh, and a home.
 struct Machine {
@@ -124,7 +173,12 @@ impl Machine {
         let personal = Personal::enabling(&["boundary"]);
         let home = tempfile::tempdir().unwrap();
         let patterns = home.path().join("octo.txt");
-        std::fs::write(&patterns, "acme-\\d{3}\n").unwrap();
+        let lines = if SHAPED.get() {
+            SHAPED_PATTERNS
+        } else {
+            "acme-\\d{3}\n"
+        };
+        std::fs::write(&patterns, lines).unwrap();
         let boundary = json!({
             "$type": "boundary/boundary/v2",
             "to": ["github:octo/*"],
@@ -1157,3 +1211,15 @@ fn a_line_a_merge_adds_is_checked_and_a_clean_merge_passes() {
         }
     }
 }
+
+shaped_twins!(
+    a_pushed_message_that_matches_refuses_and_its_clean_twin_passes,
+    an_added_diff_line_that_matches_refuses_and_a_removed_one_passes,
+    an_author_email_that_matches_refuses_and_a_clean_one_passes,
+    a_new_branch_sends_what_no_remote_branch_has_and_a_ref_deletion_passes,
+    a_push_to_another_host_is_not_checked_and_one_to_github_is,
+    a_github_url_the_hook_cannot_read_refuses_a_push_and_a_url_with_a_user_name_is_checked,
+    a_new_branch_pushed_to_a_url_sends_only_what_no_remote_branch_has_and_new_text_is_checked,
+    a_push_to_a_url_checks_what_only_another_repositorys_remote_holds_and_skips_the_targets_own,
+    a_line_a_merge_adds_is_checked_and_a_clean_merge_passes,
+);
