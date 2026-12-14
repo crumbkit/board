@@ -132,8 +132,9 @@ impl Board {
 
     /// Writes `lines` in parts of at most `batch_part` lines, in order,
     /// each with its own commit, and reports them as one put. A part
-    /// refused leaves the parts before it written and committed, and its
-    /// refusal names its lines by their numbers in the whole batch.
+    /// refused leaves the parts before it written and committed; its
+    /// refusal names its lines by their numbers in the whole batch and, as
+    /// [`PutError::PartRefused`], the lines already written.
     fn put_parts(
         &self,
         mut lines: Vec<ReadLine>,
@@ -141,9 +142,22 @@ impl Board {
         draw: Draw<'_>,
     ) -> Result<PutReport, PutError> {
         let mut report = PutReport::new(Vec::new(), None);
+        let mut written = 0;
         while !lines.is_empty() {
             let rest = lines.split_off(lines.len().min(self.batch_part));
-            let part = self.put_lines(lines, wait, &mut *draw)?;
+            let count = lines.len();
+            let part = match self.put_lines(lines, wait, &mut *draw) {
+                Ok(part) => part,
+                Err(refused) if written == 0 => return Err(refused),
+                Err(refused) => {
+                    return Err(PutError::PartRefused {
+                        written,
+                        commit: report.commit,
+                        refused: Box::new(self.echoless(refused)),
+                    });
+                }
+            };
+            written += count;
             report.writes.extend(part.writes);
             report.removed.extend(part.removed);
             report.absent.extend(part.absent);

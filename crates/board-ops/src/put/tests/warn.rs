@@ -516,3 +516,40 @@ fn a_file_at_a_tasks_path_that_is_not_a_task_is_kept_and_the_warning_names_no_ta
         );
     }
 }
+
+#[test]
+fn a_part_refused_after_earlier_parts_landed_says_which_lines_were_written_and_committed() {
+    let scenario = super::committing();
+    let mut lines: String = (0..4)
+        .map(|at| format!(r#"{{"path": "/notes/{at}", "record": {}}}"#, task("")) + "\n")
+        .collect();
+    lines.push_str("{\"path\": \"/notes/x\", \"record\": {\"$type\": \"board/nope/v1\"}}\n");
+    let before = commits(&scenario);
+    let mut board = open(&scenario);
+    board.batch_part = 2;
+    let refused = board.put_batch(&mut lines.as_bytes()).unwrap_err();
+    assert_eq!(commits(&scenario), before + 2, "two parts landed");
+    let refusal = refused.refusal();
+    assert!(
+        refusal
+            .message
+            .starts_with("lines 1 to 4 of the batch were written and committed in "),
+        "{}",
+        refusal.message
+    );
+    let hint = refusal.hint.unwrap_or_default();
+    assert!(
+        !hint.contains("nothing was written") && hint.contains("after line 4"),
+        "{hint}"
+    );
+    let PutError::PartRefused { refused, .. } = refused else {
+        panic!("a part's refusal");
+    };
+    let PutError::Batch { refusals, .. } = *refused else {
+        panic!("the part's batch refusal");
+    };
+    assert_eq!(
+        refusals[0].line, 5,
+        "the line is numbered in the whole batch"
+    );
+}

@@ -238,8 +238,10 @@ impl Board {
 /// `tasks/task/` type.
 fn is_task(text: &str) -> bool {
     let value = frontmatter(text.as_bytes()).ok().flatten();
-    (value.as_ref().and_then(|value| value.get("$type")?.as_str()))
-        .is_some_and(|kind| kind.starts_with("tasks/task/"))
+    (value
+        .as_ref()
+        .and_then(|value| value.get("$type")?.as_str()))
+    .is_some_and(|kind| kind.starts_with("tasks/task/"))
 }
 
 /// Where the task for `code` and `record_type` lives:

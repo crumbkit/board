@@ -34,6 +34,13 @@ impl PutError {
     fn echoed(&self) -> Refusal {
         match self {
             Self::Effect(error) => error.refusal(),
+            Self::PartRefused { written, refused, .. } => {
+                let mut refusal = refused.echoed();
+                refusal.message = self.to_string();
+                refusal.with_hint(format!(
+                    "lines 1 to {written} are written and committed; fix each line listed, then send the lines after line {written} again"
+                ))
+            }
             Self::Refs(error) => remove::unsearched(error),
             // A finding in a path or the commit message names only its rule.
             Self::NamedCredential { .. } => Refusal::new(self.code(), self, &self.fields())
