@@ -412,3 +412,64 @@ fn a_warned_write_keeps_what_a_person_added_to_its_task_and_updates_only_the_lis
         "{text}"
     );
 }
+
+#[test]
+fn a_warning_and_its_task_entry_state_the_fault_and_never_say_the_record_was_refused() {
+    let said = [
+        None,
+        Some(
+            "the record for /notes/a: no schema for lr/none/v1 at .board/types/lr/none/v1.schema.json",
+        ),
+        Some("the record for /notes/a: it has no $type"),
+        Some("the record for /notes/a: its $type is not of the form <namespace>/<kind>/v<n>"),
+    ];
+    for ((record, code, name), said) in WARNED.into_iter().zip(said) {
+        let scenario = tasked();
+        let report = put(&scenario, "/notes/a", record).unwrap();
+        let message = &report.writes[0].warnings[0].message;
+        if let Some(said) = said {
+            assert_eq!(message, said, "{code}");
+        }
+        assert!(!message.contains("refused"), "{code}: {message}");
+        let text = task_text(&scenario, name);
+        assert!(!entries(&text).contains("refused"), "{code}: {text}");
+        let mut strict = open(&scenario);
+        strict.put_strictly();
+        let refused = (strict.put(&path("/notes/b"), Expect::Any, record.as_bytes())).unwrap_err();
+        assert!(
+            refused.to_string().contains("is refused") || code == Code::RecordInvalid,
+            "a strict put keeps the refusal's words: {refused}"
+        );
+        let line = format!(r#"{{"path": "/notes/c", "strict": true, "record": {record}}}"#) + "\n";
+        let PutError::Batch { refusals, .. } =
+            open(&scenario).put_batch(&mut line.as_bytes()).unwrap_err()
+        else {
+            panic!("a batch refusal");
+        };
+        assert_eq!(
+            refusals[0].message,
+            refused.to_string().replace("/notes/b", "/notes/c"),
+            "a strict batch line keeps the refusal's words"
+        );
+    }
+    let scenario = tasked();
+    let report = open(&scenario)
+        .put_file(&path("/notes/a.txt"), Expect::Any, b"a\0b")
+        .unwrap();
+    let message = &report.writes[0].warnings[0].message;
+    assert_eq!(message, "/notes/a.txt holds NUL at byte offset 1");
+    let text = task_text(&scenario, "board-put-nul-untyped.md");
+    let listed = entries(&text);
+    assert!(
+        !listed.contains("refused") && !listed.contains("cannot be written"),
+        "{text}"
+    );
+}
+
+/// The entries of a task's list, one per path, each `` - `<path>`: <message> ``.
+fn entries(text: &str) -> String {
+    (text.lines())
+        .filter(|line| line.starts_with("- `"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}

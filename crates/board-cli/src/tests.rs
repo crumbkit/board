@@ -2519,6 +2519,7 @@ mod known;
 mod not_found;
 mod plugin_starlark;
 mod plugins;
+mod put_warning;
 mod query;
 mod recoveries;
 mod refs;

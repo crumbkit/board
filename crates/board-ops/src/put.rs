@@ -606,7 +606,7 @@ pub enum PutError {
     Unscanned { why: String },
     /// A line of a batch that asks to be strict, refused for what Board
     /// would otherwise write with this warning.
-    #[error("{}", .0.message)]
+    #[error("{}", .0.refusal)]
     Strict(Box<Warning>),
     /// Another refusal whose text held a span gitleaks flags, shown with
     /// `*` in its place (`Board::echoless`).

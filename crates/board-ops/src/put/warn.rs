@@ -27,8 +27,11 @@ pub const MAX_TASK_PATHS: usize = 50;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Warning {
     pub code: Code,
-    /// What failed, as the refusal says it under `--strict`.
+    /// What failed, as the refusal states the fault, with no word that says
+    /// the record was refused: Board wrote it.
     pub message: String,
+    /// The refusal a strict put gives in place of this warning.
+    pub refusal: String,
     pub fields: Fields,
     /// The type the record claims, when it claims a well-formed one.
     pub record_type: Option<RecordType>,
@@ -60,6 +63,18 @@ impl Refused {
 }
 
 impl PutError {
+    /// What a warning in place of this refusal says: the fault, with no
+    /// word that says the record was refused or cannot be written.
+    fn warning_text(&self) -> String {
+        match self {
+            Self::Record { path, refused } => {
+                format!("the record for {path}{}", super::refused::stated(refused))
+            }
+            Self::Nul { path, offset } => format!("{path} holds NUL at byte offset {offset}"),
+            _ => self.to_string(),
+        }
+    }
+
     /// Whether the class of this refusal warns (docs/architecture/errors.md).
     pub(crate) fn warns(&self) -> bool {
         match self {
@@ -96,6 +111,7 @@ impl Board {
                     reason: reason.to_owned(),
                 });
                 (warning.message, warning.fields) = (shown.to_string(), shown.fields());
+                warning.refusal.clone_from(&warning.message);
                 self.bulk_warning = Some(warning);
             }
         }
@@ -116,7 +132,8 @@ impl Board {
         }
         Ok(Warning {
             code: error.code(),
-            message: error.to_string(),
+            message: error.warning_text(),
+            refusal: error.to_string(),
             fields: error.fields(),
             record_type,
             task: None,
