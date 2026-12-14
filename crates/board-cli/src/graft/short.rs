@@ -2,6 +2,8 @@
 //! naming the required flags, those flags, one example, and a line that
 //! sends the reader to `--help` for every flag.
 
+use std::ffi::OsString;
+
 use board_plugin::Capability;
 use serde_json::Value;
 
@@ -23,8 +25,8 @@ pub(super) const EXAMPLE_FLAGS: &str = "x-board-example-flags";
 
 /// The most names the short help reads from `required` or from
 /// [`EXAMPLE_FLAGS`]. A schema that requires more gives the example as
-/// JSON on stdin, and the example gives the first of [`EXAMPLE_FLAGS`]
-/// only.
+/// JSON on stdin, and the example gives only the first 64 names of
+/// [`EXAMPLE_FLAGS`].
 const MAX_NAMES: usize = 64;
 
 /// The longest value, in bytes, the example gives a flag; a longer one is
@@ -34,13 +36,21 @@ const MAX_EXAMPLE: usize = 200;
 /// The most bytes of a description read for the word after `such as`.
 const MAX_SUCH_AS: usize = 2_048;
 
+/// Whether `arguments` ask for help, the only time a grafted command's
+/// short help is read, so a call that does not ask builds no smallest
+/// input for it.
+pub(super) fn helping(arguments: &[OsString]) -> bool {
+    (arguments.iter()).any(|word| matches!(word.to_str(), Some("-h" | "--help" | "help")))
+}
+
 /// The short help of `offered`, called as `name`, whose flags are `flags`:
 /// a usage line naming each required flag, a last line that sends the
 /// reader to `--help`, and one example. The example gives each required
 /// flag and each flag the input schema lists in [`EXAMPLE_FLAGS`] when
 /// every required property is a flag, and otherwise pipes the smallest
-/// input the schema admits to the command.
-pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag]) -> Short {
+/// input the schema admits to the command, which is built only when
+/// `helping`, since only `-h` prints it.
+pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag], helping: bool) -> Short {
     let document = offered.input.document();
     let listed = |keyword: &str| document.get(keyword).and_then(Value::as_array);
     let required: Option<Vec<&str>> = match listed("required") {
@@ -81,7 +91,7 @@ pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag]) -> Short {
             example: example.collect(),
         };
     }
-    let piped = match offered.input.smallest() {
+    let piped = match helping.then(|| offered.input.smallest()).flatten() {
         Some(smallest) => format!(
             "Give the input as JSON on stdin, as in:\n  echo {} | board call {name}\n\n",
             crumbkit::help::quote(&smallest.to_string())

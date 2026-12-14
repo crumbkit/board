@@ -61,6 +61,12 @@ impl Schema {
         self.smallest.get_or_init(|| self.walked().0).as_ref()
     }
 
+    /// Whether [`Schema::smallest`] has built the smallest input, which
+    /// only a refusal or a short help does.
+    pub fn smallest_built(&self) -> bool {
+        self.smallest.get().is_some()
+    }
+
     /// The smallest input, as [`Schema::smallest`] gives it, and how many
     /// schema nodes the walk visited to build it.
     fn walked(&self) -> (Option<Value>, usize) {
@@ -233,8 +239,8 @@ impl<'s> Smallest<'s> {
                 let properties = node.get("properties").and_then(Value::as_object);
                 let required = node.get("required").and_then(Value::as_array);
                 for property in required.into_iter().flatten().filter_map(Value::as_str) {
-                    // The name is counted before it is looked up, so a long
-                    // one ends the walk before it is compared.
+                    // The name is counted before its schema is visited, so a
+                    // long one ends the walk there.
                     self.charge(property.len() + 4)?;
                     let schema = (properties.and_then(|properties| properties.get(property)))
                         .or_else(|| outer?.get(property));

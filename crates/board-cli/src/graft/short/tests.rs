@@ -78,7 +78,7 @@ fn a_flag_help_longer_than_its_cap_is_cut_and_ends_in_an_ellipsis() {
 #[test]
 fn a_schema_that_requires_more_than_64_names_gives_the_stdin_example() {
     let names = numbered("n", 65);
-    let many = graft("tasks.due", &offered(&strings(&names, &names)));
+    let many = graft("tasks.due", &offered(&strings(&names, &names)), true);
     assert!(many.short.example.is_empty(), "{:?}", many.short.example);
     assert!(
         many.short
@@ -89,7 +89,7 @@ fn a_schema_that_requires_more_than_64_names_gives_the_stdin_example() {
     );
     // With 64 required names, every one a flag, the example gives them.
     let names = numbered("n", 64);
-    let some = graft("tasks.due", &offered(&strings(&names, &names)));
+    let some = graft("tasks.due", &offered(&strings(&names, &names)), true);
     assert_eq!(some.short.example.len(), 2 * 64);
 }
 
@@ -98,7 +98,7 @@ fn the_example_gives_the_first_64_example_flags() {
     let names = numbered("o", 70);
     let mut input = strings(&names, &[]);
     input["x-board-example-flags"] = json!(names);
-    let grafted = graft("tasks.due", &offered(&input));
+    let grafted = graft("tasks.due", &offered(&input), true);
     // The flags come in the order of the schema's properties.
     let mut given: Vec<&String> = (grafted.short.example.iter())
         .filter(|word| word.starts_with("--"))
@@ -125,10 +125,52 @@ fn a_schema_with_40000_required_flags_is_grafted_quickly() {
     let names = numbered("f", 40_000);
     let capability = offered(&strings(&names, &names));
     let started = Instant::now();
-    let grafted = graft("tasks.due", &capability);
+    let grafted = graft("tasks.due", &capability, true);
     let took = started.elapsed();
     assert!(took < Duration::from_secs(1), "the graft took {took:?}");
     let (_, flags, ..) = grafted.offered.as_ref().unwrap();
     assert_eq!(flags.len(), 40_000);
     assert!(flags.iter().all(|flag| flag.required));
+}
+
+#[test]
+fn a_call_that_asks_for_no_help_builds_no_smallest_input() {
+    let input = json!({
+        "type": "object",
+        "required": ["config"],
+        "properties": {"config": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}}}
+    });
+    let called = offered(&input);
+    let grafted = graft("tasks.due", &called, false);
+    assert!(!called.input.smallest_built());
+    assert!(
+        !grafted.short.after.contains("echo"),
+        "{}",
+        grafted.short.after
+    );
+    // Its twin that asks for help builds it and prints it.
+    let helped = offered(&input);
+    let grafted = graft("tasks.due", &helped, true);
+    assert!(helped.input.smallest_built());
+    assert!(
+        grafted.short.after.contains("echo"),
+        "{}",
+        grafted.short.after
+    );
+    let arguments = |words: &[&str]| -> Vec<std::ffi::OsString> {
+        words.iter().map(std::ffi::OsString::from).collect()
+    };
+    assert!(!super::helping(&arguments(&[
+        "board",
+        "call",
+        "tasks.due",
+        "--config",
+        "{}"
+    ])));
+    assert!(super::helping(&arguments(&[
+        "board",
+        "call",
+        "tasks.due",
+        "-h"
+    ])));
 }

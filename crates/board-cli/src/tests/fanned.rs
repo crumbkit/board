@@ -183,7 +183,9 @@ fn long_path() -> String {
 /// One input schema with every oversized shape the reviews of this change
 /// used, within the 16 MiB a plugin manifest may hold. The root requires,
 /// in this order: `b`, whose `type` list of 10,001 entries sits behind a
-/// `$ref` to a key the meta-schema does not check; `p`, with a 1 MiB
+/// `$ref` to a key the meta-schema does not check; `w`, a string with a
+/// 1 MiB description, whose placeholder reads only the description's
+/// first 320 characters; `p`, with a 1 MiB
 /// pattern prefix; `o`, which requires a property with a 1 MiB name and has
 /// a property with a 7,000-byte name; `x`, which may be a string or the
 /// `$defs` entry with a 512 KiB name, which requires four properties that
@@ -192,8 +194,9 @@ fn long_path() -> String {
 /// 1 MiB of lowercase letters; and `s`, which goes on stdin and has a 1 MiB
 /// description. It also has `e`, with 1,000,001 values, the first of them
 /// 2 MiB; `c`, a 256 KiB `const` reached through a `$ref`; and `t`, with a
-/// 64 KiB description. The smallest-input walk reads `b` and stops at `p`,
-/// so a long required name has its own unit test.
+/// 64 KiB description. The smallest-input walk reads `b` and `w` and stops
+/// at `p`, so a long required name, a long `$ref` and deep nesting each
+/// have their own unit test.
 fn oversized() -> Value {
     let named = "r".repeat(512 * 1024);
     let mut defs = serde_json::Map::new();
@@ -227,9 +230,10 @@ fn oversized() -> Value {
     let (key, flag_named) = (key(), flag_named());
     json!({
         "type": "object",
-        "required": ["b", "p", "o", "x", "deep", flag_named, "s"],
+        "required": ["b", "w", "p", "o", "x", "deep", flag_named, "s"],
         "properties": {
             "b": {"$ref": "#/x-kinds"},
+            "w": {"type": "string", "description": "word ".repeat(200 * 1024)},
             "x": {"anyOf": [{"$ref": format!("#/$defs/{named}")}, {"type": "string"}]},
             "deep": deep,
             "e": {"enum": values},
@@ -296,6 +300,7 @@ fn a_plugin_command_whose_input_schema_is_oversized_everywhere_prints_its_help_a
     helps_are_capped(&call);
     let valid = json!({
         "b": true,
+        "w": "w",
         "p": "a".repeat(1024 * 1024),
         "o": {key(): "v"},
         "x": "a",
@@ -307,7 +312,7 @@ fn a_plugin_command_whose_input_schema_is_oversized_everywhere_prints_its_help_a
     let ran = quick("the valid call", || call(&["call", "tasks.due"], &valid));
     assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
     let bad = json!({
-        "b": "w", "p": "w", "o": {"z": "w", long_path(): 7}, "x": 7, "deep": deep_value(),
+        "b": "w", "w": "w", "p": "w", "o": {"z": "w", long_path(): 7}, "x": 7, "deep": deep_value(),
         "s": "w", "e": "w", "c": "w", "t": "w"
     })
     .to_string();
@@ -338,9 +343,9 @@ fn a_plugin_command_whose_input_schema_is_oversized_everywhere_prints_its_help_a
 }
 
 /// `-h` and `--help` of the command `call` runs with [`oversized`]'s input
-/// schema, each within a second. `-h` names `p`, the one required flag,
-/// and gives no example, because the walk stops at `p`'s pattern; the
-/// 1 MiB name is no flag. `--help` cuts `s`'s description and the 1 MiB
+/// schema, each within a second. `-h` names `w` and `p`, the required
+/// flags, and gives no example, because the walk stops at `p`'s pattern;
+/// the 1 MiB name is no flag. `--help` cuts `s`'s description and the 1 MiB
 /// name in the stdin list.
 fn helps_are_capped(call: &impl Fn(&[&str], &str) -> Output) {
     let help = quick("-h", || call(&["call", "tasks.due", "-h"], ""));
@@ -348,7 +353,7 @@ fn helps_are_capped(call: &impl Fn(&[&str], &str) -> Output) {
     let short = text(&help.stdout);
     assert!(short.len() < 16 * 1024, "-h printed {} bytes", short.len());
     assert!(
-        short.contains("--p <p>") && short.contains("Give the input as JSON on stdin.\n"),
+        short.contains("--p <p> --w <w>") && short.contains("Give the input as JSON on stdin.\n"),
         "{short}"
     );
     assert!(!short.contains("ffff"), "{} bytes", short.len());

@@ -4,8 +4,9 @@
 
 use jsonschema::ValidationError;
 use jsonschema::error::{TypeKind, ValidationErrorKind};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde_json::Value;
 
@@ -143,38 +144,74 @@ fn place(pointer: &str) -> &str {
 }
 
 impl Schema {
-    /// The faults of `errors`, every failure of a record, in pointer order,
-    /// with the smallest input the schema admits.
-    pub(crate) fn faults(&self, errors: &[ValidationError<'_>]) -> Faults {
-        let mut all: Vec<Fault> = errors
-            .iter()
-            .map(|error| Fault {
-                pointer: error.instance_path().to_string(),
-                fix: self.fix(error),
-            })
-            .collect();
-        all.sort_by(|one, other| one.pointer.cmp(&other.pointer));
-        all.dedup();
-        let total = all.len();
-        all.truncate(MAX_FAULTS);
-        Faults {
-            listed: all,
-            total,
-            smallest: self.smallest().cloned(),
+    /// The faults of `errors`, every failure of a record, and the first
+    /// error in pointer order; `None` when there is none. The faults are
+    /// the first [`MAX_FAULTS`] in pointer order, with how many there are
+    /// in all and the smallest input the schema admits.
+    ///
+    /// Errors are read one at a time and none is kept but the first. Two
+    /// errors are one fault when they share a pointer, a keyword and what
+    /// the keyword names, such as the missing property, so a value that
+    /// many subschemas refuse alike is counted once. Only a fault that is
+    /// among the first [`MAX_FAULTS`] when it is found has its sentence
+    /// written, and a sentence quotes no value past [`MAX_SCHEMA_TEXT`]
+    /// bytes, so the cost of the refusal is bounded by the faults it lists,
+    /// whatever the number of errors or the size of the value.
+    pub(crate) fn faults<'r>(
+        &self,
+        errors: impl Iterator<Item = ValidationError<'r>>,
+    ) -> Option<(ValidationError<'r>, Faults)> {
+        let mut first: Option<(String, ValidationError<'r>)> = None;
+        let mut seen: HashSet<u64> = HashSet::new();
+        let mut listed: Vec<Fault> = Vec::with_capacity(MAX_FAULTS + 1);
+        for error in errors {
+            let pointer = error.instance_path().to_string();
+            if seen.insert(identity(&pointer, error.kind())) {
+                let at = listed.partition_point(|fault| fault.pointer <= pointer);
+                if at < MAX_FAULTS {
+                    let fix = self.fix(&error, &pointer);
+                    listed.insert(
+                        at,
+                        Fault {
+                            pointer: pointer.clone(),
+                            fix,
+                        },
+                    );
+                    listed.truncate(MAX_FAULTS);
+                }
+            }
+            if first.as_ref().is_none_or(|(least, _)| pointer < *least) {
+                first = Some((pointer, error));
+            }
         }
+        let (_, first) = first?;
+        Some((
+            first,
+            Faults {
+                listed,
+                total: seen.len(),
+                smallest: self.smallest().cloned(),
+            },
+        ))
     }
 
     /// What to do about `error`, by its kind.
-    fn fix(&self, error: &ValidationError<'_>) -> String {
+    fn fix(&self, error: &ValidationError<'_>, pointer: &str) -> String {
+        escaped(&self.unescaped_fix(error, pointer))
+    }
+
+    /// What to do about `error`, with the schema's text as written.
+    fn unescaped_fix(&self, error: &ValidationError<'_>, pointer: &str) -> String {
         // A path past the cap is looked up nowhere, so a fault never reads
         // a long property name more than once.
         let keyword =
             Some(error.schema_path().as_str()).filter(|path| path.len() <= MAX_SCHEMA_PATH);
-        let instance = error.instance();
+        let value: &Value = error.instance();
+        let instance = shown(value);
         match error.kind() {
             ValidationErrorKind::AdditionalProperties { unexpected }
             | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
-                self.unexpected_fix(keyword, instance, unexpected)
+                self.unexpected_fix(keyword, pointer, value, unexpected)
             }
             ValidationErrorKind::Required { property } => self.required_fix(keyword, property),
             ValidationErrorKind::Enum { options } => {
@@ -197,7 +234,7 @@ impl Schema {
                     ),
                 }
             }
-            ValidationErrorKind::Type { kind } => self.type_fix(keyword, instance, kind),
+            ValidationErrorKind::Type { kind } => self.type_fix(keyword, value, kind),
             ValidationErrorKind::Format { format } if format == REFERENCE_FORMAT => {
                 format!("{instance} is not a logical path; give one that starts with /")
             }
@@ -209,33 +246,53 @@ impl Schema {
                     None => "matches none of the forms its schema allows".to_owned(),
                 }
             }
-            ValidationErrorKind::OneOfMultipleValid { .. } => format!(
-                "matches more than one form its schema allows; set {} to choose one",
-                self.telling(keyword).unwrap_or_default()
-            ),
+            ValidationErrorKind::OneOfMultipleValid { .. } => match self.telling(keyword) {
+                Some(telling) => format!(
+                    "matches more than one form its schema allows; set {telling} to choose one"
+                ),
+                None => "matches more than one form its schema allows".to_owned(),
+            },
             kind if quoted_len(kind) > MAX_SCHEMA_TEXT => format!(
                 "{instance} fails its schema's `{}`, which is longer than {MAX_SCHEMA_TEXT} bytes",
                 kind.keyword()
             ),
+            // The validator's own message quotes the value whole.
+            kind if printed_len(value, MAX_SCHEMA_TEXT) > MAX_SCHEMA_TEXT => {
+                format!("{instance} fails its schema's `{}`", kind.keyword())
+            }
             _ => error.to_string(),
         }
     }
 
-    /// What to do about the properties `unexpected` of `instance` that the
-    /// schema at `keyword` does not name.
+    /// What to do about the properties `unexpected` of `instance`, at
+    /// `pointer`, that the schema at `keyword` does not name. Only the
+    /// record itself, at the root, is named by its type, since the type's
+    /// schema is the one that refused it; a nested object is checked by a
+    /// property's schema, whatever its own `$type` says.
     fn unexpected_fix(
         &self,
         keyword: Option<&str>,
+        pointer: &str,
         instance: &Value,
         unexpected: &[String],
     ) -> String {
         let (named, all) =
             keyword.map_or_else(|| (Vec::new(), 0), |keyword| self.named_within(keyword));
-        let takes = match instance.get("$type").and_then(Value::as_str) {
+        let record_type = (instance.get("$type").and_then(Value::as_str))
+            .filter(|record_type| pointer.is_empty() && record_type.len() <= MAX_SCHEMA_TEXT);
+        let takes = match record_type {
             Some(record_type) => format!("{record_type} takes"),
             None => "it takes".to_owned(),
         };
-        let dropped = ticked(unexpected.iter().map(String::as_str));
+        let dropped = listing(unexpected.iter(), unexpected.len(), |name, left| {
+            (name.len() + 2 <= left).then(|| format!("`{name}`"))
+        })
+        .unwrap_or_else(|| match unexpected.len() {
+            1 => "the property it does not name, whose name is too long to print".to_owned(),
+            many => {
+                format!("the {many} properties it does not name, whose names are too long to print")
+            }
+        });
         if all == 0 {
             return format!("drop {dropped}; it takes no other property");
         }
@@ -287,10 +344,14 @@ impl Schema {
                 names.collect::<Vec<_>>().join(" or ")
             }
         };
-        let fix = format!(
-            "{instance} is {}; give {wanted}",
-            article(kind_of(instance))
-        );
+        let fix = if printed_len(instance, MAX_SCHEMA_TEXT) > MAX_SCHEMA_TEXT {
+            format!("it is {}; give {wanted}", sized(instance))
+        } else {
+            format!(
+                "{instance} is {}; give {wanted}",
+                article(kind_of(instance))
+            )
+        };
         match (keyword.and_then(|keyword| self.at(keyword))).and_then(described) {
             Some(description) => format!("{fix}: {description}"),
             None => fix,
@@ -419,12 +480,75 @@ fn value_within(value: &Value, left: usize) -> Option<String> {
     (printed_len(value, left) <= left).then(|| value.to_string())
 }
 
-/// Each name in backticks, joined with commas.
-fn ticked<'n>(names: impl Iterator<Item = &'n str>) -> String {
-    names
-        .map(|name| format!("`{name}`"))
-        .collect::<Vec<_>>()
-        .join(", ")
+/// `value` as JSON when it prints in at most [`MAX_SCHEMA_TEXT`] bytes,
+/// and otherwise its type and size, as `a string of 2000000 bytes`, so a
+/// fault never copies a large value.
+fn shown(value: &Value) -> String {
+    value_within(value, MAX_SCHEMA_TEXT).unwrap_or_else(|| sized(value))
+}
+
+/// The type and size of `value`, read without reading the value.
+fn sized(value: &Value) -> String {
+    match value {
+        Value::String(text) => format!("a string of {} bytes", text.len()),
+        Value::Array(items) => format!("an array of {} items", items.len()),
+        Value::Object(members) => format!("an object of {} properties", members.len()),
+        other => article(kind_of(other)),
+    }
+}
+
+/// `fix` with each control character escaped as JSON escapes it, so text
+/// from a schema, such as a property name or a description, never starts
+/// a line of its own in a refusal.
+fn escaped(fix: &str) -> String {
+    if !fix.chars().any(char::is_control) {
+        return fix.to_owned();
+    }
+    let mut text = String::with_capacity(fix.len());
+    for character in fix.chars() {
+        match character {
+            '\n' => text.push_str("\\n"),
+            '\r' => text.push_str("\\r"),
+            '\t' => text.push_str("\\t"),
+            control if control.is_control() => {
+                let _ = write!(text, "\\u{:04x}", u32::from(control));
+            }
+            other => text.push(other),
+        }
+    }
+    text
+}
+
+/// What makes two errors at `pointer` one fault: the keyword, and what it
+/// names that its sentence depends on, read only up to
+/// [`MAX_SCHEMA_TEXT`] bytes of a name.
+fn identity(pointer: &str, kind: &ValidationErrorKind) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    pointer.hash(&mut hasher);
+    kind.keyword().hash(&mut hasher);
+    let name = |name: &str, hasher: &mut DefaultHasher| {
+        if name.len() <= MAX_SCHEMA_TEXT {
+            name.hash(hasher);
+        } else {
+            name.len().hash(hasher);
+        }
+    };
+    match kind {
+        ValidationErrorKind::Required { property } => {
+            name(property.as_str().unwrap_or_default(), &mut hasher);
+        }
+        ValidationErrorKind::AdditionalProperties { unexpected }
+        | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
+            unexpected.len().hash(&mut hasher);
+            for each in unexpected.iter().take(MAX_LISTING) {
+                name(each, &mut hasher);
+            }
+        }
+        ValidationErrorKind::Type { kind } => format!("{kind:?}").hash(&mut hasher),
+        ValidationErrorKind::Format { format } => name(format, &mut hasher),
+        _ => {}
+    }
+    hasher.finish()
 }
 
 /// The JSON type of `value`, as a schema's `type` names it.

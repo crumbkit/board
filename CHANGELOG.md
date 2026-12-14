@@ -21,15 +21,26 @@
   1,500 bytes and lists `enum` values and property names only as far as
   1,500 bytes, then `and <n> more`, and an example value longer than 200
   bytes is shown as `<name>`.
+  A refusal writes a sentence only for the faults it lists, and names a
+  value that prints longer than 1,500 bytes by its type and size, such as
+  `a string of 2000000 bytes`, so a schema that makes the validator report
+  one large value thousands of times costs about the memory it did
+  before, whether the value is put, read from a commit or printed by a plugin.
+  Errors at one pointer for the same keyword and the same name count as one
+  fault. A fault escapes control characters in the property names and
+  descriptions it prints, so none starts a line of its own. When `board
+  put` drops fields before a check that refuses in several lines, its note
+  is a line of its own, and the `smallest input:` line stays JSON.
 - The credential scan reads each schema fault as the line the refusal
   prints, `at <pointer>: <fix>`, so a key that a rule finds only after a
   word such as `api_key` is masked in the JSON `faults` too. It also
   scans each text with every JSON string escape, such as `\n`, `\f` or
   `\u0001`, as spaces, so a key right after one is masked in a refusal and
   refuses a put.
-  A third copy writes each run of `\u` escapes behind an escaped
-  backslash, such as a token stored as `\\u0067\\u0068…`, with one
-  backslash, so a refusal that quotes such a token masks it.
+  A third copy writes each `\u` escape behind an escaped backslash, such
+  as in a token stored as `\\u0067\\u0068…` or with only some of its
+  characters written so, with one backslash, so a refusal that quotes such
+  a token masks it.
 - `-h` of a plugin command prints a usage line naming the required flags,
   those flags, one example and a line saying that `--help` lists every
   flag. The example also gives each flag the input schema lists in

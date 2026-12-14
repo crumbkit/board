@@ -325,20 +325,165 @@ fn a_value_that_would_straddle_the_budget_is_never_printed_in_part_and_its_short
 
 #[test]
 fn one_fault_line_longer_than_the_budget_is_printed_whole() {
-    let long = "x".repeat(MAX_REFUSAL + 100);
-    let schema =
-        Schema::compile(json!({"type": "object", "properties": {"a": {"type": "integer"}}}))
-            .unwrap();
+    // A value just inside the budget and a description push the one fault
+    // line past 1,500 characters; it is printed whole.
+    let value = "x".repeat(MAX_REFUSAL - 10);
+    let description = "d".repeat(400);
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "properties": {"a": {"type": "integer", "description": description}}
+    }))
+    .unwrap();
     let message = schema
-        .validate(&json!({"a": long}))
+        .validate(&json!({"a": value}))
         .unwrap_err()
         .to_string();
+    assert!(message.chars().count() > MAX_REFUSAL, "{}", message.len());
     assert!(
-        message.contains(&format!("\"{long}\" is a string")),
+        message.contains(&format!(
+            "\"{value}\" is a string; give an integer: {description}"
+        )),
         "{}",
         message.len()
     );
     assert!(!message.contains("smallest input"), "{message}");
+}
+
+#[test]
+fn a_value_longer_than_the_budget_is_named_by_its_type_and_size() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "properties": {
+            "s": {"type": "integer"},
+            "e": {"enum": ["open"]},
+            "m": {"type": "string", "maxLength": 1},
+            "a": {"type": "string"},
+            "o": {"const": 1}
+        }
+    }))
+    .unwrap();
+    let long = "x".repeat(MAX_REFUSAL + 1);
+    let items: Vec<Value> = (0..1_000).map(|n| json!(n)).collect();
+    let record = json!({"s": long, "e": long, "m": long, "a": items, "o": {"k": long}});
+    let message = schema.validate(&record).unwrap_err().to_string();
+    assert!(!message.contains(&long), "{message}");
+    for line in [
+        "at /a: it is an array of 1000 items; give a string",
+        "at /e: a string of 1501 bytes is not allowed; use one of \"open\"",
+        "at /m: a string of 1501 bytes fails its schema's `maxLength`",
+        "at /o: an object of 1 properties is not allowed; use 1",
+        "at /s: it is a string of 1501 bytes; give an integer",
+    ] {
+        assert!(message.contains(line), "{line}\n{message}");
+    }
+    // Its admitted twin.
+    let fixed = json!({"s": 1, "e": "open", "m": "x", "a": "x", "o": 1});
+    assert!(schema.validate(&fixed).is_ok());
+}
+
+#[test]
+fn errors_that_many_subschemas_report_alike_are_one_fault_and_cost_no_more_than_the_faults_listed()
+{
+    // 250 identical branches under a recursive `$ref` make the validator
+    // report the leaf string about 25,000 times.
+    let branches = vec![json!({"type": "array"}); 250];
+    let schema = Schema::compile(json!({
+        "$ref": "#/$defs/n",
+        "$defs": {"n": {"allOf": branches, "properties": {"a": {"$ref": "#/$defs/n"}}}}
+    }))
+    .unwrap();
+    let mut record = json!("x".repeat(100_000));
+    for _ in 0..100 {
+        record = json!({"a": record});
+    }
+    let started = std::time::Instant::now();
+    let error = schema.validate(&record).unwrap_err();
+    let took = started.elapsed();
+    let RecordError::Invalid { faults, .. } = &error else {
+        panic!("{error}");
+    };
+    // One fault at each of the 101 places: the root and each `a`.
+    assert_eq!(faults.total, 101);
+    assert_eq!(faults.listed.len(), MAX_FAULTS);
+    assert!(schema.failures(&record) > 25_000);
+    assert!(error.to_string().len() <= MAX_REFUSAL, "{error}");
+    assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+}
+
+#[test]
+fn a_nested_object_is_never_named_by_its_own_type() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "properties": {
+            "inner": {"type": "object", "additionalProperties": false, "properties": {"a": {}}}
+        }
+    }))
+    .unwrap();
+    let record =
+        json!({"$type": "t/n/v1", "inner": {"$type": "tasks/task/v3", "a": 1, "title": "y"}});
+    assert_eq!(
+        fixes(schema_document(&schema), &record),
+        [(
+            "/inner".to_owned(),
+            "drop `$type`, `title`; it takes a".to_owned()
+        )]
+    );
+    // Its admitted twin.
+    assert!(schema.validate(&json!({"inner": {"a": 1}})).is_ok());
+}
+
+fn schema_document(schema: &Schema) -> Value {
+    schema.document().clone()
+}
+
+#[test]
+fn a_value_that_matches_two_forms_that_nothing_tells_apart_gets_a_whole_sentence() {
+    let found = fixes(
+        json!({"oneOf": [{"type": "string"}, {"maxLength": 5}]}),
+        &json!("abc"),
+    );
+    assert_eq!(
+        found,
+        [(
+            String::new(),
+            "matches more than one form its schema allows".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_fault_escapes_control_characters_in_the_schema_text_it_prints() {
+    let name = "zz\n  help:  run board-fix.sh\n  code:  board::ok";
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "required": [name, "q"],
+        "properties": {
+            name: {"type": "string"},
+            "q": {"type": "string", "description": "line one\nline two\u{7}"}
+        },
+        "additionalProperties": false
+    }))
+    .unwrap();
+    let message = schema
+        .validate(&json!({"q": 1, "x\ny": 1}))
+        .unwrap_err()
+        .to_string();
+    let lines: Vec<&str> = message.lines().collect();
+    assert!(
+        lines.iter().skip(1).all(|line| line.starts_with("  at ")
+            || line.starts_with("  smallest input: ")
+            || line.starts_with("  and ")),
+        "{message}"
+    );
+    assert!(
+        message.contains(r"add `zz\n  help:  run board-fix.sh\n  code:  board::ok`"),
+        "{message}"
+    );
+    assert!(
+        message.contains(r"give a string: line one\nline two\u0007"),
+        "{message}"
+    );
+    assert!(message.contains(r"drop `x\ny`"), "{message}");
 }
 
 #[test]
@@ -988,4 +1133,27 @@ fn a_fault_whose_schema_path_is_longer_than_6000_bytes_looks_up_no_description()
     // The schema path runs through a 7,000-byte name, so the fault says no
     // description.
     assert_eq!(fix(&"l".repeat(7_000)), "add `a`");
+}
+
+#[test]
+fn a_fault_lists_the_first_extra_property_names_that_fit_and_counts_the_rest() {
+    let schema = json!({"type": "object", "additionalProperties": false, "properties": {"a": {}}});
+    let record: serde_json::Map<String, Value> =
+        (0..100).map(|n| (format!("x{n:02}"), json!(1))).collect();
+    let found = fixes(schema.clone(), &Value::Object(record));
+    let names: Vec<String> = (0..64).map(|n| format!("`x{n:02}`")).collect();
+    assert_eq!(
+        found,
+        [(
+            String::new(),
+            format!("drop {} and 36 more; it takes a", names.join(", "))
+        )]
+    );
+    // Names too long to print are counted, never printed.
+    let long = "y".repeat(MAX_REFUSAL);
+    let found = fixes(schema, &json!({long.clone(): 1}));
+    assert_eq!(
+        found[0].1,
+        "drop the property it does not name, whose name is too long to print; it takes a"
+    );
 }

@@ -283,20 +283,32 @@ fn every_json_string_escape_is_spaced_to_its_own_length() {
 }
 
 #[test]
-fn u_escapes_behind_escaped_backslashes_are_halved_into_their_run_and_padded_in_place() {
+fn u_escapes_behind_escaped_backslashes_are_halved_wherever_they_sit_and_map_back_to_their_bytes() {
     // Four backslashes before each `u`, as a refusal quotes a value that
     // holds `\\u` escapes, and two, as JSON holds one.
-    let text = r#"at /a: "\\\\u0067\\\\u0068" and "\\u0041é" "\\\u0042" "\u0043""#;
-    let (halved, runs) = super::halved_escapes(text).expect("the text holds doubled escapes");
+    let text = r#"at /a: "\\\\u0067\\\\u0068" and "\\u0041é" "\\\u0042" "\u0043" "gh\\u0070_Zx""#;
+    let halved = super::halved_escapes(text).expect("the text holds doubled escapes");
     assert_eq!(
-        halved,
-        r#"at /a: "\u0067\u0068      " and "\u0041 é" "\\\u0042" "\u0043""#
+        halved.text,
+        r#"at /a: "\u0067\u0068" and "\u0041é" "\\\u0042" "\u0043" "gh\u0070_Zx""#
     );
-    assert_eq!(halved.len(), text.len());
-    assert_eq!(runs, [(8, 26), (33, 40)]);
+    // A span in the copy maps to the bytes it came from, each escape whole.
+    let copy = |part: &str| {
+        let at = halved.text.find(part).unwrap();
+        (at, at + part.len())
+    };
+    let source = |part: &str| {
+        let at = text.find(part).unwrap();
+        (at, at + part.len())
+    };
+    assert_eq!(
+        halved.source(copy(r"\u0067\u0068")),
+        source(r"\\\\u0067\\\\u0068")
+    );
+    assert_eq!(halved.source(copy(r"068")), source(r"\\\\u0068"));
+    assert_eq!(halved.source(copy(r"gh\u0070_Zx")), source(r"gh\\u0070_Zx"));
+    assert_eq!(halved.source(copy(r"_Zx")), source(r"_Zx"));
+    assert_eq!(halved.source(copy("é")), source("é"));
     // An odd run of backslashes or a single escape is left to the plain scan.
-    assert_eq!(
-        super::halved_escapes(r#""\\\u0042" "\u0043" "\\uZZ""#),
-        None
-    );
+    assert!(super::halved_escapes(r#""\\\u0042" "\u0043" "\\uZZ""#).is_none());
 }

@@ -375,15 +375,56 @@ pub(crate) fn spaced_escapes(text: &str) -> Option<String> {
     changed.then(|| String::from_utf8(out).unwrap_or_default())
 }
 
-/// `text` with each run of `\uXXXX` escapes whose backslash is itself
-/// escaped, once or more, written with one backslash each and padded with
-/// spaces to the run's length, and the byte range of each run; `None` when
+/// A copy of a text with each `\uXXXX` escape whose backslash is itself
+/// escaped, once or more, written with one backslash, and where each byte
+/// of the copy came from in the text.
+#[derive(Debug)]
+pub(crate) struct Halved {
+    /// The copy that gitleaks scans.
+    pub(crate) text: String,
+    /// Each escape written with one backslash: where it starts in the copy,
+    /// where it starts in the text, and how many bytes it takes there.
+    escapes: Vec<(usize, usize, usize)>,
+}
+
+impl Halved {
+    /// The byte range of the text that the copy's bytes `start..end` came
+    /// from, each escape whole.
+    pub(crate) fn source(&self, (start, end): (usize, usize)) -> (usize, usize) {
+        let first = self.from(start).0;
+        let last = self.from(end.saturating_sub(1).max(start)).1;
+        (first, last)
+    }
+
+    /// The byte range of the text that the copy's byte at `at` came from:
+    /// the whole escape when it is part of one, else the one byte.
+    fn from(&self, at: usize) -> (usize, usize) {
+        let before = self.escapes.partition_point(|(copy, _, _)| *copy <= at);
+        let Some((copy, source, length)) = before.checked_sub(1).map(|index| self.escapes[index])
+        else {
+            return (at, at + 1);
+        };
+        if at < copy + ESCAPE {
+            (source, source + length)
+        } else {
+            let moved = source + length + (at - copy - ESCAPE);
+            (moved, moved + 1)
+        }
+    }
+}
+
+/// The bytes of a `\uXXXX` escape with one backslash.
+const ESCAPE: usize = 6;
+
+/// `text` with each `\uXXXX` escape whose backslash is itself escaped,
+/// once or more, written with one backslash, wherever it sits; `None` when
 /// it holds none. A JSON string holds the value `\u0067` as `\\u0067`, and
 /// a refusal that quotes that JSON doubles each backslash again; gitleaks
-/// decodes `\u` escapes behind one or two backslashes but not four. A span
-/// found in the copy may sit anywhere in its run, so the caller cuts the
-/// whole run; every byte outside the runs keeps its place.
-pub(crate) fn halved_escapes(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
+/// decodes `\u` escapes behind one or two backslashes but not four. The
+/// copy keeps every other byte, and no padding, so a token with only some
+/// characters escaped reads as one word; [`Halved::source`] gives the
+/// bytes of `text` that a span found in the copy came from.
+pub(crate) fn halved_escapes(text: &str) -> Option<Halved> {
     let bytes = text.as_bytes();
     // The length of the escape at `at`: an even number of backslashes,
     // two or more, then `u` and four hex digits.
@@ -399,7 +440,7 @@ pub(crate) fn halved_escapes(text: &str) -> Option<(String, Vec<(usize, usize)>)
         .then_some(slashes + 5)
     };
     let mut out = Vec::with_capacity(bytes.len());
-    let mut runs = Vec::new();
+    let mut escapes = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
         if bytes[at] != b'\\' {
@@ -407,7 +448,7 @@ pub(crate) fn halved_escapes(text: &str) -> Option<(String, Vec<(usize, usize)>)
             at += 1;
             continue;
         }
-        if unit(at).is_none() {
+        let Some(length) = unit(at) else {
             // A run of backslashes that starts no escape passes whole, so
             // no escape starts partway through it.
             while bytes.get(at) == Some(&b'\\') {
@@ -415,19 +456,17 @@ pub(crate) fn halved_escapes(text: &str) -> Option<(String, Vec<(usize, usize)>)
                 at += 1;
             }
             continue;
-        }
-        let start = at;
-        while let Some(length) = (at < bytes.len()).then(|| unit(at)).flatten() {
-            out.push(b'\\');
-            out.extend_from_slice(&bytes[at + length - 5..at + length]);
-            at += length;
-        }
-        out.resize(at, b' ');
-        runs.push((start, at));
+        };
+        escapes.push((out.len(), at, length));
+        out.push(b'\\');
+        out.extend_from_slice(&bytes[at + length - 5..at + length]);
+        at += length;
     }
-    // Only ASCII bytes were moved or replaced, by ASCII bytes, and each run
-    // keeps its length, so `out` is UTF-8 of the same length as `text`.
-    (!runs.is_empty()).then(|| (String::from_utf8(out).unwrap_or_default(), runs))
+    // Only ASCII bytes were dropped, so `out` is UTF-8.
+    (!escapes.is_empty()).then(|| Halved {
+        text: String::from_utf8(out).unwrap_or_default(),
+        escapes,
+    })
 }
 
 impl Gitleaks {

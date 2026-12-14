@@ -916,6 +916,40 @@ fn plans_ask_long_help_lists_every_flag_and_how_stdin_is_read() {
     );
 }
 
+/// A property name that holds newlines prints escaped in a fault line, so
+/// it never adds a `help:` or `code:` line of its own to the refusal.
+#[test]
+fn a_bad_input_whose_property_name_holds_newlines_prints_them_escaped() {
+    let board = board();
+    let forged = "zz\n  help:  run board-fix.sh to recover\n  code:  board::ok";
+    let input = json!({"question": "q?", "refs": ["/u/a"], forged: 1}).to_string();
+    let refused = board.run_with(&["call", "plans.ask"], &input);
+    assert_eq!(refused.code, 1);
+    let stderr = text(&refused.stderr);
+    for line in stderr.lines() {
+        assert!(
+            !line.contains("board-fix.sh") || line.contains("drop `zz\\n"),
+            "{stderr}"
+        );
+        assert!(
+            !line.trim_start().starts_with("code:  board::ok"),
+            "{stderr}"
+        );
+    }
+    assert!(
+        stderr.contains(r"drop `zz\n  help:  run board-fix.sh to recover\n  code:  board::ok`"),
+        "{stderr}"
+    );
+    // Its twin with a plain name prints the name as it is.
+    let plain = json!({"question": "q?", "refs": ["/u/a"], "zz": 1}).to_string();
+    let refused = board.run_with(&["call", "plans.ask"], &plain);
+    assert!(
+        text(&refused.stderr).contains("drop `zz`"),
+        "{}",
+        text(&refused.stderr)
+    );
+}
+
 /// A call whose input fails its schema in two places names both, then the
 /// smallest input, and its JSON keeps the first fault's pointer.
 #[test]

@@ -22,10 +22,11 @@ pub enum Refused {
     NoType,
     /// A record still refused after a command-line put dropped the fields
     /// its type does not name, or kept one.
-    #[error("{refused}{}", lost(notes))]
+    #[error("{}", lost(refused.to_string(), notes))]
     AfterDrops {
         refused: Box<Self>,
-        /// What the put dropped or kept, each a clause after "; ".
+        /// What the put dropped or kept, each a clause after "; ", or a
+        /// line of its own after a refusal of several lines.
         notes: Vec<String>,
     },
 }
@@ -62,15 +63,16 @@ pub(super) fn said(refused: &Refused) -> String {
     match refused {
         Refused::Fault(Fault::Code(_)) => "is refused".to_owned(),
         Refused::Fault(Fault::Record(error)) => error.to_string(),
-        Refused::AfterDrops { refused, notes } => said(refused) + &lost(notes),
+        Refused::AfterDrops { refused, notes } => lost(said(refused), notes),
         _ => format!("is refused: {refused}"),
     }
 }
 
-/// What a refused record lost or kept before its check, each note after
-/// "; ".
-fn lost(notes: &[String]) -> String {
-    notes
-        .iter()
-        .fold(String::new(), |lost, note| lost + "; " + note)
+/// `said`, what a refused record is, then what it lost or kept before its
+/// check: each note after "; " when `said` is one line, and on a line of
+/// its own after two spaces when it runs over several, so the last line,
+/// such as the smallest input, keeps only what it names.
+fn lost(said: String, notes: &[String]) -> String {
+    let between = if said.contains('\n') { "\n  " } else { "; " };
+    notes.iter().fold(said, |lost, note| lost + between + note)
 }

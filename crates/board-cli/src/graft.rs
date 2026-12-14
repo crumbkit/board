@@ -25,7 +25,7 @@ use crate::stdin::Input;
 mod short;
 mod stdin;
 
-use short::{Short, example_value, short};
+use short::{Short, example_value, helping, short};
 
 /// The target a command line names after `call`, and the description, the
 /// flags and the help on stdin of the capability an installed plugin offers
@@ -299,7 +299,7 @@ pub(crate) fn find(
             stdin: false,
             short: Short::default(),
         },
-        |offered| graft(name, offered),
+        |offered| graft(name, offered, helping(arguments)),
     ))
 }
 
@@ -319,10 +319,11 @@ pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, V
     for entry in listed.map_or_default(|listed| listed.plugins) {
         match &entry.state {
             _ if !entry.enabled => {}
-            PluginState::Installed(manifest) => grafted.extend(
-                (manifest.capabilities.iter())
-                    .map(|offered| graft(&format!("{}.{}", entry.name, offered.name), offered)),
-            ),
+            PluginState::Installed(manifest) => {
+                grafted.extend((manifest.capabilities.iter()).map(|offered| {
+                    graft(&format!("{}.{}", entry.name, offered.name), offered, true)
+                }));
+            }
             PluginState::BadManifest(error) => notes.push(format!(
                 "{}: plugin {} is skipped: {error}",
                 error.code(),
@@ -341,8 +342,8 @@ pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, V
     (grafted, notes)
 }
 
-/// The graft of `offered`, the capability that `call` names `name`.
-fn graft(name: &str, offered: &Capability) -> Grafted {
+/// The graft of `offered`, named `name`; its short help is whole if `helping`.
+fn graft(name: &str, offered: &Capability, helping: bool) -> Grafted {
     let flags = flags(offered);
     let document = offered.input.document();
     let properties = document.get("properties").and_then(Value::as_object);
@@ -379,7 +380,7 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
         Some(false) => effects,
         _ => effects.open_world(),
     };
-    let short = short(name, offered, &flags);
+    let short = short(name, offered, &flags, helping);
     Grafted {
         name: name.to_owned(),
         offered: Some((offered.description.clone(), flags, help, effects)),

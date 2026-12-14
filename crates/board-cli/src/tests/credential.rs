@@ -868,3 +868,89 @@ fn a_token_written_as_doubled_u_escapes_is_masked_in_a_refusal() {
         }
     }
 }
+
+#[test]
+fn a_token_stored_as_a_key_beside_a_pointer_and_a_fix_is_masked_when_a_run_fails() {
+    let scenario = uncommitted();
+    scenario.write(
+        ".board/types/lr/o/v1.schema.json",
+        Item::File(r#"{"type": "object"}"#),
+    );
+    let token = github_token();
+    let record = serde_json::json!({
+        "$type": "lr/o/v1",
+        "x": {"pointer": "/a", "fix": "x", token.clone(): 1, "plain": "x"}
+    });
+    scenario.write("notes/e.json", Item::File(&record.to_string()));
+    for json in [false, true] {
+        let arguments: &[&str] = if json {
+            &["--json", "get", "/notes/e", "/notes/nope"]
+        } else {
+            &["get", "/notes/e", "/notes/nope"]
+        };
+        let (code, stdout, stderr) = scanned_run(&scenario, arguments, "");
+        let shown = format!("{stdout}{stderr}");
+        assert_eq!(code, 1, "{shown}");
+        assert!(shown.contains("plain"), "json {json}: {shown}");
+        assert!(!shown.contains(&token[4..]), "json {json}: {shown}");
+    }
+    // Its twin with a plain key prints the key.
+    let record =
+        serde_json::json!({"$type": "lr/o/v1", "x": {"pointer": "/a", "fix": "x", "plainkey": 1}});
+    scenario.write("notes/e.json", Item::File(&record.to_string()));
+    let (_, stdout, stderr) =
+        scanned_run(&scenario, &["--json", "get", "/notes/e", "/notes/nope"], "");
+    assert!(stdout.contains("plainkey"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_token_with_only_some_characters_written_as_doubled_u_escapes_is_masked_in_a_refusal() {
+    let scenario = uncommitted();
+    scenario.write(
+        ".board/types/lr/wide/v1.schema.json",
+        Item::File(&wide_schema().to_string()),
+    );
+    // One token escaped at its start, one in its middle and one at its end;
+    // each keeps a stretch of 15 plain characters that would show it.
+    let tokens: Vec<String> = (0..3).map(|_| github_token()).collect();
+    let values = [
+        format!("{}{}", doubled_escapes(&tokens[0][..3]), &tokens[0][3..]),
+        format!(
+            "{}{}{}",
+            &tokens[1][..20],
+            doubled_escapes(&tokens[1][20..21]),
+            &tokens[1][21..]
+        ),
+        format!("{}{}", &tokens[2][..38], doubled_escapes(&tokens[2][38..])),
+    ];
+    let plain = [&tokens[0][10..25], &tokens[1][4..19], &tokens[2][20..35]];
+    let record = serde_json::json!({
+        "$type": "lr/wide/v1", "a0": values[0], "a1": values[1], "a2": values[2]
+    })
+    .to_string();
+    for json in [false, true] {
+        let arguments: &[&str] = if json {
+            &["--json", "put", "/tasks/w"]
+        } else {
+            &["put", "/tasks/w"]
+        };
+        let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
+        let shown = format!("{stdout}{stderr}");
+        assert_ne!(code, 0, "{shown}");
+        assert!(shown.contains("at /a2: "), "{shown}");
+        for stretch in plain {
+            assert!(!shown.contains(stretch), "json {json}: {stretch}: {shown}");
+            if json {
+                json_holds_faults_and_no(&stdout, stretch, "partly escaped");
+            }
+        }
+    }
+    // Its twin, a plain value written the same way, is quoted.
+    let twin = format!("{}plainvalue", doubled_escapes("ab"));
+    let record = serde_json::json!({"$type": "lr/wide/v1", "a0": twin}).to_string();
+    let (_, stdout, stderr) = scanned_run(&scenario, &["put", "/tasks/w"], &record);
+    assert!(
+        format!("{stdout}{stderr}").contains("plainvalue"),
+        "{stdout}{stderr}"
+    );
+}

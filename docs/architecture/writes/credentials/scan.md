@@ -143,11 +143,12 @@ is, however long. A text that holds a JSON string escape is scanned a
 second time as its spaced copy, and a span found in
 the copy is cut from the text at the same bytes. A text that holds `\u` escapes behind
 an escaped backslash, as a refusal prints a value stored as
-`\\u0067\\u0068…`, is scanned a third time with each run of them
-written with one backslash and padded with spaces to the run's length
+`\\u0067\\u0068…`, is scanned a third time with each such escape
+written with one backslash, wherever it sits, and every other byte kept
 (`board_ops::gitleaks::halved_escapes`). gitleaks decodes `\u` escapes
-behind one or two backslashes but not four, and a span found in a run
-cuts the whole run from the text.
+behind one or two backslashes but not four. The copy has no padding, so
+a token with only some characters escaped reads as one word, and a span
+found in it cuts the bytes of the text it came from, each escape whole.
 
 A schema fault is read as the line its refusal prints, `at <pointer>:
 <fix>`, so a rule that needs the property's name before the value, such
@@ -162,8 +163,8 @@ stdout and stderr, whichever command refused, so a value clap quotes from
 missing path, `mount add`'s refusal of a directory that is no repository
 and a plugin's refusal of its input show `*` too. A JSON document is read
 string by string, keys included, and printed again in its layout. An
-object that holds a string `pointer` and a string `fix` is read as a
-schema fault, as above. When
+object that holds a string `pointer` and a string `fix` is also read as a
+schema fault, as above; every key and value it holds is scanned as well. When
 gitleaks cannot run, each word the prefilter `put::credential::prefilter`
 passes shows as `*` instead; the prefilter is a guess and misses shapes
 gitleaks finds, and it never decides whether a write is scanned.

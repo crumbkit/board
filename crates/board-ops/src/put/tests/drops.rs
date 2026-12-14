@@ -164,6 +164,29 @@ fn a_record_still_refused_after_a_drop_names_the_fields_dropped() {
 }
 
 #[test]
+fn a_refusal_of_several_lines_after_a_drop_puts_the_note_on_its_own_line_and_its_smallest_input_parses()
+ {
+    let scenario = questions();
+    let decision = json!({"$type": "lr/decision/v1", "decision": 5, "why": 6, "summary": "s"});
+    let message = put(&dropping(&scenario), "/d/a", &decision)
+        .unwrap_err()
+        .to_string();
+    let smallest = (message.lines())
+        .find_map(|line| line.trim_start().strip_prefix("smallest input: "))
+        .unwrap_or_else(|| panic!("{message}"));
+    let smallest: Value = serde_json::from_str(smallest).unwrap();
+    assert_eq!(smallest["$type"], "lr/decision/v1");
+    assert!(
+        message.lines().any(|line| line
+            == "  before the check, board put dropped /summary, which its type does not name"),
+        "{message}"
+    );
+    // Its admitted twin.
+    let fixed = json!({"$type": "lr/decision/v1", "decision": "d", "why": "w", "summary": "s"});
+    assert!(put(&dropping(&scenario), "/d/a", &fixed).is_ok());
+}
+
+#[test]
 fn a_new_put_in_its_types_folder_drops_as_a_put_at_a_path_does() {
     let scenario = questions();
     let question = json!({"$type": "lr/question/v1", "question": "Which?", "summary": "s"});

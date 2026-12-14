@@ -100,12 +100,9 @@ impl Schema {
     /// schema admits. A malformed reference at the first location is its
     /// own refusal. A record that passes costs no more than the check.
     pub fn validate(&self, record: &Value) -> Result<(), RecordError> {
-        let mut errors: Vec<ValidationError<'_>> = self.validator.iter_errors(record).collect();
-        if errors.is_empty() {
+        let Some((first, faults)) = self.faults(self.validator.iter_errors(record)) else {
             return Ok(());
-        }
-        errors.sort_by_cached_key(|error| error.instance_path().to_string());
-        let first = &errors[0];
+        };
         let pointer = first.instance_path().to_string();
         if let ValidationErrorKind::Format { format } = first.kind()
             && format == REFERENCE_FORMAT
@@ -115,10 +112,9 @@ impl Schema {
                 value: first.instance().clone().into_owned(),
             });
         }
-        let faults = self.faults(&errors);
         Err(RecordError::Invalid {
             pointer,
-            source: Box::new(errors.swap_remove(0).to_owned()),
+            source: Box::new(first.to_owned()),
             faults: Box::new(faults),
         })
     }

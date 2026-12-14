@@ -322,32 +322,37 @@ fn printed(bytes: &[u8]) -> Vec<Printed> {
     parts
 }
 
-/// Calls `each` on every string of `value`, keys included. An object
-/// holding a string `pointer` and a string `fix` is a schema fault, read as
-/// [`fault_texts`] reads one, with its other members read as any are.
+/// Calls `each` on every string of `value`, keys included, whatever the
+/// shape of the object that holds it. An object holding a string `pointer`
+/// and a string `fix` is a schema fault: its `pointer` and `fix` are read
+/// as [`fault_texts`] reads them, and every key, theirs included, and
+/// every other member is read as any is.
 fn value_texts(value: &mut Value, each: &mut dyn FnMut(&mut String)) {
     match value {
         Value::String(text) => each(text),
         Value::Array(items) => items.iter_mut().for_each(|item| value_texts(item, each)),
         Value::Object(members) => {
-            if let (Some(Value::String(pointer)), Some(Value::String(fix))) =
-                (members.get("pointer"), members.get("fix"))
+            let fault = matches!(
+                (members.get("pointer"), members.get("fix")),
+                (Some(Value::String(_)), Some(Value::String(_)))
+            );
+            for (key, mut member) in std::mem::take(members) {
+                let read = fault && (key == "pointer" || key == "fix");
+                let mut shown = key.clone();
+                each(&mut shown);
+                if !read {
+                    value_texts(&mut member, each);
+                }
+                members.insert(if read { key } else { shown }, member);
+            }
+            if fault
+                && let (Some(Value::String(pointer)), Some(Value::String(fix))) =
+                    (members.get("pointer"), members.get("fix"))
             {
                 let (mut pointer, mut fix) = (pointer.clone(), fix.clone());
                 fault_texts(&mut pointer, &mut fix, each);
                 members.insert("pointer".to_owned(), Value::String(pointer));
                 members.insert("fix".to_owned(), Value::String(fix));
-                for (key, member) in members.iter_mut() {
-                    if key != "pointer" && key != "fix" {
-                        value_texts(member, each);
-                    }
-                }
-                return;
-            }
-            for (mut key, mut member) in std::mem::take(members) {
-                each(&mut key);
-                value_texts(&mut member, each);
-                members.insert(key, member);
             }
         }
         _ => {}
