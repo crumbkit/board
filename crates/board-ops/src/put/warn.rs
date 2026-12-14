@@ -121,8 +121,9 @@ impl Board {
     }
 
     /// `error`, a refusal of a write that lands at the physical `file`, as
-    /// a warning, when its class warns and neither a strict put nor the
-    /// board's `refuse` list keeps it a refusal; otherwise `error`. The
+    /// a warning, when its class warns and neither a strict put, the
+    /// board's `refuse` list nor a `file` under `.board/` keeps it a
+    /// refusal; otherwise `error`. The
     /// warning shows each span gitleaks finds a credential in as `*`, as
     /// the refusal would (`Board::echoless`), so neither its message, its
     /// fields nor the task it files echoes one.
@@ -132,7 +133,11 @@ impl Board {
         file: &str,
         record_type: Option<RecordType>,
     ) -> Result<Warning, PutError> {
-        if !error.warns() || self.strict || self.config().refuses(error.code(), file) {
+        // Under `.board/`, a refusal keeps refusing, as it did before
+        // warnings: a schema, a plugin's manifest or the configuration that
+        // does not read would turn off checks or keep the board shut.
+        let own = file == ".board" || file.starts_with(".board/");
+        if !error.warns() || own || self.strict || self.config().refuses(error.code(), file) {
             return Err(error);
         }
         let mut warning = Warning {

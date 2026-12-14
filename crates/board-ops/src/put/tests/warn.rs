@@ -356,24 +356,27 @@ fn a_markdown_file_whose_frontmatter_fails_its_schema_is_written_with_a_warning(
 #[test]
 fn a_record_that_is_not_a_configuration_is_refused_at_the_configurations_path_and_a_configuration_is_written()
  {
-    for (record, case) in [
+    for (record, code, case) in [
         (
             r#"{"plugins": ["tasks"]}"#,
-            "no $type, which warns elsewhere",
+            Code::PutInvalid,
+            "no $type, which warns outside .board/",
         ),
         (
             r#"{"$type": "lr/none/v1", "plugins": ["tasks"]}"#,
-            "a type with no schema, which warns elsewhere",
+            Code::RecordUnknownType,
+            "a type with no schema, which warns outside .board/",
         ),
         (
             r#"{"$type": "lr/task/v1", "title": "t"}"#,
+            Code::ConfigInvalid,
             "a record its schema admits, which Board 0.2.0 wrote",
         ),
     ] {
         let scenario = tasked();
         let before = file(&scenario, ".board/board.json");
         let refused = put(&scenario, "/.board/board", record).unwrap_err();
-        assert_eq!(refused.code(), Code::ConfigInvalid, "{case}");
+        assert_eq!(refused.code(), code, "{case}");
         assert_eq!(file(&scenario, ".board/board.json"), before, "{case}");
         assert!(
             crate::Board::open(scenario.workdir(), None).is_ok(),
@@ -472,4 +475,24 @@ fn entries(text: &str) -> String {
         .filter(|line| line.starts_with("- `"))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[test]
+fn a_put_under_the_boards_own_folder_keeps_each_refusal_that_warns_elsewhere() {
+    for (at, record) in [
+        ("/.board/types/demo/note/v1.schema", r#"{"type": 5}"#),
+        ("/.board/types/board/x/v1.schema", r#"{"type": "object"}"#),
+        ("/.board/plugins/evil/plugin", r#"{"name": 5}"#),
+        ("/.board/notes/a", r#"{"$type": "lr/none/v1"}"#),
+    ] {
+        let scenario = tasked();
+        let refused = put(&scenario, at, record).unwrap_err();
+        assert!(
+            matches!(refused, PutError::Record { .. }),
+            "{at}: {refused}"
+        );
+        let physical = format!("{}.json", &at[1..]);
+        assert_eq!(file(&scenario, &physical), None, "{at}");
+        assert_eq!(commits(&scenario), 0, "{at}");
+    }
 }
