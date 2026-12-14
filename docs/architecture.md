@@ -240,7 +240,7 @@ holding both `record` and `text`, or neither and no `remove`, is `board::put::in
 record line at a schema's path, such as `/.board/types/lr/note/v1.schema`,
 takes no expect and is checked first: its type must be outside the reserved
 `board` namespace, its schema must be JSON that compiles, and a schema that
-differs from the one the board holds replaces it with the warning
+differs from the one the board holds is
 `board::schema::differs`; an equal schema
 is committed if HEAD lacks it, unless a symlink holds it. Every line is checked against one snapshot of
 the working tree, and every expect is compared before any write; two
@@ -250,7 +250,8 @@ whole batch, listing each failing line with its code, as
 only warns is written. A line may hold `"strict": true`, which refuses it
 where Board would write it with a warning. Writes go in input
 order, then one commit for each 10,000 lines; a part refused leaves the
-parts before it committed, and `put --strict` refuses a longer batch.
+parts before it committed, and its refusal names the lines written. `put
+--strict` refuses a longer batch.
 
 The report is `board/put-report/v3`, whose `data` holds `writes`, each with its Location, display
 path, `previous` blob (null for a new file), `blob` and `warnings` (each

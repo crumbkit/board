@@ -141,14 +141,18 @@ refuses, or warns. These checks warn:
   (`board::plugin::bad_manifest`, the `board::repo::` record codes);
 - a Markdown file whose frontmatter fails as a record does, and text holding
   NUL (`board::put::nul`).
-- a batch's schema line that differs from the board's copy, which it
-  replaces (`board::schema::differs`), unless a newer Board stamped that copy;
 - a `--var` that names no placeholder of the folder (`board::put::var_unused`),
   and a `--bulk` reason no trailer can hold, which is left off the commit
   (`board::put::bulk_reason`); neither files a task, since no record is wrong.
 
 `board::put::var_unused` is matched against a `refuse` entry's `paths` by
 the folder, and `board::put::bulk_reason` only by an entry with no `paths`.
+
+Each of these still refuses for a file under `.board/`, and for a record
+whose `$type` a command-line put's drops would remove. A warning's message
+and fields, and the task entry it files, show each span gitleaks finds a
+credential in as `*`, as a refusal does. A file at a task's path that is
+not a task is left as it is, and the warning names no task.
 
 A plugin call that finds the board lacks a schema the plugin ships, or holds
 a different copy, runs and warns with `board::plugin::schema_missing` or
