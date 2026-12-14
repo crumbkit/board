@@ -408,6 +408,12 @@ fn a_path_holding_no_task_is_refused_a_task_failing_its_schema_warns_and_a_task_
         warnings.starts_with("warning: board::record::invalid: ") && warnings.contains("/repeat"),
         "{warnings}"
     );
+    let listed = &document["data"]["warnings"];
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{document}");
+    assert!(
+        warnings.contains(listed[0].as_str().unwrap()),
+        "the JSON report and stderr carry the same warning: {document}"
+    );
     assert_ne!(tasks.read("tasks/fortnightly.md"), before);
     assert!(tasks.call("done", &["--path", "/tasks/real.md"]).is_ok());
 }

@@ -155,69 +155,16 @@ broken one is `plugin::bad_manifest`. Any other `board/*` type is
 
 ### Typed references
 
-A schema marks a string as a reference with `"format": "board-ref"`, and may
-name the types it accepts with `"x-board-type"` (a string or a list of exact
-`$type` values). A reference is an absolute logical path, read in the referring
-record's board. A `#` fragment after the path is kept in the record and
-dropped when the reference resolves, as in a Markdown link. Board finds references through `properties`,
-`patternProperties`, `additionalProperties`, `items`, `prefixItems`, `allOf`
-and local `$ref`. A schema that marks one under any other keyword that
-applies subschemas, or behind a `$dynamicRef`, is `schema::invalid`.
-[records/shapes.md](architecture/records/shapes.md) gives the shape every
-record schema keeps. A record in a mount names a target outside the mount
-through a foreign ref ([records/foreign.md](architecture/records/foreign.md)).
-A string that is not a logical path is
-`ref::malformed`. `check` reports the first failing reference in document
-order: `ref::dangling`, or,
-when the schema names types, `ref::wrong_type` for anything but a record of one
-of them. Without `x-board-type`, a reference may reach any entry, such as a
-Markdown file.
-
-A file ending `.md` is Markdown, and each of its links that names a board path
-is a reference. CommonMark decides what a link is: inline, reference and image
-links count, even in a footnote, and text in code or HTML does not. An
-autolink, a link with a URL scheme or starting `//`, and a fragment alone name
-no board path. Each segment is percent-decoded, so `%2e%2e` is `..`. A
-link is then read against the file's path as RFC 3986 5.2 reads a URL
-path: from the root when it starts `/`, else from the file's directory, with
-`.` and `..` removed and `..` stopping at the root. The query and fragment are
-ignored, and a final `.json` is dropped, so `../tasks/a.json` reaches
-`/tasks/a`. A link that is then not a logical path, or has a segment
-decoding to `/`, names nothing. `refs` lists each link as written. A link to
-nothing degrades the file with `ref::dangling`, as a reference does a record.
-
-A capability's input schema marks a string property as a path with
-`"format": "board-path"`. `board call` reads such a flag's value as a path
-argument is read, relative to the prefix, before it validates the input; a
-value that is not then a logical path is sent as given. JSON on stdin is
-sent as given. The format means nothing anywhere else, such as in a record.
-
-A mounted board's schemas are untrusted. Board never fetches a remote `$ref`,
-and runs `pattern` on a linear-time regex engine. A schema is `schema::invalid`
-when one record location would expand to more than 256 subschemas through
-`allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else`, `dependentSchemas`,
-`$ref` and `$dynamicRef`, or when a `$ref` or `$dynamicRef` is not `#` or a
-JSON pointer into the schema.
+A schema marks a string as a reference with `"format": "board-ref"`, and a
+reference is an absolute logical path; each link in a Markdown file is one
+too. [records/typed-references.md](architecture/records/typed-references.md)
+says how Board finds, reads and checks them.
 
 ### Canonical form
 
-Every file Board writes is canonical: keys sorted by code point, two-space
-indentation, one key or array element per line, empty `{}` and `[]` on one
-line, `\n` endings, one trailing newline and no byte-order mark. Strings are
-escaped as RFC 8785 (JCS) escapes them: only `"`, `\` and control characters.
-JCS sorts keys by UTF-16 unit instead of code point. Numbers print as
-`serde_json` prints them: an integer as an integer, and any other number as the
-shortest decimal that reads back to the same double, so `1e2` becomes `100.0`.
-When a double lies exactly halfway between two equally short decimals, either
-is read and `serde_json`'s choice is written.
-Board reads any valid JSON; only `put` rewrites a file into canonical form. One
-key per line lets git's line merge combine most concurrent edits.
-
-Mergiraf is the recommended merge driver for the rest. Board ships no
-configuration for it. A user adds `*.json merge=mergiraf` to `.gitattributes`
-and sets git's `merge.mergiraf.driver` to
-`mergiraf merge --git %O %A %B -s %S -x %X -y %Y -p %P -l %L`. A merged file
-may not be canonical until the next `put`.
+Every file `put` writes is canonical JSON, with one key per line so git's
+line merge combines most concurrent edits.
+[records/canonical.md](architecture/records/canonical.md) gives the form.
 
 ## Paths, links and mounts
 

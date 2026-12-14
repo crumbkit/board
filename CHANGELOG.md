@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A put at `/.board/board` refuses with `board::config::invalid` unless the
+  record is a configuration Board reads, whatever its `$type`. Board 0.2.0
+  let a record of a user type that its schema admits replace
+  `.board/board.json`, after which the board refused every command.
+- `board call --json` lists the call's warnings in `data.warnings` of
+  `board/call-report/v2`, as well as on stderr.
 - `board put`, `put --batch`, `put --file` and a plugin's `board.put` now
   write a record that fails a check whose class warns, and return a warning,
   where they used to refuse it. These checks change from refusing to

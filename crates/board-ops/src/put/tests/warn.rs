@@ -352,3 +352,63 @@ fn a_markdown_file_whose_frontmatter_fails_its_schema_is_written_with_a_warning(
     assert_eq!(report.writes[0].warnings[0].code, Code::RecordInvalid);
     assert_eq!(file(&scenario, "notes/a.md").unwrap(), text.as_bytes());
 }
+
+#[test]
+fn a_record_that_is_not_a_configuration_is_refused_at_the_configurations_path_and_a_configuration_is_written()
+ {
+    for (record, case) in [
+        (
+            r#"{"plugins": ["tasks"]}"#,
+            "no $type, which warns elsewhere",
+        ),
+        (
+            r#"{"$type": "lr/none/v1", "plugins": ["tasks"]}"#,
+            "a type with no schema, which warns elsewhere",
+        ),
+        (
+            r#"{"$type": "lr/task/v1", "title": "t"}"#,
+            "a record its schema admits, which Board 0.2.0 wrote",
+        ),
+    ] {
+        let scenario = tasked();
+        let before = file(&scenario, ".board/board.json");
+        let refused = put(&scenario, "/.board/board", record).unwrap_err();
+        assert_eq!(refused.code(), Code::ConfigInvalid, "{case}");
+        assert_eq!(file(&scenario, ".board/board.json"), before, "{case}");
+        assert!(
+            crate::Board::open(scenario.workdir(), None).is_ok(),
+            "{case}: the board still opens"
+        );
+    }
+    let scenario = tasked();
+    let config = r#"{"$type": "board/config/v2", "commit_on_put": false, "refuse": []}"#;
+    let report = put(&scenario, "/.board/board", config).unwrap();
+    assert_eq!(report.writes[0].warnings, []);
+    assert!(crate::Board::open(scenario.workdir(), None).is_ok());
+}
+
+#[test]
+fn a_warned_write_keeps_what_a_person_added_to_its_task_and_updates_only_the_list() {
+    let scenario = tasked();
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    put(&scenario, "/notes/a", invalid).unwrap();
+    let name = "board-record-invalid-lr-task-v1.md";
+    let filed = task_text(&scenario, name);
+    let (frontmatter, prose) = filed.split_at(filed.find("\n---\n").unwrap() + 5);
+    let noted = format!("{frontmatter}A note above the list.\n{prose}\nA note below it.\n");
+    scenario.write(&format!("tasks/{name}"), Item::File(&noted));
+    put(&scenario, "/notes/b", invalid).unwrap();
+    let text = task_text(&scenario, name);
+    assert!(text.contains("A note above the list.\n"), "{text}");
+    assert!(text.contains("\nA note below it.\n"), "{text}");
+    assert!(
+        text.contains("- `/notes/a`: ") && text.contains("- `/notes/b`: "),
+        "{text}"
+    );
+    assert_eq!(text.matches("To fix each").count(), 1, "{text}");
+    assert_eq!(
+        text.matches("Board wrote these records").count(),
+        1,
+        "{text}"
+    );
+}

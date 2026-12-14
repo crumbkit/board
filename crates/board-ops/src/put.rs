@@ -15,7 +15,7 @@ use board_tree::{
 };
 use board_validate::Schema;
 
-use crate::board::{Board, OpenError};
+use crate::board::{Board, Config, OpenError};
 use crate::check::{CheckError, Detail, Failed, Tally, follow, unresolved};
 use crate::guard::{Change, EffectError, Shape};
 use crate::refs::RefsError;
@@ -236,6 +236,11 @@ impl Board {
                 }
             }
         };
+        // Whatever its `$type`, a record at the configuration's path must
+        // be one, or the board could not open again.
+        if target.path == crate::id::CONFIG_FILE && !Config::holds(&admitted.value) {
+            return Err(refuse(Refused::Fault(Fault::Code(Code::ConfigInvalid))));
+        }
         let canonical = canonical_json(&admitted.value).into_bytes();
         let change = Change::Put(&admitted, Shape::Record);
         self.gate(&target, change)?;

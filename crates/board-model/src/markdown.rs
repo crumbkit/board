@@ -1,5 +1,5 @@
-//! Links in Markdown files, which are references (docs/architecture.md,
-//! Typed references).
+//! Links in Markdown files, which are references
+//! (docs/architecture/records/typed-references.md).
 
 use percent_encoding::percent_decode_str;
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};

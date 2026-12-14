@@ -1,6 +1,6 @@
 # Record shapes
 
-This file holds detail for docs/architecture.md, under Typed references. It
+This file holds detail for docs/architecture/records/typed-references.md. It
 lists the shape every record schema keeps, and what a writer of references
 needs to know.
 

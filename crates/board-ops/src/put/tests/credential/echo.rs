@@ -231,3 +231,33 @@ fn a_schema_refusal_of_an_escaped_token_shows_nothing_gitleaks_flags_and_a_long_
     assert!(shown(&plain).contains(long), "{}", shown(&plain));
     assert!(!scenario.workdir().join("notes").exists());
 }
+
+#[test]
+fn a_bulk_reason_holding_a_token_warns_with_a_star_and_a_plain_one_is_quoted() {
+    let (scenario, token) = (probing(), secret());
+    let mut board = scanned(&scenario);
+    board.mark_bulk_reason(&format!("{token}\nline")).unwrap();
+    let report = board
+        .put(&path("/notes/p"), Expect::Any, probe(&json!({})).as_bytes())
+        .unwrap();
+    let warning = &report.writes[0].warnings[0];
+    assert_eq!(warning.code, Code::PutBulkReason);
+    assert!(!warning.message.contains(&token), "{}", warning.message);
+    assert!(warning.message.contains('*'), "{}", warning.message);
+    let mut strict = scanned(&scenario);
+    strict.put_strictly();
+    let refused = strict
+        .mark_bulk_reason(&format!("{token}\nline"))
+        .unwrap_err();
+    assert!(!shown(&refused).contains(&token), "{}", shown(&refused));
+    let mut plain = scanned(&scenario);
+    plain.mark_bulk_reason("plain\nline").unwrap();
+    let report = plain
+        .put(&path("/notes/q"), Expect::Any, probe(&json!({})).as_bytes())
+        .unwrap();
+    assert!(
+        report.writes[0].warnings[0].message.contains("plain"),
+        "{:?}",
+        report.writes[0].warnings
+    );
+}

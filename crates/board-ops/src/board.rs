@@ -110,6 +110,14 @@ impl Config {
         })
     }
 
+    /// Whether `value` is a configuration Board reads: a
+    /// `board/config/v1` or `board/config/v2` record that
+    /// [`Config::from_value`] admits.
+    pub(crate) fn holds(value: &Value) -> bool {
+        (value.get("$type").and_then(Value::as_str)).is_some_and(board_model::is_config_type)
+            && Self::from_value(value).is_some()
+    }
+
     /// The configuration a parsed `board/config/v1` or `board/config/v2`
     /// record holds. A plugin enabled twice is refused, and so is a
     /// `refuse` list in a v1 record.

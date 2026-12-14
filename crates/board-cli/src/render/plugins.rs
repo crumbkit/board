@@ -327,12 +327,14 @@ fn env(capability: &Capability) -> Option<Vec<String>> {
     })
 }
 
-/// `call`: the output as canonical JSON, and as `data` with `--json`.
+/// `call`: the output as canonical JSON, and as `data` with `--json`,
+/// where `warnings` lists each warning the call printed on stderr.
 pub(crate) fn call(printer: Printer, report: &CallReport) -> Output {
     let value = json!({
         "plugin": report.plugin,
         "capability": report.capability,
         "output": report.output,
+        "warnings": report.warnings,
     });
     let answer = Prose::new(Said::new(
         value,

@@ -538,7 +538,7 @@ fn call_json_wraps_the_output_in_a_call_report() {
         report,
         serde_json::json!({
             "schema": "board/call-report/v2",
-            "data": {"plugin": "tasks", "capability": "due", "output": {"count": 2}},
+            "data": {"plugin": "tasks", "capability": "due", "output": {"count": 2}, "warnings": []},
             "failures": []
         })
     );
@@ -738,6 +738,12 @@ fn a_call_beside_a_differing_schema_warns_to_enable_again_which_replaces_it() {
     let warned = call(&board, &data, &["--json", "call", "tasks.due"], "{}");
     assert_eq!(warned.code, 0, "{}", text(&warned.stderr));
     let warning = text(&warned.stderr);
+    let listed = json(&warned)["data"]["warnings"].clone();
+    assert_eq!(
+        format!("warning: {}\n", listed[0].as_str().unwrap_or_default()),
+        warning,
+        "the JSON report lists the warning stderr prints"
+    );
     assert!(
         warning.starts_with("warning: board::plugin::schema_differs: ")
             && warning.contains("`board plugin enable tasks`"),

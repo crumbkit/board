@@ -86,7 +86,18 @@ impl Board {
     pub fn mark_bulk_reason(&mut self, reason: &str) -> Result<(), PutError> {
         match Bulk::new(reason) {
             Ok(bulk) => self.mark_bulk(bulk),
-            Err(error) => self.bulk_warning = Some(self.warned(error, "", None)?),
+            Err(error) => {
+                // The reason is left off the commit, so no scan reads it:
+                // the warning, and a strict refusal, show a credential in it
+                // as `*`, as a refusal does.
+                let mut warning =
+                    (self.warned(error, "", None)).map_err(|error| self.echoless(error))?;
+                let shown = self.echoless(PutError::BulkReason {
+                    reason: reason.to_owned(),
+                });
+                (warning.message, warning.fields) = (shown.to_string(), shown.fields());
+                self.bulk_warning = Some(warning);
+            }
         }
         Ok(())
     }
@@ -207,9 +218,9 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
         .and_then(|value| value.as_object().cloned())
         .unwrap_or_else(|| new_task(first));
     record.insert("status".to_owned(), json!("open"));
-    let (mut entries, mut more) = held
-        .and_then(frontmatter_prose)
-        .map_or_else(Default::default, entries_in);
+    let held_prose = held.and_then(frontmatter_prose).unwrap_or_default();
+    let (before, list, after) = list_in(held_prose);
+    let (mut entries, mut more) = entries_in(list);
     for (path, warning) in listed {
         let path = path.to_string();
         let message = warning.message.replace('\n', " ");
@@ -221,10 +232,8 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
             more += 1;
         }
     }
-    let mut prose = format!(
-        "\nBoard wrote these records although they fail `{}`.\n\n",
-        first.code
-    );
+    let mut prose = before.to_owned();
+    let _ = write!(prose, "\n{LIST_START} `{}`.\n\n", first.code);
     for (path, message) in &entries {
         let _ = writeln!(prose, "- `{path}`: {message}");
     }
@@ -239,7 +248,31 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
             ..first.fields.clone()
         })
     );
+    prose.push_str(after);
     Some(render_frontmatter(&record, &prose))
+}
+
+/// The line that starts a task's list of paths.
+const LIST_START: &str = "Board wrote these records although they fail";
+
+/// The line that ends a task's list, after which a person's text follows.
+const LIST_END: &str = "\nTo fix each: ";
+
+/// `prose` split into what comes before its list of paths, the list from
+/// its first line through its "To fix each" line, and what comes after,
+/// so a warned write rewrites only the list. Prose with no list is all
+/// before it.
+fn list_in(prose: &str) -> (&str, &str, &str) {
+    let Some(start) = prose.find(&format!("\n{LIST_START}")) else {
+        return (prose, "", "");
+    };
+    let end = (prose[start..].find(LIST_END))
+        .and_then(|at| {
+            let line = start + at + LIST_END.len();
+            prose[line..].find('\n').map(|eol| line + eol + 1)
+        })
+        .unwrap_or(prose.len());
+    (&prose[..start], &prose[start..end], &prose[end..])
 }
 
 /// The frontmatter of a new task for `warning`.
