@@ -3,8 +3,9 @@
 //! commit a user's setting hides, commit names, paths of renamed and
 //! empty files, a branch rebased past commits the target already has, a
 //! new branch built on commits a stale tracking ref holds, a fetch mirror
-//! of the target, replaced commits and a remote whose name starts with
-//! another's.
+//! of the target, replaced commits, a remote whose name starts with
+//! another's, a tag that points at another tag, a log output encoding
+//! other than UTF-8 and a merge of a signed tag.
 
 use super::*;
 
@@ -403,4 +404,144 @@ fn only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target() {
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
     assert_eq!(machine.listed(), 1);
+}
+
+/// Tags `target` as `name` with `message` by `tagger`, letting a tag point
+/// at another tag; the tag object's SHA.
+fn tag(machine: &Machine, name: &str, target: &str, message: &str, tagger: &str) -> String {
+    let who = format!("user.email={tagger}");
+    machine.git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        &who,
+        "-c",
+        "advice.nestedTag=false",
+        "tag",
+        "-a",
+        name,
+        "-m",
+        message,
+        target,
+    ]);
+    machine.git(&["rev-parse", &format!("refs/tags/{name}")])
+}
+
+/// The hook, run as git runs it for a push of the new tag `name` at `sha`.
+fn push_tag(machine: &Machine, name: &str, sha: &str) -> Ran {
+    let line = format!("refs/tags/{name} {sha} refs/tags/{name} {ZERO}\n");
+    machine.run(PRE_PUSH, &["origin", GITHUB], &line)
+}
+
+#[test]
+fn a_tag_that_points_at_a_tag_has_every_tag_in_its_chain_checked_and_a_clean_chain_passes() {
+    for (message, tagger, refuses) in [
+        ("Mention acme-123", "a@example.com", true),
+        ("Release one", "dev@acme-789.example", true),
+        ("Release one", "a@example.com", false),
+    ] {
+        let machine = Machine::new();
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let inner = tag(&machine, "inner", &head, message, tagger);
+        let middle = tag(&machine, "middle", &inner, "Release", "a@example.com");
+        let outer = tag(&machine, "outer", &middle, "Release", "a@example.com");
+        let ran = push_tag(&machine, "outer", &outer);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{message} by {tagger}: {ran:?}"
+        );
+        if refuses {
+            let said = text(&ran.stderr);
+            assert!(said.contains("acme-"), "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_tag_chain_deeper_than_the_hook_reads_is_refused_and_says_why() {
+    let machine = Machine::new();
+    let mut sha = machine.git(&["rev-parse", "HEAD"]);
+    for depth in 0..11 {
+        sha = tag(
+            &machine,
+            &format!("t{depth}"),
+            &sha,
+            "Release",
+            "a@example.com",
+        );
+    }
+    let refused = push_tag(&machine, "t10", &sha);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        text(&refused.stderr).contains("more than 10 tags"),
+        "{refused:?}"
+    );
+    let passed = push_tag(&machine, "t9", &machine.git(&["rev-parse", "refs/tags/t9"]));
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_refused_author_is_refused_whatever_log_output_encoding_git_is_given_and_a_clean_one_passes() {
+    for (author, refuses) in [("dev@acme-789.example", true), ("a@example.com", false)] {
+        // git hands a hook the settings of `git -c` in this variable.
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Add a file", author);
+        let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+        let with = [("GIT_CONFIG_PARAMETERS", "'i18n.logOutputEncoding'='UTF-16'")];
+        let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &with);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "git -c, {author}: {ran:?}"
+        );
+        machine.git(&["config", "i18n.logOutputEncoding", "UTF-16"]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "repository config, {author}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_merge_of_a_signed_tag_has_its_mergetag_tagger_checked_and_a_clean_one_passes() {
+    for (tagger, refuses) in [("dev@acme-789.example", true), ("a@example.com", false)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let main = machine.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        machine.git(&["checkout", "-qb", "side"]);
+        let side = machine.commit("s.txt", "fine\n", "Add a side file", "a@example.com");
+        // git copies a tag into a merge's mergetag header when the tag
+        // holds a signature block; it does not verify the signature.
+        let signed =
+            "Release\n-----BEGIN PGP SIGNATURE-----\n\nnot checked\n-----END PGP SIGNATURE-----\n";
+        tag(&machine, "v1", &side, signed, tagger);
+        machine.git(&["checkout", "-q", &main]);
+        let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+        machine.git(
+            &[
+                &who[..],
+                &["merge", "-q", "--no-ff", "-m", "Merge v1", "v1"],
+            ]
+            .concat(),
+        );
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let merge = machine.git(&["cat-file", "commit", &head]);
+        assert!(
+            merge.contains(&format!("mergetag object {side}")),
+            "{merge}"
+        );
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{tagger}: {ran:?}"
+        );
+        if refuses {
+            assert!(text(&ran.stderr).contains("acme-789"), "{ran:?}");
+        }
+    }
 }
