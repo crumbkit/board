@@ -677,28 +677,26 @@ fn a_schema_line_that_does_not_compile_or_carries_an_expect_is_refused_and_its_t
 }
 
 #[test]
-fn a_different_schema_replaces_the_boards_with_a_warning_and_its_records_are_checked_against_it() {
+fn a_different_schema_is_refused_and_the_boards_copy_is_kept_whoever_writes_it() {
     let scenario = committing();
-    scenario.write(NOTE_SCHEMA_PATH, Item::File(r#"{ "type": "object" }"#));
-    let other = r#"{"type": "object", "required": ["x"]}"#;
-    let input = schema_line(None, other) + &line("/notes/a", None, NOTE);
-    let report = batch(&scenario, &input).unwrap();
-    let codes: Vec<Vec<Code>> = (report.writes.iter())
-        .map(|written| {
-            written
-                .warnings
-                .iter()
-                .map(|warning| warning.code)
-                .collect()
-        })
-        .collect();
-    assert_eq!(
-        codes,
-        [vec![Code::SchemaDiffers], vec![Code::RecordInvalid]],
-        "the schema warns, and the note it now refuses warns too"
-    );
-    assert_eq!(file(&scenario, NOTE_SCHEMA_PATH).unwrap(), canonical(other));
-    assert!(file(&scenario, "notes/a.json").is_some());
+    let held = r#"{ "type": "object" }"#;
+    scenario.write(NOTE_SCHEMA_PATH, Item::File(held));
+    // A replacement a newer Board seems to have stamped, which `board
+    // plugin enable` could not write over.
+    for other in [
+        r#"{"type": "object", "required": ["x"]}"#,
+        r#"{"type": "object", "required": ["y"], "x-board-release": "999.0.0"}"#,
+    ] {
+        let input = schema_line(None, other) + &line("/notes/a", None, NOTE);
+        let (_, refusals) = refused(batch(&scenario, &input));
+        assert_eq!(refusals, [(1, Code::SchemaDiffers)], "{other}");
+        assert_eq!(file(&scenario, NOTE_SCHEMA_PATH).unwrap(), held.as_bytes());
+        assert!(file(&scenario, "notes/a.json").is_none());
+    }
+    // The same schema with a stamp is the board's: its copy is kept.
+    let stamped = schema_line(None, r#"{"type": "object", "x-board-release": "999.0.0"}"#);
+    batch(&scenario, &stamped).unwrap();
+    assert_eq!(file(&scenario, NOTE_SCHEMA_PATH).unwrap(), held.as_bytes());
 }
 
 #[test]

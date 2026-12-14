@@ -14,7 +14,6 @@ use serde_json::{Map, Value, json};
 use super::{Expect, Prepared, PutError, Refused, Schemas, credential};
 use crate::board::Board;
 use crate::put::Bulk;
-use crate::types::TypeError;
 use crate::verdict::{Fault, SchemaFound};
 
 /// The type of the task a warned write files.
@@ -80,7 +79,6 @@ impl PutError {
         match self {
             Self::Record { refused, .. } => refused.warns(),
             Self::Nul { .. } | Self::VarUnused { .. } | Self::BulkReason { .. } => true,
-            Self::Type(error) => matches!(**error, TypeError::Differs { .. }),
             _ => false,
         }
     }

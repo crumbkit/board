@@ -528,7 +528,7 @@ impl Board {
                 ),
             });
         }
-        let (mut prepared, compiled, differs) = Self::prepare_type(
+        let (prepared, compiled, differs) = Self::prepare_type(
             lock,
             (view, Schemas::reader(&mut schemas.reader, self)),
             &record_type,
@@ -539,14 +539,11 @@ impl Board {
             TypeError::Put(error) => shown_as(error, shown),
             error => PutError::Type(Box::new(error)),
         })?;
-        // A schema that differs from the board's replaces it, with a
-        // warning, since a record the new schema refuses only warns.
-        if differs && let Some(prepared) = &mut prepared {
-            let differs = PutError::Type(Box::new(TypeError::Differs {
-                record_type: record_type.clone(),
-            }));
-            let warning = self.warned(differs, &prepared.target.path, Some(record_type.clone()))?;
-            prepared.warnings.push(warning);
+        // A schema that differs from the board's is refused, as it was
+        // before warnings: whoever sends the line, a plugin included,
+        // cannot replace a schema the board holds.
+        if differs {
+            return Err(PutError::Type(Box::new(TypeError::Differs { record_type })));
         }
         if let Some(prepared) = &prepared {
             let change = Change::Put(&prepared.admitted, Shape::Schema);
