@@ -21,7 +21,7 @@ IFS_was=$IFS
 refs=$(mktemp) || exit 1
 text=$(mktemp) || exit 1
 held=$(mktemp) || exit 1
-trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$held"' EXIT
+trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$held"' EXIT
 cat > "$refs"
 
 # `?` when the text mentions GitHub, so it may name a repository this
@@ -116,13 +116,21 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       exit 1
     fi
   done
-  # The remotes whose refs hold what the push target already has: each
-  # remote whose fetch URL and every push URL name the target, whether git
-  # pushes to a remote or to a URL. git updates a remote's tracking refs
-  # when it pushes to the remote's push URL, so a remote that fetches from
-  # the target but pushes elsewhere holds refs the target never received.
-  known=
-  for name in $(git remote); do
+  # git reads every commit and object below as itself: `git replace`
+  # changes what git log shows, but a push sends the original objects.
+  # The checkout's own hook still runs with the environment git gave it.
+  #
+  # The tracking refs that hold what the push target already has, written
+  # to $text.known as `^<ref>` lines for --stdin: the refs of each remote
+  # whose fetch URL and every push URL name the target, whether git pushes
+  # to a remote or to a URL. git updates a remote's tracking refs when it
+  # pushes to the remote's push URL, so a remote that fetches from the
+  # target but pushes elsewhere holds refs the target never received. A
+  # ref that also lies under a longer remote name, such as `origin/fork`
+  # beside `origin`, may be that remote's, so it is left out and checked.
+  remotes=$(git remote)
+  : > "$text.known"
+  for name in $remotes; do
     urls=$(git remote get-url --all "$name" && git remote get-url --push --all "$name") || continue
     target=1
     IFS=$newline
@@ -131,7 +139,15 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       [ "$(destination "$each")" = "$to" ] || target=
     done
     IFS=$IFS_was
-    [ -z "$target" ] || known="$known --remotes=$name"
+    [ -n "$target" ] || continue
+    git for-each-ref --format='%(refname)' "refs/remotes/$name/" > "$text.refs" || exit 1
+    while read -r ref; do
+      for other in $remotes; do
+        [ "${#other}" -gt "${#name}" ] || continue
+        case $ref in "refs/remotes/$other/"*) continue 2 ;; esac
+      done
+      printf '^%s\n' "$ref"
+    done < "$text.refs" >> "$text.known"
   done
   # The commits the target holds: its own branches and tags, read with
   # ls-remote at most once per push, written to $held as `^<sha>` lines
@@ -140,16 +156,21 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # only the target's own list can leave a commit out of the check. Only
   # branches and tags count: a host such as GitHub lists other refs, such
   # as refs/pull/*, to ls-remote but hides them from a push, which then
-  # sends what only they hold. When the list cannot be read, held_read
-  # stays empty and the caller checks the whole range.
+  # sends what only they hold. The patterns stand in for --heads, which
+  # newer git calls --branches and may drop. ls-remote rewrites the URL
+  # with url.<base>.insteadOf, which can name a fetch mirror that holds
+  # commits the target dropped, so the target is asked only when no
+  # rewrite applies. When the list cannot be read or is not the target's,
+  # held_read stays empty and the caller checks the whole range.
   listed=
   held_read=
   read_held() {
     [ -z "$listed" ] || return 0
     listed=1
-    if git ls-remote --heads --tags "$url" < /dev/null > "$text.refs" 2> /dev/null; then
+    [ "$(git ls-remote --get-url "$url" 2> /dev/null)" = "$url" ] || return 0
+    if git ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$text.refs" 2> /dev/null; then
       awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | sort -u |
-        git cat-file --batch-check='%(objecttype) %(objectname)' |
+        git --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' |
         awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
       held_read=1
     fi
@@ -159,8 +180,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # A deletion sends nothing.
     [ "$local_sha" = "$zero" ] && continue
     printf 'branch: %s\n' "${remote_ref#refs/heads/}" >> "$text"
-    if [ "$(git cat-file -t "$local_sha")" = tag ]; then
-      git cat-file tag "$local_sha" >> "$text" || exit 1
+    if [ "$(git --no-replace-objects cat-file -t "$local_sha")" = tag ]; then
+      git --no-replace-objects cat-file tag "$local_sha" >> "$text" || exit 1
     fi
     # A push of a new branch, or over a remote commit this checkout lacks,
     # sends the commits that the target's branches and tags do not hold.
@@ -169,12 +190,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # The remotes' tracking refs only decide whether to ask the target:
     # when leaving out what they hold would leave no commit out, the hook
     # makes no network call and checks the whole range.
-    if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
+    if [ "$remote_sha" = "$zero" ] || ! git --no-replace-objects cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
       set -- "$local_sha^{commit}"
-      if [ -n "$known" ]; then
-        # shellcheck disable=SC2086 # one argument per remote
-        narrow=$(git rev-list --count "$local_sha^{commit}" --not $known) || exit 1
-        whole=$(git rev-list --count "$local_sha^{commit}") || exit 1
+      if [ -s "$text.known" ]; then
+        narrow=$(git --no-replace-objects rev-list --count "$local_sha^{commit}" --stdin < "$text.known") || exit 1
+        whole=$(git --no-replace-objects rev-list --count "$local_sha^{commit}") || exit 1
         if [ "$narrow" != "$whole" ]; then
           read_held
           if [ -n "$held_read" ]; then
@@ -185,10 +205,9 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       fi
     else
       set -- "$remote_sha..$local_sha^{commit}"
-      if [ -n "$known" ]; then
-        # shellcheck disable=SC2086 # one argument per remote
-        narrow=$(git rev-list --count "$local_sha^{commit}" --not "$remote_sha" $known) || exit 1
-        wide=$(git rev-list --count "$remote_sha..$local_sha^{commit}") || exit 1
+      if [ -s "$text.known" ]; then
+        narrow=$(git --no-replace-objects rev-list --count "$local_sha^{commit}" "^$remote_sha" --stdin < "$text.known") || exit 1
+        wide=$(git --no-replace-objects rev-list --count "$remote_sha..$local_sha^{commit}") || exit 1
         if [ "$narrow" != "$wide" ]; then
           read_held
           if [ -n "$held_read" ]; then
@@ -198,7 +217,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         fi
       fi
     fi
-    git log --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
+    git --no-replace-objects log --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,
@@ -207,7 +226,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # new path is read from its +++ line, and the diff --git and diff --cc
     # headers hold the path of a new file that adds no line, such as an
     # empty one; core.quotePath=false prints a non-ASCII path as itself.
-    git -c core.quotePath=false log -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
+    git --no-replace-objects -c core.quotePath=false log -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
     grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
