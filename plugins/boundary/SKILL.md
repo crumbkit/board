@@ -78,7 +78,9 @@ cannot resolve or whose path is not `owner/repo`.
   NUL byte of a tag or a diff into `?`, and refuses a commit that holds
   one, which git log does not read past. When the stored read holds a
   line of another shape, or a commit holds a second `commit` header,
-  which git never writes, it refuses the push.
+  which git never writes and which could hide a mergetag's tagger, it
+  refuses the push. A header line with no value is read like any other
+  header.
 
   A new branch sends its history less what the target's branches and
   tags hold. An existing branch sends what the

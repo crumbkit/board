@@ -434,16 +434,18 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # shapes. An author or committer header becomes an `email: ` and a
     # `name: ` line. The tagger of a signed tag that a merge copies into
     # its mergetag header becomes a `tagger ` line, as in a tag object.
-    # Every other header line, the rest of a mergetag included, is printed
-    # after `header: `, so that no header can pass for one of those lines.
+    # Every other header line, the rest of a mergetag and a header line
+    # with no value included, is printed after `header: `, so that no
+    # header can pass for one of those lines.
     # Each message line is printed after `message: ` in place of the four
     # spaces git puts before it. A line
     # before the first `commit <name>` line, or of a shape git does not
     # print, refuses the push rather than reach the patterns unread. git
     # prints one `commit <name>` line for each commit it reads; a commit
     # can hold another such line among its headers, which git never
-    # writes, so a `commit <name>` line past the number of commits read
-    # refuses the push. A mergetag is held until the line after it, which
+    # writes and which could end a mergetag early and hide its tagger, so
+    # a `commit <name>` line past the number of commits read refuses the
+    # push. A mergetag is held until the line after it, which
     # may be the next commit's `commit <name>` line or the end of the read
     # when a commit ends at its last header, so both print it.
     #
@@ -520,7 +522,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       }
       $0 == "" { head = 0; next }
       /^(author|committer) / { armor = 0; ident($0); next }
-      /^mergetag / { merging = 1; armor = 0; print "header: " $0; next }
+      /^mergetag( |$)/ { merging = 1; armor = 0; print "header: " $0; next }
       /^gpgsig(-sha256)? / {
         armor = marker(substr($0, index($0, " ") + 1), "BEGIN")
         if (!armor) print "header: " $0
@@ -536,7 +538,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         print "header: " $0
         next
       }
-      /^[^ ]+ / { armor = 0; print "header: " $0; next }
+      /^[^ ]+( |$)/ { armor = 0; print "header: " $0; next }
       { stop(3) }
       END {
         if (stopped) exit stopped
@@ -546,7 +548,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     case $? in
       0) ;;
       4)
-        echo "pre-push: a pushed commit has a second \`commit\` header, which git never writes, so the push to $to was not checked and is refused" >&2
+        echo "pre-push: a pushed commit has a second \`commit\` header, which git never writes and which could hide a mergetag's tagger, so the push to $to was not checked and is refused" >&2
         exit 1
         ;;
       *)

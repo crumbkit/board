@@ -7,10 +7,10 @@
 //! another's, a tag that points at another tag, a log output encoding
 //! other than UTF-8, a commit whose encoding header misnames its bytes, a
 //! merge of a signed tag, a merge whose headers end at its mergetag, a
-//! second `commit` header, a pattern file in the shape the owner builds,
-//! environment variables and exported shell functions that change the
-//! tools the hook runs, NUL bytes, signature armor and a signal that ends
-//! the hook.
+//! second `commit` header, a header with no value, a pattern file in the
+//! shape the owner builds, environment variables and exported shell
+//! functions that change the tools the hook runs, NUL bytes, signature
+//! armor and a signal that ends the hook.
 
 use super::*;
 
@@ -960,10 +960,67 @@ fn refused_when_the_stored_read_is_edited(script: &str) {
     );
 }
 
+/// A commit by T whose headers hold `extra` after its committer line, with
+/// `message` as its message, written with git hash-object, which runs
+/// git's fsck checks on it.
+fn commit_with_header(machine: &Machine, extra: &str, message: &str) -> String {
+    let base = machine.base();
+    let tree = machine.git(&["rev-parse", &format!("{base}^{{tree}}")]);
+    let person = "T <a@example.com> 1700000000 +0000";
+    let object = format!(
+        "tree {tree}\nparent {base}\nauthor {person}\ncommitter {person}\n{extra}\n\n{message}\n"
+    );
+    let ran = machine.run(
+        "git",
+        &["hash-object", "-t", "commit", "-w", "--stdin"],
+        &object,
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    text(&ran.stdout).trim().to_owned()
+}
+
 #[test]
-fn a_stored_read_with_a_header_line_that_has_no_key_is_refused_and_a_plain_one_passes() {
+fn a_commit_with_a_header_line_that_has_no_value_is_read_like_any_other_header() {
     with_shaped_patterns(|| {
-        refused_when_the_stored_read_is_edited("/^tree /a\\\nnokey\n");
+        for (case, header, message, refuses) in [
+            ("a clean commit", "x-flag", "Clean change", false),
+            (
+                "a refused word in the message",
+                "x-flag",
+                "Clean zorblax",
+                true,
+            ),
+            (
+                "a refused word in the header",
+                "zorblax",
+                "Clean change",
+                true,
+            ),
+            (
+                "a refused tagger in a mergetag with no value",
+                "mergetag\n object {base}\n type commit\n tag v1\n \
+                 tagger Zed <z@work-corp.example> 1700000000 +0000\n \n release widgets",
+                "Merge v1",
+                true,
+            ),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let header = header.replace("{base}", &base);
+            let head = commit_with_header(&machine, &header, message);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{case}: {ran:?}"
+            );
+            if refuses {
+                assert!(
+                    text(&ran.stderr).contains("the boundary refused"),
+                    "{case}: {ran:?}"
+                );
+            }
+        }
     });
 }
 
