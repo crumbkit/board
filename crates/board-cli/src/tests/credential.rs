@@ -29,7 +29,7 @@ fn secret() -> String {
     clippy::disallowed_methods,
     reason = "the test finds the gitleaks it runs, as a person's shell would"
 )]
-fn gitleaks() -> OsString {
+pub(super) fn gitleaks() -> OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let found = std::env::split_paths(&path)
         .map(|directory| directory.join("gitleaks"))
@@ -372,3 +372,5 @@ fn a_put_with_no_cache_folder_is_refused_as_unscanned_and_its_twin_with_one_writ
     assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
     assert!(scenario.workdir().join("tasks/a.json").exists());
 }
+
+mod warned;

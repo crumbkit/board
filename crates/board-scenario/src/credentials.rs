@@ -185,3 +185,11 @@ fn missed() -> Vec<(&'static str, String)> {
         ),
     ]
 }
+
+/// The shapes the shared masker does not yet find once a schema message
+/// quotes them, escaping their backslashes and quotes again, in a refusal
+/// or a warning alike; the masker's hardening for escapes covers them.
+pub const ESCAPED_AGAIN: [&str; 2] = [
+    "a doubled \\u-escaped GitHub token",
+    "a generic key of 26 lower-case letters and digits",
+];

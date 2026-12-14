@@ -6,7 +6,7 @@
 //! scan lets the write through and only the warning could show it.
 
 use board_model::{Refusal, canonical_json, parse_json};
-use board_scenario::credentials::shapes;
+use board_scenario::credentials::{ESCAPED_AGAIN, shapes};
 use board_scenario::{Item, Scenario};
 use board_tree::LOCK_WAIT;
 use serde_json::{Value, json};
@@ -67,14 +67,6 @@ fn masked(value: &str, warning: &Warning) -> bool {
     let texts = texts(warning);
     texts.iter().all(|text| !text.contains(value)) && texts[0].contains('*')
 }
-
-/// The shapes the shared masker does not yet find once a schema message
-/// quotes them, escaping their backslashes and quotes again, in a refusal
-/// or a warning alike; the masker's hardening for escapes covers them.
-const ESCAPED_AGAIN: [&str; 2] = [
-    "a doubled \\u-escaped GitHub token",
-    "a generic key of 26 lower-case letters and digits",
-];
 
 #[test]
 fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
