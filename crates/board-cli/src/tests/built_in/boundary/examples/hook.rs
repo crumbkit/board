@@ -684,14 +684,14 @@ fn mergetag_merge(machine: &Machine, tagger: &str) -> String {
 /// Makes a commit in a machine; its SHA.
 type MakeCommit = fn(&Machine) -> String;
 
-/// The three commits the shaped pattern file must read right: a clean one
-/// by Zelphine, which passes; a misnamed-encoding one by a refused
-/// address, which is refused; and a merge whose mergetag tagger is a
-/// refused address, which is refused. Each is made in a fresh machine
+/// The commits the shaped pattern file must read right: a clean one by
+/// Zelphine, which passes; a misnamed-encoding one by a refused address, a
+/// merge whose mergetag tagger is a refused address, and a submodule added
+/// at a refused path, which are refused. Each is made in a fresh machine
 /// that reads the shaped pattern file, `setup` runs, and the hook runs with
 /// the variables `with`.
-fn the_three_commits_read_right(setup: fn(&Machine, &str), with: &[(&str, &str)]) {
-    let cases: [(&str, MakeCommit, bool); 3] = [
+fn the_commits_read_right(setup: fn(&Machine, &str), with: &[(&str, &str)]) {
+    let cases: [(&str, MakeCommit, bool); 4] = [
         (
             "a clean commit by Zelphine",
             |m| commit_as(m, "Clean change", ZELPHINE),
@@ -705,6 +705,11 @@ fn the_three_commits_read_right(setup: fn(&Machine, &str), with: &[(&str, &str)]
         (
             "a refused mergetag tagger",
             |m| mergetag_merge(m, "user.email=dev@work-corp.example"),
+            true,
+        ),
+        (
+            "a submodule at a refused path",
+            |m| gitlink_commit(m, "acme-123-sub"),
             true,
         ),
     ];
@@ -783,6 +788,50 @@ fn a_merge_of_a_signed_tag_by_a_refused_tagger_is_refused_by_a_shaped_pattern_fi
     });
 }
 
+/// Adds a submodule at `path` that points at the first commit; the
+/// commit's SHA.
+fn gitlink_commit(machine: &Machine, path: &str) -> String {
+    let base = machine.base();
+    let entry = format!("160000,{base},{path}");
+    machine.git(&["update-index", "--add", "--cacheinfo", &entry]);
+    machine.git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "-qm",
+        "Add a submodule",
+    ]);
+    machine.git(&["rev-parse", "HEAD"])
+}
+
+/// Maps `path` to the submodule `s` in an uncommitted `.gitmodules` and
+/// sets `submodule.s.ignore=all`, which hides that submodule's changes
+/// from a diff unless the diff says `--ignore-submodules`.
+fn ignore_submodule(machine: &Machine, path: &str) {
+    let modules = format!("[submodule \"s\"]\n\tpath = {path}\n");
+    machine.checkout.write(".gitmodules", Item::File(&modules));
+    machine.git(&["config", "submodule.s.ignore", "all"]);
+}
+
+#[test]
+fn a_submodule_at_a_refused_path_is_refused_when_its_config_ignores_it_and_one_at_a_clean_path_passes()
+ {
+    for (path, refuses) in [("acme-123-sub", true), ("widgets-sub", false)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = gitlink_commit(&machine, path);
+        ignore_submodule(&machine, path);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{path}: {ran:?}"
+        );
+    }
+}
+
 /// Settings that change what git log, cat-file and for-each-ref print,
 /// each set to a value that would change what the hook reads.
 const HOSTILE: &[(&str, &str)] = &[
@@ -814,7 +863,8 @@ const HOSTILE: &[(&str, &str)] = &[
 
 /// Sets every [`HOSTILE`] setting in the repository config, with a mailmap
 /// that gives the clean commit a refused address and the refused ones a
-/// clean address, and a note that holds Zelphine's name on `head`.
+/// clean address, a note that holds Zelphine's name on `head`, and an
+/// ignored submodule at the refused path of [`gitlink_commit`]'s case.
 fn set_hostile(machine: &Machine, head: &str) {
     let mailmap = machine.file(
         "mailmap",
@@ -832,6 +882,7 @@ fn set_hostile(machine: &Machine, head: &str) {
         head,
     ]);
     machine.git(&["config", "mailmap.file", &mailmap]);
+    ignore_submodule(machine, "acme-123-sub");
     for (name, value) in HOSTILE {
         machine.git(&["config", name, value]);
     }
@@ -839,13 +890,13 @@ fn set_hostile(machine: &Machine, head: &str) {
 
 #[test]
 fn settings_that_change_gits_output_in_the_repository_config_change_nothing_the_hook_reads() {
-    with_shaped_patterns(|| the_three_commits_read_right(set_hostile, &[]));
+    with_shaped_patterns(|| the_commits_read_right(set_hostile, &[]));
 }
 
 #[test]
 fn git_dash_c_color_diff_always_changes_nothing_the_hook_reads() {
     with_shaped_patterns(|| {
-        the_three_commits_read_right(
+        the_commits_read_right(
             |_, _| {},
             &[("GIT_CONFIG_PARAMETERS", "'color.diff'='always'")],
         );
@@ -938,4 +989,5 @@ shaped_twins!(
     a_merge_of_a_signed_tag_has_its_mergetag_tagger_checked_and_a_clean_one_passes,
     a_commit_whose_encoding_header_misnames_its_bytes_is_read_as_stored_and_a_clean_one_passes,
     a_commit_stored_in_the_encoding_its_header_names_is_read_as_utf8_and_a_clean_one_passes,
+    a_submodule_at_a_refused_path_is_refused_when_its_config_ignores_it_and_one_at_a_clean_path_passes,
 );
