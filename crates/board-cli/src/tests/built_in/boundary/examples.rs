@@ -145,8 +145,9 @@ macro_rules! anchored_text {
 /// A pattern file in the shape the owner's pattern files are built in,
 /// with text patterns made by `$text`, a made-up person, Zelphine, a
 /// made-up word, zorblax, and made-up addresses. Each diff pattern matches
-/// an added line. The address patterns read only an `email: ` line and the
-/// address of an unindented `tagger ` line.
+/// an added line, and one, for the made-up word quuxcorp, has no text
+/// pattern beside it. The address patterns read only an `email: ` line and
+/// the address of an unindented `tagger ` line.
 macro_rules! shaped_file {
     ($text:ident) => {
         concat!(
@@ -162,7 +163,9 @@ macro_rules! shaped_file {
             "\n",
             r"^[ +]*\+.*zorblax",
             "\n",
-            r"^email: [^@]*@(?:work-corp|acme-[0-9]{3})\.example$",
+            r"^[ +]*\+.*quuxcorp",
+            "\n",
+            r"^email:[^@]*@(?:work-corp|acme-[0-9]{3})\.example$",
             "\n",
             r"^tagger [^<]*<(?:[^@]*@(?:work-corp|acme-[0-9]{3})\.example)> ",
             "\n",

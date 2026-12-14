@@ -6,7 +6,9 @@
 //! of the target, replaced commits, a remote whose name starts with
 //! another's, a tag that points at another tag, a log output encoding
 //! other than UTF-8, a commit whose encoding header misnames its bytes, a
-//! merge of a signed tag and a pattern file in the shape the owner builds.
+//! merge of a signed tag, a pattern file in the shape the owner builds,
+//! environment variables that change the tools the hook runs, NUL bytes
+//! and signature armor.
 
 use super::*;
 
@@ -646,11 +648,17 @@ fn misnamed_commit(machine: &Machine, email: &str) -> String {
 /// that the merge carries the tag in a mergetag header, tagged by Zelphine
 /// Quill at `tagger`, a `user.email=` setting; the merge's SHA.
 fn mergetag_merge(machine: &Machine, tagger: &str) -> String {
+    let signed =
+        "Release\n-----BEGIN PGP SIGNATURE-----\n\nnot checked\n-----END PGP SIGNATURE-----\n";
+    mergetag_merge_of(machine, tagger, signed)
+}
+
+/// [`mergetag_merge`] of a tag whose message is `signed`, which must hold
+/// a signature block.
+fn mergetag_merge_of(machine: &Machine, tagger: &str, signed: &str) -> String {
     let main = machine.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
     machine.git(&["checkout", "-qb", "side"]);
     let side = machine.commit("s.txt", "fine\n", "Add a side file", "a@example.com");
-    let signed =
-        "Release\n-----BEGIN PGP SIGNATURE-----\n\nnot checked\n-----END PGP SIGNATURE-----\n";
     machine.git(&[
         "-c",
         ZELPHINE[0],
@@ -1057,6 +1065,293 @@ fn a_tag_message_line_shaped_like_an_identity_line_is_read_by_the_installed_shap
 #[test]
 fn a_tag_message_line_shaped_like_an_identity_line_is_read_by_the_anchored_shape() {
     with_anchored_patterns(tag_message_lines_shaped_like_identity_lines_are_read);
+}
+
+/// Commits `a.txt` holding `see <word>`, then a clean `b.txt`, both with
+/// clean messages; the newer commit's SHA.
+fn older_commit_adds(machine: &Machine, word: &str) -> String {
+    let note = format!("see {word}\n");
+    machine.commit("a.txt", &note, "Add a note", "a@example.com");
+    machine.commit("b.txt", "fine\n", "Add another file", "a@example.com")
+}
+
+/// Pushes, with the variables `with` set, a commit that adds `quuxcorp`,
+/// which only a diff pattern of the shaped file refuses, under a newer
+/// clean commit, which the hook must refuse, and its clean twin, which
+/// must pass. The caller runs it with the shaped pattern file.
+fn an_older_added_line_is_read_with(with: &[(&str, &str)]) {
+    for (word, refuses) in [("quuxcorp", true), ("widgets", false)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = older_commit_adds(&machine, word);
+        let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+        let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, with);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{with:?} {word}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn grep_options_in_the_pushers_environment_change_no_added_line_the_hook_reads() {
+    with_shaped_patterns(|| {
+        // macOS grep reads GREP_OPTIONS: -o prints only the matched `+`,
+        // -m1 keeps only the first matching line of the whole push, and
+        // --color=always puts an escape sequence before each line.
+        for options in ["-o", "-m1", "--color=always"] {
+            an_older_added_line_is_read_with(&[("GREP_OPTIONS", options)]);
+        }
+    });
+}
+
+/// Every environment variable that changes what a tool the hook runs
+/// reads or prints, each set to a value that would change what the hook
+/// reads: grep's options and colours, POSIX modes, gawk's search paths,
+/// input timeout and loop order, jq's colours, sed's line width, the
+/// locale, git's diff context, pager, external diff, notes and settings,
+/// and the shell's word splitting.
+const HOSTILE_ENVIRONMENT: &[(&str, &str)] = &[
+    ("GREP_OPTIONS", "--color=always -m1 -o"),
+    ("GREP_COLOR", "01;31"),
+    ("GREP_COLORS", "mt=01;31:sl=7:cx=7"),
+    ("POSIXLY_CORRECT", "1"),
+    ("_POSIX2_VERSION", "199209"),
+    ("AWKPATH", "/nonexistent"),
+    ("AWKLIBPATH", "/nonexistent"),
+    ("GAWK_READ_TIMEOUT", "1"),
+    ("WHINY_USERS", "1"),
+    ("JQ_COLORS", "1;31:1;31:1;31:1;31:1;31:1;31:1;31:1;31"),
+    ("COLUMNS", "1"),
+    ("LC_ALL", "en_US.UTF-8"),
+    ("LC_CTYPE", "en_US.UTF-8"),
+    ("LANG", "en_US.UTF-8"),
+    ("GIT_DIFF_OPTS", "--unified=0"),
+    ("GIT_PAGER", "sed s/acme/clean/"),
+    ("PAGER", "sed s/acme/clean/"),
+    ("GIT_EXTERNAL_DIFF", "true"),
+    ("GIT_NOTES_DISPLAY_REF", "refs/notes/*"),
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "color.diff"),
+    ("GIT_CONFIG_VALUE_0", "always"),
+    ("IFS", "x"),
+];
+
+#[test]
+fn every_variable_that_changes_a_tool_set_hostile_at_once_changes_nothing_the_hook_reads() {
+    with_shaped_patterns(|| {
+        the_commits_read_right(|_, _| {}, HOSTILE_ENVIRONMENT);
+        an_older_added_line_is_read_with(HOSTILE_ENVIRONMENT);
+    });
+}
+
+#[test]
+fn the_checkouts_own_hook_gets_the_variables_the_hook_cleared_as_git_gave_them() {
+    let machine = Machine::new();
+    let own = r#"#!/bin/sh
+printf '%s|%s|%s\n' "${GREP_OPTIONS-unset}" "${LC_ALL-unset}" "${COLUMNS-unset}" > "$(git rev-parse --git-dir)/own-env.txt"
+"#;
+    machine
+        .checkout
+        .write(".git/hooks/pre-push", Item::Executable(own));
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+    let with = [("GREP_OPTIONS", "-i"), ("COLUMNS", "")];
+    let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &with);
+    assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+    let seen = machine.checkout.workdir().join(".git/own-env.txt");
+    assert_eq!(std::fs::read_to_string(seen).unwrap(), "-i|unset|\n");
+}
+
+/// Tags `target` as `name` with the message `printf` makes of `format`,
+/// which may hold a NUL byte as `\000`; the tag object's SHA.
+fn tag_from_printf(machine: &Machine, name: &str, target: &str, format: &str) -> String {
+    let script = r#"printf "$1" > "$HOME/message" && git -c user.name=T -c user.email=a@example.com tag -a "$2" -F "$HOME/message" "$3""#;
+    let ran = machine.run("sh", &["-c", script, "sh", format, name, target], "");
+    assert!(ran.status.success(), "{ran:?}");
+    let sha = machine.git(&["rev-parse", &format!("refs/tags/{name}")]);
+    let stored = machine.run("git", &["cat-file", "tag", &sha], "");
+    assert!(stored.stdout.contains(&0), "the tag should hold a NUL byte");
+    sha
+}
+
+#[test]
+fn a_nul_byte_before_refused_text_in_an_outer_or_inner_tag_message_is_refused_and_a_clean_one_passes()
+ {
+    with_shaped_patterns(|| {
+        for (word, refuses) in [("zorblax", true), ("widgets", false)] {
+            let machine = Machine::new();
+            let head = machine.git(&["rev-parse", "HEAD"]);
+            let format = format!("release\\000 {word}\\n");
+            let outer = tag_from_printf(&machine, "outer", &head, &format);
+            let ran = push_tag(&machine, "outer", &outer);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "outer {word}: {ran:?}"
+            );
+            let inner = tag_from_printf(&machine, "inner", &head, &format);
+            let nested = tag(&machine, "nested", &inner, "Release", "a@example.com");
+            let ran = push_tag(&machine, "nested", &nested);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "inner {word}: {ran:?}"
+            );
+        }
+    });
+}
+
+/// Writes a commit on top of the first one, with its tree, by T at
+/// a@example.com, whose stored bytes hold `headers` after its committer
+/// line and then `message`; with `literally`, without the checks git
+/// makes of a new object, so that it may hold what git commit refuses to
+/// write. Its SHA.
+fn stored_commit(machine: &Machine, headers: &str, message: &str, literally: bool) -> String {
+    let base = machine.base();
+    let tree = machine.git(&["rev-parse", &format!("{base}^{{tree}}")]);
+    let person = "T <a@example.com> 1700000000 +0000";
+    let object = format!(
+        "tree {tree}\nparent {base}\nauthor {person}\ncommitter {person}\n{headers}\n{message}"
+    );
+    let mut arguments = vec!["hash-object", "-t", "commit", "-w", "--stdin"];
+    if literally {
+        arguments.push("--literally");
+    }
+    let ran = machine.run("git", &arguments, &object);
+    assert!(ran.status.success(), "{ran:?}");
+    text(&ran.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_commit_that_holds_a_nul_byte_is_refused_and_says_why_and_the_same_commit_without_it_passes() {
+    with_shaped_patterns(|| {
+        for (message, refuses) in [
+            ("Release\n\nrelease\0 widgets\n", true),
+            ("Release\n\nrelease widgets\n", false),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = stored_commit(&machine, "", message, true);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{message:?}: {ran:?}"
+            );
+            if refuses {
+                assert!(text(&ran.stderr).contains("NUL byte"), "{ran:?}");
+            }
+        }
+    });
+}
+
+/// A `gpgsig` header holding a PGP signature block whose lines are
+/// `armor`, each after the one space git puts before a continuation line
+/// of a header.
+fn gpgsig(armor: &[&str]) -> String {
+    let lines = armor.join("\n ");
+    format!("gpgsig -----BEGIN PGP SIGNATURE-----\n \n {lines}\n -----END PGP SIGNATURE-----\n")
+}
+
+/// Made-up armor lines, made only of the base64 alphabet and `=`.
+const ARMOR: [&str; 2] = [
+    "wsBcBAABCAAQBQJnQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlq",
+    "=AbCd",
+];
+/// A made-up armor line that holds the refused word zorblax.
+const ZORBLAX_ARMOR: &str = "a2xtbm9wcXJzdHV2d3h5ejAxMjM0zorblaxNTY3ODkrLz0K/QUJDREVGR0hJSktM";
+
+#[test]
+fn a_refused_word_on_an_armor_line_of_a_commit_signature_passes_and_anywhere_else_in_the_commit_is_refused()
+ {
+    with_shaped_patterns(|| {
+        let armored = gpgsig(&[ARMOR[0], ZORBLAX_ARMOR, ARMOR[1]]);
+        let clean = gpgsig(&ARMOR);
+        let cases = [
+            ("an armor line", armored.clone(), "Clean change\n", false),
+            (
+                "a line with spaces inside the block",
+                gpgsig(&[ARMOR[0], "zorblax was here", ARMOR[1]]),
+                "Clean change\n",
+                true,
+            ),
+            (
+                "an armor-shaped line after the END marker",
+                format!("{clean} {ZORBLAX_ARMOR}\n"),
+                "Clean change\n",
+                true,
+            ),
+            (
+                "an armor-shaped line in a gpgsig header with no BEGIN marker",
+                format!("gpgsig {ZORBLAX_ARMOR}\n {ZORBLAX_ARMOR}\n"),
+                "Clean change\n",
+                true,
+            ),
+            (
+                "an armor-shaped message line",
+                clean.clone(),
+                "Clean change\n\nzorblaxQUJDREVG\n",
+                true,
+            ),
+            (
+                "an armor-shaped line in another header",
+                format!("{clean}nonce {ZORBLAX_ARMOR}\n"),
+                "Clean change\n",
+                true,
+            ),
+        ];
+        for (case, headers, message, refuses) in cases {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = stored_commit(&machine, &headers, message, false);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{case}: {ran:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_refused_word_on_an_armor_line_of_a_mergetag_signature_passes_and_elsewhere_in_the_tag_is_refused()
+ {
+    with_shaped_patterns(|| {
+        let block = |line: &str| {
+            format!("-----BEGIN PGP SIGNATURE-----\n\n{line}\n-----END PGP SIGNATURE-----\n")
+        };
+        for (case, signed, refuses) in [
+            (
+                "an armor line",
+                format!("Release\n{}", block(ZORBLAX_ARMOR)),
+                false,
+            ),
+            (
+                "a line with spaces inside the block",
+                format!("Release\n{}", block("zorblax was here")),
+                true,
+            ),
+            (
+                "an armor-shaped message line",
+                format!("Release\n\n{ZORBLAX_ARMOR}\n{}", block(ARMOR[0])),
+                true,
+            ),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = mergetag_merge_of(&machine, ZELPHINE[1], &signed);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{case}: {ran:?}"
+            );
+        }
+    });
 }
 
 // The author and committer name test is left out: the shaped pattern file
