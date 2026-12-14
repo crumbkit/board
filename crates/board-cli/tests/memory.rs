@@ -260,7 +260,9 @@ fn a_record_that_many_subschemas_refuse_costs_at_most_twice_mains_memory_whereve
             Shape {
                 name: "put of a 1 MB array of zeros",
                 main_mib: 250,
-                within_a_second: true,
+                // Main takes as long: reading 1 MB of JSON took 0.6 s here
+                // and 1.2 s on a CI runner, whatever the refusal costs.
+                within_a_second: false,
             },
             Box::new(|| put(&json!({"$type": "lr/zeros/v1", "z": vec![0; 500_000]}))),
         ),
