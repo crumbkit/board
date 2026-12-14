@@ -28,7 +28,9 @@ IFS='
 # LC_ALL=C, so every tool reads bytes; GIT_NO_LAZY_FETCH=1, so that in a
 # partial clone a read of an object the checkout lacks fails, which
 # refuses the push, and never fetches it from the promisor remote with
-# the pusher's credentials (git 2.45 and later; older git ignores it); and
+# the pusher's credentials (git 2.45 and later; older git ignores it);
+# GIT_TERMINAL_PROMPT=0, an empty GIT_ASKPASS and GCM_INTERACTIVE=never,
+# so that a fetch an older git still makes fails rather than prompts; and
 # the BOARD_HOOK_* variables that pass in the programs found and the
 # private directory. The inner run checks the push. board runs with the
 # folders of that git and of rg ahead of /usr/bin:/bin, since it runs
@@ -80,10 +82,11 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
   # only this user can open, in TMPDIR, which macOS mktemp -d ignores
   # without a template. A signal ends the hook through `exit`, so the
   # directory is removed in every shell: dash runs an EXIT trap only on
-  # `exit` or the end of the script.
+  # `exit` or the end of the script. QUIT is Ctrl-\ at a terminal, and
+  # PIPE ends the hook when what reads its output goes away.
   work=$(command mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXXXX") || exit 1
   trap 'command rm -rf "$work"' EXIT
-  trap 'exit 1' HUP INT TERM
+  trap 'exit 1' HUP INT QUIT PIPE TERM
   command cat > "$work/refs" || exit 1
   remote=$1
   url=$2
@@ -93,7 +96,7 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
   done
   while :; do
     command env -i "$@" LC_ALL=C PATH="/usr/bin:/bin${git_at:+:${git_at%/*}}" \
-      GIT_NO_LAZY_FETCH=1 \
+      GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= GCM_INTERACTIVE=never \
       BOARD_HOOK_WORK="$work" BOARD_HOOK_GIT="$git_at" BOARD_HOOK_SSH="$ssh_at" \
       BOARD_HOOK_JQ="$jq_at" BOARD_HOOK_BOARD="$board_at" \
       BOARD_HOOK_BOARD_PATH="$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin" \
@@ -403,6 +406,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # refused rather than read in part.
     plain rev-list "$@" < "$input" > "$text.list" || exit 1
     plain cat-file --batch < "$text.list" > "$text.bytes" || exit 1
+    commits=$(LC_ALL=C awk 'END { print NR }' "$text.list") || exit 1
     tr -dc '\000' < "$text.bytes" > "$text.nul" || exit 1
     if [ -s "$text.nul" ]; then
       echo "pre-push: a pushed commit holds a NUL byte, which git log does not read past, so the push to $to was not checked and is refused" >&2
@@ -430,7 +434,13 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # Each message line is printed after `message: ` in place of the four
     # spaces git puts before it. A line
     # before the first `commit <name>` line, or of a shape git does not
-    # print, refuses the push rather than reach the patterns unread.
+    # print, refuses the push rather than reach the patterns unread. git
+    # prints one `commit <name>` line for each commit it reads; a commit
+    # can hold another such line among its headers, which git never
+    # writes, so a `commit <name>` line past the number of commits read
+    # refuses the push. A mergetag is held until the line after it, which
+    # may be the next commit's `commit <name>` line or the end of the read
+    # when a commit ends at its last header, so both print it.
     #
     # A signature's armor is random base64, which a text pattern can match
     # by chance, so a signed commit already public could be refused. The
@@ -445,7 +455,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # other line is still printed. A hand-made header can carry a word made
     # only of letters and digits on such a line; the hook guards against
     # mistakes, and a real signature holds no readable word by accident.
-    if ! LC_ALL=C awk '
+    LC_ALL=C awk -v commits="$commits" '
+      function stop(code) {
+        stopped = code
+        exit code
+      }
       function marker(line, edge) {
         return line ~ ("^-----" edge " [A-Z0-9 ]+-----$")
       }
@@ -459,7 +473,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         rest = substr(line, index(line, " ") + 1)
         lt = index(rest, "<")
         gt = index(rest, ">")
-        if (lt == 0 || gt < lt) exit 3
+        if (lt == 0 || gt < lt) stop(3)
         name = substr(rest, 1, lt - 1)
         sub(/ +$/, "", name)
         print "email: " substr(rest, lt + 1, gt - lt - 1)
@@ -488,14 +502,16 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         held = 0
       }
       /^commit [0-9a-f]+$/ && (length($0) == 47 || length($0) == 71) {
-        seen = 1; head = 1; merging = 0; held = 0; armor = 0; next
+        if (merging) merged()
+        if (++count > commits) stop(4)
+        seen = 1; head = 1; armor = 0; next
       }
-      !seen { exit 3 }
+      !seen { stop(3) }
       merging && !/^ / { merged() }
       !head {
         if ($0 == "") { print; next }
         if (/^    /) { print "message: " substr($0, 5); next }
-        exit 3
+        stop(3)
       }
       $0 == "" { head = 0; next }
       /^(author|committer) / { armor = 0; ident($0); next }
@@ -516,11 +532,23 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         next
       }
       /^[^ ]+ / { armor = 0; print "header: " $0; next }
-      { exit 3 }
-    ' < "$text.raw" >> "$text"; then
-      echo "pre-push: git printed a commit in a shape this hook does not read, so the push to $to was not checked and is refused" >&2
-      exit 1
-    fi
+      { stop(3) }
+      END {
+        if (stopped) exit stopped
+        if (merging) merged()
+      }
+    ' < "$text.raw" >> "$text"
+    case $? in
+      0) ;;
+      4)
+        echo "pre-push: a pushed commit has a second \`commit\` header, which git never writes, so the push to $to was not checked and is refused" >&2
+        exit 1
+        ;;
+      *)
+        echo "pre-push: git printed a commit in a shape this hook does not read, so the push to $to was not checked and is refused" >&2
+        exit 1
+        ;;
+    esac
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,

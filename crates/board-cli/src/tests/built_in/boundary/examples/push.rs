@@ -2,8 +2,9 @@
 //! own exec folder first on the hook's PATH, to a local bare repository
 //! that a git remote helper serves under a GitHub URL; the one network
 //! call the hook makes, `git ls-remote`, with the pusher's own programs,
-//! ssh command and credential helper and with no prompt; and a partial
-//! clone, whose missing objects the hook never fetches.
+//! ssh command and credential helper and with no prompt; a partial clone,
+//! whose missing objects the hook never fetches; and the hook's inner run,
+//! which never prompts.
 
 use std::path::Path;
 
@@ -272,4 +273,45 @@ fn a_hook_in_a_partial_clone_never_fetches_a_missing_object() {
         "{ran:?}"
     );
     assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+}
+
+/// A git that records, for each call from the hook's inner run, the
+/// `<GIT_TERMINAL_PROMPT>|<GIT_ASKPASS>|<GCM_INTERACTIVE>` it got, each
+/// value as given or `unset`, in HERE/inner.txt, and then runs the stub
+/// git at HERE/stub-git.
+const RECORDING_GIT: &str = r#"#!/bin/sh
+if [ -n "${BOARD_HOOK_WORK-}" ]; then
+  printf '%s|%s|%s\n' "${GIT_TERMINAL_PROMPT-unset}" "${GIT_ASKPASS-unset}" "${GCM_INTERACTIVE-unset}" >> 'HERE/inner.txt'
+fi
+exec 'HERE/stub-git' "$@"
+"#;
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test moves the stub git aside for one that records its environment"
+)]
+fn the_inner_run_never_prompts_whatever_the_pushers_prompt_variables_say() {
+    // A git older than 2.45 ignores GIT_NO_LAZY_FETCH, so in a partial
+    // clone a read in the inner run can fetch, and ask for a password.
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    let bin = machine.bin.workdir();
+    std::fs::rename(bin.join("git"), bin.join("stub-git")).unwrap();
+    let here = bin.display().to_string();
+    machine.bin.write(
+        "git",
+        Item::Executable(&RECORDING_GIT.replace("HERE", &here)),
+    );
+    let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+    let with = [
+        ("GIT_TERMINAL_PROMPT", "1"),
+        ("GIT_ASKPASS", "/nowhere/askpass"),
+    ];
+    let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &with);
+    assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+    let calls = lines(&machine, "inner.txt");
+    assert!(!calls.is_empty(), "{ran:?}");
+    assert!(calls.iter().all(|call| call == "0||never"), "{calls:?}");
 }

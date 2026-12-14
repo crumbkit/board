@@ -77,7 +77,8 @@ cannot resolve or whose path is not `owner/repo`.
   every tool in the C locale, so its text tools read bytes. It turns each
   NUL byte of a tag or a diff into `?`, and refuses a commit that holds
   one, which git log does not read past. When the stored read holds a
-  line of another shape, it refuses the push.
+  line of another shape, or a commit holds a second `commit` header,
+  which git never writes, it refuses the push.
 
   A new branch sends its history less what the target's branches and
   tags hold. An existing branch sends what the
@@ -93,7 +94,7 @@ cannot resolve or whose path is not `owner/repo`.
   rewrites the target's URL, the hook says so and checks the whole range.
   In a partial clone the hook reads only the objects the checkout holds,
   with git 2.45 or later, and a read of a missing object refuses the
-  push. Other refs, such as GitHub's
+  push. An older git may fetch the object, but never prompts for it. Other refs, such as GitHub's
   `refs/pull/*`, do not count, because a push does not see them. A ref
   deletion sends nothing. It then runs the
   checkout's own `.git/hooks/pre-push`.

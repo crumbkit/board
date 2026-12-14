@@ -6,7 +6,8 @@
 //! of the target, replaced commits, a remote whose name starts with
 //! another's, a tag that points at another tag, a log output encoding
 //! other than UTF-8, a commit whose encoding header misnames its bytes, a
-//! merge of a signed tag, a pattern file in the shape the owner builds,
+//! merge of a signed tag, a merge whose headers end at its mergetag, a
+//! second `commit` header, a pattern file in the shape the owner builds,
 //! environment variables and exported shell functions that change the
 //! tools the hook runs, NUL bytes, signature armor and a signal that ends
 //! the hook.
@@ -1280,6 +1281,100 @@ fn a_commit_that_holds_a_nul_byte_is_refused_and_says_why_and_the_same_commit_wi
     });
 }
 
+/// A merge of the first commit with itself, by a@example.com, whose
+/// headers end with a mergetag header holding a tag of that commit tagged
+/// by `tagger`, a name and an address, with the one-line message
+/// `message`; then `tail`, which may hold no blank line, so that the
+/// commit ends at its last header. git fsck accepts each shape. Its SHA.
+fn mergetag_at_the_end(machine: &Machine, tagger: &str, message: &str, tail: &str) -> String {
+    let base = machine.base();
+    let tree = machine.git(&["rev-parse", &format!("{base}^{{tree}}")]);
+    let person = "T <a@example.com> 1700000000 +0000";
+    let object = format!(
+        "tree {tree}\nparent {base}\nparent {base}\nauthor {person}\ncommitter {person}\n\
+         mergetag object {base}\n type commit\n tag v1\n tagger {tagger} 1700000000 +0000\n \n {message}\n{tail}"
+    );
+    let ran = machine.run(
+        "git",
+        &["hash-object", "-t", "commit", "-w", "--stdin"],
+        &object,
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    text(&ran.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_merge_that_ends_at_its_mergetag_has_the_tag_read_and_a_clean_one_passes() {
+    with_shaped_patterns(|| {
+        let refused = "Zed <z@work-corp.example>";
+        let clean = "Zelphine Quill <zq@quill.example>";
+        for (case, tagger, message, tail, refuses) in [
+            (
+                "a refused tagger and word, the only commit pushed",
+                refused,
+                "release acme-123 zorblax",
+                "",
+                true,
+            ),
+            (
+                "a refused tagger alone",
+                refused,
+                "release widgets",
+                "",
+                true,
+            ),
+            ("a refused word alone", clean, "release zorblax", "", true),
+            ("a clean tag", clean, "release widgets", "", false),
+            (
+                "a clean tag with a message after the headers",
+                clean,
+                "release widgets",
+                "\nMerge v1\n",
+                false,
+            ),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = mergetag_at_the_end(&machine, tagger, message, tail);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{case}: {ran:?}"
+            );
+            if refuses {
+                assert!(
+                    text(&ran.stderr).contains("the boundary refused"),
+                    "{case}: {ran:?}"
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn a_commit_with_a_second_commit_header_is_refused_and_says_why_and_one_without_it_passes() {
+    with_shaped_patterns(|| {
+        let clean = "Zelphine Quill <zq@quill.example>";
+        let machine = Machine::new();
+        let base = machine.base();
+        // git never writes a second `commit` header, so the push is refused
+        // whatever the tag holds.
+        for tagger in ["Zed <z@work-corp.example>", clean] {
+            let tail = format!("commit {base}\n\nMerge v1\n");
+            let head = mergetag_at_the_end(&machine, tagger, "release widgets", &tail);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(ran.status.code(), Some(1), "{tagger}: {ran:?}");
+            let said = text(&ran.stderr);
+            assert!(said.contains("second `commit` header"), "{tagger}: {said}");
+            assert!(!said.contains("the boundary refused"), "{tagger}: {said}");
+        }
+        let head = mergetag_at_the_end(&machine, clean, "release widgets", "\nMerge v1\n");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+    });
+}
+
 /// A `gpgsig` header holding a PGP signature block whose lines are
 /// `armor`, each after the one space git puts before a continuation line
 /// of a header.
@@ -1419,7 +1514,7 @@ fn shells() -> Vec<&'static str> {
 fn a_hook_ended_by_a_signal_leaves_no_private_directory_under_any_shell() {
     use std::io::Write as _;
     for shell in shells() {
-        for signal in ["TERM", "HUP", "INT"] {
+        for signal in ["TERM", "HUP", "INT", "QUIT", "PIPE"] {
             let machine = Machine::new();
             let base = machine.base();
             let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
