@@ -44,12 +44,16 @@ impl Refused {
     /// a record of a user's type that fails its schema or has no usable
     /// one, a record with no `$type` or one that is not a type name, and a
     /// plugin manifest or repository record that does not read. Every
-    /// other refusal, and a record of Board's own types, keeps its
-    /// refusal.
+    /// other refusal, a record of Board's own types, and a record whose
+    /// `$type` a command-line put's drops removed keep their refusal.
     pub(crate) fn warns(&self) -> bool {
         match self {
             Self::NoType => true,
-            Self::AfterDrops { refused, .. } => refused.warns(),
+            // A record whose `$type` the drops removed would be stored
+            // untyped, out of reach of every later check.
+            Self::AfterDrops { refused, .. } => {
+                !matches!(**refused, Self::NoType) && refused.warns()
+            }
             Self::Fault(fault) => match fault {
                 Fault::Record(_) | Fault::Manifest(_) | Fault::Repository(_) => true,
                 Fault::NoSchema { found, .. } => !matches!(found, SchemaFound::Symlink(_)),

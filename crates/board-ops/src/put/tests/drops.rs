@@ -269,3 +269,21 @@ fn a_batch_with_a_line_still_refused_writes_nothing() {
     );
     assert_eq!(file(&scenario, "q/a.json"), None);
 }
+
+#[test]
+fn a_put_whose_closed_schema_does_not_name_type_is_refused_and_never_written_without_it() {
+    let scenario = board();
+    scenario.write(
+        ".board/types/lr/closed/v1.schema.json",
+        Item::File(
+            r#"{"type": "object", "additionalProperties": false, "properties": {"title": {"type": "string"}}}"#,
+        ),
+    );
+    let mut warning = crate::tests::open(&scenario);
+    warning.drop_unnamed_fields();
+    let record = json!({"$type": "lr/closed/v1", "title": "a"});
+    let error = put(&warning, "/notes/ok", &record).unwrap_err();
+    assert_eq!(error.code(), Code::PutInvalid, "{error}");
+    assert!(error.to_string().contains("it has no $type"), "{error}");
+    assert_eq!(file(&scenario, "notes/ok.json"), None);
+}
