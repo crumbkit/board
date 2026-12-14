@@ -217,8 +217,7 @@ fn a_rebase_push_the_target_cannot_confirm_is_refused_and_a_fast_forward_never_a
     let (_, feature, rebased) = machine.rebased_past("dev@acme-789.example");
     machine.unreachable();
     let refused = machine.push(GITHUB, &rebased, &feature);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    refused_by_ls_remote(&refused);
     assert_eq!(machine.listed(), 1);
     machine.git(&["update-ref", "refs/remotes/origin/feature", &rebased]);
     let added = machine.commit("g.txt", "fine\n", "Add more", "a@example.com");
@@ -294,7 +293,8 @@ fn a_new_branch_on_a_refused_commit_the_target_holds_only_under_a_pull_ref_is_re
 }
 
 #[test]
-fn a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_asked_once_per_push() {
+fn a_new_branch_the_target_cannot_confirm_is_checked_whole_or_refused_and_the_target_is_asked_once_per_push()
+ {
     let machine = Machine::new();
     let public = machine.commit(
         "p.txt",
@@ -310,8 +310,7 @@ fn a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_ask
     assert_eq!(machine.listed(), 0);
     machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
     let refused = machine.push(GITHUB, &head, ZERO);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    refused_by_ls_remote(&refused);
     assert_eq!(machine.listed(), 1);
 
     let clean = Machine::new();
@@ -323,8 +322,8 @@ fn a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_ask
     let lines = format!(
         "refs/heads/one {one} refs/heads/one {ZERO}\nrefs/heads/two {two} refs/heads/two {ZERO}\n"
     );
-    let passed = clean.run(PRE_PUSH, &["origin", GITHUB], &lines);
-    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    let refused = clean.run(PRE_PUSH, &["origin", GITHUB], &lines);
+    refused_by_ls_remote(&refused);
     assert_eq!(clean.listed(), 1);
 }
 
@@ -340,7 +339,9 @@ fn a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is
     ]);
     let refused = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("acme-789"), "{said}");
+    assert!(said.contains("insteadOf rewrites"), "{said}");
     assert_eq!(machine.listed(), 0);
 
     let direct = Machine::new();
@@ -405,9 +406,19 @@ fn only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target() {
     assert_eq!(machine.listed(), 0);
     machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
     let refused = machine.push(GITHUB, &head, ZERO);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    refused_by_ls_remote(&refused);
     assert_eq!(machine.listed(), 1);
+}
+
+/// Asserts that the hook refused a push because `git ls-remote` of the
+/// target failed, naming ls-remote and what git said, and that the
+/// boundary never read the push.
+fn refused_by_ls_remote(refused: &Ran) {
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("git ls-remote"), "{said}");
+    assert!(said.contains("unable to access"), "{said}");
+    assert!(!said.contains("boundary::check"), "{said}");
 }
 
 /// Tags `target` as `name` with `message` by `tagger`, letting a tag point
@@ -1467,7 +1478,7 @@ shaped_twins!(
     a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes,
     a_new_branch_on_a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_target_has_passes,
     a_new_branch_on_a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes,
-    a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_asked_once_per_push,
+    a_new_branch_the_target_cannot_confirm_is_checked_whole_or_refused_and_the_target_is_asked_once_per_push,
     a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is_checked,
     a_replaced_commit_is_checked_as_the_commit_the_push_sends,
     only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target,

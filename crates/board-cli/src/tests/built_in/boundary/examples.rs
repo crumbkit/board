@@ -545,6 +545,7 @@ impl Machine {
 }
 
 mod hook;
+mod push;
 mod wrapper;
 
 /// The git the scripts would find on `PATH` without the stub git.

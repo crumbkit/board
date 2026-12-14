@@ -1,0 +1,275 @@
+//! The example pre-push hook run by a real `git push`, which puts git's
+//! own exec folder first on the hook's PATH, to a local bare repository
+//! that a git remote helper serves under a GitHub URL; the one network
+//! call the hook makes, `git ls-remote`, with the pusher's own programs,
+//! ssh command and credential helper and with no prompt; and a partial
+//! clone, whose missing objects the hook never fetches.
+
+use std::path::Path;
+
+use super::*;
+
+/// The URL the real pushes go to: a GitHub URL whose scheme git hands to
+/// the remote helper `git-remote-git+https`, found on the pusher's PATH.
+const SPELLED: &str = "git+https://github.com/octo/widgets.git";
+
+/// A git remote helper that stands in for GitHub. Each call appends to
+/// HERE/helper.txt one `<GIT_TERMINAL_PROMPT>|<GIT_SSH_COMMAND>|<GIT_ASKPASS>`
+/// line, each value as the helper got it or `unset`. While HERE/needs-auth
+/// exists, it asks `git credential fill` for github.com, as git does for an
+/// https remote, and fails when that fails. It then serves the bare
+/// repository TARGET.
+const STUB_HELPER: &str = r#"#!/bin/sh
+printf '%s|%s|%s\n' "${GIT_TERMINAL_PROMPT-unset}" "${GIT_SSH_COMMAND-unset}" "${GIT_ASKPASS-unset}" >> 'HERE/helper.txt'
+if [ -e 'HERE/needs-auth' ]; then
+  printf 'protocol=https\nhost=github.com\n\n' | git credential fill > /dev/null || exit 128
+fi
+exec git remote-ext "$1" 'git %s TARGET'
+"#;
+
+/// A checkout's own pre-push hook that records the PATH it was given,
+/// which the hook hands on as git gave it.
+const PATH_HOOK: &str = r#"#!/bin/sh
+printf '%s\n' "$PATH" > "$(git rev-parse --git-dir)/own-path.txt"
+cat > /dev/null
+"#;
+
+/// An askpass program that records the `GIT_TERMINAL_PROMPT` it ran under
+/// in HERE/asked.txt and answers `octo`.
+const ASKPASS: &str = r#"#!/bin/sh
+printf '%s\n' "${GIT_TERMINAL_PROMPT-unset}" >> 'HERE/asked.txt'
+echo octo
+"#;
+
+/// A credential helper named by name, as `!gh auth git-credential` names
+/// gh, that answers every `get` with a made-up user and password.
+const CREDENTIAL: &str = r#"#!/bin/sh
+[ "$1" = get ] && printf 'username=octo\npassword=made-up-word\n'
+exit 0
+"#;
+
+/// Sets `machine` up for a real push of a new branch that makes the hook
+/// ask the target what it holds: core.hooksPath names a folder that holds
+/// the hook, the checkout's own hook records its PATH, origin's URL is
+/// [`SPELLED`], and the target and origin/main hold a public commit by
+/// `public` that a clean commit, HEAD, sits on. Returns HEAD.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the hooks folder that core.hooksPath names"
+)]
+fn pushing(machine: &Machine, public: &str) -> String {
+    let here = machine.bin.workdir().display().to_string();
+    let helper = STUB_HELPER
+        .replace("HERE", &here)
+        .replace("TARGET", &target(machine));
+    machine
+        .bin
+        .write("git-remote-git+https", Item::Executable(&helper));
+    let hooks = machine.home.path().join("hooks");
+    std::fs::create_dir(&hooks).unwrap();
+    std::os::unix::fs::symlink(PRE_PUSH, hooks.join("pre-push")).unwrap();
+    machine.git(&["config", "core.hooksPath", &hooks.display().to_string()]);
+    machine
+        .checkout
+        .write(".git/hooks/pre-push", Item::Executable(PATH_HOOK));
+    machine.git(&["remote", "set-url", "origin", SPELLED]);
+    let merged = machine.commit("p.txt", "fine\n", "Merge a pull request", public);
+    machine.git(&["update-ref", "refs/remotes/origin/main", &merged]);
+    machine.serve(&[(&merged, "refs/heads/main")]);
+    machine.commit("f.txt", "fine\n", "Add a feature", "a@example.com")
+}
+
+/// The bare repository the stub helper serves.
+fn target(machine: &Machine) -> String {
+    machine.home.path().join("target.git").display().to_string()
+}
+
+/// A real `git push` of HEAD to `branch` of origin, with the variables
+/// `with` set as well.
+fn push_head(machine: &Machine, branch: &str, with: &[(&str, &str)]) -> Ran {
+    let refspec = format!("HEAD:refs/heads/{branch}");
+    machine.run_with("git", &["push", "-q", "origin", &refspec], "", with)
+}
+
+/// The commit the target's `branch` holds, or nothing.
+fn held(machine: &Machine, branch: &str) -> Option<String> {
+    let reference = format!("refs/heads/{branch}");
+    let target = target(machine);
+    let ran = machine.run(
+        "git",
+        &[
+            "--git-dir",
+            &target,
+            "rev-parse",
+            "--verify",
+            "-q",
+            &reference,
+        ],
+        "",
+    );
+    ran.status
+        .success()
+        .then(|| text(&ran.stdout).trim().to_owned())
+}
+
+/// The lines a file the stubs write in the programs folder holds, or none.
+fn lines(machine: &Machine, file: &str) -> Vec<String> {
+    std::fs::read_to_string(machine.bin.workdir().join(file))
+        .map_or_default(|read| read.lines().map(str::to_owned).collect())
+}
+
+#[test]
+fn a_real_push_runs_the_hook_with_gits_exec_folder_first_and_ls_remote_finds_the_pushers_programs()
+{
+    let machine = Machine::new();
+    let head = pushing(&machine, "dev@acme-789.example");
+    let pushed = push_head(&machine, "feature", &[]);
+    assert_eq!(pushed.status.code(), Some(0), "{pushed:?}");
+    assert_eq!(held(&machine, "feature").as_deref(), Some(head.as_str()));
+    let exec = machine.git(&["--exec-path"]);
+    let given =
+        std::fs::read_to_string(machine.checkout.workdir().join(".git/own-path.txt")).unwrap();
+    assert_eq!(
+        given.trim().split(':').next(),
+        Some(exec.as_str()),
+        "{given}"
+    );
+    assert!(Path::new(&exec).join("git").is_file(), "{exec}");
+    let calls = lines(&machine, "helper.txt");
+    assert!(
+        calls.iter().any(|call| call == "0|ssh -o BatchMode=yes|"),
+        "{calls:?}"
+    );
+
+    let refused = machine.commit("g.txt", "fine\n", "Add more", "dev@acme-790.example");
+    let ran = push_head(&machine, "more", &[]);
+    assert_ne!(ran.status.code(), Some(0), "{ran:?}");
+    let said = text(&ran.stderr);
+    assert!(
+        said.contains("acme-790") && !said.contains("acme-789"),
+        "{said}"
+    );
+    assert_eq!(held(&machine, "more"), None, "{refused}");
+}
+
+#[test]
+fn ls_remote_runs_the_pushers_own_ssh_command_in_batch_mode() {
+    let machine = Machine::new();
+    pushing(&machine, "dev@acme-789.example");
+    let configured = machine.run(
+        "git",
+        &[
+            "-c",
+            "core.sshCommand=fake-ssh -p 2222",
+            "push",
+            "-q",
+            "origin",
+            "HEAD:refs/heads/one",
+        ],
+        "",
+    );
+    assert_eq!(configured.status.code(), Some(0), "{configured:?}");
+    let given = push_head(&machine, "two", &[("GIT_SSH_COMMAND", "other-ssh -i key")]);
+    assert_eq!(given.status.code(), Some(0), "{given:?}");
+    let program = push_head(&machine, "three", &[("GIT_SSH", "/opt/my ssh/it's")]);
+    assert_eq!(program.status.code(), Some(0), "{program:?}");
+    let calls = lines(&machine, "helper.txt");
+    for expected in [
+        "0|fake-ssh -p 2222 -o BatchMode=yes|",
+        "0|other-ssh -i key -o BatchMode=yes|",
+        r"0|'/opt/my ssh/it'\''s' -o BatchMode=yes|",
+    ] {
+        assert!(
+            calls.iter().any(|call| call == expected),
+            "{expected}: {calls:?}"
+        );
+    }
+}
+
+#[test]
+fn ls_remote_that_needs_credentials_never_prompts_and_a_helper_on_the_pushers_path_answers() {
+    let machine = Machine::new();
+    let head = pushing(&machine, "dev@acme-789.example");
+    let here = machine.bin.workdir().display().to_string();
+    machine
+        .bin
+        .write("askpass", Item::Executable(&ASKPASS.replace("HERE", &here)));
+    machine.bin.write("needs-auth", Item::File("yes\n"));
+    let askpass = machine.bin.workdir().join("askpass").display().to_string();
+    let with = [("GIT_ASKPASS", askpass.as_str())];
+    let refused = push_head(&machine, "feature", &with);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("git ls-remote"), "{said}");
+    assert!(said.contains("terminal prompts disabled"), "{said}");
+    assert!(!said.contains("boundary::check"), "{said}");
+    assert_eq!(held(&machine, "feature"), None);
+    let asked = lines(&machine, "asked.txt");
+    assert!(!asked.iter().any(|prompt| prompt == "0"), "{asked:?}");
+
+    machine
+        .bin
+        .write("fake-credential", Item::Executable(CREDENTIAL));
+    machine.git(&["config", "credential.helper", "!fake-credential"]);
+    let passed = push_head(&machine, "feature", &with);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(held(&machine, "feature").as_deref(), Some(head.as_str()));
+    let asked = lines(&machine, "asked.txt");
+    assert!(!asked.iter().any(|prompt| prompt == "0"), "{asked:?}");
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test writes a file in a partial clone outside the board"
+)]
+fn a_hook_in_a_partial_clone_never_fetches_a_missing_object() {
+    let machine = Machine::new();
+    let first = machine.commit("a.txt", "one\n", "Add a", "a@example.com");
+    let second = machine.commit("a.txt", "second\n", "Change a", "a@example.com");
+    let upstream = machine.bare("upstream.git", &[(&second, "refs/heads/main")]);
+    machine.git(&[
+        "--git-dir",
+        &upstream,
+        "config",
+        "uploadpack.allowFilter",
+        "true",
+    ]);
+    let partial = machine.home.path().join("partial");
+    let partial_at = partial.display().to_string();
+    let from = format!("file://{upstream}");
+    machine.git(&[
+        "clone",
+        "-q",
+        "-b",
+        "main",
+        "--filter=blob:none",
+        &from,
+        &partial_at,
+    ]);
+    let here = machine.bin.workdir().display().to_string();
+    let wrapper =
+        format!("#!/bin/sh\necho fetched >> '{here}/fetched.txt'\nexec git upload-pack \"$@\"\n");
+    machine.bin.write("upload-pack", Item::Executable(&wrapper));
+    let wrapper_at = machine.bin.workdir().join("upload-pack");
+    let in_partial =
+        |arguments: &[&str]| machine.git(&[&["-C", partial_at.as_str()], arguments].concat());
+    in_partial(&[
+        "config",
+        "remote.origin.uploadpack",
+        &wrapper_at.display().to_string(),
+    ]);
+    std::fs::write(partial.join("b.txt"), "fine\n").unwrap();
+    in_partial(&["add", "b.txt"]);
+    let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+    in_partial(&[&who[..], &["commit", "-qm", "Add b"]].concat());
+    let third = in_partial(&["rev-parse", "HEAD"]);
+    let line = format!("refs/heads/main {third} refs/heads/main {first}\n");
+    let ran = machine.run_in(&partial, PRE_PUSH, &["origin", GITHUB], &line, &[]);
+    assert_eq!(
+        lines(&machine, "fetched.txt"),
+        Vec::<String>::new(),
+        "{ran:?}"
+    );
+    assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+}
