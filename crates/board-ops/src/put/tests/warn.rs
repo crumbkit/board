@@ -496,3 +496,23 @@ fn a_put_under_the_boards_own_folder_keeps_each_refusal_that_warns_elsewhere() {
         assert_eq!(commits(&scenario), 0, "{at}");
     }
 }
+
+#[test]
+fn a_file_at_a_tasks_path_that_is_not_a_task_is_kept_and_the_warning_names_no_task() {
+    for held in [
+        "My own notes about these records.\n",
+        "---\ntitle: \"another app's note\"\n---\nIts text.\n",
+        "---\n$type: \"lr/note/v1\"\n---\nA note.\n",
+    ] {
+        let scenario = tasked();
+        let at = "tasks/board-record-invalid-lr-task-v1.md";
+        scenario.write(at, Item::File(held));
+        let report = put(&scenario, "/notes/a", r#"{"$type": "lr/task/v1"}"#).unwrap();
+        assert!(file(&scenario, "notes/a.json").is_some());
+        assert_eq!(report.writes[0].warnings[0].task, None, "{held}");
+        assert_eq!(
+            task_text(&scenario, "board-record-invalid-lr-task-v1.md"),
+            held
+        );
+    }
+}

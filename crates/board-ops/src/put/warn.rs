@@ -204,7 +204,8 @@ impl Board {
     }
 
     /// The task at `path` with each of `listed` added, ready to write, or
-    /// `None` when it cannot be read or placed or would itself warn.
+    /// `None` when it cannot be read or placed, a file there is not a
+    /// task, or it would itself warn.
     fn task<'b>(
         &'b self,
         lock: &Lock,
@@ -222,10 +223,23 @@ impl Board {
             ),
             Working::TooLarge => return None,
         };
+        // A file there that is not a task, such as a person's notes, is
+        // left as it is, and the warning names no task.
+        if held.as_deref().is_some_and(|text| !is_task(text)) {
+            return None;
+        }
         let text = task_text(held.as_deref(), listed)?;
         let task = (self.prepare_file(lock, view, schemas, path, expect, text.as_bytes())).ok()?;
         task.warnings.is_empty().then_some(task)
     }
+}
+
+/// Whether `text` is a task: Markdown whose frontmatter claims a
+/// `tasks/task/` type.
+fn is_task(text: &str) -> bool {
+    let value = frontmatter(text.as_bytes()).ok().flatten();
+    (value.as_ref().and_then(|value| value.get("$type")?.as_str()))
+        .is_some_and(|kind| kind.starts_with("tasks/task/"))
 }
 
 /// Where the task for `code` and `record_type` lives:
