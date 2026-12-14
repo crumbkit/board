@@ -12,42 +12,94 @@
 set -u
 set -f
 
-# No variable the pusher sets may change what a tool below reads or
-# prints. Each variable named in `cleared` changes what grep, awk, sed,
-# sort, jq or git print, so it is unset, and LC_ALL is C, so every tool
-# reads bytes: GREP_OPTIONS adds options to macOS grep, such as -o, -m1
-# or --color=always; GREP_COLOR and GREP_COLORS its colours;
-# POSIXLY_CORRECT and _POSIX2_VERSION switch GNU tools and gawk to other
-# rules; AWKPATH, AWKLIBPATH, GAWK_READ_TIMEOUT, GAWK_SOCK_RETRIES,
-# GAWK_MSEC_SLEEP and WHINY_USERS change what gawk loads, how long it
-# waits for input and its loop order; JQ_COLORS jq's colours; COLUMNS
-# sed's line width; GIT_DIFF_OPTS the diff's context lines. The
-# settings git reads from its own variables are forced by `plain` below,
-# and PATH, HOME, XDG_CONFIG_HOME and git's GIT_DIR and the like name
-# the tools, the board and the repository the pusher means. The
-# checkout's own hook gets every cleared variable back as git gave it.
-cleared='GREP_OPTIONS GREP_COLOR GREP_COLORS POSIXLY_CORRECT _POSIX2_VERSION AWKPATH AWKLIBPATH GAWK_READ_TIMEOUT GAWK_SOCK_RETRIES GAWK_MSEC_SLEEP WHINY_USERS JQ_COLORS COLUMNS GIT_DIFF_OPTS LC_ALL'
-for name in $cleared; do
-  eval "had_$name=\${$name+1} was_$name=\${$name-}"
-  unset "$name"
-done
-LC_ALL=C
-export LC_ALL
+IFS=' 	
+'
 
-remote=$1
+# A shell set up as people set one up can change what a tool below reads
+# or prints: GREP_OPTIONS adds options to macOS grep, and an exported grep
+# function, which macOS /bin/sh (bash) loads even as sh, can add colour.
+# So the hook runs twice. The outer run, below, finds git, ssh, jq, board
+# and rg on the pusher's PATH, saves the refs, and runs the hook again
+# under `env -i`, which passes only these variables: PATH, set to
+# /usr/bin:/bin and the folder of that git; HOME, XDG_CONFIG_HOME,
+# XDG_CACHE_HOME, XDG_DATA_HOME and SSH_AUTH_SOCK, which name the pusher's
+# configuration, board and ssh agent; every GIT_* variable git set, whose
+# settings `plain` below overrides where they change what git prints;
+# LC_ALL=C, so every tool reads bytes; and the BOARD_HOOK_* variables that
+# pass in the programs found and the private directory. The inner run
+# checks the push. board runs with the folders of that git and of rg
+# ahead of /usr/bin:/bin, since it runs both. The outer run calls each
+# program through `command`, which skips a shell function, and runs the
+# checkout's own hook with the environment git gave it.
+if [ -z "${BOARD_HOOK_WORK-}" ]; then
+  # `program` in the first absolute folder of PATH that holds it;
+  # nothing when none does.
+  found() {
+    IFS=:
+    for folder in $PATH; do
+      case $folder in /*) ;; *) continue ;; esac
+      if [ -f "$folder/$1" ] && [ -x "$folder/$1" ]; then
+        printf '%s\n' "$folder/$1"
+        break
+      fi
+    done
+    IFS=' 	
+'
+  }
+  # The folder of `program`, followed by `:`; nothing for no program.
+  folder() {
+    case $1 in /*) printf '%s:' "${1%/*}" ;; esac
+  }
+  git_at=$(found git)
+  ssh_at=$(found ssh)
+  jq_at=$(found jq)
+  board_at=$(found board)
+  rg_at=$(found rg)
+  given=$PATH
+  PATH=/usr/bin:/bin
+  # Every file the hook writes and reads back lies in one directory that
+  # only this user can open, in TMPDIR, which macOS mktemp -d ignores
+  # without a template. A signal ends the hook through `exit`, so the
+  # directory is removed in every shell: dash runs an EXIT trap only on
+  # `exit` or the end of the script.
+  work=$(command mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXXXX") || exit 1
+  trap 'command rm -rf "$work"' EXIT
+  trap 'exit 1' HUP INT TERM
+  command cat > "$work/refs" || exit 1
+  remote=$1
+  url=$2
+  set --
+  for name in HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME SSH_AUTH_SOCK $(command env | command sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    eval "[ -z \"\${$name+1}\" ] || set -- \"\$@\" \"$name=\$$name\""
+  done
+  command env -i "$@" LC_ALL=C PATH="/usr/bin:/bin${git_at:+:${git_at%/*}}" \
+    BOARD_HOOK_WORK="$work" BOARD_HOOK_GIT="$git_at" BOARD_HOOK_SSH="$ssh_at" \
+    BOARD_HOOK_JQ="$jq_at" BOARD_HOOK_BOARD="$board_at" \
+    BOARD_HOOK_BOARD_PATH="$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin" \
+    /bin/sh "$0" "$remote" "$url" < /dev/null || exit 1
+  # The checkout's own hook, which core.hooksPath would otherwise skip.
+  PATH=$given
+  own=$(command git rev-parse --git-common-dir)/hooks/pre-push
+  if [ -x "$own" ] && ! [ "$own" -ef "$0" ]; then
+    "$own" "$remote" "$url" < "$work/refs"
+    exit $?
+  fi
+  exit 0
+fi
+
+work=$BOARD_HOOK_WORK
+git_at=$BOARD_HOOK_GIT
+ssh_at=$BOARD_HOOK_SSH
+jq_at=$BOARD_HOOK_JQ
+board_at=$BOARD_HOOK_BOARD
 url=$2
 zero=0000000000000000000000000000000000000000
 newline='
 '
 IFS_was=$IFS
-# Every file the hook writes and reads back lies in one directory that
-# only this user can open, wherever TMPDIR puts it.
-work=$(mktemp -d) || exit 1
-trap 'rm -rf "$work"' EXIT
 refs=$work/refs
 text=$work/text
 held=$work/held
-cat > "$refs"
 
 # `?` when the text mentions GitHub, so it may name a repository this
 # script cannot read; nothing otherwise.
@@ -87,7 +139,8 @@ repository() {
   case $scheme in
     ssh | git+ssh | ssh+git | scp)
       case $host in '' | -*) echo '?'; return ;; esac
-      host=$(ssh -G -- "$host" 2> /dev/null | sed -n 's/^hostname //p')
+      [ -n "$ssh_at" ] || { echo '?'; return; }
+      host=$("$ssh_at" -G -- "$host" 2> /dev/null | sed -n 's/^hostname //p')
       [ -n "$host" ] || { echo '?'; return; }
       ;;
     http | https | git | git+https) ;;
@@ -136,14 +189,14 @@ if [ -n "$unread" ] && [ -f "$config" ]; then
 fi
 if [ -n "$to" ] && [ -f "$config" ]; then
   for program in board jq git; do
-    if ! command -v "$program" > /dev/null 2>&1; then
+    eval "at=\$${program}_at"
+    if [ -z "$at" ]; then
       echo "pre-push: $program is not on PATH, so the push to $to was not checked and is refused" >&2
       exit 1
     fi
   done
   # git reads every commit and object below as itself: `git replace`
   # changes what git log shows, but a push sends the original objects.
-  # The checkout's own hook still runs with the environment git gave it.
   #
   # `plain` runs git with each setting that changes what these reads print
   # set to what the hook reads, whatever the repository config or `git -c`
@@ -154,11 +207,10 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # --no-ext-diff, --no-textconv, --no-renames, --ignore-submodules,
   # --encoding and an explicit format, which override diff.external,
   # notes.displayRef, diff.renames, submodule.<name>.ignore,
-  # i18n.logOutputEncoding and format.pretty. git ls-remote and git
-  # rev-parse --git-common-dir, whose output none of these change and no
-  # pattern reads, run as git.
+  # i18n.logOutputEncoding and format.pretty. git ls-remote, whose output
+  # none of these change and no pattern reads, runs as git is.
   plain() {
-    git --no-pager --no-replace-objects \
+    "$git_at" --no-pager --no-replace-objects \
       -c color.ui=never -c color.diff=never -c color.decorate=never \
       -c log.decorate=no -c log.showSignature=false -c log.abbrevCommit=false \
       -c log.mailmap=false -c log.showRoot=true -c core.quotePath=false \
@@ -225,8 +277,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   read_held() {
     [ -z "$listed" ] || return 0
     listed=1
-    [ "$(git ls-remote --get-url "$url" 2> /dev/null)" = "$url" ] || return 0
-    if git ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$text.refs" 2> /dev/null; then
+    [ "$("$git_at" ls-remote --get-url "$url" 2> /dev/null)" = "$url" ] || return 0
+    if "$git_at" ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$text.refs" 2> /dev/null; then
       LC_ALL=C awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | LC_ALL=C sort -u |
         plain cat-file --batch-check='%(objecttype) %(objectname)' |
         LC_ALL=C awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
@@ -329,17 +381,27 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # print, refuses the push rather than reach the patterns unread.
     #
     # A signature's armor is random base64, which a text pattern can match
-    # by chance, so a signed commit already public could be refused. Inside
-    # a signature block, between its BEGIN and END markers, of a `gpgsig`
-    # or `gpgsig-sha256` header or of a mergetag's tag, the markers and
-    # each line made only of the base64 alphabet and `=` are left out.
-    # Every other line of the block, and every line outside one, is still
-    # printed. A hand-made header can carry a word made only of letters and
-    # digits on such a line; the hook guards against mistakes, and a real
-    # signature holds no readable word by accident.
+    # by chance, so a signed commit already public could be refused. The
+    # markers and each line made only of the base64 alphabet and `=` are
+    # left out in two places: in a `gpgsig` or `gpgsig-sha256` header,
+    # between its BEGIN and END markers; and in a mergetag's tag, from the
+    # last line that starts a signature as git reads a tag's signature (a
+    # BEGIN PGP SIGNATURE, PGP MESSAGE, SSH SIGNATURE or SIGNED MESSAGE
+    # marker) to the END marker after it. A BEGIN marker earlier in the
+    # tag's message, such as that of a pasted clearsigned message, starts
+    # nothing, so a mergetag is held until its last line is read. Every
+    # other line is still printed. A hand-made header can carry a word made
+    # only of letters and digits on such a line; the hook guards against
+    # mistakes, and a real signature holds no readable word by accident.
     if ! LC_ALL=C awk '
       function marker(line, edge) {
         return line ~ ("^-----" edge " [A-Z0-9 ]+-----$")
+      }
+      function signs(line) {
+        return line == "-----BEGIN PGP SIGNATURE-----" ||
+          line == "-----BEGIN PGP MESSAGE-----" ||
+          line == "-----BEGIN SSH SIGNATURE-----" ||
+          line == "-----BEGIN SIGNED MESSAGE-----"
       }
       function ident(line, rest, lt, gt, name) {
         rest = substr(line, index(line, " ") + 1)
@@ -351,39 +413,57 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         print "email: " substr(rest, lt + 1, gt - lt - 1)
         print "name: " name
       }
+      # Prints the held lines of a mergetag, kept[1] to kept[held], each
+      # without the space git puts before it: the tagger line of the tag
+      # as it is, the rest after `header: ` with that space, and no armor
+      # of its signature.
+      function merged(i, last, inside, tag) {
+        last = 0
+        for (i = 1; i <= held; i++) if (signs(kept[i])) last = i
+        tag = 1
+        inside = 0
+        for (i = 1; i <= held; i++) {
+          if (i == last) { inside = 1; continue }
+          if (inside) {
+            if (marker(kept[i], "END")) { inside = 0; continue }
+            if (kept[i] ~ /^[A-Za-z0-9+\/=]+$/) continue
+          }
+          if (kept[i] == "") tag = 0
+          if (tag && kept[i] ~ /^tagger /) print kept[i]
+          else print "header:  " kept[i]
+        }
+        merging = 0
+        held = 0
+      }
       /^commit [0-9a-f]+$/ && (length($0) == 47 || length($0) == 71) {
-        seen = 1; head = 1; tag = 0; merged = 0; armor = 0; next
+        seen = 1; head = 1; merging = 0; held = 0; armor = 0; next
       }
       !seen { exit 3 }
+      merging && !/^ / { merged() }
       !head {
         if ($0 == "") { print; next }
         if (/^    /) { print "message: " substr($0, 5); next }
         exit 3
       }
       $0 == "" { head = 0; next }
-      /^(author|committer) / { tag = 0; merged = 0; armor = 0; ident($0); next }
-      /^mergetag / { tag = 1; merged = 1; armor = 0; print "header: " $0; next }
+      /^(author|committer) / { armor = 0; ident($0); next }
+      /^mergetag / { merging = 1; armor = 0; print "header: " $0; next }
       /^gpgsig(-sha256)? / {
-        tag = 0; merged = 0
         armor = marker(substr($0, index($0, " ") + 1), "BEGIN")
         if (!armor) print "header: " $0
         next
       }
       /^ / {
         line = substr($0, 2)
+        if (merging) { kept[++held] = line; next }
         if (armor) {
           if (marker(line, "END")) { armor = 0; next }
           if (line ~ /^[A-Za-z0-9+\/=]+$/) next
-        } else if (merged && marker(line, "BEGIN")) {
-          armor = 1
-          next
         }
-        if (tag && $0 == " ") tag = 0
-        if (tag && /^ tagger /) { print line; next }
         print "header: " $0
         next
       }
-      /^[^ ]+ / { tag = 0; merged = 0; armor = 0; print "header: " $0; next }
+      /^[^ ]+ / { armor = 0; print "header: " $0; next }
       { exit 3 }
     ' < "$text.raw" >> "$text"; then
       echo "pre-push: git printed a commit in a shape this hook does not read, so the push to $to was not checked and is refused" >&2
@@ -406,23 +486,13 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     LC_ALL=C grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
-    jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
-      board --personal call boundary.check --stdin > /dev/null || {
+    # shellcheck disable=SC2016 # $to is jq's variable, not the shell's.
+    "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
+      PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal call boundary.check --stdin > /dev/null || {
         echo "pre-push: the boundary refused the push to $to; nothing was pushed" >&2
         exit 1
       }
   fi
 fi
 
-# The checkout's own hook, which core.hooksPath would otherwise skip, runs
-# with the cleared variables as git gave them.
-own=$(git rev-parse --git-common-dir)/hooks/pre-push
-for name in $cleared; do
-  unset "$name"
-  eval "[ -z \"\$had_$name\" ] || export $name=\"\$was_$name\""
-done
-if [ -x "$own" ] && ! [ "$own" -ef "$0" ]; then
-  "$own" "$remote" "$url" < "$refs"
-  exit $?
-fi
 exit 0
