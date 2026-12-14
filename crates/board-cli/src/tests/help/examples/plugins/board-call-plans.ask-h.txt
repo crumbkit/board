@@ -12,7 +12,7 @@ Required:
 `board call plans.ask --help` lists every flag.
 
 Examples:
-  board call plans.ask --question '<question>' --refs /repos/board
+  board call plans.ask --question '<question>' --refs /repos/board --session '<session>'
 
 Effects: additive, idempotent, closed-world.
 Global flags: --json, --no-input. `board call plans.ask --help` describes them.

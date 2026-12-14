@@ -965,6 +965,9 @@
         "type": "object",
         "additionalProperties": false,
         "description": "A new open task, and the fields it starts with.",
+        "x-board-example-flags": [
+          "context"
+        ],
         "properties": {
           "title": {
             "type": "string",

@@ -13,7 +13,7 @@ Required:
 `board call plans.decide --help` lists every flag.
 
 Examples:
-  board call plans.decide --decision '<decision>' --refs /repos/board --why '<why>'
+  board call plans.decide --decision '<decision>' --refs /repos/board --why '<why>' --session '<session>'
 
 Effects: additive, not idempotent, closed-world.
 Global flags: --json, --no-input. `board call plans.decide --help` describes them.

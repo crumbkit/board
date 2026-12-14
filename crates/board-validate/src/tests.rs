@@ -260,7 +260,8 @@ fn a_refusal_fits_1500_characters_and_drops_the_smallest_input_first() {
         .validate(&json!({"f0": 1, "f1": "a", "f2": "b"}))
         .unwrap_err();
     assert!(error.to_string().contains("smallest input"), "{error}");
-    // Ten faults of 400 characters each are cut to fit.
+    // Ten faults of 400 characters each keep the whole lines that fit and
+    // count the rest; no line is cut.
     let properties: serde_json::Map<String, Value> = (0..10)
         .map(|n| {
             (
@@ -276,8 +277,68 @@ fn a_refusal_fits_1500_characters_and_drops_the_smallest_input_first() {
         .validate(&Value::Object(record))
         .unwrap_err()
         .to_string();
-    assert_eq!(message.chars().count(), MAX_REFUSAL);
-    assert!(message.ends_with('…'), "{message}");
+    assert!(message.chars().count() <= MAX_REFUSAL, "{}", message.len());
+    assert!(!message.contains('…'), "{message}");
+    assert!(message.contains(&format!("at /f2: 1 is an integer; give a string: {long}\n")));
+    assert!(!message.contains("at /f3: "), "{message}");
+    assert!(message.ends_with("\n  and 7 more"), "{message}");
+}
+
+/// A record of eight integer properties `a0`..`a7`, whose `a0`..`a6` hold
+/// strings of `pad` characters and whose `a7` holds `value`.
+fn straddling(pad: usize, value: &str) -> (Schema, Value) {
+    let properties: serde_json::Map<String, Value> = (0..8)
+        .map(|n| (format!("a{n}"), json!({"type": "integer"})))
+        .collect();
+    let schema = Schema::compile(json!({"type": "object", "properties": properties})).unwrap();
+    let mut record: serde_json::Map<String, Value> = (0..7)
+        .map(|n| (format!("a{n}"), json!("p".repeat(pad))))
+        .collect();
+    record.insert("a7".to_owned(), json!(value));
+    (schema, Value::Object(record))
+}
+
+#[test]
+fn a_value_that_would_straddle_the_budget_is_never_printed_in_part_and_its_short_twin_is_printed_whole()
+ {
+    let value = format!("ghp_{}", "Q7".repeat(18));
+    // Paddings that put the value's quote before, across and after
+    // character 1,500.
+    for pad in 150..=175 {
+        let (schema, record) = straddling(pad, &value);
+        let message = schema.validate(&record).unwrap_err().to_string();
+        let shown = message.contains(&value);
+        assert!(
+            shown || !message.contains("ghp_"),
+            "pad {pad} prints part of the value: {message}"
+        );
+        assert!(!message.contains('…'), "pad {pad}: {message}");
+    }
+    // A short padding fits every line, so the value is printed whole.
+    let (schema, record) = straddling(10, &value);
+    let message = schema.validate(&record).unwrap_err().to_string();
+    assert!(
+        message.contains(&format!("at /a7: \"{value}\" is a string")),
+        "{message}"
+    );
+}
+
+#[test]
+fn one_fault_line_longer_than_the_budget_is_printed_whole() {
+    let long = "x".repeat(MAX_REFUSAL + 100);
+    let schema =
+        Schema::compile(json!({"type": "object", "properties": {"a": {"type": "integer"}}}))
+            .unwrap();
+    let message = schema
+        .validate(&json!({"a": long}))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        message.contains(&format!("\"{long}\" is a string")),
+        "{}",
+        message.len()
+    );
+    assert!(!message.contains("smallest input"), "{message}");
 }
 
 #[test]

@@ -11,7 +11,7 @@ Required:
 `board call tasks.add --help` lists every flag.
 
 Examples:
-  board call tasks.add --title '<title>'
+  board call tasks.add --title '<title>' --context /projects/garden.md
 
 Effects: additive, not idempotent, closed-world.
 Global flags: --json, --no-input. `board call tasks.add --help` describes them.

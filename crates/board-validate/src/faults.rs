@@ -11,7 +11,9 @@ use crate::{REFERENCE_FORMAT, Schema};
 /// The most faults a refusal lists.
 pub const MAX_FAULTS: usize = 8;
 
-/// The most characters a refusal's fault lines and smallest input take.
+/// The most characters a refusal's fault lines and smallest input take,
+/// unless its first fault line alone is longer: Board drops lines to fit and
+/// never cuts one.
 pub const MAX_REFUSAL: usize = 1_500;
 
 /// One place a record fails its schema: the JSON pointer of the value at
@@ -43,35 +45,56 @@ pub struct Faults {
 impl Faults {
     /// The predicate a refusal prints after its subject: the one fault on
     /// the same line, or a count and each fault on its own line, then `and
-    /// <n> more` past [`MAX_FAULTS`], then the smallest input, in at most
-    /// [`MAX_REFUSAL`] characters. The smallest input goes first when they
-    /// would not fit, and then the last lines.
+    /// <n> more` for the faults not listed, then the smallest input, in at
+    /// most [`MAX_REFUSAL`] characters. When they would not fit, the
+    /// smallest input goes first and then whole fault lines from the end,
+    /// counted in `and <n> more`. No line is ever cut, so a value a fault
+    /// quotes is printed whole or not at all, and the credential scan that
+    /// runs over the printed refusal sees each value whole. The first fault
+    /// is always printed, even when its line alone is longer than the
+    /// budget.
     pub fn said(&self) -> String {
-        let mut lines: Vec<String> = Vec::new();
-        let head = match self.listed.as_slice() {
-            [one] if self.total == 1 => format!("fails its schema {}", one.line()),
-            _ => {
-                lines.extend(self.listed.iter().map(Fault::line));
-                if self.total > self.listed.len() {
-                    lines.push(format!("and {} more", self.total - self.listed.len()));
-                }
-                format!("fails its schema in {} places:", self.total)
-            }
-        };
         let smallest = (self.smallest.as_ref()).map(|value| format!("smallest input: {value}"));
-        let joined = |lines: &[String], smallest: Option<&String>| {
-            let mut text = head.clone();
+        let joined = |head: &str, lines: &[String], smallest: Option<&String>| {
+            let mut text = head.to_owned();
             for line in lines.iter().chain(smallest) {
                 text.push_str("\n  ");
                 text.push_str(line);
             }
             text
         };
-        let whole = joined(&lines, smallest.as_ref());
+        if let [one] = self.listed.as_slice()
+            && self.total == 1
+        {
+            let head = format!("fails its schema {}", one.line());
+            let whole = joined(&head, &[], smallest.as_ref());
+            return if whole.chars().count() <= MAX_REFUSAL {
+                whole
+            } else {
+                head
+            };
+        }
+        let head = format!("fails its schema in {} places:", self.total);
+        let listed: Vec<String> = self.listed.iter().map(Fault::line).collect();
+        let with = |kept: usize| {
+            let mut lines = listed[..kept].to_vec();
+            if self.total > kept {
+                lines.push(format!("and {} more", self.total - kept));
+            }
+            lines
+        };
+        let whole = joined(&head, &with(listed.len()), smallest.as_ref());
         if whole.chars().count() <= MAX_REFUSAL {
             return whole;
         }
-        cut(&joined(&lines, None), MAX_REFUSAL)
+        let mut kept = listed.len();
+        loop {
+            let text = joined(&head, &with(kept), None);
+            if kept <= 1 || text.chars().count() <= MAX_REFUSAL {
+                return text;
+            }
+            kept -= 1;
+        }
     }
 }
 

@@ -823,6 +823,65 @@ fn tasks_add_short_help_prints_its_usage_required_flags_and_one_example() {
     );
 }
 
+/// The words of `-h`'s example for `help`'s command, split as a shell
+/// splits them: a word in single quotes keeps its spaces.
+fn example_words(help: &str) -> Vec<String> {
+    let line = (help.lines())
+        .skip_while(|line| *line != "Examples:")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no example in {help}"));
+    let mut words = Vec::new();
+    let mut rest = line.trim();
+    while !rest.is_empty() {
+        let (word, after) = match rest.strip_prefix('\'') {
+            Some(quoted) => quoted.split_once('\'').unwrap(),
+            None => rest.split_once(' ').unwrap_or((rest, "")),
+        };
+        words.push(word.to_owned());
+        rest = after.trim_start();
+    }
+    words
+}
+
+/// The example `-h` prints for `command` runs as shown on a scratch board
+/// that holds the records it names, once each `<placeholder>` is filled in,
+/// with no `BOARD_SESSION` to name an author.
+fn example_runs(command: &[&str]) {
+    let board = Fixture::enabling(&["plans", "tasks"]);
+    board
+        .write("repos/board.md", "# Board\n")
+        .write("projects/garden.md", "# The garden\n");
+    let mut asked: Vec<&str> = command.to_vec();
+    asked.push("-h");
+    let help = text(&board.run(&asked).stdout);
+    let words = example_words(&help);
+    assert_eq!(words[0], "board", "{help}");
+    let filled: Vec<String> = (words[1..].iter())
+        .map(|word| match word.as_str() {
+            "<session>" => "local_0a1b".to_owned(),
+            word if word.starts_with('<') && word.ends_with('>') => "filled in".to_owned(),
+            word => word.to_owned(),
+        })
+        .collect();
+    let filled: Vec<&str> = filled.iter().map(String::as_str).collect();
+    let ran = board.run(&filled);
+    assert_eq!(
+        ran.code,
+        0,
+        "{filled:?}: {}{}",
+        text(&ran.stdout),
+        text(&ran.stderr)
+    );
+}
+
+#[test]
+fn the_examples_of_plans_decide_plans_ask_and_tasks_add_run_as_shown() {
+    example_runs(&["plans", "decide"]);
+    example_runs(&["call", "plans.decide"]);
+    example_runs(&["call", "plans.ask"]);
+    example_runs(&["call", "tasks.add"]);
+}
+
 /// `--help` of a plugin capability still lists every flag with its whole
 /// description, and how stdin is read, which `-h` leaves out.
 #[test]

@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use board_scenario::{Item, Scenario};
+use serde_json::Value;
 
 use super::{board, board_environment, text};
 
@@ -371,4 +372,137 @@ fn a_put_with_no_cache_folder_is_refused_as_unscanned_and_its_twin_with_one_writ
     );
     assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
     assert!(scenario.workdir().join("tasks/a.json").exists());
+}
+
+/// The schema of `lr/wide/v1` and a plugin capability's input: eight
+/// integer properties `a0`..`a7`.
+fn wide_schema() -> Value {
+    let properties: serde_json::Map<String, Value> = (0..8)
+        .map(|n| (format!("a{n}"), serde_json::json!({"type": "integer"})))
+        .collect();
+    serde_json::json!({"type": "object", "properties": properties})
+}
+
+/// A record whose `a0`..`a6` hold strings of `pad` characters and whose
+/// `a7` holds `token`, so each of the eight is a fault and the token's
+/// line sits near the end of a refusal's 1,500 characters.
+fn wide_record(pad: usize, token: &str) -> Value {
+    let mut record: serde_json::Map<String, Value> = (0..7)
+        .map(|n| (format!("a{n}"), Value::String("p".repeat(pad))))
+        .collect();
+    record.insert("a7".to_owned(), Value::String(token.to_owned()));
+    Value::Object(record)
+}
+
+/// Paddings that put the token before, across and after character 1,500
+/// of the refusal.
+fn straddling_pads() -> impl Iterator<Item = usize> {
+    (150..=175).step_by(3)
+}
+
+/// Asserts that `shown` holds no part of `token` and, when it is a JSON
+/// failure, that its `message` and each fault's `fix` hold none either.
+fn holds_no_part(shown: &str, token: &str, at: &str) {
+    assert!(!shown.contains(&token[..12]), "{at}: {shown}");
+    assert!(!shown.contains(&token[4..16]), "{at}: {shown}");
+    let Ok(document) = serde_json::from_str::<Value>(shown) else {
+        return;
+    };
+    let message = document["message"].as_str().unwrap_or_default();
+    assert!(!message.contains(&token[..12]), "{at}: {message}");
+    for fault in document["fields"]["faults"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let fix = fault["fix"].as_str().unwrap_or_default();
+        assert!(!fix.contains(&token[..12]), "{at}: {fix}");
+    }
+}
+
+#[test]
+fn a_put_refusal_whose_token_straddles_its_budget_prints_no_part_of_it_and_its_short_twin_masks_it_whole()
+ {
+    let (scenario, token) = (uncommitted(), secret());
+    scenario.write(
+        ".board/types/lr/wide/v1.schema.json",
+        Item::File(&wide_schema().to_string()),
+    );
+    for pad in straddling_pads().chain([10]) {
+        let mut record = wide_record(pad, &token);
+        record["$type"] = Value::String("lr/wide/v1".to_owned());
+        let record = record.to_string();
+        for json in [false, true] {
+            let arguments: &[&str] = if json {
+                &["--json", "put", "/tasks/w"]
+            } else {
+                &["put", "/tasks/w"]
+            };
+            let ran = scanned(
+                scenario.workdir(),
+                gitleaks(),
+                None,
+                arguments,
+                record.as_bytes(),
+            );
+            let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+            assert_ne!(ran.code, 0, "{shown}");
+            assert!(shown.contains("board::record::invalid"), "{shown}");
+            holds_no_part(text(&ran.stdout).trim(), &token, &format!("pad {pad}"));
+            holds_no_part(&shown, &token, &format!("pad {pad}"));
+            if pad == 10 {
+                assert!(
+                    shown.contains("at /a7: "),
+                    "the short twin lists a7: {shown}"
+                );
+            }
+        }
+    }
+    assert!(!scenario.workdir().join("tasks/w.json").exists());
+}
+
+#[test]
+fn a_plugin_input_refusal_whose_token_straddles_its_budget_prints_no_part_of_it_and_its_short_twin_masks_it_whole()
+ {
+    let (scenario, token) = (uncommitted(), secret());
+    let plugin = serde_json::json!({
+        "$type": "board/plugin/v1",
+        "summary": "Read wide input.",
+        "capabilities": [{
+            "name": "wide",
+            "description": "Read wide input.",
+            "input": wide_schema(),
+            "output": {"type": "object"},
+            "read_only": true,
+        }],
+        "writes": [],
+    });
+    scenario
+        .write("plugins/wide/plugin.json", Item::File(&plugin.to_string()))
+        .write(
+            "plugins/wide/main.star",
+            Item::File("def wide(input):\n    return {}\n"),
+        );
+    for pad in straddling_pads().chain([10]) {
+        let input = wide_record(pad, &token).to_string();
+        for json in [false, true] {
+            let mut arguments = vec!["plugin", "run", "--name", "wide", "--capability", "wide"];
+            arguments.extend(["--input", &input]);
+            if json {
+                arguments.insert(0, "--json");
+            }
+            let ran = scanned(scenario.workdir(), gitleaks(), None, &arguments, b"");
+            let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+            assert_ne!(ran.code, 0, "{shown}");
+            assert!(shown.contains("board::plugin::bad_input"), "{shown}");
+            holds_no_part(text(&ran.stdout).trim(), &token, &format!("pad {pad}"));
+            holds_no_part(&shown, &token, &format!("pad {pad}"));
+            if pad == 10 {
+                assert!(
+                    shown.contains("at /a7: "),
+                    "the short twin lists a7: {shown}"
+                );
+            }
+        }
+    }
 }

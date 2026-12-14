@@ -16,18 +16,28 @@ pub(super) struct Short {
     pub(super) example: Vec<String>,
 }
 
+/// The keyword of an input schema that lists the optional properties the
+/// example gives as well, such as the author or the context a plugin's
+/// code requires when its schema cannot say so.
+pub(super) const EXAMPLE_FLAGS: &str = "x-board-example-flags";
+
 /// The short help of `offered`, called as `name`, whose flags are `flags`:
 /// a usage line naming each required flag, a last line that sends the
 /// reader to `--help`, and one example. The example gives each required
-/// flag when every required property is a flag, and otherwise pipes the
-/// smallest input the schema admits to the command.
+/// flag and each flag the input schema lists in [`EXAMPLE_FLAGS`] when
+/// every required property is a flag, and otherwise pipes the smallest
+/// input the schema admits to the command.
 pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag]) -> Short {
     let document = offered.input.document();
-    let required: Vec<&str> = (document.get("required").and_then(Value::as_array))
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
+    let names = |keyword: &str| -> Vec<&str> {
+        (document.get(keyword).and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    };
+    let required = names("required");
+    let also = names(EXAMPLE_FLAGS);
     let flagged = |property: &&str| flags.iter().any(|flag| flag.name == *property);
     let usage = (flags.iter().filter(|flag| flag.required)).map(|flag| {
         let many = if flag.holds == Holds::List { "..." } else { "" };
@@ -38,8 +48,12 @@ pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag]) -> Short {
         (!usage.is_empty()).then(|| format!("board call {name} {} [OPTIONS]", usage.join(" ")));
     let every = format!("`board call {name} --help` lists every flag.");
     if required.iter().all(flagged) {
-        let example = (flags.iter().filter(|flag| flag.required))
-            .flat_map(|flag| [format!("--{}", flag.name), flag.example.clone()]);
+        let given = (flags.iter().filter(|flag| flag.required)).chain(
+            flags
+                .iter()
+                .filter(|flag| !flag.required && also.contains(&flag.name.as_str())),
+        );
+        let example = given.flat_map(|flag| [format!("--{}", flag.name), flag.example.clone()]);
         return Short {
             usage,
             after: every,

@@ -4,13 +4,18 @@
 
 - A record or a plugin call that fails its schema is refused with every
   fault at once, up to 8 in pointer order, each with what to do about it,
-  then the smallest input the schema admits, within 1,500 characters. Text
+  then the smallest input the schema admits, within 1,500 characters.
+  Board drops whole lines to fit and never cuts one, so a quoted value is
+  printed whole, where the credential scan masks it, or not at all. Text
   output prints these lines after the `code:` line. The JSON failure keeps
   `pointer` as the first fault's and adds `faults`, each with its `pointer`
   and `fix`.
 - `-h` of a plugin command prints a usage line naming the required flags,
   those flags, one example and a line saying that `--help` lists every
-  flag. `--help` still lists every flag and how stdin is read.
+  flag. The example also gives each flag the input schema lists in
+  `x-board-example-flags`, so the examples of `plans.decide` and `plans.ask`
+  pass `--session` and the example of `tasks.add` passes `--context`.
+  `--help` still lists every flag and how stdin is read.
 
 ## 0.2.0 (2026-12-10)
 

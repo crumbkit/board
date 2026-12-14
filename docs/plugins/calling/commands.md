@@ -62,6 +62,17 @@ So may each item of a list flag whose `items` have that format, and Board
 refuses such an item that holds a comma, with a hint to repeat the flag, so
 `--after /tasks/a.md,/tasks/b.md` is refused instead of sent as one path.
 
+## Short help
+
+`-h` of a plugin command prints a usage line naming the required flags,
+those flags, one example and a line saying that `--help` lists every flag.
+The example gives each required flag. A capability whose code needs a flag
+its schema cannot require, such as an author or a context that one of
+several flags may give, lists that flag in its input schema's top-level
+`x-board-example-flags`, such as `["session"]` for `plans.decide`, and the
+example gives it too, so the example runs once its `<placeholders>` are
+filled in. The keyword changes no input's validity.
+
 ## Refused words and flags
 
 Board runs a line only as it is given and never guesses the command an

@@ -597,6 +597,9 @@
         "type": "object",
         "additionalProperties": false,
         "title": "AskInput",
+        "x-board-example-flags": [
+          "session"
+        ],
         "description": "The question to file, the records it concerns and who asks it.",
         "required": [
           "question",
@@ -828,7 +831,10 @@
           "refs"
         ],
         "title": "DecideInput",
-        "type": "object"
+        "type": "object",
+        "x-board-example-flags": [
+          "session"
+        ]
       },
       "outputSchema": {
         "additionalProperties": false,
