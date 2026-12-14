@@ -32,6 +32,18 @@ fn fanned() -> Value {
     })
 }
 
+/// The `$defs` `d0`..`d4`, each requiring four properties that `$ref` the
+/// next one, with `d5` a `const` string of 256 KiB, under `x`, which may
+/// also be a string: a walk within its node budget copies the `const`
+/// 1,024 times.
+fn fanned_const() -> Value {
+    let mut schema = fanned();
+    let defs = schema["$defs"].as_object_mut().unwrap();
+    defs.retain(|name, _| ["d0", "d1", "d2", "d3", "d4"].contains(&name.as_str()));
+    defs.insert("d5".to_owned(), json!({"const": "k".repeat(256 * 1024)}));
+    schema
+}
+
 /// Runs `run` and asserts that it took less than a second.
 fn quick<T>(what: &str, run: impl FnOnce() -> T) -> T {
     let started = Instant::now();
@@ -43,8 +55,18 @@ fn quick<T>(what: &str, run: impl FnOnce() -> T) -> T {
 
 #[test]
 fn a_refused_put_against_a_fanned_schema_finishes_with_its_faults_and_no_smallest_input() {
+    refused_put_finishes(fanned());
+}
+
+#[test]
+fn a_refused_put_against_a_schema_copying_a_large_const_finishes_with_no_smallest_input() {
+    refused_put_finishes(fanned_const());
+}
+
+/// A refused put against `schema` finishes within a second with its
+/// faults and no smallest input, and its valid twin is written.
+fn refused_put_finishes(mut schema: Value) {
     let scenario = board();
-    let mut schema = fanned();
     schema["properties"]["$type"] = json!({"const": "lr/fanned/v1"});
     // The board writes without committing, so the test needs no git identity.
     scenario
@@ -80,6 +102,17 @@ fn a_refused_put_against_a_fanned_schema_finishes_with_its_faults_and_no_smalles
 
 #[test]
 fn a_plugin_command_whose_input_is_fanned_prints_its_help_and_takes_a_valid_input() {
+    plugin_command_finishes(&fanned());
+}
+
+#[test]
+fn a_plugin_command_whose_input_copies_a_large_const_prints_its_help_and_takes_a_valid_input() {
+    plugin_command_finishes(&fanned_const());
+}
+
+/// A plugin command whose input schema is `schema` prints `-h`, takes a
+/// valid input and refuses a bad one, each within a second.
+fn plugin_command_finishes(schema: &Value) {
     let (board, data) = installed();
     let manifest = json!({
         "$type": "board/plugin-manifest/v1",
@@ -90,7 +123,7 @@ fn a_plugin_command_whose_input_is_fanned_prints_its_help_and_takes_a_valid_inpu
         "capabilities": [{
             "name": "due",
             "description": "Open tasks due before a date.",
-            "inputSchema": fanned(),
+            "inputSchema": schema,
             "outputSchema": {"type": "object"}
         }]
     });

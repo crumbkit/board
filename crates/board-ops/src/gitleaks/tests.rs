@@ -260,10 +260,24 @@ fn a_gitleaks_that_waits_three_tenths_of_a_second_fails_the_short_scan_check() {
 }
 
 #[test]
-fn an_escaped_newline_tab_or_return_is_spaced_in_place_and_an_escaped_backslash_is_kept() {
+fn an_escaped_newline_tab_or_return_is_spaced_in_place_and_an_escaped_backslash_is_read_as_one_escape()
+ {
     let text = r#""x\nAKIA" "y\tB" "z\rC" "w\\nD" "é\n""#;
     let spaced = super::spaced_escapes(text).expect("the text holds escapes");
-    assert_eq!(spaced, r#""x  AKIA" "y  B" "z  C" "w\\nD" "é  ""#);
+    assert_eq!(spaced, r#""x  AKIA" "y  B" "z  C" "w  nD" "é  ""#);
     assert_eq!(spaced.len(), text.len());
-    assert_eq!(super::spaced_escapes(r#""plain" "w\\nD""#), None);
+    assert_eq!(super::spaced_escapes(r#""plain""#), None);
+}
+
+#[test]
+fn every_json_string_escape_is_spaced_to_its_own_length() {
+    let text = r#""a\bK" "b\fK" "c\"K" "d\\K" "e\/K" "f\u0001K" "g\u00e9K""#;
+    let spaced = super::spaced_escapes(text).expect("the text holds escapes");
+    assert_eq!(
+        spaced,
+        r#""a  K" "b  K" "c  K" "d  K" "e  K" "f      K" "g      K""#
+    );
+    assert_eq!(spaced.len(), text.len());
+    // A backslash before a character that is no escape stays.
+    assert_eq!(super::spaced_escapes(r#""x\qK" "\u12K""#), None);
 }

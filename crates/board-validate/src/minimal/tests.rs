@@ -181,3 +181,51 @@ fn a_schema_whose_required_refs_fan_out_has_no_smallest_input_and_its_shallow_tw
     let smallest = shallow.smallest().expect("a shallow fan-out has one");
     assert_eq!(smallest["x"]["a"]["b"], json!({}));
 }
+
+/// A schema whose `$defs` `d0`..`d4` each require four properties that
+/// `$ref` the next one, and whose `d5` is a `const` string of `bytes`
+/// bytes: a walk within its node budget copies the `const` 1,024 times.
+/// `x` may also be a string, so `{"x": "a"}` passes.
+pub(crate) fn fanned_const(bytes: usize) -> Value {
+    let mut defs = serde_json::Map::new();
+    for at in 0..5 {
+        let next = json!({"$ref": format!("#/$defs/d{}", at + 1)});
+        defs.insert(
+            format!("d{at}"),
+            json!({
+                "type": "object",
+                "required": ["a", "b", "c", "d"],
+                "properties": {"a": next, "b": next, "c": next, "d": next}
+            }),
+        );
+    }
+    defs.insert("d5".to_owned(), json!({"const": "k".repeat(bytes)}));
+    json!({
+        "type": "object",
+        "required": ["x"],
+        "properties": {"x": {"anyOf": [{"$ref": "#/$defs/d0"}, {"type": "string"}]}},
+        "$defs": defs
+    })
+}
+
+#[test]
+fn a_schema_whose_fanned_refs_copy_a_large_const_has_no_smallest_input_and_a_small_one_has_one() {
+    let schema = compiled(fanned_const(256 * 1024));
+    let started = std::time::Instant::now();
+    assert_eq!(schema.smallest(), None);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(schema.validate(&json!({"x": "a"})).is_ok());
+    // A single const that prints past the refusal's budget gives none
+    // either, and a short one is the smallest input.
+    let long = compiled(
+        json!({"type": "object", "required": ["a"], "properties": {"a": {"const": "k".repeat(2_000)}}}),
+    );
+    assert_eq!(long.smallest(), None);
+    let short =
+        compiled(json!({"type": "object", "required": ["a"], "properties": {"a": {"const": "k"}}}));
+    assert_eq!(short.smallest(), Some(&json!({"a": "k"})));
+}

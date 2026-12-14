@@ -97,8 +97,9 @@ opened in a test that names no gitleaks checks nothing.
   finding, takes one from each other finding's line, maps it to its file
   and keeps only the rule, file, lines and columns. It never reads
   gitleaks's Secret, Match or Line fields.
-- A file whose text holds a JSON escape of a newline, tab or carriage
-  return is also sent as a copy with each such escape as two spaces
+- A file whose text holds a JSON string escape is also sent as a copy with
+  each escape as spaces of its own length: `\b`, `\f`, `\n`, `\r`, `\t`,
+  `\"`, `\\` and `\/` as two, and `\u` with four hex digits as six
   (`board_ops::gitleaks::spaced_escapes`). In JSON text a newline is the
   two characters `\n`, so a key right after one sits after a letter,
   where a rule that needs a word boundary, such as aws-access-token, does
@@ -138,8 +139,8 @@ cut starts one byte before the column counted from 2 and runs one byte
 past its end. A decoded match, such as one in `U+` escapes, can end before
 it starts, so the span then runs to the end of the line, and a match that
 crosses from one window into the next is cut as the whole lines it spans. A text gitleaks finds nothing in is shown as it
-is, however long. A text that holds an escaped newline, tab or carriage
-return is scanned a second time as its spaced copy, and a span found in
+is, however long. A text that holds a JSON string escape is scanned a
+second time as its spaced copy, and a span found in
 the copy is cut from the text at the same bytes.
 
 A schema fault is read as the line its refusal prints, `at <pointer>:

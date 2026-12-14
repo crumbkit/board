@@ -11,15 +11,16 @@
   `pointer` as the first fault's and adds `faults`, each with its `pointer`
   and `fix`.
   Board leaves out the smallest input when building it would take more
-  than 4,096 schema nodes, so a schema whose required `$ref`s fan out
-  refuses quickly, and `-h` of a plugin command with such an input
+  than 4,096 schema nodes or it would print longer than 1,500 bytes, so a
+  schema whose required `$ref`s fan out, or copy a large `const` many
+  times, refuses quickly, and `-h` of a plugin command with such an input
   prints no example.
 - The credential scan reads each schema fault as the line the refusal
   prints, `at <pointer>: <fix>`, so a key that a rule finds only after a
   word such as `api_key` is masked in the JSON `faults` too. It also
-  scans each text with its escaped newlines, tabs and carriage returns as
-  spaces, so a key right after one is masked in a refusal and refuses a
-  put.
+  scans each text with every JSON string escape, such as `\n`, `\f` or
+  `\u0001`, as spaces, so a key right after one is masked in a refusal and
+  refuses a put.
 - `-h` of a plugin command prints a usage line naming the required flags,
   those flags, one example and a line saying that `--help` lists every
   flag. The example also gives each flag the input schema lists in

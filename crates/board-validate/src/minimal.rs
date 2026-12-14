@@ -19,13 +19,20 @@ const MAX_DEPTH: usize = 16;
 /// recursion costs a bounded walk.
 const MAX_VISITS: usize = 4_096;
 
+/// The most bytes the smallest input may print as JSON before Board gives
+/// up on it: a refusal's budget, which a longer line could never fit, so a
+/// schema whose `$ref`s copy a large `const` many times costs a bounded
+/// walk.
+const MAX_PRINTED: usize = crate::faults::MAX_REFUSAL;
+
 /// The most characters of a description a placeholder quotes.
 const MAX_PLACEHOLDER: usize = 80;
 
 impl Schema {
     /// The smallest input the schema admits, or `None` when it names a
     /// recursive `$ref` on the way, nests deeper than 16, takes more than
-    /// 4,096 schema nodes to build, or holds a form
+    /// 4,096 schema nodes to build, would print longer than 1,500 bytes, or
+    /// holds a form
     /// Board cannot fill, such as a `false` schema or an `if` whose input
     /// would fail for a reason other than a placeholder. A free string holds
     /// a placeholder such as `<What the task is, in a line.>`, which may
@@ -36,6 +43,7 @@ impl Schema {
                 let walk = Smallest {
                     schema: self,
                     visits: Cell::new(0),
+                    printed: Cell::new(0),
                 };
                 let built = walk.of(&self.document, None, None, &mut Vec::new())?;
                 self.fails_only_on_placeholders(&built).then_some(built)
@@ -74,9 +82,29 @@ struct Smallest<'s> {
     schema: &'s Schema,
     /// The schema nodes visited so far, up to [`MAX_VISITS`].
     visits: Cell<usize>,
+    /// The bytes the values built so far print as JSON, counted before
+    /// each is copied, up to [`MAX_PRINTED`].
+    printed: Cell<usize>,
 }
 
 impl<'s> Smallest<'s> {
+    /// Counts `bytes` more of printed JSON, and `None` once the count passes
+    /// [`MAX_PRINTED`].
+    fn charge(&self, bytes: usize) -> Option<()> {
+        let printed = self.printed.get().saturating_add(bytes);
+        self.printed.set(printed);
+        (printed <= MAX_PRINTED).then_some(())
+    }
+
+    /// `value`, once the bytes it prints as JSON are counted, or `None`
+    /// when they pass [`MAX_PRINTED`]: the count stops early, so a large
+    /// value is never copied.
+    fn copied(&self, value: &Value) -> Option<Value> {
+        let left = MAX_PRINTED.saturating_sub(self.printed.get());
+        self.charge(printed_len(value, left))?;
+        Some(value.clone())
+    }
+
     /// The smallest value `node` admits, where `name` is the property that
     /// holds it, `outer` the properties of the object around a branch, and
     /// `refs` the `$ref`s followed on the way.
@@ -92,7 +120,7 @@ impl<'s> Smallest<'s> {
         }
         self.visits.set(self.visits.get() + 1);
         let node = match node {
-            Value::Bool(true) => return Some(Value::Null),
+            Value::Bool(true) => return self.copied(&Value::Null),
             Value::Object(node) => node,
             _ => return None,
         };
@@ -107,10 +135,10 @@ impl<'s> Smallest<'s> {
             return found;
         }
         if let Some(fixed) = node.get("const") {
-            return Some(fixed.clone());
+            return self.copied(fixed);
         }
         if let Some(first) = node.get("enum").and_then(Value::as_array) {
-            return first.first().cloned();
+            return self.copied(first.first()?);
         }
         let inner = node.get("properties").and_then(Value::as_object).or(outer);
         let mut merged = self.typed(node, name, outer, refs)?;
@@ -152,10 +180,11 @@ impl<'s> Smallest<'s> {
                 .find(|kind| *kind != "null")
                 .unwrap_or("null"),
             _ if node.contains_key("properties") || node.contains_key("required") => "object",
-            _ => return Some(Value::Null),
+            _ => return self.copied(&Value::Null),
         };
         Some(match kind {
             "object" => {
+                self.charge(2)?;
                 let mut object = Map::new();
                 let properties = node.get("properties").and_then(Value::as_object);
                 let required = node.get("required").and_then(Value::as_array);
@@ -164,8 +193,9 @@ impl<'s> Smallest<'s> {
                         .or_else(|| outer?.get(property));
                     let value = match schema {
                         Some(schema) => self.of(schema, Some(property), None, refs)?,
-                        None => Value::Null,
+                        None => self.copied(&Value::Null)?,
                     };
+                    self.charge(property.len() + 4)?;
                     object.insert(property.to_owned(), value);
                 }
                 // An object that needs more properties takes the first optional ones.
@@ -179,38 +209,85 @@ impl<'s> Smallest<'s> {
                     }
                     if !object.contains_key(property) {
                         let value = self.of(schema, Some(property), None, refs)?;
+                        self.charge(property.len() + 4)?;
                         object.insert(property.clone(), value);
                     }
                 }
                 Value::Object(object)
             }
             "array" => {
+                self.charge(2)?;
                 let least = node.get("minItems").and_then(Value::as_u64).unwrap_or(0);
                 let items = node.get("items");
                 let mut list = Vec::new();
                 for _ in 0..least.min(4) {
                     let item = match items {
                         Some(items) => self.of(items, name, None, refs)?,
-                        None => Value::Null,
+                        None => self.copied(&Value::Null)?,
                     };
+                    self.charge(1)?;
                     list.push(item);
                 }
                 Value::Array(list)
             }
-            "string" => Value::String(placeholder(node, name)),
+            "string" => {
+                let text = placeholder(node, name);
+                self.charge(text.len() + 2)?;
+                Value::String(text)
+            }
             "integer" | "number" => {
                 let least = (node.get("minimum").and_then(Value::as_i64))
                     .or_else(|| {
                         (node.get("exclusiveMinimum").and_then(Value::as_i64)).map(|n| n + 1)
                     })
                     .unwrap_or(0);
-                Value::from(least)
+                self.copied(&Value::from(least))?
             }
-            "boolean" => Value::Bool(false),
-            "null" => Value::Null,
+            "boolean" => self.copied(&Value::Bool(false))?,
+            "null" => self.copied(&Value::Null)?,
             _ => return None,
         })
     }
+}
+
+/// The bytes `value` prints as compact JSON, counting no escapes, or a
+/// number past `most` once the count passes it, so a large value is never
+/// read to its end.
+fn printed_len(value: &Value, most: usize) -> usize {
+    fn add(value: &Value, most: usize, total: &mut usize) {
+        if *total > most {
+            return;
+        }
+        match value {
+            Value::Null | Value::Bool(true) => *total += 4,
+            Value::Bool(false) => *total += 5,
+            Value::Number(number) => *total += number.to_string().len(),
+            Value::String(text) => *total += text.len() + 2,
+            Value::Array(items) => {
+                *total += 2;
+                for item in items {
+                    *total += 1;
+                    add(item, most, total);
+                    if *total > most {
+                        return;
+                    }
+                }
+            }
+            Value::Object(members) => {
+                *total += 2;
+                for (key, member) in members {
+                    *total += key.len() + 4;
+                    add(member, most, total);
+                    if *total > most {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    let mut total = 0;
+    add(value, most, &mut total);
+    total
 }
 
 /// The placeholder of a free string: what it holds, in angle brackets,

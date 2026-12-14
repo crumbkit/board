@@ -750,3 +750,66 @@ fn a_plugin_call_whose_api_key_input_refuses_a_key_prints_no_key_in_any_json_fie
     );
     json_holds_faults_and_no(&stdout, &key, "call");
 }
+
+/// Each character JSON writes as an escape before a key: a backspace,
+/// form feed, newline, carriage return, tab, quote, backslash and a
+/// control character written as `\uXXXX`. JSON writes `/` as it is, so
+/// `\/` reaches the scan only in text a person wrote, which the unit test
+/// of the spacing covers.
+const ESCAPED: [char; 8] = ['\u{8}', '\u{c}', '\n', '\r', '\t', '"', '\\', '\u{1}'];
+
+#[test]
+fn a_key_after_any_json_escape_is_masked_in_a_refusal_and_refuses_a_put() {
+    let scenario = uncommitted();
+    scenario.write(
+        ".board/types/lr/wide/v1.schema.json",
+        Item::File(&wide_schema().to_string()),
+    );
+    let keys: Vec<String> = ESCAPED.iter().map(|_| aws_key()).collect();
+    let mut record = serde_json::Map::new();
+    record.insert("$type".to_owned(), Value::String("lr/wide/v1".to_owned()));
+    for (at, (escaped, key)) in ESCAPED.iter().zip(&keys).enumerate() {
+        record.insert(format!("a{at}"), Value::String(format!("x{escaped}{key}")));
+    }
+    let record = Value::Object(record).to_string();
+    for json in [false, true] {
+        let arguments: &[&str] = if json {
+            &["--json", "put", "/tasks/w"]
+        } else {
+            &["put", "/tasks/w"]
+        };
+        let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
+        let shown = format!("{stdout}{stderr}");
+        assert_ne!(code, 0, "{shown}");
+        assert!(shown.contains("board::record::invalid"), "{shown}");
+        assert!(shown.contains("at /a7: "), "every fault is listed: {shown}");
+        for (escaped, key) in ESCAPED.iter().zip(&keys) {
+            assert!(
+                !shown.contains(&key[4..]),
+                "{escaped:?}, json {json}: {shown}"
+            );
+            if json {
+                json_holds_faults_and_no(&stdout, &key[4..], &format!("{escaped:?}"));
+            }
+        }
+    }
+    // The write scan sees a key after each escape in a record that passes
+    // its schema, and its twin with no key is written.
+    for escaped in ESCAPED {
+        let key = aws_key();
+        let record =
+            serde_json::json!({"$type": "lr/task/v1", "title": format!("x{escaped}{key}")})
+                .to_string();
+        let (code, stdout, stderr) = scanned_run(&scenario, &["put", "/tasks/k"], &record);
+        assert_ne!(code, 0, "{escaped:?}: {stdout}{stderr}");
+        assert!(
+            stderr.contains("board::put::credential"),
+            "{escaped:?}: {stderr}"
+        );
+        assert!(!stderr.contains(&key[4..]), "{stderr}");
+        assert!(!scenario.workdir().join("tasks/k.json").exists());
+    }
+    let plain = serde_json::json!({"$type": "lr/task/v1", "title": "x\u{c}plain"}).to_string();
+    let (code, _, stderr) = scanned_run(&scenario, &["put", "/tasks/k"], &plain);
+    assert_eq!(code, 0, "{stderr}");
+}

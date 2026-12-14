@@ -339,34 +339,37 @@ impl Gitleaks {
 /// What a redacted text shows in place of a span gitleaks flags.
 pub const REDACTED: &str = "*";
 
-/// `text` with each JSON escape of a newline, tab or carriage return
-/// (`\n`, `\t`, `\r`) as two spaces, or `None` when it holds none. A JSON
-/// string shows a newline as those two characters, so a key right after
+/// `text` with each JSON string escape as spaces of its own length, or
+/// `None` when it holds none: `\b`, `\f`, `\n`, `\r`, `\t`, `\"`, `\\`
+/// and `\/` as two spaces, and `\u` with four hex digits as six. A JSON
+/// string shows a newline as the two characters `\n`, so a key right after
 /// one sits after a letter, where a gitleaks rule that needs a word
 /// boundary, such as aws-access-token, does not match it. The spaced copy
 /// keeps every byte where it was, so a span found in it is the same span
-/// of `text`. An escaped backslash, as in `\\n`, stays as it is.
+/// of `text`. A backslash before any other character stays.
 pub(crate) fn spaced_escapes(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut changed = false;
     let mut at = 0;
     while at < bytes.len() {
-        match (bytes[at], bytes.get(at + 1)) {
-            (b'\\', Some(b'n' | b't' | b'r')) => {
-                out.extend_from_slice(b"  ");
-                changed = true;
-                at += 2;
-            }
-            (b'\\', Some(&next)) => {
-                out.extend_from_slice(&[b'\\', next]);
-                at += 2;
+        let length = match (bytes[at], bytes.get(at + 1)) {
+            (b'\\', Some(b'b' | b'f' | b'n' | b'r' | b't' | b'"' | b'\\' | b'/')) => 2,
+            (b'\\', Some(b'u'))
+                if (bytes.get(at + 2..at + 6))
+                    .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)) =>
+            {
+                6
             }
             (byte, _) => {
                 out.push(byte);
                 at += 1;
+                continue;
             }
-        }
+        };
+        out.extend(std::iter::repeat_n(b' ', length));
+        changed = true;
+        at += length;
     }
     // Only ASCII bytes were replaced, by ASCII bytes, so `out` is UTF-8.
     changed.then(|| String::from_utf8(out).unwrap_or_default())
