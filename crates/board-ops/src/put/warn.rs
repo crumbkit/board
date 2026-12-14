@@ -11,7 +11,7 @@ use board_model::{
 use board_tree::{Lock, Resolver, Working};
 use serde_json::{Map, Value, json};
 
-use super::{Expect, Prepared, PutError, Refused, Schemas};
+use super::{Expect, Prepared, PutError, Refused, Schemas, credential};
 use crate::board::Board;
 use crate::put::Bulk;
 use crate::types::TypeError;
@@ -120,7 +120,10 @@ impl Board {
 
     /// `error`, a refusal of a write that lands at the physical `file`, as
     /// a warning, when its class warns and neither a strict put nor the
-    /// board's `refuse` list keeps it a refusal; otherwise `error`.
+    /// board's `refuse` list keeps it a refusal; otherwise `error`. The
+    /// warning shows each span gitleaks finds a credential in as `*`, as
+    /// the refusal would (`Board::echoless`), so neither its message, its
+    /// fields nor the task it files echoes one.
     pub(crate) fn warned(
         &self,
         error: PutError,
@@ -130,14 +133,20 @@ impl Board {
         if !error.warns() || self.strict || self.config().refuses(error.code(), file) {
             return Err(error);
         }
-        Ok(Warning {
+        let mut warning = Warning {
             code: error.code(),
             message: error.warning_text(),
             refusal: error.to_string(),
             fields: error.fields(),
             record_type,
             task: None,
-        })
+        };
+        self.redacting(&mut |each| {
+            each(&mut warning.message);
+            each(&mut warning.refusal);
+            credential::field_texts(&mut warning.fields, each);
+        });
+        Ok(warning)
     }
 
     /// `prepared`, with a task for each code and record type its warnings
