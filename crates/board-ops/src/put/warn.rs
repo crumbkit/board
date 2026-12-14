@@ -209,8 +209,7 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
     record.insert("status".to_owned(), json!("open"));
     let (mut entries, mut more) = held
         .and_then(frontmatter_prose)
-        .map(entries_in)
-        .unwrap_or_default();
+        .map_or_else(Default::default, entries_in);
     for (path, warning) in listed {
         let path = path.to_string();
         let message = warning.message.replace('\n', " ");
