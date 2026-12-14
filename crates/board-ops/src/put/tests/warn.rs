@@ -496,3 +496,95 @@ fn a_file_at_a_tasks_path_that_is_not_a_task_is_kept_and_the_warning_names_no_ta
         );
     }
 }
+
+/// A board that commits its puts and holds the task schema.
+fn committing_tasked() -> Scenario {
+    let scenario = super::committing();
+    scenario.write(
+        ".board/types/tasks/task/v3.schema.json",
+        Item::File(TASK_V3),
+    );
+    scenario
+}
+
+/// Asserts that HEAD holds `held` at `at` and no other path that differs
+/// from it only in case.
+fn alone_in_head(scenario: &Scenario, at: &str, held: &str) {
+    let files = scenario.head().unwrap().files;
+    assert_eq!(files.get(at).map(Vec::as_slice), Some(held.as_bytes()));
+    let clashes: Vec<&String> = (files.keys())
+        .filter(|other| other.eq_ignore_ascii_case(at) && *other != at)
+        .collect();
+    assert_eq!(clashes, Vec::<&String>::new(), "{files:?}");
+}
+
+#[test]
+fn a_task_whose_path_differs_only_in_case_from_a_path_the_write_touches_is_left_out() {
+    let untyped = r#"{"path": "/notes/u", "record": {"title": "no type"}}"#;
+    let name = "Tasks/board-put-invalid-untyped.md";
+    // A batch line at the task's path in another case.
+    let scenario = committing_tasked();
+    let input = format!(
+        "{}\n{untyped}\n",
+        serde_json::json!({"path": format!("/{name}"), "text": "hello from line 1\n"})
+    );
+    let report = open(&scenario).put_batch(&mut input.as_bytes()).unwrap();
+    assert_eq!(report.writes.len(), 2, "{report:?}");
+    assert_eq!(report.writes[1].warnings[0].task, None);
+    alone_in_head(&scenario, name, "hello from line 1\n");
+    assert_eq!(
+        file(&scenario, name).as_deref(),
+        Some(&b"hello from line 1\n"[..])
+    );
+
+    // A warned Markdown file put at its own task's path in another case.
+    let scenario = committing_tasked();
+    let name = "Tasks/board-record-invalid-lr-task-v1.md";
+    let text = "---\n$type: \"lr/task/v1\"\n---\nMine.\n";
+    let report = open(&scenario)
+        .put_file(&path(&format!("/{name}")), Expect::Any, text.as_bytes())
+        .unwrap();
+    assert_eq!(report.writes.len(), 1, "{report:?}");
+    assert_eq!(report.writes[0].warnings[0].task, None);
+    alone_in_head(&scenario, name, text);
+
+    // A file HEAD holds at the task's path in another case, kept or
+    // removed by the same batch.
+    for removed in [false, true] {
+        let scenario = committing_tasked();
+        let name = "Tasks/board-put-invalid-untyped.md";
+        (open(&scenario).put_file(&path(&format!("/{name}")), Expect::Absent, b"held\n")).unwrap();
+        let removal = format!("{{\"path\": \"/{name}\", \"remove\": true}}\n");
+        let input = format!("{untyped}\n{}", if removed { removal.as_str() } else { "" });
+        let report = open(&scenario).put_batch(&mut input.as_bytes()).unwrap();
+        assert_eq!(report.writes.len(), 1, "{removed}: {report:?}");
+        assert_eq!(report.writes[0].warnings[0].task, None, "{removed}");
+        let files = scenario.head().unwrap().files;
+        assert!(
+            !files.contains_key("tasks/board-put-invalid-untyped.md"),
+            "{removed}: {files:?}"
+        );
+        if !removed {
+            alone_in_head(&scenario, name, "held\n");
+        }
+    }
+}
+
+#[test]
+fn a_task_whose_path_leads_through_a_link_out_of_the_board_or_into_its_own_folder_is_left_out() {
+    for (link, under) in [("../elsewhere", "../elsewhere"), (".board", ".board")] {
+        let scenario = tasked();
+        scenario
+            .write("../elsewhere/kept.md", Item::File("outside the board\n"))
+            .write("tasks", Item::Symlink(link));
+        let report = put(&scenario, "/notes/a", r#"{"$type": "lr/task/v1"}"#).unwrap();
+        assert!(file(&scenario, "notes/a.json").is_some(), "{link}");
+        assert_eq!(report.writes.len(), 1, "{link}: {report:?}");
+        assert_eq!(report.writes[0].warnings[0].task, None, "{link}");
+        let task = scenario
+            .workdir()
+            .join(under)
+            .join("board-record-invalid-lr-task-v1.md");
+        assert!(!task.exists(), "{link}");
+    }
+}

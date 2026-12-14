@@ -40,6 +40,10 @@ impl PutError {
                 .with_hint(
                     "remove the credential from the path, the commit message (such as rm's -m) or --bulk's reason, and run the command again",
                 ),
+            Self::TypeCredential { .. } => Refusal::new(self.code(), self, &self.fields())
+                .with_hint(
+                    "the path of the task Board files for this record's warning is named after its $type; remove the credential from the $type and put the record again",
+                ),
             Self::Redacted(shown) => {
                 let refusal = Refusal::new(shown.code, &shown.message, &shown.fields);
                 match &shown.hint {
@@ -86,7 +90,8 @@ impl Board {
             | PutError::NoFolder { .. }
             | PutError::TooDeep { .. }
             | PutError::NameTaken { .. }
-            | PutError::Credential(_)) => {
+            | PutError::Credential(_)
+            | PutError::TypeCredential { .. }) => {
                 let (mut echoed, mut fields) = (error.echoed(), error.fields());
                 let mut display = error.to_string();
                 let changed = self.redacting(&mut |each| {

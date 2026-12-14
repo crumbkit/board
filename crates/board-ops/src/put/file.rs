@@ -64,7 +64,7 @@ impl Board {
         let schemas = &mut Schemas::refreshing();
         let prepared = self.prepare_file(&lock, &mut view, schemas, path, expect, bytes)?;
         let message = format!("{BINARY_NAME} put {path}");
-        let prepared = self.file_tasks(&lock, &mut view, schemas, vec![prepared]);
+        let prepared = self.file_tasks(&lock, &mut view, schemas, vec![prepared], &[]);
         let prepared = schemas.beside(&lock, &mut view, prepared)?;
         self.write_all(lock, &prepared, &[], &message)
             .map_err(Failure::one)
@@ -184,6 +184,7 @@ impl Board {
             admitted,
             drops: Drops::default(),
             warnings,
+            filed: None,
         })
     }
 

@@ -150,6 +150,28 @@ pub struct Board {
     /// The mount whose checkout this run started in, when Board found the
     /// board through it: see [`Board::started_in`].
     started: Option<(LogicalPath, PathBuf)>,
+    /// How this run's puts write, which a put through a mount takes whole.
+    pub(crate) writing: Writing,
+    /// Runs before each attempt to move HEAD for a put's commit. Nothing in
+    /// production; a test uses it to move HEAD at that moment.
+    pub(crate) between: Between,
+    /// Where a put reads the index to refresh a plugin's schemas: see
+    /// [`Board::index_in`].
+    pub(crate) cache: Option<PathBuf>,
+    /// How a write is scanned for credentials: see [`Board::scan_with`].
+    /// None scans nothing.
+    pub(crate) credentials: Option<crate::put::Credentials>,
+    /// The `types` of the working tree, under `None`, and of each commit a
+    /// run has read them in: see [`Board::types_of`].
+    types: RefCell<HashMap<Option<ObjectId>, Arc<Types>>>,
+}
+
+/// How a run's puts write: what marks their commits, what they drop and
+/// whether they warn, and the warnings each commit carries. A put through
+/// a mount gives the mounted board the whole of it, so a field added here
+/// reaches that put too.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Writing {
     /// Why this run's commits touch many files, which each commit gives in
     /// a `Board-Bulk:` trailer: see [`Board::mark_bulk`].
     pub(crate) bulk: Option<crate::Bulk>,
@@ -163,21 +185,12 @@ pub struct Board {
     /// Whether a put refuses what it would otherwise write with a warning:
     /// see [`Board::put_strictly`].
     pub(crate) strict: bool,
-    /// The warning for a `--bulk` reason no trailer can hold, which each
-    /// commit's first write carries: see [`Board::mark_bulk_reason`].
+    /// A `--bulk` reason no trailer can hold, which a mounted board a put
+    /// goes through judges again against its own `refuse` list.
+    pub(crate) bad_bulk_reason: Option<String>,
+    /// The warning for that reason, which each commit's first write
+    /// carries: see [`Board::mark_bulk_reason`].
     pub(crate) bulk_warning: Option<crate::put::Warning>,
-    /// Runs before each attempt to move HEAD for a put's commit. Nothing in
-    /// production; a test uses it to move HEAD at that moment.
-    pub(crate) between: Between,
-    /// Where a put reads the index to refresh a plugin's schemas: see
-    /// [`Board::index_in`].
-    pub(crate) cache: Option<PathBuf>,
-    /// How a write is scanned for credentials: see [`Board::scan_with`].
-    /// None scans nothing.
-    pub(crate) credentials: Option<crate::put::Credentials>,
-    /// The `types` of the working tree, under `None`, and of each commit a
-    /// run has read them in: see [`Board::types_of`].
-    types: RefCell<HashMap<Option<ObjectId>, Arc<Types>>>,
 }
 
 /// What a put runs, given the attempt number, after staging its commit and
@@ -256,11 +269,7 @@ impl Board {
             build: "",
             running: crate::version::declared(),
             started: None,
-            bulk: None,
-            traced: None,
-            drops_unnamed_fields: false,
-            strict: false,
-            bulk_warning: None,
+            writing: Writing::default(),
             between: Between::default(),
             cache: None,
             credentials: None,
@@ -314,13 +323,13 @@ impl Board {
     /// Marks every commit this board makes from now on as a bulk one,
     /// whose message ends in the trailer `Board-Bulk: <reason>`.
     pub fn mark_bulk(&mut self, bulk: crate::Bulk) {
-        self.bulk = Some(bulk);
+        self.writing.bulk = Some(bulk);
     }
 
     /// Marks each commit this board makes as caused by the starlark code of the plugin
     /// `code`, with a `Board-Plugin:` trailer.
     pub fn mark_traced(&mut self, code: crate::PluginTrailer) {
-        self.traced = Some(code);
+        self.writing.traced = Some(code);
     }
 
     pub fn repository(&self) -> &Repository {

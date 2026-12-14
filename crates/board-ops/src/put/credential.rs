@@ -55,11 +55,13 @@ pub(crate) fn held_span<T: PartialEq>(old: &[T], span: &[T]) -> bool {
 }
 
 /// What one part of gitleaks's input holds: a prepared file, by its index,
-/// or the write's new paths and its commit message.
+/// the write's new paths and its commit message, or the new paths of a
+/// task the write files, by its index in the tasks scanned.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Holds {
     File(usize),
     Names,
+    Task(usize),
 }
 
 /// One part of gitleaks's input: what it holds, the line it starts on, its
@@ -134,15 +136,18 @@ struct Scanning<'a> {
     old: Option<Vec<u8>>,
 }
 
-/// Scans `files` and `names`, the new paths and commit message, with one
-/// gitleaks process. A finding counts unless HEAD's blob held every
-/// line it spans, consecutive and in order. A finding in `names` refuses
-/// at once, naming only its rule, and one gitleaks puts on a line Board
+/// Scans `files`, `names`, the new paths and commit message, and the new
+/// paths of each of `tasks`, with one gitleaks process. A finding counts
+/// unless HEAD's blob held every line it spans, consecutive and in order.
+/// A finding in `names` refuses at once, naming only its rule; one in a
+/// task's paths refuses naming the `$type` of the record it is filed for,
+/// which its path is named after; and one gitleaks puts on a line Board
 /// did not send refuses as unscanned.
 fn scan(
     gitleaks: &Gitleaks,
     files: &[Scanning<'_>],
     names: &str,
+    tasks: &[(&LogicalPath, String)],
 ) -> Result<Vec<(usize, Credential)>, PutError> {
     let mut input = Input::default();
     for (at, file) in files.iter().enumerate() {
@@ -151,6 +156,9 @@ fn scan(
         input.add(Holds::File(at), &text, old.as_deref());
     }
     input.add(Holds::Names, names, None);
+    for (at, (_, paths)) in tasks.iter().enumerate() {
+        input.add(Holds::Task(at), paths, None);
+    }
     if input.parts.is_empty() {
         return Ok(Vec::new());
     }
@@ -179,8 +187,15 @@ fn scan(
         if part.held(line, last) {
             continue;
         }
-        let Holds::File(at) = part.holds else {
-            return Err(PutError::NamedCredential { rule: finding.rule });
+        let at = match part.holds {
+            Holds::File(at) => at,
+            Holds::Names => return Err(PutError::NamedCredential { rule: finding.rule }),
+            Holds::Task(at) => {
+                return Err(PutError::TypeCredential {
+                    path: tasks[at].0.clone(),
+                    rule: finding.rule,
+                });
+            }
         };
         counted.push((at, finding.rule, line, last));
     }
@@ -217,7 +232,7 @@ fn scan(
 
 /// Refuses with the first finding [`scan`] makes in `files` and `names`.
 fn refuse_first(gitleaks: &Gitleaks, files: &[Scanning<'_>], names: &str) -> Result<(), PutError> {
-    match scan(gitleaks, files, names)?.into_iter().next() {
+    match scan(gitleaks, files, names, &[])?.into_iter().next() {
         Some((_, found)) => Err(PutError::Credential(Box::new(found))),
         None => Ok(()),
     }
@@ -251,14 +266,16 @@ impl Board {
         let repository = self.repository();
         let mut files = Vec::with_capacity(prepared.len());
         let mut names = String::new();
+        let mut tasks = Vec::new();
         for item in prepared {
             let old = repository
                 .head_bytes(&item.target.path)
                 .map_err(|error| PutError::Write(error.into()))?;
             if old.is_none() {
-                for name in [item.path.as_str(), item.target.path.as_str()] {
-                    names.push_str(name);
-                    names.push('\n');
+                let paths = format!("{}\n{}\n", item.path, item.target.path);
+                match &item.filed {
+                    Some(super::Filed { record, .. }) => tasks.push((record, paths)),
+                    None => names.push_str(&paths),
                 }
             }
             files.push(Scanning {
@@ -269,7 +286,7 @@ impl Board {
             });
         }
         names.push_str(message);
-        let found = scan(&credentials.gitleaks, &files, &names)?;
+        let found = scan(&credentials.gitleaks, &files, &names, &tasks)?;
         Ok(Scan { found })
     }
 
@@ -324,7 +341,10 @@ impl Board {
         };
         let passed = matches!(
             error,
-            PutError::Credential(_) | PutError::NamedCredential { .. } | PutError::Unscanned { .. }
+            PutError::Credential(_)
+                | PutError::NamedCredential { .. }
+                | PutError::TypeCredential { .. }
+                | PutError::Unscanned { .. }
         );
         if passed {
             return error;

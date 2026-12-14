@@ -72,3 +72,119 @@ fn a_put_warning_on_stderr_in_json_and_for_a_batch_line_shows_each_credential_sh
         }
     }
 }
+
+/// The schema Board files warned writes' tasks with.
+const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
+
+/// A GitLab trigger token, made for this run, with its prefix split so no
+/// file holds it whole.
+fn trigger_token() -> String {
+    format!(
+        "{}{}",
+        ["glp", "tt-"].concat(),
+        board_scenario::credentials::drawn(board_scenario::credentials::HEX, 40)
+    )
+}
+
+#[test]
+fn a_warnings_task_path_on_stderr_and_in_json_shows_a_credential_in_the_record_type_as_a_star() {
+    let token = trigger_token();
+    let scenario = Scenario::board();
+    let held = format!(r#"{{"$type":"{token}/x/v1","n":1}}"#);
+    let held = canonical_json(&parse_json(held.as_bytes()).unwrap()).into_bytes();
+    let held = String::from_utf8(held).unwrap();
+    let task = format!("tasks/board-record-unknown-type-{token}-x-v1.md");
+    let files = [
+        (".board/types/tasks/task/v3.schema.json", TASK_V3),
+        ("notes/a.json", held.as_str()),
+        (
+            task.as_str(),
+            "---\n$type: \"tasks/task/v3\"\ntitle: \"t\"\nstatus: \"open\"\n---\n",
+        ),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    scenario.identified();
+    for arguments in [&["put", "/notes/a"][..], &["--json", "put", "/notes/a"][..]] {
+        let ran = scanned(
+            scenario.workdir(),
+            gitleaks(),
+            None,
+            arguments,
+            held.as_bytes(),
+        );
+        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+        assert_eq!(ran.code, 0, "{arguments:?}: {stdout}{stderr}");
+        assert!(
+            !stdout.contains(&token) && !stderr.contains(&token),
+            "{arguments:?}: {stdout}{stderr}"
+        );
+        let warned = if arguments[0] == "--json" {
+            &stdout
+        } else {
+            &stderr
+        };
+        assert!(
+            warned.contains("board-record-unknown-type-*"),
+            "{arguments:?}: {stdout}{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_key_a_json_pointer_escapes_is_shown_as_a_star_in_a_warning_and_a_strict_refusal_in_text_and_json()
+ {
+    let (_, webhook) = (shapes().into_iter())
+        .find(|(shape, _)| *shape == "a Slack incoming webhook")
+        .unwrap();
+    let tail = webhook.rsplit('/').next().unwrap().to_owned();
+    let scenario = Scenario::board();
+    let mut record = serde_json::Map::new();
+    record.insert("$type".to_owned(), json!("lr/count/v1"));
+    record.insert(webhook.clone(), json!("x"));
+    let held =
+        String::from_utf8(canonical_json(&serde_json::Value::Object(record)).into_bytes()).unwrap();
+    let files = [
+        (
+            ".board/types/lr/count/v1.schema.json",
+            r#"{"type": "object", "properties": {"$type": {"type": "string"}}, "additionalProperties": {"type": "integer"}}"#,
+        ),
+        ("notes/a.json", held.as_str()),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    scenario.identified();
+    for arguments in [
+        &["put", "--strict", "/notes/a"][..],
+        &["--json", "put", "--strict", "/notes/a"][..],
+        &["put", "/notes/a"][..],
+        &["--json", "put", "/notes/a"][..],
+    ] {
+        let ran = scanned(
+            scenario.workdir(),
+            gitleaks(),
+            None,
+            arguments,
+            held.as_bytes(),
+        );
+        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+        let strict = arguments.contains(&"--strict");
+        assert_eq!(
+            ran.code,
+            u8::from(strict),
+            "{arguments:?}: {stdout}{stderr}"
+        );
+        assert!(
+            stdout.contains("board::record::invalid") || stderr.contains("board::record::invalid"),
+            "{arguments:?}: {stdout}{stderr}"
+        );
+        assert!(
+            !stdout.contains(&tail) && !stderr.contains(&tail),
+            "{arguments:?}: {stdout}{stderr}"
+        );
+    }
+}

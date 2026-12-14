@@ -258,3 +258,16 @@ fn a_gitleaks_that_waits_three_tenths_of_a_second_fails_the_short_scan_check() {
     let fastest = fastest_scan(&program);
     assert!(fastest >= SHORT_SCAN, "{fastest:?}");
 }
+
+#[test]
+fn a_json_pointers_escapes_are_decoded_in_their_run_and_padded_in_place() {
+    let text = "at \"/https:~1~1h.example~1a~0b\": x, `/c~1d` and /plain é ~2";
+    let (decoded, runs) = super::decoded_pointers(text).expect("the text holds escapes");
+    assert_eq!(
+        decoded,
+        "at \"/https://h.example/a~b    \": x, `/c/d ` and /plain é ~2"
+    );
+    assert_eq!(decoded.len(), text.len());
+    assert_eq!(runs, [(4, 30), (37, 42)]);
+    assert_eq!(super::decoded_pointers("/plain ~2 and ~"), None);
+}

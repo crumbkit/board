@@ -2,8 +2,9 @@
 
 `board put <path>` and `board put --batch` can write through one mount. Such a put is made in the mounted board as an ordinary put, which
 commits there, and then the mount's pointer is rewritten to pin that
-commit. `put --file` refuses a path through a mount with
-`board::put::through_mount`. A batch line writing in another board than its
+commit. The mounted board puts with the root's settings and pending `--bulk`
+warning, judged against its own `refuse` list. `put --file` refuses a path
+through a mount with `board::put::through_mount`. A batch line writing in another board than its
 first line's is `board::put::through_mount`.
 
 The put takes the root's `board.lock`, resolves the path, and finds the mount
@@ -158,13 +159,9 @@ ships runs and warns (`board::plugin::schema_missing`,
 ## Tasks
 
 Each warned write files one `tasks/task/v3` at
-`/tasks/board-<area>-<reason>-<type>.md` in the board it writes, in the same
-commit, when that board holds the `tasks/task/v3` schema; otherwise it only
-warns. `<type>` is the record's type with `-` for `/`, or `untyped`. A later
-warned write of the same code and type adds its path to the same task, which
-lists up to 50 paths, each with its message, then "and N more", and is set
-open again. A file there that is not a task is left alone, and the warning
-names no task. Mark the task done once `board check` shows each path clean.
+`/tasks/board-<area>-<reason>-<type>.md` in the same commit, when the board
+holds that schema; [tasks.md](writes/tasks.md) says what it lists and when
+it is left out.
 
 ## Making a check refuse
 

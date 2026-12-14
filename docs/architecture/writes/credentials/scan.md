@@ -123,7 +123,10 @@ dropped or kept field's pointer, to one gitleaks process and shows each
 span a finding covers as `*`; a second scan checks the result, and a text
 gitleaks still flags shows as `*` whole. When gitleaks skips the texts read
 together, each is redacted alone, and a text it still skips alone shows as
-`*` whole, since nothing proves what it holds. The texts are sent in the
+`*` whole, since nothing proves what it holds. A text that holds a JSON
+pointer's `~1` or `~0` escapes, as a refusal names a key, is also scanned
+with each run of them decoded and padded to its length, and a finding in a
+run cuts the whole run. The texts are sent in the
 same windows as every scan, so a token is cut wherever it sits in a long
 text. gitleaks 8.30.1 gives byte columns from 1 on a fragment's first line
 and from 2 on later lines, and a window can start a fragment, so the span

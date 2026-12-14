@@ -75,7 +75,7 @@ impl Board {
         // A record with no type name has no folder, so it keeps its code.
         if let Err(fault) = self.admit(&mut schemas, classified) {
             let refused = applied.refused(fault.into());
-            if self.strict || !refused.warns() || record_type.is_none() {
+            if self.writing.strict || !refused.warns() || record_type.is_none() {
                 return Err(unplaced(refused));
             }
         }

@@ -85,12 +85,15 @@ impl Board {
         }
         let mut mounted = self.open_mounted(&inside.repository, &first.path, mount)?;
         // The mounted board checks the put against its own settings, at the
-        // path the put lands in there.
+        // path the put lands in there, and writes as this board does: with
+        // its trailers, drops, strictness and pending warnings.
         mounted.ask_as(self.asker.clone());
-        mounted.bulk.clone_from(&self.bulk);
-        mounted.traced.clone_from(&self.traced);
-        mounted.drops_unnamed_fields = self.drops_unnamed_fields;
-        mounted.strict = self.strict;
+        mounted.writing.clone_from(&self.writing);
+        // A `--bulk` reason no trailer holds is judged against the mounted
+        // board's own `refuse` list, as the rest of the put is.
+        if let Some(reason) = &self.writing.bad_bulk_reason {
+            mounted.mark_bulk_reason(reason)?;
+        }
         // The mounted board refreshes the schemas of the built-in plugins
         // it enables, as a put made in it would.
         mounted.built_in = self.built_in;
@@ -149,6 +152,11 @@ impl Board {
                 warnings: item.warnings.clone(),
                 temporary: None,
             });
+        }
+        // A `--bulk` reason the trailer cannot hold is left off the commit,
+        // and its warning goes on the first write, as in a put made there.
+        if let (Some(warning), Some(first)) = (&mounted.writing.bulk_warning, writes.first_mut()) {
+            first.warnings.push(warning.clone());
         }
         Ok(PutReport {
             dropped,
@@ -258,7 +266,7 @@ impl Board {
         } else {
             // The refreshed schemas follow the items that cross, which
             // `crossed` pairs with by position, so the report leaves them out.
-            prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared);
+            prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared, &[]);
             prepared = schemas.beside(&lock, &mut view, prepared)?;
             self.write_all(lock, &prepared, &[], &message)
                 .map_err(Failure::one)?

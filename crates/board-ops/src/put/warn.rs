@@ -11,9 +11,10 @@ use board_model::{
 use board_tree::{Lock, Resolver, Working};
 use serde_json::{Map, Value, json};
 
-use super::{Expect, Prepared, PutError, Refused, Schemas, credential};
+use super::{Expect, Prepared, PutError, Refused, Removal, Schemas, credential};
 use crate::board::Board;
 use crate::put::Bulk;
+use crate::put::Written;
 use crate::verdict::{Fault, SchemaFound};
 
 /// The type of the task a warned write files.
@@ -21,6 +22,15 @@ pub const TASK_TYPE: &str = "tasks/task/v3";
 
 /// The most paths a filed task lists; it counts the rest.
 pub const MAX_TASK_PATHS: usize = 50;
+
+/// What a task a put files for its warnings is filed for.
+#[derive(Debug)]
+pub(crate) struct Filed {
+    /// The first path the task lists, whose `$type` its path is named after.
+    pub(crate) record: LogicalPath,
+    /// The task's path as its warnings show it ([`Warning::task`]).
+    pub(crate) shown: String,
+}
 
 /// What a check found wrong with a record or file that a put wrote anyway.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,9 +44,13 @@ pub struct Warning {
     pub fields: Fields,
     /// The type the record claims, when it claims a well-formed one.
     pub record_type: Option<RecordType>,
-    /// The task the write filed or extended, or `None` when the board holds
-    /// no schema for [`TASK_TYPE`].
-    pub task: Option<LogicalPath>,
+    /// The path of the task the write filed or extended, with each span
+    /// gitleaks finds a credential in shown as `*`, or `None` when the put
+    /// filed no task for it.
+    pub task: Option<String>,
+    /// The path of the task for this warning, shown as [`Warning::task`]
+    /// would show it, which the put names if it files the task.
+    pub(crate) shown_task: Option<String>,
 }
 
 impl Refused {
@@ -92,7 +106,7 @@ impl Board {
     /// Makes every put of this board, and of a board it puts through a
     /// mount, refuse what it would otherwise write with a warning.
     pub const fn put_strictly(&mut self) {
-        self.strict = true;
+        self.writing.strict = true;
     }
 
     /// Marks every commit this board makes from now on as a bulk one, with
@@ -114,7 +128,8 @@ impl Board {
                 });
                 (warning.message, warning.fields) = (shown.to_string(), shown.fields());
                 warning.refusal.clone_from(&warning.message);
-                self.bulk_warning = Some(warning);
+                self.writing.bad_bulk_reason = Some(reason.to_owned());
+                self.writing.bulk_warning = Some(warning);
             }
         }
         Ok(())
@@ -137,9 +152,11 @@ impl Board {
         // warnings: a schema, a plugin's manifest or the configuration that
         // does not read would turn off checks or keep the board shut.
         let own = file == ".board" || file.starts_with(".board/");
-        if !error.warns() || own || self.strict || self.config().refuses(error.code(), file) {
+        if !error.warns() || own || self.writing.strict || self.config().refuses(error.code(), file)
+        {
             return Err(error);
         }
+        let mut shown_task = task_path(error.code(), record_type.as_ref()).map(String::from);
         let mut warning = Warning {
             code: error.code(),
             message: error.warning_text(),
@@ -147,25 +164,38 @@ impl Board {
             fields: error.fields(),
             record_type,
             task: None,
+            shown_task: None,
         };
+        // The task's path is named after the record's type, which may hold
+        // a credential, so it is shown as every other text is.
         self.redacting(&mut |each| {
             each(&mut warning.message);
             each(&mut warning.refusal);
             credential::field_texts(&mut warning.fields, each);
+            if let Some(task) = &mut shown_task {
+                each(task);
+            }
         });
+        warning.shown_task = shown_task;
         Ok(warning)
     }
 
     /// `prepared`, with a task for each code and record type its warnings
     /// name, filed or extended in this board, when the board holds the
-    /// schema of [`TASK_TYPE`]. A task the put cannot place, or that the
-    /// put already writes, is left out, and its warnings name no task.
+    /// schema of [`TASK_TYPE`]. A task's path passes each check a caller's
+    /// path passes: one the put cannot place, such as one that leads
+    /// through a link out of the board or into `.board/`, or that differs
+    /// only in case from a file HEAD holds, is left out, and so is one at
+    /// a file that the put writes or removes in `removed`, in any case. Its
+    /// warnings then name no task. The scan of new paths reads the task's
+    /// path with the rest ([`Board::scan_credentials`]).
     pub(crate) fn file_tasks<'b>(
         &'b self,
         lock: &Lock,
         view: &mut Resolver<'_, '_>,
         schemas: &mut Schemas<'b>,
         mut prepared: Vec<Prepared>,
+        removed: &[Removal],
     ) -> Vec<Prepared> {
         if prepared.iter().all(|item| item.warnings.is_empty()) {
             return prepared;
@@ -189,18 +219,54 @@ impl Board {
             let listed: Vec<(LogicalPath, &Warning)> = (warned.iter())
                 .map(|(at, each)| (prepared[*at].path.clone(), &prepared[*at].warnings[*each]))
                 .collect();
-            let Some(task) = self.task(lock, view, schemas, &path, &listed) else {
+            let Some(mut task) = self.task(lock, view, schemas, &path, &listed) else {
                 continue;
             };
-            if (prepared.iter()).any(|other| other.target.path == task.target.path) {
+            // Two files whose paths differ only in case are one file on a
+            // case-insensitive file system, as a batch's lines are.
+            let file = task.target.path.as_str();
+            let clashes = (prepared.iter().map(|other| other.target.path.as_str()))
+                .chain(removed.iter().map(|removal| removal.file.as_str()))
+                .any(|other| other.eq_ignore_ascii_case(file));
+            if clashes {
                 continue;
             }
+            let (first, warning) = &listed[0];
+            task.filed = Some(Filed {
+                record: first.clone(),
+                shown: (warning.shown_task.clone()).unwrap_or_else(|| path.to_string()),
+            });
             for (at, each) in warned {
-                prepared[at].warnings[each].task = Some(path.clone());
+                let warning = &mut prepared[at].warnings[each];
+                warning.task.clone_from(&warning.shown_task);
             }
             prepared.push(task);
         }
         prepared
+    }
+
+    /// `writes`, the report of `prepared`, with each task the put filed
+    /// shown by its path and file with each span gitleaks finds a
+    /// credential in as `*`, as its warnings show it. Only a task whose
+    /// warnings' path was cut is read again.
+    pub(crate) fn show_tasks(&self, writes: &mut [Written], prepared: &[Prepared]) {
+        for (written, item) in writes.iter_mut().zip(prepared) {
+            let Some(filed) = &item.filed else { continue };
+            if filed.shown == item.path.as_str() {
+                continue;
+            }
+            let (mut display, mut file) =
+                (written.display.to_string(), written.location.path.clone());
+            self.redacting(&mut |each| {
+                each(&mut display);
+                each(&mut file);
+            });
+            let shown = display.parse().or_else(|_| "/*".parse());
+            if let Ok(shown) = shown {
+                written.display = shown;
+            }
+            written.location.path = file;
+        }
     }
 
     /// The task at `path` with each of `listed` added, ready to write, or

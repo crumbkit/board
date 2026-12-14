@@ -1167,3 +1167,121 @@ fn a_new_record_through_a_mount_draws_again_past_a_name_the_pin_holds() {
     );
     assert_eq!(pinned(&scenario), library.head().unwrap().id.to_string());
 }
+
+/// The schema Board files warned writes' tasks with.
+const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
+
+/// One put, made at `/notes/...` in a board or at `/vendor/notes/...` from
+/// the board that mounts it: a record, or a batch line holding `field`.
+#[derive(Clone, Copy, Debug)]
+enum Made {
+    Record(&'static str),
+    Line(&'static str, &'static str, &'static str),
+}
+
+/// How a board is set before a put: strict, and the `--bulk` reason.
+#[derive(Clone, Copy, Debug)]
+struct Set {
+    strict: bool,
+    bulk: Option<&'static str>,
+}
+
+/// What a put gave: each warning's code, message and task, or the code of
+/// its refusal; then the message of the mounted board's HEAD.
+type Outcome = (Result<Vec<(Code, String, Option<String>)>, Code>, String);
+
+fn made(board: &mut Board, set: Set, prefix: &str, made: Made) -> Result<PutReport, PutError> {
+    if set.strict {
+        board.put_strictly();
+    }
+    if let Some(reason) = set.bulk {
+        board.mark_bulk_reason(reason)?;
+    }
+    match made {
+        Made::Record(record) => board.put(
+            &path(&format!("{prefix}/notes/a")),
+            Expect::Any,
+            record.as_bytes(),
+        ),
+        Made::Line(at, field, value) => {
+            let line = batch_line(&format!("{prefix}{at}"), field, value);
+            board.put_batch(&mut line.as_bytes())
+        }
+    }
+}
+
+fn outcome(result: Result<PutReport, PutError>, library: &Scenario) -> Outcome {
+    let warned = result
+        .map(|report| {
+            (report.writes.iter())
+                .flat_map(|written| &written.warnings)
+                .map(|warning| {
+                    (
+                        warning.code,
+                        warning.message.replace("/vendor/", "/"),
+                        warning.task.as_ref().map(ToString::to_string),
+                    )
+                })
+                .collect()
+        })
+        .map_err(|error| error.code());
+    (warned, library.head().unwrap().message)
+}
+
+/// A library holding the task schema and `config`, if given, and its HEAD.
+fn tasked_library(config: Option<&str>) -> (Scenario, ObjectId) {
+    let (library, _) = library();
+    let mut files = vec![(".board/types/tasks/task/v3.schema.json", TASK_V3)];
+    files.extend(config.map(|config| (".board/board.json", config)));
+    let commit = commit_in(&library, &files);
+    (library, commit)
+}
+
+#[test]
+fn a_put_through_a_mount_gives_the_warnings_trailers_and_refusals_of_the_same_put_made_directly() {
+    let valid = Box::leak(task("").into_boxed_str());
+    let plain = Set {
+        strict: false,
+        bulk: None,
+    };
+    let bulk = Set {
+        strict: false,
+        bulk: Some("bad\nreason"),
+    };
+    let strict_bulk = Set {
+        strict: true,
+        bulk: Some("bad\nreason"),
+    };
+    let refusing =
+        r#"{"$type": "board/config/v2", "refuse": [{"code": "board::put::bulk_reason"}]}"#;
+    let cases: Vec<(Made, Set, Option<&str>)> = vec![
+        (Made::Record(r#"{"$type": "lr/task/v1"}"#), plain, None),
+        (Made::Record(r#"{"$type": "lr/none/v1"}"#), plain, None),
+        (Made::Record(r#"{"title": "no type"}"#), plain, None),
+        (Made::Record(r#"{"$type": "Not A Type"}"#), plain, None),
+        (
+            Made::Line("/notes/a", "record", r#"{"$type": "lr/task/v1"}"#),
+            plain,
+            None,
+        ),
+        (
+            Made::Line("/notes/a.md", "text", r#""a\u0000b""#),
+            plain,
+            None,
+        ),
+        (Made::Record(valid), bulk, None),
+        (Made::Line("/notes/a", "record", valid), bulk, None),
+        (Made::Record(valid), strict_bulk, None),
+        (Made::Record(valid), bulk, Some(refusing)),
+    ];
+    for (put, set, config) in cases {
+        let (library, _) = tasked_library(config);
+        let direct = made(&mut open(&library), set, "", put);
+        let direct = outcome(direct, &library);
+        let (library, commit) = tasked_library(config);
+        let scenario = mounting(&library, commit);
+        let through = made(&mut open(&scenario), set, "/vendor", put);
+        let through = outcome(through, &library);
+        assert_eq!(through, direct, "{put:?} {set:?} {config:?}");
+    }
+}

@@ -112,3 +112,129 @@ fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
         "{unmasked:?}"
     );
 }
+
+/// A GitLab trigger token, made for this run, with its prefix split so no
+/// file holds it whole.
+fn trigger_token() -> String {
+    format!(
+        "{}{}",
+        ["glp", "tt-"].concat(),
+        board_scenario::credentials::drawn(board_scenario::credentials::HEX, 40)
+    )
+}
+
+/// A board whose HEAD holds `/notes/a`, a record of a type named after
+/// `token` that has no schema, and the task schema; with that record's
+/// task too when `with_task`.
+fn typed_after(token: &str, with_task: bool) -> (Scenario, String) {
+    let scenario = board();
+    let held = format!(r#"{{"$type":"{token}/x/v1","n":1}}"#);
+    let held =
+        String::from_utf8(canonical_json(&parse_json(held.as_bytes()).unwrap()).into_bytes())
+            .unwrap();
+    let mut files: Vec<(String, String)> = vec![
+        (".board/board.json".to_owned(), CONFIG.to_owned()),
+        (
+            ".board/types/tasks/task/v3.schema.json".to_owned(),
+            TASK_V3.to_owned(),
+        ),
+        ("notes/a.json".to_owned(), held.clone()),
+    ];
+    for (at, text) in &files {
+        scenario.write(at, Item::File(text));
+    }
+    if with_task {
+        // An unscanned board files the task, which HEAD then holds.
+        let report =
+            (crate::tests::open(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes()))
+                .unwrap();
+        let task = report.writes[0].warnings[0].task.clone().unwrap();
+        let file = task.trim_start_matches('/').to_owned();
+        let text = std::fs::read_to_string(scenario.workdir().join(&file)).unwrap();
+        files.push((file, text));
+    }
+    let borrowed: Vec<(&str, &str)> = (files.iter())
+        .map(|(at, text)| (at.as_str(), text.as_str()))
+        .collect();
+    scenario.commit(&borrowed);
+    (scenario, held)
+}
+
+#[test]
+fn a_warnings_task_path_shows_a_credential_in_the_record_type_as_a_star() {
+    let token = trigger_token();
+    let (scenario, held) = typed_after(&token, true);
+    let report = (scanned(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap();
+    let warning = &report.writes[0].warnings[0];
+    let task = warning.task.as_ref().map(ToString::to_string).unwrap();
+    assert!(!task.contains(&token), "{task}");
+    assert!(task.contains('*'), "{task}");
+    assert!(
+        task.starts_with("/tasks/board-record-unknown-type-"),
+        "{task}"
+    );
+    // The task's own write is reported by the same path.
+    let written = &report.writes[1];
+    assert_eq!(written.display.to_string(), task);
+    assert!(!written.location.path.contains(&token), "{written:?}");
+}
+
+#[test]
+fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_refused_naming_the_type()
+ {
+    let token = trigger_token();
+    let (scenario, held) = typed_after(&token, false);
+    let refused =
+        (scanned(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
+    assert_eq!(refused.code(), board_model::Code::PutCredential);
+    let shown = refused.to_string();
+    assert!(!shown.contains(&token), "{shown}");
+    assert!(shown.contains("the $type of /notes/a"), "{shown}");
+    assert!(!shown.contains("new path"), "{shown}");
+    assert!(!shown.contains("/tasks/"), "{shown}");
+    assert!(
+        !scenario.workdir().join("tasks").exists(),
+        "nothing is written"
+    );
+}
+
+/// A type whose every field is an integer.
+const INTEGERS: &str = r#"{"type": "object", "properties": {"$type": {"type": "string"}}, "additionalProperties": {"type": "integer"}}"#;
+
+#[test]
+fn a_key_a_json_pointer_escapes_is_shown_as_a_star_in_a_warning_its_task_and_a_strict_refusal() {
+    let (_, webhook) = (shapes().into_iter())
+        .find(|(shape, _)| *shape == "a Slack incoming webhook")
+        .unwrap();
+    let tail = webhook.rsplit('/').next().unwrap().to_owned();
+    let scenario = board();
+    let mut record = serde_json::Map::new();
+    record.insert("$type".to_owned(), json!("lr/count/v1"));
+    record.insert(webhook.clone(), json!("x"));
+    let held = String::from_utf8(canonical_json(&Value::Object(record)).into_bytes()).unwrap();
+    let files = [
+        (".board/board.json", CONFIG),
+        (".board/types/lr/count/v1.schema.json", INTEGERS),
+        (".board/types/tasks/task/v3.schema.json", TASK_V3),
+        ("notes/a.json", held.as_str()),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    let mut strict = scanned(&scenario);
+    strict.put_strictly();
+    let refused = (strict.put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
+    let shown = format!("{refused} {:?}", refused.fields());
+    assert!(!shown.contains(&tail), "{shown}");
+    let report = (scanned(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap();
+    let warning = &report.writes[0].warnings[0];
+    for text in texts(warning) {
+        assert!(!text.contains(&tail), "{text}");
+    }
+    let task = warning.task.clone().unwrap();
+    let stored =
+        std::fs::read_to_string(scenario.workdir().join(task.trim_start_matches('/'))).unwrap();
+    assert!(!stored.contains(&tail), "{stored}");
+    assert!(stored.contains("- `/notes/a`: "), "{stored}");
+}

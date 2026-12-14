@@ -41,6 +41,7 @@ pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
 pub(crate) use schemas::Schemas;
 pub use trailer::PluginTrailer;
+pub(crate) use warn::Filed;
 pub use warn::{MAX_TASK_PATHS, TASK_TYPE, Warning};
 
 // owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
@@ -68,6 +69,8 @@ pub(crate) struct Prepared {
     pub(crate) drops: Drops,
     /// What a check found wrong with what is written anyway.
     pub(crate) warnings: Vec<Warning>,
+    /// For a task the put files for its warnings, what it is filed for.
+    pub(crate) filed: Option<Filed>,
 }
 
 /// A working-tree file a put removes, only if it still holds `blob`.
@@ -170,7 +173,7 @@ impl Board {
             prepared => prepared?,
         };
         let message = format!("{BINARY_NAME} put {path}");
-        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, vec![prepared]);
+        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, vec![prepared], &[]);
         let prepared = schemas.beside(&lock, &mut view, prepared)?;
         self.write_all(lock, &prepared, &[], &message)
             .map_err(Failure::one)
@@ -252,6 +255,7 @@ impl Board {
             admitted,
             drops: applied.drops,
             warnings,
+            filed: None,
         })
     }
 
@@ -263,7 +267,7 @@ impl Board {
         schemas: &mut Schemas<'b>,
         bytes: &'a [u8],
     ) -> drops::Applied<'a> {
-        let mut applied = if self.drops_unnamed_fields {
+        let mut applied = if self.writing.drops_unnamed_fields {
             drops::Applied::dropping(bytes, |record_type| schemas.schema(self, record_type).ok())
         } else {
             drops::Applied::none(bytes)
@@ -340,7 +344,7 @@ impl Board {
         }
         // A `--bulk` reason the trailer cannot hold is left off the commit,
         // and its warning goes on the commit's first write.
-        if let (Some(warning), Some(first)) = (&self.bulk_warning, writes.first_mut()) {
+        if let (Some(warning), Some(first)) = (&self.writing.bulk_warning, writes.first_mut()) {
             first.warnings.push(warning.clone());
         }
         // The commit is made ready before anything is renamed, so a put
@@ -372,6 +376,7 @@ impl Board {
                 Err(error) => Self::unresolvable(item, error),
             };
         }
+        self.show_tasks(&mut writes, prepared);
         let removed = removed.iter().map(Removal::removed).collect();
         let dropped = (prepared.iter().zip(&writes))
             .flat_map(|(item, written)| item.drops.at(&written.display))
@@ -601,6 +606,12 @@ pub enum PutError {
         "a new path or the commit message of this write holds a credential that gitleaks's {rule} rule finds, so nothing is written"
     )]
     NamedCredential { rule: String },
+    /// The path of the task a warned write files would hold what gitleaks
+    /// finds as a credential, from the `$type` of the record at `path`.
+    #[error(
+        "the $type of {path} holds a credential that gitleaks's {rule} rule finds, so nothing is written"
+    )]
+    TypeCredential { path: LogicalPath, rule: String },
     /// The credential scan could not finish.
     #[error("the credential scan could not finish, so nothing is written: {why}")]
     Unscanned { why: String },
@@ -650,7 +661,9 @@ impl PutError {
             Self::Effect(error) => error.code(),
             Self::Open(error) => error.code(),
             Self::BadPlugin { .. } => Code::ConfigInvalid,
-            Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
+            Self::Credential(_) | Self::NamedCredential { .. } | Self::TypeCredential { .. } => {
+                Code::PutCredential
+            }
             Self::Unscanned { .. } => Code::PutUnscanned,
             Self::Redacted(shown) => shown.code,
             Self::Strict(warning) => warning.code,
@@ -692,7 +705,8 @@ impl PutError {
             },
             Self::TooLarge { path, .. }
             | Self::Upload { path, .. }
-            | Self::Changed { path, .. } => Fields::at(path),
+            | Self::Changed { path, .. }
+            | Self::TypeCredential { path, .. } => Fields::at(path),
             Self::NotAFolder { folder } | Self::NameTaken { folder, .. } => Fields::at(folder),
             Self::TooDeep { folder } => Fields {
                 directory: Some(folder.as_str().trim_start_matches('/').to_owned()),

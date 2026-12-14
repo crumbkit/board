@@ -267,7 +267,7 @@ impl Board {
         // The refreshed schemas follow the batch's writes, numbered 0, which
         // no failure names, so a removal keeps its line number.
         let written = prepared.len();
-        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared);
+        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared, &removals);
         let prepared = schemas.beside(&lock, &mut view, prepared)?;
         numbers.splice(
             written..written,
