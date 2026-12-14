@@ -47,30 +47,34 @@ cannot resolve or whose path is not `owner/repo`.
   `github:<owner>/<repo>` and checks what each pushed ref sends. A
   pattern file depends on the shapes of the lines it prints:
   - `branch: <ref>` for each pushed ref.
-  - Each tag object as git stores it, for every tag in a chain of tags
-    that point at tags, up to 10; it refuses a longer chain. A tag's
-    `tagger ` line holds the tagger's name, then the address between `<`
-    and `> `, then the time.
+  - Each tag, for every tag in a chain of tags that point at tags, up to
+    10; it refuses a longer chain. Its `tagger ` line is printed as git
+    stores it: the tagger's name, then the address between `<` and `> `,
+    then the time. Its other header lines are printed after `header: `
+    and each line of its message after `message: `.
   - Each commit read twice: once converted to UTF-8 from the encoding the
     commit names, whatever `i18n.logOutputEncoding` says, and once as
     stored, whatever encoding the commit names. Each read prints
     `email: <address>` and `name: <name>` lines for the author and the
-    committer. The first read then prints the message as it is. The
-    second prints each mergetag's tagger, which a merge of a signed tag
-    copies from the tag, as an unindented `tagger ` line, every other
-    header line after `header: `, and the message with four spaces before
-    each line.
+    committer, and each line of the message after `message: `. The second
+    also prints each mergetag's tagger, which a merge of a signed tag
+    copies from the tag, as an unindented `tagger ` line, and every other
+    header line after `header: `.
   - Each diff's added lines, which start with `+`, including the lines a
     merge adds, a root commit's lines and files git calls binary, and its
     `diff --git` and `diff --cc` lines.
 
   A person's name and address appear only on `email: `, `name: ` and
-  `tagger ` lines. The hook runs git with the settings that change these
-  shapes, such as colour, decoration, mailmap, notes and diff prefixes,
-  forced to the values it reads, whatever the repository config or
-  `git -c` say. When the stored read holds a line of another shape, it
-  refuses the push. A new branch sends its history less what the
-  target's branches and tags hold. An existing branch sends what the
+  `tagger ` lines that start at the first column, and no message line can
+  take one of those shapes. A pattern that skips those lines should skip
+  them only at the first column. The hook runs git with the settings that
+  change these shapes, such as colour, decoration, mailmap, notes and diff
+  prefixes, forced to the values it reads, whatever the repository config
+  or `git -c` say, and its text tools read bytes in the C locale. When the
+  stored read holds a line of another shape, it refuses the push.
+
+  A new branch sends its history less what the target's branches and
+  tags hold. An existing branch sends what the
   target's branch lacks, less what the target's branches and tags hold.
   The hook reads those with `git ls-remote`, once per push, only when the
   tracking refs of the remotes of the same repository would leave commits

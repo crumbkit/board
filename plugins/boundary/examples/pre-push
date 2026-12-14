@@ -21,7 +21,7 @@ IFS_was=$IFS
 refs=$(mktemp) || exit 1
 text=$(mktemp) || exit 1
 held=$(mktemp) || exit 1
-trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$text.tag" "$text.raw" "$held"' EXIT
+trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$text.tag" "$text.log" "$text.raw" "$held"' EXIT
 cat > "$refs"
 
 # `?` when the text mentions GitHub, so it may name a repository this
@@ -192,9 +192,9 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     listed=1
     [ "$(git ls-remote --get-url "$url" 2> /dev/null)" = "$url" ] || return 0
     if git ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$text.refs" 2> /dev/null; then
-      awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | sort -u |
+      LC_ALL=C awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | LC_ALL=C sort -u |
         plain cat-file --batch-check='%(objecttype) %(objectname)' |
-        awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
+        LC_ALL=C awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
       held_read=1
     fi
   }
@@ -205,6 +205,9 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     printf 'branch: %s\n' "${remote_ref#refs/heads/}" >> "$text"
     # A tag may point at another tag, and the push sends every tag in the
     # chain, so each is read, up to a depth past which the push is refused.
+    # A tag's own `tagger ` line is printed as it is, its other header
+    # lines after `header: ` and each line of its message after
+    # `message: `, so that no message line can pass for an identity line.
     object=$local_sha
     depth=0
     while [ "$(plain cat-file -t "$object")" = tag ]; do
@@ -214,8 +217,13 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         exit 1
       fi
       plain cat-file tag "$object" > "$text.tag" || exit 1
-      cat "$text.tag" >> "$text"
-      object=$(sed -n '1s/^object //p' "$text.tag")
+      LC_ALL=C awk '
+        body { print "message: " $0; next }
+        $0 == "" { body = 1; next }
+        /^tagger / { print; next }
+        { print "header: " $0 }
+      ' < "$text.tag" >> "$text" || exit 1
+      object=$(LC_ALL=C sed -n '1s/^object //p' "$text.tag")
     done
     # A push of a new branch, or over a remote commit this checkout lacks,
     # sends the commits that the target's branches and tags do not hold.
@@ -257,8 +265,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # second, with --encoding=none, reads the commit as stored, whatever
     # its header says, since a header can name an encoding that turns
     # plain text into other text. --no-mailmap reads each name as the
-    # commit holds it.
-    plain log --no-color --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
+    # commit holds it. In the first read, %w(0,4,4) puts four spaces before
+    # each message line without rewrapping it, and sed turns them into
+    # `message: `, so that no message line can pass for an identity line.
+    plain log --no-color --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%w(0,4,4)%B' "$@" < "$input" > "$text.log" || exit 1
+    LC_ALL=C sed 's/^    /message: /' < "$text.log" >> "$text" || exit 1
     plain log --no-color --no-notes --no-show-signature --no-mailmap --no-decorate --no-abbrev-commit --encoding=none --pretty=raw "$@" < "$input" > "$text.raw" || exit 1
     # Pattern files read a person's name and address only on `email: `,
     # `name: ` and `tagger ` lines, so the raw read is rewritten into those
@@ -267,7 +278,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # its mergetag header becomes a `tagger ` line, as in a tag object.
     # Every other header line, the rest of a mergetag included, is printed
     # after `header: `, so that no header can pass for one of those lines.
-    # The message lines keep the four spaces git puts before them. A line
+    # Each message line is printed after `message: ` in place of the four
+    # spaces git puts before it. A line
     # before the first `commit <name>` line, or of a shape git does not
     # print, refuses the push rather than reach the patterns unread.
     if ! LC_ALL=C awk '
@@ -286,7 +298,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       }
       !seen { exit 3 }
       !head {
-        if ($0 == "" || /^    /) { print; next }
+        if ($0 == "") { print; next }
+        if (/^    /) { print "message: " substr($0, 5); next }
         exit 3
       }
       $0 == "" { head = 0; next }
@@ -316,7 +329,9 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # submodule.<name>.ignore setting would otherwise hide, since that
     # setting wins over diff.ignoreSubmodules.
     plain log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" > "$text.diff" || exit 1
-    grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
+    # In C, grep reads bytes: in a UTF-8 locale some greps drop a line
+    # that starts with a byte that is not UTF-8.
+    LC_ALL=C grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
     jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
