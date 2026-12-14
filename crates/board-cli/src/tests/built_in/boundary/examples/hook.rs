@@ -545,3 +545,68 @@ fn a_merge_of_a_signed_tag_has_its_mergetag_tagger_checked_and_a_clean_one_passe
         }
     }
 }
+
+/// Commits an empty change with `message`, converted from UTF-8 by iconv
+/// into `stored`, under an `encoding <label>` header, by `email`; its SHA.
+fn commit_encoded(
+    machine: &Machine,
+    message: &str,
+    stored: &str,
+    label: &str,
+    email: &str,
+) -> String {
+    let script = r#"printf '%s\n' "$1" | iconv -f UTF-8 -t "$2" | git -c "i18n.commitEncoding=$3" -c user.name=T -c "user.email=$4" commit -q --allow-empty -F -"#;
+    let ran = machine.run(
+        "sh",
+        &["-c", script, "sh", message, stored, label, email],
+        "",
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    machine.git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_commit_whose_encoding_header_misnames_its_bytes_is_read_as_stored_and_a_clean_one_passes() {
+    for (message, author, refuses) in [
+        ("hello there acme-123 text", "dev@acme-789.example", true),
+        ("hello there widgets text", "a@example.com", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        // The bytes are plain ASCII, but the header says UTF-16LE, so git's
+        // conversion to UTF-8 turns the whole commit into other text.
+        let head = commit_encoded(&machine, message, "UTF-8", "UTF-16LE", author);
+        let converted = machine.git(&["log", "-1", "--encoding=UTF-8", "--format=%ae", &head]);
+        assert_eq!(converted, "", "the conversion should hide the author");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{message} by {author}: {ran:?}"
+        );
+        if refuses {
+            assert!(text(&ran.stderr).contains("acme-"), "{ran:?}");
+        }
+    }
+}
+
+#[test]
+fn a_commit_stored_in_the_encoding_its_header_names_is_read_as_utf8_and_a_clean_one_passes() {
+    // TIS-620 stores Thai digits as single bytes that are not UTF-8, so
+    // only git's conversion to UTF-8 shows them to the patterns, whose
+    // `\d` matches them.
+    for (message, refuses) in [
+        ("Mention acme-\u{e51}\u{e52}\u{e53}", true),
+        ("Mention widgets-\u{e51}\u{e52}\u{e53}", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = commit_encoded(&machine, message, "TIS-620", "TIS-620", "a@example.com");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{message}: {ran:?}"
+        );
+    }
+}
