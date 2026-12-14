@@ -1,7 +1,43 @@
-use serde_json::json;
+use std::time::{Duration, Instant};
 
-use super::super::{Holds, shortened};
+use board_plugin::{Capability, Manifest};
+use serde_json::{Map, Value, json};
+
+use super::super::{Holds, flags, graft, shortened};
 use super::example_value;
+
+/// The capability `tasks.due`, whose input schema is `input`.
+fn offered(input: &Value) -> Capability {
+    let manifest = Manifest::from_value(json!({
+        "$type": "board/plugin-manifest/v1",
+        "name": "tasks",
+        "version": "0.1.0",
+        "description": "Open tasks.",
+        "run": ["./run"],
+        "capabilities": [{
+            "name": "due",
+            "description": "Open tasks due before a date.",
+            "inputSchema": input,
+            "outputSchema": {"type": "object"}
+        }]
+    }))
+    .unwrap();
+    manifest.capabilities.into_iter().next().unwrap()
+}
+
+/// An object schema with a string property for each of `names`, which
+/// requires each of `required`.
+fn strings(names: &[String], required: &[String]) -> Value {
+    let properties: Map<String, Value> = (names.iter())
+        .map(|name| (name.clone(), json!({"type": "string"})))
+        .collect();
+    json!({"type": "object", "required": required, "properties": properties})
+}
+
+/// The names `n0`, `n1` and on, `count` of them.
+fn numbered(prefix: &str, count: usize) -> Vec<String> {
+    (0..count).map(|n| format!("{prefix}{n}")).collect()
+}
 
 #[test]
 fn an_example_longer_than_200_bytes_gives_the_flag_name_instead() {
@@ -37,4 +73,62 @@ fn a_flag_help_longer_than_its_cap_is_cut_and_ends_in_an_ellipsis() {
         cut.ends_with('…') && cut.len() <= 1_500 + '…'.len_utf8(),
         "{cut}"
     );
+}
+
+#[test]
+fn a_schema_that_requires_more_than_64_names_gives_the_stdin_example() {
+    let names = numbered("n", 65);
+    let many = graft("tasks.due", &offered(&strings(&names, &names)));
+    assert!(many.short.example.is_empty(), "{:?}", many.short.example);
+    assert!(
+        many.short
+            .after
+            .starts_with("Give the input as JSON on stdin"),
+        "{}",
+        many.short.after
+    );
+    // With 64 required names, every one a flag, the example gives them.
+    let names = numbered("n", 64);
+    let some = graft("tasks.due", &offered(&strings(&names, &names)));
+    assert_eq!(some.short.example.len(), 2 * 64);
+}
+
+#[test]
+fn the_example_gives_the_first_64_example_flags() {
+    let names = numbered("o", 70);
+    let mut input = strings(&names, &[]);
+    input["x-board-example-flags"] = json!(names);
+    let grafted = graft("tasks.due", &offered(&input));
+    // The flags come in the order of the schema's properties.
+    let mut given: Vec<&String> = (grafted.short.example.iter())
+        .filter(|word| word.starts_with("--"))
+        .collect();
+    given.sort();
+    let mut first: Vec<String> = (0..64).map(|n| format!("--o{n}")).collect();
+    first.sort();
+    assert_eq!(given, first.iter().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_property_whose_name_is_longer_than_1500_bytes_gets_no_flag() {
+    let names = ["a".repeat(1_500), "b".repeat(1_501)];
+    let found = flags(&offered(&strings(&names, &names)));
+    let flagged: Vec<&str> = found.iter().map(|flag| flag.name.as_str()).collect();
+    assert_eq!(flagged, [names[0].as_str()]);
+}
+
+#[test]
+fn a_schema_with_40000_required_flags_is_grafted_quickly() {
+    // Each flag's required name and each property's flag are looked up in
+    // an ordered set; a scan of a list for each would take 1.6 billion
+    // comparisons.
+    let names = numbered("f", 40_000);
+    let capability = offered(&strings(&names, &names));
+    let started = Instant::now();
+    let grafted = graft("tasks.due", &capability);
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(1), "the graft took {took:?}");
+    let (_, flags, ..) = grafted.offered.as_ref().unwrap();
+    assert_eq!(flags.len(), 40_000);
+    assert!(flags.iter().all(|flag| flag.required));
 }

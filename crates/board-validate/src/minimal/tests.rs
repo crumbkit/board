@@ -284,3 +284,65 @@ fn a_ref_longer_than_1024_bytes_or_nesting_past_32_has_no_smallest_input() {
     let shallow = nested(2);
     assert_eq!(*shallow.smallest().unwrap(), json!({"a": [["<a>"]]}));
 }
+
+/// A schema whose property `a` takes the `type` list `kinds` through a
+/// `$ref` to `x-kinds`, a key the meta-schema does not check, so the
+/// compiler takes a list of any length there.
+fn typed_through_a_ref(kinds: &[Value]) -> Value {
+    json!({
+        "type": "object",
+        "required": ["a"],
+        "properties": {"a": {"$ref": "#/x-kinds"}},
+        "x-kinds": {"type": kinds}
+    })
+}
+
+#[test]
+fn the_compiler_refuses_a_type_list_longer_than_the_json_types_where_it_checks_one() {
+    let mut kinds = vec![json!("null"); 8];
+    kinds.push(json!("string"));
+    let checked = json!({"type": "object", "properties": {"a": {"type": kinds}}});
+    assert!(Schema::compile(checked).is_err());
+    assert!(Schema::compile(typed_through_a_ref(&kinds)).is_ok());
+}
+
+#[test]
+fn the_smallest_input_reads_only_the_first_8_entries_of_a_type_list() {
+    // Past the eighth entry the list names a string, which the walk never
+    // reads, so `a` holds null.
+    let mut kinds = vec![json!("null"); 8];
+    kinds.push(json!("string"));
+    let schema = compiled(typed_through_a_ref(&kinds));
+    assert_eq!(*schema.smallest().unwrap(), json!({"a": null}));
+    let short = compiled(typed_through_a_ref(&[json!("null"), json!("string")]));
+    assert_eq!(*short.smallest().unwrap(), json!({"a": "<a>"}));
+}
+
+#[test]
+fn a_required_name_past_the_budget_ends_the_walk_before_its_schema_is_visited() {
+    let long = "n".repeat(super::MAX_PRINTED);
+    let schema = |name: &str| {
+        compiled(json!({
+            "type": "object",
+            "required": [name],
+            "properties": {name: {
+                "type": "object",
+                "required": ["a"],
+                "properties": {"a": {"type": "string"}}
+            }}
+        }))
+    };
+    // Only the root is visited: the name is counted, and fails the budget,
+    // before the walk looks it up or visits its schema.
+    assert_eq!(schema(&long).walked(), (None, 1));
+    let (built, visits) = schema("n").walked();
+    assert_eq!(built, Some(json!({"n": {"a": "<a>"}})));
+    assert_eq!(visits, 3);
+}
+
+#[test]
+fn a_placeholder_reads_at_most_1501_characters_of_a_pattern_prefix() {
+    let node = json!({"type": "string", "pattern": format!("^{}", "a".repeat(1024 * 1024))});
+    let said = super::placeholder(node.as_object().unwrap(), Some("p"));
+    assert_eq!(said, format!("{}<p>", "a".repeat(super::MAX_PRINTED + 1)));
+}

@@ -140,7 +140,8 @@ No flags and no stdin, a terminal on stdin, or stdin left unread, is
 the input `{}`. An
 input property named like one of `board call`'s own flags (`--json`, `--fields`,
 `--long`, `--full`, `--capability`, `--no-input` or `--help`), or not made of
-lowercase letters, digits, `-` and `_`, is not a flag and goes on stdin.
+lowercase letters, digits, `-` and `_`, or longer than 1,500 bytes, is not a
+flag and goes on stdin.
 Whitespace alone on stdin is no input.
 Bad input with unread stdin holding data says why Board ignored it.
 Then Board:

@@ -66,6 +66,10 @@ fn shortened(text: &str, most: usize) -> Cow<'_, str> {
     Cow::Owned(format!("{}…", &text[..text.floor_char_boundary(most)]))
 }
 
+/// The longest property name, in bytes, that becomes a flag, as a refusal
+/// quotes; a longer one goes on stdin, so `-h` never copies it.
+const MAX_FLAG_NAME: usize = 1_500;
+
 /// The heading of the flags whose properties the input schema requires.
 const REQUIRED: &str = "Required";
 
@@ -436,7 +440,8 @@ fn unread(found: Option<&Grafted>) -> Option<String> {
 
 /// Each top-level string, integer, number or boolean input property, and
 /// each array whose items are strings, whose name is lowercase letters,
-/// digits, `-` and `_` and is not in `RESERVED_FLAGS`. A flag's help is the
+/// digits, `-` and `_`, is at most [`MAX_FLAG_NAME`] bytes long and is not
+/// in `RESERVED_FLAGS`. A flag's help is the
 /// property's description, or its type; a boolean flag's help says that it
 /// may be given bare, and an array flag's that it may be repeated.
 fn flags(capability: &Capability) -> Vec<Flag> {
@@ -454,7 +459,8 @@ fn flags(capability: &Capability) -> Vec<Flag> {
     properties
         .filter(|(name, _)| {
             let safe = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_".contains(c);
-            name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            name.len() <= MAX_FLAG_NAME
+                && name.starts_with(|c: char| c.is_ascii_alphanumeric())
                 && name.chars().all(safe)
                 && !RESERVED_FLAGS.contains(&name.as_str())
         })

@@ -162,15 +162,38 @@ fn plugin_command_finishes(schema: &Value) {
     assert!(!stderr.contains("smallest input"), "{stderr}");
 }
 
+/// The property name in [`oversized`] that is 1 MiB of lowercase letters,
+/// which would be a flag if a flag's name had no cap.
+fn flag_named() -> String {
+    "f".repeat(1024 * 1024)
+}
+
+/// The property name in [`oversized`] that is 1 MiB long, which `o`
+/// requires.
+fn key() -> String {
+    "K".repeat(1024 * 1024)
+}
+
+/// The property of `o` whose 7,000-byte name puts a fault's schema path
+/// past 6,000 bytes.
+fn long_path() -> String {
+    "l".repeat(7_000)
+}
+
 /// One input schema with every oversized shape the reviews of this change
-/// used, within the 16 MiB a plugin manifest may hold: `x` may be a string
-/// or the `$defs` entry with a 512 KiB name, which requires four properties
-/// that fan out through `$ref`s to 256 leaves with a 5 MiB whitespace
-/// description; `deep` nests arrays 120 deep; `e` has 1,000,001 values, the
-/// first of them 4 MiB; `c` is a 256 KiB `const` reached through a `$ref`;
-/// `p` has a 1 MiB pattern prefix; `t` a 64 KiB description; and `o`
-/// requires a property with a 1 MiB name. The fanned description gets the
-/// bytes the other shapes leave, since only it is read once per leaf.
+/// used, within the 16 MiB a plugin manifest may hold. The root requires,
+/// in this order: `b`, whose `type` list of 10,001 entries sits behind a
+/// `$ref` to a key the meta-schema does not check; `p`, with a 1 MiB
+/// pattern prefix; `o`, which requires a property with a 1 MiB name and has
+/// a property with a 7,000-byte name; `x`, which may be a string or the
+/// `$defs` entry with a 512 KiB name, which requires four properties that
+/// fan out through `$ref`s to 256 leaves with a 2 MiB whitespace
+/// description; `deep`, arrays nested 120 deep; a property whose name is
+/// 1 MiB of lowercase letters; and `s`, which goes on stdin and has a 1 MiB
+/// description. It also has `e`, with 1,000,001 values, the first of them
+/// 2 MiB; `c`, a 256 KiB `const` reached through a `$ref`; and `t`, with a
+/// 64 KiB description. The smallest-input walk reads `b` and stops at `p`,
+/// so a long required name has its own unit test.
 fn oversized() -> Value {
     let named = "r".repeat(512 * 1024);
     let mut defs = serde_json::Map::new();
@@ -190,20 +213,23 @@ fn oversized() -> Value {
     }
     defs.insert(
         "d4".to_owned(),
-        json!({"type": "string", "description": " ".repeat(5 * 1024 * 1024)}),
+        json!({"type": "string", "description": " ".repeat(2 * 1024 * 1024)}),
     );
     defs.insert("k".to_owned(), json!({"const": "k".repeat(256 * 1024)}));
     let mut deep = json!({"type": "string"});
     for _ in 0..120 {
         deep = json!({"type": "array", "minItems": 1, "items": deep});
     }
-    let mut values = vec![json!("v".repeat(4 * 1024 * 1024))];
+    let mut values = vec![json!("v".repeat(2 * 1024 * 1024))];
     values.extend(std::iter::repeat_n(json!(0), 1_000_000));
-    let key = "K".repeat(1024 * 1024);
+    let mut kinds = vec![json!("boolean"); 10_000];
+    kinds.push(json!("integer"));
+    let (key, flag_named) = (key(), flag_named());
     json!({
         "type": "object",
-        "required": ["x", "deep"],
+        "required": ["b", "p", "o", "x", "deep", flag_named, "s"],
         "properties": {
+            "b": {"$ref": "#/x-kinds"},
             "x": {"anyOf": [{"$ref": format!("#/$defs/{named}")}, {"type": "string"}]},
             "deep": deep,
             "e": {"enum": values},
@@ -214,9 +240,15 @@ fn oversized() -> Value {
                 "type": "object",
                 "additionalProperties": false,
                 "required": [key],
-                "properties": {key.clone(): {"type": "string"}}
-            }
+                "properties": {
+                    key.clone(): {"type": "string"},
+                    long_path(): {"type": "string", "description": "What the long key holds."}
+                }
+            },
+            flag_named.clone(): {"type": "string"},
+            "s": {"type": "object", "description": "word ".repeat(200 * 1024)}
         },
+        "x-kinds": {"type": kinds},
         "$defs": defs
     })
 }
@@ -261,18 +293,22 @@ fn a_plugin_command_whose_input_schema_is_oversized_everywhere_prints_its_help_a
             stdin.as_bytes(),
         )
     };
-    let help = quick("-h", || call(&["call", "tasks.due", "-h"], ""));
-    assert_eq!(help.code, 0, "{}", text(&help.stderr));
-    assert!(
-        text(&help.stdout).contains("Give the input as JSON on stdin."),
-        "{}",
-        text(&help.stdout)
-    );
-    let valid = json!({"x": "a", "deep": deep_value()}).to_string();
+    helps_are_capped(&call);
+    let valid = json!({
+        "b": true,
+        "p": "a".repeat(1024 * 1024),
+        "o": {key(): "v"},
+        "x": "a",
+        "deep": deep_value(),
+        flag_named(): "v",
+        "s": {}
+    })
+    .to_string();
     let ran = quick("the valid call", || call(&["call", "tasks.due"], &valid));
     assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
     let bad = json!({
-        "x": 7, "deep": deep_value(), "e": "w", "c": "w", "p": "w", "t": "w", "o": {"z": "w"}
+        "b": "w", "p": "w", "o": {"z": "w", long_path(): 7}, "x": 7, "deep": deep_value(),
+        "s": "w", "e": "w", "c": "w", "t": "w"
     })
     .to_string();
     for json in [false, true] {
@@ -286,5 +322,75 @@ fn a_plugin_command_whose_input_schema_is_oversized_everywhere_prints_its_help_a
         let said = format!("{}{}", text(&refused.stdout), text(&refused.stderr));
         assert!(said.contains("board::plugin::bad_input"), "{said}");
         assert!(said.len() < 64 * 1024, "{} bytes", said.len());
+        assert!(!said.contains("smallest input"), "{said}");
+        if !json {
+            // The root's missing 1 MiB name comes first, and 11 faults
+            // are counted.
+            assert!(said.contains("in 11 places"), "{said}");
+            assert!(
+                said.contains("at its root: add the property its schema requires, whose name is longer than 1500 bytes"),
+                "{said}"
+            );
+            continue;
+        }
+        json_faults_are_capped(&refused);
     }
+}
+
+/// `-h` and `--help` of the command `call` runs with [`oversized`]'s input
+/// schema, each within a second. `-h` names `p`, the one required flag,
+/// and gives no example, because the walk stops at `p`'s pattern; the
+/// 1 MiB name is no flag. `--help` cuts `s`'s description and the 1 MiB
+/// name in the stdin list.
+fn helps_are_capped(call: &impl Fn(&[&str], &str) -> Output) {
+    let help = quick("-h", || call(&["call", "tasks.due", "-h"], ""));
+    assert_eq!(help.code, 0, "{}", text(&help.stderr));
+    let short = text(&help.stdout);
+    assert!(short.len() < 16 * 1024, "-h printed {} bytes", short.len());
+    assert!(
+        short.contains("--p <p>") && short.contains("Give the input as JSON on stdin.\n"),
+        "{short}"
+    );
+    assert!(!short.contains("ffff"), "{} bytes", short.len());
+    let long = quick("--help", || call(&["call", "tasks.due", "--help"], ""));
+    assert_eq!(long.code, 0, "{}", text(&long.stderr));
+    let long = text(&long.stdout);
+    assert!(
+        long.len() < 64 * 1024,
+        "--help printed {} bytes",
+        long.len()
+    );
+    let line = |start: &str| {
+        let found = long
+            .lines()
+            .find(|line| line.trim_start().starts_with(start));
+        found.unwrap_or_else(|| panic!("no line starts with {start:?}:\n{long}"))
+    };
+    assert!(line("s: word word").ends_with('…'), "{}", line("s: "));
+    assert!(line("ffff").ends_with('…'), "{} bytes", line("ffff").len());
+}
+
+/// The `--json` refusal of [`oversized`]'s bad input: `b`'s type list is
+/// named by its first 8 entries, not by the integer at its end, and a
+/// schema path through the 7,000-byte name looks up no description.
+fn json_faults_are_capped(refused: &Output) {
+    let failure: Value = serde_json::from_str(&text(&refused.stdout))
+        .or_else(|_| serde_json::from_str(&text(&refused.stderr)))
+        .unwrap();
+    let faults = failure["fields"]["faults"].as_array().unwrap();
+    let fix = |pointer: &str| {
+        let found = faults.iter().find(|fault| fault["pointer"] == pointer);
+        found.unwrap_or_else(|| panic!("no fault at {pointer}: {faults:?}"))["fix"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        fix("/b"),
+        format!("\"w\" is a string; give {}", ["a boolean"; 8].join(" or "))
+    );
+    assert_eq!(
+        fix(&format!("/o/{}", long_path())),
+        "7 is an integer; give a string"
+    );
 }

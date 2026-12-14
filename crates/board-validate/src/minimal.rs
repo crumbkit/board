@@ -58,18 +58,21 @@ impl Schema {
     /// a placeholder such as `<What the task is, in a line.>`, which may
     /// itself fail a `pattern` or a `format` that the caller must fill in.
     pub fn smallest(&self) -> Option<&Value> {
-        self.smallest
-            .get_or_init(|| {
-                let walk = Smallest {
-                    schema: self,
-                    visits: Cell::new(0),
-                    nesting: Cell::new(0),
-                    printed: Cell::new(0),
-                };
-                let built = walk.of(&self.document, None, None, &mut Vec::new())?;
-                self.fails_only_on_placeholders(&built).then_some(built)
-            })
-            .as_ref()
+        self.smallest.get_or_init(|| self.walked().0).as_ref()
+    }
+
+    /// The smallest input, as [`Schema::smallest`] gives it, and how many
+    /// schema nodes the walk visited to build it.
+    fn walked(&self) -> (Option<Value>, usize) {
+        let walk = Smallest {
+            schema: self,
+            visits: Cell::new(0),
+            nesting: Cell::new(0),
+            printed: Cell::new(0),
+        };
+        let built = walk.of(&self.document, None, None, &mut Vec::new());
+        let built = built.filter(|built| self.fails_only_on_placeholders(built));
+        (built, walk.visits.get())
     }
 
     /// Whether every failure of `value` is at a string that holds a

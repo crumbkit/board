@@ -23,7 +23,8 @@ pub(super) const EXAMPLE_FLAGS: &str = "x-board-example-flags";
 
 /// The most names the short help reads from `required` or from
 /// [`EXAMPLE_FLAGS`]. A schema that requires more gives the example as
-/// JSON on stdin.
+/// JSON on stdin, and the example gives the first of [`EXAMPLE_FLAGS`]
+/// only.
 const MAX_NAMES: usize = 64;
 
 /// The longest value, in bytes, the example gives a flag; a longer one is
@@ -41,21 +42,21 @@ const MAX_SUCH_AS: usize = 2_048;
 /// input the schema admits to the command.
 pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag]) -> Short {
     let document = offered.input.document();
-    let names = |keyword: &str| -> Option<Vec<&str>> {
-        let listed = document.get(keyword).and_then(Value::as_array);
-        if listed.is_some_and(|listed| listed.len() > MAX_NAMES) {
-            return None;
-        }
-        Some(
-            listed
+    let listed = |keyword: &str| document.get(keyword).and_then(Value::as_array);
+    let required: Option<Vec<&str>> = match listed("required") {
+        Some(required) if required.len() > MAX_NAMES => None,
+        required => Some(
+            required
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect(),
-        )
+        ),
     };
-    let required = names("required");
-    let also = names(EXAMPLE_FLAGS).unwrap_or_default();
+    let also: Vec<&str> = (listed(EXAMPLE_FLAGS).into_iter().flatten())
+        .take(MAX_NAMES)
+        .filter_map(Value::as_str)
+        .collect();
     let flagged = |property: &&str| flags.iter().any(|flag| flag.name == *property);
     let usage = (flags.iter().filter(|flag| flag.required)).map(|flag| {
         let many = if flag.holds == Holds::List { "..." } else { "" };

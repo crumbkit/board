@@ -949,3 +949,43 @@ fn a_fault_says_how_many_branches_differ_from_the_first_names_that_fit() {
         )
     );
 }
+
+#[test]
+fn a_fault_names_only_the_first_8_entries_of_a_type_list() {
+    let mut kinds = vec![json!("boolean"); 8];
+    kinds.push(json!("string"));
+    // The list sits behind a `$ref` to a key the meta-schema does not
+    // check, where the compiler takes a list of any length.
+    let schema = json!({
+        "type": "object",
+        "properties": {"a": {"$ref": "#/x-kinds"}},
+        "x-kinds": {"type": kinds}
+    });
+    let found = fixes(schema, &json!({"a": 7}));
+    assert_eq!(
+        found,
+        vec![(
+            "/a".to_owned(),
+            format!("7 is an integer; give {}", ["a boolean"; 8].join(" or "))
+        )]
+    );
+}
+
+#[test]
+fn a_fault_whose_schema_path_is_longer_than_6000_bytes_looks_up_no_description() {
+    let schema = |name: &str| {
+        json!({
+            "type": "object",
+            "properties": {name: {
+                "type": "object",
+                "required": ["a"],
+                "properties": {"a": {"type": "string", "description": "What a holds."}}
+            }}
+        })
+    };
+    let fix = |name: &str| fixes(schema(name), &json!({name: {}})).remove(0).1;
+    assert_eq!(fix("s"), "add `a`: What a holds.");
+    // The schema path runs through a 7,000-byte name, so the fault says no
+    // description.
+    assert_eq!(fix(&"l".repeat(7_000)), "add `a`");
+}

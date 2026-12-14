@@ -71,7 +71,9 @@ its schema cannot require, such as an author or a context that one of
 several flags may give, lists that flag in its input schema's top-level
 `x-board-example-flags`, such as `["session"]` for `plans.decide`, and the
 example gives it too, so the example runs once its `<placeholders>` are
-filled in. The keyword changes no input's validity.
+filled in. The example reads the first 64 names of that list, and a schema
+that requires more than 64 properties gives its example as JSON on stdin.
+The keyword changes no input's validity.
 
 ## Refused words and flags
 
