@@ -2,14 +2,25 @@
 //! the input it builds from many texts, where each line starts, the range
 //! each finding covers, and the cutting itself.
 
-use super::{Gitleaks, REDACTED, Reported, Unscanned};
+use super::{Gitleaks, REDACTED, Reported, Unscanned, spaced_escapes};
 
 impl Gitleaks {
     /// [`Gitleaks::redact`] with one gitleaks process for all of `texts`.
+    /// Each text that holds an escaped newline, tab or carriage return is
+    /// scanned a second time as [`spaced_escapes`] gives it, and a span
+    /// found in that copy is cut from the text.
     pub(super) fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
         let mut changed = false;
         for round in 0..2 {
-            let (input, starts) = joined(texts);
+            let mut scanned: Vec<String> = texts.to_vec();
+            let mut owner: Vec<usize> = (0..texts.len()).collect();
+            for (at, text) in texts.iter().enumerate() {
+                if let Some(spaced) = spaced_escapes(text) {
+                    scanned.push(spaced);
+                    owner.push(at);
+                }
+            }
+            let (input, starts) = joined(&scanned);
             if input.is_empty() {
                 return Ok(changed);
             }
@@ -22,10 +33,10 @@ impl Gitleaks {
             let mut cuts: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
             for finding in &found {
                 let (start, end) = span(&input, &lines, finding);
-                for (at, (from, to)) in starts.iter().enumerate() {
+                for ((from, to), at) in starts.iter().zip(&owner) {
                     let (cut_start, cut_end) = (start.max(*from), end.min(*to));
                     if cut_start < cut_end {
-                        cuts[at].push((cut_start - from, cut_end - from));
+                        cuts[*at].push((cut_start - from, cut_end - from));
                     }
                 }
             }

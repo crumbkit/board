@@ -135,3 +135,49 @@ fn every_shipped_schema_has_a_smallest_input_that_fails_only_on_its_placeholders
     assert!(failed.is_empty(), "{}", failed.join("\n"));
     assert!(built * 10 >= found.len() * 9, "{built} of {}", found.len());
 }
+
+/// A schema whose `$defs` `d0`..`d13` each require four properties that
+/// `$ref` the next one, with no recursion: a walk that builds every
+/// required value builds 4^14 of them. `x` may also be a string, so
+/// `{"x": "a"}` passes.
+pub(crate) fn fanned() -> Value {
+    let mut defs = serde_json::Map::new();
+    for at in 0..14 {
+        let next = json!({"$ref": format!("#/$defs/d{}", at + 1)});
+        defs.insert(
+            format!("d{at}"),
+            json!({
+                "type": "object",
+                "required": ["a", "b", "c", "d"],
+                "properties": {"a": next, "b": next, "c": next, "d": next}
+            }),
+        );
+    }
+    defs.insert("d14".to_owned(), json!({"type": "object"}));
+    json!({
+        "type": "object",
+        "required": ["x"],
+        "properties": {"x": {"anyOf": [{"$ref": "#/$defs/d0"}, {"type": "string"}]}},
+        "$defs": defs
+    })
+}
+
+#[test]
+fn a_schema_whose_required_refs_fan_out_has_no_smallest_input_and_its_shallow_twin_has_one() {
+    let schema = compiled(fanned());
+    let started = std::time::Instant::now();
+    assert_eq!(schema.smallest(), None);
+    assert!(schema.validate(&json!({"x": {}})).is_err());
+    assert!(schema.validate(&json!({"x": "a"})).is_ok());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+    // Two levels of the same fan-out build 21 values, within the budget.
+    let mut shallow = fanned();
+    shallow["$defs"]["d2"] = json!({"type": "object"});
+    let shallow = compiled(shallow);
+    let smallest = shallow.smallest().expect("a shallow fan-out has one");
+    assert_eq!(smallest["x"]["a"]["b"], json!({}));
+}

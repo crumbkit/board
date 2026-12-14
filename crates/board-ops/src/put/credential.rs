@@ -8,7 +8,7 @@ use board_model::{LogicalPath, parse_json};
 
 use super::{Failure, Prepared, PutError, WriteError};
 use crate::board::Board;
-use crate::gitleaks::Gitleaks;
+use crate::gitleaks::{Gitleaks, spaced_escapes};
 
 mod prefilter;
 mod shown;
@@ -149,6 +149,12 @@ fn scan(
         let text = String::from_utf8_lossy(file.bytes);
         let old = file.old.as_deref().map(String::from_utf8_lossy);
         input.add(Holds::File(at), &text, old.as_deref());
+        // A key right after an escaped newline or tab is seen in a copy
+        // with the escape as spaces, whose lines are the file's lines.
+        if let Some(spaced) = spaced_escapes(&text) {
+            let old = old.map(|old| spaced_escapes(&old).unwrap_or_else(|| old.into_owned()));
+            input.add(Holds::File(at), &spaced, old.as_deref());
+        }
     }
     input.add(Holds::Names, names, None);
     if input.parts.is_empty() {
@@ -182,7 +188,11 @@ fn scan(
         let Holds::File(at) = part.holds else {
             return Err(PutError::NamedCredential { rule: finding.rule });
         };
-        counted.push((at, finding.rule, line, last));
+        let finding = (at, finding.rule, line, last);
+        // A key in a file and in its spaced copy counts once.
+        if !counted.contains(&finding) {
+            counted.push(finding);
+        }
     }
     let found = (counted.iter())
         .map(|(at, rule, line, _)| {

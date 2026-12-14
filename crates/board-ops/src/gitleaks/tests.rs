@@ -258,3 +258,12 @@ fn a_gitleaks_that_waits_three_tenths_of_a_second_fails_the_short_scan_check() {
     let fastest = fastest_scan(&program);
     assert!(fastest >= SHORT_SCAN, "{fastest:?}");
 }
+
+#[test]
+fn an_escaped_newline_tab_or_return_is_spaced_in_place_and_an_escaped_backslash_is_kept() {
+    let text = r#""x\nAKIA" "y\tB" "z\rC" "w\\nD" "é\n""#;
+    let spaced = super::spaced_escapes(text).expect("the text holds escapes");
+    assert_eq!(spaced, r#""x  AKIA" "y  B" "z  C" "w\\nD" "é  ""#);
+    assert_eq!(spaced.len(), text.len());
+    assert_eq!(super::spaced_escapes(r#""plain" "w\\nD""#), None);
+}

@@ -2472,6 +2472,7 @@ mod conventions;
 mod credential;
 mod describe;
 mod directory;
+mod fanned;
 mod flags;
 mod foreign;
 mod get;

@@ -97,6 +97,13 @@ opened in a test that names no gitleaks checks nothing.
   finding, takes one from each other finding's line, maps it to its file
   and keeps only the rule, file, lines and columns. It never reads
   gitleaks's Secret, Match or Line fields.
+- A file whose text holds a JSON escape of a newline, tab or carriage
+  return is also sent as a copy with each such escape as two spaces
+  (`board_ops::gitleaks::spaced_escapes`). In JSON text a newline is the
+  two characters `\n`, so a key right after one sits after a letter,
+  where a rule that needs a word boundary, such as aws-access-token, does
+  not match it. The copy has the file's lines and columns, so a finding in
+  it counts as one in the file, and a finding in both counts once.
 - A finding is ignored only when HEAD's blob holds its lines from
   StartLine to EndLine consecutively and in the same order, so a key whose
   END line a later put adds, or whose lines HEAD held in another order,
@@ -131,14 +138,25 @@ cut starts one byte before the column counted from 2 and runs one byte
 past its end. A decoded match, such as one in `U+` escapes, can end before
 it starts, so the span then runs to the end of the line, and a match that
 crosses from one window into the next is cut as the whole lines it spans. A text gitleaks finds nothing in is shown as it
-is, however long.
+is, however long. A text that holds an escaped newline, tab or carriage
+return is scanned a second time as its spaced copy, and a span found in
+the copy is cut from the text at the same bytes.
+
+A schema fault is read as the line its refusal prints, `at <pointer>:
+<fix>`, so a rule that needs the property's name before the value, such
+as generic-api-key after `api_key`, sees both. The fault's `fix` is then
+what the cut line shows after its place, or the whole cut line after
+`at ` when the cut takes in the place, so `fields.faults` never holds what
+the message's line shows as `*`.
 
 The command line does the same for everything a failed run prints, on
 stdout and stderr, whichever command refused, so a value clap quotes from
 `--expect` or `--wait`, a path refused for an empty or `..` segment, a
 missing path, `mount add`'s refusal of a directory that is no repository
 and a plugin's refusal of its input show `*` too. A JSON document is read
-string by string, keys included, and printed again in its layout. When
+string by string, keys included, and printed again in its layout. An
+object that holds a string `pointer` and a string `fix` is read as a
+schema fault, as above. When
 gitleaks cannot run, each word the prefilter `put::credential::prefilter`
 passes shows as `*` instead; the prefilter is a guess and misses shapes
 gitleaks finds, and it never decides whether a write is scanned.

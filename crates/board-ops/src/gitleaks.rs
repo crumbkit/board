@@ -339,6 +339,39 @@ impl Gitleaks {
 /// What a redacted text shows in place of a span gitleaks flags.
 pub const REDACTED: &str = "*";
 
+/// `text` with each JSON escape of a newline, tab or carriage return
+/// (`\n`, `\t`, `\r`) as two spaces, or `None` when it holds none. A JSON
+/// string shows a newline as those two characters, so a key right after
+/// one sits after a letter, where a gitleaks rule that needs a word
+/// boundary, such as aws-access-token, does not match it. The spaced copy
+/// keeps every byte where it was, so a span found in it is the same span
+/// of `text`. An escaped backslash, as in `\\n`, stays as it is.
+pub(crate) fn spaced_escapes(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut changed = false;
+    let mut at = 0;
+    while at < bytes.len() {
+        match (bytes[at], bytes.get(at + 1)) {
+            (b'\\', Some(b'n' | b't' | b'r')) => {
+                out.extend_from_slice(b"  ");
+                changed = true;
+                at += 2;
+            }
+            (b'\\', Some(&next)) => {
+                out.extend_from_slice(&[b'\\', next]);
+                at += 2;
+            }
+            (byte, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    // Only ASCII bytes were replaced, by ASCII bytes, so `out` is UTF-8.
+    changed.then(|| String::from_utf8(out).unwrap_or_default())
+}
+
 impl Gitleaks {
     /// Shows as `*` each span of `texts` that gitleaks finds a credential
     /// in, with one gitleaks process, and returns whether any changed.

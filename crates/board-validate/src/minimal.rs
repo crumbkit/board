@@ -3,6 +3,8 @@
 //! `const`, the first `enum` value, an empty list where a list may be empty,
 //! and a placeholder that names what a free string holds.
 
+use std::cell::Cell;
+
 use jsonschema::ValidationError;
 use jsonschema::error::ValidationErrorKind;
 use serde_json::{Map, Value};
@@ -12,12 +14,18 @@ use crate::Schema;
 /// How deep the smallest input may nest before Board gives up on it.
 const MAX_DEPTH: usize = 16;
 
+/// The most schema nodes the walk visits before Board gives up on the
+/// smallest input, so a schema whose required `$ref`s fan out without
+/// recursion costs a bounded walk.
+const MAX_VISITS: usize = 4_096;
+
 /// The most characters of a description a placeholder quotes.
 const MAX_PLACEHOLDER: usize = 80;
 
 impl Schema {
     /// The smallest input the schema admits, or `None` when it names a
-    /// recursive `$ref` on the way, nests deeper than 16, or holds a form
+    /// recursive `$ref` on the way, nests deeper than 16, takes more than
+    /// 4,096 schema nodes to build, or holds a form
     /// Board cannot fill, such as a `false` schema or an `if` whose input
     /// would fail for a reason other than a placeholder. A free string holds
     /// a placeholder such as `<What the task is, in a line.>`, which may
@@ -25,7 +33,10 @@ impl Schema {
     pub fn smallest(&self) -> Option<&Value> {
         self.smallest
             .get_or_init(|| {
-                let walk = Smallest { schema: self };
+                let walk = Smallest {
+                    schema: self,
+                    visits: Cell::new(0),
+                };
                 let built = walk.of(&self.document, None, None, &mut Vec::new())?;
                 self.fails_only_on_placeholders(&built).then_some(built)
             })
@@ -61,6 +72,8 @@ type Outer<'s> = Option<&'s Map<String, Value>>;
 /// The walk that builds the smallest input of `schema`'s document.
 struct Smallest<'s> {
     schema: &'s Schema,
+    /// The schema nodes visited so far, up to [`MAX_VISITS`].
+    visits: Cell<usize>,
 }
 
 impl<'s> Smallest<'s> {
@@ -74,9 +87,10 @@ impl<'s> Smallest<'s> {
         outer: Outer<'s>,
         refs: &mut Vec<&'s str>,
     ) -> Option<Value> {
-        if refs.len() > MAX_DEPTH {
+        if refs.len() > MAX_DEPTH || self.visits.get() >= MAX_VISITS {
             return None;
         }
+        self.visits.set(self.visits.get() + 1);
         let node = match node {
             Value::Bool(true) => return Some(Value::Null),
             Value::Object(node) => node,

@@ -506,3 +506,247 @@ fn a_plugin_input_refusal_whose_token_straddles_its_budget_prints_no_part_of_it_
         }
     }
 }
+
+/// `count` characters drawn from `alphabet`, made for this run.
+fn random(alphabet: &[u8], count: u64) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    let size = u64::try_from(alphabet.len()).unwrap();
+    (0..count)
+        .map(|round| {
+            hasher.write_u64(round);
+            char::from(alphabet[usize::try_from(hasher.finish() % size).unwrap()])
+        })
+        .collect()
+}
+
+/// An AWS access key that gitleaks's aws-access-token rule flags, made for
+/// this run.
+fn aws_key() -> String {
+    format!("AKIA{}", random(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 16))
+}
+
+/// A value that gitleaks's generic-api-key rule flags after a word such
+/// as `api_key`, and not alone, made for this run.
+fn api_key() -> String {
+    random(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+        32,
+    )
+}
+
+/// Runs `board <arguments>` with `stdin`, scanning with the real
+/// gitleaks, and returns its exit code, stdout and stderr.
+fn scanned_run(scenario: &Scenario, arguments: &[&str], stdin: &str) -> (u8, String, String) {
+    let ran = scanned(
+        scenario.workdir(),
+        gitleaks(),
+        None,
+        arguments,
+        stdin.as_bytes(),
+    );
+    (ran.code, text(&ran.stdout), text(&ran.stderr))
+}
+
+/// Each string of `value`, keys included, into `out`.
+fn strings(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) => out.push(text.clone()),
+        Value::Array(items) => items.iter().for_each(|item| strings(item, out)),
+        Value::Object(members) => members.iter().for_each(|(key, member)| {
+            out.push(key.clone());
+            strings(member, out);
+        }),
+        _ => {}
+    }
+}
+
+/// Asserts that `stdout`, a JSON failure, holds `faults` in its fields
+/// and that no field holds `secret`.
+fn json_holds_faults_and_no(stdout: &str, secret: &str, at: &str) {
+    assert!(stdout.contains("\"faults\""), "{at}: {stdout}");
+    let document: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let mut texts = Vec::new();
+    strings(&document, &mut texts);
+    for text in texts {
+        assert!(!text.contains(secret), "{at}: {text}");
+    }
+}
+
+#[test]
+fn a_refused_value_whose_key_follows_an_escaped_newline_or_tab_prints_no_key_and_a_put_of_one_is_refused()
+ {
+    let scenario = uncommitted();
+    scenario.write(
+        ".board/types/lr/wide/v1.schema.json",
+        Item::File(&wide_schema().to_string()),
+    );
+    let (after_newline, after_tab) = (aws_key(), aws_key());
+    let record = serde_json::json!({
+        "$type": "lr/wide/v1",
+        "a0": format!("x\n{after_newline}"),
+        "a1": format!("x\t{after_tab}"),
+    })
+    .to_string();
+    for json in [false, true] {
+        let arguments: &[&str] = if json {
+            &["--json", "put", "/tasks/w"]
+        } else {
+            &["put", "/tasks/w"]
+        };
+        let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
+        assert_ne!(code, 0, "{stdout}{stderr}");
+        let shown = format!("{stdout}{stderr}");
+        assert!(shown.contains("board::record::invalid"), "{shown}");
+        for key in [&after_newline, &after_tab] {
+            assert!(!shown.contains(&key[4..]), "json {json}: {shown}");
+        }
+        if json {
+            json_holds_faults_and_no(&stdout, &after_newline[4..], "newline");
+            json_holds_faults_and_no(&stdout, &after_tab[4..], "tab");
+        }
+    }
+    // The write scan sees a key after an escape in a record that passes its
+    // schema, and its twin with no key is written.
+    for escape in ["\n", "\t"] {
+        let key = aws_key();
+        let record = serde_json::json!({"$type": "lr/task/v1", "title": format!("x{escape}{key}")})
+            .to_string();
+        let (code, stdout, stderr) = scanned_run(&scenario, &["put", "/tasks/k"], &record);
+        assert_ne!(code, 0, "{escape:?}: {stdout}{stderr}");
+        assert!(
+            stderr.contains("board::put::credential"),
+            "{escape:?}: {stderr}"
+        );
+        assert!(!stderr.contains(&key[4..]), "{stderr}");
+        assert!(!scenario.workdir().join("tasks/k.json").exists());
+    }
+    let plain = serde_json::json!({"$type": "lr/task/v1", "title": "x\nplain"}).to_string();
+    let (code, _, stderr) = scanned_run(&scenario, &["put", "/tasks/k"], &plain);
+    assert_eq!(code, 0, "{stderr}");
+}
+
+/// The schema of `lr/keyed/v1` and a plugin capability's input: an
+/// integer `api_key`.
+fn keyed_schema() -> Value {
+    serde_json::json!({"type": "object", "properties": {"api_key": {"type": "integer"}}})
+}
+
+#[test]
+fn a_put_whose_api_key_field_refuses_a_key_prints_no_key_in_any_json_field_alone_or_in_a_batch() {
+    let (scenario, key) = (uncommitted(), api_key());
+    scenario.write(
+        ".board/types/lr/keyed/v1.schema.json",
+        Item::File(&keyed_schema().to_string()),
+    );
+    let record = serde_json::json!({"$type": "lr/keyed/v1", "api_key": key}).to_string();
+    let (code, stdout, stderr) = scanned_run(&scenario, &["--json", "put", "/k/a"], &record);
+    assert_ne!(code, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("board::record::invalid"), "{stdout}");
+    assert!(
+        !format!("{stdout}{stderr}").contains(&key),
+        "{stdout}{stderr}"
+    );
+    json_holds_faults_and_no(&stdout, &key, "put");
+    let batch = format!("{{\"path\": \"/k/b\", \"record\": {record}}}\n");
+    let (code, stdout, stderr) = scanned_run(&scenario, &["--json", "put", "--batch"], &batch);
+    assert_ne!(code, 0, "{stdout}{stderr}");
+    assert!(
+        !format!("{stdout}{stderr}").contains(&key),
+        "{stdout}{stderr}"
+    );
+    json_holds_faults_and_no(&stdout, &key, "batch");
+}
+
+#[test]
+fn a_plugin_call_whose_api_key_input_refuses_a_key_prints_no_key_in_any_json_field() {
+    let (scenario, key) = (uncommitted(), api_key());
+    let plugin = serde_json::json!({
+        "$type": "board/plugin/v1",
+        "summary": "Read a key.",
+        "capabilities": [{
+            "name": "keyed",
+            "description": "Read a key.",
+            "input": keyed_schema(),
+            "output": {"type": "object"},
+            "read_only": true,
+        }],
+        "writes": [],
+    });
+    scenario
+        .write("plugins/keyed/plugin.json", Item::File(&plugin.to_string()))
+        .write(
+            "plugins/keyed/main.star",
+            Item::File("def keyed(input):\n    return {}\n"),
+        );
+    let input = serde_json::json!({"api_key": key}).to_string();
+    let arguments = [
+        "--json",
+        "plugin",
+        "run",
+        "--name",
+        "keyed",
+        "--capability",
+        "keyed",
+        "--input",
+        &input,
+    ];
+    let (code, stdout, stderr) = scanned_run(&scenario, &arguments, "");
+    assert_ne!(code, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("board::plugin::bad_input"), "{stdout}");
+    assert!(
+        !format!("{stdout}{stderr}").contains(&key),
+        "{stdout}{stderr}"
+    );
+    json_holds_faults_and_no(&stdout, &key, "plugin run");
+    // An installed plugin's command reaches the same field through its
+    // call's refusal.
+    let data = Scenario::new();
+    let manifest = serde_json::json!({
+        "$type": "board/plugin-manifest/v1",
+        "name": "keyed",
+        "version": "0.1.0",
+        "description": "Read a key.",
+        "run": ["./run"],
+        "capabilities": [{
+            "name": "read",
+            "description": "Read a key.",
+            "inputSchema": keyed_schema(),
+            "outputSchema": {"type": "object"}
+        }]
+    });
+    data.write(
+        "plugins/keyed/plugin.json",
+        Item::File(&manifest.to_string()),
+    )
+    .write(
+        "plugins/keyed/run",
+        Item::Executable("#!/bin/sh\necho '{}'\n"),
+    );
+    scenario.write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["keyed"]}"#),
+    );
+    let plugins = data.workdir().join("plugins");
+    let environment = board_plugin::Environment {
+        gitleaks: Some(gitleaks()),
+        ..board_plugin::Environment::default()
+    };
+    let cache = scenario.workdir().join("../cache");
+    let ran = board_environment(
+        scenario.workdir(),
+        Some(&cache),
+        Some(&plugins),
+        environment,
+        &["--json", "call", "keyed.read"],
+        input.as_bytes(),
+    );
+    let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+    assert_ne!(ran.code, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("board::plugin::bad_input"), "{stdout}");
+    assert!(
+        !format!("{stdout}{stderr}").contains(&key),
+        "{stdout}{stderr}"
+    );
+    json_holds_faults_and_no(&stdout, &key, "call");
+}

@@ -172,8 +172,7 @@ pub(crate) fn field_texts(fields: &mut Fields, each: &mut dyn FnMut(&mut String)
     }
     fields.nearest.iter_mut().for_each(&mut *each);
     for fault in &mut fields.faults {
-        each(&mut fault.pointer);
-        each(&mut fault.fix);
+        fault_texts(&mut fault.pointer, &mut fault.fix, each);
     }
     let texts = [
         &mut fields.pointer,
@@ -195,6 +194,32 @@ pub(crate) fn field_texts(fields: &mut Fields, each: &mut dyn FnMut(&mut String)
     }
 }
 
+/// Calls `each` on a schema fault as the line a refusal prints, `at
+/// <pointer>: <fix>`, so a gitleaks rule that needs the property's name
+/// before a value, such as generic-api-key after `api_key`, sees it, and
+/// then on its pointer alone. The fix becomes what the line shows after
+/// its place, or the whole line after `at ` when a span cut into the
+/// place, so the fix never holds what the line's redaction cut.
+pub(crate) fn fault_texts(
+    pointer: &mut String,
+    fix: &mut String,
+    each: &mut dyn FnMut(&mut String),
+) {
+    let place = if pointer.is_empty() {
+        "its root".to_owned()
+    } else {
+        pointer.clone()
+    };
+    let prefix = format!("at {place}: ");
+    let mut line = format!("{prefix}{fix}");
+    each(&mut line);
+    each(pointer);
+    *fix = match line.strip_prefix(&prefix) {
+        Some(rest) => rest.to_owned(),
+        None => line.strip_prefix("at ").unwrap_or(&line).to_owned(),
+    };
+}
+
 /// Calls `each` on a batch line's message and every text of its fields.
 pub(crate) fn lined_texts(lined: &mut Lined, each: &mut dyn FnMut(&mut String)) {
     each(&mut lined.message);
@@ -204,27 +229,12 @@ pub(crate) fn lined_texts(lined: &mut Lined, each: &mut dyn FnMut(&mut String)) 
 /// Calls `each` on `refusal`'s message, its hint and every string in its
 /// fields, keys included.
 pub(crate) fn refusal_texts(refusal: &mut Refusal, each: &mut dyn FnMut(&mut String)) {
-    fn walk(value: &mut Value, each: &mut dyn FnMut(&mut String)) {
-        match value {
-            Value::String(text) => each(text),
-            Value::Array(items) => items.iter_mut().for_each(|item| walk(item, each)),
-            Value::Object(members) => {
-                let taken = std::mem::take(members);
-                for (mut key, mut member) in taken {
-                    each(&mut key);
-                    walk(&mut member, each);
-                    members.insert(key, member);
-                }
-            }
-            _ => {}
-        }
-    }
     each(&mut refusal.message);
     if let Some(hint) = &mut refusal.hint {
         each(hint);
     }
     let mut fields = Value::Object(std::mem::take(&mut refusal.fields));
-    walk(&mut fields, each);
+    value_texts(&mut fields, each);
     if let Value::Object(fields) = fields {
         refusal.fields = fields;
     }
@@ -312,12 +322,28 @@ fn printed(bytes: &[u8]) -> Vec<Printed> {
     parts
 }
 
-/// Calls `each` on every string of `value`, keys included.
+/// Calls `each` on every string of `value`, keys included. An object
+/// holding a string `pointer` and a string `fix` is a schema fault, read as
+/// [`fault_texts`] reads one, with its other members read as any are.
 fn value_texts(value: &mut Value, each: &mut dyn FnMut(&mut String)) {
     match value {
         Value::String(text) => each(text),
         Value::Array(items) => items.iter_mut().for_each(|item| value_texts(item, each)),
         Value::Object(members) => {
+            if let (Some(Value::String(pointer)), Some(Value::String(fix))) =
+                (members.get("pointer"), members.get("fix"))
+            {
+                let (mut pointer, mut fix) = (pointer.clone(), fix.clone());
+                fault_texts(&mut pointer, &mut fix, each);
+                members.insert("pointer".to_owned(), Value::String(pointer));
+                members.insert("fix".to_owned(), Value::String(fix));
+                for (key, member) in members.iter_mut() {
+                    if key != "pointer" && key != "fix" {
+                        value_texts(member, each);
+                    }
+                }
+                return;
+            }
             for (mut key, mut member) in std::mem::take(members) {
                 each(&mut key);
                 value_texts(&mut member, each);
