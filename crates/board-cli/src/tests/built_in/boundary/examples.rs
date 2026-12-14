@@ -67,7 +67,9 @@ printf 'host %s\nhostname %s\nport 22\n' "$1" "${name:-$1}"
 /// them would, fails while HERE/unreachable exists, and otherwise lists the
 /// bare repository TARGET. When `insteadOf` rewrites URL, the real git
 /// lists the repository the rewrite names. While HERE/raw-prefix exists,
-/// it prints that file ahead of the output of any call with `--pretty=raw`.
+/// it prints that file ahead of the output of any call with `--pretty=raw`,
+/// and while HERE/raw-sed exists, it edits that output with the sed script
+/// the file holds.
 const STUB_GIT: &str = r#"#!/bin/sh
 if [ "${1:-}" = ls-remote ]; then
   asks=
@@ -102,6 +104,14 @@ fi
 if [ -e 'HERE/raw-prefix' ]; then
   for each in "$@"; do
     [ "$each" = --pretty=raw ] && { cat 'HERE/raw-prefix'; break; }
+  done
+fi
+if [ -e 'HERE/raw-sed' ]; then
+  for each in "$@"; do
+    if [ "$each" = --pretty=raw ]; then
+      'REAL' "$@" | sed -f 'HERE/raw-sed'
+      exit 0
+    fi
   done
 fi
 exec 'REAL' "$@"
@@ -439,6 +449,12 @@ impl Machine {
     /// Makes the stub git print `lines` ahead of each `--pretty=raw` read.
     fn raw_prefix(&self, lines: &str) {
         self.bin.write("raw-prefix", Item::File(lines));
+    }
+
+    /// Makes the stub git edit each `--pretty=raw` read with the sed
+    /// script `script`.
+    fn raw_sed(&self, script: &str) {
+        self.bin.write("raw-sed", Item::File(script));
     }
 
     /// Makes the stub git's `git ls-remote` of [`GITHUB`] fail, as it does

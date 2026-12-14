@@ -870,6 +870,48 @@ fn a_raw_read_that_starts_with_a_line_the_hook_does_not_expect_is_refused_and_a_
     });
 }
 
+/// Pushes a clean commit by Zelphine, which passes; then, with the stored
+/// read edited by the sed script `script`, the same push, which the hook
+/// refuses, saying why. The caller runs it with the shaped pattern file.
+fn refused_when_the_stored_read_is_edited(script: &str) {
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = commit_as(&machine, "Clean change", ZELPHINE);
+    let passed = machine.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    machine.raw_sed(script);
+    let refused = machine.push(GITHUB, &head, &base);
+    assert_eq!(refused.status.code(), Some(1), "{script}: {refused:?}");
+    assert!(
+        text(&refused.stderr).contains("in a shape this hook does not read"),
+        "{script}: {refused:?}"
+    );
+}
+
+#[test]
+fn a_stored_read_with_a_header_line_that_has_no_key_is_refused_and_a_plain_one_passes() {
+    with_shaped_patterns(|| {
+        refused_when_the_stored_read_is_edited("/^tree /a\\\nnokey\n");
+    });
+}
+
+#[test]
+fn a_stored_read_with_an_author_or_committer_header_that_has_no_address_is_refused_and_a_plain_one_passes()
+ {
+    with_shaped_patterns(|| {
+        refused_when_the_stored_read_is_edited("s/^author .*/author Zelphine Quill/\n");
+        refused_when_the_stored_read_is_edited("s/^committer .*/committer Zelphine Quill/\n");
+    });
+}
+
+#[test]
+fn a_stored_read_with_a_message_line_that_lacks_gits_four_spaces_is_refused_and_a_plain_one_passes()
+{
+    with_shaped_patterns(|| {
+        refused_when_the_stored_read_is_edited("s/^    Clean change$/Clean change/\n");
+    });
+}
+
 // The author and committer name test is left out: the shaped pattern file
 // skips `name: ` lines, where a person's own name belongs.
 shaped_twins!(
