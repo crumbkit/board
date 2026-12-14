@@ -21,7 +21,7 @@ IFS_was=$IFS
 refs=$(mktemp) || exit 1
 text=$(mktemp) || exit 1
 held=$(mktemp) || exit 1
-trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$held"' EXIT
+trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$text.tag" "$held"' EXIT
 cat > "$refs"
 
 # `?` when the text mentions GitHub, so it may name a repository this
@@ -180,9 +180,20 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # A deletion sends nothing.
     [ "$local_sha" = "$zero" ] && continue
     printf 'branch: %s\n' "${remote_ref#refs/heads/}" >> "$text"
-    if [ "$(git --no-replace-objects cat-file -t "$local_sha")" = tag ]; then
-      git --no-replace-objects cat-file tag "$local_sha" >> "$text" || exit 1
-    fi
+    # A tag may point at another tag, and the push sends every tag in the
+    # chain, so each is read, up to a depth past which the push is refused.
+    object=$local_sha
+    depth=0
+    while [ "$(git --no-replace-objects cat-file -t "$object")" = tag ]; do
+      depth=$((depth + 1))
+      if [ "$depth" -gt 10 ]; then
+        echo "pre-push: $local_ref points at more than 10 tags in a chain, so the push to $to was not checked and is refused" >&2
+        exit 1
+      fi
+      git --no-replace-objects cat-file tag "$object" > "$text.tag" || exit 1
+      cat "$text.tag" >> "$text"
+      object=$(sed -n '1s/^object //p' "$text.tag")
+    done
     # A push of a new branch, or over a remote commit this checkout lacks,
     # sends the commits that the target's branches and tags do not hold.
     # A push of an existing branch sends the commits that the target's
@@ -217,7 +228,13 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         fi
       fi
     fi
-    git --no-replace-objects log --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
+    # --encoding=UTF-8 keeps i18n.logOutputEncoding from changing the
+    # bytes the patterns read. --pretty=raw prints every header of a
+    # commit, such as the mergetag header a merge of a signed tag carries
+    # with the tag's tagger and message; --no-mailmap prints each name as
+    # the commit holds it.
+    git --no-replace-objects log --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
+    git --no-replace-objects log --encoding=UTF-8 --pretty=raw --no-show-signature --no-mailmap "$@" < "$input" >> "$text" || exit 1
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,
@@ -226,7 +243,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # new path is read from its +++ line, and the diff --git and diff --cc
     # headers hold the path of a new file that adds no line, such as an
     # empty one; core.quotePath=false prints a non-ASCII path as itself.
-    git --no-replace-objects -c core.quotePath=false log -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
+    git --no-replace-objects -c core.quotePath=false log --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
     grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
