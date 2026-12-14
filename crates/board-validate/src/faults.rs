@@ -4,6 +4,7 @@
 
 use jsonschema::ValidationError;
 use jsonschema::error::{TypeKind, ValidationErrorKind};
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -53,6 +54,8 @@ pub struct Fault {
 impl Fault {
     /// The line a refusal prints for the fault, such as
     /// `at /status: "doing" is not allowed; use one of "open", "done"`.
+    /// Every text of the line built from the record or the schema is
+    /// escaped: the pointer by [`place`], and the fix when it is written.
     pub fn line(&self) -> String {
         format!("at {}: {}", place(&self.pointer), self.fix)
     }
@@ -134,12 +137,19 @@ pub(crate) fn cut(text: &str, most: usize) -> String {
     cut
 }
 
-/// How a refusal names the place at `pointer`.
-fn place(pointer: &str) -> &str {
+/// How a refusal names the place at `pointer`: `its root`, the pointer as
+/// it is, or, when it holds a character that Rust's debug format escapes,
+/// such as a newline in a record's key, the pointer quoted and escaped as
+/// Board 0.2.0 printed it, so a key never starts a line of its own.
+pub fn place(pointer: &str) -> Cow<'_, str> {
     if pointer.is_empty() {
-        "its root"
+        return Cow::Borrowed("its root");
+    }
+    let quoted = format!("{pointer:?}");
+    if quoted.len() == pointer.len() + 2 {
+        Cow::Borrowed(pointer)
     } else {
-        pointer
+        Cow::Owned(quoted)
     }
 }
 
@@ -497,23 +507,20 @@ fn sized(value: &Value) -> String {
     }
 }
 
-/// `fix` with each control character escaped as JSON escapes it, so text
-/// from a schema, such as a property name or a description, never starts
-/// a line of its own in a refusal.
+/// `fix` with each control character escaped as Rust's debug format
+/// escapes it, as [`place`] escapes a pointer, so text from a record or a
+/// schema, such as a property name or a description, never starts a line
+/// of its own in a refusal.
 fn escaped(fix: &str) -> String {
     if !fix.chars().any(char::is_control) {
         return fix.to_owned();
     }
     let mut text = String::with_capacity(fix.len());
     for character in fix.chars() {
-        match character {
-            '\n' => text.push_str("\\n"),
-            '\r' => text.push_str("\\r"),
-            '\t' => text.push_str("\\t"),
-            control if control.is_control() => {
-                let _ = write!(text, "\\u{:04x}", u32::from(control));
-            }
-            other => text.push(other),
+        if character.is_control() {
+            text.extend(character.escape_debug());
+        } else {
+            text.push(character);
         }
     }
     text

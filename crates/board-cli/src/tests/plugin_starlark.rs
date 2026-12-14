@@ -11,6 +11,7 @@ use board_plugin::Manifest;
 
 use super::*;
 
+mod forged;
 mod loads;
 mod lookups;
 mod markdown;
@@ -427,6 +428,11 @@ impl Code {
     }
 
     fn run(&self, arguments: &[&str]) -> Output {
+        self.run_with(arguments, "")
+    }
+
+    /// `board <arguments>` with `stdin` as its standard input.
+    fn run_with(&self, arguments: &[&str], stdin: &str) -> Output {
         let context = Context {
             start: self.board.workdir().to_path_buf(),
             home: None,
@@ -446,7 +452,12 @@ impl Code {
         let arguments = std::iter::once(BINARY_NAME)
             .chain(arguments.iter().copied())
             .map(OsString::from);
-        run(arguments, &context, &mut &b""[..], &mut Ran::default())
+        run(
+            arguments,
+            &context,
+            &mut stdin.as_bytes(),
+            &mut Ran::default(),
+        )
     }
 
     /// `board --json <arguments>`: the document's data, or the failure.

@@ -16,7 +16,7 @@ use jsonschema::{
 };
 use serde_json::Value;
 
-pub use crate::faults::{Fault, Faults, MAX_FAULTS, MAX_REFUSAL};
+pub use crate::faults::{Fault, Faults, MAX_FAULTS, MAX_REFUSAL, place};
 pub use crate::references::Reference;
 pub use crate::unexpected::Unexpected;
 

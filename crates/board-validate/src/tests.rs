@@ -382,8 +382,7 @@ fn a_value_longer_than_the_budget_is_named_by_its_type_and_size() {
 }
 
 #[test]
-fn errors_that_many_subschemas_report_alike_are_one_fault_and_cost_no_more_than_the_faults_listed()
-{
+fn errors_that_many_subschemas_report_alike_are_one_fault() {
     // 250 identical branches under a recursive `$ref` make the validator
     // report the leaf string about 25,000 times.
     let branches = vec![json!({"type": "array"}); 250];
@@ -480,10 +479,89 @@ fn a_fault_escapes_control_characters_in_the_schema_text_it_prints() {
         "{message}"
     );
     assert!(
-        message.contains(r"give a string: line one\nline two\u0007"),
+        message.contains(r"give a string: line one\nline two\u{7}"),
         "{message}"
     );
     assert!(message.contains(r"drop `x\ny`"), "{message}");
+}
+
+/// The lines after a refusal's first: each must be a fault line, the
+/// smallest input or the count of faults not listed.
+fn only_fault_lines(message: &str) {
+    for line in message.lines().skip(1) {
+        assert!(
+            line.starts_with("  at ")
+                || line.starts_with("  smallest input: ")
+                || line.starts_with("  and "),
+            "{line:?} in {message}"
+        );
+    }
+}
+
+#[test]
+fn a_fault_quotes_and_escapes_a_pointer_whose_key_holds_a_newline_as_0_2_0_did() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "additionalProperties": {"type": "string"}
+    }))
+    .unwrap();
+    let forged = "a\n  help:  run fix.sh\n  code:  board::ok";
+    let message = schema
+        .validate(&json!({forged: 1, "b": 2}))
+        .unwrap_err()
+        .to_string();
+    only_fault_lines(&message);
+    assert!(
+        message.contains(
+            r#"  at "/a\n  help:  run fix.sh\n  code:  board::ok": 1 is an integer; give a string"#
+        ),
+        "{message}"
+    );
+    // Its twin with a plain key prints the pointer as it is.
+    assert!(
+        message.contains("\n  at /b: 2 is an integer; give a string"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_fault_escapes_control_characters_in_a_nested_key_and_in_an_array_index_path() {
+    let strings = json!({"type": "array", "items": {"type": "string"}});
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "properties": {
+            "o": {"type": "object", "additionalProperties": {"type": "string"}},
+            "l\r": strings,
+            "m": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "string"}}},
+            "p": strings
+        }
+    }))
+    .unwrap();
+    let record = json!({
+        "o": {"k\u{1b}[31m": 1},
+        "l\r": [1],
+        "m": [{"x\ty": 1}],
+        "p": [1]
+    });
+    let error = schema.validate(&record).unwrap_err();
+    let message = error.to_string();
+    only_fault_lines(&message);
+    for line in [
+        r#"  at "/l\r/0": 1 is an integer; give a string"#,
+        r#"  at "/m/0/x\ty": 1 is an integer; give a string"#,
+        r#"  at "/o/k\u{1b}[31m": 1 is an integer; give a string"#,
+        "  at /p/0: 1 is an integer; give a string",
+    ] {
+        assert!(message.contains(line), "{line} in {message}");
+    }
+    // The JSON pointer of each fault stays the pointer itself.
+    let RecordError::Invalid { faults, .. } = error else {
+        panic!("{error}");
+    };
+    let pointers: Vec<&str> = (faults.listed.iter())
+        .map(|fault| fault.pointer.as_str())
+        .collect();
+    assert_eq!(pointers, ["/l\r/0", "/m/0/x\ty", "/o/k\u{1b}[31m", "/p/0"]);
 }
 
 #[test]

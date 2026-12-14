@@ -205,12 +205,7 @@ pub(crate) fn fault_texts(
     fix: &mut String,
     each: &mut dyn FnMut(&mut String),
 ) {
-    let place = if pointer.is_empty() {
-        "its root".to_owned()
-    } else {
-        pointer.clone()
-    };
-    let prefix = format!("at {place}: ");
+    let prefix = format!("at {}: ", board_validate::place(pointer));
     let mut line = format!("{prefix}{fix}");
     each(&mut line);
     each(pointer);

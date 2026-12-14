@@ -27,8 +27,11 @@
   one large value thousands of times costs about the memory it did
   before, whether the value is put, read from a commit or printed by a plugin.
   Errors at one pointer for the same keyword and the same name count as one
-  fault. A fault escapes control characters in the property names and
-  descriptions it prints, so none starts a line of its own. When `board
+  fault. A fault line escapes each control character it prints from the
+  record or its schema, so none starts a line of its own. Its pointer is
+  printed quoted and escaped, as 0.2.0 printed it, when a key in it holds
+  a character that needs escaping, such as a newline or a quote. The property names, `$type` and descriptions in its
+  sentence are escaped the same way, and values print as JSON. When `board
   put` drops fields before a check that refuses in several lines, its note
   is a line of its own, and the `smallest input:` line stays JSON.
 - The credential scan reads each schema fault as the line the refusal
