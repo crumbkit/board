@@ -1,0 +1,137 @@
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use crate::Schema;
+
+fn compiled(schema: Value) -> Schema {
+    Schema::compile(schema).unwrap()
+}
+
+#[test]
+fn the_smallest_input_holds_each_required_property_const_first_enum_and_empty_list() {
+    let schema = compiled(json!({
+        "type": "object",
+        "required": ["$type", "status", "title", "refs", "n", "done"],
+        "properties": {
+            "$type": {"const": "tasks/task/v3"},
+            "status": {"enum": ["open", "done"]},
+            "title": {"type": "string", "description": "What the task is, in a line."},
+            "refs": {"type": "array", "items": {"type": "string"}},
+            "n": {"type": "integer", "minimum": 2},
+            "done": {"type": "boolean"},
+            "optional": {"type": "string"}
+        }
+    }));
+    let smallest = schema.smallest().unwrap();
+    assert_eq!(
+        *smallest,
+        json!({
+            "$type": "tasks/task/v3",
+            "status": "open",
+            "title": "<What the task is, in a line.>",
+            "refs": [],
+            "n": 2,
+            "done": false
+        })
+    );
+    assert!(schema.validate(smallest).is_ok());
+}
+
+#[test]
+fn a_placeholder_starts_with_the_fixed_text_of_its_pattern() {
+    let schema = compiled(json!({
+        "type": "object",
+        "required": ["session", "refs"],
+        "properties": {
+            "session": {"type": "string", "pattern": "^local_[0-9a-f]+$"},
+            "refs": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^/"}}
+        }
+    }));
+    assert_eq!(
+        *schema.smallest().unwrap(),
+        json!({"session": "local_<session>", "refs": ["/<refs>"]})
+    );
+}
+
+#[test]
+fn a_recursive_ref_has_no_smallest_input_and_a_plain_ref_is_followed() {
+    let recursive = compiled(json!({
+        "$defs": {"node": {"type": "object", "required": ["child"], "properties": {"child": {"$ref": "#/$defs/node"}}}},
+        "$ref": "#/$defs/node"
+    }));
+    assert_eq!(recursive.smallest(), None);
+    let plain = compiled(json!({
+        "$defs": {"name": {"type": "string", "description": "A name."}},
+        "type": "object",
+        "required": ["name"],
+        "properties": {"name": {"$ref": "#/$defs/name"}}
+    }));
+    assert_eq!(*plain.smallest().unwrap(), json!({"name": "<A name.>"}));
+}
+
+#[test]
+fn a_false_schema_has_no_smallest_input() {
+    let schema = compiled(json!({
+        "type": "object",
+        "required": ["never"],
+        "properties": {"never": false}
+    }));
+    assert_eq!(schema.smallest(), None);
+}
+
+/// Every schema file below `dir`.
+fn schemas_in(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            schemas_in(&path, found);
+        } else if path.to_str().unwrap().ends_with(".schema.json") {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_shipped_schema_has_a_smallest_input_that_fails_only_on_its_placeholders() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found = Vec::new();
+    for top in ["plugins", "crates"] {
+        let Ok(entries) = std::fs::read_dir(root.join(top)) else {
+            continue;
+        };
+        for entry in entries {
+            schemas_in(&entry.unwrap().path().join("types"), &mut found);
+        }
+    }
+    assert!(found.len() > 20, "{found:?}");
+    let mut built = 0;
+    let mut failed = Vec::new();
+    for path in &found {
+        let document: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let Ok(schema) = Schema::compile_document(document.clone()) else {
+            continue;
+        };
+        let Some(smallest) = schema.smallest() else {
+            continue;
+        };
+        built += 1;
+        let required = (document.get("required").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str);
+        for name in required {
+            if smallest.get(name).is_none() {
+                failed.push(format!("{}: no {name} in {smallest}", path.display()));
+            }
+        }
+        if !schema.fails_only_on_placeholders(smallest) {
+            failed.push(format!("{}: {smallest} fails", path.display()));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    assert!(built * 10 >= found.len() * 9, "{built} of {}", found.len());
+}

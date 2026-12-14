@@ -275,12 +275,12 @@ fn a_record_its_schema_refuses_is_named_once_as_the_subject_and_its_twin_is_admi
         (
             r#"{"$type": "lr/task/v1", "title": 5}"#.to_owned(),
             Code::RecordInvalid,
-            r#"the record for /tasks/a fails its schema at "/title": 5 is not of type "string""#,
+            "the record for /tasks/a fails its schema at /title: 5 is an integer; give a string\n  smallest input: {\"title\":\"<title>\"}",
         ),
         (
             r#"{"$type": "lr/task/v1"}"#.to_owned(),
             Code::RecordInvalid,
-            r#"the record for /tasks/a fails its schema at its root: "title" is a required property"#,
+            "the record for /tasks/a fails its schema at its root: add `title`\n  smallest input: {\"title\":\"<title>\"}",
         ),
         (
             task(r#", "see": "a//b""#),
@@ -339,6 +339,10 @@ fn a_refused_record_names_its_path_and_what_is_wrong_and_its_twin_is_admitted() 
         ),
         Fields {
             pointer: Some(String::new()),
+            faults: vec![board_model::SchemaFault {
+                pointer: String::new(),
+                fix: "add `title`".to_owned(),
+            }],
             ..at.clone()
         }
     );

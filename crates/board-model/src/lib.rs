@@ -28,7 +28,7 @@ pub use crate::code::Code;
 pub use crate::conflict::{
     CONFLICT_TYPE, CONFLICTS_DIRECTORY, Conflict, ConflictKind, Side, Version,
 };
-pub use crate::fields::{Fields, Found, Known, Lined};
+pub use crate::fields::{Fields, Found, Known, Lined, SchemaFault};
 pub use crate::foreign::{
     BoardUri, FOREIGN, FOREIGN_TYPE, ForeignError, ForeignRecord, UriError, foreign_path,
     foreign_schema, slug,

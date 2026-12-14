@@ -356,16 +356,17 @@ fn a_board_path_flags_help_says_a_relative_path_is_read_and_a_plain_flags_does_n
         fixture.0.workdir(),
         &fixture,
         None,
-        &["call", "tasks.due", "-h"],
+        &["call", "tasks.due", "--help"],
         "",
     );
     assert_eq!(help.code, 0, "{}", text(&help.stderr));
     let said = text(&help.stdout);
+    // `--help` puts a flag's help on the line after it.
     let line = |flag: &str| {
-        said.lines()
-            .find(|line| line.contains(flag))
-            .unwrap_or_default()
-            .to_owned()
+        (said.lines().skip_while(|line| !line.contains(flag)))
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" ")
     };
     let relative = "string; a path without a leading / is read from the current directory.";
     assert!(line("--path").contains(relative), "{said}");

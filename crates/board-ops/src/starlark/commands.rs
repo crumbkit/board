@@ -148,14 +148,19 @@ pub(super) fn admitted(
     code: Code,
     what: &str,
 ) -> Result<(), Box<Refusal>> {
-    let fail = |why: String| -> Box<Refusal> {
-        refused(code, format!("the {what} {why}"), &[], None).into()
+    let fail = |why: String, faults: &[(&str, Value)]| -> Box<Refusal> {
+        refused(code, format!("the {what} {why}"), faults, None).into()
     };
     let compiled = board_validate::Schema::compile(schema.clone())
-        .map_err(|error| fail(format!("schema does not compile: {error}")))?;
-    compiled
-        .validate(value)
-        .map_err(|error| fail(format!("is refused by its schema: {error}")))
+        .map_err(|error| fail(format!("schema does not compile: {error}"), &[]))?;
+    compiled.validate(value).map_err(|error| {
+        // The JSON refusal keeps the first fault's pointer and adds each fault.
+        let fields = error.fields().json();
+        let named: Vec<(&str, Value)> = (fields.iter())
+            .map(|(name, value)| (name.as_str(), value.clone()))
+            .collect();
+        fail(error.to_string(), &named)
+    })
 }
 
 impl Board {

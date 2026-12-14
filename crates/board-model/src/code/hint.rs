@@ -93,6 +93,9 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
             Some(kind) => format!(
                 "fix the value the message names; {kind} is Board's own type, checked with no schema in `.board/types/`, and docs/architecture.md lists its fields"
             ),
+            None if fields.faults.len() > 1 => {
+                "change each value the message lists so the record satisfies its schema in `.board/types/`; the smallest input it prints is a record the schema admits once its <placeholders> are filled in".to_owned()
+            }
             None => format!(
                 "change the value at `{}` so the record satisfies its schema in `.board/types/`",
                 pointer?
@@ -275,7 +278,7 @@ fn generic(code: Code) -> &'static str {
             "add the type's schema at `.board/types/<namespace>/<kind>/v<n>.schema.json`, or fix `$type`"
         }
         Code::RecordInvalid => {
-            "change the record to satisfy its schema in `.board/types/`; a refused `board put` names the field that fails"
+            "change the record to satisfy its schema in `.board/types/`; a refused `board put` lists each field that fails and the smallest input the schema admits"
         }
         Code::RecordNotARecord => {
             "only a record is put without `--file`, and nothing is put beneath a file; `board get <path>` prints any file's bytes, and `board ls <path>` shows what is there"

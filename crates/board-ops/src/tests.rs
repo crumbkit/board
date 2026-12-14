@@ -666,17 +666,13 @@ fn a_degraded_entry_says_where_and_why_and_how_many_failures_it_has() {
         detail(&scenario, "invalid.json"),
         at(
             "/see",
-            r#"fails its schema at "/see": 1 is not of type "string""#,
+            r"fails its schema at /see: 1 is an integer; give a string",
             2
         )
     );
     assert_eq!(
         detail(&scenario, "missing.json"),
-        at(
-            "",
-            r#"fails its schema at its root: "title" is a required property"#,
-            1
-        )
+        at("", r"fails its schema at its root: add `title`", 1)
     );
     assert_eq!(
         detail(&scenario, "malformed.json"),

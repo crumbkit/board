@@ -1,0 +1,18 @@
+File a question for the owner at /questions/<id>, about the records refs names. When answered questions in the same words together concern everything refs names, it gives back their answers and decisions and files nothing. Otherwise an open question that asks the same words and shares a ref or a folder takes the asker into its also_by instead, and into its refs each ref that no other question in the same words, open, answered or withdrawn, concerns. line names the refs it then leaves out and gives the answers about them.
+
+Usage: board call plans.ask --question <question> --refs <refs>... [OPTIONS]
+
+Options:
+  -h, --help  Print help (see more with '--help')
+
+Required:
+      --question <question>  What the owner is asked.
+      --refs <refs>          The records the question concerns, its context first, such as /repos/board or /projects/garden; each must exist; repeat the flag for each path, or give none alone for an empty list; a path without a leading / is read from the current directory, so give ./none for a path named none.
+
+`board call plans.ask --help` lists every flag.
+
+Examples:
+  board call plans.ask --question '<question>' --refs /repos/board
+
+Effects: additive, idempotent, closed-world.
+Global flags: --json, --no-input. `board call plans.ask --help` describes them.

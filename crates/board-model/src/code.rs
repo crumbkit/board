@@ -309,6 +309,18 @@ mod tests {
             Code::RecordInvalid.hint(&fields),
             "change the value at `/due` so the record satisfies its schema in `.board/types/`"
         );
+        let fault = |pointer: &str| crate::SchemaFault {
+            pointer: pointer.to_owned(),
+            fix: "give a string".to_owned(),
+        };
+        let several = Fields {
+            faults: vec![fault("/due"), fault("/title")],
+            ..fields
+        };
+        assert_eq!(
+            Code::RecordInvalid.hint(&several),
+            "change each value the message lists so the record satisfies its schema in `.board/types/`; the smallest input it prints is a record the schema admits once its <placeholders> are filled in"
+        );
     }
 
     #[test]

@@ -220,6 +220,7 @@ fn every_command_a_hint_names_parses() {
         nearest: Vec::new(),
         blob: Some(ObjectId::Sha1([1; 20])),
         pointer: Some("/title".to_owned()),
+        faults: Vec::new(),
         record_type: Some("lr/task/v1".parse().unwrap()),
         schema: Some(".board/types/lr/task/v1.schema.json".to_owned()),
         plugin: Some("tasks".parse().unwrap()),
@@ -947,7 +948,7 @@ fn a_record_its_schema_refuses_names_the_field_and_why_and_a_valid_one_is_writte
     assert!(
         text(&refused.stderr).starts_with(
             "error: the record for /tasks/a \
-             fails its schema at \"/title\": 5 is not of type \"string\"\n  help:  "
+             fails its schema at /title: 5 is an integer; give a string\n  help:  "
         ),
         "{}",
         text(&refused.stderr)

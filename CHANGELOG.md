@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A record or a plugin call that fails its schema is refused with every
+  fault at once, up to 8 in pointer order, each with what to do about it,
+  then the smallest input the schema admits, within 1,500 characters. Text
+  output prints these lines after the `code:` line. The JSON failure keeps
+  `pointer` as the first fault's and adds `faults`, each with its `pointer`
+  and `fix`.
+- `-h` of a plugin command prints a usage line naming the required flags,
+  those flags, one example and a line saying that `--help` lists every
+  flag. `--help` still lists every flag and how stdin is read.
+
 ## 0.2.0 (2026-12-10)
 
 - Upgrade every computer that shares a board before any of them works on the

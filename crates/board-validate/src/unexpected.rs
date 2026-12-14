@@ -62,7 +62,7 @@ impl Schema {
     /// The property names of the schema object that holds the keyword at
     /// `keyword`, a pointer into the document with no `$ref` followed, in
     /// sorted order.
-    fn named(&self, keyword: &str) -> Vec<String> {
+    pub(crate) fn named(&self, keyword: &str) -> Vec<String> {
         let parent = keyword.rsplit_once('/').map_or("", |(parent, _)| parent);
         let properties = (self.document.pointer(parent))
             .and_then(|schema| schema.get("properties"))

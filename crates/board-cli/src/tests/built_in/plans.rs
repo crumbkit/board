@@ -797,6 +797,107 @@ fn plans_decide_help_prints_its_golden_page() {
     assert_eq!(text(&output.stdout), golden);
 }
 
+/// What `-h` of `command`, a plugin capability, prints, against its golden
+/// file: one usage line, the required flags, one example and a line that
+/// sends the reader to `--help`.
+fn short_help(command: &str, golden: &str) {
+    let board = Fixture::enabling(&["plans", "tasks"]);
+    let output = board.run(&["call", command, "-h"]);
+    assert_eq!(output.code, 0, "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), golden);
+}
+
+#[test]
+fn plans_ask_short_help_prints_its_usage_required_flags_and_one_example() {
+    short_help(
+        "plans.ask",
+        include_str!("../help/examples/plugins/board-call-plans.ask-h.txt"),
+    );
+}
+
+#[test]
+fn tasks_add_short_help_prints_its_usage_required_flags_and_one_example() {
+    short_help(
+        "tasks.add",
+        include_str!("../help/examples/plugins/board-call-tasks.add-h.txt"),
+    );
+}
+
+/// `--help` of a plugin capability still lists every flag with its whole
+/// description, and how stdin is read, which `-h` leaves out.
+#[test]
+fn plans_ask_long_help_lists_every_flag_and_how_stdin_is_read() {
+    let board = Fixture::enabling(&["plans"]);
+    let short = text(&board.run(&["call", "plans.ask", "-h"]).stdout);
+    let long = text(&board.run(&["call", "plans.ask", "--help"]).stdout);
+    for flag in [
+        "--question",
+        "--refs",
+        "--option",
+        "--recommendation",
+        "--why",
+        "--stdin",
+    ] {
+        assert!(long.contains(flag), "{flag} in {long}");
+    }
+    assert!(
+        long.contains("Without a flag, Board reads the input as JSON on stdin."),
+        "{long}"
+    );
+    assert!(!short.contains("--recommendation"), "{short}");
+    assert!(
+        short.contains("`board call plans.ask --help` lists every flag."),
+        "{short}"
+    );
+    assert!(
+        short.len() < long.len() / 2,
+        "{} of {}",
+        short.len(),
+        long.len()
+    );
+}
+
+/// A call whose input fails its schema in two places names both, then the
+/// smallest input, and its JSON keeps the first fault's pointer.
+#[test]
+fn a_bad_input_lists_every_fault_and_the_smallest_input_and_its_json_keeps_pointer() {
+    let board = board();
+    let refused = board.run_with(&["call", "plans.ask"], r#"{"question": 7}"#);
+    assert_eq!(refused.code, 1);
+    let stderr = text(&refused.stderr);
+    assert!(
+        stderr.starts_with("error: the input to capability ask fails its schema in 2 places:\n"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("\n  at its root: add `refs`: "), "{stderr}");
+    assert!(
+        stderr.contains(
+            "\n  at /question: 7 is an integer; give a string: What the owner is asked.\n"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(
+            r#"  smallest input: {"question":"<What the owner is asked.>","refs":["/<refs>"]}"#
+        ),
+        "{stderr}"
+    );
+    let json = board.run_with(&["--json", "call", "plans.ask"], r#"{"question": 7}"#);
+    let failure: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(failure["fields"]["pointer"], "");
+    let pointers: Vec<&Value> = (failure["fields"]["faults"].as_array().unwrap().iter())
+        .map(|fault| &fault["pointer"])
+        .collect();
+    assert_eq!(pointers, [&json!(""), &json!("/question")]);
+    // Its admitted twin, with each fault fixed as the refusal says.
+    board.write("notes/garden.md", "# The garden\n");
+    let asked = board.run_with(
+        &["call", "plans.ask"],
+        r#"{"question": "Which way?", "refs": ["/notes/garden.md"], "session": "local_0a"}"#,
+    );
+    assert_eq!(asked.code, 0, "{}", text(&asked.stderr));
+}
+
 #[test]
 fn put_drops_a_decisions_summary_with_a_warning_and_strict_refuses_it() {
     let board = board();

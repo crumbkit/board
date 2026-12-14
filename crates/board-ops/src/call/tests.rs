@@ -347,13 +347,15 @@ fn input_the_schema_refuses_is_reported_at_its_pointer() {
     assert_eq!(error.refusal().code, Board(Code::PluginBadInput));
     assert_eq!(
         error.to_string(),
-        r#"the input to capability due fails its schema at "/n": "one" is not of type "integer""#
+        r#"the input to capability due fails its schema at /n: "one" is a string; give an integer"#
+            .to_owned()
+            + "\n  smallest input: {\"n\":0}"
     );
     assert_eq!(error.refusal().fields["pointer"], "/n");
     let error = fixture.call("tasks.due", "{}").unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"the input to capability due fails its schema at its root: "n" is a required property"#
+        "the input to capability due fails its schema at its root: add `n`\n  smallest input: {\"n\":0}"
     );
     assert!(fixture.call("tasks.due", r#"{"n": 1}"#).is_ok());
 }
@@ -558,7 +560,7 @@ fn a_plugins_own_error_is_reported_with_its_code_and_fields() {
 fn an_answer_board_cannot_accept_is_bad_output() {
     let foreign = r#"{"$type": "board/error/v1", "code": "notes::date::bad", "message": "m"}"#;
     let own = r#"{"$type": "board/error/v1", "code": "tasks::date::bad", "message": "m"}"#;
-    let schema_failure = r#"plugin tasks gave a bad answer: its output fails its schema at "/count": "two" is not of type "integer""#;
+    let schema_failure = r#"plugin tasks gave a bad answer: its output fails its schema at /count: "two" is a string; give an integer"#;
     for (stdout, exit, message) in [
         (
             r#"{"$type": "board/call-result/v1", "output": {"count": "two"}}"#,

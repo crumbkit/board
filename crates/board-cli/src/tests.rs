@@ -396,9 +396,9 @@ fn check_says_where_and_why_an_entry_is_degraded_and_how_many_failures_it_has() 
     let output = board_in(scenario.workdir(), &["check", "--healthy"]);
     let lines = text(&output.stdout);
     for line in [
-        r#"degraded board::record::invalid /tasks/t5 fails its schema at "/title": 5 is not of type "string""#,
-        r#"degraded board::record::invalid /tasks/t6 fails its schema at "/project": 1 is not of type "string" (and 1 more)"#,
-        r#"degraded board::record::invalid /tasks/t7 fails its schema at its root: "title" is a required property"#,
+        r"degraded board::record::invalid /tasks/t5 fails its schema at /title: 5 is an integer; give a string",
+        r"degraded board::record::invalid /tasks/t6 fails its schema at /project: 1 is an integer; give a string (and 1 more)",
+        r"degraded board::record::invalid /tasks/t7 fails its schema at its root: add `title`",
         r#"degraded board::ref::malformed /tasks/t10 holds a reference at "/project": "a//b" is not a logical path"#,
         r#"degraded board::ref::dangling /tasks/t8 holds a reference at "/project": nothing is at /nowhere"#,
         "ok /tasks/t9",
@@ -425,7 +425,7 @@ fn check_says_where_and_why_an_entry_is_degraded_and_how_many_failures_it_has() 
     assert_eq!(t6["pointer"], "/project");
     assert_eq!(
         t6["reason"],
-        r#"fails its schema at "/project": 1 is not of type "string""#
+        r"fails its schema at /project: 1 is an integer; give a string"
     );
     assert_eq!(t6["failures"], 2);
     let t9 = entry("tasks/t9.json");
@@ -1484,7 +1484,8 @@ fn put_batch_writes_every_line_or_lists_the_refused_ones() {
          \x20 help:  fix each line listed, then send the whole batch again; nothing was written\n\
          \x20 code:  board::put::invalid\n\
          \x20 line 2: board::record::invalid: the record for /tasks/b \
-         fails its schema at its root: \"title\" is a required property\n"
+         fails its schema at its root: add `title`\n\
+         \x20 smallest input: {\"title\":\"<title>\"}\n"
     );
     let document = json(&board_with(
         scenario.workdir(),

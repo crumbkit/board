@@ -379,18 +379,28 @@ fn input_that_fails_the_schema_is_refused_naming_where() {
         input_refusal(&schema, "[]"),
         (
             Board(Code::PluginBadInput),
-            r#"the input to capability due fails its schema at its root: [] is not of type "object""#
+            "the input to capability due fails its schema at its root: [] is an array; give an object\n  smallest input: {}"
                 .to_owned(),
-            json!({"plugin": "tasks", "capability": "due", "pointer": ""}),
+            json!({
+                "plugin": "tasks",
+                "capability": "due",
+                "pointer": "",
+                "faults": [{"pointer": "", "fix": "[] is an array; give an object"}]
+            }),
         )
     );
     assert_eq!(
         input_refusal(&schema, r#"{"before": 5}"#),
         (
             Board(Code::PluginBadInput),
-            r#"the input to capability due fails its schema at "/before": 5 is not of type "string""#
+            "the input to capability due fails its schema at /before: 5 is an integer; give a string\n  smallest input: {}"
                 .to_owned(),
-            json!({"plugin": "tasks", "capability": "due", "pointer": "/before"}),
+            json!({
+                "plugin": "tasks",
+                "capability": "due",
+                "pointer": "/before",
+                "faults": [{"pointer": "/before", "fix": "5 is an integer; give a string"}]
+            }),
         )
     );
     assert_eq!(

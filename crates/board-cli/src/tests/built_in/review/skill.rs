@@ -74,8 +74,5 @@ fn the_skills_example_brief_and_report_are_accepted_and_the_report_without_patch
         (1, Some("board::record::invalid")),
         "{stderr}"
     );
-    assert!(
-        stderr.contains(r#""patch_ids" is a required property"#),
-        "{stderr}"
-    );
+    assert!(stderr.contains("add `patch_ids`"), "{stderr}");
 }

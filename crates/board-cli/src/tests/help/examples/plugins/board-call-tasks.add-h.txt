@@ -1,0 +1,17 @@
+Write a new open task to tasks/<slug>.md in the repo the caller's remote routes to, and say in `about` which repo took it. --context names each record the task belongs to and is needed; --repo / needs --reason, and a git repository without an origin needs --repo or --remote. It sets reviewed and pushes nothing.
+
+Usage: board call tasks.add --title <title> [OPTIONS]
+
+Options:
+  -h, --help  Print help (see more with '--help')
+
+Required:
+      --title <title>  The task's title, which names its file once and for all.
+
+`board call tasks.add --help` lists every flag.
+
+Examples:
+  board call tasks.add --title '<title>'
+
+Effects: additive, not idempotent, closed-world.
+Global flags: --json, --no-input. `board call tasks.add --help` describes them.

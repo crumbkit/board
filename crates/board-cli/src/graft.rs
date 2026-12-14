@@ -20,7 +20,10 @@ use crate::render::{CALL_REPORT, TOOL};
 use crate::run::{Cli, Prefix};
 use crate::stdin::Input;
 
+mod short;
 mod stdin;
+
+use short::{Short, example_value, short};
 
 /// The target a command line names after `call`, and the description, the
 /// flags and the help on stdin of the capability an installed plugin offers
@@ -30,6 +33,9 @@ pub(crate) struct Grafted {
     offered: Option<(String, Vec<Flag>, String, Effects)>,
     /// Whether an input property can go only on stdin.
     stdin: bool,
+    /// What `-h` prints after the required flags, and the words after
+    /// `board call <name>` of the one example its help shows.
+    short: Short,
 }
 
 /// The long flags that a grafted command takes for itself, which no input
@@ -44,6 +50,9 @@ pub(crate) const RESERVED_FLAGS: &[&str] = &[
     "no-input",
     "stdin",
 ];
+
+/// The heading of the flags whose properties the input schema requires.
+const REQUIRED: &str = "Required";
 
 /// The id of the flag that reads stdin beside the other flags.
 const STDIN_FLAG: &str = "stdin";
@@ -106,6 +115,10 @@ struct Flag {
     path: bool,
     /// What the property holds, which decides how the flag takes values.
     holds: Holds,
+    /// Whether the input schema requires the property.
+    required: bool,
+    /// The value the help's example gives the flag.
+    example: String,
 }
 
 /// What a flag's property holds.
@@ -265,6 +278,7 @@ pub(crate) fn find(
             name: name.to_owned(),
             offered: None,
             stdin: false,
+            short: Short::default(),
         },
         |offered| graft(name, offered),
     ))
@@ -345,10 +359,12 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
         Some(false) => effects,
         _ => effects.open_world(),
     };
+    let short = short(name, offered, &flags);
     Grafted {
         name: name.to_owned(),
         offered: Some((offered.description.clone(), flags, help, effects)),
         stdin: open || listed || !rest.is_empty(),
+        short,
     }
 }
 
@@ -409,6 +425,11 @@ fn unread(found: Option<&Grafted>) -> Option<String> {
 /// may be given bare, and an array flag's that it may be repeated.
 fn flags(capability: &Capability) -> Vec<Flag> {
     let document = capability.input.document();
+    let required: Vec<&str> = (document.get("required").and_then(Value::as_array))
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     let properties = document
         .get("properties")
         .and_then(Value::as_object)
@@ -490,6 +511,8 @@ fn flags(capability: &Capability) -> Vec<Flag> {
                 parser,
                 path,
                 holds,
+                required: required.contains(&name.as_str()),
+                example: example_value(name, property, holds),
             })
         })
         .collect()
@@ -671,13 +694,26 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
         let leaf = Command::new(grafted.name.clone());
         match &grafted.offered {
             Some((about, flags, stdin, _)) => {
-                let leaf = leaf.about(about.clone()).after_help(stdin.clone());
+                // `-h` shows the required flags and one example; `--help`
+                // every flag and how stdin is read.
+                let leaf = (leaf.about(about.clone()))
+                    .after_help(grafted.short.after.clone())
+                    .after_long_help(stdin.clone());
+                let leaf = match &grafted.short.usage {
+                    Some(usage) => leaf.override_usage(usage.clone()),
+                    None => leaf,
+                };
                 let leaf = flags.iter().fold(leaf, |leaf, flag| {
                     let arg = Arg::new(flag.name.clone())
                         .long(flag.name.clone())
                         .value_parser(flag.parser.clone())
                         .allow_negative_numbers(true)
                         .help(flag.help.clone());
+                    let arg = if flag.required {
+                        arg.help_heading(REQUIRED)
+                    } else {
+                        arg.hide_short_help(true)
+                    };
                     // A bare boolean flag reads as `true`, as `--flag true` does.
                     let arg = if flag.holds == Holds::Boolean {
                         arg.num_args(0..=1)
@@ -694,6 +730,7 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                     Arg::new(STDIN_FLAG)
                         .long(STDIN_FLAG)
                         .action(ArgAction::SetTrue)
+                        .hide_short_help(true)
                         .help(STDIN_HELP),
                 )
                 .arg(
@@ -730,7 +767,7 @@ pub(crate) fn tool(grafted: &[Grafted]) -> Tool {
             grafted.name
         );
         let leaf = RuntimeLeaf::new(vec!["call".to_owned(), grafted.name.clone()]);
-        let leaf = leaf.example(Vec::new(), about).document(CALL_REPORT);
+        let leaf = (leaf.example(grafted.short.example.clone(), about)).document(CALL_REPORT);
         match &grafted.offered {
             Some((.., effects)) => leaf.effects(*effects),
             None => leaf,

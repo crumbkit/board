@@ -21,8 +21,12 @@ pub struct Fields {
     pub nearest: Vec<String>,
     /// The blob the path holds.
     pub blob: Option<ObjectId>,
-    /// A JSON pointer into the record or input.
+    /// A JSON pointer into the record or input: for a schema refusal, its
+    /// first fault's.
     pub pointer: Option<String>,
+    /// Each place a schema refuses the record or input, up to eight, by its
+    /// JSON pointer and what to do there.
+    pub faults: Vec<SchemaFault>,
     pub record_type: Option<RecordType>,
     /// A schema's path from the board's root.
     pub schema: Option<String>,
@@ -44,6 +48,14 @@ pub struct Fields {
     /// A placeholder of a type's folder that no `--var` fills, or a
     /// `--var` that names no placeholder.
     pub var: Option<String>,
+}
+
+/// One place a schema refuses a record or an input: the JSON pointer of the
+/// value at fault and the sentence that says what to do there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchemaFault {
+    pub pointer: String,
+    pub fix: String,
 }
 
 /// What a put found where it would write.
@@ -138,6 +150,11 @@ impl Fields {
                 Found::Blob(blob) => blob.to_string().into(),
             };
             json.insert("found".to_owned(), found);
+        }
+        if !self.faults.is_empty() {
+            let faults = (self.faults.iter())
+                .map(|fault| json!({ "pointer": fault.pointer, "fix": fault.fix }));
+            json.insert("faults".to_owned(), faults.collect());
         }
         if !self.refusals.is_empty() {
             let refusals = self.refusals.iter().map(|lined| {
@@ -272,6 +289,10 @@ mod tests {
             nearest: vec!["a".to_owned()],
             blob: Some(ObjectId::Sha1([1; 20])),
             pointer: Some("/title".to_owned()),
+            faults: vec![SchemaFault {
+                pointer: "/title".to_owned(),
+                fix: "5 is an integer; give a string".to_owned(),
+            }],
             record_type: Some("lr/note/v1".parse().unwrap()),
             schema: Some(".board/types/lr/note/v1.schema.json".to_owned()),
             plugin: Some("tasks".parse().unwrap()),

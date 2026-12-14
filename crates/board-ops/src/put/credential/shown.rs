@@ -171,6 +171,10 @@ pub(crate) fn field_texts(fields: &mut Fields, each: &mut dyn FnMut(&mut String)
         }
     }
     fields.nearest.iter_mut().for_each(&mut *each);
+    for fault in &mut fields.faults {
+        each(&mut fault.pointer);
+        each(&mut fault.fix);
+    }
     let texts = [
         &mut fields.pointer,
         &mut fields.schema,

@@ -1,4 +1,4 @@
-use board_model::LogicalPath;
+use board_model::{LogicalPath, SchemaFault};
 use serde_json::json;
 
 use super::*;
@@ -92,6 +92,10 @@ fn a_record_that_fails_its_schema_names_where() {
         error.fields(),
         Fields {
             pointer: Some("/title".to_owned()),
+            faults: vec![SchemaFault {
+                pointer: "/title".to_owned(),
+                fix: "1 is an integer; give a string".to_owned(),
+            }],
             ..Fields::default()
         }
     );
@@ -106,7 +110,7 @@ fn a_failure_says_why_in_at_most_200_characters_and_counts_every_failure() {
     let wrong = json!({"title": 5});
     assert_eq!(
         schema.validate(&wrong).unwrap_err().reason(),
-        r#"fails its schema at "/title": 5 is not of type "string""#
+        "fails its schema at /title: 5 is an integer; give a string"
     );
     assert_eq!(schema.failures(&wrong), 1);
     let long = json!({"title": ["x".repeat(300)]});
@@ -129,18 +133,19 @@ fn a_failure_reads_as_a_predicate_for_its_caller_to_give_a_subject() {
             .validate(&json!({"title": "t", "parent": "/p"}))
             .is_ok()
     );
+    let smallest = r#"smallest input: {"title":"<title>"}"#;
     for (record, message) in [
         (
             json!({"title": 5}),
-            r#"fails its schema at "/title": 5 is not of type "string""#,
+            format!("fails its schema at /title: 5 is an integer; give a string\n  {smallest}"),
         ),
         (
             json!({}),
-            r#"fails its schema at its root: "title" is a required property"#,
+            format!("fails its schema at its root: add `title`\n  {smallest}"),
         ),
         (
             json!({"title": "t", "parent": "projects/p"}),
-            r#"holds a reference at "/parent": "projects/p" is not a logical path"#,
+            r#"holds a reference at "/parent": "projects/p" is not a logical path"#.to_owned(),
         ),
     ] {
         assert_eq!(
@@ -149,6 +154,153 @@ fn a_failure_reads_as_a_predicate_for_its_caller_to_give_a_subject() {
             "{record}"
         );
     }
+}
+
+/// A task schema whose fields say what they hold, as a plugin's do.
+fn described_task() -> Schema {
+    Schema::compile(json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["$type", "title", "status"],
+        "properties": {
+            "$type": {"const": "tasks/task/v3"},
+            "title": {"type": "string", "description": "What the task is, in a line."},
+            "status": {"enum": ["open", "done", "dropped"]},
+            "owner": {"type": "string", "pattern": "^local_[0-9a-f]+$", "description": "Who holds it."},
+            "refs": {"type": "array", "items": {"type": "string"}}
+        }
+    }))
+    .unwrap()
+}
+
+#[test]
+fn three_faults_are_reported_in_path_order_each_with_how_to_fix_it() {
+    let schema = described_task();
+    let record = json!({"$type": "tasks/task/v3", "title": 42, "status": "doing", "priority": 1});
+    let error = schema.validate(&record).unwrap_err();
+    assert_eq!(error.code(), Code::RecordInvalid);
+    assert_eq!(schema.failures(&record), 3);
+    assert_eq!(
+        error.to_string(),
+        "fails its schema in 3 places:\n  \
+         at its root: drop `priority`; tasks/task/v3 takes $type, owner, refs, status, title\n  \
+         at /status: \"doing\" is not allowed; use one of \"open\", \"done\", \"dropped\"\n  \
+         at /title: 42 is an integer; give a string: What the task is, in a line.\n  \
+         smallest input: {\"$type\":\"tasks/task/v3\",\"status\":\"open\",\"title\":\"<What the task is, in a line.>\"}"
+    );
+    let fields = error.fields();
+    assert_eq!(fields.pointer.as_deref(), Some(""));
+    let pointers: Vec<&str> = (fields.faults.iter())
+        .map(|fault| fault.pointer.as_str())
+        .collect();
+    assert_eq!(pointers, ["", "/status", "/title"]);
+    // Its admitted twin.
+    let fixed = json!({"$type": "tasks/task/v3", "title": "42", "status": "open"});
+    assert!(schema.validate(&fixed).is_ok());
+}
+
+#[test]
+fn ten_faults_report_eight_and_count_ten() {
+    let names: Vec<String> = (0..10).map(|n| format!("f{n}")).collect();
+    let properties: serde_json::Map<String, Value> = (names.iter())
+        .map(|name| (name.clone(), json!({"type": "string"})))
+        .collect();
+    let schema = Schema::compile(json!({"type": "object", "properties": properties})).unwrap();
+    let record: serde_json::Map<String, Value> =
+        names.iter().map(|name| (name.clone(), json!(1))).collect();
+    let record = Value::Object(record);
+    let error = schema.validate(&record).unwrap_err();
+    assert_eq!(schema.failures(&record), 10);
+    let RecordError::Invalid { faults, .. } = &error else {
+        panic!("{error}");
+    };
+    assert_eq!((faults.listed.len(), faults.total), (MAX_FAULTS, 10));
+    let message = error.to_string();
+    assert!(
+        message.starts_with("fails its schema in 10 places:\n"),
+        "{message}"
+    );
+    assert!(message.contains("\n  and 2 more\n"), "{message}");
+    assert_eq!(error.fields().faults.len(), MAX_FAULTS);
+    // Its admitted twin.
+    let strings: serde_json::Map<String, Value> = names
+        .iter()
+        .map(|name| (name.clone(), json!("s")))
+        .collect();
+    assert!(schema.validate(&Value::Object(strings)).is_ok());
+}
+
+#[test]
+fn a_refusal_fits_1500_characters_and_drops_the_smallest_input_first() {
+    let long = "d".repeat(400);
+    let properties: serde_json::Map<String, Value> = (0..3)
+        .map(|n| {
+            (
+                format!("f{n}"),
+                json!({"type": "string", "description": long}),
+            )
+        })
+        .collect();
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "required": ["f0", "f1", "f2"],
+        "properties": properties,
+    }))
+    .unwrap();
+    // Three faults with their descriptions fit; the smallest input after them does not.
+    let error = schema
+        .validate(&json!({"f0": 1, "f1": 1, "f2": 1}))
+        .unwrap_err();
+    let message = error.to_string();
+    assert!(message.chars().count() <= MAX_REFUSAL, "{}", message.len());
+    assert!(!message.contains("smallest input"), "{message}");
+    assert!(message.contains("at /f2: "), "{message}");
+    // One fault leaves room for it.
+    let error = schema
+        .validate(&json!({"f0": 1, "f1": "a", "f2": "b"}))
+        .unwrap_err();
+    assert!(error.to_string().contains("smallest input"), "{error}");
+    // Ten faults of 400 characters each are cut to fit.
+    let properties: serde_json::Map<String, Value> = (0..10)
+        .map(|n| {
+            (
+                format!("f{n}"),
+                json!({"type": "string", "description": long}),
+            )
+        })
+        .collect();
+    let schema = Schema::compile(json!({"type": "object", "properties": properties})).unwrap();
+    let record: serde_json::Map<String, Value> =
+        (0..10).map(|n| (format!("f{n}"), json!(1))).collect();
+    let message = schema
+        .validate(&Value::Object(record))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(message.chars().count(), MAX_REFUSAL);
+    assert!(message.ends_with('…'), "{message}");
+}
+
+#[test]
+fn a_one_of_fault_names_the_properties_that_tell_its_branches_apart() {
+    let schema = Schema::compile(json!({
+        "oneOf": [
+            {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"const": "file"}}},
+            {"type": "object", "required": ["kind", "url"], "properties": {"kind": {"const": "link"}}}
+        ]
+    }))
+    .unwrap();
+    let error = schema.validate(&json!({"kind": "other"})).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .starts_with("fails its schema at its root: matches none of the forms its schema allows; they differ in `kind`, `path`, `url`"),
+        "{error}"
+    );
+    assert!(
+        schema
+            .validate(&json!({"kind": "file", "path": "/a"}))
+            .is_ok()
+    );
 }
 
 #[test]

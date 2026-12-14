@@ -267,13 +267,25 @@ impl Printer {
         self.print(document, Ok(value))
     }
 
-    fn finish<T: Rows>(self, document: Document<T>, result: Result<T, Refused>) -> Output {
+    fn finish<T: Rows>(self, document: Document<T>, mut result: Result<T, Refused>) -> Output {
         let error = match &result {
             Ok(value) => first_code(value),
             Err(refused) => Some(refused.0.code.as_str().to_owned()),
         };
-        let after = match &result {
-            Err(refused) if !self.json() => text_only(&refused.0),
+        let after = match &mut result {
+            Err(refused) if !self.json() => {
+                // crumbkit prints the message on one line, so the lines a
+                // schema refusal lists after it follow the code.
+                let lines = (refused.0.message.split_once('\n'))
+                    .map(|(first, rest)| (first.to_owned(), format!("{rest}\n")));
+                let mut after = Vec::new();
+                if let Some((first, rest)) = lines {
+                    refused.0.message = first;
+                    after.extend(rest.into_bytes());
+                }
+                after.extend(text_only(&refused.0));
+                after
+            }
             _ => Vec::new(),
         };
         self.emit(document, result, error, after)

@@ -212,7 +212,11 @@ fn a_record_its_schema_refuses_names_the_pointer_and_a_valid_one_is_written() {
     assert_eq!(error["code"], "board::record::invalid");
     assert_eq!(
         error["fields"],
-        json!({"path": "/tasks/a", "pointer": "/title"})
+        json!({
+            "path": "/tasks/a",
+            "pointer": "/title",
+            "faults": [{"pointer": "/title", "fix": "5 is an integer; give a string"}]
+        })
     );
     let valid = r#"{"$type": "lr/task/v1", "title": "a"}"#;
     assert_eq!(put(&scenario, &["put", "/tasks/a"], valid).code, 0);

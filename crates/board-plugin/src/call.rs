@@ -223,7 +223,10 @@ pub fn output(chosen: &Chosen, output: Value) -> Result<Value, BadOutput> {
         .output
         .validate(&output)
         .map(|()| output)
-        .map_err(|source| BadOutput::Output { source })
+        .map_err(|source| BadOutput::Output {
+            // The plugin, not the caller, must fix its output.
+            source: source.without_smallest(),
+        })
 }
 
 /// Runs the plugin in `directory` with one request holding `input`, which
@@ -616,6 +619,7 @@ impl CallError {
     pub fn refusal(&self) -> Refusal {
         let stderr = self.stderr();
         let (mut extra, mut first, mut at) = (Map::new(), None, None);
+        let mut faults = Vec::new();
         if let Some(stderr) = stderr {
             extra.insert("stderr".to_owned(), json!(String::from_utf8_lossy(stderr)));
         }
@@ -675,11 +679,10 @@ impl CallError {
             Self::Input {
                 plugin,
                 capability,
-                source:
-                    RecordError::Invalid { pointer, .. }
-                    | RecordError::MalformedReference { pointer, .. },
+                source,
             } => {
-                at = Some(pointer.clone());
+                faults = source.fields().faults;
+                at = source.fields().pointer;
                 (Code::PluginBadInput, Some(plugin), Some(capability))
             }
             Self::Failed { plugin, .. } => (Code::PluginFailed, Some(plugin), None),
@@ -692,6 +695,7 @@ impl CallError {
             plugin: plugin.cloned(),
             capability: capability.cloned(),
             pointer: at,
+            faults,
             ..Fields::default()
         };
         let mut json = fields.json();
