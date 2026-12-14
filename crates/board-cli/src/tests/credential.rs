@@ -527,12 +527,15 @@ fn aws_key() -> String {
 }
 
 /// A value that gitleaks's generic-api-key rule flags after a word such
-/// as `api_key`, and not alone, made for this run.
+/// as `api_key`, and not alone, made for this run. Letters and digits
+/// alternate, because the rule drops a value that holds one of its
+/// stopwords, such as `vpn`, and no stopword is a letter apart.
 fn api_key() -> String {
-    random(
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-        32,
-    )
+    let letters = random(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 16);
+    let digits = random(b"0123456789", 16);
+    (letters.chars().zip(digits.chars()))
+        .flat_map(|(letter, digit)| [letter, digit])
+        .collect()
 }
 
 /// Runs `board <arguments>` with `stdin`, scanning with the real
