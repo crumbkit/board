@@ -66,7 +66,8 @@ printf 'host %s\nhostname %s\nport 22\n' "$1" "${name:-$1}"
 /// refuses `--heads` and `--branches` with exit 129, as a git that dropped
 /// them would, fails while HERE/unreachable exists, and otherwise lists the
 /// bare repository TARGET. When `insteadOf` rewrites URL, the real git
-/// lists the repository the rewrite names.
+/// lists the repository the rewrite names. While HERE/raw-prefix exists,
+/// it prints that file ahead of the output of any call with `--pretty=raw`.
 const STUB_GIT: &str = r#"#!/bin/sh
 if [ "${1:-}" = ls-remote ]; then
   asks=
@@ -97,6 +98,11 @@ if [ "${1:-}" = ls-remote ]; then
       done
     fi
   fi
+fi
+if [ -e 'HERE/raw-prefix' ]; then
+  for each in "$@"; do
+    [ "$each" = --pretty=raw ] && { cat 'HERE/raw-prefix'; break; }
+  done
 fi
 exec 'REAL' "$@"
 "#;
@@ -428,6 +434,11 @@ impl Machine {
             "refs/pull",
         ]);
         bare
+    }
+
+    /// Makes the stub git print `lines` ahead of each `--pretty=raw` read.
+    fn raw_prefix(&self, lines: &str) {
+        self.bin.write("raw-prefix", Item::File(lines));
     }
 
     /// Makes the stub git's `git ls-remote` of [`GITHUB`] fail, as it does

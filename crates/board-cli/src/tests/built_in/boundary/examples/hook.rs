@@ -630,15 +630,104 @@ fn commit_as(machine: &Machine, message: &str, who: [&str; 2]) -> String {
     machine.git(&["rev-parse", "HEAD"])
 }
 
+/// Zelphine Quill and her address, which the shaped pattern file allows.
+const ZELPHINE: [&str; 2] = ["user.name=Zelphine Quill", "user.email=zq@quill.example"];
+
+/// A commit of plain text by `email` under an `encoding UTF-16LE` header,
+/// which git's conversion to UTF-8 turns into other text; its SHA.
+fn misnamed_commit(machine: &Machine, email: &str) -> String {
+    let head = commit_encoded(machine, "hello there text!", "UTF-8", "UTF-16LE", email);
+    let converted = machine.git(&["log", "-1", "--encoding=UTF-8", "--format=%ae", &head]);
+    assert_eq!(converted, "", "the conversion should hide the author");
+    head
+}
+
+/// A merge of a side commit through a tag that holds a signature block, so
+/// that the merge carries the tag in a mergetag header, tagged by Zelphine
+/// Quill at `tagger`, a `user.email=` setting; the merge's SHA.
+fn mergetag_merge(machine: &Machine, tagger: &str) -> String {
+    let main = machine.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+    machine.git(&["checkout", "-qb", "side"]);
+    let side = machine.commit("s.txt", "fine\n", "Add a side file", "a@example.com");
+    let signed =
+        "Release\n-----BEGIN PGP SIGNATURE-----\n\nnot checked\n-----END PGP SIGNATURE-----\n";
+    machine.git(&[
+        "-c",
+        ZELPHINE[0],
+        "-c",
+        tagger,
+        "tag",
+        "-a",
+        "v1",
+        "-m",
+        signed,
+        &side,
+    ]);
+    machine.git(&["checkout", "-q", &main]);
+    let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+    machine.git(
+        &[
+            &who[..],
+            &["merge", "-q", "--no-ff", "-m", "Merge v1", "v1"],
+        ]
+        .concat(),
+    );
+    let head = machine.git(&["rev-parse", "HEAD"]);
+    let merge = machine.git(&["cat-file", "commit", &head]);
+    assert!(
+        merge.contains(&format!("mergetag object {side}")),
+        "{merge}"
+    );
+    head
+}
+
+/// The three commits the shaped pattern file must read right: a clean one
+/// by Zelphine, which passes; a misnamed-encoding one by a refused
+/// address, which is refused; and a merge whose mergetag tagger is a
+/// refused address, which is refused. Each is made in a fresh machine
+/// that reads the shaped pattern file, `setup` runs, and the hook runs with
+/// the variables `with`.
+fn the_three_commits_read_right(setup: fn(&Machine, &str), with: &[(&str, &str)]) {
+    let cases: [(&str, fn(&Machine) -> String, bool); 3] = [
+        (
+            "a clean commit by Zelphine",
+            |m| commit_as(m, "Clean change", ZELPHINE),
+            false,
+        ),
+        (
+            "a misnamed-encoding commit",
+            |m| misnamed_commit(m, "dev@work-corp.example"),
+            true,
+        ),
+        (
+            "a refused mergetag tagger",
+            |m| mergetag_merge(m, "user.email=dev@work-corp.example"),
+            true,
+        ),
+    ];
+    for (case, make, refuses) in cases {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = make(&machine);
+        setup(&machine, &head);
+        let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+        let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, with);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{case}: {ran:?}"
+        );
+    }
+}
+
 #[test]
 fn a_clean_commit_by_the_person_a_shaped_pattern_file_names_passes_and_their_name_in_a_message_is_refused()
  {
     with_shaped_patterns(|| {
-        let who = ["user.name=Zelphine Quill", "user.email=zq@quill.example"];
         for (message, refuses) in [("Clean change", false), ("Thanks Zelphine", true)] {
             let machine = Machine::new();
             let base = machine.base();
-            let head = commit_as(&machine, message, who);
+            let head = commit_as(&machine, message, ZELPHINE);
             let ran = machine.push(GITHUB, &head, &base);
             assert_eq!(
                 ran.status.code(),
@@ -659,9 +748,7 @@ fn a_refused_address_in_a_commit_whose_encoding_header_misnames_its_bytes_is_ref
         ] {
             let machine = Machine::new();
             let base = machine.base();
-            let head = commit_encoded(&machine, "hello there text!", "UTF-8", "UTF-16LE", email);
-            let converted = machine.git(&["log", "-1", "--encoding=UTF-8", "--format=%ae", &head]);
-            assert_eq!(converted, "", "the conversion should hide the author");
+            let head = misnamed_commit(&machine, email);
             let ran = machine.push(GITHUB, &head, &base);
             assert_eq!(
                 ran.status.code(),
@@ -682,32 +769,7 @@ fn a_merge_of_a_signed_tag_by_a_refused_tagger_is_refused_by_a_shaped_pattern_fi
         ] {
             let machine = Machine::new();
             let base = machine.base();
-            let main = machine.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
-            machine.git(&["checkout", "-qb", "side"]);
-            let side = machine.commit("s.txt", "fine\n", "Add a side file", "a@example.com");
-            let signed = "Release\n-----BEGIN PGP SIGNATURE-----\n\nnot checked\n-----END PGP SIGNATURE-----\n";
-            machine.git(&[
-                "-c",
-                "user.name=Zelphine Quill",
-                "-c",
-                tagger,
-                "tag",
-                "-a",
-                "v1",
-                "-m",
-                signed,
-                &side,
-            ]);
-            machine.git(&["checkout", "-q", &main]);
-            let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
-            machine.git(
-                &[
-                    &who[..],
-                    &["merge", "-q", "--no-ff", "-m", "Merge v1", "v1"],
-                ]
-                .concat(),
-            );
-            let head = machine.git(&["rev-parse", "HEAD"]);
+            let head = mergetag_merge(&machine, tagger);
             let ran = machine.push(GITHUB, &head, &base);
             assert_eq!(
                 ran.status.code(),
@@ -715,6 +777,93 @@ fn a_merge_of_a_signed_tag_by_a_refused_tagger_is_refused_by_a_shaped_pattern_fi
                 "{tagger}: {ran:?}"
             );
         }
+    });
+}
+
+/// Settings that change what git log, cat-file and for-each-ref print,
+/// each set to a value that would change what the hook reads.
+const HOSTILE: &[(&str, &str)] = &[
+    ("color.ui", "always"),
+    ("color.diff", "always"),
+    ("color.decorate", "always"),
+    ("log.decorate", "full"),
+    ("log.showSignature", "true"),
+    ("log.abbrevCommit", "true"),
+    ("log.mailmap", "true"),
+    ("log.showRoot", "false"),
+    ("log.diffMerges", "first-parent"),
+    ("format.pretty", "format:%s"),
+    ("i18n.logOutputEncoding", "UTF-16"),
+    ("core.quotePath", "true"),
+    ("core.abbrev", "7"),
+    ("notes.displayRef", "refs/notes/*"),
+    ("diff.noprefix", "true"),
+    ("diff.mnemonicPrefix", "true"),
+    ("diff.srcPrefix", "x/"),
+    ("diff.dstPrefix", "y/"),
+    ("diff.relative", "true"),
+    ("diff.submodule", "diff"),
+    ("diff.ignoreSubmodules", "all"),
+    ("diff.suppressBlankEmpty", "true"),
+    ("diff.renames", "copies"),
+    ("diff.external", "false"),
+];
+
+/// Sets every [`HOSTILE`] setting in the repository config, with a mailmap
+/// that gives the clean commit a refused address and the refused ones a
+/// clean address, and a note that holds Zelphine's name on `head`.
+fn set_hostile(machine: &Machine, head: &str) {
+    let mailmap = machine.file(
+        "mailmap",
+        "Work <dev@work-corp.example> <zq@quill.example>\nClean <ok@clean.example> <dev@work-corp.example>\n",
+    );
+    machine.git(&[
+        "-c",
+        ZELPHINE[0],
+        "-c",
+        ZELPHINE[1],
+        "notes",
+        "add",
+        "-m",
+        "Thanks Zelphine",
+        head,
+    ]);
+    machine.git(&["config", "mailmap.file", &mailmap]);
+    for (name, value) in HOSTILE {
+        machine.git(&["config", name, value]);
+    }
+}
+
+#[test]
+fn settings_that_change_gits_output_in_the_repository_config_change_nothing_the_hook_reads() {
+    with_shaped_patterns(|| the_three_commits_read_right(set_hostile, &[]));
+}
+
+#[test]
+fn git_dash_c_color_diff_always_changes_nothing_the_hook_reads() {
+    with_shaped_patterns(|| {
+        the_three_commits_read_right(
+            |_, _| {},
+            &[("GIT_CONFIG_PARAMETERS", "'color.diff'='always'")],
+        );
+    });
+}
+
+#[test]
+fn a_raw_read_that_starts_with_a_line_the_hook_does_not_expect_is_refused_and_a_plain_one_passes() {
+    with_shaped_patterns(|| {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = commit_as(&machine, "Clean change", ZELPHINE);
+        let passed = machine.push(GITHUB, &head, &base);
+        assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+        machine.raw_prefix("unexpected\n");
+        let refused = machine.push(GITHUB, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        assert!(
+            text(&refused.stderr).contains("in a shape this hook does not read"),
+            "{refused:?}"
+        );
     });
 }
 
