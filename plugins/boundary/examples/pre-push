@@ -12,16 +12,41 @@
 set -u
 set -f
 
+# No variable the pusher sets may change what a tool below reads or
+# prints. Each variable named in `cleared` changes what grep, awk, sed,
+# sort, jq or git print, so it is unset, and LC_ALL is C, so every tool
+# reads bytes: GREP_OPTIONS adds options to macOS grep, such as -o, -m1
+# or --color=always; GREP_COLOR and GREP_COLORS its colours;
+# POSIXLY_CORRECT and _POSIX2_VERSION switch GNU tools and gawk to other
+# rules; AWKPATH, AWKLIBPATH, GAWK_READ_TIMEOUT, GAWK_SOCK_RETRIES,
+# GAWK_MSEC_SLEEP and WHINY_USERS change what gawk loads, how long it
+# waits for input and its loop order; JQ_COLORS jq's colours; COLUMNS
+# sed's line width; GIT_DIFF_OPTS the diff's context lines. The
+# settings git reads from its own variables are forced by `plain` below,
+# and PATH, HOME, XDG_CONFIG_HOME and git's GIT_DIR and the like name
+# the tools, the board and the repository the pusher means. The
+# checkout's own hook gets every cleared variable back as git gave it.
+cleared='GREP_OPTIONS GREP_COLOR GREP_COLORS POSIXLY_CORRECT _POSIX2_VERSION AWKPATH AWKLIBPATH GAWK_READ_TIMEOUT GAWK_SOCK_RETRIES GAWK_MSEC_SLEEP WHINY_USERS JQ_COLORS COLUMNS GIT_DIFF_OPTS LC_ALL'
+for name in $cleared; do
+  eval "had_$name=\${$name+1} was_$name=\${$name-}"
+  unset "$name"
+done
+LC_ALL=C
+export LC_ALL
+
 remote=$1
 url=$2
 zero=0000000000000000000000000000000000000000
 newline='
 '
 IFS_was=$IFS
-refs=$(mktemp) || exit 1
-text=$(mktemp) || exit 1
-held=$(mktemp) || exit 1
-trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$text.tag" "$text.log" "$text.raw" "$held"' EXIT
+# Every file the hook writes and reads back lies in one directory that
+# only this user can open, wherever TMPDIR puts it.
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+refs=$work/refs
+text=$work/text
+held=$work/held
 cat > "$refs"
 
 # `?` when the text mentions GitHub, so it may name a repository this
@@ -142,6 +167,16 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       -c diff.submodule=short -c diff.ignoreSubmodules=none \
       -c diff.suppressBlankEmpty=false "$@"
   }
+  # `read_into <file> <arguments>` writes what `plain <arguments>` prints
+  # to <file>, with each NUL byte made a `?`: macOS awk ends a line at a
+  # NUL, so the text after one would not reach the patterns. A tag message
+  # and a file's added lines can hold a NUL.
+  read_into() {
+    into=$1
+    shift
+    plain "$@" > "$into.bytes" || return 1
+    tr '\000' '?' < "$into.bytes" > "$into"
+  }
   #
   # The tracking refs that hold what the push target already has, written
   # to $text.known as `^<ref>` lines for --stdin: the refs of each remote
@@ -216,7 +251,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         echo "pre-push: $local_ref points at more than 10 tags in a chain, so the push to $to was not checked and is refused" >&2
         exit 1
       fi
-      plain cat-file tag "$object" > "$text.tag" || exit 1
+      read_into "$text.tag" cat-file tag "$object" || exit 1
       LC_ALL=C awk '
         body { print "message: " $0; next }
         $0 == "" { body = 1; next }
@@ -259,6 +294,16 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         fi
       fi
     fi
+    # git log reads a commit's headers and message only up to a NUL byte,
+    # so a commit that holds one, which git commit refuses to write, is
+    # refused rather than read in part.
+    plain rev-list "$@" < "$input" > "$text.list" || exit 1
+    plain cat-file --batch < "$text.list" > "$text.bytes" || exit 1
+    tr -dc '\000' < "$text.bytes" > "$text.nul" || exit 1
+    if [ -s "$text.nul" ]; then
+      echo "pre-push: a pushed commit holds a NUL byte, which git log does not read past, so the push to $to was not checked and is refused" >&2
+      exit 1
+    fi
     # Each commit is read twice, so that neither i18n.logOutputEncoding
     # nor a commit's own encoding header can hide its text. The first read
     # converts the commit to UTF-8 from the encoding its header names. The
@@ -268,9 +313,9 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # commit holds it. In the first read, %w(0,4,4) puts four spaces before
     # each message line without rewrapping it, and sed turns them into
     # `message: `, so that no message line can pass for an identity line.
-    plain log --no-color --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%w(0,4,4)%B' "$@" < "$input" > "$text.log" || exit 1
+    read_into "$text.log" log --no-color --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%w(0,4,4)%B' "$@" < "$input" || exit 1
     LC_ALL=C sed 's/^    /message: /' < "$text.log" >> "$text" || exit 1
-    plain log --no-color --no-notes --no-show-signature --no-mailmap --no-decorate --no-abbrev-commit --encoding=none --pretty=raw "$@" < "$input" > "$text.raw" || exit 1
+    read_into "$text.raw" log --no-color --no-notes --no-show-signature --no-mailmap --no-decorate --no-abbrev-commit --encoding=none --pretty=raw "$@" < "$input" || exit 1
     # Pattern files read a person's name and address only on `email: `,
     # `name: ` and `tagger ` lines, so the raw read is rewritten into those
     # shapes. An author or committer header becomes an `email: ` and a
@@ -282,7 +327,20 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # spaces git puts before it. A line
     # before the first `commit <name>` line, or of a shape git does not
     # print, refuses the push rather than reach the patterns unread.
+    #
+    # A signature's armor is random base64, which a text pattern can match
+    # by chance, so a signed commit already public could be refused. Inside
+    # a signature block, between its BEGIN and END markers, of a `gpgsig`
+    # or `gpgsig-sha256` header or of a mergetag's tag, the markers and
+    # each line made only of the base64 alphabet and `=` are left out.
+    # Every other line of the block, and every line outside one, is still
+    # printed. A hand-made header can carry a word made only of letters and
+    # digits on such a line; the hook guards against mistakes, and a real
+    # signature holds no readable word by accident.
     if ! LC_ALL=C awk '
+      function marker(line, edge) {
+        return line ~ ("^-----" edge " [A-Z0-9 ]+-----$")
+      }
       function ident(line, rest, lt, gt, name) {
         rest = substr(line, index(line, " ") + 1)
         lt = index(rest, "<")
@@ -294,7 +352,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         print "name: " name
       }
       /^commit [0-9a-f]+$/ && (length($0) == 47 || length($0) == 71) {
-        seen = 1; head = 1; tag = 0; next
+        seen = 1; head = 1; tag = 0; merged = 0; armor = 0; next
       }
       !seen { exit 3 }
       !head {
@@ -303,15 +361,29 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         exit 3
       }
       $0 == "" { head = 0; next }
-      /^(author|committer) / { tag = 0; ident($0); next }
-      /^mergetag / { tag = 1; print "header: " $0; next }
+      /^(author|committer) / { tag = 0; merged = 0; armor = 0; ident($0); next }
+      /^mergetag / { tag = 1; merged = 1; armor = 0; print "header: " $0; next }
+      /^gpgsig(-sha256)? / {
+        tag = 0; merged = 0
+        armor = marker(substr($0, index($0, " ") + 1), "BEGIN")
+        if (!armor) print "header: " $0
+        next
+      }
       /^ / {
+        line = substr($0, 2)
+        if (armor) {
+          if (marker(line, "END")) { armor = 0; next }
+          if (line ~ /^[A-Za-z0-9+\/=]+$/) next
+        } else if (merged && marker(line, "BEGIN")) {
+          armor = 1
+          next
+        }
         if (tag && $0 == " ") tag = 0
-        if (tag && /^ tagger /) { print substr($0, 2); next }
+        if (tag && /^ tagger /) { print line; next }
         print "header: " $0
         next
       }
-      /^[^ ]+ / { tag = 0; print "header: " $0; next }
+      /^[^ ]+ / { tag = 0; merged = 0; armor = 0; print "header: " $0; next }
       { exit 3 }
     ' < "$text.raw" >> "$text"; then
       echo "pre-push: git printed a commit in a shape this hook does not read, so the push to $to was not checked and is refused" >&2
@@ -328,7 +400,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # --ignore-submodules=none shows every submodule change, which a
     # submodule.<name>.ignore setting would otherwise hide, since that
     # setting wins over diff.ignoreSubmodules.
-    plain log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" > "$text.diff" || exit 1
+    read_into "$text.diff" log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" || exit 1
     # In C, grep reads bytes: in a UTF-8 locale some greps drop a line
     # that starts with a byte that is not UTF-8.
     LC_ALL=C grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
@@ -342,8 +414,13 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   fi
 fi
 
-# The checkout's own hook, which core.hooksPath would otherwise skip.
+# The checkout's own hook, which core.hooksPath would otherwise skip, runs
+# with the cleared variables as git gave them.
 own=$(git rev-parse --git-common-dir)/hooks/pre-push
+for name in $cleared; do
+  unset "$name"
+  eval "[ -z \"\$had_$name\" ] || export $name=\"\$was_$name\""
+done
 if [ -x "$own" ] && ! [ "$own" -ef "$0" ]; then
   "$own" "$remote" "$url" < "$refs"
   exit $?

@@ -59,7 +59,9 @@ cannot resolve or whose path is not `owner/repo`.
     committer, and each line of the message after `message: `. The second
     also prints each mergetag's tagger, which a merge of a signed tag
     copies from the tag, as an unindented `tagger ` line, and every other
-    header line after `header: `.
+    header line after `header: `, except the BEGIN and END markers and
+    the lines made only of base64 and `=` inside the signature block of
+    a `gpgsig` header or of a mergetag's tag.
   - Each diff's added lines, which start with `+`, including the lines a
     merge adds, a root commit's lines and files git calls binary, and its
     `diff --git` and `diff --cc` lines.
@@ -70,8 +72,12 @@ cannot resolve or whose path is not `owner/repo`.
   them only at the first column. The hook runs git with the settings that
   change these shapes, such as colour, decoration, mailmap, notes and diff
   prefixes, forced to the values it reads, whatever the repository config
-  or `git -c` say, and its text tools read bytes in the C locale. When the
-  stored read holds a line of another shape, it refuses the push.
+  or `git -c` say. It unsets each environment variable that changes what
+  grep, awk, sed, sort, jq or git print, such as `GREP_OPTIONS`, and runs
+  every tool in the C locale, so its text tools read bytes. It turns each
+  NUL byte of a tag or a diff into `?`, and refuses a commit that holds
+  one, which git log does not read past. When the stored read holds a
+  line of another shape, it refuses the push.
 
   A new branch sends its history less what the target's branches and
   tags hold. An existing branch sends what the
