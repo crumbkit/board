@@ -148,7 +148,7 @@ and a plugin's refusal of its input show `*` too. A JSON document is read
 string by string, keys included, and printed again in its layout. When
 gitleaks cannot finish that scan, a run refused with
 `board::put::unscanned` prints that refusal again with the second scan's
-reason, and any other failed run prints each text as `*`, keys included.
+reason, and any other failed run prints `board::run::unshown` instead.
 The run keeps its exit code.
 
 - Put and autosync's push scan run only the Homebrew gitleaks at

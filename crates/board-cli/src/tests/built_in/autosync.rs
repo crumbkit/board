@@ -120,6 +120,22 @@ impl Mac {
         inherited: &[(&str, &str)],
         machine: &str,
     ) -> (u8, Value) {
+        let output = self.output_with(arguments, path, inherited, machine);
+        let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
+        (
+            output.code,
+            serde_json::from_str(&text(&output.stdout)).unwrap_or(json!(shown)),
+        )
+    }
+
+    /// What [`Mac::run_with`] printed, as printed.
+    fn output_with(
+        &self,
+        arguments: &[&str],
+        path: &str,
+        inherited: &[(&str, &str)],
+        machine: &str,
+    ) -> crate::report::Output {
         let mut inherited: Vec<(OsString, OsString)> = (inherited.iter())
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect();
@@ -147,12 +163,7 @@ impl Mac {
             .into_iter()
             .chain(arguments.iter().copied())
             .map(OsString::from);
-        let output = run(arguments, &context, &mut &b""[..], &mut Ran::default());
-        let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
-        (
-            output.code,
-            serde_json::from_str(&text(&output.stdout)).unwrap_or(json!(shown)),
-        )
+        run(arguments, &context, &mut &b""[..], &mut Ran::default())
     }
 
     fn path(&self) -> String {
@@ -490,12 +501,18 @@ fn without_gitleaks_at_its_trusted_path_a_board_merges_and_pushes_nothing() {
         .remote
         .commit(&[(".board/board.json", CONFIG), ("theirs.json", "{}")]);
     shared.commit(&[("notes/a.json", "{}")]);
-    let (code, report) = mac.run_with(&["autosync", "run"], &path, &[], MACHINE);
-    assert_eq!(code, 1, "{report}");
+    let output = mac.output_with(&["autosync", "run"], &path, &[], MACHINE);
+    let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
+    assert_eq!(output.code, 1, "{shown}");
     // Board cannot scan what the failed run printed without gitleaks, so
-    // it prints each text of the report as `*` and keeps the exit code.
-    assert!(report.to_string().contains('*'), "{report}");
-    assert!(!report.to_string().contains("scanner_missing"), "{report}");
+    // it prints the unshown refusal, naming the missing gitleaks, in place
+    // of the report, and keeps the exit code.
+    let missing = format!("no gitleaks is installed at {}", mac.gitleaks.display());
+    assert_eq!(
+        crate::tests::credential::unshown_reason(&output),
+        Some(missing),
+        "{shown}"
+    );
     assert_eq!(shared.remote_head(), theirs);
     assert!(
         shared

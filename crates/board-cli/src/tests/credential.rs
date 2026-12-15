@@ -9,6 +9,42 @@ use board_scenario::{Item, Scenario};
 
 use super::{board, board_environment, text};
 
+/// The unshown refusal's message up to its reason, the approved text.
+const UNSHOWN: &str = "the command failed, and the credential scan of what it printed could not finish, so Board prints none of it: ";
+
+/// The unshown refusal's help, the approved text.
+const UNSHOWN_HELP: &str = "install or update gitleaks (`brew install gitleaks`), or run the command again when the machine is less busy";
+
+/// The reason the unshown refusal gives, when `output` printed that
+/// refusal and nothing else: three lines on stderr, or one
+/// board/failure/v1 document on stdout, which names no fields.
+pub(crate) fn unshown_reason(output: &crate::report::Output) -> Option<String> {
+    if output.error.as_deref() != Some("board::run::unshown") {
+        return None;
+    }
+    let (stdout, stderr) = (text(&output.stdout), text(&output.stderr));
+    if stdout.is_empty() {
+        let help = format!("\n  help:  {UNSHOWN_HELP}\n  code:  board::run::unshown\n");
+        let why = (stderr.strip_prefix("error: "))
+            .and_then(|rest| rest.strip_prefix(UNSHOWN))
+            .and_then(|rest| rest.strip_suffix(&help))?;
+        return (!why.contains('\n')).then(|| why.to_owned());
+    }
+    let document: serde_json::Value = serde_json::from_str(&stdout).ok()?;
+    let why = document["message"]
+        .as_str()?
+        .strip_prefix(UNSHOWN)?
+        .to_owned();
+    let expected = serde_json::json!({
+        "schema": "board/failure/v1",
+        "code": "board::run::unshown",
+        "message": format!("{UNSHOWN}{why}"),
+        "recovery": {"kind": "hint", "text": UNSHOWN_HELP},
+    });
+    let one_line = stdout.ends_with('\n') && stdout.trim_end().lines().count() == 1;
+    (stderr.is_empty() && one_line && document == expected).then_some(why)
+}
+
 /// A GitHub token that gitleaks flags, made for this run.
 fn secret() -> String {
     use std::hash::{BuildHasher, Hasher};
@@ -29,7 +65,7 @@ fn secret() -> String {
     clippy::disallowed_methods,
     reason = "the test finds the gitleaks it runs, as a person's shell would"
 )]
-fn gitleaks() -> OsString {
+pub(crate) fn gitleaks() -> OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let found = std::env::split_paths(&path)
         .map(|directory| directory.join("gitleaks"))
