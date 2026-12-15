@@ -132,12 +132,12 @@ fn run_code(
 }
 
 /// `output` with a `warning:` line on stderr for each of `warnings`, in
-/// either format, as a call's warnings print.
+/// either format and escaped, as a call's warnings print.
 fn warned(mut output: Output, warnings: &[String]) -> Output {
     for line in warnings {
         output
             .stderr
-            .extend(format!("warning: {line}\n").into_bytes());
+            .extend(format!("{}\n", render::warning_line(line)).into_bytes());
     }
     output
 }

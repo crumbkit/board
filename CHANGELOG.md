@@ -17,8 +17,15 @@
   `$type` (`board::put::invalid`), a `$type` that is not a type name
   (`board::record::bad_type`), a reference that is not a path
   (`board::ref::malformed`), a plugin manifest or repository record that does
-  not read, and text holding NUL (`board::put::nul`). A record of a type in
-  the `board` namespace, and every harmful code, still refuses.
+  not read, and text holding NUL (`board::put::nul`). A
+  `board/plugin-manifest/v1` or `board/repo/v2` record that does not read is
+  written with a warning wherever it is put outside `.board/`. These records
+  of a type in the `board` namespace still refuse: a `board/config/v1` or
+  `board/config/v2` record that does not read (`board::config::invalid`), a
+  `board/attachment/v1`, `board/conflict/v1` or `board/foreign/v1` record
+  that does not read, a `board/mount/v1` or `board/repo/v1` record whose
+  pointer does not read, and a record of a `board` type Board does not know
+  (`board::record::unknown_type`). Every harmful code still refuses.
   docs/architecture/errors.md gives each code's class.
 - A batch with one warned line writes every line.
 - Each warned write files one task at
@@ -53,7 +60,14 @@
   in the `board` namespace or a plugin manifest that does not read is
   refused as before. A command-line put whose dropped fields would include
   `$type` is refused as before. A warning, and the task it files, show each
-  span gitleaks finds a credential in as `*`, as a refusal does. A warned
+  span gitleaks finds a credential in as `*`, as a refusal does. When the
+  scan that masks a warning cannot finish, because gitleaks exits wrongly or
+  runs past its deadline, the warning shows each of its texts as `*`, such as
+  `warning: board::record::invalid: *`, and the put still writes. A warning
+  on stderr writes each control character in its text as its escape, such as
+  `\n` for a line feed, as a refusal does, so a key in a record cannot add
+  lines that read as Board's own or clear the warning off a terminal. The
+  warning in `--json` output is unchanged. A warned
   put files no task over a file at the task's path that is not a task.
   A `put --new --var` that names no placeholder writes with a warning
   (`board::put::var_unused`), and a `--bulk` reason no trailer can hold is

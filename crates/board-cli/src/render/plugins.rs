@@ -341,7 +341,7 @@ pub(crate) fn call(printer: Printer, report: &CallReport) -> Output {
         canonical_json(&report.output).as_str().to_owned(),
     ));
     let warnings = (report.warnings.iter())
-        .map(|line| Note::Always(format!("warning: {line}")))
+        .map(|line| Note::warning(line))
         .collect();
     printer.noted(CALL_REPORT, answer, warnings)
 }

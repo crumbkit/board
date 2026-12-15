@@ -50,10 +50,7 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
         .map(|warning| {
             let task =
                 (warning.task.as_ref()).map_or_else(String::new, |task| format!(" (task {task})"));
-            Note::Always(format!(
-                "warning: {}: {}{task}",
-                warning.code, warning.message
-            ))
+            Note::warning(&format!("{}: {}{task}", warning.code, warning.message))
         });
     let notes = (report.writes.iter()).filter_map(|written| {
         let (code, detail) = written.degraded.as_ref()?;
@@ -76,19 +73,19 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
         };
         let near = (dropped.near.as_ref())
             .map_or_else(String::new, |near| format!("; the type has {near}"));
-        Note::Always(format!(
-            "warning: {at}: dropped {}, which its type does not name{near}",
+        Note::warning(&format!(
+            "{at}: dropped {}, which its type does not name{near}",
             dropped.pointer
         ))
     });
     let answer = said(json!(put_data(report)), text);
     let notes = (dropped.chain(warned).chain(notes).chain(temporary))
-        .chain(softly(report).map(Note::Always))
+        .chain(softly(report).map(|line| Note::warning(&line)))
         .chain(note.map(Note::Text));
     printer.noted(PUT, answer, notes.collect())
 }
 
-/// One warning for each referrer that still names a path rm removed, up to
+/// The text of one warning for each referrer that still names a path rm removed, up to
 /// [`MAX_LISTED`] for each path, then one that counts the rest.
 fn softly(report: &PutReport) -> impl Iterator<Item = String> + '_ {
     let code = Code::RmReferencedSoftly;
@@ -96,13 +93,13 @@ fn softly(report: &PutReport) -> impl Iterator<Item = String> + '_ {
         let listed = (named.by.iter().take(MAX_LISTED)).map(move |referrer| {
             let at = referrer.at.join(" and ");
             format!(
-                "warning: {code}: {} is listed by {} at {at}",
+                "{code}: {} is listed by {} at {at}",
                 named.path, referrer.path
             )
         });
         let more = named.by.len().saturating_sub(MAX_LISTED);
         let counted =
-            (more > 0).then(|| format!("warning: {code}: {} is listed by {more} more", named.path));
+            (more > 0).then(|| format!("{code}: {} is listed by {more} more", named.path));
         listed.chain(counted)
     })
 }

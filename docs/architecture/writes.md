@@ -156,7 +156,9 @@ entry with no `paths`, each in the list of the board that writes.
 
 Each still refuses under `.board/`, and for a record whose `$type` a put's
 drops would remove. A warning and its task entry show a credential as `*`,
-as a refusal does.
+as a refusal does. On stderr a warning writes each control character in its
+text as its escape, such as `\n` for a line feed, as a refusal does, so a
+key quoted from a record stays on the warning's one line.
 
 A plugin call beside a missing or different copy of a schema the plugin
 ships runs and warns (`board::plugin::schema_missing`,

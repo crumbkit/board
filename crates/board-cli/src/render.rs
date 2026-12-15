@@ -20,8 +20,8 @@ use crumbkit::{Document, Listing, Prose};
 use serde_json::{Map, Value, json};
 
 use crate::report::Output;
-pub(crate) use kit::Note;
 use kit::{Flagged, Refused, Said, Whole};
+pub(crate) use kit::{Note, warning_line};
 pub(crate) use kit::{Printer, TOOL};
 
 mod foreign;

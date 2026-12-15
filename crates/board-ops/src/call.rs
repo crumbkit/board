@@ -224,7 +224,9 @@ impl Board {
                         PluginFailure::parse(plugin, code, message, fields, hint).map_err(bad)?,
                     ),
                     stderr: (warnings.borrow().iter())
-                        .flat_map(|line| format!("warning: {line}\n").into_bytes())
+                        .flat_map(|line| {
+                            format!("warning: {}\n", board_model::escaped(line)).into_bytes()
+                        })
                         .collect(),
                 });
             }
