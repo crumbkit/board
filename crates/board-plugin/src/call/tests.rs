@@ -4,6 +4,7 @@ use serde_json::json;
 
 use crate::choose::{choose, nearest};
 use crate::installed::{Installed, Origin};
+use crate::manifest::Removed;
 
 use super::*;
 
@@ -731,6 +732,44 @@ fn a_former_name_calls_the_renamed_plugin_and_warns_and_its_name_calls_it_quietl
         ]
     );
     assert_eq!(call("rules.check").warnings, Vec::<String>::new());
+}
+
+#[test]
+fn a_capability_removed_from_a_former_name_is_refused_saying_what_replaces_it() {
+    let call = |target: &str| {
+        let mut installed = renamed("rules", "controls");
+        let mut manifest = installed.manifest.unwrap();
+        manifest.removed = vec![Removed {
+            former: "controls".parse().unwrap(),
+            capabilities: names(&["push"]),
+            release: "0.2.0".to_owned(),
+            instead: "run `git push`".to_owned(),
+        }];
+        installed.manifest = Ok(manifest);
+        choose(
+            vec![installed],
+            &names(&["rules"]),
+            &target.parse().unwrap(),
+        )
+        .map(|chosen| chosen.capability().name.to_string())
+        .map_err(|error| error.refusal())
+    };
+    assert_eq!(call("controls.check").unwrap(), "check");
+    let removed = call("controls.push").unwrap_err();
+    assert_eq!(removed.code, Board(Code::PluginNoCapability));
+    assert_eq!(
+        removed.message,
+        "controls.push was removed in release 0.2.0; plugin rules has no capability push"
+    );
+    assert_eq!(removed.hint.as_deref(), Some("run `git push`"));
+    assert_eq!(removed.fields["offered"], json!(["check"]));
+    let never_had = call("rules.push").unwrap_err();
+    assert_eq!(never_had.code, Board(Code::PluginNoCapability));
+    assert_eq!(
+        never_had.message,
+        "plugin rules has no capability push; it offers check"
+    );
+    assert_ne!(never_had.hint.as_deref(), Some("run `git push`"));
 }
 
 #[test]

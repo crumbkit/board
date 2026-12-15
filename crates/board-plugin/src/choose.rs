@@ -49,14 +49,26 @@ pub fn choose(
                 plugin: plugin.clone(),
                 source,
             })?;
-            let index = offered(&manifest, capability).ok_or_else(|| CallError::NoCapability {
-                plugin: manifest.name.clone(),
-                capability: capability.clone(),
-                offered: manifest
-                    .capabilities
-                    .iter()
+            let index = offered(&manifest, capability).ok_or_else(|| {
+                let (name, capability) = (manifest.name.clone(), capability.clone());
+                let offered = (manifest.capabilities.iter())
                     .map(|offered| offered.name.clone())
-                    .collect(),
+                    .collect();
+                let removed = (manifest.removed.iter())
+                    .find(|gone| gone.former == *plugin && gone.capabilities.contains(&capability));
+                match removed {
+                    Some(gone) => CallError::Removed {
+                        plugin: name,
+                        capability,
+                        gone: Box::new(gone.clone()),
+                        offered,
+                    },
+                    None => CallError::NoCapability {
+                        plugin: name,
+                        capability,
+                        offered,
+                    },
+                }
             })?;
             let Some(entry) = manifest.enabling(enabled) else {
                 return Err(CallError::NotEnabled {
