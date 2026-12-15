@@ -11,8 +11,8 @@ use crate::board::Board;
 use crate::gitleaks::{Gitleaks, spaced_escapes};
 
 mod shown;
+pub use shown::try_shown_output;
 pub(crate) use shown::{field_texts, line_pointers, lined_texts, refusal_texts};
-pub use shown::{shown_output, starred_output, try_shown_output};
 
 /// What a put's credential scan needs: gitleaks. Every finding refuses
 /// the write; nothing admits one.

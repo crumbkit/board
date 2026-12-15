@@ -1,10 +1,11 @@
 //! When gitleaks cannot finish the scan of what a failed run printed,
 //! because it is missing, has no scratch folder, or runs past its 30 s
 //! deadline, the run prints no credential: a run refused as unscanned is
-//! refused so again, and any other failed run prints `*` for each text.
-//! The run keeps its exit code. The twin runs the real gitleaks and
-//! prints each refusal of a plain value as main prints it, byte for byte;
-//! it also passes on main's code.
+//! refused so again, and any other failed run prints the unshown refusal,
+//! with the scan's reason, in place of all it printed. The run keeps its
+//! exit code. The twin runs the real gitleaks and prints each refusal of a
+//! plain value as main prints it, byte for byte; it also passes on main's
+//! code.
 
 use std::ffi::OsString;
 
@@ -12,7 +13,7 @@ use board_scenario::credentials::shapes;
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
-use super::{gitleaks, scanned, uncommitted};
+use super::{gitleaks, scanned, uncommitted, unshown_reason};
 use crate::tests::text;
 
 /// Each shape's value, drawn once for a test.
@@ -99,27 +100,32 @@ fn ran(
 }
 
 /// Checks that a run whose output scan could not finish printed no shape,
-/// kept its exit code, and printed the unscanned refusal or only `*`.
+/// kept its exit code, and printed the unscanned refusal, or the unshown
+/// refusal alone with a reason `why` admits.
 fn assert_unshown(
     failure: &str,
     values: &[String],
     line: &[String],
     output: &crate::report::Output,
+    why: &dyn Fn(&str) -> bool,
 ) {
     let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
     let (code, exit) = expected(line);
     assert_eq!(held(&shown, values), None, "{failure} {line:?}: {shown}");
     assert_eq!(output.code, exit, "{failure} {line:?}: {shown}");
-    assert_eq!(output.error.as_deref(), Some(code), "{failure} {line:?}");
     if code == "board::put::unscanned" {
+        assert_eq!(output.error.as_deref(), Some(code), "{failure} {line:?}");
         assert!(shown.contains(code), "{failure} {line:?}: {shown}");
         assert!(
             shown.contains("the credential scan could not finish, so nothing is written"),
             "{failure} {line:?}: {shown}"
         );
     } else {
-        let printed = shown.replace(['*', '"', '{', '}', ':', ',', ' ', '\n'], "");
-        assert_eq!(printed, "", "{failure} {line:?}: {shown}");
+        let reason = unshown_reason(output);
+        assert!(
+            reason.as_deref().is_some_and(why),
+            "{failure} {line:?}: {reason:?}: {shown}"
+        );
     }
 }
 
@@ -133,11 +139,16 @@ fn blocked_cache() -> (Scenario, std::path::PathBuf) {
 }
 
 #[test]
-fn a_refused_run_whose_output_scan_cannot_finish_prints_no_shape() {
+fn a_refused_run_whose_output_scan_cannot_finish_prints_the_unshown_refusal_and_no_shape() {
     let scenario = uncommitted();
     let missing = scenario.workdir().join("../absent/gitleaks");
     let (_held, cache) = blocked_cache();
     let values = values();
+    let absent = format!("no gitleaks is installed at {}", missing.display());
+    let scratch = format!(
+        "Board could not make a scratch folder to scan in under {}; make that folder writable, or set XDG_CACHE_HOME to one that is",
+        cache.join("board/gitleaks").display()
+    );
     for (line, stdin) in refused_runs(&values) {
         let output = ran(
             scenario.workdir(),
@@ -146,9 +157,9 @@ fn a_refused_run_whose_output_scan_cannot_finish_prints_no_shape() {
             &line,
             &stdin,
         );
-        assert_unshown("missing", &values, &line, &output);
+        assert_unshown("missing", &values, &line, &output, &|why| why == absent);
         let output = ran(scenario.workdir(), gitleaks(), Some(&cache), &line, &stdin);
-        assert_unshown("unwritable", &values, &line, &output);
+        assert_unshown("unwritable", &values, &line, &output, &|why| why == scratch);
     }
     assert!(!scenario.workdir().join("tasks/a.json").exists());
 }
@@ -207,7 +218,7 @@ const SLOW: &str = concat!(
 );
 
 #[test]
-fn a_refused_run_whose_output_scan_runs_past_its_deadline_prints_no_shape() {
+fn a_refused_run_whose_output_scan_runs_past_its_deadline_says_so_and_prints_no_shape() {
     let scenario = uncommitted();
     let fake = Scenario::new();
     fake.write("gitleaks", Item::Executable(SLOW));
@@ -225,7 +236,9 @@ fn a_refused_run_whose_output_scan_runs_past_its_deadline_prints_no_shape() {
             .collect();
         for run in runs {
             let (line, output) = run.join().unwrap();
-            assert_unshown("slow", &values, &line, &output);
+            assert_unshown("slow", &values, &line, &output, &|why| {
+                why.starts_with("gitleaks ran past its deadline of 30 s after Board sent it ")
+            });
         }
     });
 }
