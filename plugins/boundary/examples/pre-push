@@ -63,6 +63,24 @@ IFS='
 # refused with what git said. A pusher who sets out to change what that
 # environment runs can skip the hook anyway, which this hook does not
 # guard against.
+#
+# The URL `url` as git prints it in its own messages: a scheme://user@host
+# URL without its user part, which can hold a credential, such as
+# https://x-access-token:<token>@github.com/owner/repo.git. The ls-remote
+# and insteadOf messages name the push URL this way.
+shown() {
+  case $1 in
+    *://*)
+      shown_rest=${1#*://}
+      shown_host=${shown_rest%%/*}
+      case $shown_host in
+        *@*) printf '%s://%s%s\n' "${1%%://*}" "${shown_host##*@}" "${shown_rest#"$shown_host"}" ;;
+        *) printf '%s\n' "$1" ;;
+      esac
+      ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
 if [ -z "${BOARD_HOOK_WORK-}" ]; then
   # The folder of `program`, followed by `:`; nothing for no program.
   folder() {
@@ -141,7 +159,7 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
     if ! PATH=$given GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' GCM_INTERACTIVE=never \
       GIT_SSH_COMMAND="$batch_ssh" \
       "$git_at" ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$work/listing" 2> "$work/listing.err"; then
-      echo "pre-push: git ls-remote could not list the branches and tags at $url, which the hook needs to leave out the commits the target already holds, so the push was not checked and is refused. It runs without prompting; git said:" >&2
+      echo "pre-push: git ls-remote could not list the branches and tags at $(shown "$url"), which the hook needs to leave out the commits the target already holds, so the push was not checked and is refused. It runs without prompting; git said:" >&2
       command sed 's/^/pre-push:   /' "$work/listing.err" >&2
       exit 1
     fi
@@ -353,7 +371,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     [ -z "$listed" ] || return 0
     listed=1
     if [ "$("$git_at" ls-remote --get-url "$url" 2> /dev/null)" != "$url" ]; then
-      echo "pre-push: url.<base>.insteadOf rewrites $url, so the hook does not ask it which commits it holds and checks every commit the push may send" >&2
+      echo "pre-push: url.<base>.insteadOf rewrites $(shown "$url"), so the hook does not ask it which commits it holds and checks every commit the push may send" >&2
       return 0
     fi
     if ! [ -e "$work/listed" ]; then

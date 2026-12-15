@@ -412,6 +412,82 @@ fn only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target() {
     assert_eq!(machine.listed(), 1);
 }
 
+/// Push URLs to the target whose user part holds a made-up credential:
+/// each URL, the URL git prints for it, without the user part, and the
+/// words of the user part, none of which the hook may print.
+const CREDENTIAL_URLS: [(&str, &str, &[&str]); 2] = [
+    (
+        "https://x-access-token:made-up-secret@github.com:443/octo/widgets.git",
+        "https://github.com:443/octo/widgets.git",
+        &["x-access-token", "made-up-secret"],
+    ),
+    (
+        "https://made-up-token@github.com/octo/widgets.git",
+        GITHUB,
+        &["made-up-token"],
+    ),
+];
+
+/// Asserts that `ran` printed none of `words`, on stdout or stderr.
+fn never_printed(ran: &Ran, words: &[&str]) {
+    for word in words {
+        assert!(!text(&ran.stdout).contains(word), "{word}: {ran:?}");
+        assert!(!text(&ran.stderr).contains(word), "{word}: {ran:?}");
+    }
+}
+
+#[test]
+fn a_failed_ls_remote_names_the_target_as_git_does_without_the_user_part_of_its_url() {
+    for (url, shown, words) in CREDENTIAL_URLS {
+        let machine = Machine::new();
+        let public = machine.commit(
+            "p.txt",
+            "fine\n",
+            "Merge a pull request",
+            "dev@acme-789.example",
+        );
+        let head = machine.commit("f.txt", "fine\n", "Add a feature", "a@example.com");
+        machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
+        machine.unreachable();
+        let refused = machine.push(url, &head, ZERO);
+        refused_by_ls_remote(&refused);
+        assert_eq!(machine.listed(), 1, "{url}");
+        let said = text(&refused.stderr);
+        assert!(said.contains(&format!("tags at {shown}, which")), "{said}");
+        assert!(
+            said.contains(&format!("unable to access '{shown}/'")),
+            "{said}"
+        );
+        never_printed(&refused, words);
+    }
+}
+
+#[test]
+fn an_insteadof_rewrite_names_the_target_as_git_does_without_the_user_part_of_its_url() {
+    for (url, shown, words) in CREDENTIAL_URLS {
+        let machine = Machine::new();
+        let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
+        let mirror = machine.bare(
+            "mirror.git",
+            &[
+                (&merged, "refs/heads/main"),
+                (&feature, "refs/heads/feature"),
+            ],
+        );
+        machine.git(&["config", &format!("url.{mirror}.insteadOf"), url]);
+        let refused = machine.push(url, &rebased, &feature);
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        let said = text(&refused.stderr);
+        assert!(said.contains("acme-789"), "{said}");
+        assert!(
+            said.contains(&format!("insteadOf rewrites {shown}, so")),
+            "{said}"
+        );
+        assert_eq!(machine.listed(), 0, "{url}");
+        never_printed(&refused, words);
+    }
+}
+
 /// Asserts that the hook refused a push because `git ls-remote` of the
 /// target failed, naming ls-remote and what git said, and that the
 /// boundary never read the push.

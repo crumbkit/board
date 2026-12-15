@@ -66,27 +66,33 @@ printf 'host %s\nhostname %s\nport 22\n' "$1" "${name:-$1}"
 "#;
 /// A stub git that stands in for GitHub and runs the real git, REAL, for
 /// everything else. It changes only `git ls-remote` of URL, without
-/// `--get-url`: it records each such call in HERE/listed.txt, and when
-/// git's `insteadOf` leaves URL as it is, it answers for GitHub. It then
-/// refuses `--heads` and `--branches` with exit 129, as a git that dropped
-/// them would, fails while HERE/unreachable exists, and otherwise lists the
-/// bare repository TARGET. When `insteadOf` rewrites URL, the real git
-/// lists the repository the rewrite names. While HERE/raw-prefix exists,
-/// it prints that file ahead of the output of any call with `--pretty=raw`,
-/// and while HERE/raw-sed exists, it edits that output with the sed script
-/// the file holds.
+/// `--get-url`, where URL may also carry a user part and port 443: it
+/// records each such call in HERE/listed.txt, and when git's `insteadOf`
+/// leaves the URL as it is, it answers for GitHub. It then refuses
+/// `--heads` and `--branches` with exit 129, as a git that dropped them
+/// would, fails while HERE/unreachable exists, naming the URL without its
+/// user part as git does, and otherwise lists the bare repository TARGET.
+/// When `insteadOf` rewrites the URL, the real git lists the repository
+/// the rewrite names. While HERE/raw-prefix exists, it prints that file
+/// ahead of the output of any call with `--pretty=raw`, and while
+/// HERE/raw-sed exists, it edits that output with the sed script the file
+/// holds.
 const STUB_GIT: &str = r#"#!/bin/sh
 if [ "${1:-}" = ls-remote ]; then
   asks=
   for each in "$@"; do
     case $each in
       --get-url) exec 'REAL' "$@" ;;
-      'URL') asks=1 ;;
     esac
+    shown=$(printf '%s' "$each" | sed 's#^\([a-z+]*://\)[^/]*@#\1#')
+    if [ "$(printf '%s' "$shown" | sed 's#^https://github.com:443/#https://github.com/#')" = 'URL' ]; then
+      asks=$each
+    fi
   done
   if [ -n "$asks" ]; then
     echo listed >> 'HERE/listed.txt'
-    if [ "$('REAL' ls-remote --get-url 'URL')" = 'URL' ]; then
+    shown=$(printf '%s' "$asks" | sed 's#^\([a-z+]*://\)[^/]*@#\1#')
+    if [ "$('REAL' ls-remote --get-url "$asks")" = "$asks" ]; then
       for each in "$@"; do
         case $each in
           --heads | --branches)
@@ -96,12 +102,12 @@ if [ "${1:-}" = ls-remote ]; then
         esac
       done
       if [ -e 'HERE/unreachable' ]; then
-        echo "fatal: unable to access 'URL'" >&2
+        echo "fatal: unable to access '$shown/'" >&2
         exit 128
       fi
       for each in "$@"; do
         shift
-        if [ "$each" = 'URL' ]; then set -- "$@" 'TARGET'; else set -- "$@" "$each"; fi
+        if [ "$each" = "$asks" ]; then set -- "$@" 'TARGET'; else set -- "$@" "$each"; fi
       done
     fi
   fi

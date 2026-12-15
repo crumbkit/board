@@ -95,6 +95,8 @@ cannot resolve or whose path is not `owner/repo`.
   helper and ssh command; it never prompts, and when it fails the hook
   refuses the push and shows what git said. When `url.<base>.insteadOf`
   rewrites the target's URL, the hook says so and checks the whole range.
+  Both messages name the URL as git prints it, without the user part of
+  a `scheme://user@host` URL, which can hold a credential.
   In a partial clone the hook reads only the objects the checkout holds,
   with git 2.45 or later, and a read of a missing object refuses the
   push. An older git may fetch the object, but never prompts for it:
