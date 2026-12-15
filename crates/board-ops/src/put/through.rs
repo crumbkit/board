@@ -295,12 +295,15 @@ impl Board {
                 failures.remove(0).1
             });
         }
-        let (commit, filed) = if committed {
-            (head, Vec::new())
+        // The tasks and refreshed schemas follow the items that cross,
+        // which `crossed` pairs with by position. The tasks are filed even
+        // when the records are already committed, as a put made directly
+        // in this board files them whether or not its records change.
+        prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared, &[]);
+        let unchanged = self.unchanged(head, &prepared[crossed.len()..])?;
+        let (commit, filed) = if let (true, Some(unchanged)) = (committed, unchanged) {
+            (head, unchanged)
         } else {
-            // The tasks and refreshed schemas follow the items that cross,
-            // which `crossed` pairs with by position.
-            prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared, &[]);
             prepared = schemas.beside(&lock, &mut view, prepared)?;
             let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
             let filed = (report.writes.iter().skip(crossed.len()))
@@ -316,6 +319,29 @@ impl Board {
             commit,
             message,
         })
+    }
+}
+
+impl Board {
+    /// The blob of each of `tasks` when HEAD, at `head`, and the working
+    /// tree already hold every one as it would be written, or `None`.
+    fn unchanged(
+        &self,
+        head: ObjectId,
+        tasks: &[Prepared],
+    ) -> Result<Option<Vec<Option<ObjectId>>>, PutError> {
+        let mut blobs = Vec::with_capacity(tasks.len());
+        for task in tasks {
+            let [_, at_head, working] = (self.repository())
+                .held(head, head, &task.target.path)
+                .map_err(WriteError::from)?;
+            let blob = Some(self.repository().blob_id(&task.canonical));
+            if at_head != blob || working != blob {
+                return Ok(None);
+            }
+            blobs.push(blob);
+        }
+        Ok(Some(blobs))
     }
 }
 

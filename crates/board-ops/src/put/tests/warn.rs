@@ -715,3 +715,154 @@ fn a_note_written_directly_under_the_to_fix_each_line_stays_word_for_word_when_a
         assert_eq!(entries(&text).lines().count(), 2, "{text:?}");
     }
 }
+
+/// The task a warned put of an invalid `lr/task/v1` record files.
+const INVALID_TASK: &str = "board-record-invalid-lr-task-v1.md";
+
+/// A board whose task for invalid `lr/task/v1` records lists `/notes/a`,
+/// and the task's text then rewritten by `edit`, which is written back.
+fn edited_task(edit: impl Fn(&str) -> String) -> (Scenario, String) {
+    let scenario = tasked();
+    put(&scenario, "/notes/a", r#"{"$type": "lr/task/v1"}"#).unwrap();
+    let edited = edit(&task_text(&scenario, INVALID_TASK));
+    scenario.write(&format!("tasks/{INVALID_TASK}"), Item::File(&edited));
+    (scenario, edited)
+}
+
+/// A person's edit of a task's text.
+type Edit = fn(&str) -> String;
+
+/// Each way a person can leave a task's list no longer intact, with the
+/// notes they added: the "To fix each" line deleted with notes below the
+/// list, the line reworded with notes below it, and a note above the
+/// list holding a line that starts as the list's first line does, and a
+/// note written inside the list, between its entries and that line.
+fn broken_lists() -> [(&'static str, Edit); 4] {
+    [
+        ("the To fix each line deleted", |filed| {
+            let at = filed.find("\nTo fix each: ").unwrap();
+            format!(
+                "{}\nMy plan: fix /notes/a first.\nThen the rest.\n",
+                &filed[..at]
+            )
+        }),
+        ("the To fix each line reworded", |filed| {
+            format!(
+                "{}\nNotes on the list above.\n",
+                filed.replace("To fix each: ", "To fix: ")
+            )
+        }),
+        (
+            "a note above the list starting as its first line",
+            |filed| {
+                let at = filed.find("\n---\n").unwrap() + 5;
+                format!(
+                    "{}A note from Sam.\nBoard wrote these records although they fail, says Sam.\nAnd Sam's last line.\n{}",
+                    &filed[..at],
+                    &filed[at..]
+                )
+            },
+        ),
+        ("a note inside the list", |filed| {
+            filed.replace(
+                "\nTo fix each: ",
+                "Notes inside the list: /notes/a waits on Sam.\n\nTo fix each: ",
+            )
+        }),
+    ]
+}
+
+#[test]
+fn a_warned_put_keeps_every_line_a_person_wrote_when_the_tasks_list_is_not_intact() {
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    for (case, edit) in broken_lists() {
+        let (scenario, edited) = edited_task(edit);
+        put(&scenario, "/notes/b", invalid).unwrap();
+        let text = task_text(&scenario, INVALID_TASK);
+        let kept = (edited.lines()).filter(|line| !text.lines().any(|each| each == *line));
+        assert_eq!(kept.collect::<Vec<_>>(), [] as [&str; 0], "{case}: {text}");
+        let note = |line: &&str| {
+            ["Sam", "plan", "Notes"]
+                .iter()
+                .any(|word| line.contains(word))
+        };
+        for line in edited.lines().filter(note) {
+            assert_eq!(text.matches(line).count(), 1, "{case}: {line}: {text}");
+        }
+        assert!(text.contains("- `/notes/b`: "), "{case}: {text}");
+    }
+}
+
+#[test]
+fn a_task_whose_list_is_not_intact_gets_one_fresh_list_that_repeated_warned_puts_leave_unchanged() {
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    // A list a person left intact under a note above it is rewritten in
+    // place, not appended to.
+    let broken = broken_lists().into_iter();
+    for (case, edit) in broken.filter(|(case, _)| !case.starts_with("a note above")) {
+        let (scenario, edited) = edited_task(edit);
+        put(&scenario, "/notes/b", invalid).unwrap();
+        let appended = task_text(&scenario, INVALID_TASK);
+        assert!(appended.starts_with(&edited), "{case}: {appended}");
+        for _ in 0..3 {
+            put(&scenario, "/notes/b", invalid).unwrap();
+            assert_eq!(task_text(&scenario, INVALID_TASK), appended, "{case}");
+        }
+        put(&scenario, "/notes/c", invalid).unwrap();
+        let text = task_text(&scenario, INVALID_TASK);
+        assert!(text.starts_with(&edited), "{case}: {text}");
+        assert_eq!(text.matches("- `/notes/c`: ").count(), 1, "{case}: {text}");
+        assert_eq!(text.matches("- `/notes/b`: ").count(), 1, "{case}: {text}");
+    }
+}
+
+#[test]
+fn a_warned_put_keeps_the_tasks_frontmatter_comments_and_key_order_and_changes_only_its_status_line()
+ {
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let (scenario, edited) = edited_task(|filed| {
+        let (head, prose) = filed.split_at(filed.find("\n---\n").unwrap() + 5);
+        let title = (head.lines())
+            .find(|line| line.starts_with("title:"))
+            .unwrap();
+        let reordered = format!(
+            "---\n# Filed by Board; Sam keeps it.\n{title}\n$type: \"tasks/task/v3\"  # the type\nstatus: done # closed by Sam\n---\n"
+        );
+        format!("{reordered}{prose}")
+    });
+    put(&scenario, "/notes/b", invalid).unwrap();
+    let text = task_text(&scenario, INVALID_TASK);
+    let head = |text: &str| text[..text.find("\n---\n").unwrap() + 5].to_owned();
+    assert_eq!(
+        head(&text),
+        head(&edited).replace("status: done # closed by Sam", "status: \"open\""),
+        "{text}"
+    );
+    put(&scenario, "/notes/c", invalid).unwrap();
+    let again = task_text(&scenario, INVALID_TASK);
+    assert_eq!(
+        head(&again),
+        head(&text),
+        "an open task's frontmatter is kept"
+    );
+}
+
+#[test]
+fn a_path_holding_a_backtick_and_a_colon_is_listed_once_after_three_warned_puts() {
+    let scenario = tasked();
+    for _ in 0..3 {
+        put(&scenario, "/notes/a`: b", r#"{"$type": "lr/task/v1"}"#).unwrap();
+    }
+    let text = task_text(&scenario, INVALID_TASK);
+    assert_eq!(entries(&text).lines().count(), 1, "{text}");
+    assert!(text.contains("/notes/a`: b"), "{text}");
+}
+
+#[test]
+fn a_task_whose_status_is_a_block_is_left_alone_and_the_warning_names_no_task() {
+    let (scenario, edited) =
+        edited_task(|filed| filed.replace("status: \"open\"\n", "status: >-\n  done\n"));
+    let report = put(&scenario, "/notes/b", r#"{"$type": "lr/task/v1"}"#).unwrap();
+    assert_eq!(report.writes[0].warnings[0].task, None);
+    assert_eq!(task_text(&scenario, INVALID_TASK), edited);
+}

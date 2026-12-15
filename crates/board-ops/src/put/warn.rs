@@ -403,72 +403,215 @@ pub(crate) fn task_path(code: Code, record_type: Option<&RecordType>) -> Option<
     format!("/tasks/{code}-{kind}.md").parse().ok()
 }
 
-/// The task's text: `held`'s frontmatter, open again, or a new task's,
-/// and its list of paths with each of `listed` added or brought up to
-/// date, up to [`MAX_TASK_PATHS`], then a count of the rest. `None` when
-/// `listed` is empty.
+/// The task's text: `held` with its status set open and its list of paths
+/// brought up to date, or a new task's. The list gains each of `listed`
+/// whose path it does not hold, up to [`MAX_TASK_PATHS`], then a count of
+/// the rest, and an entry it holds takes the newer message. Only an intact
+/// list ([`intact_list`]) is rewritten; when `held` has none, one fresh
+/// list is appended, so every line a person wrote stays word for word.
+/// `None` when `listed` is empty or `held`'s frontmatter cannot be set
+/// open by changing its `status` line alone.
 fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<String> {
     let (_, first) = listed.first()?;
-    let mut record = held
-        .and_then(|text| frontmatter(text.as_bytes()).ok().flatten())
-        .and_then(|value| value.as_object().cloned())
-        .unwrap_or_else(|| new_task(first));
-    record.insert("status".to_owned(), json!("open"));
-    let held_prose = held.and_then(frontmatter_prose).unwrap_or_default();
-    let (before, list, after) = list_in(held_prose);
-    let (mut entries, mut more) = entries_in(list);
+    let (block, prose) = match held {
+        Some(text) => {
+            let prose = frontmatter_prose(text)?;
+            (reopened(&text[..text.len() - prose.len()])?, prose)
+        }
+        None => (render_frontmatter(&new_task(first), ""), ""),
+    };
+    let (before, mut entries, mut more, after) = match intact_list(prose) {
+        Some(list) => (
+            prose[..list.start].to_owned(),
+            list.entries,
+            list.more,
+            &prose[list.end..],
+        ),
+        None => (appended_to(prose), Vec::new(), 0, ""),
+    };
     for (path, warning) in listed {
-        let path = path.to_string();
+        let span = code_span(path.as_str());
         let message = escaped(&warning.listed);
-        if let Some(entry) = entries.iter_mut().find(|(listed, _)| *listed == path) {
+        if let Some(entry) = entries.iter_mut().find(|(listed, _)| *listed == span) {
             entry.1 = message;
         } else if entries.len() < MAX_TASK_PATHS {
-            entries.push((path, message));
+            entries.push((span, message));
         } else {
             more += 1;
         }
     }
-    let mut prose = before.to_owned();
-    let _ = write!(prose, "\n{LIST_START} `{}`.\n\n", first.code);
-    for (path, message) in &entries {
-        let _ = writeln!(prose, "- `{path}`: {}", escaped(message));
+    let mut text = block + &before;
+    let _ = write!(text, "{LIST_START} `{}`.\n\n", first.code);
+    for (span, message) in &entries {
+        let _ = writeln!(text, "- {span}: {}", escaped(message));
     }
     if more > 0 {
-        let _ = write!(prose, "\nand {more} more.\n");
+        let _ = write!(text, "\nand {more} more.\n");
     }
     let hint = first.code.hint(&Fields {
         path: None,
         ..first.fields.clone()
     });
-    let _ = writeln!(prose, "{LIST_END}{}. {LIST_CLOSE}", escaped(&hint));
-    prose.push_str(after);
-    Some(render_frontmatter(&record, &prose))
+    let _ = writeln!(text, "\n{LIST_FIX}{}. {LIST_CLOSE}", escaped(&hint));
+    text.push_str(after);
+    Some(text)
 }
 
 /// The line that starts a task's list of paths.
 const LIST_START: &str = "Board wrote these records although they fail";
 
-/// The line that ends a task's list, after which a person's text follows.
-const LIST_END: &str = "\nTo fix each: ";
+/// How the line that ends a task's list starts.
+const LIST_FIX: &str = "To fix each: ";
 
-/// How the "To fix each" line ends.
+/// How the line that ends a task's list ends.
 const LIST_CLOSE: &str = "`board check <path>` says whether a record is clean; mark this task done once every record listed is.";
 
-/// `prose` split into what comes before its list of paths, the list from
-/// its first line through its "To fix each" line, and what comes after,
-/// so a warned write rewrites only the list. Prose with no list is all
-/// before it.
-fn list_in(prose: &str) -> (&str, &str, &str) {
-    let Some(start) = prose.find(&format!("\n{LIST_START}")) else {
-        return (prose, "", "");
+/// A task's list of paths as a warned write finds it: where it starts and
+/// ends in the task's prose, each entry's path as written and its message,
+/// and the count of the paths it leaves out.
+struct List {
+    start: usize,
+    end: usize,
+    entries: Vec<(String, String)>,
+    more: usize,
+}
+
+/// The first intact list in `prose`: a line that starts as
+/// [`LIST_START`] and names a code, then only blank lines, entries and an
+/// "and N more." line, then a line that starts with [`LIST_FIX`] and ends
+/// with [`LIST_CLOSE`]. A list a person has changed in any other way is
+/// not intact, and a warned write leaves it as it is.
+fn intact_list(prose: &str) -> Option<List> {
+    let mut lines = Vec::new();
+    let mut at = 0;
+    for line in prose.split_inclusive('\n') {
+        lines.push((
+            at,
+            line.len(),
+            line.trim_end_matches('\n').trim_end_matches('\r'),
+        ));
+        at += line.len();
+    }
+    'heading: for (index, &(start, _, heading)) in lines.iter().enumerate() {
+        let named = heading
+            .strip_prefix(LIST_START)
+            .and_then(|rest| rest.strip_prefix(" `"));
+        if !named.is_some_and(|rest| rest.ends_with("`.")) {
+            continue;
+        }
+        let (mut entries, mut more) = (Vec::new(), 0);
+        for &(at, length, line) in &lines[index + 1..] {
+            if line.is_empty() {
+                continue;
+            }
+            if let Some(entry) = entry(line) {
+                entries.push(entry);
+            } else if let Some(count) = (line.strip_prefix("and "))
+                .and_then(|rest| rest.strip_suffix(" more."))
+                .and_then(|count| count.parse().ok())
+            {
+                more = count;
+            } else if line.starts_with(LIST_FIX) && line.ends_with(LIST_CLOSE) {
+                return Some(List {
+                    start,
+                    end: at + length,
+                    entries,
+                    more,
+                });
+            } else {
+                continue 'heading;
+            }
+        }
+    }
+    None
+}
+
+/// `prose`, with no intact list, ready for one to be appended after a
+/// blank line.
+fn appended_to(prose: &str) -> String {
+    let mut before = prose.to_owned();
+    if !before.is_empty() && !before.ends_with('\n') {
+        before.push('\n');
+    }
+    if !before.ends_with("\n\n") {
+        before.push('\n');
+    }
+    before
+}
+
+/// The entry `line` holds, `` - <path as a code span>: <message> ``: the
+/// path's code span as written, and the message.
+fn entry(line: &str) -> Option<(String, String)> {
+    let rest = line.strip_prefix("- ")?;
+    let fence = rest.len() - rest.trim_start_matches('`').len();
+    if fence == 0 {
+        return None;
+    }
+    // The span closes at the next run of exactly as many backticks.
+    let mut at = fence;
+    loop {
+        let start = at + rest[at..].find('`')?;
+        let run = rest[start..].len() - rest[start..].trim_start_matches('`').len();
+        at = start + run;
+        if run == fence {
+            break;
+        }
+    }
+    let message = rest[at..].strip_prefix(": ")?;
+    Some((rest[..at].to_owned(), message.to_owned()))
+}
+
+/// `path` as a Markdown code span that reads back as `path` whatever
+/// characters it holds: fenced by one backtick more than its longest run
+/// of them, and padded with a space on each side when it ends with one.
+fn code_span(path: &str) -> String {
+    let longest = (path.split(|char| char != '`').map(str::len).max()).unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    if path.starts_with('`') || path.ends_with('`') {
+        format!("{fence} {path} {fence}")
+    } else {
+        format!("{fence}{path}{fence}")
+    }
+}
+
+/// `head`, a task's frontmatter block from its first `---` line through
+/// its closing line, with its status open. A task already open keeps every
+/// byte; otherwise only its one top-level `status` line is replaced, or one
+/// is added before the closing line when it has none, so comments and the
+/// order of keys stay. `None` when that does not read back as the same
+/// frontmatter with the status open, such as when the status is a block.
+fn reopened(head: &str) -> Option<String> {
+    let mut value = frontmatter(head.as_bytes()).ok().flatten()?;
+    if value.get("status").and_then(Value::as_str) == Some("open") {
+        return Some(head.to_owned());
+    }
+    let crlf = head.trim_start_matches('\u{feff}').starts_with("---\r\n");
+    let newline = if crlf { "\r\n" } else { "\n" };
+    let mut lines: Vec<&str> = head.split_inclusive('\n').collect();
+    let end = lines.len().checked_sub(1)?;
+    let status = format!("status: \"open\"{newline}");
+    let found: Vec<usize> = (1..end).filter(|&at| keyed(lines[at], "status")).collect();
+    match found.as_slice() {
+        [] => lines.insert(end, &status),
+        // A value continued on the lines below is not one line to replace.
+        [at] if !lines[at + 1].starts_with([' ', '\t']) => lines[*at] = &status,
+        _ => return None,
+    }
+    let text = lines.concat();
+    value
+        .as_object_mut()?
+        .insert("status".to_owned(), json!("open"));
+    (frontmatter(text.as_bytes()).ok().flatten() == Some(value)).then_some(text)
+}
+
+/// Whether `line` is the top-level line of `key`.
+fn keyed(line: &str, key: &str) -> bool {
+    let Some(rest) = line.strip_prefix(key) else {
+        return false;
     };
-    let end = (prose[start..].find(LIST_END))
-        .and_then(|at| {
-            let line = start + at + LIST_END.len();
-            prose[line..].find('\n').map(|eol| line + eol + 1)
-        })
-        .unwrap_or(prose.len());
-    (&prose[..start], &prose[start..end], &prose[end..])
+    let rest = rest.trim_start_matches([' ', '\t']);
+    rest.strip_prefix(':')
+        .is_some_and(|value| value.is_empty() || value.starts_with(char::is_whitespace))
 }
 
 /// The frontmatter of a new task for `warning`.
@@ -482,24 +625,4 @@ fn new_task(warning: &Warning) -> Map<String, Value> {
     record.insert("title".to_owned(), json!(title));
     record.insert("status".to_owned(), json!("open"));
     record
-}
-
-/// The paths a task's `prose` lists, each with its message, and the count
-/// of the rest.
-fn entries_in(prose: &str) -> (Vec<(String, String)>, usize) {
-    let mut entries = Vec::new();
-    let mut more = 0;
-    for line in prose.lines() {
-        if let Some(rest) = line.strip_prefix("- `")
-            && let Some((path, message)) = rest.split_once("`: ")
-        {
-            entries.push((path.to_owned(), message.to_owned()));
-        } else if let Some(count) = (line.strip_prefix("and "))
-            .and_then(|rest| rest.strip_suffix(" more."))
-            .and_then(|count| count.parse().ok())
-        {
-            more = count;
-        }
-    }
-    (entries, more)
 }

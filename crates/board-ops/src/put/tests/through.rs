@@ -1489,3 +1489,25 @@ fn a_put_through_a_mount_shows_the_caller_the_warnings_writes_and_refusals_of_th
         }
     }
 }
+
+#[test]
+fn a_warned_put_made_again_through_a_mount_names_its_task_as_the_same_put_made_again_directly() {
+    let invalid = Made::Record(r#"{"$type": "lr/task/v1"}"#);
+    let plain = Set {
+        strict: false,
+        bulk: None,
+    };
+    let (library, _) = tasked_library(None);
+    made(&mut open(&library), plain, "", invalid).unwrap();
+    let direct = outcome(made(&mut open(&library), plain, "", invalid), &library);
+    let Ok((_, warnings)) = &direct.0 else {
+        panic!("{direct:?}");
+    };
+    assert!(warnings[0].4.is_some(), "a direct put names its task again");
+    let (library, commit) = tasked_library(None);
+    let scenario = mounting_with(&library, commit, None);
+    made(&mut open(&scenario), plain, "/vendor", invalid).unwrap();
+    let through = made(&mut open(&scenario), plain, "/vendor", invalid);
+    let through = outcome(through, &library);
+    assert_eq!(through.0, through_vendor(&direct).0);
+}

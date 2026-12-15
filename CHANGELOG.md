@@ -71,7 +71,11 @@
   each entry and in its "To fix each" line, so each entry stays on one line
   and a later warned put adds only its own entry. The
   warning in `--json` output is unchanged. A warned
-  put files no task over a file at the task's path that is not a task.
+  put files no task over a file at the task's path that is not a task. A
+  warned put rewrites only an intact list in its task and otherwise appends
+  a fresh one, so it keeps every line a person wrote, the task's
+  frontmatter comments and key order included, and lists a path holding a
+  backtick once.
   A `put --new --var` that names no placeholder writes with a warning
   (`board::put::var_unused`), and a `--bulk` reason no trailer can hold is
   left off the commit with a warning (`board::put::bulk_reason`). Both used
