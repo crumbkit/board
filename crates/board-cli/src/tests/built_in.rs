@@ -544,6 +544,41 @@ impl Fixture {
         }
     }
 
+    /// Replaces the board's history with one commit of the tree `HEAD`
+    /// names, with no parent, as a rewritten history leaves every file.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test rewrites the fixture's history with git"
+    )]
+    fn squash(&self) {
+        let git = |arguments: &[&str]| {
+            let done = std::process::Command::new("git")
+                .args(arguments)
+                .current_dir(self.board.workdir())
+                .output()
+                .unwrap();
+            assert!(done.status.success(), "{done:?}");
+            String::from_utf8(done.stdout).unwrap().trim().to_owned()
+        };
+        let commit = git(&["commit-tree", "HEAD^{tree}", "-m", "squashed"]);
+        git(&["reset", "-q", "--soft", &commit]);
+    }
+
+    /// What `git status --porcelain --ignored` says of the board's files.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test reads the fixture's working tree with git status"
+    )]
+    fn status(&self) -> String {
+        let done = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--ignored"])
+            .current_dir(self.board.workdir())
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+        String::from_utf8(done.stdout).unwrap()
+    }
+
     /// The subject lines of the last `count` commits, newest first.
     #[expect(
         clippy::disallowed_methods,

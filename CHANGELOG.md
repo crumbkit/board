@@ -28,8 +28,13 @@
   fails is listed the same way, under the code of its failure. `--json`
   prints `board/check-report/v3`, whose summary adds `findings` and
   `plugins_failed`. The loops plugin's two codes now appear in
-  `board check`, and `board loops check` lists its findings with a hint for
-  each instead of refusing with `loops::check::found`.
+  `board check` through its new `board loops findings`, which lists them
+  with a hint for each; `board loops check` still refuses with
+  `loops::check::found`. `board check` never writes to the board: when the
+  board holds a stale copy of a built-in plugin's schema, it lists that as
+  a failed check whose hint names the call that replaces the copy. The
+  findings a check last returned are kept until an entry of a type it reads
+  changes or `HEAD` moves.
 
 ## 0.2.0 (2026-12-10)
 

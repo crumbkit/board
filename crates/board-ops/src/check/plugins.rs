@@ -1,7 +1,9 @@
 //! A plugin's own findings in `check` (docs/plugins.md, Checks): the check
 //! capability of each plugin the root board enables, called with `{}`, and
 //! the findings the index keeps for it until an entry of a type it reads
-//! changes. A mounted board's plugins are never called (AGENTS.md rule 5).
+//! changes or `HEAD` moves. A mounted board's plugins are never called
+//! (AGENTS.md rule 5), and `check` writes nothing to the board, so a
+//! built-in plugin whose schemas the board holds out of date is not called.
 
 use std::path::Path;
 
@@ -50,6 +52,13 @@ struct Kept {
     dropped: usize,
 }
 
+/// A plugin that declares a check, where it is installed, and the schemas
+/// it ships.
+type Checking = (Manifest, Origin, Vec<(RecordType, Value)>);
+
+/// Why a check gave no findings: its code, what it says and its hint.
+type Failed = (String, String, Option<String>);
+
 /// A finding as a check returns it: `hint` may be left out.
 #[derive(Deserialize)]
 struct Returned {
@@ -95,8 +104,14 @@ impl Board {
         let view = (scope.is_none())
             .then(|| self.view(snapshot.decided).ok())
             .flatten();
-        for (manifest, origin) in checking {
-            match self.plugin_findings(&manifest, view.as_ref(), plugins) {
+        for (manifest, origin, schemas) in checking {
+            let found = match &origin {
+                Origin::BuiltIn { .. } => self.held_current(&manifest, &schemas),
+                Origin::Directory(_) => Ok(()),
+            };
+            let found =
+                found.and_then(|()| self.plugin_findings(&manifest, view.as_ref(), plugins));
+            match found {
                 Ok(Kept { findings, dropped }) => {
                     let name = manifest.name.to_string();
                     report
@@ -128,28 +143,67 @@ impl Board {
     }
 
     /// Each plugin in `offered` that the board enables and that declares a
-    /// check, with where it is installed.
-    fn checking(&self, offered: Vec<Installed>) -> Vec<(Manifest, Origin)> {
+    /// check, with where it is installed and the schemas it ships.
+    fn checking(&self, offered: Vec<Installed>) -> Vec<Checking> {
         let enabled = &self.config().plugins;
         (offered.into_iter())
             .filter_map(|installed| {
                 let manifest = installed.manifest.ok()?;
-                (manifest.check.is_some() && manifest.enabling(enabled).is_some())
-                    .then_some((manifest, installed.origin))
+                (manifest.check.is_some() && manifest.enabling(enabled).is_some()).then_some((
+                    manifest,
+                    installed.origin,
+                    installed.schemas,
+                ))
             })
             .collect()
     }
 
+    /// Whether the board holds current copies of the schemas `schemas`
+    /// that the built-in plugin `manifest` ships. A call would replace a
+    /// stale copy with a commit, which `check` must not make, so a stale
+    /// one is the failed check's code, what it says and a hint naming the
+    /// call that replaces it.
+    fn held_current(
+        &self,
+        manifest: &Manifest,
+        schemas: &[(RecordType, Value)],
+    ) -> Result<(), Failed> {
+        let reader = &mut self.repository().reader();
+        let stale = (self.problems(reader, schemas).into_iter()).find(|problem| {
+            matches!(
+                problem.code,
+                Code::PluginSchemaMissing | Code::PluginSchemaDiffers
+            )
+        });
+        let Some(problem) = stale else {
+            return Ok(());
+        };
+        let plugin = &manifest.name;
+        let check = manifest.check.as_ref().expect("checking keeps only checks");
+        let says = format!(
+            "the board's copy of the {} schema at {} is not the one the {plugin} plugin built into this Board ships, so board check did not run the plugin's check, which would replace it",
+            problem.record_type, problem.path
+        );
+        let hint = format!(
+            "run `board call {plugin}.{}`, which replaces the board's copies of the {plugin} plugin's schemas, then run `board check` again",
+            check.capability
+        );
+        Err((problem.code.as_str().to_owned(), says, Some(hint)))
+    }
+
     /// The findings of `manifest`'s check: those the index keeps under its
-    /// version and the digest of the entries of the types it reads, or
-    /// else those a call returns, which the index then keeps. A failed call
-    /// gives its code, what it says and its hint.
+    /// version, the commit `HEAD` names and the digest of the entries of the
+    /// types it reads, or else those a call returns, which the index then
+    /// keeps. `HEAD` is in the key because a check may read history, as the
+    /// loops check reads `board log`, which a rewritten commit changes
+    /// while every entry stays the same. A failed call gives its code, what
+    /// it says and its hint.
     fn plugin_findings(
         &self,
         manifest: &Manifest,
         view: Option<&View>,
         plugins: &Plugins<'_>,
-    ) -> Result<Kept, (String, String, Option<String>)> {
+    ) -> Result<Kept, Failed> {
         let check = manifest.check.as_ref().expect("checking keeps only checks");
         let plugin = manifest.name.as_str();
         let version = manifest.version.as_str();
@@ -157,7 +211,8 @@ impl Board {
         let keyed = view.filter(|_| !check.types.is_empty()).and_then(|view| {
             let types: Vec<&str> = check.types.iter().map(RecordType::as_str).collect();
             let entries = view.typed_entries(&types).ok()?;
-            let named = (plugin, version, self.build, entries);
+            let head = self.repository().head().ok()?.map(|id| id.to_string());
+            let named = (plugin, version, self.build, head, entries);
             let bytes = serde_json::to_vec(&named).expect("strings always serialize");
             Some((view, Digest::of(&bytes).hex()))
         });

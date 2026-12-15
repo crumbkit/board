@@ -254,7 +254,67 @@
     },
     {
       "name": "check",
-      "description": "List each loop whose path names another cadence than its frontmatter, and each run whose loop_blob is no version of its loop's path. `board check` lists the same findings, and exits 1 when there are any; it also reports a run's references that reach nothing.",
+      "description": "List each loop whose path names another cadence than its frontmatter, and each run whose loop_blob is no version of its loop's path; exits 1 when it lists any. `board check` reports a run's references that reach nothing.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "No input."
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "clean",
+          "findings"
+        ],
+        "description": "A clean board: `clean` is true and `findings` is empty. A board with a finding is refused with loops::check::found, whose `findings` field lists them.",
+        "properties": {
+          "clean": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "code",
+                "message"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "loops::loop::cadence_mismatch",
+                    "loops::run::unknown_revision"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 300
+    },
+    {
+      "name": "findings",
+      "description": "List each loop whose path names another cadence than its frontmatter, and each run whose loop_blob is no version of its loop's path, each with a hint, without refusing. `board check` calls it and exits 1 when it lists any.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -313,7 +373,7 @@
     }
   ],
   "check": {
-    "capability": "check",
+    "capability": "findings",
     "codes": {
       "loops::loop::cadence_mismatch": "The cadence in a loop's path differs from its frontmatter cadence.",
       "loops::run::unknown_revision": "A run's loop_blob is no version of its loop."

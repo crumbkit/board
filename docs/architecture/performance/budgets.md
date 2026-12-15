@@ -132,12 +132,13 @@ them:
 A warm `board check` reads the decisions the index keeps
 (performance/warm/decisions.md). An enabled plugin's check, such as the
 loops plugin's, which runs `board log` for each loop a run names, does not
-fit 100 ms, so the index keeps its findings under a digest of the entries
-of the types it reads (docs/plugins.md, Checks), and a warm check with none
-of them changed makes no call. Filling the views and reading those entries
-is the only cost left: on the generated board, which enables loops, the
-warm check row took 37 ms in a release build where the same row without
-plugin checks took 22 ms. The cold row times the index alone, with no
+fit 100 ms, so the index keeps its findings under the commit `HEAD` names
+and a digest of the entries of the types it reads (docs/plugins.md,
+Checks), and a warm check with none of them changed makes no call. Filling
+the views, reading those entries and `HEAD`, and comparing the board's
+copies of the plugin's schemas is the only cost left: on the generated
+board, which enables loops, the warm check row took 36 ms in a release
+build where the same row without plugin checks took 22 ms. The cold row times the index alone, with no
 plugin's check.
 
 ## Command budgets

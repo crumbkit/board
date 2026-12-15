@@ -67,9 +67,11 @@ or `changed` path that reaches nothing, as `board::ref::dangling`, and a
 | --- | --- |
 | `board loops list` | each loop in this board and the boards it mounts, with its cadence, owner, status, reviewed date and latest run; `due` when an active loop has no run that started within a day, 7 days or 30 days, by cadence; `stale` when `reviewed` is more than 14 days ago for a daily loop or 45 for a weekly or monthly one |
 | `board loops show --loop <path>` | the loop's fields, its whole text, its `blob` and its latest run |
-| `board loops check` | each loop whose path names another cadence, `loops::loop::cadence_mismatch`, and each run whose `loop_blob` is no version of its loop's path, `loops::run::unknown_revision`, each with a hint; `board check` lists the same findings and exits 1 when there are any |
+| `board loops check` | each loop whose path names another cadence, `loops::loop::cadence_mismatch`, and each run whose `loop_blob` is no version of its loop's path, `loops::run::unknown_revision`; refused with `loops::check::found` when it finds one |
+| `board loops findings` | the same findings, each with a hint, without refusing; `board check` calls it, lists them and exits 1 when there are any |
 
-A run's latest is the one with the latest `started`. `check` reads a loop's
+A run's latest is the one with the latest `started`. `check` and
+`findings` find the same problems with the same code. `check` reads a loop's
 past versions with `board log`, so a version that was never committed is
 known only while it is the current file. When `board log` stops before the
 start of a loop's history, at its bound of 100,000 commits or at a shallow
@@ -77,14 +79,13 @@ commit, `check` cannot tell whether a blob it did not find is an older
 version, and refuses with `loops::check::history_cut_short`, naming the loop
 and the run.
 
-`check` may run for up to 300 seconds, where `list` and `show` have 30. Its
-time limit covers every `board log` it runs, one for each loop with a run
+`check` and `findings` may run for up to 300 seconds, where `list` and
+`show` have 30. The time limit covers every `board log` it runs, one for each loop with a run
 that names an older blob, and one such log takes several seconds on a
 board with a long history.
 
-The manifest's `check` names `check`, so `board check` calls it on a board
-that enables loops and lists both codes beside its own. The index keeps
-the findings until a loop or a run changes. A run that names its loop's
-current blob needs no `board log`. A change to a loop's history alone, such
-as a rewritten commit, shows only after a loop or run changes or a cold
-check.
+The manifest's `check` names `findings`, so `board check` calls it on a
+board that enables loops and lists both codes beside its own. The index
+keeps the findings until a loop or a run changes or `HEAD` moves, so a
+rewritten history shows at the next `board check`. A run that names its
+loop's current blob needs no `board log`.

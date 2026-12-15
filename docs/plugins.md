@@ -100,7 +100,7 @@ it reports with what it means, and lists the record types it reads:
 
 ```json
 "check": {
-  "capability": "check",
+  "capability": "findings",
   "codes": {
     "loops::loop::cadence_mismatch": "The cadence in a loop's path differs from its frontmatter cadence."
   },
@@ -121,18 +121,25 @@ times out or returns more than 16 MiB, a finding whose code the manifest
 does not list, or one without a board path, gives one failed item for the
 plugin, coded as the call failed (`board::plugin::bad_output` for a
 finding Board refuses), and the other checks still run. Board keeps the
-first 1,000 findings of one check and notes how many it dropped. As any
-call to a built-in plugin does, the call first replaces the board's stale
-copies of the plugin's schemas.
+first 1,000 findings of one check and notes how many it dropped.
 
-The index keeps each check's findings under the plugin's name and version
-and a digest of the path and blob of every entry of its `types`; an
-unchanged digest means no call. A check with no `types`, a scoped check, and
-a check that failed are called every time. A check that reads anything
-beyond its `types`, such as `board log`, can show findings that a change
-outside them made stale, until an entry of its types changes or a cold
-check. A check whose code changes without a new version, as a built-in
-plugin's can, gets a new digest from each Board build.
+`board check` writes nothing to the board. A call to a built-in plugin
+replaces the board's stale copies of the plugin's schemas with a commit, so
+while the board holds a stale or absent copy, `check` does not call that
+plugin's check. It gives one failed item for the plugin instead, coded
+`board::plugin::schema_differs` or `board::plugin::schema_missing`, whose
+hint says to run `board call <plugin>.<capability>`, which replaces the
+copies.
+
+The index keeps each check's findings under the plugin's name and version,
+the commit `HEAD` names, and a digest of the path and blob of every entry
+of its `types`; an unchanged key means no call. `HEAD` is in the key
+because a check may read history, as the loops check reads `board log`,
+and a rewritten commit changes that history while every entry stays the
+same. Any new commit therefore calls each check once more. A check with no
+`types`, a scoped check, and a check that failed are called every time. A
+check whose code changes without a new version, as a built-in plugin's
+can, gets a new digest from each Board build.
 
 ## Finding plugins
 

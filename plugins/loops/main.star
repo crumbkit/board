@@ -169,6 +169,11 @@ def show(input):
         latest = _latest(_runs(), path),
     )
 
+def _findings(held):
+    """Every finding of the loops check, which `check` and `findings` both
+    report: a loop's cadence mismatch, then a run's unknown revision."""
+    return _cadence_mismatches(held) + _unknown_revisions(held)
+
 def _cadence_mismatches(held):
     """A finding for each loop at /loops/<name>/<cadence>.md whose path
     names another cadence than its frontmatter."""
@@ -256,8 +261,29 @@ def _unknown_revisions(held):
         })
     return found
 
+def findings(input):
+    """Each loop whose path names another cadence, and each run that names
+    a revision its loop never had, each with a hint. `board check` calls
+    it."""
+    held, _ = _loops()
+    return {"findings": _findings(held)}
+
 def check(input):
     """Each loop whose path names another cadence, and each run that names
-    a revision its loop never had. `board check` lists them too."""
+    a revision its loop never had."""
     held, _ = _loops()
-    return {"findings": _cadence_mismatches(held) + _unknown_revisions(held)}
+    findings = [
+        {"path": found["path"], "code": found["code"], "message": found["says"]}
+        for found in _findings(held)
+    ]
+    if not findings:
+        return {"clean": True, "findings": []}
+    counts = {}
+    for finding in findings:
+        counts[finding["code"]] = counts.get(finding["code"], 0) + 1
+    refuse(
+        "loops::check::found",
+        "the loops check found %s" % ", ".join(["%d %s" % (counts[code], code) for code in sorted(counts)]),
+        "move a loop to the path of its cadence, or correct its cadence; a run's loop_blob is the blob `board loops show` gave",
+        fields = {"findings": findings},
+    )

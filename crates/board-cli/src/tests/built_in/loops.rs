@@ -408,17 +408,21 @@ fn check_reports_a_loop_whose_path_names_another_cadence_and_passes_one_that_mat
             "loops/plain.md",
             &looped("monthly", "2026-12-15", &json!({})),
         );
+    let refused = board.refusal("loops.check", &[]);
+    assert_eq!(refused["code"], "loops::check::found", "{refused}");
     assert_eq!(
-        board.call("loops.check", &[]),
-        json!({"findings": [{
+        refused["fields"]["findings"],
+        json!([{
             "path": "/loops/review/daily.md",
             "code": "loops::loop::cadence_mismatch",
-            "says": "/loops/review/daily.md names the cadence daily in its path, but its cadence is weekly",
-            "hint": "move the loop to /loops/<name>/weekly.md, or set its cadence to daily",
-        }]})
+            "message": "/loops/review/daily.md names the cadence daily in its path, but its cadence is weekly",
+        }])
     );
     board.delete("loops/review/daily.md");
-    assert_eq!(board.call("loops.check", &[]), json!({"findings": []}));
+    assert_eq!(
+        board.call("loops.check", &[]),
+        json!({"clean": true, "findings": []})
+    );
 }
 
 #[test]
@@ -433,7 +437,7 @@ fn check_passes_a_run_that_read_the_current_or_a_committed_version_and_reports_o
     );
     assert_eq!(
         board.call("loops.check", &[]),
-        json!({"findings": []}),
+        json!({"clean": true, "findings": []}),
         "an uncommitted loop's current blob is a version of it"
     );
     board.committing();
@@ -453,14 +457,15 @@ fn check_passes_a_run_that_read_the_current_or_a_committed_version_and_reports_o
             "loops/a/runs/forged.json",
             &run("/loops/a.md", SOME_BLOB, "2026-12-15T08:00:00Z", &json!({})),
         );
+    let refused = board.refusal("loops.check", &[]);
+    assert_eq!(refused["code"], "loops::check::found", "{refused}");
     assert_eq!(
-        board.call("loops.check", &[]),
-        json!({"findings": [{
+        refused["fields"]["findings"],
+        json!([{
             "path": "/loops/a/runs/forged",
             "code": "loops::run::unknown_revision",
-            "says": format!("/loops/a/runs/forged names the loop blob {SOME_BLOB}, which is no version of /loops/a.md"),
-            "hint": "set the run's loop_blob to the blob `board loops show /loops/a.md` gives",
-        }]})
+            "message": format!("/loops/a/runs/forged names the loop blob {SOME_BLOB}, which is no version of /loops/a.md"),
+        }])
     );
 }
 
@@ -485,7 +490,7 @@ fn check_refuses_to_judge_a_run_s_blob_when_the_loop_s_history_is_cut_short_befo
     board.committing();
     assert_eq!(
         board.call("loops.check", &[]),
-        json!({"findings": []}),
+        json!({"clean": true, "findings": []}),
         "the whole history holds both versions"
     );
     // The commit that wrote the newer version becomes shallow, so the walk
@@ -510,8 +515,9 @@ fn check_refuses_to_judge_a_run_s_blob_when_the_loop_s_history_is_cut_short_befo
     assert_eq!(fields["loop_blob"], older, "{refused}");
 }
 
-#[test]
-fn board_check_lists_a_cadence_mismatch_and_an_unknown_revision_and_exits_1() {
+/// A board that enables loops with one loop whose path names another
+/// cadence and one run that names a blob its loop never had, committed.
+fn found() -> Fixture {
     let board = board();
     board
         .write(
@@ -524,29 +530,85 @@ fn board_check_lists_a_cadence_mismatch_and_an_unknown_revision_and_exits_1() {
             &run("/loops/a.md", SOME_BLOB, "2026-12-15T08:00:00Z", &json!({})),
         );
     board.committing();
+    board
+}
+
+#[test]
+fn loops_check_refuses_with_loops_check_found_and_each_finding_s_message() {
+    let board = found();
+    let shown = board.run(&["loops", "check"]);
+    assert_eq!(shown.code, 1, "{}", text(&shown.stdout));
+    assert_eq!(text(&shown.stdout), "", "{}", text(&shown.stderr));
+    assert_eq!(text(&shown.stderr), LOOPS_CHECK_TEXT);
+    let reported = board.run(&["--json", "loops", "check"]);
+    assert_eq!(reported.code, 1, "{}", text(&reported.stderr));
+    // The refusal names the blob of the plugin's code and the line that
+    // refused, which any edit to main.star moves.
+    let fields = &json(&reported)["fields"];
+    let expected = (LOOPS_CHECK_JSON.replace("{SOME_BLOB}", SOME_BLOB))
+        .replace("{CODE_BLOB}", fields["blob"].as_str().unwrap())
+        .replace("{LINE}", &fields["line"].to_string());
+    assert_eq!(text(&reported.stdout), expected);
+}
+
+/// What `board loops check` prints for [`found`], as it did before
+/// `board check` listed the loops findings.
+const LOOPS_CHECK_TEXT: &str = "\
+error: the loops check found 1 loops::loop::cadence_mismatch, 1 loops::run::unknown_revision
+  help:  move a loop to the path of its cadence, or correct its cadence; a run's loop_blob is the blob `board loops show` gave
+  code:  loops::check::found
+";
+
+/// What `board --json loops check` prints for [`found`], with `{SOME_BLOB}`
+/// for [`SOME_BLOB`], `{CODE_BLOB}` for the blob of main.star and `{LINE}`
+/// for the line of its refusal.
+const LOOPS_CHECK_JSON: &str = r#"{"schema":"board/failure/v1","code":"loops::check::found","message":"the loops check found 1 loops::loop::cadence_mismatch, 1 loops::run::unknown_revision","fields":{"blob":"{CODE_BLOB}","findings":[{"code":"loops::loop::cadence_mismatch","message":"/loops/review/daily.md names the cadence daily in its path, but its cadence is weekly","path":"/loops/review/daily.md"},{"code":"loops::run::unknown_revision","message":"/loops/a/runs/forged names the loop blob {SOME_BLOB}, which is no version of /loops/a.md","path":"/loops/a/runs/forged"}],"line":{LINE},"plugin":"loops","stderr":""},"recovery":{"kind":"hint","text":"move a loop to the path of its cadence, or correct its cadence; a run's loop_blob is the blob `board loops show` gave"}}
+"#;
+
+#[test]
+fn findings_returns_each_finding_with_a_hint_and_refuses_none() {
+    let board = found();
+    assert_eq!(
+        board.call("loops.findings", &[]),
+        json!({"findings": [
+            {
+                "path": "/loops/review/daily.md",
+                "code": "loops::loop::cadence_mismatch",
+                "says": "/loops/review/daily.md names the cadence daily in its path, but its cadence is weekly",
+                "hint": "move the loop to /loops/<name>/weekly.md, or set its cadence to daily",
+            },
+            {
+                "path": "/loops/a/runs/forged",
+                "code": "loops::run::unknown_revision",
+                "says": format!("/loops/a/runs/forged names the loop blob {SOME_BLOB}, which is no version of /loops/a.md"),
+                "hint": "set the run's loop_blob to the blob `board loops show /loops/a.md` gives",
+            },
+        ]})
+    );
+    board.delete("loops/review/daily.md");
+    board.delete("loops/a/runs/forged.json");
+    assert_eq!(board.call("loops.findings", &[]), json!({"findings": []}));
+}
+
+#[test]
+fn board_check_lists_a_cadence_mismatch_and_an_unknown_revision_and_exits_1() {
+    let board = found();
     let output = board.run(&["--json", "check"]);
     assert_eq!(output.code, 1, "{}", text(&output.stdout));
     let report = json(&output);
     assert_eq!(report["schema"], "board/check-report/v3", "{report}");
-    let findings: Vec<(&str, &str, &str)> = (report["data"].as_array().unwrap().iter())
-        .filter(|item| item["kind"] == "finding")
-        .map(|item| {
-            let field = |name: &str| item[name].as_str().unwrap();
-            (field("plugin"), field("code"), field("path"))
-        })
-        .collect();
     assert_eq!(
-        findings,
+        findings(&report),
         [
             (
-                "loops",
-                "loops::loop::cadence_mismatch",
-                "/loops/review/daily.md"
+                "loops".to_owned(),
+                "loops::loop::cadence_mismatch".to_owned(),
+                "/loops/review/daily.md".to_owned()
             ),
             (
-                "loops",
-                "loops::run::unknown_revision",
-                "/loops/a/runs/forged"
+                "loops".to_owned(),
+                "loops::run::unknown_revision".to_owned(),
+                "/loops/a/runs/forged".to_owned()
             ),
         ]
     );
@@ -576,8 +638,93 @@ fn board_check_lists_a_cadence_mismatch_and_an_unknown_revision_and_exits_1() {
     assert_eq!(clean.code, 0, "{}", text(&clean.stdout));
 }
 
+/// The plugin, code and path of each finding in a check report.
+fn findings(report: &Value) -> Vec<(String, String, String)> {
+    (report["data"].as_array().unwrap().iter())
+        .filter(|item| item["kind"] == "finding")
+        .map(|item| {
+            let field = |name: &str| item[name].as_str().unwrap().to_owned();
+            (field("plugin"), field("code"), field("path"))
+        })
+        .collect()
+}
+
 #[test]
-fn check_may_run_300_seconds_for_its_board_logs_and_list_and_show_30() {
+fn board_check_finds_a_run_s_blob_unknown_once_only_the_loop_s_history_changes() {
+    let board = board();
+    board.write("loops/a.md", &looped("weekly", "2026-12-01", &json!({})));
+    board.committing();
+    let older = blob(&board, "/loops/a.md");
+    let longer = json!({"runs_by": "a scheduled task, Mondays"});
+    board
+        .write("loops/a.md", &looped("weekly", "2026-12-15", &longer))
+        .write(
+            "loops/a/runs/old.json",
+            &run("/loops/a.md", &older, "2026-12-01T07:00:00Z", &json!({})),
+        );
+    board.committing();
+    let clean = board.run(&["--json", "check"]);
+    assert_eq!(clean.code, 0, "{}", text(&clean.stdout));
+    assert_eq!(findings(&json(&clean)), []);
+    // The same files, in one commit with no parent: the older version is in
+    // no history now, and every entry's path and blob is unchanged.
+    board.squash();
+    let output = board.run(&["--json", "check"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    assert_eq!(
+        findings(&json(&output)),
+        [(
+            "loops".to_owned(),
+            "loops::run::unknown_revision".to_owned(),
+            "/loops/a/runs/old".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn board_check_reports_a_stale_loops_schema_and_writes_nothing() {
+    let board = board();
+    let copy = ".board/types/loops/loop/v1.schema.json";
+    let (shipped, _) = board.unstamped(copy);
+    let mut old = shipped.clone();
+    old["description"] = json!("An older loop schema.");
+    board
+        .write(copy, &old.to_string())
+        .write("loops/a.md", &looped("weekly", "2026-12-15", &json!({})));
+    board.committing();
+    let commit = board.head();
+    let files = board.status();
+    let output = board.run(&["--json", "check"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    let report = json(&output);
+    let failed: Vec<&Value> = (report["data"].as_array().unwrap().iter())
+        .filter(|item| item["kind"] == "finding")
+        .collect();
+    assert_eq!(failed.len(), 1, "{report}");
+    assert_eq!(failed[0]["plugin"], "loops", "{report}");
+    assert_eq!(
+        failed[0]["code"], "board::plugin::schema_differs",
+        "{report}"
+    );
+    assert_eq!(
+        failed[0]["hint"],
+        "run `board call loops.findings`, which replaces the board's copies of the loops plugin's schemas, then run `board check` again",
+        "{report}"
+    );
+    assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");
+    assert_eq!(board.head(), commit, "check made no commit");
+    assert_eq!(board.status(), files, "check changed no file");
+    assert_eq!(board.read(copy), old.to_string());
+    // The call the hint names replaces the copy, and check then runs the
+    // plugin's check.
+    board.call("loops.findings", &[]);
+    assert_ne!(board.head(), commit);
+    let clean = board.run(&["check"]);
+    assert_eq!(clean.code, 0, "{}", text(&clean.stdout));
+}
+
+#[test]
+fn check_and_findings_may_run_300_seconds_for_their_board_logs_and_list_and_show_30() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/loops");
     let manifest: Value =
         serde_json::from_str(&std::fs::read_to_string(root.join("plugin.json")).unwrap()).unwrap();
@@ -588,6 +735,7 @@ fn check_may_run_300_seconds_for_its_board_logs_and_list_and_show_30() {
         timeouts,
         BTreeMap::from([
             ("check", &json!(300)),
+            ("findings", &json!(300)),
             ("list", &json!(30)),
             ("show", &json!(30))
         ])
