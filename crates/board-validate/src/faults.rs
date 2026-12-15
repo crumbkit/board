@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use board_model::controls_escaped as escaped;
 use serde_json::Value;
 
 use crate::minimal::printed_len;
@@ -44,7 +45,10 @@ const MAX_BRANCH_NAMES: usize = 64;
 const MAX_TYPES: usize = 8;
 
 /// One place a record fails its schema: the JSON pointer of the value at
-/// fault, and what to do about it.
+/// fault, and what to do about it. Both hold the record's and the
+/// schema's text as written, with no escape, so a credential scan reads
+/// each value as the record holds it before any escape can join it to
+/// the character before it; [`Fault::line`] escapes them for printing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fault {
     pub pointer: String,
@@ -55,9 +59,9 @@ impl Fault {
     /// The line a refusal prints for the fault, such as
     /// `at /status: "doing" is not allowed; use one of "open", "done"`.
     /// Every text of the line built from the record or the schema is
-    /// escaped: the pointer by [`place`], and the fix when it is written.
+    /// escaped: the pointer by [`place`], and the fix by [`escaped`].
     pub fn line(&self) -> String {
-        format!("at {}: {}", place(&self.pointer), self.fix)
+        format!("at {}: {}", place(&self.pointer), escaped(&self.fix))
     }
 }
 
@@ -72,35 +76,34 @@ pub struct Faults {
 }
 
 impl Faults {
-    /// The predicate a refusal prints after its subject: the one fault on
-    /// the same line, or a count and each fault on its own line, then `and
-    /// <n> more` for the faults not listed, then the smallest input, in at
-    /// most [`MAX_REFUSAL`] characters. When they would not fit, the
-    /// smallest input goes first and then whole fault lines from the end,
-    /// counted in `and <n> more`. No line is ever cut, so a value a fault
-    /// quotes is printed whole or not at all, and the credential scan that
-    /// runs over the printed refusal sees each value whole. The first fault
-    /// is always printed, even when its line alone is longer than the
-    /// budget.
-    pub fn said(&self) -> String {
+    /// What a refusal prints after its subject, as a first line and the
+    /// lines after it: the one fault on the first line, or a count on the
+    /// first line and each fault on its own line, then `and <n> more` for
+    /// the faults not listed, then the smallest input, in at most
+    /// [`MAX_REFUSAL`] characters. When they would not fit, the smallest
+    /// input goes first and then whole fault lines from the end, counted
+    /// in `and <n> more`. No line is ever cut, so a value a fault quotes
+    /// is printed whole or not at all, and the credential scan that runs
+    /// over the printed refusal sees each value whole. The first fault is
+    /// always printed, even when its line alone is longer than the budget.
+    /// Each line is escaped, so none holds a line break.
+    pub fn lines(&self) -> (String, Vec<String>) {
         let smallest = (self.smallest.as_ref()).map(|value| format!("smallest input: {value}"));
-        let joined = |head: &str, lines: &[String], smallest: Option<&String>| {
-            let mut text = head.to_owned();
-            for line in lines.iter().chain(smallest) {
-                text.push_str("\n  ");
-                text.push_str(line);
-            }
-            text
+        let length = |head: &str, lines: &[String]| {
+            head.chars().count()
+                + (lines.iter())
+                    .map(|line| 3 + line.chars().count())
+                    .sum::<usize>()
         };
         if let [one] = self.listed.as_slice()
             && self.total == 1
         {
             let head = format!("fails its schema {}", one.line());
-            let whole = joined(&head, &[], smallest.as_ref());
-            return if whole.chars().count() <= MAX_REFUSAL {
-                whole
+            let lines: Vec<String> = smallest.into_iter().collect();
+            return if length(&head, &lines) <= MAX_REFUSAL {
+                (head, lines)
             } else {
-                head
+                (head, Vec::new())
             };
         }
         let head = format!("fails its schema in {} places:", self.total);
@@ -112,17 +115,72 @@ impl Faults {
             }
             lines
         };
-        let whole = joined(&head, &with(listed.len()), smallest.as_ref());
-        if whole.chars().count() <= MAX_REFUSAL {
-            return whole;
+        let mut whole = with(listed.len());
+        whole.extend(smallest);
+        if length(&head, &whole) <= MAX_REFUSAL {
+            return (head, whole);
         }
         let mut kept = listed.len();
         loop {
-            let text = joined(&head, &with(kept), None);
-            if kept <= 1 || text.chars().count() <= MAX_REFUSAL {
-                return text;
+            let lines = with(kept);
+            if kept <= 1 || length(&head, &lines) <= MAX_REFUSAL {
+                return (head, lines);
             }
             kept -= 1;
+        }
+    }
+
+    /// [`Faults::lines`] on one line: the first line, then each line after
+    /// it after `; `, as a JSON failure's message and a refused line of a
+    /// batch print it.
+    pub fn said(&self) -> String {
+        let (head, lines) = self.lines();
+        match lines.split_first() {
+            None => head,
+            Some((first, rest)) if head.ends_with(':') => {
+                let mut said = format!("{head} {first}");
+                for line in rest {
+                    said.push_str("; ");
+                    said.push_str(line);
+                }
+                said
+            }
+            Some(_) => {
+                let mut said = head;
+                for line in &lines {
+                    said.push_str("; ");
+                    said.push_str(line);
+                }
+                said
+            }
+        }
+    }
+
+    /// Calls `each` on the record's text in each listed fault, as it is
+    /// written, with no escape: the line `at <pointer>: <fix>`, so a rule
+    /// that needs a property's name before its value, such as
+    /// generic-api-key after `api_key`, sees it, then the pointer alone.
+    /// The fix becomes what the line keeps after `at <pointer>: `. When a
+    /// change cut into the pointer, it is what the line keeps after the
+    /// changed pointer, without the `: ` a change may have taken with it,
+    /// or else the whole line after `at `. So the fix never holds what the
+    /// line's change cut, and repeats no pointer the line already names. A
+    /// credential scan calls it before anything prints the faults.
+    pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
+        for fault in &mut self.listed {
+            let prefix = format!("at {}: ", fault.pointer);
+            let mut line = format!("{prefix}{}", fault.fix);
+            each(&mut line);
+            each(&mut fault.pointer);
+            let after = |pointer: &str| {
+                let rest = line.strip_prefix("at ")?.strip_prefix(pointer)?;
+                Some(rest.trim_start_matches([':', ' ']).to_owned())
+            };
+            fault.fix = match line.strip_prefix(&prefix) {
+                Some(rest) => rest.to_owned(),
+                None => (after(&fault.pointer))
+                    .unwrap_or_else(|| line.strip_prefix("at ").unwrap_or(&line).to_owned()),
+            };
         }
     }
 }
@@ -157,44 +215,51 @@ impl Schema {
     /// The faults of `errors`, every failure of a record, and the first
     /// error in pointer order; `None` when there is none. The faults are
     /// the first [`MAX_FAULTS`] in pointer order, with how many there are
-    /// in all and the smallest input the schema admits.
+    /// in all and the smallest input the schema admits. A fault past the
+    /// first whose pointer is longer than [`MAX_SCHEMA_TEXT`] bytes is
+    /// counted and not listed, so a long key under many faults is printed
+    /// once.
     ///
-    /// Errors are read one at a time and none is kept but the first. Two
-    /// errors are one fault when they share a pointer, a keyword and what
-    /// the keyword names, such as the missing property, so a value that
-    /// many subschemas refuse alike is counted once. Only a fault that is
-    /// among the first [`MAX_FAULTS`] when it is found has its sentence
-    /// written, and a sentence quotes no value past [`MAX_SCHEMA_TEXT`]
-    /// bytes, so the cost of the refusal is bounded by the faults it lists,
-    /// whatever the number of errors or the size of the value.
+    /// Errors are read one at a time and only the first [`MAX_FAULTS`] in
+    /// pointer order are kept, as the validator gives them, which borrow
+    /// the record. Two errors are one fault when they share a pointer, a
+    /// keyword and what the keyword names, such as the missing property,
+    /// so a value that many subschemas refuse alike is counted once. The
+    /// sentences are written once the errors are read, for the faults
+    /// kept, and a sentence quotes no value past [`MAX_SCHEMA_TEXT`]
+    /// bytes, so the cost of the refusal is bounded by the faults it
+    /// lists, whatever the number of errors, their order or the size of
+    /// the value.
     pub(crate) fn faults<'r>(
         &self,
         errors: impl Iterator<Item = ValidationError<'r>>,
     ) -> Option<(ValidationError<'r>, Faults)> {
-        let mut first: Option<(String, ValidationError<'r>)> = None;
         let mut seen: HashSet<u64> = HashSet::new();
-        let mut listed: Vec<Fault> = Vec::with_capacity(MAX_FAULTS + 1);
+        let mut kept: Vec<(String, ValidationError<'r>)> = Vec::with_capacity(MAX_FAULTS + 1);
         for error in errors {
             let pointer = error.instance_path().to_string();
-            if seen.insert(identity(&pointer, error.kind())) {
-                let at = listed.partition_point(|fault| fault.pointer <= pointer);
-                if at < MAX_FAULTS {
-                    let fix = self.fix(&error, &pointer);
-                    listed.insert(
-                        at,
-                        Fault {
-                            pointer: pointer.clone(),
-                            fix,
-                        },
-                    );
-                    listed.truncate(MAX_FAULTS);
-                }
+            if !seen.insert(identity(&pointer, error.kind())) {
+                continue;
             }
-            if first.as_ref().is_none_or(|(least, _)| pointer < *least) {
-                first = Some((pointer, error));
+            // An equal pointer goes after the ones kept, so the first
+            // error at the least pointer stays first.
+            let at = kept.partition_point(|(each, _)| *each <= pointer);
+            if at < MAX_FAULTS {
+                kept.insert(at, (pointer, error));
+                kept.truncate(MAX_FAULTS);
             }
         }
-        let (_, first) = first?;
+        if kept.is_empty() {
+            return None;
+        }
+        let listed = (kept.iter().enumerate())
+            .filter(|(at, (pointer, _))| *at == 0 || pointer.len() <= MAX_SCHEMA_TEXT)
+            .map(|(_, (pointer, error))| Fault {
+                pointer: pointer.clone(),
+                fix: self.fix(error, pointer),
+            })
+            .collect();
+        let (_, first) = kept.swap_remove(0);
         Some((
             first,
             Faults {
@@ -205,13 +270,9 @@ impl Schema {
         ))
     }
 
-    /// What to do about `error`, by its kind.
+    /// What to do about `error`, by its kind, with the record's and the
+    /// schema's text as written.
     fn fix(&self, error: &ValidationError<'_>, pointer: &str) -> String {
-        escaped(&self.unescaped_fix(error, pointer))
-    }
-
-    /// What to do about `error`, with the schema's text as written.
-    fn unescaped_fix(&self, error: &ValidationError<'_>, pointer: &str) -> String {
         // A path past the cap is looked up nowhere, so a fault never reads
         // a long property name more than once.
         let keyword =
@@ -221,7 +282,7 @@ impl Schema {
         match error.kind() {
             ValidationErrorKind::AdditionalProperties { unexpected }
             | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
-                self.unexpected_fix(keyword, pointer, value, unexpected)
+                self.unexpected_fix(keyword, pointer, unexpected)
             }
             ValidationErrorKind::Required { property } => self.required_fix(keyword, property),
             ValidationErrorKind::Enum { options } => {
@@ -274,21 +335,23 @@ impl Schema {
         }
     }
 
-    /// What to do about the properties `unexpected` of `instance`, at
-    /// `pointer`, that the schema at `keyword` does not name. Only the
-    /// record itself, at the root, is named by its type, since the type's
-    /// schema is the one that refused it; a nested object is checked by a
-    /// property's schema, whatever its own `$type` says.
+    /// What to do about the properties `unexpected` of the object at
+    /// `pointer` that the schema at `keyword` does not name. Only the
+    /// object at the root is named by a type, and only by the type its
+    /// schema fixes with a `const` on `$type`, since that schema is the one
+    /// that refused it. The `$type` the record or input holds names no
+    /// type: an input's schema may fix none, and a nested object is checked
+    /// by a property's schema, whatever its own `$type` says.
     fn unexpected_fix(
         &self,
         keyword: Option<&str>,
         pointer: &str,
-        instance: &Value,
         unexpected: &[String],
     ) -> String {
         let (named, all) =
             keyword.map_or_else(|| (Vec::new(), 0), |keyword| self.named_within(keyword));
-        let record_type = (instance.get("$type").and_then(Value::as_str))
+        let record_type = (self.document.pointer("/properties/$type/const"))
+            .and_then(Value::as_str)
             .filter(|record_type| pointer.is_empty() && record_type.len() <= MAX_SCHEMA_TEXT);
         let takes = match record_type {
             Some(record_type) => format!("{record_type} takes"),
@@ -505,25 +568,6 @@ fn sized(value: &Value) -> String {
         Value::Object(members) => format!("an object of {} properties", members.len()),
         other => article(kind_of(other)),
     }
-}
-
-/// `fix` with each control character escaped as Rust's debug format
-/// escapes it, as [`place`] escapes a pointer, so text from a record or a
-/// schema, such as a property name or a description, never starts a line
-/// of its own in a refusal.
-fn escaped(fix: &str) -> String {
-    if !fix.chars().any(char::is_control) {
-        return fix.to_owned();
-    }
-    let mut text = String::with_capacity(fix.len());
-    for character in fix.chars() {
-        if character.is_control() {
-            text.extend(character.escape_debug());
-        } else {
-            text.push(character);
-        }
-    }
-    text
 }
 
 /// What makes two errors at `pointer` one fault: the keyword, and what it

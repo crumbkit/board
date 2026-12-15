@@ -182,9 +182,9 @@ impl SchemaError {
 
 /// A record its schema refuses. The message is a predicate without a
 /// subject: each caller names what failed, such as "the record for /a" or
-/// "the input to capability due", and writes the message after it. An
-/// `Invalid` message with more than one fault, or with a smallest input,
-/// runs over several lines, each after two spaces.
+/// "the input to capability due", and writes the message after it. It is
+/// one line; [`RecordError::lines`] gives an `Invalid` refusal as the
+/// lines text prints.
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
     #[error("{}", faults.said())]
@@ -215,6 +215,34 @@ impl RecordError {
             Self::MalformedReference { .. } => self.to_string(),
         };
         faults::cut(&reason, MAX_REASON)
+    }
+
+    /// The message as a first line and the lines that follow it, each
+    /// escaped, as a refusal prints them in text: for `Invalid`, each fault
+    /// and the smallest input on lines of their own, and for a malformed
+    /// reference, the message alone.
+    pub fn lines(&self) -> (String, Vec<String>) {
+        match self {
+            Self::Invalid { faults, .. } => faults.lines(),
+            Self::MalformedReference { .. } => (self.to_string(), Vec::new()),
+        }
+    }
+
+    /// Calls `each` on the record's text in each fault this refusal lists,
+    /// as it is written, with no escape, as [`Faults::texts`] does, then
+    /// keeps the first fault's pointer as the first listed fault's. A
+    /// credential scan calls it before anything prints the refusal, so no
+    /// escape can join a credential to the character before it.
+    pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
+        if let Self::Invalid {
+            pointer, faults, ..
+        } = self
+        {
+            faults.texts(each);
+            if let Some(first) = faults.listed.first() {
+                pointer.clone_from(&first.pointer);
+            }
+        }
     }
 
     /// The same refusal without the smallest input, for a value that the

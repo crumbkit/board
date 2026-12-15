@@ -7,9 +7,13 @@
   then the smallest input the schema admits, within 1,500 characters.
   Board drops whole lines to fit and never cuts one, so a quoted value is
   printed whole, where the credential scan masks it, or not at all. Text
-  output prints these lines after the `code:` line. The JSON failure keeps
-  `pointer` as the first fault's and adds `faults`, each with its `pointer`
-  and `fix`.
+  output prints these lines after the `error:` line and before `help:`.
+  The JSON failure's message holds the same
+  lines on one line, joined by `; `. The JSON failure keeps `pointer` as
+  the first fault's and adds `faults`, each with its `pointer` and `fix`,
+  both as the record holds them. A fault after the first whose pointer is
+  longer than 1,500 bytes is counted in `and <n> more` and not listed, so
+  a long key under many faults is printed once.
   Board leaves out the smallest input when building it would take more
   than 4,096 schema nodes or it would print longer than 1,500 bytes, so a
   schema whose required `$ref`s fan out, or copy a large `const` many
@@ -21,7 +25,9 @@
   1,500 bytes and lists `enum` values and property names only as far as
   1,500 bytes, then `and <n> more`, and an example value longer than 200
   bytes is shown as `<name>`.
-  A refusal writes a sentence only for the faults it lists, and names a
+  A refusal keeps only the errors it lists while it reads them and writes
+  their sentences once it has read them all, so its time does not depend
+  on the order the validator reports errors in. It names a
   value that prints longer than 1,500 bytes by its type and size, such as
   `a string of 2000000 bytes`, so a schema that makes the validator report
   one large value thousands of times costs about the memory it did
@@ -33,11 +39,27 @@
   a character that needs escaping, such as a newline or a quote. The property names, `$type` and descriptions in its
   sentence are escaped the same way, and values print as JSON. When `board
   put` drops fields before a check that refuses in several lines, its note
-  is a line of its own, and the `smallest input:` line stays JSON.
-- The credential scan reads each schema fault as the line the refusal
-  prints, `at <pointer>: <fix>`, so a key that a rule finds only after a
-  word such as `api_key` is masked in the JSON `faults` too. It also
-  scans each text with every JSON string escape, such as `\n`, `\f` or
+  is a line of its own, and the `smallest input:` line stays JSON. Every
+  other refusal prints its message on one line with each control character
+  escaped, as 0.2.0 did, so no text from a record, an input, a query or a
+  plugin's failure starts a line of its own. A fault names a type in
+  `<type> takes` only at the root and only the type its schema fixes with
+  a `const` on `$type`, never the `$type` an input holds. A required
+  integer whose `exclusiveMinimum` is the largest integer gives no smallest
+  input.
+- The credential scan reads each schema fault as the record holds it,
+  before any escape is written: the line `at <pointer>: <fix>`, so a key
+  that a rule finds only after a word such as `api_key` is masked, and
+  the pointer. An escape such as `\0` for a NUL in a property name can
+  then never join a key to the character before it, however many
+  backslashes come before it. Each refused line of a batch is read so with
+  one gitleaks process. A fault line, and the reason `board check` gives
+  for a degraded record, double each backslash right before an escaped
+  control character, as Rust's debug format writes a backslash, so `\`
+  and a NUL print `\\\0` and a key after them is masked there too. What
+  a run prints is then scanned once more, each string of a JSON document
+  once. That scan also scans each text with every JSON string escape,
+  such as `\n`, `\f` or
   `\u0001`, and with each escape a refusal writes in Rust's debug form,
   `\0` for a NUL and `\u{…}`, as spaces, so a key right after one is
   masked in a refusal and refuses a put.

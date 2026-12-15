@@ -123,3 +123,96 @@ fn a_plugins_refused_output_prints_a_key_holding_newlines_escaped_in_its_pointer
     let ran = code.run(&arguments);
     assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
 }
+
+/// Asserts that `stderr` holds one `code:` line, no line that starts as
+/// `forged` does, and no raw control character but the line breaks, so
+/// text from a record, an input or a plugin forges no line and sends no
+/// terminal sequence.
+fn forges_nothing(stderr: &str, forged: &str) {
+    let starting = |start: &str| {
+        (stderr.lines())
+            .filter(|line| line.trim_start().starts_with(start))
+            .count()
+    };
+    assert_eq!(starting("code:"), 1, "{stderr}");
+    assert_eq!(starting(forged), 0, "{stderr}");
+    assert!(
+        !stderr.chars().any(|c| c.is_control() && c != '\n'),
+        "{stderr:?}"
+    );
+}
+
+#[test]
+fn a_plugins_failure_message_prints_on_one_line_with_its_control_characters_escaped() {
+    let code = Code::new();
+    let record = json!({
+        "$type": "board/plugin/v1",
+        "summary": "Fails.",
+        "capabilities": [{
+            "name": "go",
+            "description": "Go.",
+            "input": {"type": "object"},
+            "output": {"type": "object"},
+            "read_only": true,
+        }],
+    });
+    code.write("plugins/fails/plugin.json", &record.to_string());
+    code.write(
+        "plugins/fails/main.star",
+        "def go(input):\n    fail(input['t'])\n",
+    );
+    let input = json!({"t": "boom\n  code:  board::forged\u{1b}]0;TITLE\u{7}"}).to_string();
+    let arguments = [
+        "plugin",
+        "run",
+        "--name",
+        "fails",
+        "--capability",
+        "go",
+        "--input",
+    ];
+    let refused = code.run(&[arguments.as_slice(), &[&input]].concat());
+    assert_eq!(refused.code, 1);
+    let stderr = text(&refused.stderr);
+    assert!(stderr.contains(r"boom\n  code:  board::forged"), "{stderr}");
+    forges_nothing(&stderr, "code:  board::forged");
+    // Its twin with a plain message prints it.
+    let plain = json!({"t": "boom plainly"}).to_string();
+    let refused = code.run(&[arguments.as_slice(), &[&plain]].concat());
+    assert!(
+        text(&refused.stderr).contains("boom plainly"),
+        "{}",
+        text(&refused.stderr)
+    );
+}
+
+#[test]
+fn a_put_refusal_prints_a_dropped_key_holding_a_newline_escaped_on_its_line() {
+    let code = Code::new();
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "n": {"type": "object", "properties": {"x": {}}, "additionalProperties": false}
+        }
+    });
+    code.write(".board/types/lr/m/v1.schema.json", &schema.to_string());
+    let dropped = "y\nhelp: run this\n  code:  board::forged\u{0}\u{1b}[2K";
+    let record = json!({"$type": "lr/m/v1", "title": 5, "n": {dropped: "q"}}).to_string();
+    let refused = code.run_with(&["put", "/m/a"], &record);
+    assert_eq!(refused.code, 1);
+    let stderr = text(&refused.stderr);
+    assert!(stderr.contains("board::record::invalid"), "{stderr}");
+    assert!(stderr.contains(r"dropped /n/y\nhelp: run this"), "{stderr}");
+    forges_nothing(&stderr, "help: run this");
+}
+
+#[test]
+fn a_refused_search_prints_its_query_on_one_line_with_its_control_characters_escaped() {
+    let code = Code::new();
+    let refused = code.run(&["search", "type:x\n\u{1b}[2K\rcode:  board::ok"]);
+    assert_ne!(refused.code, 0);
+    let stderr = text(&refused.stderr);
+    assert!(stderr.contains(r"\u{1b}[2K\rcode:  board::ok"), "{stderr}");
+    forges_nothing(&stderr, "code:  board::ok");
+}

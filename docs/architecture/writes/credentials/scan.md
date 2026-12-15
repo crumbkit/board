@@ -150,21 +150,34 @@ behind one or two backslashes but not four. The copy has no padding, so
 a token with only some characters escaped reads as one word, and a span
 found in it cuts the bytes of the text it came from, each escape whole.
 
-A schema fault is read as the line its refusal prints, `at <pointer>:
-<fix>`, so a rule that needs the property's name before the value, such
-as generic-api-key after `api_key`, sees both. The fault's `fix` is then
-what the cut line shows after its place, or the whole cut line after
-`at ` when the cut takes in the place, so `fields.faults` never holds what
-the message's line shows as `*`.
+A schema fault is read when its refusal is made, before anything escapes
+it for printing, as the record holds it (`Board::shown_faults`): as the
+line `at <pointer>: <fix>`, so a rule that needs the property's name
+before the value, such as generic-api-key after `api_key`, sees both, and
+as its pointer alone. The fault's `fix` is then what the cut line shows
+after its pointer, or the whole cut line after `at ` when the cut takes in
+the pointer, so `fields.faults` never holds what the line shows as `*`. An
+escape written later, such as `\0` for a NUL in a property name after a
+backslash, cannot join a credential to the character before it, because
+the credential is already cut. A put, `put --batch` (every refused line
+with one gitleaks process), a plugin's input and output and `plugin run`
+read their faults so.
+
+The reason the index keeps for a degraded record, which `board check`
+prints, is the first fault's line, and no scan reads it before it is
+escaped. Each escape of a control character in a fault's line therefore
+doubles the backslashes right before it, as Rust's debug format writes a
+backslash (`board_model::controls_escaped`): `\` and a NUL print `\\\0`,
+which the spaced copy reads as an escaped backslash and then `\0`, so a
+key after them starts a word and is found in the whole-output scan.
 
 The command line does the same for everything a failed run prints, on
 stdout and stderr, whichever command refused, so a value clap quotes from
 `--expect` or `--wait`, a path refused for an empty or `..` segment, a
 missing path, `mount add`'s refusal of a directory that is no repository
 and a plugin's refusal of its input show `*` too. A JSON document is read
-string by string, keys included, and printed again in its layout. An
-object that holds a string `pointer` and a string `fix` is also read as a
-schema fault, as above; every key and value it holds is scanned as well. When
+string by string, keys included, each string once, and printed again in
+its layout. When
 gitleaks cannot run, each word the prefilter `put::credential::prefilter`
 passes shows as `*` instead; the prefilter is a guess and misses shapes
 gitleaks finds, and it never decides whether a write is scanned.

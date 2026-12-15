@@ -288,11 +288,15 @@ impl<'s> Smallest<'s> {
                 Value::String(text)
             }
             "integer" | "number" => {
-                let least = (node.get("minimum").and_then(Value::as_i64))
-                    .or_else(|| {
-                        (node.get("exclusiveMinimum").and_then(Value::as_i64)).map(|n| n + 1)
-                    })
-                    .unwrap_or(0);
+                // An `exclusiveMinimum` of the largest integer leaves none
+                // above it, so there is no smallest input.
+                let least = match node.get("minimum").and_then(Value::as_i64) {
+                    Some(least) => least,
+                    None => match node.get("exclusiveMinimum").and_then(Value::as_i64) {
+                        Some(bound) => bound.checked_add(1)?,
+                        None => 0,
+                    },
+                };
                 self.copied(&Value::from(least))?
             }
             "boolean" => self.copied(&Value::Bool(false))?,

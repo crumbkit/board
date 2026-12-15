@@ -1,6 +1,7 @@
 //! Why `board put` refuses a record, and how its message says so.
 
 use board_model::{Code, Fields, FrontmatterError, JsonError};
+use board_validate::RecordError;
 
 use crate::verdict::Fault;
 
@@ -26,7 +27,7 @@ pub enum Refused {
     AfterDrops {
         refused: Box<Self>,
         /// What the put dropped or kept, each a clause after "; ", or a
-        /// line of its own after a refusal of several lines.
+        /// line of its own in text after a refusal of several lines.
         notes: Vec<String>,
     },
 }
@@ -40,6 +41,15 @@ impl Refused {
             Self::AfterDrops { refused, .. } => refused.code(),
             Self::Empty => Code::JsonParse,
             Self::NotAnObject | Self::NoType => Code::PutInvalid,
+        }
+    }
+
+    /// The schema's refusal this holds, if any.
+    pub(crate) fn record_error_mut(&mut self) -> Option<&mut RecordError> {
+        match self {
+            Self::Fault(Fault::Record(error)) => Some(error),
+            Self::AfterDrops { refused, .. } => refused.record_error_mut(),
+            _ => None,
         }
     }
 
@@ -68,11 +78,27 @@ pub(super) fn said(refused: &Refused) -> String {
     }
 }
 
+/// What a refused record is, after "the record" or its path, as a first
+/// line and the lines text prints after it, when it runs over several: a
+/// schema's refusal of several faults or with a smallest input, then each
+/// note of what the put dropped or kept on a line of its own.
+pub(super) fn said_lines(refused: &Refused) -> Option<(String, Vec<String>)> {
+    match refused {
+        Refused::Fault(Fault::Record(error)) => {
+            let (first, rest) = error.lines();
+            (!rest.is_empty()).then_some((first, rest))
+        }
+        Refused::AfterDrops { refused, notes } => {
+            let (first, mut rest) = said_lines(refused)?;
+            rest.extend(notes.iter().cloned());
+            Some((first, rest))
+        }
+        _ => None,
+    }
+}
+
 /// `said`, what a refused record is, then what it lost or kept before its
-/// check: each note after "; " when `said` is one line, and on a line of
-/// its own after two spaces when it runs over several, so the last line,
-/// such as the smallest input, keeps only what it names.
+/// check, each note after "; ".
 fn lost(said: String, notes: &[String]) -> String {
-    let between = if said.contains('\n') { "\n  " } else { "; " };
-    notes.iter().fold(said, |lost, note| lost + between + note)
+    notes.iter().fold(said, |lost, note| lost + "; " + note)
 }

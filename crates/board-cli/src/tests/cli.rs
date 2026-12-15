@@ -948,7 +948,8 @@ fn a_record_its_schema_refuses_names_the_field_and_why_and_a_valid_one_is_writte
     assert!(
         text(&refused.stderr).starts_with(
             "error: the record for /tasks/a \
-             fails its schema at /title: 5 is an integer; give a string\n  help:  "
+             fails its schema at /title: 5 is an integer; give a string\n  \
+             smallest input: {\"title\":\"<title>\"}\n  help:  "
         ),
         "{}",
         text(&refused.stderr)

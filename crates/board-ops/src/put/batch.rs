@@ -326,6 +326,9 @@ impl Board {
     ) -> Result<Checked, PutError> {
         let mut steps: Vec<(usize, Step)> = Vec::new();
         let mut refusals: Vec<Lined> = Vec::new();
+        // The lines whose check refused them, made into refusals once all
+        // are checked.
+        let mut refused: Vec<(usize, PutError)> = Vec::new();
         let (mut crossings, mut through) = (Vec::new(), Vec::new());
         // Each line checked and the mount it writes through, if any.
         let mut boards: Vec<(usize, Option<LogicalPath>)> = Vec::new();
@@ -369,7 +372,7 @@ impl Board {
                     (None, Some(mount))
                 }
                 Err(error) => {
-                    refusals.push(Lined::new(number, error.code(), &error, error.fields()));
+                    refused.push((number, error));
                     continue;
                 }
             };
@@ -399,6 +402,13 @@ impl Board {
             }
             steps.push((number, item));
         }
+        // Every refused line's faults are shown with one gitleaks process,
+        // before any line's message is written.
+        self.shown_faults((refused.iter_mut()).filter_map(|(_, error)| error.record_error_mut()));
+        refusals.extend(
+            (refused.into_iter())
+                .map(|(number, error)| Lined::new(number, error.code(), &error, error.fields())),
+        );
         refusals.extend(spanning(boards));
         if !refusals.is_empty() {
             refusals.sort_by_key(|refused| refused.line);

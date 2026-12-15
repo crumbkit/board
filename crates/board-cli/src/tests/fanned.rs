@@ -376,8 +376,8 @@ fn helps_are_capped(call: &impl Fn(&[&str], &str) -> Output) {
 }
 
 /// The `--json` refusal of [`oversized`]'s bad input: `b`'s type list is
-/// named by its first 8 entries, not by the integer at its end, and a
-/// schema path through the 7,000-byte name looks up no description.
+/// named by its first 8 entries, not by the integer at its end, and the
+/// fault under the 7,000-byte name is counted and not listed.
 fn json_faults_are_capped(refused: &Output) {
     let failure: Value = serde_json::from_str(&text(&refused.stdout))
         .or_else(|_| serde_json::from_str(&text(&refused.stderr)))
@@ -394,8 +394,11 @@ fn json_faults_are_capped(refused: &Output) {
         fix("/b"),
         format!("\"w\" is a string; give {}", ["a boolean"; 8].join(" or "))
     );
-    assert_eq!(
-        fix(&format!("/o/{}", long_path())),
-        "7 is an integer; give a string"
+    // The fault under the 7,000-byte name is not the first, so it is
+    // counted and not listed, and no listed pointer is that long.
+    let long = format!("/o/{}", long_path());
+    assert!(
+        (faults.iter()).all(|fault| fault["pointer"] != long.as_str()),
+        "{faults:?}"
     );
 }

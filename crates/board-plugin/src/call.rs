@@ -612,6 +612,41 @@ impl CallError {
         }
     }
 
+    /// The schema's refusal of the input or of the plugin's output this
+    /// holds, if any, which a credential scan reads before the refusal is
+    /// made.
+    pub fn record_error_mut(&mut self) -> Option<&mut board_validate::RecordError> {
+        match self {
+            Self::Input { source, .. }
+            | Self::BadOutput {
+                reason: BadOutput::Output { source },
+                ..
+            } => Some(source),
+            _ => None,
+        }
+    }
+
+    /// The refusal as text prints it when it runs over several lines: the
+    /// first line, with what failed, then each line after it.
+    fn lines(&self) -> Option<(String, Vec<String>)> {
+        let (subject, source) = match self {
+            Self::Input {
+                capability, source, ..
+            } => (format!("the input to capability {capability}"), source),
+            Self::BadOutput {
+                plugin,
+                reason: BadOutput::Output { source },
+                ..
+            } => (
+                format!("plugin {plugin} gave a bad answer: its output"),
+                source,
+            ),
+            _ => return None,
+        };
+        let (first, rest) = source.lines();
+        (!rest.is_empty()).then(|| (format!("{subject} {first}"), rest))
+    }
+
     /// This error as Board reports it, with the end of the
     /// plugin's stderr when it ran, also under `stderr` in its fields. The
     /// plugin's own refusal keeps its code and fields, with `plugin` and
@@ -633,7 +668,7 @@ impl CallError {
                 let (code, message) = (failure.code.clone(), failure.message.clone());
                 return Refusal {
                     hint: failure.hint.clone(),
-                    stderr: stderr.cloned(),
+                    stderr: stderr.map(|stderr| stderr.as_slice().into()),
                     ..Refusal::plugin(code, message, fields)
                 };
             }
@@ -705,10 +740,14 @@ impl CallError {
             plugin: first.cloned().or(fields.plugin),
             ..fields
         };
-        Refusal {
+        let refusal = Refusal {
             fields: json,
-            stderr: stderr.cloned(),
+            stderr: stderr.map(|stderr| stderr.as_slice().into()),
             ..Refusal::new(code, self, &hinted)
+        };
+        match self.lines() {
+            Some((first, rest)) => refusal.with_lines(first, rest),
+            None => refusal,
         }
     }
 }

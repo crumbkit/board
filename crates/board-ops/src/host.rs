@@ -192,6 +192,11 @@ pub trait Host {
     /// or its refusal.
     /// A host with nowhere to print it drops it.
     fn warn(&self, _refusal: &Refusal) {}
+    /// Shows as `*` each span of `error`'s faults that the board's
+    /// credential scan finds a credential in, as the board shows the
+    /// faults of a refused put, before a refusal is made of it.
+    /// A host with no board shows them as they are.
+    fn shown_faults(&self, _error: &mut board_validate::RecordError) {}
     /// The checkout of a mounted repository the run started in, when Board
     /// found the board through that mount and reads it at its pin, as
     /// [`crate::Board::started_in`] gives it. A host with no such checkout, such
@@ -294,6 +299,10 @@ pub enum Elsewhere {
 }
 
 impl Host for Hosted<'_> {
+    fn shown_faults(&self, error: &mut board_validate::RecordError) {
+        self.board.shown_faults([error]);
+    }
+
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {
         (self.memo).query(&self.board, self.plugins.cache, sql, limit.0)
     }

@@ -117,9 +117,8 @@ fn functions(shipped: &[&Shipped], code: &Loaded) -> Result<Vec<String>, Box<Ref
 /// The first of `paths` the board holds a file or a record at.
 fn held_any(host: &dyn Host, paths: &[&str]) -> Result<Option<String>, Box<Refusal>> {
     let logical = (paths.iter())
-        .map(|path| super::load::path(path).map_err(|refusal| *refusal))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(Box::new)?;
+        .map(|path| super::load::path(path))
+        .collect::<Result<Vec<_>, _>>()?;
     let read = (host.get_each(&logical)).map_err(|error| Box::new(error.refusal("get")))?;
     for (path, each) in paths.iter().zip(read) {
         match each {
@@ -141,25 +140,30 @@ fn unparsed(name: &str, error: &CodeError) -> Refusal {
     refused(code, error.to_string(), &fields, None)
 }
 
-/// `value` checked against `schema`, or refused with `code`.
+/// `value` checked against `schema`, or refused with `code` as the `what`
+/// it is, such as its input. `shown` shows each credential in the faults,
+/// as `value` holds them, before the refusal is made.
 pub(super) fn admitted(
     schema: &Value,
     value: &Value,
-    code: Code,
-    what: &str,
+    (code, what): (Code, &str),
+    shown: &dyn Fn(&mut board_validate::RecordError),
 ) -> Result<(), Box<Refusal>> {
     let fail = |why: String, faults: &[(&str, Value)]| -> Box<Refusal> {
         refused(code, format!("the {what} {why}"), faults, None).into()
     };
     let compiled = board_validate::Schema::compile(schema.clone())
         .map_err(|error| fail(format!("schema does not compile: {error}"), &[]))?;
-    compiled.validate(value).map_err(|error| {
+    compiled.validate(value).map_err(|mut error| {
+        shown(&mut error);
         // The JSON refusal keeps the first fault's pointer and adds each fault.
         let fields = error.fields().json();
         let named: Vec<(&str, Value)> = (fields.iter())
             .map(|(name, value)| (name.as_str(), value.clone()))
             .collect();
-        fail(error.to_string(), &named)
+        let refusal = fail(error.to_string(), &named);
+        let (first, rest) = error.lines();
+        Box::new(refusal.with_lines(format!("the {what} {first}"), rest))
     })
 }
 
@@ -384,7 +388,13 @@ impl Board {
                 Value::Object(offered.input.clone()),
                 Value::Object(offered.output.clone()),
             );
-            admitted(&input_schema, input, Code::PluginBadInput, "input")?;
+            let shown = |error: &mut _| self.shown_faults([error]);
+            admitted(
+                &input_schema,
+                input,
+                (Code::PluginBadInput, "input"),
+                &shown,
+            )?;
             let checks = super::Offered {
                 output: Some(&output_schema),
                 ..super::Offered::default()

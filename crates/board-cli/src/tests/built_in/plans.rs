@@ -991,6 +991,71 @@ fn a_bad_input_lists_every_fault_and_the_smallest_input_and_its_json_keeps_point
     assert_eq!(asked.code, 0, "{}", text(&asked.stderr));
 }
 
+/// The plan's example of a put refused in three places, as the owner
+/// approved it.
+const PLANNED_PUT: &str = "\
+error: the record for /tasks/fix-the-gate.md fails its schema in 3 places:
+  at its root: drop `priority`; tasks/task/v3 takes $type, after, brief, context, defer, due, ephemeral, from_hour, id, owner, parent, pinned, refs, repeat, reviewed, status, tags, title
+  at /status: \"doing\" is not allowed; use one of \"open\", \"done\", \"dropped\"
+  at /title: 42 is a number; give a string: What the task is, in a line.
+  smallest input: {\"$type\":\"tasks/task/v3\",\"status\":\"open\",\"title\":\"<What the task is, in a line.>\"}
+  help:  change the record to satisfy its schema in `.board/types/`; a refused `board put` names the field that fails
+  code:  board::record::invalid
+";
+
+/// The plan's example of a plugin call refused in two places, as the
+/// owner approved it.
+const PLANNED_CALL: &str = "\
+error: the input to capability ask fails its schema in 2 places:
+  at its root: add `refs`: The records the question concerns, its context first, such as /repos/board or /projects/garden; each must exist.
+  at /question: 7 is a number; give a string: What the owner is asked.
+  smallest input: {\"question\":\"<What the owner is asked.>\",\"refs\":[\"</path of a record>\"]}
+  help:  give the input as the flags that `board call plans.ask -h` lists, or as JSON on stdin that matches the capability's `inputSchema`; `board plugin find --capability ask --json` shows the schema
+  code:  board::plugin::bad_input
+";
+
+/// What each line of a refusal is, in order: its first line whole, then
+/// each later line by its label, such as `at /status:`, `smallest input:`
+/// or `help:`, so two refusals compare by the order of their lines and
+/// not by the words a golden settles.
+fn shape(refusal: &str) -> Vec<String> {
+    let mut lines = refusal.lines();
+    let first = lines.next().unwrap_or_default().to_owned();
+    let labels = lines.map(|line| {
+        let line = line.trim_start();
+        match line.strip_prefix("at ") {
+            Some(rest) => format!("at {}", rest.split(": ").next().unwrap_or_default()),
+            None => line.split(':').next().unwrap_or_default().to_owned(),
+        }
+    });
+    std::iter::once(first).chain(labels).collect()
+}
+
+#[test]
+fn a_refused_put_and_a_refused_call_print_their_lines_in_the_order_of_the_plans_example() {
+    let board = Fixture::enabling(&["plans", "tasks"]);
+    let record = json!({"$type": "tasks/task/v3", "title": 42, "status": "doing", "priority": 1});
+    let put = board.run_with(
+        &["put", "--strict", "/tasks/fix-the-gate.md"],
+        &record.to_string(),
+    );
+    assert_eq!(put.code, 1, "{}", text(&put.stderr));
+    assert_eq!(
+        shape(&text(&put.stderr)),
+        shape(PLANNED_PUT),
+        "{}",
+        text(&put.stderr)
+    );
+    let call = board.run_with(&["call", "plans.ask"], r#"{"question": 7}"#);
+    assert_eq!(call.code, 1, "{}", text(&call.stderr));
+    assert_eq!(
+        shape(&text(&call.stderr)),
+        shape(PLANNED_CALL),
+        "{}",
+        text(&call.stderr)
+    );
+}
+
 #[test]
 fn put_drops_a_decisions_summary_with_a_warning_and_strict_refuses_it() {
     let board = board();

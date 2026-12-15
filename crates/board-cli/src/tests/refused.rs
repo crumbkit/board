@@ -20,7 +20,7 @@ fn refused(json: bool, refusal: &Refusal) -> crate::report::Output {
 #[test]
 fn a_refusal_prints_its_code_message_hint_and_stderr_as_text_and_its_fields_as_json() {
     let refusal = Refusal {
-        stderr: Some(b"Traceback: boom".to_vec()),
+        stderr: Some(b"Traceback: boom"[..].into()),
         ..Refusal::new(
             Code::PluginFailed,
             "plugin tasks exited 1",
@@ -100,7 +100,7 @@ fn a_plugins_refusal_whose_fields_hold_refusals_prints_no_refused_lines() {
         json!([{"line": 1, "code": "tasks::due::past", "message": "past"}, {"line": null}]),
     )]);
     let plugin = Refusal {
-        stderr: Some(b"a log line".to_vec()),
+        stderr: Some(b"a log line"[..].into()),
         ..Refusal::plugin(past(), "the date is past".to_owned(), fields)
     };
     assert_eq!(

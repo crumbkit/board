@@ -221,7 +221,9 @@ fn run_parsed(
         warn(host, Code::PluginPrinted, message);
     }
     if let Some(schema) = offered.output {
-        super::commands::admitted(schema, &finished.output, Code::PluginBadOutput, "output")?;
+        let what = (Code::PluginBadOutput, "output");
+        let shown = |error: &mut _| host.shown_faults(error);
+        super::commands::admitted(schema, &finished.output, what, &shown)?;
     }
     if !finished.writes.is_empty() {
         let name: PluginName = (code.name.parse()).map_err(|_| {

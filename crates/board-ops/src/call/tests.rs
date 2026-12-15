@@ -349,13 +349,13 @@ fn input_the_schema_refuses_is_reported_at_its_pointer() {
         error.to_string(),
         r#"the input to capability due fails its schema at /n: "one" is a string; give an integer"#
             .to_owned()
-            + "\n  smallest input: {\"n\":0}"
+            + "; smallest input: {\"n\":0}"
     );
     assert_eq!(error.refusal().fields["pointer"], "/n");
     let error = fixture.call("tasks.due", "{}").unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the input to capability due fails its schema at its root: add `n`\n  smallest input: {\"n\":0}"
+        "the input to capability due fails its schema at its root: add `n`; smallest input: {\"n\":0}"
     );
     assert!(fixture.call("tasks.due", r#"{"n": 1}"#).is_ok());
 }

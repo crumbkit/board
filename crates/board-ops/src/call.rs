@@ -91,7 +91,7 @@ impl Board {
         }
         let newer = self.schemas_held(&chosen)?;
         let _timed = self.timed("plugin.call");
-        let input = board_plugin::input(&chosen, input);
+        let input = board_plugin::input(&chosen, input).map_err(|error| self.shown_call(error));
         let mut report = match &chosen.origin {
             Origin::Directory(_) if self.repositories().checkout().is_some() => {
                 return Err(CallFailed::AtCheckout {
@@ -115,7 +115,7 @@ impl Board {
                     )
                 });
                 self.trace.borrow_mut().started(spawned.take());
-                report?
+                report.map_err(|error| self.shown_call(error))?
             }
             Origin::BuiltIn { index, .. } => {
                 self.trace.borrow_mut().started(Vec::new());
@@ -124,6 +124,15 @@ impl Board {
         };
         (report.warnings).splice(0..0, (chosen.warnings.into_iter()).chain(newer));
         Ok(report)
+    }
+
+    /// `error`, with the faults of a schema's refusal it holds shown as
+    /// [`Board::shown_faults`] shows them, before its refusal is made.
+    fn shown_call(&self, mut error: CallError) -> CallError {
+        if let Some(record) = error.record_error_mut() {
+            self.shown_faults([record]);
+        }
+        error
     }
 
     /// The warning for each schema `chosen` ships that a newer Board wrote
@@ -205,7 +214,8 @@ impl Board {
             stderr: Vec::new(),
         };
         let output = match self.built_in.0[index].call(&host, capability, input) {
-            Ok(output) => board_plugin::output(chosen, output).map_err(bad)?,
+            Ok(output) => (board_plugin::output(chosen, output))
+                .map_err(|reason| self.shown_call(bad(reason)))?,
             Err(PluginError {
                 code,
                 message,

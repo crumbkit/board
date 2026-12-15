@@ -1091,3 +1091,316 @@ fn a_key_after_a_nul_or_other_debug_escape_in_a_name_is_masked_in_a_plugins_refu
         }
     }
 }
+
+/// Each control character a refusal writes as an escape before a key in a
+/// name: NUL, tab, newline and carriage return.
+const SWEPT: [char; 4] = ['\0', '\t', '\n', '\r'];
+
+/// A Slack bot token that gitleaks's slack-bot-token rule flags, made for
+/// this run.
+fn slack_token() -> String {
+    let digits = b"0123456789";
+    let tail = random(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 24);
+    let (first, second) = (random(digits, 11), random(digits, 12));
+    format!("{}-{first}-{second}-{tail}", ["xo", "xb"].concat())
+}
+
+/// A GitLab token that gitleaks's gitlab-pat rule flags, made for this
+/// run.
+fn gitlab_token() -> String {
+    let tail = random(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+        20,
+    );
+    format!("{}{tail}", ["gl", "pat-"].concat())
+}
+
+/// For each kind of credential, the names an object holds: the credential
+/// after each of [`SWEPT`], each with 0 to 3 backslashes before it, and
+/// the part of each credential that no output may show, after its prefix.
+fn swept_names() -> Vec<(serde_json::Map<String, Value>, Vec<String>)> {
+    let kinds: [fn() -> String; 4] = [aws_key, github_token, slack_token, gitlab_token];
+    (kinds.iter())
+        .map(|made| {
+            let (mut names, mut hidden) = (serde_json::Map::new(), Vec::new());
+            for slashes in 0..=3 {
+                for escaped in SWEPT {
+                    let credential = made();
+                    let name = format!("{}{escaped}{credential}", "\\".repeat(slashes));
+                    names.insert(name, Value::from(1));
+                    hidden.push(credential[8..].to_owned());
+                }
+            }
+            (names, hidden)
+        })
+        .collect()
+}
+
+/// Asserts that a refusal with `wanted` in its code printed `stdout` and
+/// `stderr`, that its text or JSON names the fault at `at`, and that no
+/// part of it holds any of `hidden`.
+fn swept_shows_none(
+    (code, stdout, stderr): (u8, String, String),
+    wanted: &str,
+    hidden: &[String],
+    at: &str,
+) {
+    let shown = format!("{stdout}{stderr}");
+    assert_eq!(code, 1, "{at}: {shown}");
+    assert!(shown.contains(wanted), "{at}: {shown}");
+    assert!(shown.contains("drop `"), "{at}: {shown}");
+    for part in hidden {
+        assert!(!shown.contains(part.as_str()), "{at}: {part}: {shown}");
+        // An installed plugin's bad output names no faults in its JSON.
+        if stdout.trim_start().starts_with('{') && !wanted.ends_with("bad_output") {
+            json_holds_faults_and_no(&stdout, part, at);
+        }
+    }
+}
+
+/// `board <arguments>` in `scenario` as [`scanned_run`] runs it, with
+/// Board's built-in plugins and the plugins installed in `plugins`.
+fn swept_run(
+    scenario: &Scenario,
+    plugins: &Path,
+    arguments: &[&str],
+    stdin: &str,
+) -> (u8, String, String) {
+    let context = crate::config::Context {
+        cache: Some(scenario.workdir().join("../cache")),
+        plugins: Some(plugins.to_path_buf()),
+        environment: board_plugin::Environment {
+            gitleaks: Some(gitleaks()),
+            ..board_plugin::Environment::default()
+        },
+        built_in: board_plugins::BUILT_IN,
+        ..super::context_in(scenario.workdir())
+    };
+    let arguments = std::iter::once(board_model::BINARY_NAME)
+        .chain(arguments.iter().copied())
+        .map(OsString::from);
+    let ran = super::run(
+        arguments,
+        &context,
+        &mut stdin.as_bytes(),
+        &mut super::Ran::default(),
+    );
+    (ran.code, text(&ran.stdout), text(&ran.stderr))
+}
+
+/// A board with `lr/named/v1`, which [`named_schema`] checks, the
+/// Starlark plugins `named`, whose `go` checks its input with
+/// [`named_schema`], and `echoed`, whose `go` checks its output with it,
+/// and tasks enabled; and the folder of installed plugins, holding
+/// `printed`, whose `go` prints the output in its `output.json` and checks
+/// it with [`named_schema`].
+fn swept_board() -> (Scenario, Scenario) {
+    let scenario = uncommitted();
+    let any = serde_json::json!({"type": "object"});
+    scenario
+        .write(
+            ".board/board.json",
+            Item::File(
+                r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["tasks", "printed"]}"#,
+            ),
+        )
+        .write(
+            ".board/types/lr/named/v1.schema.json",
+            Item::File(&named_schema().to_string()),
+        );
+    named_plugin(&scenario, &named_schema(), &any);
+    let echoed = serde_json::json!({
+        "$type": "board/plugin/v1",
+        "summary": "Return names.",
+        "capabilities": [{
+            "name": "go",
+            "description": "Return names.",
+            "input": any,
+            "output": named_schema(),
+            "read_only": true,
+        }],
+        "writes": [],
+    });
+    scenario
+        .write(
+            "plugins/echoed/plugin.json",
+            Item::File(&echoed.to_string()),
+        )
+        .write(
+            "plugins/echoed/main.star",
+            Item::File("def go(input):\n    return input\n"),
+        );
+    let data = Scenario::new();
+    let directory = data.workdir().join("plugins/printed");
+    let manifest = serde_json::json!({
+        "$type": "board/plugin-manifest/v1",
+        "name": "printed",
+        "version": "0.1.0",
+        "description": "Print an output.",
+        "run": ["./run"],
+        "capabilities": [{
+            "name": "go",
+            "description": "Print an output.",
+            "inputSchema": any,
+            "outputSchema": named_schema()
+        }]
+    });
+    let script = format!(
+        "#!/bin/sh\ncat > /dev/null\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": '\ncat '{}/output.json'\nprintf '}}'\n",
+        directory.display()
+    );
+    data.write(
+        "plugins/printed/plugin.json",
+        Item::File(&manifest.to_string()),
+    )
+    .write("plugins/printed/run", Item::Executable(&script));
+    (scenario, data)
+}
+
+#[test]
+fn a_credential_after_backslashes_and_an_escaped_control_character_in_a_name_is_masked_in_every_schema_refusal()
+ {
+    let (scenario, data) = swept_board();
+    let plugins = data.workdir().join("plugins");
+    let run = |arguments: &[&str], stdin: &str| swept_run(&scenario, &plugins, arguments, stdin);
+    for (names, hidden) in swept_names() {
+        let record = serde_json::json!({"$type": "lr/named/v1", "o": names}).to_string();
+        let input = serde_json::json!({"o": names}).to_string();
+        let batch = serde_json::json!({
+            "path": "/n/b",
+            "record": {"$type": "lr/named/v1", "o": names},
+        });
+        let batch = format!("{batch}\n");
+        let mut task = names.clone();
+        task.insert("title".to_owned(), Value::from("a"));
+        let task = Value::Object(task).to_string();
+        data.write("plugins/printed/output.json", Item::File(&input));
+        for json in [false, true] {
+            let with = |arguments: &[&str]| -> Vec<String> {
+                let mut all = if json {
+                    vec!["--json".to_owned()]
+                } else {
+                    Vec::new()
+                };
+                all.extend(arguments.iter().map(|argument| (*argument).to_owned()));
+                all
+            };
+            let ran = |arguments: &[&str], stdin: &str| {
+                let arguments = with(arguments);
+                let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+                run(&arguments, stdin)
+            };
+            let at = |what: &str| format!("{what}, json {json}");
+            let (invalid, input_code) = ("board::record::invalid", "board::plugin::bad_input");
+            let put = ran(&["put", "--strict", "/n/a"], &record);
+            swept_shows_none(put, invalid, &hidden, &at("put"));
+            let batched = ran(&["put", "--strict", "--batch"], &batch);
+            swept_shows_none(batched, invalid, &hidden, &at("put --batch"));
+            let go = |name| {
+                [
+                    "plugin",
+                    "run",
+                    "--name",
+                    name,
+                    "--capability",
+                    "go",
+                    "--input",
+                    &input,
+                ]
+            };
+            let named = ran(&go("named"), "");
+            swept_shows_none(named, input_code, &hidden, &at("plugin run, its input"));
+            let echoed = ran(&go("echoed"), "");
+            let output = "board::plugin::bad_output";
+            swept_shows_none(echoed, output, &hidden, &at("plugin run, its output"));
+            let added = ran(&["call", "tasks.add"], &task);
+            swept_shows_none(added, input_code, &hidden, &at("call tasks.add"));
+            let printed = ran(&["call", "printed.go"], "{}");
+            swept_shows_none(printed, output, &hidden, &at("call printed.go"));
+        }
+        // `board check` gives each record it finds degraded the reason the
+        // index keeps, the first fault on one line.
+        for (at, (name, _)) in names.iter().enumerate() {
+            let one = serde_json::json!({"$type": "lr/named/v1", "o": {name: 1}});
+            scenario.write(&format!("c/{at}.json"), Item::File(&one.to_string()));
+        }
+        for arguments in [
+            &["check", "/c", "--all"][..],
+            &["--json", "check", "/c", "--all"],
+        ] {
+            let (code, stdout, stderr) = run(arguments, "");
+            let shown = format!("{stdout}{stderr}");
+            assert_eq!(code, 1, "{arguments:?}: {shown}");
+            assert_eq!(shown.matches("drop `").count(), names.len(), "{shown}");
+            for part in &hidden {
+                assert!(
+                    !shown.contains(part.as_str()),
+                    "{arguments:?}: {part}: {shown}"
+                );
+            }
+        }
+    }
+    // Its twin with plain names quotes each of them.
+    let plain = serde_json::json!({"$type": "lr/named/v1", "o": {"\\\\\0plainname": 1}});
+    let (_, stdout, stderr) = run(&["put", "--strict", "/n/a"], &plain.to_string());
+    assert!(
+        format!("{stdout}{stderr}").contains("plainname"),
+        "{stdout}{stderr}"
+    );
+}
+
+#[test]
+fn a_put_refused_in_eight_places_under_one_long_key_prints_and_scans_the_key_about_as_often_as_one_fault()
+ {
+    let scenario = uncommitted();
+    let schema = serde_json::json!({
+        "type": "object",
+        "properties": {"$type": {}},
+        "additionalProperties": {"type": "object", "additionalProperties": {"type": "string"}}
+    });
+    scenario.write(
+        ".board/types/lr/k/v1.schema.json",
+        Item::File(&schema.to_string()),
+    );
+    let long = "K".repeat(200_000);
+    let record = |names: &[&str]| {
+        let inner: serde_json::Map<String, Value> = (names.iter())
+            .map(|name| ((*name).to_owned(), Value::from(1)))
+            .collect();
+        serde_json::json!({"$type": "lr/k/v1", long.clone(): inner}).to_string()
+    };
+    let (eight, one) = (
+        record(&["a", "b", "c", "d", "e", "f", "g", "h"]),
+        record(&["a"]),
+    );
+    let timed = |record: &str| {
+        let started = std::time::Instant::now();
+        let ran = scanned_run(&scenario, &["--json", "put", "/k/a"], record);
+        (started.elapsed(), ran)
+    };
+    let (one_took, (code, one_out, _)) = timed(&one);
+    assert_eq!(code, 1, "{one_out}");
+    let (eight_took, (code, eight_out, _)) = timed(&eight);
+    assert_eq!(code, 1, "{eight_out}");
+    let document: Value = serde_json::from_str(eight_out.trim()).unwrap();
+    assert!(
+        document["message"]
+            .as_str()
+            .unwrap()
+            .contains("fails its schema in 8 places"),
+        "{}",
+        &eight_out[..200]
+    );
+    // Main printed the key in the pointer, the message and the record's
+    // echo; the eight faults may add one more copy and no more.
+    assert!(
+        eight_out.len() <= one_out.len() + long.len() + 1_000,
+        "eight faults print {} bytes, one fault {}",
+        eight_out.len(),
+        one_out.len()
+    );
+    assert!(
+        eight_took <= one_took * 2 + std::time::Duration::from_millis(500),
+        "eight faults took {eight_took:?}, one fault {one_took:?}"
+    );
+}

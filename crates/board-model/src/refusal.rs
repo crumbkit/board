@@ -36,7 +36,29 @@ pub struct Refusal {
     /// The end of the stderr of a plugin call or a git transport that ran,
     /// or `None` when none ran. A batch's refused lines are in `fields`
     /// under `refusals`.
-    pub stderr: Option<Vec<u8>>,
+    pub stderr: Option<Box<[u8]>>,
+    /// The refusal as text prints it when it runs over several lines,
+    /// such as a schema refusal that lists each fault, or `None` when text
+    /// prints the message alone. A JSON failure prints the message.
+    pub lines: Option<Box<Lines>>,
+}
+
+/// A refusal as text prints it over several lines: the first line, which
+/// text prints in place of the message, then each line that follows it
+/// before the help. Each line is escaped as it is printed, so none starts
+/// a line of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lines {
+    pub first: String,
+    pub rest: Vec<String>,
+}
+
+impl Lines {
+    /// Calls `each` on every line.
+    pub fn each(&mut self, each: &mut dyn FnMut(&mut String)) {
+        each(&mut self.first);
+        self.rest.iter_mut().for_each(each);
+    }
 }
 
 impl Refusal {
@@ -49,6 +71,7 @@ impl Refusal {
             hint: Some(code.hint(fields)),
             fields: fields.json(),
             stderr: None,
+            lines: None,
         }
     }
 
@@ -62,6 +85,19 @@ impl Refusal {
         }
     }
 
+    /// This refusal printed in text as `first` and then `rest`, each on a
+    /// line of its own, when `rest` holds any line.
+    #[must_use]
+    pub fn with_lines(self, first: String, rest: Vec<String>) -> Self {
+        if rest.is_empty() {
+            return self;
+        }
+        Self {
+            lines: Some(Box::new(Lines { first, rest })),
+            ..self
+        }
+    }
+
     /// A plugin's refusal with its own `code` and `fields`, and no hint.
     pub fn plugin(code: PluginCode, message: String, fields: Map<String, Value>) -> Self {
         Self {
@@ -70,8 +106,38 @@ impl Refusal {
             hint: None,
             fields,
             stderr: None,
+            lines: None,
         }
     }
+}
+
+/// `text` with each control character escaped as Rust's debug format
+/// escapes it, as a fault's pointer is escaped, so text from a record or a
+/// schema, such as a property name or a description, never starts a line
+/// of its own in a refusal. Each backslash right before a control
+/// character is doubled, as Rust's debug format writes a backslash, so a
+/// reader of the text takes each escape as it was written: `\` and a NUL
+/// read `\\\0`, never `\\0`, which reads as an escaped backslash and a
+/// `0`. A credential scan of the printed text, such as the one `board
+/// check` runs, then sees a key after the escape start a word.
+pub fn controls_escaped(text: &str) -> String {
+    if !text.chars().any(char::is_control) {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    // The backslashes of the record's text just written, none an escape's.
+    let mut slashes = 0;
+    for character in text.chars() {
+        if character.is_control() {
+            out.extend(std::iter::repeat_n('\\', slashes));
+            out.extend(character.escape_debug());
+            slashes = 0;
+        } else {
+            slashes = if character == '\\' { slashes + 1 } else { 0 };
+            out.push(character);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

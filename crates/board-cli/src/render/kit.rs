@@ -272,23 +272,25 @@ impl Printer {
             Ok(value) => first_code(value),
             Err(refused) => Some(refused.0.code.as_str().to_owned()),
         };
+        let mut lines = Vec::new();
         let after = match &mut result {
             Err(refused) if !self.json() => {
-                // crumbkit prints the message on one line, so the lines a
-                // schema refusal lists after it follow the code.
-                let lines = (refused.0.message.split_once('\n'))
-                    .map(|(first, rest)| (first.to_owned(), format!("{rest}\n")));
-                let mut after = Vec::new();
-                if let Some((first, rest)) = lines {
-                    refused.0.message = first;
-                    after.extend(rest.into_bytes());
+                // Text prints a refusal of several lines as its first line,
+                // which crumbkit escapes as it escapes any message, then
+                // each line after it, escaped here, before the help.
+                if let Some(text) = refused.0.lines.take() {
+                    refused.0.message = text.first;
+                    lines = text.rest;
                 }
-                after.extend(text_only(&refused.0));
-                after
+                text_only(&refused.0)
             }
             _ => Vec::new(),
         };
-        self.emit(document, result, error, after)
+        let mut output = self.emit(document, result, error, after);
+        if !lines.is_empty() {
+            output.stderr = with_lines(&output.stderr, &lines);
+        }
+        output
     }
 
     /// `result` of one of crumbkit's own commands, such as `commands list`,
@@ -329,6 +331,36 @@ impl Printer {
             error,
         }
     }
+}
+
+/// `stderr`, crumbkit's text of a refusal, with each of `lines` on a line
+/// of its own after its `error:` line, two spaces in, and each control
+/// character escaped as [`board_model::controls_escaped`] escapes a fault, so no
+/// line holds a line break or a terminal control sequence, and no escape
+/// reads as part of the backslashes before it.
+fn with_lines(stderr: &[u8], lines: &[String]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(stderr);
+    // The `error:` line starts the text or follows a line break; a warning
+    // before it is one line, with any `error:` it quotes inside it.
+    let start = if text.starts_with("error:") {
+        Some(0)
+    } else {
+        text.find("\nerror:").map(|at| at + 1)
+    };
+    let end = start
+        .and_then(|at| text[at..].find('\n').map(|end| at + end + 1))
+        .unwrap_or(text.len());
+    let mut out = text[..end].to_owned();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    for line in lines {
+        out.push_str("  ");
+        out.push_str(&board_model::controls_escaped(line));
+        out.push('\n');
+    }
+    out.push_str(&text[end..]);
+    out.into_bytes()
 }
 
 /// What a refusal's text adds after crumbkit's: each refused line of a

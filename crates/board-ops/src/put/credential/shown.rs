@@ -171,9 +171,9 @@ pub(crate) fn field_texts(fields: &mut Fields, each: &mut dyn FnMut(&mut String)
         }
     }
     fields.nearest.iter_mut().for_each(&mut *each);
-    for fault in &mut fields.faults {
-        fault_texts(&mut fault.pointer, &mut fault.fix, each);
-    }
+    // A schema's faults were shown as the record holds them when the
+    // refusal was made (`Board::shown_faults`), so each is read once, as
+    // any text of the output is.
     let texts = [
         &mut fields.pointer,
         &mut fields.schema,
@@ -192,27 +192,6 @@ pub(crate) fn field_texts(fields: &mut Fields, each: &mut dyn FnMut(&mut String)
     for lined in &mut fields.refusals {
         lined_texts(lined, each);
     }
-}
-
-/// Calls `each` on a schema fault as the line a refusal prints, `at
-/// <pointer>: <fix>`, so a gitleaks rule that needs the property's name
-/// before a value, such as generic-api-key after `api_key`, sees it, and
-/// then on its pointer alone. The fix becomes what the line shows after
-/// its place, or the whole line after `at ` when a span cut into the
-/// place, so the fix never holds what the line's redaction cut.
-pub(crate) fn fault_texts(
-    pointer: &mut String,
-    fix: &mut String,
-    each: &mut dyn FnMut(&mut String),
-) {
-    let prefix = format!("at {}: ", board_validate::place(pointer));
-    let mut line = format!("{prefix}{fix}");
-    each(&mut line);
-    each(pointer);
-    *fix = match line.strip_prefix(&prefix) {
-        Some(rest) => rest.to_owned(),
-        None => line.strip_prefix("at ").unwrap_or(&line).to_owned(),
-    };
 }
 
 /// Calls `each` on a batch line's message and every text of its fields.
@@ -317,37 +296,16 @@ fn printed(bytes: &[u8]) -> Vec<Printed> {
     parts
 }
 
-/// Calls `each` on every string of `value`, keys included, whatever the
-/// shape of the object that holds it. An object holding a string `pointer`
-/// and a string `fix` is a schema fault: its `pointer` and `fix` are read
-/// as [`fault_texts`] reads them, and every key, theirs included, and
-/// every other member is read as any is.
+/// Calls `each` on every string of `value`, keys included.
 fn value_texts(value: &mut Value, each: &mut dyn FnMut(&mut String)) {
     match value {
         Value::String(text) => each(text),
         Value::Array(items) => items.iter_mut().for_each(|item| value_texts(item, each)),
         Value::Object(members) => {
-            let fault = matches!(
-                (members.get("pointer"), members.get("fix")),
-                (Some(Value::String(_)), Some(Value::String(_)))
-            );
-            for (key, mut member) in std::mem::take(members) {
-                let read = fault && (key == "pointer" || key == "fix");
-                let mut shown = key.clone();
-                each(&mut shown);
-                if !read {
-                    value_texts(&mut member, each);
-                }
-                members.insert(if read { key } else { shown }, member);
-            }
-            if fault
-                && let (Some(Value::String(pointer)), Some(Value::String(fix))) =
-                    (members.get("pointer"), members.get("fix"))
-            {
-                let (mut pointer, mut fix) = (pointer.clone(), fix.clone());
-                fault_texts(&mut pointer, &mut fix, each);
-                members.insert("pointer".to_owned(), Value::String(pointer));
-                members.insert("fix".to_owned(), Value::String(fix));
+            for (mut key, mut member) in std::mem::take(members) {
+                each(&mut key);
+                value_texts(&mut member, each);
+                members.insert(key, member);
             }
         }
         _ => {}

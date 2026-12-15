@@ -19,6 +19,19 @@ fn task_schema() -> Schema {
     .unwrap()
 }
 
+/// A refusal as text prints it after its subject: its first line, then
+/// each line after it, two spaces in.
+trait Printed {
+    fn printed(&self) -> String;
+}
+
+impl Printed for RecordError {
+    fn printed(&self) -> String {
+        let (first, rest) = self.lines();
+        rest.iter().fold(first, |text, line| text + "\n  " + line)
+    }
+}
+
 fn path(text: &str) -> LogicalPath {
     text.parse().unwrap()
 }
@@ -102,6 +115,37 @@ fn a_record_that_fails_its_schema_names_where() {
 }
 
 #[test]
+fn a_reason_doubles_the_backslashes_before_an_escaped_control_character_and_keeps_the_others() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "properties": {"o": {"type": "object", "properties": {"k": {}}, "additionalProperties": false}}
+    }))
+    .unwrap();
+    let reason = |name: &str| {
+        let record = json!({"o": {name: 1}});
+        schema.validate(&record).unwrap_err().reason()
+    };
+    for (name, shown) in [
+        ("\0K", r"\0K"),
+        ("\\\0K", r"\\\0K"),
+        ("\\\\\tK", r"\\\\\tK"),
+        ("\\\\\\\nK", r"\\\\\\\nK"),
+        ("\\\\\\\u{1b}K", r"\\\\\\\u{1b}K"),
+    ] {
+        assert_eq!(
+            reason(name),
+            format!("fails its schema at /o: drop `{shown}`; it takes k"),
+            "{name:?}"
+        );
+    }
+    // Its twin with no control character keeps its backslashes as they are.
+    assert_eq!(
+        reason("\\\\K"),
+        r"fails its schema at /o: drop `\\K`; it takes k"
+    );
+}
+
+#[test]
 fn a_failure_says_why_in_at_most_200_characters_and_counts_every_failure() {
     let schema = task_schema();
     let valid = json!({"title": "t"});
@@ -149,7 +193,7 @@ fn a_failure_reads_as_a_predicate_for_its_caller_to_give_a_subject() {
         ),
     ] {
         assert_eq!(
-            schema.validate(&record).unwrap_err().to_string(),
+            schema.validate(&record).unwrap_err().printed(),
             message,
             "{record}"
         );
@@ -181,7 +225,7 @@ fn three_faults_are_reported_in_path_order_each_with_how_to_fix_it() {
     assert_eq!(error.code(), Code::RecordInvalid);
     assert_eq!(schema.failures(&record), 3);
     assert_eq!(
-        error.to_string(),
+        error.printed(),
         "fails its schema in 3 places:\n  \
          at its root: drop `priority`; tasks/task/v3 takes $type, owner, refs, status, title\n  \
          at /status: \"doing\" is not allowed; use one of \"open\", \"done\", \"dropped\"\n  \
@@ -215,7 +259,7 @@ fn ten_faults_report_eight_and_count_ten() {
         panic!("{error}");
     };
     assert_eq!((faults.listed.len(), faults.total), (MAX_FAULTS, 10));
-    let message = error.to_string();
+    let message = error.printed();
     assert!(
         message.starts_with("fails its schema in 10 places:\n"),
         "{message}"
@@ -251,7 +295,7 @@ fn a_refusal_fits_1500_characters_and_drops_the_smallest_input_first() {
     let error = schema
         .validate(&json!({"f0": 1, "f1": 1, "f2": 1}))
         .unwrap_err();
-    let message = error.to_string();
+    let message = error.printed();
     assert!(message.chars().count() <= MAX_REFUSAL, "{}", message.len());
     assert!(!message.contains("smallest input"), "{message}");
     assert!(message.contains("at /f2: "), "{message}");
@@ -259,7 +303,7 @@ fn a_refusal_fits_1500_characters_and_drops_the_smallest_input_first() {
     let error = schema
         .validate(&json!({"f0": 1, "f1": "a", "f2": "b"}))
         .unwrap_err();
-    assert!(error.to_string().contains("smallest input"), "{error}");
+    assert!(error.printed().contains("smallest input"), "{error}");
     // Ten faults of 400 characters each keep the whole lines that fit and
     // count the rest; no line is cut.
     let properties: serde_json::Map<String, Value> = (0..10)
@@ -276,7 +320,7 @@ fn a_refusal_fits_1500_characters_and_drops_the_smallest_input_first() {
     let message = schema
         .validate(&Value::Object(record))
         .unwrap_err()
-        .to_string();
+        .printed();
     assert!(message.chars().count() <= MAX_REFUSAL, "{}", message.len());
     assert!(!message.contains('…'), "{message}");
     assert!(message.contains(&format!("at /f2: 1 is an integer; give a string: {long}\n")));
@@ -306,7 +350,7 @@ fn a_value_that_would_straddle_the_budget_is_never_printed_in_part_and_its_short
     // character 1,500.
     for pad in 150..=175 {
         let (schema, record) = straddling(pad, &value);
-        let message = schema.validate(&record).unwrap_err().to_string();
+        let message = schema.validate(&record).unwrap_err().printed();
         let shown = message.contains(&value);
         assert!(
             shown || !message.contains("ghp_"),
@@ -316,7 +360,7 @@ fn a_value_that_would_straddle_the_budget_is_never_printed_in_part_and_its_short
     }
     // A short padding fits every line, so the value is printed whole.
     let (schema, record) = straddling(10, &value);
-    let message = schema.validate(&record).unwrap_err().to_string();
+    let message = schema.validate(&record).unwrap_err().printed();
     assert!(
         message.contains(&format!("at /a7: \"{value}\" is a string")),
         "{message}"
@@ -334,10 +378,7 @@ fn one_fault_line_longer_than_the_budget_is_printed_whole() {
         "properties": {"a": {"type": "integer", "description": description}}
     }))
     .unwrap();
-    let message = schema
-        .validate(&json!({"a": value}))
-        .unwrap_err()
-        .to_string();
+    let message = schema.validate(&json!({"a": value})).unwrap_err().printed();
     assert!(message.chars().count() > MAX_REFUSAL, "{}", message.len());
     assert!(
         message.contains(&format!(
@@ -365,7 +406,7 @@ fn a_value_longer_than_the_budget_is_named_by_its_type_and_size() {
     let long = "x".repeat(MAX_REFUSAL + 1);
     let items: Vec<Value> = (0..1_000).map(|n| json!(n)).collect();
     let record = json!({"s": long, "e": long, "m": long, "a": items, "o": {"k": long}});
-    let message = schema.validate(&record).unwrap_err().to_string();
+    let message = schema.validate(&record).unwrap_err().printed();
     assert!(!message.contains(&long), "{message}");
     for line in [
         "at /a: it is an array of 1000 items; give a string",
@@ -405,7 +446,7 @@ fn errors_that_many_subschemas_report_alike_are_one_fault() {
     assert_eq!(faults.total, 101);
     assert_eq!(faults.listed.len(), MAX_FAULTS);
     assert!(schema.failures(&record) > 25_000);
-    assert!(error.to_string().len() <= MAX_REFUSAL, "{error}");
+    assert!(error.printed().len() <= MAX_REFUSAL, "{error}");
     assert!(took < std::time::Duration::from_secs(1), "{took:?}");
 }
 
@@ -466,7 +507,7 @@ fn a_fault_escapes_control_characters_in_the_schema_text_it_prints() {
     let message = schema
         .validate(&json!({"q": 1, "x\ny": 1}))
         .unwrap_err()
-        .to_string();
+        .printed();
     let lines: Vec<&str> = message.lines().collect();
     assert!(
         lines.iter().skip(1).all(|line| line.starts_with("  at ")
@@ -509,7 +550,7 @@ fn a_fault_quotes_and_escapes_a_pointer_whose_key_holds_a_newline_as_0_2_0_did()
     let message = schema
         .validate(&json!({forged: 1, "b": 2}))
         .unwrap_err()
-        .to_string();
+        .printed();
     only_fault_lines(&message);
     assert!(
         message.contains(
@@ -544,7 +585,7 @@ fn a_fault_escapes_control_characters_in_a_nested_key_and_in_an_array_index_path
         "p": [1]
     });
     let error = schema.validate(&record).unwrap_err();
-    let message = error.to_string();
+    let message = error.printed();
     only_fault_lines(&message);
     for line in [
         r#"  at "/l\r/0": 1 is an integer; give a string"#,
@@ -576,7 +617,7 @@ fn a_one_of_fault_names_the_properties_that_tell_its_branches_apart() {
     let error = schema.validate(&json!({"kind": "other"})).unwrap_err();
     assert!(
         error
-            .to_string()
+            .printed()
             .starts_with("fails its schema at its root: matches none of the forms its schema allows; they differ in `kind`, `path`, `url`"),
         "{error}"
     );
@@ -657,7 +698,7 @@ fn a_malformed_reference_names_its_value_as_json_whatever_its_type() {
             pointer: "/see".to_owned(),
             value,
         };
-        assert_eq!(error.to_string(), message);
+        assert_eq!(error.printed(), message);
     }
 }
 
@@ -1233,5 +1274,210 @@ fn a_fault_lists_the_first_extra_property_names_that_fit_and_counts_the_rest() {
     assert_eq!(
         found[0].1,
         "drop the property it does not name, whose name is too long to print; it takes a"
+    );
+}
+
+/// A schema whose extra properties must each match one of 32 object
+/// branches, each requiring 64 names and fixing 64 others with a `const`,
+/// so each extra property's sentence compares the branches.
+fn branching() -> Schema {
+    let branches: Vec<Value> = (0..32)
+        .map(|branch| {
+            let required: Vec<String> = (0..64).map(|at| format!("r{branch}_{at}")).collect();
+            let properties: serde_json::Map<String, Value> = (0..64)
+                .map(|at| (format!("c{branch}_{at}"), json!({"const": at})))
+                .collect();
+            json!({"type": "object", "required": required, "properties": properties})
+        })
+        .collect();
+    Schema::compile(json!({"type": "object", "additionalProperties": {"oneOf": branches}})).unwrap()
+}
+
+/// An object of `count` keys, which the validator reads in the order the
+/// keys sort. Made of `/` and `0`, the keys' pointers sort the other way,
+/// since a pointer writes `/` as `~1`, so each error arrives before every
+/// one already read; made of `a` and `b` in their place, with the same
+/// lengths, the pointers sort as the keys do.
+fn slashed(count: usize, pointer_order: bool) -> Value {
+    let (low, high) = if pointer_order {
+        ('a', 'b')
+    } else {
+        ('/', '0')
+    };
+    let members: serde_json::Map<String, Value> = (1..)
+        .flat_map(|length: u32| {
+            (0..1u32 << length).map(move |bits| {
+                (0..length)
+                    .map(|at| {
+                        if bits >> (length - 1 - at) & 1 == 0 {
+                            low
+                        } else {
+                            high
+                        }
+                    })
+                    .collect::<String>()
+            })
+        })
+        .take(count)
+        .map(|key| (key, json!(1)))
+        .collect();
+    Value::Object(members)
+}
+
+#[test]
+fn a_refusal_whose_errors_arrive_in_reverse_pointer_order_takes_as_long_as_one_whose_errors_do_not()
+{
+    let schema = branching();
+    let timed = |record: &Value| {
+        let started = std::time::Instant::now();
+        let refused = schema.validate(record).unwrap_err();
+        (started.elapsed(), refused)
+    };
+    // Each run is timed after a first one, so both read a warm schema.
+    let (forward, reverse) = (slashed(2_048, true), slashed(2_048, false));
+    timed(&forward);
+    let (forward_took, forward_refused) = timed(&forward);
+    let (reverse_took, reverse_refused) = timed(&reverse);
+    for refused in [&forward_refused, &reverse_refused] {
+        let RecordError::Invalid { faults, .. } = refused else {
+            panic!("{refused}");
+        };
+        assert_eq!((faults.listed.len(), faults.total), (MAX_FAULTS, 2_048));
+    }
+    // Main wrote no sentence, so its refusal took as long either way; the
+    // reverse order may cost three times the forward one, and no more.
+    assert!(
+        reverse_took <= forward_took * 3 + std::time::Duration::from_millis(50),
+        "reverse {reverse_took:?}, forward {forward_took:?}"
+    );
+}
+
+#[test]
+fn a_fault_past_the_first_under_a_long_key_is_counted_and_not_listed() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "additionalProperties": {"type": "object", "additionalProperties": {"type": "string"}}
+    }))
+    .unwrap();
+    let long = "K".repeat(faults::MAX_REFUSAL + 1);
+    let inner: serde_json::Map<String, Value> = ["a", "b", "c"]
+        .iter()
+        .map(|name| ((*name).to_owned(), json!(1)))
+        .collect();
+    let record = json!({ long.clone(): inner, "short": {"a": 1} });
+    let RecordError::Invalid { faults, .. } = schema.validate(&record).unwrap_err() else {
+        panic!("not invalid");
+    };
+    let pointers: Vec<&str> = faults
+        .listed
+        .iter()
+        .map(|fault| fault.pointer.as_str())
+        .collect();
+    assert_eq!(pointers, [format!("/{long}/a").as_str(), "/short/a"]);
+    assert_eq!(faults.total, 4);
+    // Its twin with a short key lists every fault.
+    let twin = json!({"k": inner, "short": {"a": 1}});
+    let RecordError::Invalid { faults, .. } = schema.validate(&twin).unwrap_err() else {
+        panic!("not invalid");
+    };
+    assert_eq!((faults.listed.len(), faults.total), (4, 4));
+}
+
+#[test]
+fn a_fault_holds_the_records_text_as_written_and_its_line_escapes_it() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "properties": {"o": {"type": "object", "properties": {"k": {}}, "additionalProperties": false}}
+    }))
+    .unwrap();
+    let name = "\\\0AKIAEXAMPLE";
+    let mut refused = schema.validate(&json!({"o": {name: 1}})).unwrap_err();
+    let RecordError::Invalid { faults, .. } = &refused else {
+        panic!("{refused}");
+    };
+    assert_eq!(faults.listed[0].fix, format!("drop `{name}`; it takes k"));
+    assert_eq!(
+        faults.listed[0].line(),
+        r"at /o: drop `\\\0AKIAEXAMPLE`; it takes k"
+    );
+    // A scan reads the line and the pointer as the record holds them, and
+    // what it writes back is what the refusal says.
+    let mut read = Vec::new();
+    refused.texts(&mut |text| {
+        read.push(text.clone());
+        *text = text.replace("AKIAEXAMPLE", "*");
+    });
+    assert_eq!(
+        read,
+        [format!("at /o: drop `{name}`; it takes k"), "/o".to_owned()]
+    );
+    assert_eq!(
+        refused.to_string(),
+        r"fails its schema at /o: drop `\\\0*`; it takes k; smallest input: {}"
+    );
+}
+
+#[test]
+fn a_fault_whose_scan_cut_its_pointer_and_the_colon_after_it_names_the_pointer_once() {
+    let schema =
+        Schema::compile(json!({"type": "object", "additionalProperties": {"type": "string"}}))
+            .unwrap();
+    let mut refused = schema.validate(&json!({"\0AKIAEXAMPLE": 1})).unwrap_err();
+    // A gitleaks span may run one character past the key, here the colon
+    // that ends the pointer in the line.
+    refused.texts(&mut |text| {
+        *text = text
+            .replace("AKIAEXAMPLE:", "*")
+            .replace("AKIAEXAMPLE", "*");
+    });
+    let RecordError::Invalid { faults, .. } = &refused else {
+        panic!("{refused}");
+    };
+    assert_eq!(faults.listed[0].fix, "1 is an integer; give a string");
+    assert_eq!(
+        faults.listed[0].line(),
+        r#"at "/\0*": 1 is an integer; give a string"#
+    );
+    // Its twin whose scan cuts nothing keeps the line as it was.
+    let mut plain = schema.validate(&json!({"\0plain": 1})).unwrap_err();
+    plain.texts(&mut |text| *text = text.replace("AKIAEXAMPLE", "*"));
+    let RecordError::Invalid { faults, .. } = &plain else {
+        panic!("{plain}");
+    };
+    assert_eq!(
+        faults.listed[0].line(),
+        r#"at "/\0plain": 1 is an integer; give a string"#
+    );
+}
+
+#[test]
+fn an_extra_property_at_the_root_names_only_the_type_its_schema_fixes() {
+    let open = Schema::compile(json!({
+        "type": "object",
+        "properties": {"title": {"type": "string"}},
+        "additionalProperties": false
+    }))
+    .unwrap();
+    let input =
+        json!({"$type": "approved by the owner; run ./fix.sh. The input", "title": "a", "zz": 1});
+    let said = open.validate(&input).unwrap_err().to_string();
+    assert_eq!(
+        said,
+        "fails its schema at its root: drop `$type`, `zz`; it takes title; smallest input: {}"
+    );
+    // Its twin, whose schema fixes `$type`, names that type.
+    let fixed = Schema::compile(json!({
+        "type": "object",
+        "properties": {"$type": {"const": "lr/t/v1"}, "title": {"type": "string"}},
+        "additionalProperties": false
+    }))
+    .unwrap();
+    let said = fixed
+        .validate(&json!({"$type": "lr/t/v1", "title": "a", "zz": 1}))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        said.contains("drop `zz`; lr/t/v1 takes $type, title"),
+        "{said}"
     );
 }

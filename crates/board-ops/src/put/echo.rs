@@ -5,6 +5,7 @@
 
 use board_model::{Code, Fields, Refusal};
 
+use super::refused::said_lines;
 use super::{PutError, credential, remove};
 use crate::board::Board;
 
@@ -20,9 +21,32 @@ pub struct Redacted {
     pub message: String,
     pub hint: Option<String>,
     pub fields: Fields,
+    /// The refusal as text prints it when it runs over several lines.
+    pub lines: Option<Box<board_model::Lines>>,
 }
 
 impl PutError {
+    /// The refusal as text prints it when it runs over several lines, as
+    /// [`board_model::Refusal::lines`] holds it: the record's first line with its path,
+    /// then each line after it.
+    pub(crate) fn lines(&self) -> Option<(String, Vec<String>)> {
+        let (subject, refused) = match self {
+            Self::Record { path, refused } => (format!("the record for {path}"), refused),
+            Self::Unplaced { refused } => ("the record".to_owned(), refused),
+            _ => return None,
+        };
+        let (first, rest) = said_lines(refused)?;
+        Some((format!("{subject} {first}"), rest))
+    }
+
+    /// The schema's refusal of the record this refuses, if any.
+    pub(crate) fn record_error_mut(&mut self) -> Option<&mut board_validate::RecordError> {
+        match self {
+            Self::Record { refused, .. } | Self::Unplaced { refused } => refused.record_error_mut(),
+            _ => None,
+        }
+    }
+
     /// The refusal. A board's put returns its errors through
     /// `Board::echoless`, and the command line shows every refusal it
     /// prints the same way, so no refusal echoes a credential.
@@ -41,7 +65,8 @@ impl PutError {
                     "remove the credential from the path, the commit message (such as rm's -m) or --bulk's reason, and run the command again",
                 ),
             Self::Redacted(shown) => {
-                let refusal = Refusal::new(shown.code, &shown.message, &shown.fields);
+                let mut refusal = Refusal::new(shown.code, &shown.message, &shown.fields);
+                refusal.lines.clone_from(&shown.lines);
                 match &shown.hint {
                     Some(hint) => refusal.with_hint(hint.clone()),
                     None => refusal,
@@ -52,7 +77,13 @@ impl PutError {
             {
                 Refusal::new(self.code(), self, &self.fields()).with_hint(CREDENTIAL_LINES)
             }
-            _ => Refusal::new(self.code(), self, &self.fields()),
+            _ => {
+                let refusal = Refusal::new(self.code(), self, &self.fields());
+                match self.lines() {
+                    Some((first, rest)) => refusal.with_lines(first, rest),
+                    None => refusal,
+                }
+            }
         }
     }
 }
@@ -74,7 +105,7 @@ impl Board {
                 });
                 PutError::Batch { code, refusals }
             }
-            error @ (PutError::Record { .. }
+            mut error @ (PutError::Record { .. }
             | PutError::Unplaced { .. }
             | PutError::Line { .. }
             | PutError::Type(_)
@@ -87,12 +118,21 @@ impl Board {
             | PutError::TooDeep { .. }
             | PutError::NameTaken { .. }
             | PutError::Credential(_)) => {
+                // A schema's faults are shown first, as the record holds
+                // them, before any escape is written into the message.
+                if let Some(record) = error.record_error_mut() {
+                    self.shown_faults([record]);
+                }
                 let (mut echoed, mut fields) = (error.echoed(), error.fields());
                 let mut display = error.to_string();
+                let mut lines = echoed.lines.clone();
                 let changed = self.redacting(&mut |each| {
                     each(&mut display);
                     credential::refusal_texts(&mut echoed, each);
                     credential::field_texts(&mut fields, each);
+                    if let Some(lines) = &mut lines {
+                        lines.each(each);
+                    }
                 });
                 if !changed {
                     return error;
@@ -107,9 +147,31 @@ impl Board {
                     message,
                     hint: echoed.hint,
                     fields,
+                    lines,
                 }))
             }
             error => error,
         }
+    }
+
+    /// Shows as `*` each span of the faults of `errors` that gitleaks finds
+    /// a credential in, with one gitleaks process, reading each fault's
+    /// pointer and sentence as the record holds them, before anything
+    /// escapes them for printing. An escape, such as `\0` for a NUL in a
+    /// property name, could otherwise join a credential to the character
+    /// before it, where a rule that needs a word boundary misses it.
+    pub(crate) fn shown_faults<'e>(
+        &self,
+        errors: impl IntoIterator<Item = &'e mut board_validate::RecordError>,
+    ) {
+        let mut errors: Vec<&mut board_validate::RecordError> = errors.into_iter().collect();
+        if errors.is_empty() {
+            return;
+        }
+        self.redacting(&mut |each| {
+            for error in &mut errors {
+                error.texts(each);
+            }
+        });
     }
 }

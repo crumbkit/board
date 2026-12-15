@@ -379,7 +379,7 @@ fn input_that_fails_the_schema_is_refused_naming_where() {
         input_refusal(&schema, "[]"),
         (
             Board(Code::PluginBadInput),
-            "the input to capability due fails its schema at its root: [] is an array; give an object\n  smallest input: {}"
+            "the input to capability due fails its schema at its root: [] is an array; give an object; smallest input: {}"
                 .to_owned(),
             json!({
                 "plugin": "tasks",
@@ -393,7 +393,7 @@ fn input_that_fails_the_schema_is_refused_naming_where() {
         input_refusal(&schema, r#"{"before": 5}"#),
         (
             Board(Code::PluginBadInput),
-            "the input to capability due fails its schema at /before: 5 is an integer; give a string\n  smallest input: {}"
+            "the input to capability due fails its schema at /before: 5 is an integer; give a string; smallest input: {}"
                 .to_owned(),
             json!({
                 "plugin": "tasks",
@@ -449,7 +449,8 @@ fn assert_refused(error: &CallError, code: Code, fields: &Value, stderr: &[u8]) 
             hint: Some(code.hint(&hinted)),
             fields: fields.as_object().unwrap().clone(),
             // A refusal names `stderr` in its fields exactly when a process ran.
-            stderr: fields.get("stderr").map(|_| stderr.to_vec()),
+            stderr: fields.get("stderr").map(|_| stderr.into()),
+            lines: None,
         },
         "{error}"
     );
@@ -629,7 +630,7 @@ fn a_plugins_own_refusal_keeps_its_code_and_fields_with_its_stderr_and_no_hint_f
         .refusal()
     };
     let expected = |stderr: &str| Refusal {
-        stderr: Some(stderr.as_bytes().to_vec()),
+        stderr: Some(stderr.as_bytes().into()),
         ..Refusal::plugin(
             PluginCode::parse(&tasks, "tasks::date::bad".to_owned()).unwrap(),
             "no such date".to_owned(),

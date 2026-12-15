@@ -346,3 +346,25 @@ fn a_placeholder_reads_at_most_1501_characters_of_a_pattern_prefix() {
     let said = super::placeholder(node.as_object().unwrap(), Some("p"));
     assert_eq!(said, format!("{}<p>", "a".repeat(super::MAX_PRINTED + 1)));
 }
+
+#[test]
+fn an_exclusive_minimum_of_the_largest_integer_has_no_smallest_input_and_still_refuses() {
+    let schema = compiled(json!({
+        "type": "object",
+        "required": ["n"],
+        "properties": {"n": {"type": "integer", "exclusiveMinimum": i64::MAX}}
+    }));
+    assert_eq!(schema.smallest(), None);
+    let refused = schema.validate(&json!({"n": "x"})).unwrap_err();
+    assert!(
+        refused.to_string().starts_with("fails its schema at /n: "),
+        "{refused}"
+    );
+    // Its twin one below the largest integer has a smallest input.
+    let twin = compiled(json!({
+        "type": "object",
+        "required": ["n"],
+        "properties": {"n": {"type": "integer", "exclusiveMinimum": i64::MAX - 1}}
+    }));
+    assert_eq!(twin.smallest(), Some(&json!({"n": i64::MAX})));
+}
