@@ -6,6 +6,7 @@ written  boundary        skills/boundary
 written  evals           skills/evals
 written  handoff         skills/handoff
 written  lint            skills/lint
+written  loops           skills/loops
 written  plans           skills/plans
 written  projects        skills/projects
 written  prompts         skills/prompts

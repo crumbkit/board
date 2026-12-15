@@ -81,6 +81,16 @@
   (`board::put::var_unused`), and a `--bulk` reason no trailer can hold is
   left off the commit with a warning (`board::put::bulk_reason`). Both used
   to refuse.
+- Board has a built-in `loops` plugin. A loop is a Markdown record,
+  `loops/loop/v1`, at `/loops/<name>.md` or `/loops/<name>/<cadence>.md`,
+  and each run is a `loops/run/v1` record under `/loops/<name>/runs/` that
+  names the loop file and the git blob of the version it followed, who ran
+  it, how it ended and every record it created or changed.
+  `board loops list` says which loops are due or stale, `board loops show`
+  gives a loop's text and blob, and `board loops check` reports a loop whose
+  path names another cadence and a run that names a version its loop never
+  had. Enable it with `board plugin enable loops`.
+
 - When gitleaks cannot finish the scan of what a refusal or a failed run
   prints, because it is missing, runs past its deadline or has no scratch
   folder, Board no longer prints that output with a guess at what to hide,
