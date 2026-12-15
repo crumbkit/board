@@ -2,6 +2,7 @@
 //! for people, or one JSON document whose `schema` is
 //! `board/<command>-report/v2` (docs/architecture.md, Commands).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 
@@ -236,19 +237,54 @@ pub(crate) fn check(
     });
     let listing = page.first_of(rows.collect()).described("entries");
     let checked = report.entries.len();
+    let folders = degraded_folders(&report.entries);
+    let mut value = json!({"checked": checked, "degraded": degraded});
+    if !folders.is_empty() {
+        value["folders"] = json!(folders.iter().cloned().collect::<BTreeMap<_, _>>());
+    }
+    // Text names the folders only when the page leaves degraded entries out;
+    // otherwise every entry printed already shows its folder.
+    let by_folder = (degraded > shown).then(|| {
+        let counts: Vec<String> = (folders.iter())
+            .map(|(folder, count)| format!("{folder} {count}"))
+            .collect();
+        format!(": {}", counts.join(", "))
+    });
     let summary = Said::new(
-        json!({"checked": checked, "degraded": degraded}),
+        value,
         format!(
-            "{checked} {} checked, {degraded} degraded",
-            if checked == 1 { "entry" } else { "entries" }
+            "{checked} {} checked, {degraded} degraded{}",
+            if checked == 1 { "entry" } else { "entries" },
+            by_folder.unwrap_or_default()
         ),
     );
     let listing = listing.summary(summary);
     printer.noted(CHECK, listing, notes(report.memory, hints))
 }
 
+/// The count of degraded entries under each top-level folder, as `/folder`,
+/// with `/` for entries at the root, largest first and then by name.
+fn degraded_folders(entries: &[Checked]) -> Vec<(String, usize)> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for entry in entries.iter().filter(|entry| entry.status != Status::Ok) {
+        let path = entry
+            .logical
+            .as_ref()
+            .map_or_else(|| format!("/{}", entry.path), ToString::to_string);
+        let folder = match path.trim_start_matches('/').split_once('/') {
+            Some((first, _)) => format!("/{first}"),
+            None => "/".to_owned(),
+        };
+        *counts.entry(folder).or_default() += 1;
+    }
+    let mut counts: Vec<_> = counts.into_iter().collect();
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    counts
+}
+
 /// `check`'s document: each degraded entry, or with `--healthy` each entry,
-/// with the counts of entries checked and degraded under `summary`.
+/// with the counts of entries checked and degraded, and the degraded ones under
+/// each top-level folder, under `summary`.
 const CHECK: Document<Listing<Flagged, Said>> = Document::new(
     "board",
     "check-report",
