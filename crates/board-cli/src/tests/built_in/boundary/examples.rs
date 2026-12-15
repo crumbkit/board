@@ -1,7 +1,9 @@
 //! The example pre-push hook and gh wrapper the boundary plugin ships,
 //! run as git and a shell run them: each calls the real `board` binary's
 //! `boundary.check` in a personal board whose boundary covers
-//! `github:octo/*` with a pattern file that holds `acme-\d{3}`.
+//! `github:octo/*` with a pattern file that holds `acme-\d{3}`, or, in
+//! the tests under a `shaped` module, the shaped pattern file
+//! [`SHAPED_PATTERNS`].
 
 use std::path::PathBuf;
 use std::process::{Command, Output as Ran};
@@ -47,7 +49,12 @@ cat > 'HERE/gh-stdin.txt'
 /// A stub ssh, which answers `ssh -G <host>` as ssh does with a config
 /// whose host aliases HERE/ssh-config lists as `<alias> <host>` lines, and
 /// fails as ssh does with a broken config while HERE/ssh-fails says yes.
+/// It answers `ssh -V` as ssh does, which reads no config.
 const STUB_SSH: &str = r#"#!/bin/sh
+if [ "$*" = -V ]; then
+  echo 'OpenSSH_stub' >&2
+  exit 0
+fi
 if [ "$(cat 'HERE/ssh-fails' 2> /dev/null)" = yes ] || [ "$1" != -G ]; then
   echo 'ssh: cannot read its configuration' >&2
   exit 255
@@ -59,24 +66,33 @@ printf 'host %s\nhostname %s\nport 22\n' "$1" "${name:-$1}"
 "#;
 /// A stub git that stands in for GitHub and runs the real git, REAL, for
 /// everything else. It changes only `git ls-remote` of URL, without
-/// `--get-url`: it records each such call in HERE/listed.txt, and when
-/// git's `insteadOf` leaves URL as it is, it answers for GitHub. It then
-/// refuses `--heads` and `--branches` with exit 129, as a git that dropped
-/// them would, fails while HERE/unreachable exists, and otherwise lists the
-/// bare repository TARGET. When `insteadOf` rewrites URL, the real git
-/// lists the repository the rewrite names.
+/// `--get-url`, where URL may also carry a user part and port 443: it
+/// records each such call in HERE/listed.txt, and when git's `insteadOf`
+/// leaves the URL as it is, it answers for GitHub. It then refuses
+/// `--heads` and `--branches` with exit 129, as a git that dropped them
+/// would, fails while HERE/unreachable exists, naming the URL without its
+/// user part as git does, and otherwise lists the bare repository TARGET.
+/// When `insteadOf` rewrites the URL, the real git lists the repository
+/// the rewrite names. While HERE/raw-prefix exists, it prints that file
+/// ahead of the output of any call with `--pretty=raw`, and while
+/// HERE/raw-sed exists, it edits that output with the sed script the file
+/// holds.
 const STUB_GIT: &str = r#"#!/bin/sh
 if [ "${1:-}" = ls-remote ]; then
   asks=
   for each in "$@"; do
     case $each in
       --get-url) exec 'REAL' "$@" ;;
-      'URL') asks=1 ;;
     esac
+    shown=$(printf '%s' "$each" | sed 's#^\([a-z+]*://\)[^/]*@#\1#')
+    if [ "$(printf '%s' "$shown" | sed 's#^https://github.com:443/#https://github.com/#')" = 'URL' ]; then
+      asks=$each
+    fi
   done
   if [ -n "$asks" ]; then
     echo listed >> 'HERE/listed.txt'
-    if [ "$('REAL' ls-remote --get-url 'URL')" = 'URL' ]; then
+    shown=$(printf '%s' "$asks" | sed 's#^\([a-z+]*://\)[^/]*@#\1#')
+    if [ "$('REAL' ls-remote --get-url "$asks")" = "$asks" ]; then
       for each in "$@"; do
         case $each in
           --heads | --branches)
@@ -86,15 +102,28 @@ if [ "${1:-}" = ls-remote ]; then
         esac
       done
       if [ -e 'HERE/unreachable' ]; then
-        echo "fatal: unable to access 'URL'" >&2
+        echo "fatal: unable to access '$shown/'" >&2
         exit 128
       fi
       for each in "$@"; do
         shift
-        if [ "$each" = 'URL' ]; then set -- "$@" 'TARGET'; else set -- "$@" "$each"; fi
+        if [ "$each" = "$asks" ]; then set -- "$@" 'TARGET'; else set -- "$@" "$each"; fi
       done
     fi
   fi
+fi
+if [ -e 'HERE/raw-prefix' ]; then
+  for each in "$@"; do
+    [ "$each" = --pretty=raw ] && { cat 'HERE/raw-prefix'; break; }
+  done
+fi
+if [ -e 'HERE/raw-sed' ]; then
+  for each in "$@"; do
+    if [ "$each" = --pretty=raw ]; then
+      'REAL' "$@" | sed -f 'HERE/raw-sed'
+      exit 0
+    fi
+  done
 fi
 exec 'REAL' "$@"
 "#;
@@ -104,6 +133,96 @@ printf '%s\n' "$@" > "$(git rev-parse --git-dir)/own-argv.txt"
 cat > "$(git rev-parse --git-dir)/own-stdin.txt"
 "#;
 const ZERO: &str = "0000000000000000000000000000000000000000";
+
+/// A text pattern in the shape the owner's build script gives it: it skips
+/// an added diff line and a line that starts, after any spaces, with the
+/// hook's `email: `, `name: ` or `tagger `, where a person's own name and
+/// address belong.
+macro_rules! installed_text {
+    ($pattern:literal) => {
+        concat!(r"^[ ]*(?:(?:[^ent +]|e(?:[^m]|m(?:[^a]|a(?:[^i]|i(?:[^l]|l(?:[^:]|:(?:[^ ]))))))|n(?:[^a]|a(?:[^m]|m(?:[^e]|e(?:[^:]|:(?:[^ ])))))|t(?:[^a]|a(?:[^g]|g(?:[^g]|g(?:[^e]|e(?:[^r]|r(?:[^ ]))))))).*|(?:email:|tagger|email|name:|tagge|emai|name|tagg|nam|tag|ema|na|em|ta|e|t|n))?(?:", $pattern, ")")
+    };
+}
+
+/// A text pattern like [`installed_text`] whose skip for the hook's
+/// `email: `, `name: ` and `tagger ` lines applies only at the start of
+/// the line, so an indented `name: ` line is read.
+macro_rules! anchored_text {
+    ($pattern:literal) => {
+        concat!(r"^(?:[ ]+(?:[^ +].*)?|(?:[^ent +]|e(?:[^m]|m(?:[^a]|a(?:[^i]|i(?:[^l]|l(?:[^:]|:(?:[^ ]))))))|n(?:[^a]|a(?:[^m]|m(?:[^e]|e(?:[^:]|:(?:[^ ])))))|t(?:[^a]|a(?:[^g]|g(?:[^g]|g(?:[^e]|e(?:[^r]|r(?:[^ ]))))))).*|(?:email:|tagger|email|name:|tagge|emai|name|tagg|nam|tag|ema|na|em|ta|e|t|n))?(?:", $pattern, ")")
+    };
+}
+
+/// A pattern file in the shape the owner's pattern files are built in,
+/// with text patterns made by `$text`, a made-up person, Zelphine, a
+/// made-up word, zorblax, and made-up addresses. Each diff pattern matches
+/// an added line, and one, for the made-up word quuxcorp, has no text
+/// pattern beside it. The address patterns read only an `email: ` line and
+/// the address of an unindented `tagger ` line.
+macro_rules! shaped_file {
+    ($text:ident) => {
+        concat!(
+            $text!("Zelphine"),
+            "\n",
+            $text!(r"acme-\d{3}"),
+            "\n",
+            $text!("zorblax"),
+            "\n",
+            r"^[ +]*\+.*Zelphine",
+            "\n",
+            r"^[ +]*\+.*acme-\d{3}",
+            "\n",
+            r"^[ +]*\+.*zorblax",
+            "\n",
+            r"^[ +]*\+.*quuxcorp",
+            "\n",
+            r"^email:[^@]*@(?:work-corp|acme-[0-9]{3})\.example$",
+            "\n",
+            r"^tagger [^<]*<(?:[^@]*@(?:work-corp|acme-[0-9]{3})\.example)> ",
+            "\n",
+        )
+    };
+}
+
+/// The simple pattern file most tests read.
+const SIMPLE_PATTERNS: &str = "acme-\\d{3}\n";
+/// The shaped pattern file, with the installed shape's text patterns.
+const SHAPED_PATTERNS: &str = shaped_file!(installed_text);
+/// The shaped pattern file, with text patterns whose identity skip applies
+/// only at the start of a line.
+const ANCHORED_PATTERNS: &str = shaped_file!(anchored_text);
+
+thread_local! {
+    /// The pattern file each [`Machine`] this thread makes reads.
+    static PATTERNS: std::cell::Cell<&'static str> = const { std::cell::Cell::new(SIMPLE_PATTERNS) };
+}
+
+/// Runs `test` with each [`Machine`] it makes reading [`SHAPED_PATTERNS`].
+fn with_shaped_patterns(test: fn()) {
+    PATTERNS.set(SHAPED_PATTERNS);
+    test();
+}
+
+/// Runs `test` with each [`Machine`] it makes reading [`ANCHORED_PATTERNS`].
+fn with_anchored_patterns(test: fn()) {
+    PATTERNS.set(ANCHORED_PATTERNS);
+    test();
+}
+
+/// Runs each named test of the module again, under the same name in a
+/// module `shaped`, with the pattern file [`SHAPED_PATTERNS`].
+macro_rules! shaped_twins {
+    ($($test:ident),* $(,)?) => {
+        mod shaped {
+            $(
+                #[test]
+                fn $test() {
+                    super::with_shaped_patterns(super::$test);
+                }
+            )*
+        }
+    };
+}
 
 /// The personal board, a checkout of octo/widgets, a directory of programs
 /// that holds `board` and the stub gh, and a home.
@@ -124,7 +243,7 @@ impl Machine {
         let personal = Personal::enabling(&["boundary"]);
         let home = tempfile::tempdir().unwrap();
         let patterns = home.path().join("octo.txt");
-        std::fs::write(&patterns, "acme-\\d{3}\n").unwrap();
+        std::fs::write(&patterns, PATTERNS.get()).unwrap();
         let boundary = json!({
             "$type": "boundary/boundary/v2",
             "to": ["github:octo/*"],
@@ -225,10 +344,6 @@ impl Machine {
     }
 
     /// [`Self::run_with`] in `directory`.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "git and a shell run the example scripts as child processes"
-    )]
     fn run_in(
         &self,
         directory: &std::path::Path,
@@ -238,7 +353,34 @@ impl Machine {
         with: &[(&str, &str)],
     ) -> Ran {
         use std::io::Write as _;
-        let mut child = Command::new(program)
+        let mut child = self
+            .command(directory, program, arguments, with)
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    /// The command [`Self::run_in`] starts, with its stdin, stdout and
+    /// stderr piped.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "git and a shell run the example scripts as child processes"
+    )]
+    fn command(
+        &self,
+        directory: &std::path::Path,
+        program: &str,
+        arguments: &[&str],
+        with: &[(&str, &str)],
+    ) -> Command {
+        let mut command = Command::new(program);
+        command
             .args(arguments)
             .current_dir(directory)
             .env_clear()
@@ -250,16 +392,8 @@ impl Machine {
             .envs(with.iter().copied())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(stdin.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+            .stderr(std::process::Stdio::piped());
+        command
     }
 
     /// git in the checkout, which must succeed; what it printed.
@@ -376,6 +510,17 @@ impl Machine {
         bare
     }
 
+    /// Makes the stub git print `lines` ahead of each `--pretty=raw` read.
+    fn raw_prefix(&self, lines: &str) {
+        self.bin.write("raw-prefix", Item::File(lines));
+    }
+
+    /// Makes the stub git edit each `--pretty=raw` read with the sed
+    /// script `script`.
+    fn raw_sed(&self, script: &str) {
+        self.bin.write("raw-sed", Item::File(script));
+    }
+
     /// Makes the stub git's `git ls-remote` of [`GITHUB`] fail, as it does
     /// when GitHub cannot be reached.
     fn unreachable(&self) {
@@ -411,6 +556,7 @@ impl Machine {
 }
 
 mod hook;
+mod push;
 mod wrapper;
 
 /// The git the scripts would find on `PATH` without the stub git.
@@ -1157,3 +1303,15 @@ fn a_line_a_merge_adds_is_checked_and_a_clean_merge_passes() {
         }
     }
 }
+
+shaped_twins!(
+    a_pushed_message_that_matches_refuses_and_its_clean_twin_passes,
+    an_added_diff_line_that_matches_refuses_and_a_removed_one_passes,
+    an_author_email_that_matches_refuses_and_a_clean_one_passes,
+    a_new_branch_sends_what_no_remote_branch_has_and_a_ref_deletion_passes,
+    a_push_to_another_host_is_not_checked_and_one_to_github_is,
+    a_github_url_the_hook_cannot_read_refuses_a_push_and_a_url_with_a_user_name_is_checked,
+    a_new_branch_pushed_to_a_url_sends_only_what_no_remote_branch_has_and_new_text_is_checked,
+    a_push_to_a_url_checks_what_only_another_repositorys_remote_holds_and_skips_the_targets_own,
+    a_line_a_merge_adds_is_checked_and_a_clean_merge_passes,
+);

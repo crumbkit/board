@@ -12,17 +12,183 @@
 set -u
 set -f
 
-remote=$1
+IFS=' 	
+'
+
+# A shell set up as people set one up can change what a tool below reads
+# or prints: GREP_OPTIONS adds options to macOS grep, and an exported grep
+# function, which macOS /bin/sh (bash) loads even as sh, can add colour.
+# So the hook runs twice. The outer run, below, finds git, rg, board, jq
+# and ssh on the pusher's PATH, saves the refs, and runs the hook again
+# under `env -i`, which passes only these variables: PATH, set to
+# /usr/bin:/bin and the folder of that git; HOME, XDG_CONFIG_HOME,
+# XDG_CACHE_HOME, XDG_DATA_HOME and SSH_AUTH_SOCK, which name the pusher's
+# configuration, board and ssh agent; every GIT_* variable git set, whose
+# settings `plain` below overrides where they change what git prints;
+# LC_ALL=C, so every tool reads bytes; GIT_NO_LAZY_FETCH=1, so that in a
+# partial clone a read of an object the checkout lacks fails, which
+# refuses the push, and never fetches it from the promisor remote with
+# the pusher's credentials (git 2.45 and later; older git ignores it);
+# GIT_TERMINAL_PROMPT=0, an empty GIT_ASKPASS, GCM_INTERACTIVE=never and
+# GIT_SSH_COMMAND set to the pusher's ssh command with `-o BatchMode=yes`,
+# so that a fetch an older git still makes, over https or ssh, fails
+# rather than prompts; and the BOARD_HOOK_* variables that pass in the programs found and the
+# private directory. The inner run checks the push. board runs with the
+# folders of that git and of rg ahead of /usr/bin:/bin, since it runs
+# both. The outer run calls each program through `command`, which skips a
+# shell function, and runs the checkout's own hook with the environment
+# git gave it.
+#
+# Each program is the first on the pusher's PATH that answers
+# `--version` (`-V` for ssh) when run as the inner run runs it: under
+# `env -i` with the variables above and the PATH that program gets in the
+# inner run. A version manager's shim, such as mise's with no version
+# set, can run under the pusher's PATH, where it hands over to the next
+# program of its name, and fail under the inner run's, so it is passed
+# over for the next one. The outer run runs only programs on the
+# pusher's PATH. When no program of a name runs, the inner run refuses
+# the push and names it.
+#
+# The one network call, `git ls-remote` of the target, runs in the outer
+# run with the environment git gave the hook, so that git finds the
+# pusher's own credential helper, such as `!gh auth git-credential`, and
+# ssh: git puts its exec folder, which holds no gh, first on that PATH,
+# and the inner run's PATH has no folder of the pusher's. When the inner
+# run needs that list, it writes $work/ask and exits 75; the outer run
+# lists the target into $work/listed and runs the inner run again, which
+# then reads it. ls-remote never prompts: GIT_TERMINAL_PROMPT=0 and an
+# empty GIT_ASKPASS stop git asking for a user name or password,
+# GCM_INTERACTIVE=never stops Git Credential Manager, and the pusher's
+# ssh command runs with `-o BatchMode=yes`. When it fails, the push is
+# refused with what git said. A pusher who sets out to change what that
+# environment runs can skip the hook anyway, which this hook does not
+# guard against.
+#
+# The URL `url` as git prints it in its own messages: a scheme://user@host
+# URL without its user part, which can hold a credential, such as
+# https://x-access-token:<token>@github.com/owner/repo.git. The ls-remote,
+# insteadOf and cannot-tell messages name the push URL this way.
+shown() {
+  case $1 in
+    *://*)
+      shown_rest=${1#*://}
+      shown_host=${shown_rest%%/*}
+      case $shown_host in
+        *@*) printf '%s://%s%s\n' "${1%%://*}" "${shown_host##*@}" "${shown_rest#"$shown_host"}" ;;
+        *) printf '%s\n' "$1" ;;
+      esac
+      ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+if [ -z "${BOARD_HOOK_WORK-}" ]; then
+  # The folder of `program`, followed by `:`; nothing for no program.
+  folder() {
+    case $1 in /*) printf '%s:' "${1%/*}" ;; esac
+  }
+  given=$PATH
+  PATH=/usr/bin:/bin
+  # Every file the hook writes and reads back lies in one directory that
+  # only this user can open, in TMPDIR, which macOS mktemp -d ignores
+  # without a template. A signal ends the hook through `exit`, so the
+  # directory is removed in every shell: dash runs an EXIT trap only on
+  # `exit` or the end of the script. QUIT is Ctrl-\ at a terminal, and
+  # PIPE ends the hook when what reads its output goes away.
+  work=$(command mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXXXX") || exit 1
+  trap 'command rm -rf "$work"' EXIT
+  trap 'exit 1' HUP INT QUIT PIPE TERM
+  command cat > "$work/refs" || exit 1
+  remote=$1
+  url=$2
+  set --
+  for name in HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME SSH_AUTH_SOCK $(command env | command sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    eval "[ -z \"\${$name+1}\" ] || set -- \"\$@\" \"$name=\$$name\""
+  done
+  # Each program, as the comment at the top says: git first, whose folder
+  # is on every PATH of the inner run, then rg, whose folder is on
+  # board's. Nothing when none of that name runs.
+  for program in git rg board jq ssh; do
+    flag=--version
+    [ "$program" = ssh ] && flag=-V
+    at=
+    IFS=:
+    for dir in $given; do
+      IFS='
+'
+      case $dir in /*) ;; *) continue ;; esac
+      [ -f "$dir/$program" ] && [ -x "$dir/$program" ] || continue
+      case $program in
+        git) runs=/usr/bin:/bin:$dir ;;
+        rg) runs=$(folder "$git_at")$dir:/usr/bin:/bin ;;
+        board) runs=$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin ;;
+        *) runs=/usr/bin:/bin${git_at:+:${git_at%/*}} ;;
+      esac
+      if command env -i "$@" LC_ALL=C PATH="$runs" "$dir/$program" "$flag" < /dev/null > /dev/null 2>&1; then
+        at=$dir/$program
+        break
+      fi
+    done
+    IFS='
+'
+    eval "${program}_at=\$at"
+  done
+  # The pusher's ssh command, as git picks it: GIT_SSH_COMMAND, then
+  # core.sshCommand, then GIT_SSH, quoted for the shell git runs it with,
+  # then ssh. Both runs give it to git with `-o BatchMode=yes`.
+  ssh_command=${GIT_SSH_COMMAND-}
+  if [ -z "$ssh_command" ] && [ -n "$git_at" ]; then
+    ssh_command=$("$git_at" config --get core.sshCommand)
+  fi
+  if [ -z "$ssh_command" ] && [ -n "${GIT_SSH-}" ]; then
+    ssh_command="'$(printf '%s' "$GIT_SSH" | command sed "s/'/'\\\\''/g")'"
+  fi
+  batch_ssh="${ssh_command:-ssh} -o BatchMode=yes"
+  while :; do
+    command env -i "$@" LC_ALL=C PATH="/usr/bin:/bin${git_at:+:${git_at%/*}}" \
+      GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= GCM_INTERACTIVE=never \
+      GIT_SSH_COMMAND="$batch_ssh" \
+      BOARD_HOOK_WORK="$work" BOARD_HOOK_GIT="$git_at" BOARD_HOOK_SSH="$ssh_at" \
+      BOARD_HOOK_JQ="$jq_at" BOARD_HOOK_BOARD="$board_at" BOARD_HOOK_RG="$rg_at" \
+      BOARD_HOOK_BOARD_PATH="$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin" \
+      /bin/sh "$0" "$remote" "$url" < /dev/null
+    checked=$?
+    [ "$checked" -eq 0 ] && break
+    if [ "$checked" -ne 75 ] || ! [ -e "$work/ask" ] || [ -e "$work/listed" ]; then
+      exit 1
+    fi
+    if ! PATH=$given GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' GCM_INTERACTIVE=never \
+      GIT_SSH_COMMAND="$batch_ssh" \
+      "$git_at" ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$work/listing" 2> "$work/listing.err"; then
+      echo "pre-push: git ls-remote could not list the branches and tags at $(shown "$url"), which the hook needs to leave out the commits the target already holds, so the push was not checked and is refused. It runs without prompting; git said:" >&2
+      command sed 's/^/pre-push:   /' "$work/listing.err" >&2
+      exit 1
+    fi
+    command mv "$work/listing" "$work/listed" || exit 1
+  done
+  # The checkout's own hook, which core.hooksPath would otherwise skip.
+  PATH=$given
+  own=$(command git rev-parse --git-common-dir)/hooks/pre-push
+  if [ -x "$own" ] && ! [ "$own" -ef "$0" ]; then
+    "$own" "$remote" "$url" < "$work/refs"
+    exit $?
+  fi
+  exit 0
+fi
+
+work=$BOARD_HOOK_WORK
+git_at=$BOARD_HOOK_GIT
+ssh_at=$BOARD_HOOK_SSH
+jq_at=$BOARD_HOOK_JQ
+board_at=$BOARD_HOOK_BOARD
+rg_at=$BOARD_HOOK_RG
 url=$2
 zero=0000000000000000000000000000000000000000
 newline='
 '
 IFS_was=$IFS
-refs=$(mktemp) || exit 1
-text=$(mktemp) || exit 1
-held=$(mktemp) || exit 1
-trap 'rm -f "$refs" "$text" "$text.diff" "$text.refs" "$text.known" "$held"' EXIT
-cat > "$refs"
+refs=$work/refs
+text=$work/text
+held=$work/held
 
 # `?` when the text mentions GitHub, so it may name a repository this
 # script cannot read; nothing otherwise.
@@ -62,7 +228,8 @@ repository() {
   case $scheme in
     ssh | git+ssh | ssh+git | scp)
       case $host in '' | -*) echo '?'; return ;; esac
-      host=$(ssh -G -- "$host" 2> /dev/null | sed -n 's/^hostname //p')
+      [ -n "$ssh_at" ] || { echo '?'; return; }
+      host=$("$ssh_at" -G -- "$host" 2> /dev/null | sed -n 's/^hostname //p')
       [ -n "$host" ] || { echo '?'; return; }
       ;;
     http | https | git | git+https) ;;
@@ -106,19 +273,52 @@ fi
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/board/config.json
 if [ -n "$unread" ] && [ -f "$config" ]; then
-  echo "pre-push: cannot tell which GitHub repository $url is, so the push is refused; push to https://github.com/<owner>/<repo> or edit this hook" >&2
+  echo "pre-push: cannot tell which GitHub repository $(shown "$url") is, so the push is refused; push to https://github.com/<owner>/<repo> or edit this hook" >&2
   exit 1
 fi
 if [ -n "$to" ] && [ -f "$config" ]; then
-  for program in board jq git; do
-    if ! command -v "$program" > /dev/null 2>&1; then
-      echo "pre-push: $program is not on PATH, so the push to $to was not checked and is refused" >&2
+  for program in board jq git rg; do
+    eval "at=\$${program}_at"
+    if [ -z "$at" ]; then
+      echo "pre-push: $program is not on PATH or does not run, so the push to $to was not checked and is refused" >&2
       exit 1
     fi
   done
   # git reads every commit and object below as itself: `git replace`
   # changes what git log shows, but a push sends the original objects.
-  # The checkout's own hook still runs with the environment git gave it.
+  #
+  # `plain` runs git with each setting that changes what these reads print
+  # set to what the hook reads, whatever the repository config or `git -c`
+  # say: no colour, decoration, signature check, abbreviated commit name,
+  # mailmap or pager; a root commit's diff; paths as themselves; and the
+  # diff of every file and submodule with git's own a/ and b/ prefixes.
+  # The reads add the flags that settle the rest: --no-color, --no-notes,
+  # --no-ext-diff, --no-textconv, --no-renames, --ignore-submodules,
+  # --encoding and an explicit format, which override diff.external,
+  # notes.displayRef, diff.renames, submodule.<name>.ignore,
+  # i18n.logOutputEncoding and format.pretty. git ls-remote, whose output
+  # none of these change and no pattern reads, runs in the outer run as
+  # git is.
+  plain() {
+    "$git_at" --no-pager --no-replace-objects \
+      -c color.ui=never -c color.diff=never -c color.decorate=never \
+      -c log.decorate=no -c log.showSignature=false -c log.abbrevCommit=false \
+      -c log.mailmap=false -c log.showRoot=true -c core.quotePath=false \
+      -c diff.noprefix=false -c diff.mnemonicPrefix=false \
+      -c diff.srcPrefix=a/ -c diff.dstPrefix=b/ -c diff.relative=false \
+      -c diff.submodule=short -c diff.ignoreSubmodules=none \
+      -c diff.suppressBlankEmpty=false "$@"
+  }
+  # `read_into <file> <arguments>` writes what `plain <arguments>` prints
+  # to <file>, with each NUL byte made a `?`: macOS awk ends a line at a
+  # NUL, so the text after one would not reach the patterns. A tag message
+  # and a file's added lines can hold a NUL.
+  read_into() {
+    into=$1
+    shift
+    plain "$@" > "$into.bytes" || return 1
+    tr '\000' '?' < "$into.bytes" > "$into"
+  }
   #
   # The tracking refs that hold what the push target already has, written
   # to $text.known as `^<ref>` lines for --stdin: the refs of each remote
@@ -128,10 +328,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # target but pushes elsewhere holds refs the target never received. A
   # ref that also lies under a longer remote name, such as `origin/fork`
   # beside `origin`, may be that remote's, so it is left out and checked.
-  remotes=$(git remote)
+  remotes=$(plain remote)
+  : > "$text" || exit 1
   : > "$text.known"
   for name in $remotes; do
-    urls=$(git remote get-url --all "$name" && git remote get-url --push --all "$name") || continue
+    urls=$(plain remote get-url --all "$name" && plain remote get-url --push --all "$name") || continue
     target=1
     IFS=$newline
     for each in $urls; do
@@ -140,7 +341,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     done
     IFS=$IFS_was
     [ -n "$target" ] || continue
-    git for-each-ref --format='%(refname)' "refs/remotes/$name/" > "$text.refs" || exit 1
+    plain for-each-ref --format='%(refname)' "refs/remotes/$name/" > "$text.refs" || exit 1
     while read -r ref; do
       for other in $remotes; do
         [ "${#other}" -gt "${#name}" ] || continue
@@ -160,29 +361,55 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   # newer git calls --branches and may drop. ls-remote rewrites the URL
   # with url.<base>.insteadOf, which can name a fetch mirror that holds
   # commits the target dropped, so the target is asked only when no
-  # rewrite applies. When the list cannot be read or is not the target's,
-  # held_read stays empty and the caller checks the whole range.
+  # rewrite applies; when one does, the hook says so, held_read stays empty
+  # and the caller checks the whole range. The outer run reads the list,
+  # as the top of this hook says: until it has, this run asks for it and
+  # exits, and when the list cannot be read the outer run refuses the push.
   listed=
   held_read=
   read_held() {
     [ -z "$listed" ] || return 0
     listed=1
-    [ "$(git ls-remote --get-url "$url" 2> /dev/null)" = "$url" ] || return 0
-    if git ls-remote "$url" 'refs/heads/*' 'refs/tags/*' < /dev/null > "$text.refs" 2> /dev/null; then
-      awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$text.refs" | sort -u |
-        git --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' |
-        awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
-      held_read=1
+    if [ "$("$git_at" ls-remote --get-url "$url" 2> /dev/null)" != "$url" ]; then
+      echo "pre-push: url.<base>.insteadOf rewrites $(shown "$url"), so the hook does not ask it which commits it holds and checks every commit the push may send" >&2
+      return 0
     fi
+    if ! [ -e "$work/listed" ]; then
+      : > "$work/ask" || exit 1
+      exit 75
+    fi
+    LC_ALL=C awk -F '\t' '$2 ~ /^refs\/(heads|tags)\// { print $1 }' < "$work/listed" | LC_ALL=C sort -u |
+      plain cat-file --batch-check='%(objecttype) %(objectname)' |
+      LC_ALL=C awk '$1 == "commit" || $1 == "tag" { print "^" $2 }' > "$held" || exit 1
+    held_read=1
   }
   while read -r local_ref local_sha remote_ref remote_sha; do
     input=/dev/null
     # A deletion sends nothing.
     [ "$local_sha" = "$zero" ] && continue
     printf 'branch: %s\n' "${remote_ref#refs/heads/}" >> "$text"
-    if [ "$(git --no-replace-objects cat-file -t "$local_sha")" = tag ]; then
-      git --no-replace-objects cat-file tag "$local_sha" >> "$text" || exit 1
-    fi
+    # A tag may point at another tag, and the push sends every tag in the
+    # chain, so each is read, up to a depth past which the push is refused.
+    # A tag's own `tagger ` line is printed as it is, its other header
+    # lines after `header: ` and each line of its message after
+    # `message: `, so that no message line can pass for an identity line.
+    object=$local_sha
+    depth=0
+    while [ "$(plain cat-file -t "$object")" = tag ]; do
+      depth=$((depth + 1))
+      if [ "$depth" -gt 10 ]; then
+        echo "pre-push: $local_ref points at more than 10 tags in a chain, so the push to $to was not checked and is refused" >&2
+        exit 1
+      fi
+      read_into "$text.tag" cat-file tag "$object" || exit 1
+      LC_ALL=C awk '
+        body { print "message: " $0; next }
+        $0 == "" { body = 1; next }
+        /^tagger / { print; next }
+        { print "header: " $0 }
+      ' < "$text.tag" >> "$text" || exit 1
+      object=$(LC_ALL=C sed -n '1s/^object //p' "$text.tag")
+    done
     # A push of a new branch, or over a remote commit this checkout lacks,
     # sends the commits that the target's branches and tags do not hold.
     # A push of an existing branch sends the commits that the target's
@@ -190,11 +417,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # The remotes' tracking refs only decide whether to ask the target:
     # when leaving out what they hold would leave no commit out, the hook
     # makes no network call and checks the whole range.
-    if [ "$remote_sha" = "$zero" ] || ! git --no-replace-objects cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
+    if [ "$remote_sha" = "$zero" ] || ! plain cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
       set -- "$local_sha^{commit}"
       if [ -s "$text.known" ]; then
-        narrow=$(git --no-replace-objects rev-list --count "$local_sha^{commit}" --stdin < "$text.known") || exit 1
-        whole=$(git --no-replace-objects rev-list --count "$local_sha^{commit}") || exit 1
+        narrow=$(plain rev-list --count "$local_sha^{commit}" --stdin < "$text.known") || exit 1
+        whole=$(plain rev-list --count "$local_sha^{commit}") || exit 1
         if [ "$narrow" != "$whole" ]; then
           read_held
           if [ -n "$held_read" ]; then
@@ -206,8 +433,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     else
       set -- "$remote_sha..$local_sha^{commit}"
       if [ -s "$text.known" ]; then
-        narrow=$(git --no-replace-objects rev-list --count "$local_sha^{commit}" "^$remote_sha" --stdin < "$text.known") || exit 1
-        wide=$(git --no-replace-objects rev-list --count "$remote_sha..$local_sha^{commit}") || exit 1
+        narrow=$(plain rev-list --count "$local_sha^{commit}" "^$remote_sha" --stdin < "$text.known") || exit 1
+        wide=$(plain rev-list --count "$remote_sha..$local_sha^{commit}") || exit 1
         if [ "$narrow" != "$wide" ]; then
           read_held
           if [ -n "$held_read" ]; then
@@ -217,7 +444,159 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         fi
       fi
     fi
-    git --no-replace-objects log --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%B' "$@" < "$input" >> "$text" || exit 1
+    # git log reads a commit's headers and message only up to a NUL byte,
+    # so a commit that holds one, which git commit refuses to write, is
+    # refused rather than read in part.
+    plain rev-list "$@" < "$input" > "$text.list" || exit 1
+    plain cat-file --batch < "$text.list" > "$text.bytes" || exit 1
+    commits=$(LC_ALL=C awk 'END { print NR }' "$text.list") || exit 1
+    tr -dc '\000' < "$text.bytes" > "$text.nul" || exit 1
+    if [ -s "$text.nul" ]; then
+      echo "pre-push: a pushed commit holds a NUL byte, which git log does not read past, so the push to $to was not checked and is refused" >&2
+      exit 1
+    fi
+    # Each commit is read twice, so that neither i18n.logOutputEncoding
+    # nor a commit's own encoding header can hide its text. The first read
+    # converts the commit to UTF-8 from the encoding its header names. The
+    # second, with --encoding=none, reads the commit as stored, whatever
+    # its header says, since a header can name an encoding that turns
+    # plain text into other text. --no-mailmap reads each name as the
+    # commit holds it. In the first read, %w(0,4,4) puts four spaces before
+    # each message line without rewrapping it, and sed turns them into
+    # `message: `, so that no message line can pass for an identity line.
+    read_into "$text.log" log --no-color --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%w(0,4,4)%B' "$@" < "$input" || exit 1
+    LC_ALL=C sed 's/^    /message: /' < "$text.log" >> "$text" || exit 1
+    read_into "$text.raw" log --no-color --no-notes --no-show-signature --no-mailmap --no-decorate --no-abbrev-commit --encoding=none --pretty=raw "$@" < "$input" || exit 1
+    # Pattern files read a person's name and address only on `email: `,
+    # `name: ` and `tagger ` lines, so the raw read is rewritten into those
+    # shapes. An author or committer header becomes an `email: ` and a
+    # `name: ` line. The tagger of a signed tag that a merge copies into
+    # its mergetag header becomes a `tagger ` line, as in a tag object.
+    # Every other header line, the rest of a mergetag and a header line
+    # with no value included, is printed after `header: `, so that no
+    # header can pass for one of those lines.
+    # Each message line is printed after `message: ` in place of the four
+    # spaces git puts before it, and an empty line after a commit's
+    # headers is printed as it is. These shapes refuse the push rather
+    # than reach the patterns unread: a line before the first
+    # `commit <name>` line; a line after a commit's headers that is not
+    # empty and does not start with those four spaces; and an author or
+    # committer header that has no `<`, or whose first `>` does not come
+    # after its first `<`, so that no address can be read from it. git
+    # prints one `commit <name>` line for each commit it reads; a commit
+    # can hold another such line among its headers, which git never
+    # writes and which could end a mergetag early and hide its tagger, so
+    # a `commit <name>` line past the number of commits read refuses the
+    # push. A mergetag is held until the line after it, which
+    # may be the next commit's `commit <name>` line or the end of the read
+    # when a commit ends at its last header, so both print it.
+    #
+    # A signature's armor is random base64, which a text pattern can match
+    # by chance, so a signed commit already public could be refused. The
+    # markers and each line made only of the base64 alphabet and `=` are
+    # left out in two places: in a `gpgsig` or `gpgsig-sha256` header,
+    # between its BEGIN and END markers; and in a mergetag's tag, from the
+    # last line that starts a signature as git reads a tag's signature (a
+    # BEGIN PGP SIGNATURE, PGP MESSAGE, SSH SIGNATURE or SIGNED MESSAGE
+    # marker) to the END marker after it. A BEGIN marker earlier in the
+    # tag's message, such as that of a pasted clearsigned message, starts
+    # nothing, so a mergetag is held until its last line is read. Every
+    # other line is still printed. A hand-made header can carry a word made
+    # only of letters and digits on such a line; the hook guards against
+    # mistakes, and a real signature holds no readable word by accident.
+    LC_ALL=C awk -v commits="$commits" '
+      function stop(code) {
+        stopped = code
+        exit code
+      }
+      function marker(line, edge) {
+        return line ~ ("^-----" edge " [A-Z0-9 ]+-----$")
+      }
+      function signs(line) {
+        return line == "-----BEGIN PGP SIGNATURE-----" ||
+          line == "-----BEGIN PGP MESSAGE-----" ||
+          line == "-----BEGIN SSH SIGNATURE-----" ||
+          line == "-----BEGIN SIGNED MESSAGE-----"
+      }
+      function ident(line, rest, lt, gt, name) {
+        rest = substr(line, index(line, " ") + 1)
+        lt = index(rest, "<")
+        gt = index(rest, ">")
+        if (lt == 0 || gt < lt) stop(3)
+        name = substr(rest, 1, lt - 1)
+        sub(/ +$/, "", name)
+        print "email: " substr(rest, lt + 1, gt - lt - 1)
+        print "name: " name
+      }
+      # Prints the held lines of a mergetag, kept[1] to kept[held], each
+      # without the space git puts before it: the tagger line of the tag
+      # as it is, the rest after `header: ` with that space, and no armor
+      # of its signature.
+      function merged(i, last, inside, tag) {
+        last = 0
+        for (i = 1; i <= held; i++) if (signs(kept[i])) last = i
+        tag = 1
+        inside = 0
+        for (i = 1; i <= held; i++) {
+          if (i == last) { inside = 1; continue }
+          if (inside) {
+            if (marker(kept[i], "END")) { inside = 0; continue }
+            if (kept[i] ~ /^[A-Za-z0-9+\/=]+$/) continue
+          }
+          if (kept[i] == "") tag = 0
+          if (tag && kept[i] ~ /^tagger /) print kept[i]
+          else print "header:  " kept[i]
+        }
+        merging = 0
+        held = 0
+      }
+      /^commit [0-9a-f]+$/ && (length($0) == 47 || length($0) == 71) {
+        if (merging) merged()
+        if (++count > commits) stop(4)
+        seen = 1; head = 1; armor = 0; next
+      }
+      !seen { stop(3) }
+      merging && !/^ / { merged() }
+      !head {
+        if ($0 == "") { print; next }
+        if (/^    /) { print "message: " substr($0, 5); next }
+        stop(3)
+      }
+      $0 == "" { head = 0; next }
+      /^(author|committer) / { armor = 0; ident($0); next }
+      /^mergetag( |$)/ { merging = 1; armor = 0; print "header: " $0; next }
+      /^gpgsig(-sha256)? / {
+        armor = marker(substr($0, index($0, " ") + 1), "BEGIN")
+        if (!armor) print "header: " $0
+        next
+      }
+      /^ / {
+        line = substr($0, 2)
+        if (merging) { kept[++held] = line; next }
+        if (armor) {
+          if (marker(line, "END")) { armor = 0; next }
+          if (line ~ /^[A-Za-z0-9+\/=]+$/) next
+        }
+        print "header: " $0
+        next
+      }
+      /^[^ ]+( |$)/ { armor = 0; print "header: " $0; next }
+      END {
+        if (stopped) exit stopped
+        if (merging) merged()
+      }
+    ' < "$text.raw" >> "$text"
+    case $? in
+      0) ;;
+      4)
+        echo "pre-push: a pushed commit has a second \`commit\` header, which git never writes and which could hide a mergetag's tagger, so the push to $to was not checked and is refused" >&2
+        exit 1
+        ;;
+      *)
+        echo "pre-push: git printed a commit in a shape this hook does not read, so the push to $to was not checked and is refused" >&2
+        exit 1
+        ;;
+    esac
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,
@@ -225,23 +604,27 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # --no-renames shows a rename as a deletion and an addition, so the
     # new path is read from its +++ line, and the diff --git and diff --cc
     # headers hold the path of a new file that adds no line, such as an
-    # empty one; core.quotePath=false prints a non-ASCII path as itself.
-    git --no-replace-objects -c core.quotePath=false log -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv "$@" < "$input" > "$text.diff" || exit 1
-    grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
+    # empty one; `plain` prints a non-ASCII path as itself.
+    # --ignore-submodules=none shows every submodule change, which a
+    # submodule.<name>.ignore setting would otherwise hide, since that
+    # setting wins over diff.ignoreSubmodules.
+    read_into "$text.diff" log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" || exit 1
+    # In C, grep reads bytes: in a UTF-8 locale some greps drop a line
+    # that starts with a byte that is not UTF-8.
+    LC_ALL=C grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
-    jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
-      board --personal call boundary.check --stdin > /dev/null || {
+    # Each commit is read twice, so most of its lines appear twice. The
+    # patterns read one line at a time, so each line goes to the check
+    # only where it first appears, and a match is named once.
+    LC_ALL=C awk '!seen[$0]++' < "$text" > "$text.once" || exit 1
+    # shellcheck disable=SC2016 # $to is jq's variable, not the shell's.
+    "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$text.once" |
+      PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal call boundary.check --stdin > /dev/null || {
         echo "pre-push: the boundary refused the push to $to; nothing was pushed" >&2
         exit 1
       }
   fi
 fi
 
-# The checkout's own hook, which core.hooksPath would otherwise skip.
-own=$(git rev-parse --git-common-dir)/hooks/pre-push
-if [ -x "$own" ] && ! [ "$own" -ef "$0" ]; then
-  "$own" "$remote" "$url" < "$refs"
-  exit $?
-fi
 exit 0
