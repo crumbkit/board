@@ -440,7 +440,7 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
         path: None,
         ..first.fields.clone()
     });
-    let _ = write!(prose, "{LIST_END}{}. {LIST_CLOSE}\n", escaped(&hint));
+    let _ = writeln!(prose, "{LIST_END}{}. {LIST_CLOSE}", escaped(&hint));
     prose.push_str(after);
     Some(render_frontmatter(&record, &prose))
 }
