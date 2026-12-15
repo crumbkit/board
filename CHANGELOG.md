@@ -9,6 +9,13 @@
   writes is refused with `board::put::unscanned` instead, and any other
   failed run prints `*` for each text and keeps its exit code. Run the
   command again once gitleaks works to see the original refusal.
+- `board get` answers a path that ends in `.json` when nothing is there but the
+  record without `.json` is, and names the record by its logical path. An
+  entry at the exact path still wins, and `ls`, `log` and `rm` still refuse
+  such a path.
+- `board read`, `board cat` and `board show` are refused with "did you mean
+  `get`?", as are `list` (`ls`), `write` (`put`), `delete` and `remove`
+  (`rm`). They are not aliases and still run nothing.
 
 ## 0.2.0 (2026-12-10)
 

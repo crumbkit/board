@@ -315,7 +315,7 @@ fn refusals(starts: &mut Starts, fixture: &RuntimePlace) {
         (Code::PathNotFound, "get /a/b/c/d"),
         (Code::PathNotFound, "ls /projects/p/x/y"),
         (Code::PathNotFound, "refs /taks/t1"),
-        (Code::PathNotFound, "get /projects/p.json"),
+        (Code::PathNotFound, "ls /projects/p.json"),
         (Code::RecordNotARecord, "get /projects /projects/p"),
         (Code::RefDangling, "get /links/gone"),
         (Code::RepoUnreadable, "get /mount/m/gone"),

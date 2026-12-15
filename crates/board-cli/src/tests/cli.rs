@@ -343,6 +343,33 @@ fn a_misspelt_command_is_a_coded_error_with_a_suggestion_and_the_right_one_runs(
 }
 
 #[test]
+fn a_word_that_guesses_a_built_in_command_is_refused_with_the_command_it_meant() {
+    let scenario = board();
+    for (guess, meant) in [
+        ("read", "get"),
+        ("cat", "get"),
+        ("show", "get"),
+        ("list", "ls"),
+    ] {
+        let refused = board_in(scenario.workdir(), &["--json", guess]);
+        assert_eq!(refused.code, 2, "{guess}");
+        let refused = json(&refused);
+        assert_eq!(refused["code"], "board::cli::usage", "{guess}");
+        assert_eq!(
+            refused["message"],
+            format!("unrecognized subcommand '{guess}'; did you mean `{meant}`?")
+        );
+        assert_eq!(
+            refused["recovery"]["text"],
+            format!("run `board {meant} -h` for how it is used")
+        );
+    }
+    let admitted = board_in(scenario.workdir(), &["--json", "get", "/projects/p"]);
+    assert_eq!(admitted.code, 0);
+    assert_eq!(json(&admitted)["schema"], "board/get-report/v2");
+}
+
+#[test]
 fn a_group_without_its_command_prints_its_help_page_and_with_one_runs() {
     let scenario = board();
     let bare = board_in(scenario.workdir(), &["plugin"]);
@@ -874,7 +901,7 @@ fn a_json_path_gets_the_hint_without_json_only_when_that_path_names_an_entry() {
         "error: /notes.json is not a record"
     );
     assert!(!text(&directory.stderr).contains("leaves out .json"));
-    let named = board_in(scenario.workdir(), &["get", "/projects/p.json"]);
+    let named = board_in(scenario.workdir(), &["ls", "/projects/p.json"]);
     assert!(text(&named.stderr).contains("help:  a logical path leaves out .json"));
     let missing = board_in(scenario.workdir(), &["get", "/other.json"]);
     assert_eq!(
@@ -886,13 +913,12 @@ fn a_json_path_gets_the_hint_without_json_only_when_that_path_names_an_entry() {
 #[test]
 fn a_path_given_with_json_is_not_found_with_a_hint_and_without_it_is_found() {
     let scenario = board();
-    let refused = board_in(scenario.workdir(), &["get", "/projects/p.json"]);
+    let refused = board_in(scenario.workdir(), &["ls", "/projects/p.json"]);
     assert_eq!(refused.code, 1);
     assert_eq!(
         text(&refused.stderr),
         "error: nothing is at /projects/p.json\n\
-         \x20 key:   /projects/p.json (index 0)\n\
-         \x20 help:  a logical path leaves out .json: try `board get /projects/p`\n\
+         \x20 help:  a logical path leaves out .json: try `board ls /projects/p`\n\
          \x20 code:  board::path::not_found\n"
     );
     assert_eq!(
