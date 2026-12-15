@@ -59,6 +59,13 @@
   (`board::put::var_unused`), and a `--bulk` reason no trailer can hold is
   left off the commit with a warning (`board::put::bulk_reason`). Both used
   to refuse.
+- When gitleaks cannot finish the scan of what a refusal or a failed run
+  prints, because it is missing, runs past its deadline or has no scratch
+  folder, Board no longer prints that output with a guess at what to hide,
+  which printed some credentials whole. A put that Board refuses before it
+  writes is refused with `board::put::unscanned` instead, and any other
+  failed run prints `*` for each text and keeps its exit code. Run the
+  command again once gitleaks works to see the original refusal.
 
 ## 0.2.0 (2026-12-10)
 

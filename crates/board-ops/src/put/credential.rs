@@ -10,12 +10,9 @@ use super::{Failure, Prepared, PutError, Warning, WriteError};
 use crate::board::Board;
 use crate::gitleaks::Gitleaks;
 
-mod prefilter;
 mod shown;
-#[cfg(test)]
-pub(crate) use prefilter::could_hold;
-pub use shown::shown_output;
 pub(crate) use shown::{field_texts, line_pointers, lined_texts, refusal_texts};
+pub use shown::{shown_output, starred_output, try_shown_output};
 
 /// What a put's credential scan needs: gitleaks. Every finding refuses
 /// the write; nothing admits one.

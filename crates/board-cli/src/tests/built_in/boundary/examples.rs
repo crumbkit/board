@@ -57,6 +57,47 @@ shift
 name=$(awk -v alias="$1" '$1 == alias { print $2 }' 'HERE/ssh-config' 2> /dev/null)
 printf 'host %s\nhostname %s\nport 22\n' "$1" "${name:-$1}"
 "#;
+/// A stub git that stands in for GitHub and runs the real git, REAL, for
+/// everything else. It changes only `git ls-remote` of URL, without
+/// `--get-url`: it records each such call in HERE/listed.txt, and when
+/// git's `insteadOf` leaves URL as it is, it answers for GitHub. It then
+/// refuses `--heads` and `--branches` with exit 129, as a git that dropped
+/// them would, fails while HERE/unreachable exists, and otherwise lists the
+/// bare repository TARGET. When `insteadOf` rewrites URL, the real git
+/// lists the repository the rewrite names.
+const STUB_GIT: &str = r#"#!/bin/sh
+if [ "${1:-}" = ls-remote ]; then
+  asks=
+  for each in "$@"; do
+    case $each in
+      --get-url) exec 'REAL' "$@" ;;
+      'URL') asks=1 ;;
+    esac
+  done
+  if [ -n "$asks" ]; then
+    echo listed >> 'HERE/listed.txt'
+    if [ "$('REAL' ls-remote --get-url 'URL')" = 'URL' ]; then
+      for each in "$@"; do
+        case $each in
+          --heads | --branches)
+            echo "error: unknown option \`${each#--}'" >&2
+            exit 129
+            ;;
+        esac
+      done
+      if [ -e 'HERE/unreachable' ]; then
+        echo "fatal: unable to access 'URL'" >&2
+        exit 128
+      fi
+      for each in "$@"; do
+        shift
+        if [ "$each" = 'URL' ]; then set -- "$@" 'TARGET'; else set -- "$@" "$each"; fi
+      done
+    fi
+  fi
+fi
+exec 'REAL' "$@"
+"#;
 /// A checkout's own pre-push hook, which records its arguments and stdin.
 const OWN_HOOK: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$(git rev-parse --git-dir)/own-argv.txt"
@@ -95,6 +136,13 @@ impl Machine {
         let here = bin.workdir().display().to_string();
         bin.write("gh", Item::Executable(&STUB_GH.replace("HERE", &here)));
         bin.write("ssh", Item::Executable(&STUB_SSH.replace("HERE", &here)));
+        let target = home.path().join("target.git").display().to_string();
+        let git = STUB_GIT
+            .replace("REAL", &real_git().display().to_string())
+            .replace("HERE", &here)
+            .replace("URL", GITHUB)
+            .replace("TARGET", &target);
+        bin.write("git", Item::Executable(&git));
         std::os::unix::fs::symlink(crate::tests::help::binary(), bin.workdir().join("board"))
             .unwrap();
         let checkout = Scenario::new();
@@ -115,8 +163,8 @@ impl Machine {
         machine
     }
 
-    /// The `PATH` the scripts run with: `board` and gh, or only gh when
-    /// the board is left out, then rg and jq, `/usr/bin` and `/bin`. rg
+    /// The `PATH` the scripts run with: `board`, gh and the stub git, or
+    /// only gh and the stub git when the board is left out, then rg and jq, `/usr/bin` and `/bin`. rg
     /// and jq are linked into a directory of their own, so no other
     /// program beside them, such as an installed board, is found.
     #[expect(
@@ -137,7 +185,13 @@ impl Machine {
         let first = if self.with_board {
             self.bin.workdir().display().to_string()
         } else {
-            link("only-gh", &[("gh", self.bin.workdir().join("gh"))])
+            link(
+                "only-gh",
+                &[
+                    ("gh", self.bin.workdir().join("gh")),
+                    ("git", self.bin.workdir().join("git")),
+                ],
+            )
         };
         let tools = link(
             "tools",
@@ -277,25 +331,40 @@ impl Machine {
     }
 
     /// Makes a local bare repository stand in for the push target, holding
-    /// each `(commit, ref)` of `refs` and nothing else, so that
-    /// `git ls-remote` of [`GITHUB`] in the checkout reads it offline
-    /// through `url.<bare>.insteadOf`. origin's URL spells the repository
-    /// in capitals, so the rewrite leaves origin, and the remotes the hook
-    /// counts from it, alone. As GitHub does, the target lists its
-    /// `refs/pull/*` refs to a fetch and hides them from a push.
+    /// each `(commit, ref)` of `refs` and nothing else, so that the stub
+    /// git's `git ls-remote` of [`GITHUB`] reads it offline. As GitHub
+    /// does, the target lists its `refs/pull/*` refs to a fetch and hides
+    /// them from a push.
+    fn serve(&self, refs: &[(&str, &str)]) {
+        self.bare("target.git", refs);
+    }
+
+    /// Makes a local bare repository holding each `(commit, ref)` of `refs`
+    /// a fetch mirror of the target: `url.<mirror>.insteadOf` rewrites
+    /// [`GITHUB`] to it. origin's URL spells the repository in capitals, so
+    /// the rewrite leaves origin, and the remotes the hook counts from it,
+    /// alone.
+    fn mirror(&self, refs: &[(&str, &str)]) {
+        let mirror = self.bare("mirror.git", refs);
+        self.git(&["config", &format!("url.{mirror}.insteadOf"), GITHUB]);
+    }
+
+    /// A bare repository `name` in the home, made afresh, holding each
+    /// `(commit, ref)` of `refs` and hiding `refs/pull/*` from a push; its
+    /// path.
     #[expect(
         clippy::disallowed_methods,
         reason = "the test replaces the bare repository that stands in for GitHub"
     )]
-    fn serve(&self, refs: &[(&str, &str)]) {
-        let bare = self.home.path().join("target.git");
+    fn bare(&self, name: &str, refs: &[(&str, &str)]) -> String {
+        let bare = self.home.path().join(name);
         if bare.exists() {
             std::fs::remove_dir_all(&bare).unwrap();
         }
         let bare = bare.display().to_string();
         self.git(&["init", "-q", "--bare", &bare]);
-        for (commit, name) in refs {
-            self.git(&["push", "-q", &bare, &format!("{commit}:{name}")]);
+        for (commit, refname) in refs {
+            self.git(&["push", "-q", &bare, &format!("{commit}:{refname}")]);
         }
         self.git(&[
             "--git-dir",
@@ -304,25 +373,17 @@ impl Machine {
             "receive.hideRefs",
             "refs/pull",
         ]);
-        self.git(&["config", &format!("url.{bare}.insteadOf"), GITHUB]);
+        bare
     }
 
-    /// Makes `git ls-remote` of [`GITHUB`] in the checkout fail, as it does
-    /// when GitHub cannot be reached, and record each attempt, which
-    /// [`Self::listed`] counts.
+    /// Makes the stub git's `git ls-remote` of [`GITHUB`] fail, as it does
+    /// when GitHub cannot be reached.
     fn unreachable(&self) {
-        let script = format!(
-            "#!/bin/sh\necho listed >> '{}/listed.txt'\nexit 1\n",
-            self.bin.workdir().display()
-        );
-        self.bin.write("unreachable", Item::Executable(&script));
-        let ext = format!("ext::{}", self.bin.workdir().join("unreachable").display());
-        self.git(&["config", "protocol.ext.allow", "always"]);
-        self.git(&["config", &format!("url.{ext}.insteadOf"), GITHUB]);
+        self.bin.write("unreachable", Item::File("yes\n"));
     }
 
-    /// How many times the hook tried `git ls-remote` since
-    /// [`Self::unreachable`].
+    /// How many times the hook ran `git ls-remote` of [`GITHUB`] to list
+    /// its refs.
     fn listed(&self) -> usize {
         std::fs::read_to_string(self.bin.workdir().join("listed.txt"))
             .map_or(0, |listed| listed.lines().count())
@@ -351,6 +412,14 @@ impl Machine {
 
 mod hook;
 mod wrapper;
+
+/// The git the scripts would find on `PATH` without the stub git.
+fn real_git() -> PathBuf {
+    std::env::split_paths(PATH)
+        .map(|directory| directory.join("git"))
+        .find(|git| git.is_file())
+        .expect("these tests run the real git; install it in /usr/bin or /bin")
+}
 
 const GITHUB: &str = "https://github.com/octo/widgets.git";
 

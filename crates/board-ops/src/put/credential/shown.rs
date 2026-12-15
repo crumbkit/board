@@ -3,17 +3,16 @@
 //! refusal shows): `*` for each span gitleaks finds one in, which
 //! [`crate::gitleaks::Gitleaks::redact`] cuts out, and for a key on a line a
 //! finding spans. The texts below are what a redaction reads. When
-//! gitleaks cannot run, each word the prefilter passes shows as `*`
-//! instead, which is a guess: the prefilter misses shapes gitleaks finds.
+//! gitleaks cannot finish its scan, nothing proves what a text holds, so
+//! the caller refuses or shows each text as `*`.
 
-use std::borrow::Cow;
+use std::convert::Infallible;
 
 use board_model::{Fields, Lined, LogicalPath, Refusal};
 use serde_json::Value;
 
-use super::prefilter::{RUN, could_hold};
 use crate::board::Board;
-use crate::gitleaks::Gitleaks;
+use crate::gitleaks::{Gitleaks, Unscanned};
 
 /// What a pointer, a path or a message shows in place of a credential.
 pub(crate) const REDACTED: &str = crate::gitleaks::REDACTED;
@@ -58,99 +57,6 @@ pub(crate) fn line_pointers(value: &Value, spanned: &dyn Fn(u64) -> bool) -> Vec
     }
     let mut out = Vec::new();
     walk(value, "", spanned, &mut out);
-    out
-}
-
-/// `pointer`, or any `/`-separated word, with each segment the prefilter
-/// passes shown as `*`, or `*` alone when what is left still passes, as a
-/// URL with a password does.
-fn shown_pointer(pointer: &str) -> String {
-    let shown: Vec<&str> = (pointer.split('/'))
-        .map(|segment| {
-            if could_hold(segment) {
-                REDACTED
-            } else {
-                segment
-            }
-        })
-        .collect();
-    let shown = shown.join("/");
-    if could_hold(&shown) {
-        REDACTED.to_owned()
-    } else {
-        shown
-    }
-}
-
-/// Whether `c` ends a word of a message: whitespace, a quote, a bracket
-/// or a separator a message puts around a value it quotes.
-fn ends_word(c: char) -> bool {
-    c.is_whitespace()
-        || matches!(
-            c,
-            '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | ',' | ';'
-        )
-}
-
-/// `text` with each word the prefilter passes shown as `*`, a word with
-/// `/` in it by segment, for when gitleaks cannot run. A line that still passes, as one with a generic
-/// key and a hex value does, loses each long word, and then the whole line,
-/// so what is shown never passes the prefilter.
-pub(crate) fn shown_text(text: &str) -> Cow<'_, str> {
-    if !text.lines().any(could_hold) {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len());
-    for (at, line) in text.split('\n').enumerate() {
-        if at > 0 {
-            out.push('\n');
-        }
-        out.push_str(&shown_line(line));
-    }
-    Cow::Owned(out)
-}
-
-fn shown_line(line: &str) -> String {
-    let word = |word: &str| {
-        if !could_hold(word) {
-            word.to_owned()
-        } else if word.contains('/') {
-            shown_pointer(word)
-        } else {
-            REDACTED.to_owned()
-        }
-    };
-    let shown = by_word(line, word);
-    if !could_hold(&shown) {
-        return shown;
-    }
-    let long = |word: &str| {
-        if word.len() >= RUN {
-            REDACTED.to_owned()
-        } else {
-            word.to_owned()
-        }
-    };
-    let shown = by_word(&shown, long);
-    if could_hold(&shown) {
-        REDACTED.to_owned()
-    } else {
-        shown
-    }
-}
-
-/// `line` with each word replaced by what `shown` makes of it.
-fn by_word(line: &str, shown: impl Fn(&str) -> String) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut start = 0;
-    for (at, c) in line.char_indices() {
-        if ends_word(c) {
-            out.push_str(&shown(&line[start..at]));
-            out.push(c);
-            start = at + c.len_utf8();
-        }
-    }
-    out.push_str(&shown(&line[start..]));
     out
 }
 
@@ -230,29 +136,17 @@ pub(crate) fn refusal_texts(refusal: &mut Refusal, each: &mut dyn FnMut(&mut Str
 /// is given on each text to show.
 pub(crate) type Visit<'a> = dyn FnMut(&mut dyn FnMut(&mut String)) + 'a;
 
-impl Board {
-    /// Shows as `*` each span of `texts` that gitleaks finds a credential
-    /// in, and returns whether any changed. When gitleaks cannot run, each
-    /// word the prefilter passes shows as `*` instead, since a refusal is
-    /// still printed. A board with no `Credentials` shows them as they
-    /// are, as it scans nothing.
-    pub(crate) fn shown_texts(&self, texts: &mut [String]) -> bool {
-        let Some(credentials) = &self.credentials else {
-            return false;
-        };
-        if let Ok(changed) = credentials.gitleaks.redact(texts) {
-            return changed;
-        }
-        let mut changed = false;
-        for text in texts {
-            if let Cow::Owned(shown) = shown_text(text) {
-                *text = shown;
-                changed = true;
-            }
-        }
-        changed
+/// `text` as it is shown when no scan proves what it holds: `*`, or
+/// empty when it is empty. Returns whether it changed.
+fn starred(text: &mut String) -> bool {
+    if text.is_empty() || text == REDACTED {
+        return false;
     }
+    REDACTED.clone_into(text);
+    true
+}
 
+impl Board {
     /// `lines`, warnings a command prints when it succeeds, each with every
     /// span gitleaks finds a credential in shown as `*`, as a refusal shows
     /// it: the command line masks only a failed run's output.
@@ -283,14 +177,20 @@ impl Board {
     }
 
     /// Calls `visit` with a function to call on every text a refusal or
-    /// report shows, then, once [`Board::shown_texts`] has read them all
-    /// with one gitleaks process, calls it again to write each back as it
-    /// is shown. Returns whether any changed.
-    pub(crate) fn redacting(&self, visit: &mut Visit<'_>) -> bool {
+    /// report shows, then, once gitleaks has read them all with one
+    /// process, calls it again to write each back as it is shown. Returns
+    /// whether any changed, or why the scan could not finish, in which
+    /// case nothing is written back.
+    pub(crate) fn try_redacting(&self, visit: &mut Visit<'_>) -> Result<bool, Unscanned> {
+        // A board with no `Credentials` scans nothing, so it shows every
+        // text as it is.
+        let Some(credentials) = &self.credentials else {
+            return Ok(false);
+        };
         let mut texts = Vec::new();
         visit(&mut |text: &mut String| texts.push(text.clone()));
-        if texts.iter().all(String::is_empty) || !self.shown_texts(&mut texts) {
-            return false;
+        if texts.iter().all(String::is_empty) || !credentials.gitleaks.redact(&mut texts)? {
+            return Ok(false);
         }
         let mut shown = texts.into_iter();
         visit(&mut |text: &mut String| {
@@ -298,7 +198,18 @@ impl Board {
                 *text = next;
             }
         });
-        true
+        Ok(true)
+    }
+
+    /// [`Board::try_redacting`], showing each text as `*` whole when
+    /// gitleaks cannot finish its scan. Returns whether any changed.
+    pub(crate) fn redacting(&self, visit: &mut Visit<'_>) -> bool {
+        if let Ok(changed) = self.try_redacting(visit) {
+            return changed;
+        }
+        let mut changed = false;
+        visit(&mut |text: &mut String| changed |= starred(text));
+        changed
     }
 }
 
@@ -356,9 +267,42 @@ fn value_texts(value: &mut Value, each: &mut dyn FnMut(&mut String)) {
 /// Shows as `*` each span of `outputs`, what a run printed, that gitleaks
 /// finds a credential in, with one gitleaks process: in each string of a
 /// JSON document, which is printed again in the same layout, or in the
-/// text. When gitleaks cannot run, each word the prefilter passes shows
-/// as `*` instead. An output with nothing cut is left byte for byte.
+/// text. An output with nothing cut is left byte for byte. When gitleaks
+/// cannot finish its scan, it returns why and leaves `outputs` as they
+/// are.
+pub fn try_shown_output(
+    gitleaks: &Gitleaks,
+    outputs: &mut [&mut Vec<u8>],
+) -> Result<(), Unscanned> {
+    shown_with(outputs, |texts| gitleaks.redact(texts).map(|_| ()))
+}
+
+/// [`try_shown_output`], showing each text of `outputs`, keys included,
+/// as `*` when gitleaks cannot finish its scan.
 pub fn shown_output(gitleaks: &Gitleaks, outputs: &mut [&mut Vec<u8>]) {
+    if try_shown_output(gitleaks, outputs).is_err() {
+        starred_output(outputs);
+    }
+}
+
+/// `outputs`, what a run printed, with each text, keys included, shown as
+/// `*`, for when no scan proves what they hold. A JSON document is
+/// printed again in the same layout.
+pub fn starred_output(outputs: &mut [&mut Vec<u8>]) {
+    let Ok(()) = shown_with(outputs, |texts| {
+        for text in texts {
+            starred(text);
+        }
+        Ok::<(), Infallible>(())
+    });
+}
+
+/// `outputs` with each text written back as `redact` shows it, or as they
+/// are when `redact` fails.
+fn shown_with<E>(
+    outputs: &mut [&mut Vec<u8>],
+    redact: impl FnOnce(&mut [String]) -> Result<(), E>,
+) -> Result<(), E> {
     let mut parts: Vec<Vec<Printed>> = outputs.iter().map(|bytes| printed(bytes)).collect();
     let visit = |parts: &mut [Vec<Printed>], each: &mut dyn FnMut(&mut String)| {
         for part in parts.iter_mut().flatten() {
@@ -379,15 +323,9 @@ pub fn shown_output(gitleaks: &Gitleaks, outputs: &mut [&mut Vec<u8>]) {
         counts.push(texts.len() - held);
     }
     let before = texts.clone();
-    if gitleaks.redact(&mut texts).is_err() {
-        for text in &mut texts {
-            if let Cow::Owned(shown) = shown_text(text) {
-                *text = shown;
-            }
-        }
-    }
+    redact(&mut texts)?;
     if texts == before {
-        return;
+        return Ok(());
     }
     let shown_texts = texts.clone();
     let mut shown = texts.into_iter();
@@ -417,4 +355,5 @@ pub fn shown_output(gitleaks: &Gitleaks, outputs: &mut [&mut Vec<u8>]) {
         }
         **bytes = out.into_bytes();
     }
+    Ok(())
 }

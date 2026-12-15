@@ -136,15 +136,23 @@ it starts, so the span then runs to the end of the line, and a match that
 crosses from one window into the next is cut as the whole lines it spans. A text gitleaks finds nothing in is shown as it
 is, however long.
 
+When gitleaks cannot finish that scan, because it is missing, runs past
+its deadline or has no scratch folder, nothing proves what a text holds.
+A put refusal raised before any write is then refused with
+`board::put::unscanned` in its place, giving the scan's reason. A dropped
+or kept field's pointer, which a put reports without refusing, shows as
+`*`, and the put's own scan refuses next if gitleaks still cannot run.
+
 The command line does the same for everything a failed run prints, on
 stdout and stderr, whichever command refused, so a value clap quotes from
 `--expect` or `--wait`, a path refused for an empty or `..` segment, a
 missing path, `mount add`'s refusal of a directory that is no repository
 and a plugin's refusal of its input show `*` too. A JSON document is read
 string by string, keys included, and printed again in its layout. When
-gitleaks cannot run, each word the prefilter `put::credential::prefilter`
-passes shows as `*` instead; the prefilter is a guess and misses shapes
-gitleaks finds, and it never decides whether a write is scanned.
+gitleaks cannot finish that scan, a run refused with
+`board::put::unscanned` prints that refusal again with the second scan's
+reason, and any other failed run prints each text as `*`, keys included.
+The run keeps its exit code.
 
 - Put and autosync's push scan run only the Homebrew gitleaks at
   Homebrew's fixed prefix, `board_ops::gitleaks::TRUSTED`:

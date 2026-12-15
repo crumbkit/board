@@ -11,7 +11,6 @@ use board_scenario::credentials::{HEX, drawn, github, upper_escaped};
 
 use super::{board, flagged, path, scanned, shown};
 use crate::put::Expect;
-use crate::put::credential::could_hold;
 
 /// The first value `draw` makes that gitleaks flags: its generic rule skips
 /// a draw whose entropy is low, so a fixed draw would make the test flaky.
@@ -48,24 +47,6 @@ fn gitleaks_flags_every_shape_and_none_of_their_plain_twins() {
     assert!(!flagged(
         "v: a%20b and caf\\u00e9 and fieldName2026RenamedV2Key"
     ));
-}
-
-#[test]
-fn text_that_only_looks_encoded_does_not_pass_the_prefilter() {
-    for line in [
-        "a path with spaces: /notes/a%20b%20c.md",
-        "caf\\u00e9 au lait",
-        &format!("  \"blob\": \"{}\",", drawn(HEX, 40)),
-        &format!("commit {}", drawn(HEX, 64)),
-        "see https://hooks.example.com/services/a/b",
-        "an xghp_ that is short",
-        "the xABIAteam and the xACCAteam",
-        "remove the credential; the owner removes /effects/seen/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        "a task-runner and a disk-bound job",
-        "  \"additionalProperties\": false,",
-    ] {
-        assert!(!could_hold(line), "{line}");
-    }
 }
 
 #[test]

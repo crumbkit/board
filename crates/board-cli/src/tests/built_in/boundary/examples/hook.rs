@@ -1,8 +1,10 @@
 //! The example pre-push hook with a remote whose push URL is another
 //! repository, an ssh host alias, files git shows as binary, a root
 //! commit a user's setting hides, commit names, paths of renamed and
-//! empty files, a branch rebased past commits the target already has,
-//! and a new branch built on commits a stale tracking ref holds.
+//! empty files, a branch rebased past commits the target already has, a
+//! new branch built on commits a stale tracking ref holds, a fetch mirror
+//! of the target, replaced commits and a remote whose name starts with
+//! another's.
 
 use super::*;
 
@@ -167,7 +169,7 @@ fn a_new_empty_file_at_a_matching_path_refuses_and_one_at_a_clean_path_passes() 
 }
 
 #[test]
-fn a_branch_rebased_past_a_refused_public_commit_passes_and_a_new_refused_commit_is_refused() {
+fn a_branch_rebased_past_a_refused_public_commit_passes_when_git_no_longer_reads_ls_remote_heads() {
     let machine = Machine::new();
     let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
     machine.serve(&[
@@ -176,6 +178,7 @@ fn a_branch_rebased_past_a_refused_public_commit_passes_and_a_new_refused_commit
     ]);
     let passed = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(machine.listed(), 1);
     let added = machine.commit("g.txt", "fine\n", "Add more", "dev@acme-790.example");
     let refused = machine.push(GITHUB, &added, &feature);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
@@ -318,4 +321,86 @@ fn a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_ask
     let passed = clean.run(PRE_PUSH, &["origin", GITHUB], &lines);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
     assert_eq!(clean.listed(), 1);
+}
+
+#[test]
+fn a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is_checked() {
+    let machine = Machine::new();
+    let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
+    let base = machine.base();
+    machine.serve(&[(&base, "refs/heads/main"), (&feature, "refs/heads/feature")]);
+    machine.mirror(&[
+        (&merged, "refs/heads/main"),
+        (&feature, "refs/heads/feature"),
+    ]);
+    let refused = machine.push(GITHUB, &rebased, &feature);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    assert_eq!(machine.listed(), 0);
+
+    let direct = Machine::new();
+    let (merged, feature, rebased) = direct.rebased_past("dev@acme-789.example");
+    direct.serve(&[
+        (&merged, "refs/heads/main"),
+        (&feature, "refs/heads/feature"),
+    ]);
+    let passed = direct.push(GITHUB, &rebased, &feature);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(direct.listed(), 1);
+}
+
+#[test]
+fn a_replaced_commit_is_checked_as_the_commit_the_push_sends() {
+    for (author, replacement, refuses) in [
+        ("dev@acme-789.example", "a@example.com", true),
+        ("a@example.com", "dev@acme-789.example", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Add a file", author);
+        let original = machine.git(&["--no-replace-objects", "cat-file", "commit", &head]);
+        let copy = machine.run(
+            "git",
+            &["hash-object", "-t", "commit", "-w", "--stdin"],
+            &format!("{}\n", original.replace(author, replacement)),
+        );
+        assert!(copy.status.success(), "{copy:?}");
+        machine.git(&["replace", &head, text(&copy.stdout).trim()]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{author} replaced by {replacement}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target() {
+    let machine = Machine::new();
+    let public = machine.commit(
+        "p.txt",
+        "fine\n",
+        "Merge a pull request",
+        "dev@acme-789.example",
+    );
+    let head = machine.commit("f.txt", "fine\n", "Add a feature", "a@example.com");
+    // `git remote add` refuses a name under an existing remote's, but git
+    // reads one set in the config.
+    machine.git(&[
+        "config",
+        "remote.origin/fork.url",
+        "https://gitlab.example/octo/widgets.git",
+    ]);
+    machine.git(&["update-ref", "refs/remotes/origin/fork/main", &public]);
+    machine.unreachable();
+    let refused = machine.push(GITHUB, &head, ZERO);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    assert_eq!(machine.listed(), 0);
+    machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
+    let refused = machine.push(GITHUB, &head, ZERO);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    assert_eq!(machine.listed(), 1);
 }

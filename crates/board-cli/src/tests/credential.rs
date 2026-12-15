@@ -374,4 +374,5 @@ fn a_put_with_no_cache_folder_is_refused_as_unscanned_and_its_twin_with_one_writ
 }
 
 mod called;
+mod unscanned;
 mod warned;

@@ -1,7 +1,9 @@
 //! `board put` warns of a record HEAD already holds a credential in, and
 //! shows each span gitleaks finds as `*`: on stderr, in `--json`'s
 //! warnings and for a `--batch` line, for each row of the shared table of
-//! credential shapes.
+//! credential shapes. When the scan that masks a warning cannot finish,
+//! each of the warning's texts shows as `*` and the put still writes; when
+//! gitleaks cannot scan at all, the put is refused as unscanned.
 
 use board_model::{canonical_json, parse_json};
 use board_scenario::credentials::{ESCAPED_AGAIN, shapes};
@@ -246,5 +248,179 @@ fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_ref
             );
         }
         assert!(!scenario.workdir().join("tasks").exists());
+    }
+}
+
+/// A gitleaks that runs the real one for every scan but the one that
+/// masks a warning, which reads the warning's message. That scan runs
+/// `failure`, a shell command, in its place.
+fn failing_warning_scan(fake: &Scenario, failure: &str) -> std::ffi::OsString {
+    let real = gitleaks();
+    let real = real.to_string_lossy();
+    let script = format!(
+        concat!(
+            "#!/bin/sh\n",
+            "case \"$1\" in version) exec '{real}' \"$@\" ;; esac\n",
+            "cat > input\n",
+            "if grep -q 'fails its schema at' input; then {failure}; fi\n",
+            "exec '{real}' \"$@\" < input\n",
+        ),
+        real = real,
+        failure = failure,
+    );
+    fake.write("gitleaks", Item::Executable(&script));
+    fake.workdir().join("gitleaks").into_os_string()
+}
+
+/// The three ways of putting `/notes/a` again, each with what it reads.
+fn put_lines(held: &str) -> Vec<(Vec<&'static str>, String)> {
+    let line = json!({"path": "/notes/a", "record": parse_json(held.as_bytes()).unwrap()})
+        .to_string()
+        + "\n";
+    vec![
+        (vec!["put", "/notes/a"], held.to_owned()),
+        (vec!["--json", "put", "/notes/a"], held.to_owned()),
+        (vec!["put", "--batch"], line),
+    ]
+}
+
+/// A cache folder whose scratch folder for gitleaks is a file, so no scan
+/// can make its scratch directory, and the scratch board that holds it.
+fn blocked_cache() -> (Scenario, std::path::PathBuf) {
+    let held = Scenario::new();
+    held.write("cache/board/gitleaks", Item::File("not a folder"));
+    let cache = held.workdir().join("cache");
+    (held, cache)
+}
+
+/// Every shape's value, and a plain value, which a warning would print
+/// whole if it fell back to guessing what to hide.
+fn values() -> Vec<(&'static str, String)> {
+    let mut values = shapes();
+    values.push(("plain", "plain7value".to_owned()));
+    values
+}
+
+/// What every warning of a put of `/notes/a` prints on stderr when the
+/// scan that masks it cannot finish.
+const STARRED: &str = "warning: board::record::invalid: *\n";
+
+#[test]
+fn a_warning_whose_scan_exits_wrongly_shows_each_text_as_a_star_and_the_put_still_writes() {
+    let fake = Scenario::new();
+    let program = failing_warning_scan(&fake, "exit 9");
+    for (shape, value) in values() {
+        let (scenario, held) = holding(&value);
+        for (arguments, stdin) in put_lines(&held) {
+            let ran = scanned(
+                scenario.workdir(),
+                program.clone(),
+                None,
+                &arguments,
+                stdin.as_bytes(),
+            );
+            let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+            assert_eq!(ran.code, 0, "{shape} {arguments:?}: {stdout}{stderr}");
+            assert!(
+                !stdout.contains(&value) && !stderr.contains(&value),
+                "{shape} {arguments:?}: {stdout}{stderr}"
+            );
+            assert_eq!(stderr, STARRED, "{shape} {arguments:?}");
+            if arguments[0] == "--json" {
+                let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+                assert_eq!(
+                    report["data"]["writes"][0]["warnings"],
+                    json!([{
+                        "code": "board::record::invalid",
+                        "fields": ["*"],
+                        "message": "*",
+                        "pointer": "*",
+                        "task": null,
+                    }]),
+                    "{shape}"
+                );
+            }
+        }
+    }
+}
+
+/// A gitleaks command that sleeps past Board's 30 s deadline.
+const ASLEEP: &str = "sleep 40";
+
+#[test]
+fn a_warning_whose_scan_runs_past_its_deadline_shows_each_text_as_a_star() {
+    let fake = Scenario::new();
+    let program = failing_warning_scan(&fake, ASLEEP);
+    let values = values();
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = (values.iter())
+            .map(|(shape, value)| {
+                let program = program.clone();
+                scope.spawn(move || {
+                    let (scenario, held) = holding(value);
+                    let ran = scanned(
+                        scenario.workdir(),
+                        program,
+                        None,
+                        &["put", "/notes/a"],
+                        held.as_bytes(),
+                    );
+                    (shape, value, ran)
+                })
+            })
+            .collect();
+        for run in runs {
+            let (shape, value, ran) = run.join().unwrap();
+            let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+            assert_eq!(ran.code, 0, "{shape}: {stdout}{stderr}");
+            assert!(
+                !stdout.contains(value.as_str()) && !stderr.contains(value.as_str()),
+                "{shape}: {stdout}{stderr}"
+            );
+            assert_eq!(stderr, STARRED, "{shape}");
+        }
+    });
+}
+
+#[test]
+fn a_warned_put_with_gitleaks_missing_or_no_scratch_folder_is_refused_as_unscanned_and_shows_no_credential()
+ {
+    let fake = Scenario::new();
+    let missing = fake.workdir().join("absent/gitleaks").into_os_string();
+    let (_held, cache) = blocked_cache();
+    for (shape, value) in values() {
+        let (scenario, held) = holding(&value);
+        let environment = board_plugin::Environment {
+            gitleaks: Some(gitleaks()),
+            ..board_plugin::Environment::default()
+        };
+        let unwritable = crate::tests::board_environment(
+            scenario.workdir(),
+            Some(&cache),
+            None,
+            environment,
+            &["put", "/notes/a"],
+            held.as_bytes(),
+        );
+        let absent = scanned(
+            scenario.workdir(),
+            missing.clone(),
+            None,
+            &["put", "/notes/a"],
+            held.as_bytes(),
+        );
+        for (failure, ran) in [("unwritable", unwritable), ("missing", absent)] {
+            let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+            assert_eq!(ran.code, 1, "{shape} {failure}: {stdout}{stderr}");
+            assert_eq!(
+                ran.error.as_deref(),
+                Some("board::put::unscanned"),
+                "{shape} {failure}"
+            );
+            assert!(
+                !stdout.contains(&value) && !stderr.contains(&value),
+                "{shape} {failure}: {stdout}{stderr}"
+            );
+        }
     }
 }
