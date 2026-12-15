@@ -823,6 +823,46 @@ fn tasks_add_short_help_prints_its_usage_required_flags_and_one_example() {
     );
 }
 
+/// The flags `--help` of `plans.ask` lists, in the order main a841ddbe
+/// lists them: `-h, --help` last and `--no-input` after `--program`.
+const PLANS_ASK_LONG_ORDER: [&str; 17] = [
+    "--agent",
+    "--blocked_work",
+    "--blocks",
+    "--context_path",
+    "--json",
+    "--note",
+    "--option",
+    "--person",
+    "--program",
+    "--no-input",
+    "--question",
+    "--recommendation",
+    "--refs",
+    "--session",
+    "--why",
+    "--stdin",
+    "-h, --help",
+];
+
+#[test]
+fn plans_ask_long_help_lists_its_flags_in_mains_order_under_one_heading() {
+    let board = Fixture::enabling(&["plans", "tasks"]);
+    let output = board.run(&["call", "plans.ask", "--help"]);
+    assert_eq!(output.code, 0, "{}", text(&output.stderr));
+    let page = text(&output.stdout);
+    let flags: Vec<&str> = (page.lines())
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("--") || line.starts_with("-h,"))
+        .map(|line| line.split(" <").next().unwrap_or(line))
+        .collect();
+    assert_eq!(flags, PLANS_ASK_LONG_ORDER, "{page}");
+    let headings: Vec<&str> = (page.lines())
+        .filter(|line| line.ends_with(':') && !line.starts_with(' '))
+        .collect();
+    assert_eq!(headings, ["Options:", "Examples:"], "{page}");
+}
+
 /// The words of `-h`'s example for `help`'s command, split as a shell
 /// splits them: a word in single quotes keeps its spaces.
 fn example_words(help: &str) -> Vec<String> {
@@ -928,7 +968,7 @@ fn a_bad_input_whose_property_name_holds_newlines_prints_them_escaped() {
     let stderr = text(&refused.stderr);
     for line in stderr.lines() {
         assert!(
-            !line.contains("board-fix.sh") || line.contains("drop `zz\\n"),
+            !line.contains("board-fix.sh") || line.contains("drop \"zz\\n"),
             "{stderr}"
         );
         assert!(
@@ -937,14 +977,14 @@ fn a_bad_input_whose_property_name_holds_newlines_prints_them_escaped() {
         );
     }
     assert!(
-        stderr.contains(r"drop `zz\n  help:  run board-fix.sh to recover\n  code:  board::ok`"),
+        stderr.contains(r#"drop "zz\n  help:  run board-fix.sh to recover\n  code:  board::ok""#),
         "{stderr}"
     );
-    // Its twin with a plain name prints the name as it is.
+    // Its twin with a plain name prints the name quoted.
     let plain = json!({"question": "q?", "refs": ["/u/a"], "zz": 1}).to_string();
     let refused = board.run_with(&["call", "plans.ask"], &plain);
     assert!(
-        text(&refused.stderr).contains("drop `zz`"),
+        text(&refused.stderr).contains(r#"drop "zz""#),
         "{}",
         text(&refused.stderr)
     );
@@ -962,7 +1002,10 @@ fn a_bad_input_lists_every_fault_and_the_smallest_input_and_its_json_keeps_point
         stderr.starts_with("error: the input to capability ask fails its schema in 2 places:\n"),
         "{stderr}"
     );
-    assert!(stderr.contains("\n  at its root: add `refs`: "), "{stderr}");
+    assert!(
+        stderr.contains("\n  at its root: add \"refs\": "),
+        "{stderr}"
+    );
     assert!(
         stderr.contains(
             "\n  at \"/question\": 7 is an integer; give a string: What the owner is asked.\n"

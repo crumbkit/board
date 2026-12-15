@@ -280,7 +280,7 @@ fn a_record_its_schema_refuses_is_named_once_as_the_subject_and_its_twin_is_admi
         (
             r#"{"$type": "lr/task/v1"}"#.to_owned(),
             Code::RecordInvalid,
-            "the record for /tasks/a fails its schema at its root: add `title`; smallest input: {\"title\":\"<title>\"}",
+            r#"the record for /tasks/a fails its schema at its root: add "title"; smallest input: {"title":"<title>"}"#,
         ),
         (
             task(r#", "see": "a//b""#),
@@ -341,7 +341,7 @@ fn a_refused_record_names_its_path_and_what_is_wrong_and_its_twin_is_admitted() 
             pointer: Some(String::new()),
             faults: vec![board_model::SchemaFault {
                 pointer: String::new(),
-                fix: "add `title`".to_owned(),
+                fix: r#"add "title""#.to_owned(),
             }],
             ..at.clone()
         }

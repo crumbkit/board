@@ -192,11 +192,17 @@ pub trait Host {
     /// or its refusal.
     /// A host with nowhere to print it drops it.
     fn warn(&self, _refusal: &Refusal) {}
-    /// Shows as `*` each span of `error`'s faults that the board's
-    /// credential scan finds a credential in, as the board shows the
-    /// faults of a refused put, before a refusal is made of it.
-    /// A host with no board shows them as they are.
-    fn shown_faults(&self, _error: &mut board_validate::RecordError) {}
+    /// The refusal `make` builds of `error`, with each span of its faults
+    /// and its text that the board's credential scan finds a credential in
+    /// shown as `*`, as `Board::shown_refused` shows them. A host with no board
+    /// shows them as they are.
+    fn shown_refused(
+        &self,
+        error: &mut board_validate::RecordError,
+        make: &MakeRefusal<'_>,
+    ) -> Refusal {
+        make(error)
+    }
     /// The checkout of a mounted repository the run started in, when Board
     /// found the board through that mount and reads it at its pin, as
     /// [`crate::Board::started_in`] gives it. A host with no such checkout, such
@@ -288,6 +294,11 @@ pub trait Host {
     }
 }
 
+/// What builds the refusal of a schema's refused value from its faults,
+/// which [`Host::shown_refused`] builds again when the credential scan
+/// cuts one.
+pub(crate) type MakeRefusal<'a> = dyn Fn(&board_validate::RecordError) -> Refusal + 'a;
+
 /// Another board a built-in plugin acts on, as its own `board` opens it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Elsewhere {
@@ -299,8 +310,12 @@ pub enum Elsewhere {
 }
 
 impl Host for Hosted<'_> {
-    fn shown_faults(&self, error: &mut board_validate::RecordError) {
-        self.board.shown_faults([error]);
+    fn shown_refused(
+        &self,
+        error: &mut board_validate::RecordError,
+        make: &MakeRefusal<'_>,
+    ) -> Refusal {
+        self.board.shown_refused(error, make)
     }
 
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {

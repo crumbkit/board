@@ -76,7 +76,8 @@ fn a_degraded_reason_quotes_its_pointer_and_escapes_a_format_character() {
     let mut reasons = Vec::new();
     collect_reasons(&document, &mut reasons);
     assert!(
-        reasons.contains(&r#"fails its schema at "/o": drop `a\u{202e}b`; it takes k"#.to_owned()),
+        reasons
+            .contains(&r#"fails its schema at "/o": drop "a\u{202e}b"; it takes "k""#.to_owned()),
         "{stdout}"
     );
 }
@@ -96,7 +97,7 @@ fn a_json_refusals_fix_escapes_a_format_character_del_and_nel_as_its_message_doe
     let document: Value = serde_json::from_str(stdout.trim()).unwrap();
     let fix = document["fields"]["faults"][0]["fix"].as_str().unwrap();
     assert_eq!(
-        fix, r"drop `a\u{202e}b`, `c\u{7f}d`, `e\u{85}f`; it takes k",
+        fix, r#"drop "a\u{202e}b", "c\u{7f}d", "e\u{85}f"; it takes "k""#,
         "{stdout}"
     );
     let message = document["message"].as_str().unwrap();
@@ -119,24 +120,6 @@ fn collect_reasons(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// A scenario that holds a gitleaks that runs the real one and adds a
-/// line to `runs.log` beside it for each `stdin` scan, and that gitleaks's
-/// path.
-fn counting_gitleaks() -> (board_scenario::Scenario, std::ffi::OsString) {
-    let counting = board_scenario::Scenario::new();
-    let log = counting.workdir().join("runs.log");
-    let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = stdin ]; then echo stdin >> '{}'; fi\nexec '{}' \"$@\"\n",
-        log.display(),
-        super::gitleaks().to_string_lossy()
-    );
-    counting
-        .write("gitleaks", Item::Executable(&script))
-        .write("runs.log", Item::File(""));
-    let program = counting.workdir().join("gitleaks").into_os_string();
-    (counting, program)
-}
-
 /// Main 3dca7ee8 runs gitleaks four times to refuse a record whose long
 /// name holds a key: on the path, on the refusal to cut the key, on the
 /// refusal again to check the cut, and on the run's output. A refusal that
@@ -146,7 +129,7 @@ fn counting_gitleaks() -> (board_scenario::Scenario, std::ffi::OsString) {
 #[test]
 fn a_refusal_of_a_record_whose_long_name_holds_a_key_runs_gitleaks_no_more_often_than_main() {
     let (scenario, _) = swept_board();
-    let (counting, program) = counting_gitleaks();
+    let (counting, program) = super::counts::counting_gitleaks();
     let key = super::aws_key();
     let name = format!("{}{key}", "\u{202e}".repeat(10_000));
     let record = serde_json::json!({"$type": "lr/named/v1", name: 1}).to_string();

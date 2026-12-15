@@ -287,6 +287,7 @@ impl Printer {
             Ok(value) => first_code(value),
             Err(refused) => Some(refused.0.code.as_str().to_owned()),
         };
+        let scanned = matches!(&result, Err(refused) if refused.0.is_scanned());
         let mut lines = Vec::new();
         let after = match &mut result {
             Err(refused) if !self.json() => {
@@ -304,6 +305,9 @@ impl Printer {
         let mut output = self.emit(document, result, error, after);
         if !lines.is_empty() {
             output.stderr = with_lines(&output.stderr, &lines);
+        }
+        if scanned {
+            output.scanned = Some(Box::new((output.stdout.clone(), output.stderr.clone())));
         }
         output
     }
@@ -344,6 +348,7 @@ impl Printer {
             stderr,
             code,
             error,
+            scanned: None,
         }
     }
 }

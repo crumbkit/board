@@ -308,19 +308,20 @@ impl Board {
     /// one. Any other span gitleaks flags, such as in a value a schema
     /// refusal quotes, shows as `*` ([`Board::echoless`]).
     pub(crate) fn unechoed(&self, path: &LogicalPath, error: PutError) -> PutError {
-        // A put through a mount is sent on with this error, not refused.
-        let sent = matches!(
-            &error,
-            PutError::Write(WriteError::ThroughMount {
-                inside: Some(_),
-                ..
-            })
-        );
-        if sent {
+        if sent_on(&error) {
             return error;
         }
         let error = self.unechoed_path(path, error);
         self.echoless(error)
+    }
+
+    /// [`Board::unechoed`] for a line of a batch: only the scan of
+    /// `path`, since the batch scans every line's refusal at once.
+    pub(super) fn unechoed_line(&self, path: &LogicalPath, error: PutError) -> PutError {
+        if sent_on(&error) {
+            return error;
+        }
+        self.unechoed_path(path, error)
     }
 
     /// `error`, or in its place a refusal that names only the rule when
@@ -372,4 +373,16 @@ impl Board {
             self.scan_with(credentials.clone());
         }
     }
+}
+
+/// Whether `error` is a put through a mount, which is sent on with it and
+/// not refused.
+fn sent_on(error: &PutError) -> bool {
+    matches!(
+        error,
+        PutError::Write(WriteError::ThroughMount {
+            inside: Some(_),
+            ..
+        })
+    )
 }

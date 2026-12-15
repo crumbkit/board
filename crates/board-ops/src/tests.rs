@@ -672,7 +672,7 @@ fn a_degraded_entry_says_where_and_why_and_how_many_failures_it_has() {
     );
     assert_eq!(
         detail(&scenario, "missing.json"),
-        at("", r"fails its schema at its root: add `title`", 1)
+        at("", r#"fails its schema at its root: add "title""#, 1)
     );
     assert_eq!(
         detail(&scenario, "malformed.json"),

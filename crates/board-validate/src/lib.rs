@@ -284,7 +284,7 @@ impl RecordError {
             Self::Invalid { faults, .. } => (faults.listed.iter())
                 .map(|fault| SchemaFault {
                     pointer: fault.pointer.clone(),
-                    fix: board_model::controls_escaped(&fault.fix),
+                    fix: fault.shown.clone(),
                 })
                 .collect(),
             Self::MalformedReference { .. } => Vec::new(),

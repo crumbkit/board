@@ -345,6 +345,12 @@ fn shown(context: &Context, mut output: Output) -> Output {
     if output.code == 0 {
         return output;
     }
+    // A refusal Board's own scan read whole, printed with nothing added.
+    if (output.scanned.as_deref())
+        .is_some_and(|(stdout, stderr)| *stdout == output.stdout && *stderr == output.stderr)
+    {
+        return output;
+    }
     let Some(credentials) = credentials(context) else {
         return output;
     };
@@ -445,6 +451,7 @@ fn run_command(
                 stderr,
                 code,
                 error,
+                scanned: None,
             };
         }
     };

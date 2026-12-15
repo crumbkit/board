@@ -22,6 +22,10 @@ pub(super) struct Short {
     pub(super) piped: bool,
     /// The smallest input the example pipes, as JSON, when Board built one.
     pub(super) smallest: Option<String>,
+    /// Whether the command line asks for `-h` alone, whose page lists the
+    /// required flags under their own heading. `--help` lists every flag
+    /// under `Options:`, in the order Board 0.2.0 listed them.
+    pub(super) headed: bool,
 }
 
 impl Short {
@@ -117,6 +121,14 @@ const MAX_SUCH_AS: usize = 2_048;
 /// input for it.
 pub(crate) fn helping(arguments: &[OsString]) -> bool {
     (arguments.iter()).any(|word| matches!(word.to_str(), Some("-h" | "--help" | "help")))
+}
+
+/// Whether `arguments` ask for `-h` and not for `--help` or `help`.
+pub(super) fn short_only(arguments: &[OsString]) -> bool {
+    let asks = |asked: &[&str]| {
+        (arguments.iter()).any(|word| word.to_str().is_some_and(|word| asked.contains(&word)))
+    };
+    asks(&["-h"]) && !asks(&["--help", "help"])
 }
 
 /// The short help of `offered`, called as `name`, whose flags are `flags`:

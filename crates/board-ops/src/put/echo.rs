@@ -256,6 +256,62 @@ impl Board {
             }
         });
     }
+
+    /// The refusal `make` builds of `error`, a schema refusal of a value
+    /// Board did not write, such as a plugin's input or output, read by one
+    /// gitleaks process with the faults as the value holds them. When that
+    /// scan finds nothing, the refusal is marked as read
+    /// ([`Refusal::mark_scanned`]), so the scan of the run's output need
+    /// not read it again and the refusal runs gitleaks once, as a refusal
+    /// that lists one fault did. When it cuts a fault, each fault whose
+    /// line it cut prints its fix as `*` and the refusal is built again;
+    /// when it cuts other text, the refusal prints as cut. Either is left
+    /// unmarked for the output's scan, which checks the cut. When gitleaks
+    /// cannot finish the scan, each fault shows as `*` and the output's
+    /// scan refuses the run as unscanned.
+    pub(crate) fn shown_refused(
+        &self,
+        error: &mut board_validate::RecordError,
+        make: &crate::host::MakeRefusal<'_>,
+    ) -> Refusal {
+        let refusal = make(error);
+        if self.credentials.is_none() || refusal.stderr.is_some() {
+            return refusal;
+        }
+        let mut raw: Vec<String> = Vec::new();
+        error.texts(&mut |text| raw.push(text.clone()));
+        let (mut after, mut shown) = (raw.clone(), refusal.clone());
+        let scanned = self.try_redacting_unchecked(&mut |each| {
+            credential::refusal_texts(&mut shown, each);
+            if let Some(lines) = &mut shown.lines {
+                lines.each(each);
+            }
+            after.clone_from(&raw);
+            for text in &mut after {
+                each(text);
+            }
+        });
+        match scanned {
+            Ok(false) => {
+                refusal.mark_scanned();
+                refusal
+            }
+            Ok(true) if after == raw => shown,
+            Ok(true) => {
+                let mut cut = after.into_iter();
+                error.texts(&mut |text| {
+                    if let Some(next) = cut.next() {
+                        *text = next;
+                    }
+                });
+                make(error)
+            }
+            Err(_) => {
+                error.texts(&mut |text| crate::gitleaks::REDACTED.clone_into(text));
+                make(error)
+            }
+        }
+    }
 }
 
 /// What a refusal prints, as [`Board::scanned_refusal`] shows it.

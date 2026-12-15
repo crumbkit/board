@@ -75,7 +75,8 @@ several flags may give, lists that flag in its input schema's top-level
 example gives it too, so the example runs once its `<placeholders>` are
 filled in. The example reads the first 64 names of that list, and a schema
 that requires more than 64 properties gives its example as JSON on stdin.
-The keyword changes no input's validity.
+The keyword changes no input's validity. `--help` lists every flag under
+`Options:`, in the order Board 0.2.0 listed them, with `-h, --help` last.
 
 ## Refused words and flags
 

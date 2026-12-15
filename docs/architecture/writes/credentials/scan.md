@@ -157,9 +157,11 @@ A schema fault is read when its refusal is made, before anything escapes
 it for printing, as the record holds it (`Board::shown_faults`): as the
 line `at <pointer>: <fix>`, so a rule that needs the property's name
 before the value, such as generic-api-key after `api_key`, sees both, and
-as its pointer alone. The fault's `fix` is then what the cut line shows
-after its pointer, or the whole cut line after `at ` when the cut takes in
-the pointer, so `fields.faults` never holds what the line shows as `*`. An
+as its pointer alone. When the scan changes the line, the fault's `fix`
+prints as `*` whole. gitleaks reports a match it decodes, such as a key
+written as `\u` escapes in a property name, with an end column of 0, and
+the cut may then leave the key beside the `*`, so no part of a changed
+line's fix is kept, and `fields.faults` never holds what the line cut. An
 escape written later, such as `\0` for a NUL in a property name after a
 backslash, cannot join a credential to the character before it, because
 the credential is already cut. A put, `put --batch` (every refused line
@@ -171,6 +173,18 @@ same texts again and checks what was cut. A put's refusal is marked as
 scanned once it has passed both, so a later step of the same put shows it
 as it is: a put whose record fails its schema under a name that holds a
 key runs gitleaks 4 times, as it did before refusals listed every fault.
+A line of `put --batch` is not scanned on its own when it is refused;
+the batch reads every refused line's faults with one process and then
+its own refusal, so a refused batch runs gitleaks 4 times, or 5 when a
+key is in a property name, as before. A plugin's refused input or
+output is read in one process as its faults and as the refusal it prints
+(`Board::shown_refused`). When that process finds nothing, the refusal
+is marked as read with a hash of its texts, and the run's output scan
+skips it when the run printed that refusal and nothing else, so `plugin
+run` of a refused output runs gitleaks once, or twice when a key is in a
+property name, as before. When it finds something, each fault whose line
+it changed prints its fix as `*` and the run's output is scanned as any
+failed run's is.
 
 `-h` and `--help` of a plugin command are scanned the same way before
 they print (`Grafted::shown`): each value of the example line as
@@ -183,7 +197,9 @@ from the schema, is printed as the schema holds it, as on main.
 
 The reason the index keeps for a degraded record, which `board check`
 prints, is the first fault's line, and no scan reads it before it is
-escaped. Each escape of a control character in a fault's line therefore
+escaped. A property name in the line, the pointer and each name the fix
+lists, is quoted as Rust's debug format writes it, which doubles every
+backslash. Each escape of a control character in the rest of the line
 doubles the backslashes right before it, as Rust's debug format writes a
 backslash (`board_model::controls_escaped`): `\` and a NUL print `\\\0`,
 which the spaced copy reads as an escaped backslash and then `\0`, so a

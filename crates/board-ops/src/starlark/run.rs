@@ -222,7 +222,8 @@ fn run_parsed(
     }
     if let Some(schema) = offered.output {
         let what = (Code::PluginBadOutput, "output");
-        let shown = |error: &mut _| host.shown_faults(error);
+        let shown =
+            |error: &mut _, make: &crate::host::MakeRefusal<'_>| host.shown_refused(error, make);
         super::commands::admitted(schema, &finished.output, what, &shown)?;
     }
     if !finished.writes.is_empty() {

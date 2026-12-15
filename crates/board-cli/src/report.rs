@@ -11,6 +11,11 @@ pub(crate) struct Output {
     pub(crate) code: u8,
     /// The code of the error reported, if one was.
     pub(crate) error: Option<String>,
+    /// Whether Board's credential scan has read every text this output
+    /// prints, as a refusal whose faults and text one scan read whole,
+    /// with the bytes it printed then, so a run that prints more is
+    /// scanned again.
+    pub(crate) scanned: Option<Box<(Vec<u8>, Vec<u8>)>>,
 }
 
 impl Output {

@@ -398,7 +398,7 @@ fn check_says_where_and_why_an_entry_is_degraded_and_how_many_failures_it_has() 
     for line in [
         r#"degraded board::record::invalid /tasks/t5 fails its schema at "/title": 5 is an integer; give a string"#,
         r#"degraded board::record::invalid /tasks/t6 fails its schema at "/project": 1 is an integer; give a string (and 1 more)"#,
-        r"degraded board::record::invalid /tasks/t7 fails its schema at its root: add `title`",
+        r#"degraded board::record::invalid /tasks/t7 fails its schema at its root: add "title""#,
         r#"degraded board::ref::malformed /tasks/t10 holds a reference at "/project": "a//b" is not a logical path"#,
         r#"degraded board::ref::dangling /tasks/t8 holds a reference at "/project": nothing is at /nowhere"#,
         "ok /tasks/t9",
@@ -1484,7 +1484,7 @@ fn put_batch_writes_every_line_or_lists_the_refused_ones() {
          \x20 help:  fix each line listed, then send the whole batch again; nothing was written\n\
          \x20 code:  board::put::invalid\n\
          \x20 line 2: board::record::invalid: the record for /tasks/b \
-         fails its schema at its root: add `title`; smallest input: {\"title\":\"<title>\"}\n"
+         fails its schema at its root: add \"title\"; smallest input: {\"title\":\"<title>\"}\n"
     );
     let document = json(&board_with(
         scenario.workdir(),

@@ -28,7 +28,7 @@ mod stdin;
 use page::help_flag;
 pub(crate) use page::one_example;
 pub(crate) use short::helping;
-use short::{Short, example_value, short};
+use short::{Short, example_value, short, short_only};
 
 /// The target a command line names after `call`, and the description, the
 /// flags and the help on stdin of the capability an installed plugin offers
@@ -289,7 +289,7 @@ pub(crate) fn find(
             stdin: false,
             short: Short::default(),
         },
-        |offered| graft(name, offered, helping(arguments)),
+        |offered| graft(name, offered, helping(arguments)).headed(short_only(arguments)),
     ))
 }
 
@@ -712,8 +712,7 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                 let leaf = (leaf.about(about.clone()))
                     .after_help(grafted.short.after(&grafted.name))
                     .after_long_help(stdin.clone())
-                    .disable_help_flag(true)
-                    .arg(help_flag());
+                    .disable_help_flag(true);
                 let leaf = match &grafted.short.usage {
                     Some(usage) => leaf.override_usage(usage.clone()),
                     None => leaf,
@@ -724,10 +723,10 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                         .value_parser(flag.parser.clone())
                         .allow_negative_numbers(true)
                         .help(flag.help.clone());
-                    let arg = if flag.required {
-                        arg.help_heading(REQUIRED)
-                    } else {
-                        arg.hide_short_help(true)
+                    let arg = match (flag.required, grafted.short.headed) {
+                        (true, true) => arg.help_heading(REQUIRED),
+                        (true, false) => arg,
+                        (false, _) => arg.hide_short_help(true),
                     };
                     // A bare boolean flag reads as `true`, as `--flag true` does.
                     let arg = if flag.holds == Holds::Boolean {
@@ -754,6 +753,7 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                         .value_name(STDIN_DASH)
                         .hide(true),
                 )
+                .arg(help_flag())
             }
             // Its words are values; Board refuses the target whatever they are.
             None => leaf.disable_help_flag(true).arg(

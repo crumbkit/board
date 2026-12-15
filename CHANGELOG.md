@@ -42,8 +42,14 @@
   line escapes one. Its pointer is
   always printed quoted and escaped, as 0.2.0 printed it, such as
   `at "/status":`, so a property whose name looks like a fault line or a
-  `key=value` pair reads as a name. The property names, `$type` and descriptions in its
-  sentence are escaped the same way, and values print as JSON. When `board
+  `key=value` pair reads as a name. Each property name a fault lists, in
+  what to drop or add, in what its type takes and in the properties that
+  tell a `oneOf`'s forms apart, is quoted and escaped the same way, such
+  as `drop "priority"; tasks/task/v3 takes "$type", "title"`, so a name
+  that holds a backtick, a quote, a line break or U+202E reads as one
+  name and forges no fault, `help:` or `code:` line. `$type` and
+  descriptions in its sentence escape each control and format character,
+  and values print as JSON. When `board
   put` drops fields before a check that refuses in several lines, its note
   is a line of its own, and the `smallest input:` line stays JSON. Every
   other refusal prints its message on one line with each control character
@@ -65,11 +71,22 @@
   that a rule finds only after a word such as `api_key` is masked, and
   the pointer. An escape such as `\0` for a NUL in a property name can
   then never join a key to the character before it, however many
-  backslashes come before it. Each refused line of a batch is read so with
-  one gitleaks process. A fault line, and the reason `board check` gives
-  for a degraded record, double each backslash right before an escaped
-  control character, as Rust's debug format writes a backslash, so `\`
-  and a NUL print `\\\0` and a key after them is masked there too. What
+  backslashes come before it. When that scan changes a fault's line, the
+  refusal prints the fault's fix as `*` whole, so a key gitleaks finds
+  but cannot place, such as one written as `\u` escapes in a property
+  name, is never printed beside the `*`. Each refused line of a batch is
+  read so with one gitleaks process. A property name in a fault line, and
+  in the reason `board check` gives for a degraded record, doubles each
+  backslash, as Rust's debug format writes one, and the rest of the line
+  doubles each backslash right before an escaped control character, so
+  `\` and a NUL print `\\\0` and a key after them is masked there too.
+  A refusal runs gitleaks no more often than 0.2.0 did: a put whose
+  record fails its schema 4 times, `put --batch` 4 times, or 5 when a
+  key is in a property name, and `plugin run` of a refused output once,
+  or twice when a key is in a property name, since the scan of a
+  plugin's refused input or output reads its faults and its text in one
+  process and the run's output is not scanned again when it prints that
+  refusal alone. What
   a run prints is then scanned once more, each string of a JSON document
   once. That scan also scans each text with every JSON string escape,
   such as `\n`, `\f` or
@@ -86,6 +103,8 @@
 - `-h` of a plugin command prints a usage line naming the required flags,
   those flags under `Required:`, one example under `Example:` and a line
   saying that `--help` lists every flag. It prints no `Options:` section.
+  `--help` lists every flag under `Options:` in the order 0.2.0 listed
+  them, with `-h, --help` last.
   A command whose input is read from stdin says so and gives its example
   as `echo <input> | board call <command>`. The example also gives each flag the input schema lists in
   `x-board-example-flags`, so the examples of `plans.decide` and `plans.ask`

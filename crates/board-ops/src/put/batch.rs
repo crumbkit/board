@@ -402,13 +402,7 @@ impl Board {
             }
             steps.push((number, item));
         }
-        // Every refused line's faults are shown with one gitleaks process,
-        // before any line's message is written.
-        self.shown_faults((refused.iter_mut()).filter_map(|(_, error)| error.record_error_mut()));
-        refusals.extend(
-            (refused.into_iter())
-                .map(|(number, error)| Lined::new(number, error.code(), &error, error.fields())),
-        );
+        refusals.extend(self.refused_lines(refused));
         refusals.extend(spanning(boards));
         if !refusals.is_empty() {
             refusals.sort_by_key(|refused| refused.line);
@@ -435,6 +429,22 @@ impl Board {
         } else {
             Checked::Through(crossings, through)
         })
+    }
+
+    /// Each refused line's refusal, numbered. Every refused line's faults
+    /// are shown with one gitleaks process, before any line's message is
+    /// written. The batch's refusal, which quotes each line's message, is
+    /// scanned whole after this (`Board::echoless`), so no line's refusal
+    /// is scanned on its own.
+    fn refused_lines(&self, mut refused: Vec<(usize, PutError)>) -> Vec<Lined> {
+        self.shown_faults(
+            (refused.iter_mut())
+                .filter_map(|(_, error)| error.record_error_mut())
+                .filter(|record| !record.scanned()),
+        );
+        (refused.into_iter())
+            .map(|(number, error)| Lined::new(number, error.code(), &error, error.fields()))
+            .collect()
     }
 
     /// Checks one line: a record, a schema, a file or a removal. A schema
@@ -477,10 +487,13 @@ impl Board {
             Content::Record(bytes) => bytes,
         };
         let Some(record_type) = line.schema_type() else {
+            // The line's refusal is scanned with every other line's once
+            // all are checked (`check_lines`), so only its path is
+            // scanned here.
             return self
-                .prepare(lock, view, schemas, path, *expect, bytes)
+                .prepare_record(lock, view, schemas, path, *expect, bytes)
                 .map(|item| Some(Step::Write(Box::new(item))))
-                .map_err(|error| shown_as(error, shown));
+                .map_err(|error| shown_as(self.unechoed_line(path, error), shown));
         };
         if *expect != Expect::Any {
             return Err(PutError::Line {

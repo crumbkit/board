@@ -920,7 +920,7 @@ fn run_prints_a_smallest_input_for_a_refused_input_and_none_for_a_refused_output
     };
     let output = run("{}");
     assert!(output.contains("board::plugin::bad_output"), "{output}");
-    assert!(output.contains("add `count`"), "{output}");
+    assert!(output.contains(r#"add "count""#), "{output}");
     assert!(!output.contains("smallest input"), "{output}");
     let input = run(r#"{"n": "one"}"#);
     assert!(input.contains("board::plugin::bad_input"), "{input}");

@@ -43,6 +43,14 @@ pub struct Refusal {
     pub lines: Option<Box<Lines>>,
 }
 
+/// A hash of the texts of each refusal Board's credential scan read whole
+/// in this process and found nothing in ([`Refusal::mark_scanned`]), so
+/// the scan of the run's output need not read them again. A refusal
+/// changed since holds other text, and [`Refusal::is_scanned`] is false
+/// for it.
+static SCANNED: std::sync::Mutex<std::collections::BTreeSet<u64>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 /// A refusal as text prints it over several lines: the first line, which
 /// text prints in place of the message, then each line that follows it
 /// before the help. Each line is escaped as it is printed, so none starts
@@ -108,6 +116,42 @@ impl Refusal {
             stderr: None,
             lines: None,
         }
+    }
+
+    /// Records that Board's credential scan has read every text of this
+    /// refusal, as it is now, and found nothing in it.
+    pub fn mark_scanned(&self) {
+        let fingerprint = self.fingerprint();
+        if let Ok(mut scanned) = SCANNED.lock() {
+            scanned.insert(fingerprint);
+        }
+    }
+
+    /// Whether Board's credential scan read this refusal as it is now and
+    /// found nothing, so printing it prints nothing that scan has not read.
+    pub fn is_scanned(&self) -> bool {
+        let fingerprint = self.fingerprint();
+        SCANNED
+            .lock()
+            .is_ok_and(|scanned| scanned.contains(&fingerprint))
+    }
+
+    /// A hash of every text the refusal prints.
+    fn fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.code.as_str().hash(&mut hasher);
+        self.message.hash(&mut hasher);
+        self.hint.hash(&mut hasher);
+        Value::Object(self.fields.clone())
+            .to_string()
+            .hash(&mut hasher);
+        self.stderr.hash(&mut hasher);
+        if let Some(lines) = &self.lines {
+            lines.first.hash(&mut hasher);
+            lines.rest.hash(&mut hasher);
+        }
+        hasher.finish()
     }
 }
 
@@ -393,6 +437,28 @@ mod tests {
             Code::QueryInvalid.hint(&Fields::default()),
             "fix the statement as the message describes; Board runs one read-only SQL statement, and `board query --help` lists the tables"
         );
+    }
+
+    #[test]
+    fn a_refusal_marked_scanned_stays_so_only_while_its_texts_are_unchanged() {
+        let fields = Fields::at(&"/tasks/t9.json".parse().unwrap());
+        let refusal = Refusal::new(
+            Code::PathNotFound,
+            "nothing is at /tasks/t9.json?scan",
+            &fields,
+        );
+        assert!(!refusal.is_scanned());
+        refusal.mark_scanned();
+        assert!(refusal.is_scanned());
+        let lined = refusal
+            .clone()
+            .with_lines("first".to_owned(), vec!["AKIA".to_owned()]);
+        assert!(!lined.is_scanned());
+        let hinted = refusal.clone().with_hint("run ./fix.sh");
+        assert!(!hinted.is_scanned());
+        let mut changed = refusal;
+        changed.message.push_str(" AKIA");
+        assert!(!changed.is_scanned());
     }
 
     #[test]

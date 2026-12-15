@@ -10,6 +10,7 @@ use super::load::{
     Loaded, Origin, Shipped, in_board, module_path, record_path, refused, shipped_code, source_path,
 };
 use super::record::copied;
+use crate::host::MakeRefusal;
 use crate::plugins::Plugins;
 use crate::{Board, Host, Limit};
 
@@ -149,28 +150,30 @@ pub(super) fn admitted(
     schema: &Value,
     value: &Value,
     (code, what): (Code, &str),
-    shown: &dyn Fn(&mut board_validate::RecordError),
+    shown: &dyn Fn(&mut board_validate::RecordError, &MakeRefusal<'_>) -> Refusal,
 ) -> Result<(), Box<Refusal>> {
-    let fail = |why: String, faults: &[(&str, Value)]| -> Box<Refusal> {
-        refused(code, format!("the {what} {why}"), faults, None).into()
+    let fail = |why: String, faults: &[(&str, Value)]| -> Refusal {
+        refused(code, format!("the {what} {why}"), faults, None)
     };
     let compiled = board_validate::Schema::compile(schema.clone())
-        .map_err(|error| fail(format!("schema does not compile: {error}"), &[]))?;
+        .map_err(|error| Box::new(fail(format!("schema does not compile: {error}"), &[])))?;
     compiled.validate(value).map_err(|error| {
         let mut error = if code == Code::PluginBadInput {
             error
         } else {
             error.without_smallest()
         };
-        shown(&mut error);
-        // The JSON refusal keeps the first fault's pointer and adds each fault.
-        let fields = error.fields().json();
-        let named: Vec<(&str, Value)> = (fields.iter())
-            .map(|(name, value)| (name.as_str(), value.clone()))
-            .collect();
-        let refusal = fail(error.to_string(), &named);
-        let (first, rest) = error.lines();
-        Box::new(refusal.with_lines(format!("the {what} {first}"), rest))
+        let make = |error: &board_validate::RecordError| {
+            // The JSON refusal keeps the first fault's pointer and adds each fault.
+            let fields = error.fields().json();
+            let named: Vec<(&str, Value)> = (fields.iter())
+                .map(|(name, value)| (name.as_str(), value.clone()))
+                .collect();
+            let refusal = fail(error.to_string(), &named);
+            let (first, rest) = error.lines();
+            refusal.with_lines(format!("the {what} {first}"), rest)
+        };
+        Box::new(shown(&mut error, &make))
     })
 }
 
@@ -395,7 +398,7 @@ impl Board {
                 Value::Object(offered.input.clone()),
                 Value::Object(offered.output.clone()),
             );
-            let shown = |error: &mut _| self.shown_faults([error]);
+            let shown = |error: &mut _, make: &MakeRefusal<'_>| self.shown_refused(error, make);
             admitted(
                 &input_schema,
                 input,

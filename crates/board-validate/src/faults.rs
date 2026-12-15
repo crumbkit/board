@@ -6,7 +6,6 @@ use jsonschema::ValidationError;
 use jsonschema::error::{TypeKind, ValidationErrorKind};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
-use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use board_model::controls_escaped as escaped;
@@ -45,23 +44,75 @@ const MAX_BRANCH_NAMES: usize = 64;
 const MAX_TYPES: usize = 8;
 
 /// One place a record fails its schema: the JSON pointer of the value at
-/// fault, and what to do about it. Both hold the record's and the
-/// schema's text as written, with no escape, so a credential scan reads
-/// each value as the record holds it before any escape can join it to
-/// the character before it; [`Fault::line`] escapes them for printing.
+/// fault, and what to do about it. The pointer and `fix` hold the
+/// record's and the schema's text as written, with no escape, so a
+/// credential scan reads each value as the record holds it before any
+/// escape can join it to the character before it. `shown` is the fix as a
+/// refusal prints it: each property name it lists quoted and escaped as
+/// [`place`] quotes the pointer, and every other text from the record or
+/// the schema escaped by [`escaped`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fault {
     pub pointer: String,
     pub fix: String,
+    pub shown: String,
 }
 
 impl Fault {
     /// The line a refusal prints for the fault, such as
     /// `at "/status": "doing" is not allowed; use one of "open", "done"`.
-    /// Every text of the line built from the record or the schema is
-    /// escaped: the pointer by [`place`], and the fix by [`escaped`].
     pub fn line(&self) -> String {
-        format!("at {}: {}", place(&self.pointer), escaped(&self.fix))
+        format!("at {}: {}", place(&self.pointer), self.shown)
+    }
+}
+
+/// A fault's sentence, or a part of one, twice: as the record and the
+/// schema hold its text, which the credential scan reads, and as a
+/// refusal prints it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Said {
+    raw: String,
+    shown: String,
+}
+
+impl Said {
+    /// Text from the record, the schema or Board, escaped for printing.
+    fn text(text: &str) -> Self {
+        Self {
+            raw: text.to_owned(),
+            shown: escaped(text),
+        }
+    }
+
+    /// A property name, quoted and escaped as [`place`] prints a pointer,
+    /// and read by the scan as written, in backticks when `ticked`.
+    fn name(name: &str, ticked: bool) -> Self {
+        Self {
+            raw: if ticked {
+                format!("`{name}`")
+            } else {
+                name.to_owned()
+            },
+            shown: format!("{name:?}"),
+        }
+    }
+}
+
+impl std::ops::Add<Said> for Said {
+    type Output = Said;
+
+    fn add(mut self, more: Said) -> Said {
+        self.raw.push_str(&more.raw);
+        self.shown.push_str(&more.shown);
+        self
+    }
+}
+
+impl std::ops::Add<&str> for Said {
+    type Output = Said;
+
+    fn add(self, more: &str) -> Said {
+        self + Said::text(more)
     }
 }
 
@@ -165,30 +216,26 @@ impl Faults {
     /// written, with no escape: the line `at <pointer>: <fix>`, so a rule
     /// that needs a property's name before its value, such as
     /// generic-api-key after `api_key`, sees it, then the pointer alone.
-    /// The fix becomes what the line keeps after `at <pointer>: `. When a
-    /// change cut into the pointer, it is what the line keeps after the
-    /// changed pointer, without the `: ` a change may have taken with it,
-    /// or else the whole line after `at `. So the fix never holds what the
-    /// line's change cut, and repeats no pointer the line already names. A
+    /// When `each` changed the line, the fault's fix prints as `*` whole,
+    /// since a change gitleaks cannot place, such as a key it decodes from
+    /// `\u` escapes, may leave the key in the line beside the `*`. A
     /// credential scan calls it before anything prints the faults.
     pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
         for fault in &mut self.listed {
-            let prefix = format!("at {}: ", fault.pointer);
-            let mut line = format!("{prefix}{}", fault.fix);
+            let written = format!("at {}: {}", fault.pointer, fault.fix);
+            let mut line = written.clone();
             each(&mut line);
             each(&mut fault.pointer);
-            let after = |pointer: &str| {
-                let rest = line.strip_prefix("at ")?.strip_prefix(pointer)?;
-                Some(rest.trim_start_matches([':', ' ']).to_owned())
-            };
-            fault.fix = match line.strip_prefix(&prefix) {
-                Some(rest) => rest.to_owned(),
-                None => (after(&fault.pointer))
-                    .unwrap_or_else(|| line.strip_prefix("at ").unwrap_or(&line).to_owned()),
-            };
+            if line != written {
+                REDACTED.clone_into(&mut fault.fix);
+                REDACTED.clone_into(&mut fault.shown);
+            }
         }
     }
 }
+
+/// What a fault whose line the credential scan changed prints as its fix.
+const REDACTED: &str = "*";
 
 /// `text` cut to `most` characters, ending in `…` when cut.
 pub(crate) fn cut(text: &str, most: usize) -> String {
@@ -257,9 +304,13 @@ impl Schema {
         }
         let listed = (kept.iter().enumerate())
             .filter(|(at, (pointer, _))| *at == 0 || pointer.len() <= MAX_SCHEMA_TEXT)
-            .map(|(_, (pointer, error))| Fault {
-                pointer: pointer.clone(),
-                fix: self.fix(error, pointer),
+            .map(|(_, (pointer, error))| {
+                let Said { raw, shown } = self.fix(error, pointer);
+                Fault {
+                    pointer: pointer.clone(),
+                    fix: raw,
+                    shown,
+                }
             })
             .collect();
         let (_, first) = kept.swap_remove(0);
@@ -275,14 +326,15 @@ impl Schema {
     }
 
     /// What to do about `error`, by its kind, with the record's and the
-    /// schema's text as written.
-    fn fix(&self, error: &ValidationError<'_>, pointer: &str) -> String {
+    /// schema's text as written and as a refusal prints it.
+    fn fix(&self, error: &ValidationError<'_>, pointer: &str) -> Said {
         // A path past the cap is looked up nowhere, so a fault never reads
         // a long property name more than once.
         let keyword =
             Some(error.schema_path().as_str()).filter(|path| path.len() <= MAX_SCHEMA_PATH);
         let value: &Value = error.instance();
         let instance = shown(value);
+        let text = |text: String| Said::text(&text);
         match error.kind() {
             ValidationErrorKind::AdditionalProperties { unexpected }
             | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
@@ -291,51 +343,56 @@ impl Schema {
             ValidationErrorKind::Required { property } => self.required_fix(keyword, property),
             ValidationErrorKind::Enum { options } => {
                 let options = options.as_array().map_or(&[][..], Vec::as_slice);
-                match listing(options.iter(), options.len(), value_within) {
-                    Some(listed) => format!("{instance} is not allowed; use one of {listed}"),
-                    None => format!(
+                match listing(options.iter(), options.len(), |option, left| {
+                    value_within(option, left).map(|value| Said::text(&value))
+                }) {
+                    Some(listed) => {
+                        text(format!("{instance} is not allowed; use one of ")) + listed
+                    }
+                    None => text(format!(
                         "{instance} is not allowed; use one of the {} values its schema lists, \
                          which are too long to print",
                         options.len()
-                    ),
+                    )),
                 }
             }
             ValidationErrorKind::Constant { expected_value } => {
                 match value_within(expected_value, MAX_SCHEMA_TEXT) {
-                    Some(fixed) => format!("{instance} is not allowed; use {fixed}"),
-                    None => format!(
+                    Some(fixed) => text(format!("{instance} is not allowed; use {fixed}")),
+                    None => text(format!(
                         "{instance} is not allowed; use the value its schema fixes, \
                          which is longer than {MAX_SCHEMA_TEXT} bytes"
-                    ),
+                    )),
                 }
             }
-            ValidationErrorKind::Type { kind } => self.type_fix(keyword, value, kind),
-            ValidationErrorKind::Format { format } if format == REFERENCE_FORMAT => {
-                format!("{instance} is not a logical path; give one that starts with /")
-            }
+            ValidationErrorKind::Type { kind } => text(self.type_fix(keyword, value, kind)),
+            ValidationErrorKind::Format { format } if format == REFERENCE_FORMAT => text(format!(
+                "{instance} is not a logical path; give one that starts with /"
+            )),
             ValidationErrorKind::OneOfNotValid { .. } | ValidationErrorKind::AnyOf { .. } => {
+                let none = Said::text("matches none of the forms its schema allows");
                 match self.telling(keyword) {
-                    Some(telling) => format!(
-                        "matches none of the forms its schema allows; they differ in {telling}"
-                    ),
-                    None => "matches none of the forms its schema allows".to_owned(),
+                    Some(telling) => none + "; they differ in " + telling,
+                    None => none,
                 }
             }
-            ValidationErrorKind::OneOfMultipleValid { .. } => match self.telling(keyword) {
-                Some(telling) => format!(
-                    "matches more than one form its schema allows; set {telling} to choose one"
-                ),
-                None => "matches more than one form its schema allows".to_owned(),
-            },
-            kind if quoted_len(kind) > MAX_SCHEMA_TEXT => format!(
+            ValidationErrorKind::OneOfMultipleValid { .. } => {
+                let many = Said::text("matches more than one form its schema allows");
+                match self.telling(keyword) {
+                    Some(telling) => many + "; set " + telling + " to choose one",
+                    None => many,
+                }
+            }
+            kind if quoted_len(kind) > MAX_SCHEMA_TEXT => text(format!(
                 "{instance} fails its schema's `{}`, which is longer than {MAX_SCHEMA_TEXT} bytes",
                 kind.keyword()
-            ),
+            )),
             // The validator's own message quotes the value whole.
-            kind if printed_len(value, MAX_SCHEMA_TEXT) > MAX_SCHEMA_TEXT => {
-                format!("{instance} fails its schema's `{}`", kind.keyword())
-            }
-            _ => error.to_string(),
+            kind if printed_len(value, MAX_SCHEMA_TEXT) > MAX_SCHEMA_TEXT => text(format!(
+                "{instance} fails its schema's `{}`",
+                kind.keyword()
+            )),
+            _ => text(error.to_string()),
         }
     }
 
@@ -346,61 +403,56 @@ impl Schema {
     /// that refused it. The `$type` the record or input holds names no
     /// type: an input's schema may fix none, and a nested object is checked
     /// by a property's schema, whatever its own `$type` says.
-    fn unexpected_fix(
-        &self,
-        keyword: Option<&str>,
-        pointer: &str,
-        unexpected: &[String],
-    ) -> String {
+    fn unexpected_fix(&self, keyword: Option<&str>, pointer: &str, unexpected: &[String]) -> Said {
         let (named, all) =
             keyword.map_or_else(|| (Vec::new(), 0), |keyword| self.named_within(keyword));
         let record_type = (self.document.pointer("/properties/$type/const"))
             .and_then(Value::as_str)
             .filter(|record_type| pointer.is_empty() && record_type.len() <= MAX_SCHEMA_TEXT);
         let takes = match record_type {
-            Some(record_type) => format!("{record_type} takes"),
-            None => "it takes".to_owned(),
+            Some(record_type) => Said::text(record_type) + " takes ",
+            None => Said::text("it takes "),
         };
         let dropped = listing(unexpected.iter(), unexpected.len(), |name, left| {
-            (name.len() + 2 <= left).then(|| format!("`{name}`"))
+            (name.len() + 2 <= left).then(|| Said::name(name, true))
         })
         .unwrap_or_else(|| match unexpected.len() {
-            1 => "the property it does not name, whose name is too long to print".to_owned(),
-            many => {
-                format!("the {many} properties it does not name, whose names are too long to print")
-            }
+            1 => Said::text("the property it does not name, whose name is too long to print"),
+            many => Said::text(&format!(
+                "the {many} properties it does not name, whose names are too long to print"
+            )),
         });
+        let drop = Said::text("drop ") + dropped;
         if all == 0 {
-            return format!("drop {dropped}; it takes no other property");
+            return drop + "; it takes no other property";
         }
         let listed = listing(named.into_iter(), all, |name, left| {
-            (name.len() <= left).then(|| name.clone())
+            (name.len() + 2 <= left).then(|| Said::name(name, false))
         });
         match listed {
-            Some(listed) => format!("drop {dropped}; {takes} {listed}"),
-            None => {
-                format!("drop {dropped}; {takes} only properties whose names are too long to list")
-            }
+            Some(listed) => drop + "; " + takes + listed,
+            None => drop + "; " + takes + "only properties whose names are too long to list",
         }
     }
 
     /// What to do about the missing required `property`, with its
     /// description from the schema at `keyword`.
-    fn required_fix(&self, keyword: Option<&str>, property: &Value) -> String {
+    fn required_fix(&self, keyword: Option<&str>, property: &Value) -> Said {
         let Some(name) = property
             .as_str()
             .filter(|name| name.len() <= MAX_SCHEMA_TEXT)
         else {
-            return format!(
+            return Said::text(&format!(
                 "add the property its schema requires, whose name is longer than {MAX_SCHEMA_TEXT} bytes"
-            );
+            ));
         };
         let description = (keyword.and_then(|keyword| self.at(keyword)))
             .and_then(|parent| parent.get("properties")?.get(name))
             .and_then(described);
+        let add = Said::text("add ") + Said::name(name, true);
         match description {
-            Some(description) => format!("add `{name}`: {description}"),
-            None => format!("add `{name}`"),
+            Some(description) => add + ": " + &*description,
+            None => add,
         }
     }
 
@@ -449,7 +501,7 @@ impl Schema {
     /// It reads at most [`MAX_BRANCHES`] branches and [`MAX_BRANCH_NAMES`]
     /// property names of each, and skips a name longer than
     /// [`MAX_SCHEMA_TEXT`].
-    fn telling(&self, keyword: Option<&str>) -> Option<String> {
+    fn telling(&self, keyword: Option<&str>) -> Option<Said> {
         let branches =
             (keyword.and_then(|keyword| self.document.pointer(keyword))).and_then(Value::as_array);
         let short = |name: &&str| name.len() <= MAX_SCHEMA_TEXT;
@@ -479,7 +531,7 @@ impl Schema {
             }
         }
         listing(telling.iter(), telling.len(), |name, left| {
-            (name.len() + 2 <= left).then(|| format!("`{name}`"))
+            (name.len() + 2 <= left).then(|| Said::name(name, true))
         })
     }
 
@@ -531,24 +583,25 @@ const MAX_LISTING: usize = 64;
 fn listing<T>(
     items: impl Iterator<Item = T>,
     all: usize,
-    say: impl Fn(T, usize) -> Option<String>,
-) -> Option<String> {
-    let mut listed: Vec<String> = Vec::new();
-    let mut left = MAX_SCHEMA_TEXT;
+    say: impl Fn(T, usize) -> Option<Said>,
+) -> Option<Said> {
+    let mut listed: Option<Said> = None;
+    let (mut count, mut left) = (0, MAX_SCHEMA_TEXT);
     for item in items.take(MAX_LISTING) {
         if let Some(said) = say(item, left.saturating_sub(2)) {
-            left = left.saturating_sub(said.len() + 2);
-            listed.push(said);
+            left = left.saturating_sub(said.raw.len() + 2);
+            count += 1;
+            listed = Some(match listed {
+                Some(before) => before + ", " + said,
+                None => said,
+            });
         }
     }
-    if listed.is_empty() {
-        return None;
+    let mut listed = listed?;
+    if count < all {
+        listed = listed + &*format!(" and {} more", all - count);
     }
-    let mut text = listed.join(", ");
-    if listed.len() < all {
-        let _ = write!(text, " and {} more", all - listed.len());
-    }
-    Some(text)
+    Some(listed)
 }
 
 /// `value` as JSON when it fits in `left` bytes, measured before it is

@@ -1220,7 +1220,9 @@ fn swept_shows_none(
     let shown = format!("{stdout}{stderr}");
     assert_eq!(code, 1, "{at}: {shown}");
     assert!(shown.contains(wanted), "{at}: {shown}");
-    assert!(shown.contains("drop `"), "{at}: {shown}");
+    // `tasks.add` takes the names at its input's root.
+    let listed = lists_at(&shown, "/o") || shown.contains("at its root: ");
+    assert!(listed, "{at}: {shown}");
     for part in hidden {
         assert!(!shown.contains(part.as_str()), "{at}: {part}: {shown}");
         // An installed plugin's bad output names no faults in its JSON.
@@ -1403,7 +1405,9 @@ fn a_credential_after_backslashes_and_an_escaped_control_character_in_a_name_is_
             let (code, stdout, stderr) = run(arguments, "");
             let shown = format!("{stdout}{stderr}");
             assert_eq!(code, 1, "{arguments:?}: {shown}");
-            assert_eq!(shown.matches("drop `").count(), names.len(), "{shown}");
+            let listed =
+                shown.matches("at \"/o\": ").count() + shown.matches("at \\\"/o\\\": ").count();
+            assert_eq!(listed, names.len(), "{shown}");
             for part in &hidden {
                 assert!(
                     !shown.contains(part.as_str()),
@@ -1477,7 +1481,9 @@ fn a_put_refused_in_eight_places_under_one_long_key_prints_and_scans_the_key_abo
     );
 }
 
+mod counts;
 mod help;
+mod listed;
 mod pointer;
 mod tilde;
 mod unscanned;

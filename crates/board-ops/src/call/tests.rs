@@ -355,7 +355,7 @@ fn input_the_schema_refuses_is_reported_at_its_pointer() {
     let error = fixture.call("tasks.due", "{}").unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the input to capability due fails its schema at its root: add `n`; smallest input: {\"n\":0}"
+        r#"the input to capability due fails its schema at its root: add "n"; smallest input: {"n":0}"#
     );
     assert!(fixture.call("tasks.due", r#"{"n": 1}"#).is_ok());
 }

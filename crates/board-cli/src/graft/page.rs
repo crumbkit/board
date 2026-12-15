@@ -47,6 +47,13 @@ pub(crate) fn one_example(found: Option<&Grafted>, page: &mut Vec<u8>) {
 }
 
 impl Grafted {
+    /// This graft, its required flags under their own heading when
+    /// `headed`, as `-h` alone lists them.
+    pub(super) fn headed(mut self, headed: bool) -> Self {
+        self.short.headed = headed;
+        self
+    }
+
     /// The grafted command with each text its help's example takes from the
     /// input schema shown as `redact` shows it, as a refusal's faults are:
     /// each span gitleaks finds a credential in as `*`. When the scan

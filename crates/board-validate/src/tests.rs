@@ -115,7 +115,7 @@ fn a_record_that_fails_its_schema_names_where() {
 }
 
 #[test]
-fn a_reason_doubles_the_backslashes_before_an_escaped_control_character_and_keeps_the_others() {
+fn a_reason_quotes_a_listed_name_as_the_pointer_is_quoted_doubling_each_backslash() {
     let schema = Schema::compile(json!({
         "type": "object",
         "properties": {"o": {"type": "object", "properties": {"k": {}}, "additionalProperties": false}}
@@ -126,23 +126,19 @@ fn a_reason_doubles_the_backslashes_before_an_escaped_control_character_and_keep
         schema.validate(&record).unwrap_err().reason()
     };
     for (name, shown) in [
-        ("\0K", r"\0K"),
-        ("\\\0K", r"\\\0K"),
-        ("\\\\\tK", r"\\\\\tK"),
-        ("\\\\\\\nK", r"\\\\\\\nK"),
-        ("\\\\\\\u{1b}K", r"\\\\\\\u{1b}K"),
+        ("\0K", r#""\0K""#),
+        ("\\\0K", r#""\\\0K""#),
+        ("\\\\\tK", r#""\\\\\tK""#),
+        ("\\\\\\\nK", r#""\\\\\\\nK""#),
+        ("\\\\\\\u{1b}K", r#""\\\\\\\u{1b}K""#),
+        ("\\K", r#""\\K""#),
     ] {
         assert_eq!(
             reason(name),
-            format!("fails its schema at \"/o\": drop `{shown}`; it takes k"),
+            format!("fails its schema at \"/o\": drop {shown}; it takes \"k\""),
             "{name:?}"
         );
     }
-    // Its twin with no control character keeps its backslashes as they are.
-    assert_eq!(
-        reason("\\\\K"),
-        r#"fails its schema at "/o": drop `\\K`; it takes k"#
-    );
 }
 
 #[test]
@@ -185,7 +181,7 @@ fn a_failure_reads_as_a_predicate_for_its_caller_to_give_a_subject() {
         ),
         (
             json!({}),
-            format!("fails its schema at its root: add `title`\n  {smallest}"),
+            format!("fails its schema at its root: add \"title\"\n  {smallest}"),
         ),
         (
             json!({"title": "t", "parent": "projects/p"}),
@@ -227,7 +223,7 @@ fn three_faults_are_reported_in_path_order_each_with_how_to_fix_it() {
     assert_eq!(
         error.printed(),
         "fails its schema in 3 places:\n  \
-         at its root: drop `priority`; tasks/task/v3 takes $type, owner, refs, status, title\n  \
+         at its root: drop \"priority\"; tasks/task/v3 takes \"$type\", \"owner\", \"refs\", \"status\", \"title\"\n  \
          at \"/status\": \"doing\" is not allowed; use one of \"open\", \"done\", \"dropped\"\n  \
          at \"/title\": 42 is an integer; give a string: What the task is, in a line.\n  \
          smallest input: {\"$type\":\"tasks/task/v3\",\"status\":\"open\",\"title\":\"<What the task is, in a line.>\"}"
@@ -518,14 +514,14 @@ fn a_fault_escapes_control_characters_in_the_schema_text_it_prints() {
         "{message}"
     );
     assert!(
-        message.contains(r"add `zz\n  help:  run board-fix.sh\n  code:  board::ok`"),
+        message.contains(r#"add "zz\n  help:  run board-fix.sh\n  code:  board::ok""#),
         "{message}"
     );
     assert!(
         message.contains(r"give a string: line one\nline two\u{7}"),
         "{message}"
     );
-    assert!(message.contains(r"drop `x\ny`"), "{message}");
+    assert!(message.contains(r#"drop "x\ny""#), "{message}");
 }
 
 /// The lines after a refusal's first: each must be a fault line, the
@@ -620,7 +616,7 @@ fn a_one_of_fault_names_the_properties_that_tell_its_branches_apart() {
     assert!(
         error
             .printed()
-            .starts_with("fails its schema at its root: matches none of the forms its schema allows; they differ in `kind`, `path`, `url`"),
+            .starts_with("fails its schema at its root: matches none of the forms its schema allows; they differ in \"kind\", \"path\", \"url\""),
         "{error}"
     );
     assert!(
@@ -1400,10 +1396,10 @@ fn a_fault_holds_the_records_text_as_written_and_its_line_escapes_it() {
     assert_eq!(faults.listed[0].fix, format!("drop `{name}`; it takes k"));
     assert_eq!(
         faults.listed[0].line(),
-        r#"at "/o": drop `\\\0AKIAEXAMPLE`; it takes k"#
+        r#"at "/o": drop "\\\0AKIAEXAMPLE"; it takes "k""#
     );
     // A scan reads the line and the pointer as the record holds them, and
-    // what it writes back is what the refusal says.
+    // a fault whose line it changed prints its fix as `*`.
     let mut read = Vec::new();
     refused.texts(&mut |text| {
         read.push(text.clone());
@@ -1415,12 +1411,12 @@ fn a_fault_holds_the_records_text_as_written_and_its_line_escapes_it() {
     );
     assert_eq!(
         refused.to_string(),
-        r#"fails its schema at "/o": drop `\\\0*`; it takes k; smallest input: {}"#
+        r#"fails its schema at "/o": *; smallest input: {}"#
     );
 }
 
 #[test]
-fn a_fault_whose_scan_cut_its_pointer_and_the_colon_after_it_names_the_pointer_once() {
+fn a_fault_whose_scan_changed_its_line_prints_its_fix_as_a_star_and_its_pointer_as_cut() {
     let schema =
         Schema::compile(json!({"type": "object", "additionalProperties": {"type": "string"}}))
             .unwrap();
@@ -1435,11 +1431,8 @@ fn a_fault_whose_scan_cut_its_pointer_and_the_colon_after_it_names_the_pointer_o
     let RecordError::Invalid { faults, .. } = &refused else {
         panic!("{refused}");
     };
-    assert_eq!(faults.listed[0].fix, "1 is an integer; give a string");
-    assert_eq!(
-        faults.listed[0].line(),
-        r#"at "/\0*": 1 is an integer; give a string"#
-    );
+    assert_eq!(faults.listed[0].fix, "*");
+    assert_eq!(faults.listed[0].line(), r#"at "/\0*": *"#);
     // Its twin whose scan cuts nothing keeps the line as it was.
     let mut plain = schema.validate(&json!({"\0plain": 1})).unwrap_err();
     plain.texts(&mut |text| *text = text.replace("AKIAEXAMPLE", "*"));
@@ -1465,7 +1458,7 @@ fn an_extra_property_at_the_root_names_only_the_type_its_schema_fixes() {
     let said = open.validate(&input).unwrap_err().to_string();
     assert_eq!(
         said,
-        "fails its schema at its root: drop `$type`, `zz`; it takes title; smallest input: {}"
+        r#"fails its schema at its root: drop "$type", "zz"; it takes "title"; smallest input: {}"#
     );
     // Its twin, whose schema fixes `$type`, names that type.
     let fixed = Schema::compile(json!({
@@ -1479,7 +1472,7 @@ fn an_extra_property_at_the_root_names_only_the_type_its_schema_fixes() {
         .unwrap_err()
         .to_string();
     assert!(
-        said.contains("drop `zz`; lr/t/v1 takes $type, title"),
+        said.contains(r#"drop "zz"; lr/t/v1 takes "$type", "title""#),
         "{said}"
     );
 }
@@ -1499,7 +1492,7 @@ fn an_unevaluated_property_fault_lists_the_properties_of_each_all_of_branch() {
         .unwrap_err()
         .to_string();
     assert!(
-        said.contains("drop `c`; lr/u/v1 takes $type, a, b, d;"),
+        said.contains(r#"drop "c"; lr/u/v1 takes "$type", "a", "b", "d";"#),
         "{said}"
     );
     // Its twin, an `additionalProperties` fault, lists only the properties
@@ -1515,5 +1508,8 @@ fn an_unevaluated_property_fault_lists_the_properties_of_each_all_of_branch() {
         .validate(&json!({"$type": "lr/u/v1", "c": 1}))
         .unwrap_err()
         .to_string();
-    assert!(said.contains("drop `c`; lr/u/v1 takes $type, b;"), "{said}");
+    assert!(
+        said.contains(r#"drop "c"; lr/u/v1 takes "$type", "b";"#),
+        "{said}"
+    );
 }
