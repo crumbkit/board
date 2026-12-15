@@ -63,7 +63,7 @@ croner = { version = "5.0.1", default-features = false, features = ["std"] }
 # Record and board ids draw from the system's random source. gix already
 # brings this version in.
 getrandom = "0.3.4"
-gix = { version = "0.88.0", default-features = false, features = ["excludes", "merge", "parallel", "revision", "sha1"] }
+gix = { version = "0.90.0", default-features = false, features = ["excludes", "merge", "parallel", "revision", "sha1"] }
 # The RFC 3339 times board-model writes and reads, and the local time zone,
 # which board-cli's config module reads once so built-in plugins get the local
 # UTC offset. gix already brings this version in.
