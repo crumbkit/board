@@ -438,10 +438,13 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # with no value included, is printed after `header: `, so that no
     # header can pass for one of those lines.
     # Each message line is printed after `message: ` in place of the four
-    # spaces git puts before it. A line before the first `commit <name>`
-    # line, a line after a commit's headers that does not start with those
-    # four spaces, and an author or committer header with no `<address>`
-    # each refuse the push rather than reach the patterns unread. git
+    # spaces git puts before it, and an empty line after a commit's
+    # headers is printed as it is. These shapes refuse the push rather
+    # than reach the patterns unread: a line before the first
+    # `commit <name>` line; a line after a commit's headers that is not
+    # empty and does not start with those four spaces; and an author or
+    # committer header that has no `<`, or whose first `>` does not come
+    # after its first `<`, so that no address can be read from it. git
     # prints one `commit <name>` line for each commit it reads; a commit
     # can hold another such line among its headers, which git never
     # writes and which could end a mergetag early and hide its tagger, so
