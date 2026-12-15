@@ -626,6 +626,9 @@ fn generic(code: Code) -> &'static str {
         Code::CliUsage => {
             "run `board --help` for the commands, or `board <command> --help` for one command's arguments"
         }
+        Code::RunUnshown => {
+            "install or update gitleaks (`brew install gitleaks`), or run the command again when the machine is less busy"
+        }
     }
 }
 

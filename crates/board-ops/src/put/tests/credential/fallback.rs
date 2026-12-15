@@ -1,8 +1,9 @@
 //! When gitleaks cannot finish a redaction scan, because it runs past its
 //! deadline, is missing, or has no scratch folder to scan in, no caller of
 //! the masker shows a credential: a put refusal raised before the write
-//! is refused as unscanned, and a dropped field's pointer and a run's
-//! output show each text as `*`. Each test runs every shape of
+//! is refused as unscanned, a dropped field's pointer shows each text as
+//! `*`, and a run's output is left as it is for the caller, which prints
+//! none of it. Each test runs every shape of
 //! `board_scenario::credentials::shapes()`. Its twin runs the real
 //! gitleaks, keeps the refusal's own code, and shows a plain value
 //! exactly as main shows it, byte for byte; each twin also passes on
@@ -273,29 +274,16 @@ fn printed(values: &[(&'static str, String)]) -> (Vec<u8>, Vec<u8>) {
 }
 
 #[test]
-fn a_runs_output_that_quotes_every_shape_shows_each_text_as_a_star_when_the_scan_fails() {
+fn a_runs_output_that_quotes_every_shape_is_left_as_it_is_when_the_scan_fails() {
     let (scenario, values) = (probing(), shapes());
     let (_fake, failures) = failing(&scenario);
     for (failure, credentials) in failures {
         let (mut stdout, mut stderr) = printed(&values);
-        crate::shown_output(&credentials.gitleaks, &mut [&mut stdout, &mut stderr]);
-        let shown = format!(
-            "{}{}",
-            String::from_utf8_lossy(&stdout),
-            String::from_utf8_lossy(&stderr)
-        );
-        assert_eq!(held(&shown, &values), None, "{failure}: {shown}");
-        assert_eq!(String::from_utf8_lossy(&stderr), "*", "{failure}");
-        let document: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
-        // Every key and string is `*`, so the keys fold into one.
-        let keys: Vec<&String> = document.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["*"], "{failure}");
-        assert!(
-            credentials
-                .gitleaks
-                .redact(&mut [String::from("x")])
-                .is_err()
-        );
+        let before = (stdout.clone(), stderr.clone());
+        let scanned =
+            crate::try_shown_output(&credentials.gitleaks, &mut [&mut stdout, &mut stderr]);
+        assert!(scanned.is_err(), "{failure}");
+        assert_eq!((stdout, stderr), before, "{failure}");
     }
 }
 
@@ -308,6 +296,6 @@ fn with_the_real_gitleaks_a_runs_plain_output_is_kept_byte_for_byte_as_main_keep
         b"error: the value plain7value is refused\n".to_vec(),
     );
     let before = (stdout.clone(), stderr.clone());
-    crate::shown_output(&plain.gitleaks, &mut [&mut stdout, &mut stderr]);
+    crate::try_shown_output(&plain.gitleaks, &mut [&mut stdout, &mut stderr]).unwrap();
     assert_eq!((stdout, stderr), before);
 }

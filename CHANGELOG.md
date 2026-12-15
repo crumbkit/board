@@ -6,9 +6,10 @@
   prints, because it is missing, runs past its deadline or has no scratch
   folder, Board no longer prints that output with a guess at what to hide,
   which printed some credentials whole. A put that Board refuses before it
-  writes is refused with `board::put::unscanned` instead, and any other
-  failed run prints `*` for each text and keeps its exit code. Run the
-  command again once gitleaks works to see the original refusal.
+  writes is refused with `board::put::unscanned` instead. Run the command
+  again once gitleaks works to see the original refusal.
+- A failed run whose output Board cannot scan for credentials now says why
+  and how to fix it.
 
 ## 0.2.0 (2026-12-10)
 
