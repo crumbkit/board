@@ -66,8 +66,8 @@ IFS='
 #
 # The URL `url` as git prints it in its own messages: a scheme://user@host
 # URL without its user part, which can hold a credential, such as
-# https://x-access-token:<token>@github.com/owner/repo.git. The ls-remote
-# and insteadOf messages name the push URL this way.
+# https://x-access-token:<token>@github.com/owner/repo.git. The ls-remote,
+# insteadOf and cannot-tell messages name the push URL this way.
 shown() {
   case $1 in
     *://*)
@@ -273,7 +273,7 @@ fi
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/board/config.json
 if [ -n "$unread" ] && [ -f "$config" ]; then
-  echo "pre-push: cannot tell which GitHub repository $url is, so the push is refused; push to https://github.com/<owner>/<repo> or edit this hook" >&2
+  echo "pre-push: cannot tell which GitHub repository $(shown "$url") is, so the push is refused; push to https://github.com/<owner>/<repo> or edit this hook" >&2
   exit 1
 fi
 if [ -n "$to" ] && [ -f "$config" ]; then

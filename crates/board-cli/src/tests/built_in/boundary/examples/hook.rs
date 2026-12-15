@@ -488,6 +488,34 @@ fn an_insteadof_rewrite_names_the_target_as_git_does_without_the_user_part_of_it
     }
 }
 
+#[test]
+fn a_push_url_naming_no_one_repository_is_refused_without_the_user_part_of_its_url() {
+    for (url, shown, words) in [
+        (
+            "https://x-access-token:made-up-secret@github.com:443/octo/widgets/extra.git",
+            "https://github.com:443/octo/widgets/extra.git",
+            &["x-access-token", "made-up-secret"][..],
+        ),
+        (
+            "https://made-up-token@github.com/octo/widgets/extra.git",
+            "https://github.com/octo/widgets/extra.git",
+            &["made-up-token"][..],
+        ),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+        let refused = machine.push(url, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{url}: {refused:?}");
+        let said = text(&refused.stderr);
+        assert!(
+            said.contains(&format!("cannot tell which GitHub repository {shown} is,")),
+            "{said}"
+        );
+        never_printed(&refused, words);
+    }
+}
+
 /// Asserts that the hook refused a push because `git ls-remote` of the
 /// target failed, naming ls-remote and what git said, and that the
 /// boundary never read the push.
