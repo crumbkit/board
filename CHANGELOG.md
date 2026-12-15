@@ -82,7 +82,8 @@
   closing `---` line. On a board that commits its puts, a warned put leaves
   a task whose file holds uncommitted edits as the person left it: it writes
   the record, adds no entry, and the warning ends with `; the task <path>
-  was left alone because it has uncommitted edits`, so the person's edits
+  was not updated because it has uncommitted edits; commit or discard them,
+  then run the put again`, so the person's edits
   never go into the put's commit. Known limits: Board reads code fences but
   not HTML or list items, so the new entry can land inside a block a person
   wrote when the task ends with an HTML comment or HTML block left open, an

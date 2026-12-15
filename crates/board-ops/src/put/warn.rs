@@ -296,7 +296,7 @@ impl Board {
                     for (at, each) in warned {
                         let warning = &mut prepared[at].warnings[each];
                         if let Some(task) = &warning.shown_task {
-                            let _ = write!(warning.message, "; the task {task} {LEFT_ALONE}");
+                            let _ = write!(warning.message, "; the task {task} {NOT_UPDATED}");
                         }
                     }
                     continue;
@@ -411,7 +411,7 @@ enum Unfiled {
 
 /// What a warning adds after its task's path when the task holds edits no
 /// commit holds.
-const LEFT_ALONE: &str = "was left alone because it has uncommitted edits";
+const NOT_UPDATED: &str = "was not updated because it has uncommitted edits; commit or discard them, then run the put again";
 
 /// Whether `text` is a task: Markdown whose frontmatter claims a
 /// `tasks/task/` type.

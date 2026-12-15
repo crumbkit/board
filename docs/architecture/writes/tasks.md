@@ -68,8 +68,9 @@ holds, in the working tree or in git's index, is left as the person left
 it. An uncommitted deletion of the task, or a task file not yet committed,
 counts as such an edit. The put writes its record and files no entry, the
 warning names no task, and its message ends with `; the task <path> was
-left alone because it has uncommitted edits`. The person's edits stay in
-their working tree and never go into the put's commit, so a credential in
-them does not refuse the put. Commit or discard the edits, then put the
-record again to list it. A board whose `commit_on_put` is false reads and
-writes the task in the working tree, because its puts commit nothing.
+not updated because it has uncommitted edits; commit or discard them, then
+run the put again`. The person's edits stay in their working tree and never
+go into the put's commit, so a credential in them does not refuse the put.
+Commit or discard the edits, then put the record again to list it. A board
+whose `commit_on_put` is false reads and writes the task in the working
+tree, because its puts commit nothing.

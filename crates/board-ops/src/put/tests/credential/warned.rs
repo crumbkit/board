@@ -318,8 +318,9 @@ fn a_degraded_write_and_a_softly_named_removal_show_a_credential_head_holds_as_a
     assert!(!shown.contains(&token) && shown.contains('*'), "{shown}");
 }
 
-/// What a warning adds when its task holds edits no commit holds.
-const LEFT_ALONE: &str = "was left alone because it has uncommitted edits";
+/// What a warning adds after its task's path when the task holds edits no
+/// commit holds, word for word as the owner approved it.
+const NOT_UPDATED: &str = "was not updated because it has uncommitted edits; commit or discard them, then run the put again";
 
 /// A board that commits its puts, scanned by the real gitleaks, whose HEAD
 /// holds the task a warned put of an invalid `lr/count/v1` record filed,
@@ -375,7 +376,7 @@ fn a_warned_put_leaves_a_task_holding_uncommitted_edits_as_the_person_left_it_an
             .unwrap_or_else(|error| panic!("{case}: {error}"));
         let warning = &report.writes[0].warnings[0];
         assert_eq!(warning.task, None, "{case}");
-        let said = format!("; the task /{TASK} {LEFT_ALONE}");
+        let said = format!("; the task /{TASK} {NOT_UPDATED}");
         assert!(
             warning.message.ends_with(&said),
             "{case}: {}",
