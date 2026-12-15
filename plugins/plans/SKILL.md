@@ -35,8 +35,10 @@ other record it concerns, such as a plan, a task or an answer.
    it as its own record, even while you write a change's plan; the plan can
    name it.
 
-       board -C <board> plans decide --refs <context> --decision '<what was chosen>' --why '<the reason>' --alternatives '<what was not chosen>' --session <your local_ id>
+       board -C <board> plans decide --refs <context> --decision '<what was chosen>' --why '<the reason>' --alternatives '<what was not chosen>'
 
+   The Claude Code desktop app names your session for you. In a terminal,
+   and in any other agent, add `--program <program> --agent '<your name>'`.
    It writes `/decisions/<id>` and prints the path. Repeat `--alternatives`
    for each option not chosen and `--urls` for each web page, such as a pull
    request. Give `--decides` with the one record the decision decides, such
@@ -46,7 +48,7 @@ other record it concerns, such as a plan, a task or an answer.
 3. When the owner approves a change's plan in chat, record that with the
    owner's name as `--person` and their words, quoted, in `--why`:
 
-       board -C <board> plans decide --refs '/changes/<name>' --decides '<plan record>' --decision 'The owner approves the plan <plan record>.' --why 'Asked whether they approve the plan, the owner answered "<their words>".' --person '<the owner>' --session <your local_ id>
+       board -C <board> plans decide --refs '/changes/<name>' --decides '<plan record>' --decision 'The owner approves the plan <plan record>.' --why 'Asked whether they approve the plan, the owner answered "<their words>".' --person '<the owner>'
 
    Set `--person` only for a decision the owner made. Record the owner's
    reply to a question with `plans answer`, never as a decision.
@@ -59,8 +61,10 @@ other record it concerns, such as a plan, a task or an answer.
        board -C <board> plans ask --refs <context> --question '<what the owner is asked>' --option 'a=<option a>' --option 'b=<option b>' --recommendation a --why '<why you recommend it>' --blocked_work '<what waits on it, in words>'
 
    - When a change or task waits on the answer, add `--blocks <its path>`.
-   - Claude Code's session is named for you. Any other agent says who asks
-     with `--program <program> --agent '<your name>'`, or `--session`.
+   - The Claude Code desktop app names your session for you. In a terminal,
+     and in any other agent, say who asks with
+     `--program <program> --agent '<your name>'`, such as
+     `--program claude-code --agent 'release checker'`.
    - Never put a secret in a question.
 
 2. Act on the `outcome` it returns:

@@ -11,7 +11,7 @@ load("answer.star", "answer_path", "asked_at", "record_answer", "still_open", "w
 load("ask.star", "file")
 load("digest.star", "digest", "line", "waits")
 load("sweep.star", "clear")
-load("write.star", "author", "new", "resolved")
+load("write.star", "NO_AUTHOR", "author", "new", "resolved")
 
 def open(input):
     limit = int(input.get("limit", 100))
@@ -50,19 +50,29 @@ def withdraw(input):
 def sweep(input):
     return clear(input)
 
+def decider(input):
+    """Who decided: the session, person or agent the flags name, else the
+    session the environment names, with the program the flags name."""
+    by = author(input, ["session", "person", "program", "agent"])
+    if by.get("session") == None and by.get("person") == None and by.get("agent") == None:
+        session = board.context()["session"]
+        if session == None:
+            refuse(
+                "plans::decide::no_author",
+                "the decision names no author: give the deciding session, person or agent",
+                NO_AUTHOR,
+            )
+        by["session"] = session
+    return by
+
 def decide(input):
-    if input.get("session") == None and input.get("person") == None:
-        refuse(
-            "plans::decide::no_author",
-            "the decision names no author: give the deciding session or person",
-            "give --session with your local_ id, or --person for a decision a person made",
-        )
+    by = decider(input)
     now = board.clock()["now"]
     record = {
         "$type": "plans/decision/v1",
         "decision": input["decision"],
         "why": input["why"],
-        "by": author(input, ["session", "person", "program"]),
+        "by": by,
         "decided": now,
         "refs": resolved(input["refs"]),
     }

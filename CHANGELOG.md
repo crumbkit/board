@@ -9,6 +9,13 @@
   writes is refused with `board::put::unscanned` instead, and any other
   failed run prints `*` for each text and keeps its exit code. Run the
   command again once gitleaks works to see the original refusal.
+- `plans decide` takes `--agent`, and records a decision whose flags name
+  only a program and an agent's name, as `plans ask` does. With no session,
+  person or agent, it names the session in `BOARD_SESSION` or
+  `CLAUDE_CODE_HOST_SESSION_ID`, as `plans ask` does. When neither is set,
+  the `plans::ask::no_author` and `plans::decide::no_author` refusals give
+  the flags to add, such as `--program claude-code --agent 'release
+  checker'`, because an agent in a terminal has no desktop session id.
 
 ## 0.2.0 (2026-12-10)
 
