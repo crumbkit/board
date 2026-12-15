@@ -39,6 +39,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `autosync` | `run::failed`: a board failed its round; the run exits 1 after every board's round, and the tasks it wrote through `tasks.add`, `tasks.edit` and `tasks.done` stay, since each call commits on its own; `state::no_home` (`HOME` is unset) and `agent::failed` (plutil or launchctl failed) refuse before anything is written (cannot write); `board::invalid`, `board::missing`, `board::nested`, `origin::not_allowed`, `scan::scanner_missing`, `scan::board_config`, `scan::found`, `scan::failed` and `push::failed` refuse nothing and appear only in a board's round and its task; see plugins/autosync/README.md |
 | `output` | `over_budget`: the output reached 64 MiB, or `BOARD_OUTPUT_BUDGET` bytes when that variable is smaller. `get` and `refs` leave the paths in `left_out` unanswered and exit 1. `query` stops before the next row, carries this code beside its rows and exits 0; it refuses a first row or one value longer than the budget and exits 1. Any other result that is not a listing that can be cut to fit is refused and exits 1 |
 | `cli` | `usage`: the command line was refused, exit 2 |
+| `run` | `unshown`: a failed run whose output Board could not scan prints this in place of its output, with the run's exit code |
 
 ## Reports and failures
 

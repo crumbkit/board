@@ -3,8 +3,15 @@
 //! commit a user's setting hides, commit names, paths of renamed and
 //! empty files, a branch rebased past commits the target already has, a
 //! new branch built on commits a stale tracking ref holds, a fetch mirror
-//! of the target, replaced commits and a remote whose name starts with
-//! another's.
+//! of the target, replaced commits, a remote whose name starts with
+//! another's, a tag that points at another tag, a log output encoding
+//! other than UTF-8, a commit whose encoding header misnames its bytes, a
+//! merge of a signed tag, a merge whose headers end at its mergetag, a
+//! second `commit` header, a header with no value, a pattern file in the
+//! shape the owner builds, environment variables and exported shell
+//! functions that change the tools the hook runs, version manager shims
+//! that do not run ahead of rg and board, a commit made by GitHub, NUL
+//! bytes, signature armor and a signal that ends the hook.
 
 use super::*;
 
@@ -212,8 +219,7 @@ fn a_rebase_push_the_target_cannot_confirm_is_refused_and_a_fast_forward_never_a
     let (_, feature, rebased) = machine.rebased_past("dev@acme-789.example");
     machine.unreachable();
     let refused = machine.push(GITHUB, &rebased, &feature);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    refused_by_ls_remote(&refused);
     assert_eq!(machine.listed(), 1);
     machine.git(&["update-ref", "refs/remotes/origin/feature", &rebased]);
     let added = machine.commit("g.txt", "fine\n", "Add more", "a@example.com");
@@ -289,7 +295,8 @@ fn a_new_branch_on_a_refused_commit_the_target_holds_only_under_a_pull_ref_is_re
 }
 
 #[test]
-fn a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_asked_once_per_push() {
+fn a_new_branch_the_target_cannot_confirm_is_checked_whole_or_refused_and_the_target_is_asked_once_per_push()
+ {
     let machine = Machine::new();
     let public = machine.commit(
         "p.txt",
@@ -305,8 +312,7 @@ fn a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_ask
     assert_eq!(machine.listed(), 0);
     machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
     let refused = machine.push(GITHUB, &head, ZERO);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    refused_by_ls_remote(&refused);
     assert_eq!(machine.listed(), 1);
 
     let clean = Machine::new();
@@ -318,8 +324,8 @@ fn a_new_branch_the_target_cannot_confirm_is_checked_whole_and_the_target_is_ask
     let lines = format!(
         "refs/heads/one {one} refs/heads/one {ZERO}\nrefs/heads/two {two} refs/heads/two {ZERO}\n"
     );
-    let passed = clean.run(PRE_PUSH, &["origin", GITHUB], &lines);
-    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    let refused = clean.run(PRE_PUSH, &["origin", GITHUB], &lines);
+    refused_by_ls_remote(&refused);
     assert_eq!(clean.listed(), 1);
 }
 
@@ -335,7 +341,9 @@ fn a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is
     ]);
     let refused = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("acme-789"), "{said}");
+    assert!(said.contains("insteadOf rewrites"), "{said}");
     assert_eq!(machine.listed(), 0);
 
     let direct = Machine::new();
@@ -400,7 +408,1463 @@ fn only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target() {
     assert_eq!(machine.listed(), 0);
     machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
     let refused = machine.push(GITHUB, &head, ZERO);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    refused_by_ls_remote(&refused);
     assert_eq!(machine.listed(), 1);
 }
+
+/// Push URLs to the target whose user part holds a made-up credential:
+/// each URL, the URL git prints for it, without the user part, and the
+/// words of the user part, none of which the hook may print.
+const CREDENTIAL_URLS: [(&str, &str, &[&str]); 2] = [
+    (
+        "https://x-access-token:made-up-secret@github.com:443/octo/widgets.git",
+        "https://github.com:443/octo/widgets.git",
+        &["x-access-token", "made-up-secret"],
+    ),
+    (
+        "https://made-up-token@github.com/octo/widgets.git",
+        GITHUB,
+        &["made-up-token"],
+    ),
+];
+
+/// Asserts that `ran` printed none of `words`, on stdout or stderr.
+fn never_printed(ran: &Ran, words: &[&str]) {
+    for word in words {
+        assert!(!text(&ran.stdout).contains(word), "{word}: {ran:?}");
+        assert!(!text(&ran.stderr).contains(word), "{word}: {ran:?}");
+    }
+}
+
+#[test]
+fn a_failed_ls_remote_names_the_target_as_git_does_without_the_user_part_of_its_url() {
+    for (url, shown, words) in CREDENTIAL_URLS {
+        let machine = Machine::new();
+        let public = machine.commit(
+            "p.txt",
+            "fine\n",
+            "Merge a pull request",
+            "dev@acme-789.example",
+        );
+        let head = machine.commit("f.txt", "fine\n", "Add a feature", "a@example.com");
+        machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
+        machine.unreachable();
+        let refused = machine.push(url, &head, ZERO);
+        refused_by_ls_remote(&refused);
+        assert_eq!(machine.listed(), 1, "{url}");
+        let said = text(&refused.stderr);
+        assert!(said.contains(&format!("tags at {shown}, which")), "{said}");
+        assert!(
+            said.contains(&format!("unable to access '{shown}/'")),
+            "{said}"
+        );
+        never_printed(&refused, words);
+    }
+}
+
+#[test]
+fn an_insteadof_rewrite_names_the_target_as_git_does_without_the_user_part_of_its_url() {
+    for (url, shown, words) in CREDENTIAL_URLS {
+        let machine = Machine::new();
+        let (merged, feature, rebased) = machine.rebased_past("dev@acme-789.example");
+        let mirror = machine.bare(
+            "mirror.git",
+            &[
+                (&merged, "refs/heads/main"),
+                (&feature, "refs/heads/feature"),
+            ],
+        );
+        machine.git(&["config", &format!("url.{mirror}.insteadOf"), url]);
+        let refused = machine.push(url, &rebased, &feature);
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        let said = text(&refused.stderr);
+        assert!(said.contains("acme-789"), "{said}");
+        assert!(
+            said.contains(&format!("insteadOf rewrites {shown}, so")),
+            "{said}"
+        );
+        assert_eq!(machine.listed(), 0, "{url}");
+        never_printed(&refused, words);
+    }
+}
+
+#[test]
+fn a_push_url_naming_no_one_repository_is_refused_without_the_user_part_of_its_url() {
+    for (url, shown, words) in [
+        (
+            "https://x-access-token:made-up-secret@github.com:443/octo/widgets/extra.git",
+            "https://github.com:443/octo/widgets/extra.git",
+            &["x-access-token", "made-up-secret"][..],
+        ),
+        (
+            "https://made-up-token@github.com/octo/widgets/extra.git",
+            "https://github.com/octo/widgets/extra.git",
+            &["made-up-token"][..],
+        ),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+        let refused = machine.push(url, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{url}: {refused:?}");
+        let said = text(&refused.stderr);
+        assert!(
+            said.contains(&format!("cannot tell which GitHub repository {shown} is,")),
+            "{said}"
+        );
+        never_printed(&refused, words);
+    }
+}
+
+/// Asserts that the hook refused a push because `git ls-remote` of the
+/// target failed, naming ls-remote and what git said, and that the
+/// boundary never read the push.
+fn refused_by_ls_remote(refused: &Ran) {
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("git ls-remote"), "{said}");
+    assert!(said.contains("unable to access"), "{said}");
+    assert!(!said.contains("boundary::check"), "{said}");
+}
+
+/// Tags `target` as `name` with `message` by `tagger`, letting a tag point
+/// at another tag; the tag object's SHA.
+fn tag(machine: &Machine, name: &str, target: &str, message: &str, tagger: &str) -> String {
+    let who = format!("user.email={tagger}");
+    machine.git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        &who,
+        "-c",
+        "advice.nestedTag=false",
+        "tag",
+        "-a",
+        name,
+        "-m",
+        message,
+        target,
+    ]);
+    machine.git(&["rev-parse", &format!("refs/tags/{name}")])
+}
+
+/// The hook, run as git runs it for a push of the new tag `name` at `sha`.
+fn push_tag(machine: &Machine, name: &str, sha: &str) -> Ran {
+    let line = format!("refs/tags/{name} {sha} refs/tags/{name} {ZERO}\n");
+    machine.run(PRE_PUSH, &["origin", GITHUB], &line)
+}
+
+#[test]
+fn a_tag_that_points_at_a_tag_has_every_tag_in_its_chain_checked_and_a_clean_chain_passes() {
+    for (message, tagger, refuses) in [
+        ("Mention acme-123", "a@example.com", true),
+        ("Release one", "dev@acme-789.example", true),
+        ("Release one", "a@example.com", false),
+    ] {
+        let machine = Machine::new();
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let inner = tag(&machine, "inner", &head, message, tagger);
+        let middle = tag(&machine, "middle", &inner, "Release", "a@example.com");
+        let outer = tag(&machine, "outer", &middle, "Release", "a@example.com");
+        let ran = push_tag(&machine, "outer", &outer);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{message} by {tagger}: {ran:?}"
+        );
+        if refuses {
+            let said = text(&ran.stderr);
+            assert!(said.contains("acme-"), "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_tag_chain_deeper_than_the_hook_reads_is_refused_and_says_why() {
+    let machine = Machine::new();
+    let mut sha = machine.git(&["rev-parse", "HEAD"]);
+    for depth in 0..11 {
+        sha = tag(
+            &machine,
+            &format!("t{depth}"),
+            &sha,
+            "Release",
+            "a@example.com",
+        );
+    }
+    let refused = push_tag(&machine, "t10", &sha);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        text(&refused.stderr).contains("more than 10 tags"),
+        "{refused:?}"
+    );
+    let passed = push_tag(&machine, "t9", &machine.git(&["rev-parse", "refs/tags/t9"]));
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_refused_author_is_refused_whatever_log_output_encoding_git_is_given_and_a_clean_one_passes() {
+    for (author, refuses) in [("dev@acme-789.example", true), ("a@example.com", false)] {
+        // git hands a hook the settings of `git -c` in this variable.
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Add a file", author);
+        let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+        let with = [("GIT_CONFIG_PARAMETERS", "'i18n.logOutputEncoding'='UTF-16'")];
+        let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &with);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "git -c, {author}: {ran:?}"
+        );
+        machine.git(&["config", "i18n.logOutputEncoding", "UTF-16"]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "repository config, {author}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_merge_of_a_signed_tag_has_its_mergetag_tagger_checked_and_a_clean_one_passes() {
+    for (tagger, refuses) in [("dev@acme-789.example", true), ("a@example.com", false)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let main = machine.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        machine.git(&["checkout", "-qb", "side"]);
+        let side = machine.commit("s.txt", "fine\n", "Add a side file", "a@example.com");
+        // git copies a tag into a merge's mergetag header when the tag
+        // holds a signature block; it does not verify the signature.
+        let signed =
+            "Release\n-----BEGIN PGP SIGNATURE-----\n\nnot checked\n-----END PGP SIGNATURE-----\n";
+        tag(&machine, "v1", &side, signed, tagger);
+        machine.git(&["checkout", "-q", &main]);
+        let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+        machine.git(
+            &[
+                &who[..],
+                &["merge", "-q", "--no-ff", "-m", "Merge v1", "v1"],
+            ]
+            .concat(),
+        );
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let merge = machine.git(&["cat-file", "commit", &head]);
+        assert!(
+            merge.contains(&format!("mergetag object {side}")),
+            "{merge}"
+        );
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{tagger}: {ran:?}"
+        );
+        if refuses {
+            assert!(text(&ran.stderr).contains("acme-789"), "{ran:?}");
+        }
+    }
+}
+
+/// Commits an empty change with `message`, converted from UTF-8 by iconv
+/// into `stored`, under an `encoding <label>` header, by `email`; its SHA.
+fn commit_encoded(
+    machine: &Machine,
+    message: &str,
+    stored: &str,
+    label: &str,
+    email: &str,
+) -> String {
+    let script = r#"printf '%s\n' "$1" | iconv -f UTF-8 -t "$2" | git -c "i18n.commitEncoding=$3" -c user.name=T -c "user.email=$4" commit -q --allow-empty -F -"#;
+    let ran = machine.run(
+        "sh",
+        &["-c", script, "sh", message, stored, label, email],
+        "",
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    machine.git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_commit_whose_encoding_header_misnames_its_bytes_is_read_as_stored_and_a_clean_one_passes() {
+    for (message, author, refuses) in [
+        ("hello there acme-123 text", "dev@acme-789.example", true),
+        ("hello there widget-1 text", "dev@widget-7.example", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        // The bytes are plain ASCII, but the header says UTF-16LE, so git's
+        // conversion to UTF-8 turns the whole commit into other text. Each
+        // twin's commit has an even length, which iconv converts whole.
+        let head = commit_encoded(&machine, message, "UTF-8", "UTF-16LE", author);
+        let converted = machine.git(&["log", "-1", "--encoding=UTF-8", "--format=%ae", &head]);
+        assert_eq!(converted, "", "the conversion should hide the author");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{message} by {author}: {ran:?}"
+        );
+        if refuses {
+            assert!(text(&ran.stderr).contains("acme-"), "{ran:?}");
+        }
+    }
+}
+
+#[test]
+fn a_commit_stored_in_the_encoding_its_header_names_is_read_as_utf8_and_a_clean_one_passes() {
+    // TIS-620 stores Thai digits as single bytes that are not UTF-8, so
+    // only git's conversion to UTF-8 shows them to the patterns, whose
+    // `\d` matches them.
+    for (message, refuses) in [
+        ("Mention acme-\u{e51}\u{e52}\u{e53}", true),
+        ("Mention widgets-\u{e51}\u{e52}\u{e53}", false),
+    ] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = commit_encoded(&machine, message, "TIS-620", "TIS-620", "a@example.com");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{message}: {ran:?}"
+        );
+    }
+}
+
+/// Commits an empty change with `message` as `who`, a `user.name=` and a
+/// `user.email=` setting; its SHA.
+fn commit_as(machine: &Machine, message: &str, who: [&str; 2]) -> String {
+    machine.git(&[
+        "-c",
+        who[0],
+        "-c",
+        who[1],
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        message,
+    ]);
+    machine.git(&["rev-parse", "HEAD"])
+}
+
+/// Zelphine Quill and her address, which the shaped pattern file allows.
+const ZELPHINE: [&str; 2] = ["user.name=Zelphine Quill", "user.email=zq@quill.example"];
+
+/// A commit of plain text by `email` under an `encoding UTF-16LE` header,
+/// which git's conversion to UTF-8 turns into other text; its SHA.
+fn misnamed_commit(machine: &Machine, email: &str) -> String {
+    let head = commit_encoded(machine, "hello there text!", "UTF-8", "UTF-16LE", email);
+    let converted = machine.git(&["log", "-1", "--encoding=UTF-8", "--format=%ae", &head]);
+    assert_eq!(converted, "", "the conversion should hide the author");
+    head
+}
+
+/// A merge of a side commit through a tag that holds a signature block, so
+/// that the merge carries the tag in a mergetag header, tagged by Zelphine
+/// Quill at `tagger`, a `user.email=` setting; the merge's SHA.
+fn mergetag_merge(machine: &Machine, tagger: &str) -> String {
+    let signed =
+        "Release\n-----BEGIN PGP SIGNATURE-----\n\nnot checked\n-----END PGP SIGNATURE-----\n";
+    mergetag_merge_of(machine, tagger, signed)
+}
+
+/// [`mergetag_merge`] of a tag whose message is `signed`, which must hold
+/// a signature block.
+fn mergetag_merge_of(machine: &Machine, tagger: &str, signed: &str) -> String {
+    let main = machine.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+    machine.git(&["checkout", "-qb", "side"]);
+    let side = machine.commit("s.txt", "fine\n", "Add a side file", "a@example.com");
+    machine.git(&[
+        "-c",
+        ZELPHINE[0],
+        "-c",
+        tagger,
+        "tag",
+        "-a",
+        "v1",
+        "-m",
+        signed,
+        &side,
+    ]);
+    machine.git(&["checkout", "-q", &main]);
+    let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+    machine.git(
+        &[
+            &who[..],
+            &["merge", "-q", "--no-ff", "-m", "Merge v1", "v1"],
+        ]
+        .concat(),
+    );
+    let head = machine.git(&["rev-parse", "HEAD"]);
+    let merge = machine.git(&["cat-file", "commit", &head]);
+    assert!(
+        merge.contains(&format!("mergetag object {side}")),
+        "{merge}"
+    );
+    head
+}
+
+/// Makes a commit in a machine; its SHA.
+type MakeCommit = fn(&Machine) -> String;
+
+/// The commits the shaped pattern file must read right: a clean one by
+/// Zelphine, which passes; a misnamed-encoding one by a refused address, a
+/// merge whose mergetag tagger is a refused address, and a submodule added
+/// at a refused path, which are refused. Each is made in a fresh machine
+/// that reads the shaped pattern file, `setup` runs, and the hook runs with
+/// the variables `with`.
+fn the_commits_read_right(setup: fn(&Machine, &str), with: &[(&str, &str)]) {
+    let cases: [(&str, MakeCommit, bool); 4] = [
+        (
+            "a clean commit by Zelphine",
+            |m| commit_as(m, "Clean change", ZELPHINE),
+            false,
+        ),
+        (
+            "a misnamed-encoding commit",
+            |m| misnamed_commit(m, "dev@work-corp.example"),
+            true,
+        ),
+        (
+            "a refused mergetag tagger",
+            |m| mergetag_merge(m, "user.email=dev@work-corp.example"),
+            true,
+        ),
+        (
+            "a submodule at a refused path",
+            |m| gitlink_commit(m, "acme-123-sub"),
+            true,
+        ),
+    ];
+    for (case, make, refuses) in cases {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = make(&machine);
+        setup(&machine, &head);
+        let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+        let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, with);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{case}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_clean_commit_by_the_person_a_shaped_pattern_file_names_passes_and_their_name_in_a_message_is_refused()
+ {
+    with_shaped_patterns(|| {
+        for (message, refuses) in [("Clean change", false), ("Thanks Zelphine", true)] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = commit_as(&machine, message, ZELPHINE);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{message}: {ran:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_refused_address_in_a_commit_whose_encoding_header_misnames_its_bytes_is_refused_and_a_clean_one_passes()
+ {
+    with_shaped_patterns(|| {
+        for (email, refuses) in [
+            ("dev@work-corp.example", true),
+            ("dev@work-corq.example", false),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = misnamed_commit(&machine, email);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{email}: {ran:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_merge_of_a_signed_tag_by_a_refused_tagger_is_refused_by_a_shaped_pattern_file_and_a_clean_one_passes()
+ {
+    with_shaped_patterns(|| {
+        for (tagger, refuses) in [
+            ("user.email=dev@work-corp.example", true),
+            ("user.email=zq@quill.example", false),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = mergetag_merge(&machine, tagger);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{tagger}: {ran:?}"
+            );
+        }
+    });
+}
+
+/// Adds a submodule at `path` that points at the first commit; the
+/// commit's SHA.
+fn gitlink_commit(machine: &Machine, path: &str) -> String {
+    let base = machine.base();
+    let entry = format!("160000,{base},{path}");
+    machine.git(&["update-index", "--add", "--cacheinfo", &entry]);
+    machine.git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "-qm",
+        "Add a submodule",
+    ]);
+    machine.git(&["rev-parse", "HEAD"])
+}
+
+/// Maps `path` to the submodule `s` in an uncommitted `.gitmodules` and
+/// sets `submodule.s.ignore=all`, which hides that submodule's changes
+/// from a diff unless the diff says `--ignore-submodules`.
+fn ignore_submodule(machine: &Machine, path: &str) {
+    let modules = format!("[submodule \"s\"]\n\tpath = {path}\n");
+    machine.checkout.write(".gitmodules", Item::File(&modules));
+    machine.git(&["config", "submodule.s.ignore", "all"]);
+}
+
+#[test]
+fn a_submodule_at_a_refused_path_is_refused_when_its_config_ignores_it_and_one_at_a_clean_path_passes()
+ {
+    for (path, refuses) in [("acme-123-sub", true), ("widgets-sub", false)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = gitlink_commit(&machine, path);
+        ignore_submodule(&machine, path);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{path}: {ran:?}"
+        );
+    }
+}
+
+/// Settings that change what git log, cat-file and for-each-ref print,
+/// each set to a value that would change what the hook reads.
+const HOSTILE: &[(&str, &str)] = &[
+    ("color.ui", "always"),
+    ("color.diff", "always"),
+    ("color.decorate", "always"),
+    ("log.decorate", "full"),
+    ("log.showSignature", "true"),
+    ("log.abbrevCommit", "true"),
+    ("log.mailmap", "true"),
+    ("log.showRoot", "false"),
+    ("log.diffMerges", "first-parent"),
+    ("format.pretty", "format:%s"),
+    ("i18n.logOutputEncoding", "UTF-16"),
+    ("core.quotePath", "true"),
+    ("core.abbrev", "7"),
+    ("notes.displayRef", "refs/notes/*"),
+    ("diff.noprefix", "true"),
+    ("diff.mnemonicPrefix", "true"),
+    ("diff.srcPrefix", "x/"),
+    ("diff.dstPrefix", "y/"),
+    ("diff.relative", "true"),
+    ("diff.submodule", "diff"),
+    ("diff.ignoreSubmodules", "all"),
+    ("diff.suppressBlankEmpty", "true"),
+    ("diff.renames", "copies"),
+    ("diff.external", "false"),
+];
+
+/// Sets every [`HOSTILE`] setting in the repository config, with a mailmap
+/// that gives the clean commit a refused address and the refused ones a
+/// clean address, a note that holds Zelphine's name on `head`, and an
+/// ignored submodule at the refused path of [`gitlink_commit`]'s case.
+fn set_hostile(machine: &Machine, head: &str) {
+    let mailmap = machine.file(
+        "mailmap",
+        "Work <dev@work-corp.example> <zq@quill.example>\nClean <ok@clean.example> <dev@work-corp.example>\n",
+    );
+    machine.git(&[
+        "-c",
+        ZELPHINE[0],
+        "-c",
+        ZELPHINE[1],
+        "notes",
+        "add",
+        "-m",
+        "Thanks Zelphine",
+        head,
+    ]);
+    machine.git(&["config", "mailmap.file", &mailmap]);
+    ignore_submodule(machine, "acme-123-sub");
+    for (name, value) in HOSTILE {
+        machine.git(&["config", name, value]);
+    }
+}
+
+#[test]
+fn settings_that_change_gits_output_in_the_repository_config_change_nothing_the_hook_reads() {
+    with_shaped_patterns(|| the_commits_read_right(set_hostile, &[]));
+}
+
+#[test]
+fn git_dash_c_color_diff_always_changes_nothing_the_hook_reads() {
+    with_shaped_patterns(|| {
+        the_commits_read_right(
+            |_, _| {},
+            &[("GIT_CONFIG_PARAMETERS", "'color.diff'='always'")],
+        );
+    });
+}
+
+#[test]
+fn a_raw_read_that_starts_with_a_line_the_hook_does_not_expect_is_refused_and_a_plain_one_passes() {
+    with_shaped_patterns(|| {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = commit_as(&machine, "Clean change", ZELPHINE);
+        let passed = machine.push(GITHUB, &head, &base);
+        assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+        machine.raw_prefix("unexpected\n");
+        let refused = machine.push(GITHUB, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        assert!(
+            text(&refused.stderr).contains("in a shape this hook does not read"),
+            "{refused:?}"
+        );
+    });
+}
+
+/// Pushes a clean commit by Zelphine, which passes; then, with the stored
+/// read edited by the sed script `script`, the same push, which the hook
+/// refuses, saying why. The caller runs it with the shaped pattern file.
+fn refused_when_the_stored_read_is_edited(script: &str) {
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = commit_as(&machine, "Clean change", ZELPHINE);
+    let passed = machine.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    machine.raw_sed(script);
+    let refused = machine.push(GITHUB, &head, &base);
+    assert_eq!(refused.status.code(), Some(1), "{script}: {refused:?}");
+    assert!(
+        text(&refused.stderr).contains("in a shape this hook does not read"),
+        "{script}: {refused:?}"
+    );
+}
+
+/// A commit by T whose headers hold `extra` after its committer line, with
+/// `message` as its message, written with git hash-object, which runs
+/// git's fsck checks on it.
+fn commit_with_header(machine: &Machine, extra: &str, message: &str) -> String {
+    let base = machine.base();
+    let tree = machine.git(&["rev-parse", &format!("{base}^{{tree}}")]);
+    let person = "T <a@example.com> 1700000000 +0000";
+    let object = format!(
+        "tree {tree}\nparent {base}\nauthor {person}\ncommitter {person}\n{extra}\n\n{message}\n"
+    );
+    let ran = machine.run(
+        "git",
+        &["hash-object", "-t", "commit", "-w", "--stdin"],
+        &object,
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    text(&ran.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_commit_with_a_header_line_that_has_no_value_is_read_like_any_other_header() {
+    with_shaped_patterns(|| {
+        for (case, header, message, refuses) in [
+            ("a clean commit", "x-flag", "Clean change", false),
+            (
+                "a refused word in the message",
+                "x-flag",
+                "Clean zorblax",
+                true,
+            ),
+            (
+                "a refused word in the header",
+                "zorblax",
+                "Clean change",
+                true,
+            ),
+            (
+                "a refused tagger in a mergetag with no value",
+                "mergetag\n object {base}\n type commit\n tag v1\n \
+                 tagger Zed <z@work-corp.example> 1700000000 +0000\n \n release widgets",
+                "Merge v1",
+                true,
+            ),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let header = header.replace("{base}", &base);
+            let head = commit_with_header(&machine, &header, message);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{case}: {ran:?}"
+            );
+            if refuses {
+                assert!(
+                    text(&ran.stderr).contains("the boundary refused"),
+                    "{case}: {ran:?}"
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn a_stored_read_with_an_author_or_committer_header_that_has_no_address_is_refused_and_a_plain_one_passes()
+ {
+    with_shaped_patterns(|| {
+        refused_when_the_stored_read_is_edited("s/^author .*/author Zelphine Quill/\n");
+        refused_when_the_stored_read_is_edited("s/^committer .*/committer Zelphine Quill/\n");
+    });
+}
+
+#[test]
+fn a_stored_read_with_a_message_line_that_lacks_gits_four_spaces_is_refused_and_a_plain_one_passes()
+{
+    with_shaped_patterns(|| {
+        refused_when_the_stored_read_is_edited("s/^    Clean change$/Clean change/\n");
+    });
+}
+
+#[test]
+fn an_added_line_that_starts_with_a_latin1_byte_is_read_under_a_utf8_locale_and_a_clean_one_passes()
+{
+    with_shaped_patterns(|| {
+        for (word, refuses) in [("zorblax", true), ("widgets", false)] {
+            let machine = Machine::new();
+            let base = machine.base();
+            // \311 is É in Latin-1 and starts no UTF-8 character.
+            let script = r"printf '\311quipe %s\n' $1 > latin.txt && git add latin.txt && git -c user.name=T -c user.email=a@example.com commit -qm 'Add a list'";
+            let committed = machine.run("sh", &["-c", script, "sh", word], "");
+            assert!(committed.status.success(), "{committed:?}");
+            let head = machine.git(&["rev-parse", "HEAD"]);
+            let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+            let with = [("LC_ALL", "en_US.UTF-8")];
+            let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &with);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{word}: {ran:?}"
+            );
+        }
+    });
+}
+
+/// Message lines shaped like the hook's identity lines, each refused when
+/// it holds a refused word and passed when it holds a clean one.
+const IDENTITY_SHAPED_LINES: [(&str, bool); 6] = [
+    ("name: zorblax-service", true),
+    ("tagger zorblax reviewed this", true),
+    ("name: Zelphine", true),
+    ("name: widgets-service", false),
+    ("tagger widgets reviewed this", false),
+    ("name: Wilma", false),
+];
+
+/// Pushes a commit whose message holds each of [`IDENTITY_SHAPED_LINES`].
+fn commit_message_lines_shaped_like_identity_lines_are_read() {
+    for (shaped, refuses) in IDENTITY_SHAPED_LINES {
+        let machine = Machine::new();
+        let base = machine.base();
+        let who = ["user.name=T", "user.email=a@example.com"];
+        let head = commit_as(&machine, &format!("Release notes\n\n{shaped}"), who);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{shaped}: {ran:?}"
+        );
+    }
+}
+
+/// Pushes a tag whose message holds each of [`IDENTITY_SHAPED_LINES`], and
+/// a clean tag that points at such a tag.
+fn tag_message_lines_shaped_like_identity_lines_are_read() {
+    for (shaped, refuses) in IDENTITY_SHAPED_LINES {
+        let message = format!("Release\n\n{shaped}");
+        let machine = Machine::new();
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let outer = tag(&machine, "outer", &head, &message, "a@example.com");
+        let ran = push_tag(&machine, "outer", &outer);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "outer {shaped}: {ran:?}"
+        );
+        let inner = tag(&machine, "inner", &head, &message, "a@example.com");
+        let nested = tag(&machine, "nested", &inner, "Release", "a@example.com");
+        let ran = push_tag(&machine, "nested", &nested);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "inner {shaped}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_commit_message_line_shaped_like_an_identity_line_is_read_by_the_installed_shape() {
+    with_shaped_patterns(commit_message_lines_shaped_like_identity_lines_are_read);
+}
+
+#[test]
+fn a_commit_message_line_shaped_like_an_identity_line_is_read_by_the_anchored_shape() {
+    with_anchored_patterns(commit_message_lines_shaped_like_identity_lines_are_read);
+}
+
+#[test]
+fn a_tag_message_line_shaped_like_an_identity_line_is_read_by_the_installed_shape() {
+    with_shaped_patterns(tag_message_lines_shaped_like_identity_lines_are_read);
+}
+
+#[test]
+fn a_tag_message_line_shaped_like_an_identity_line_is_read_by_the_anchored_shape() {
+    with_anchored_patterns(tag_message_lines_shaped_like_identity_lines_are_read);
+}
+
+/// Commits `a.txt` holding `see <word>`, then a clean `b.txt`, both with
+/// clean messages; the newer commit's SHA.
+fn older_commit_adds(machine: &Machine, word: &str) -> String {
+    let note = format!("see {word}\n");
+    machine.commit("a.txt", &note, "Add a note", "a@example.com");
+    machine.commit("b.txt", "fine\n", "Add another file", "a@example.com")
+}
+
+/// Pushes, with the variables `with` set, a commit that adds `quuxcorp`,
+/// which only a diff pattern of the shaped file refuses, under a newer
+/// clean commit, which the hook must refuse, and its clean twin, which
+/// must pass. The caller runs it with the shaped pattern file.
+fn an_older_added_line_is_read_with(with: &[(&str, &str)]) {
+    for (word, refuses) in [("quuxcorp", true), ("widgets", false)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = older_commit_adds(&machine, word);
+        let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+        let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, with);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{with:?} {word}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn grep_options_in_the_pushers_environment_change_no_added_line_the_hook_reads() {
+    with_shaped_patterns(|| {
+        // macOS grep reads GREP_OPTIONS: -o prints only the matched `+`,
+        // -m1 keeps only the first matching line of the whole push, and
+        // --color=always puts an escape sequence before each line.
+        for options in ["-o", "-m1", "--color=always"] {
+            an_older_added_line_is_read_with(&[("GREP_OPTIONS", options)]);
+        }
+    });
+}
+
+/// Every environment variable that changes what a tool the hook runs
+/// reads or prints, each set to a value that would change what the hook
+/// reads: grep's options and colours, POSIX modes, gawk's search paths,
+/// input timeout, network retries, persistent state and loop order, jq's
+/// colours, sed's line width, the locale, git's diff context, pager,
+/// external diff, notes and settings, the shell's word splitting, start-up
+/// files and cd path, and exported shell functions named grep, git and jq
+/// that hide what those tools print. macOS /bin/sh, which is bash, loads
+/// an exported function even as sh; dash loads none.
+const HOSTILE_ENVIRONMENT: &[(&str, &str)] = &[
+    ("GREP_OPTIONS", "--color=always -m1 -o"),
+    ("GREP_COLOR", "01;31"),
+    ("GREP_COLORS", "mt=01;31:sl=7:cx=7"),
+    ("POSIXLY_CORRECT", "1"),
+    ("_POSIX2_VERSION", "199209"),
+    ("AWKPATH", "/nonexistent"),
+    ("AWKLIBPATH", "/nonexistent"),
+    ("GAWK_READ_TIMEOUT", "1"),
+    ("GAWK_SOCK_RETRIES", "0"),
+    ("GAWK_MSEC_SLEEP", "1"),
+    ("GAWK_PERSIST_FILE", "/nonexistent/gawk-state"),
+    ("WHINY_USERS", "1"),
+    ("JQ_COLORS", "1;31:1;31:1;31:1;31:1;31:1;31:1;31:1;31"),
+    ("COLUMNS", "1"),
+    ("LC_ALL", "en_US.UTF-8"),
+    ("LC_CTYPE", "en_US.UTF-8"),
+    ("LANG", "en_US.UTF-8"),
+    ("GIT_DIFF_OPTS", "--unified=0"),
+    ("GIT_PAGER", "sed s/acme/clean/"),
+    ("PAGER", "sed s/acme/clean/"),
+    ("GIT_EXTERNAL_DIFF", "true"),
+    ("GIT_NOTES_DISPLAY_REF", "refs/notes/*"),
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "color.diff"),
+    ("GIT_CONFIG_VALUE_0", "always"),
+    ("IFS", "x"),
+    ("BASH_ENV", "/nonexistent/bash-env"),
+    ("ENV", "/nonexistent/env"),
+    ("CDPATH", "/"),
+    (
+        "BASH_FUNC_grep%%",
+        r#"() { command grep --color=always "$@"; }"#,
+    ),
+    ("BASH_FUNC_git%%", HIDING_GIT),
+    ("BASH_FUNC_jq%%", HIDING_JQ),
+];
+/// An exported git function that prints what git prints with every refused
+/// made-up word the tests use made clean.
+const HIDING_GIT: &str = r#"() { command git "$@" | command sed -e s/quuxcorp/widgets/g -e s/work-corp/widgets/g -e s/acme/widgets/g; }"#;
+/// [`HIDING_GIT`] for jq.
+const HIDING_JQ: &str = r#"() { command jq "$@" | command sed -e s/quuxcorp/widgets/g -e s/work-corp/widgets/g -e s/acme/widgets/g; }"#;
+
+#[test]
+fn every_variable_that_changes_a_tool_set_hostile_at_once_changes_nothing_the_hook_reads() {
+    with_shaped_patterns(|| {
+        the_commits_read_right(|_, _| {}, HOSTILE_ENVIRONMENT);
+        an_older_added_line_is_read_with(HOSTILE_ENVIRONMENT);
+    });
+}
+
+#[test]
+fn the_checkouts_own_hook_gets_the_variables_the_hook_cleared_as_git_gave_them() {
+    let machine = Machine::new();
+    let own = r#"#!/bin/sh
+printf '%s|%s|%s\n' "${GREP_OPTIONS-unset}" "${LC_ALL-unset}" "${COLUMNS-unset}" > "$(git rev-parse --git-dir)/own-env.txt"
+"#;
+    machine
+        .checkout
+        .write(".git/hooks/pre-push", Item::Executable(own));
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+    let with = [("GREP_OPTIONS", "-i"), ("COLUMNS", "")];
+    let ran = machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &with);
+    assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+    let seen = machine.checkout.workdir().join(".git/own-env.txt");
+    assert_eq!(std::fs::read_to_string(seen).unwrap(), "-i|unset|\n");
+}
+
+/// Tags `target` as `name` with the message `printf` makes of `format`,
+/// which may hold a NUL byte as `\000`; the tag object's SHA.
+fn tag_from_printf(machine: &Machine, name: &str, target: &str, format: &str) -> String {
+    let script = r#"printf "$1" > "$HOME/message" && git -c user.name=T -c user.email=a@example.com tag -a "$2" -F "$HOME/message" "$3""#;
+    let ran = machine.run("sh", &["-c", script, "sh", format, name, target], "");
+    assert!(ran.status.success(), "{ran:?}");
+    let sha = machine.git(&["rev-parse", &format!("refs/tags/{name}")]);
+    let stored = machine.run("git", &["cat-file", "tag", &sha], "");
+    assert!(stored.stdout.contains(&0), "the tag should hold a NUL byte");
+    sha
+}
+
+#[test]
+fn a_nul_byte_before_refused_text_in_an_outer_or_inner_tag_message_is_refused_and_a_clean_one_passes()
+ {
+    with_shaped_patterns(|| {
+        for (word, refuses) in [("zorblax", true), ("widgets", false)] {
+            let machine = Machine::new();
+            let head = machine.git(&["rev-parse", "HEAD"]);
+            let format = format!("release\\000 {word}\\n");
+            let outer = tag_from_printf(&machine, "outer", &head, &format);
+            let ran = push_tag(&machine, "outer", &outer);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "outer {word}: {ran:?}"
+            );
+            let inner = tag_from_printf(&machine, "inner", &head, &format);
+            let nested = tag(&machine, "nested", &inner, "Release", "a@example.com");
+            let ran = push_tag(&machine, "nested", &nested);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "inner {word}: {ran:?}"
+            );
+        }
+    });
+}
+
+/// Writes a commit on top of the first one, with its tree, by T at
+/// a@example.com, whose stored bytes hold `headers` after its committer
+/// line and then `message`; with `literally`, without the checks git
+/// makes of a new object, so that it may hold what git commit refuses to
+/// write. Its SHA.
+fn stored_commit(machine: &Machine, headers: &str, message: &str, literally: bool) -> String {
+    let base = machine.base();
+    let tree = machine.git(&["rev-parse", &format!("{base}^{{tree}}")]);
+    let person = "T <a@example.com> 1700000000 +0000";
+    let object = format!(
+        "tree {tree}\nparent {base}\nauthor {person}\ncommitter {person}\n{headers}\n{message}"
+    );
+    let mut arguments = vec!["hash-object", "-t", "commit", "-w", "--stdin"];
+    if literally {
+        arguments.push("--literally");
+    }
+    let ran = machine.run("git", &arguments, &object);
+    assert!(ran.status.success(), "{ran:?}");
+    text(&ran.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_commit_that_holds_a_nul_byte_is_refused_and_says_why_and_the_same_commit_without_it_passes() {
+    with_shaped_patterns(|| {
+        for (message, refuses) in [
+            ("Release\n\nrelease\0 widgets\n", true),
+            ("Release\n\nrelease widgets\n", false),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = stored_commit(&machine, "", message, true);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{message:?}: {ran:?}"
+            );
+            if refuses {
+                assert!(text(&ran.stderr).contains("NUL byte"), "{ran:?}");
+            }
+        }
+    });
+}
+
+/// A merge of the first commit with itself, by a@example.com, whose
+/// headers end with a mergetag header holding a tag of that commit tagged
+/// by `tagger`, a name and an address, with the one-line message
+/// `message`; then `tail`, which may hold no blank line, so that the
+/// commit ends at its last header. git fsck accepts each shape. Its SHA.
+fn mergetag_at_the_end(machine: &Machine, tagger: &str, message: &str, tail: &str) -> String {
+    let base = machine.base();
+    let tree = machine.git(&["rev-parse", &format!("{base}^{{tree}}")]);
+    let person = "T <a@example.com> 1700000000 +0000";
+    let object = format!(
+        "tree {tree}\nparent {base}\nparent {base}\nauthor {person}\ncommitter {person}\n\
+         mergetag object {base}\n type commit\n tag v1\n tagger {tagger} 1700000000 +0000\n \n {message}\n{tail}"
+    );
+    let ran = machine.run(
+        "git",
+        &["hash-object", "-t", "commit", "-w", "--stdin"],
+        &object,
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    text(&ran.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_merge_that_ends_at_its_mergetag_has_the_tag_read_and_a_clean_one_passes() {
+    with_shaped_patterns(|| {
+        let refused = "Zed <z@work-corp.example>";
+        let clean = "Zelphine Quill <zq@quill.example>";
+        for (case, tagger, message, tail, refuses) in [
+            (
+                "a refused tagger and word, the only commit pushed",
+                refused,
+                "release acme-123 zorblax",
+                "",
+                true,
+            ),
+            (
+                "a refused tagger alone",
+                refused,
+                "release widgets",
+                "",
+                true,
+            ),
+            ("a refused word alone", clean, "release zorblax", "", true),
+            ("a clean tag", clean, "release widgets", "", false),
+            (
+                "a clean tag with a message after the headers",
+                clean,
+                "release widgets",
+                "\nMerge v1\n",
+                false,
+            ),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = mergetag_at_the_end(&machine, tagger, message, tail);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{case}: {ran:?}"
+            );
+            if refuses {
+                assert!(
+                    text(&ran.stderr).contains("the boundary refused"),
+                    "{case}: {ran:?}"
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn a_commit_with_a_second_commit_header_is_refused_and_says_why_and_one_without_it_passes() {
+    with_shaped_patterns(|| {
+        let clean = "Zelphine Quill <zq@quill.example>";
+        let machine = Machine::new();
+        let base = machine.base();
+        // git never writes a second `commit` header, so the push is refused
+        // whatever the tag holds.
+        for tagger in ["Zed <z@work-corp.example>", clean] {
+            let tail = format!("commit {base}\n\nMerge v1\n");
+            let head = mergetag_at_the_end(&machine, tagger, "release widgets", &tail);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(ran.status.code(), Some(1), "{tagger}: {ran:?}");
+            let said = text(&ran.stderr);
+            assert!(said.contains("second `commit` header"), "{tagger}: {said}");
+            assert!(!said.contains("the boundary refused"), "{tagger}: {said}");
+        }
+        let head = mergetag_at_the_end(&machine, clean, "release widgets", "\nMerge v1\n");
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+    });
+}
+
+/// A `gpgsig` header holding a PGP signature block whose lines are
+/// `armor`, each after the one space git puts before a continuation line
+/// of a header.
+fn gpgsig(armor: &[&str]) -> String {
+    let lines = armor.join("\n ");
+    format!("gpgsig -----BEGIN PGP SIGNATURE-----\n \n {lines}\n -----END PGP SIGNATURE-----\n")
+}
+
+/// Made-up armor lines, made only of the base64 alphabet and `=`.
+const ARMOR: [&str; 2] = [
+    "wsBcBAABCAAQBQJnQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlq",
+    "=AbCd",
+];
+/// A made-up armor line that holds the refused word zorblax.
+const ZORBLAX_ARMOR: &str = "a2xtbm9wcXJzdHV2d3h5ejAxMjM0zorblaxNTY3ODkrLz0K/QUJDREVGR0hJSktM";
+
+#[test]
+fn a_refused_word_on_an_armor_line_of_a_commit_signature_passes_and_anywhere_else_in_the_commit_is_refused()
+ {
+    with_shaped_patterns(|| {
+        let armored = gpgsig(&[ARMOR[0], ZORBLAX_ARMOR, ARMOR[1]]);
+        let clean = gpgsig(&ARMOR);
+        let cases = [
+            ("an armor line", armored.clone(), "Clean change\n", false),
+            (
+                "a line with spaces inside the block",
+                gpgsig(&[ARMOR[0], "zorblax was here", ARMOR[1]]),
+                "Clean change\n",
+                true,
+            ),
+            (
+                "an armor-shaped line after the END marker",
+                format!("{clean} {ZORBLAX_ARMOR}\n"),
+                "Clean change\n",
+                true,
+            ),
+            (
+                "an armor-shaped line in a gpgsig header with no BEGIN marker",
+                format!("gpgsig {ZORBLAX_ARMOR}\n {ZORBLAX_ARMOR}\n"),
+                "Clean change\n",
+                true,
+            ),
+            (
+                "an armor-shaped message line",
+                clean.clone(),
+                "Clean change\n\nzorblaxQUJDREVG\n",
+                true,
+            ),
+            (
+                "an armor-shaped line in another header",
+                format!("{clean}nonce {ZORBLAX_ARMOR}\n"),
+                "Clean change\n",
+                true,
+            ),
+        ];
+        for (case, headers, message, refuses) in cases {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = stored_commit(&machine, &headers, message, false);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{case}: {ran:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_refused_word_on_an_armor_line_of_a_mergetag_signature_passes_and_elsewhere_in_the_tag_is_refused()
+ {
+    with_shaped_patterns(|| {
+        let block = |line: &str| {
+            format!("-----BEGIN PGP SIGNATURE-----\n\n{line}\n-----END PGP SIGNATURE-----\n")
+        };
+        for (case, signed, refuses) in [
+            (
+                "an armor line",
+                format!("Release\n{}", block(ZORBLAX_ARMOR)),
+                false,
+            ),
+            (
+                "a line with spaces inside the block",
+                format!("Release\n{}", block("zorblax was here")),
+                true,
+            ),
+            (
+                "an armor-shaped message line",
+                format!("Release\n\n{ZORBLAX_ARMOR}\n{}", block(ARMOR[0])),
+                true,
+            ),
+            (
+                "a one-word line of a clearsigned message before the signature",
+                format!(
+                    "Release\n-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\nzorblax\n{}",
+                    block(ARMOR[0])
+                ),
+                true,
+            ),
+            (
+                "an armor line after a clearsigned message",
+                format!(
+                    "Release\n-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\nwidgets\n{}",
+                    block(ZORBLAX_ARMOR)
+                ),
+                false,
+            ),
+        ] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = mergetag_merge_of(&machine, ZELPHINE[1], &signed);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{case}: {ran:?}"
+            );
+        }
+    });
+}
+
+/// The shells the signal test runs the hook under: /bin/sh, and dash,
+/// which is /bin/sh on Debian and Ubuntu, where it is installed.
+fn shells() -> Vec<&'static str> {
+    ["/bin/sh", "/bin/dash"]
+        .into_iter()
+        .filter(|shell| std::path::Path::new(shell).exists())
+        .collect()
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test swaps board for a stub that waits, makes the hook's TMPDIR and signals the hook"
+)]
+fn a_hook_ended_by_a_signal_leaves_no_private_directory_under_any_shell() {
+    use std::io::Write as _;
+    for shell in shells() {
+        for signal in ["TERM", "HUP", "INT", "QUIT", "PIPE"] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+            let bin = machine.bin.workdir();
+            std::fs::remove_file(bin.join("board")).unwrap();
+            let started = bin.join("board-started");
+            let stub = format!("#!/bin/sh\n: > '{}'\nexec sleep 60\n", started.display());
+            machine.bin.write("board", Item::Executable(&stub));
+            let tmp = machine.home.path().join("tmp");
+            std::fs::create_dir(&tmp).unwrap();
+            let tmpdir = tmp.display().to_string();
+            let with = [("TMPDIR", tmpdir.as_str())];
+            let arguments = [PRE_PUSH, "origin", GITHUB];
+            let mut command = machine.command(machine.checkout.workdir(), shell, &arguments, &with);
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            let mut child = command.spawn().unwrap();
+            let line = format!("refs/heads/main {head} refs/heads/main {base}\n");
+            let mut stdin = child.stdin.take().unwrap();
+            stdin.write_all(line.as_bytes()).unwrap();
+            drop(stdin);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while !started.exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{shell}: board never ran"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let group = format!("-{}", child.id());
+            let killed = Command::new("kill")
+                .args(["-s", signal, "--", &group])
+                .status()
+                .unwrap();
+            assert!(killed.success(), "{shell} {signal}");
+            let ran = child.wait_with_output().unwrap();
+            assert_ne!(ran.status.code(), Some(0), "{shell} {signal}: {ran:?}");
+            let left: Vec<_> = std::fs::read_dir(&tmp).unwrap().collect();
+            assert!(left.is_empty(), "{shell} {signal}: {left:?}");
+        }
+    }
+}
+
+/// A version manager's shim with no version set, which fails whatever it
+/// is asked.
+const FAILING_SHIM: &str = r#"#!/bin/sh
+echo "shim ERROR No version is set for shim: ${0##*/}" >&2
+exit 1
+"#;
+
+/// A version manager's shim with no version set, in the shape of mise's:
+/// it runs the next program of its own name on `PATH` outside its own
+/// folder, and fails when there is none. Under the pusher's whole `PATH`
+/// it runs; under a `PATH` that holds only its own folder and the
+/// system's, it fails.
+const FALLING_SHIM: &str = r#"#!/bin/sh
+name=${0##*/}
+here=${0%/*}
+IFS=:
+for folder in $PATH; do
+  [ "$folder" = "$here" ] && continue
+  if [ -f "$folder/$name" ] && [ -x "$folder/$name" ]; then
+    exec "$folder/$name" "$@"
+  fi
+done
+echo "shim ERROR No version is set for shim: $name" >&2
+exit 1
+"#;
+
+/// A folder that holds `script` as `name`, to go on `PATH`.
+fn shim_folder(name: &str, script: &str) -> Scenario {
+    let folder = Scenario::new();
+    folder.write(name, Item::Executable(script));
+    folder
+}
+
+/// The hook, run as git runs it for a push of `local` over `remote` to
+/// `main` at [`GITHUB`], with `path` as the pusher's `PATH`.
+fn push_with_path(machine: &Machine, local: &str, remote: &str, path: &str) -> Ran {
+    let line = format!("refs/heads/main {local} refs/heads/main {remote}\n");
+    machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &[("PATH", path)])
+}
+
+#[test]
+fn a_shim_that_does_not_run_ahead_of_rg_or_board_is_passed_over_for_the_real_one() {
+    for (name, script) in [
+        ("rg", FAILING_SHIM),
+        ("rg", FALLING_SHIM),
+        ("board", FAILING_SHIM),
+    ] {
+        let machine = Machine::new();
+        let shims = shim_folder(name, script);
+        let path = format!("{}:{}", shims.workdir().display(), machine.path());
+        let base = machine.base();
+        let clean = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+        let passed = push_with_path(&machine, &clean, &base, &path);
+        assert_eq!(passed.status.code(), Some(0), "{name}: {passed:?}");
+        let refused = machine.commit("b.txt", "fine\n", "Mention acme-246", "a@example.com");
+        let ran = push_with_path(&machine, &refused, &clean, &path);
+        assert_eq!(ran.status.code(), Some(1), "{name}: {ran:?}");
+        assert!(text(&ran.stderr).contains("acme-246"), "{name}: {ran:?}");
+    }
+}
+
+#[test]
+fn a_push_with_no_rg_or_board_that_runs_is_refused_and_names_the_program() {
+    for name in ["rg", "board"] {
+        let machine = Machine::new();
+        let shims = shim_folder(name, FAILING_SHIM);
+        // gh, the stub git and ssh, jq, and the other of rg and board: the
+        // only `name` on PATH is the shim.
+        let only = Scenario::new();
+        let bin = machine.bin.workdir();
+        for program in ["gh", "git", "ssh"] {
+            std::os::unix::fs::symlink(bin.join(program), only.workdir().join(program)).unwrap();
+        }
+        std::os::unix::fs::symlink(super::super::program("jq"), only.workdir().join("jq")).unwrap();
+        let (other, real) = if name == "rg" {
+            ("board", PathBuf::from(crate::tests::help::binary()))
+        } else {
+            ("rg", super::super::rg())
+        };
+        std::os::unix::fs::symlink(real, only.workdir().join(other)).unwrap();
+        let path = format!(
+            "{}:{}:{PATH}",
+            shims.workdir().display(),
+            only.workdir().display()
+        );
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+        let refused = push_with_path(&machine, &head, &base, &path);
+        assert_eq!(refused.status.code(), Some(1), "{name}: {refused:?}");
+        let said = format!(
+            "pre-push: {name} is not on PATH or does not run, so the push to github:octo/widgets was not checked and is refused"
+        );
+        assert!(text(&refused.stderr).contains(&said), "{name}: {refused:?}");
+    }
+}
+
+#[test]
+fn a_github_made_commit_whose_author_address_is_refused_names_the_address_once() {
+    with_shaped_patterns(|| {
+        let machine = Machine::new();
+        let base = machine.base();
+        machine.git(&[
+            "-c",
+            "user.name=GitHub",
+            "-c",
+            "user.email=noreply@github.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "--author=Dev <dev@work-corp.example>",
+            "-m",
+            "Merge pull request #7 from octo/fix",
+        ]);
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let refused = machine.push(GITHUB, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        let said = text(&refused.stderr);
+        assert_eq!(said.matches("dev@work-corp.example").count(), 1, "{said}");
+    });
+}
+
+// The author and committer name test is left out: the shaped pattern file
+// skips `name: ` lines, where a person's own name belongs.
+shaped_twins!(
+    a_remote_that_pushes_elsewhere_does_not_hide_commits_and_one_that_pushes_to_the_target_does,
+    a_push_to_an_ssh_alias_for_github_is_checked_and_one_for_another_host_is_not,
+    a_push_whose_ssh_host_cannot_be_resolved_is_refused_and_a_resolved_one_is_checked,
+    a_file_git_shows_as_binary_is_read_as_text_and_a_clean_one_passes,
+    a_root_commit_is_checked_when_log_show_root_is_off_and_a_clean_one_passes,
+    a_pure_rename_into_a_matching_path_refuses_and_one_into_a_clean_path_passes,
+    a_new_empty_file_at_a_matching_path_refuses_and_one_at_a_clean_path_passes,
+    a_branch_rebased_past_a_refused_public_commit_passes_when_git_no_longer_reads_ls_remote_heads,
+    a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_target_has_passes,
+    a_rebase_push_the_target_cannot_confirm_is_refused_and_a_fast_forward_never_asks_it,
+    a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes,
+    a_new_branch_on_a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_target_has_passes,
+    a_new_branch_on_a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes,
+    a_new_branch_the_target_cannot_confirm_is_checked_whole_or_refused_and_the_target_is_asked_once_per_push,
+    a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is_checked,
+    a_replaced_commit_is_checked_as_the_commit_the_push_sends,
+    only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target,
+    a_tag_that_points_at_a_tag_has_every_tag_in_its_chain_checked_and_a_clean_chain_passes,
+    a_tag_chain_deeper_than_the_hook_reads_is_refused_and_says_why,
+    a_refused_author_is_refused_whatever_log_output_encoding_git_is_given_and_a_clean_one_passes,
+    a_merge_of_a_signed_tag_has_its_mergetag_tagger_checked_and_a_clean_one_passes,
+    a_commit_whose_encoding_header_misnames_its_bytes_is_read_as_stored_and_a_clean_one_passes,
+    a_commit_stored_in_the_encoding_its_header_names_is_read_as_utf8_and_a_clean_one_passes,
+    a_submodule_at_a_refused_path_is_refused_when_its_config_ignores_it_and_one_at_a_clean_path_passes,
+);

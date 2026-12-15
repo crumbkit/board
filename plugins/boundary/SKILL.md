@@ -44,21 +44,67 @@ host alias with `ssh -G`, as gh does, and refuse a URL whose host ssh
 cannot resolve or whose path is not `owner/repo`.
 
 - `pre-push` maps the URL that git pushes to onto
-  `github:<owner>/<repo>` and checks what each pushed ref sends:
-  `branch:`, `email:` and `name:` lines for authors and committers,
-  commit and tag messages, and each diff's added lines, which start with
-  `+`, including the lines a merge adds, a root commit's lines and files
-  git calls binary. A new branch sends its history less what the
-  target's branches and tags hold. An existing branch sends what the
+  `github:<owner>/<repo>` and checks what each pushed ref sends. A
+  pattern file depends on the shapes of the lines it prints:
+  - `branch: <ref>` for each pushed ref.
+  - Each tag, for every tag in a chain of tags that point at tags, up to
+    10; it refuses a longer chain. Its `tagger ` line is printed as git
+    stores it: the tagger's name, then the address between `<` and `> `,
+    then the time. Its other header lines are printed after `header: `
+    and each line of its message after `message: `.
+  - Each commit read twice: once converted to UTF-8 from the encoding the
+    commit names, whatever `i18n.logOutputEncoding` says, and once as
+    stored, whatever encoding the commit names. Each read prints
+    `email: <address>` and `name: <name>` lines for the author and the
+    committer, and each line of the message after `message: `. The second
+    also prints each mergetag's tagger, which a merge of a signed tag
+    copies from the tag, as an unindented `tagger ` line, and every other
+    header line after `header: `, except the BEGIN and END markers and
+    the lines made only of base64 and `=` inside the signature block of
+    a `gpgsig` header or of a mergetag's tag.
+  - Each diff's added lines, which start with `+`, including the lines a
+    merge adds, a root commit's lines and files git calls binary, and its
+    `diff --git` and `diff --cc` lines.
+
+  A person's name and address appear only on `email: `, `name: ` and
+  `tagger ` lines that start at the first column, and no message line can
+  take one of those shapes. A pattern that skips those lines should skip
+  them only at the first column. The hook runs git with the settings that
+  change these shapes, such as colour, decoration, mailmap, notes and diff
+  prefixes, forced to the values it reads, whatever the repository config
+  or `git -c` say. It unsets each environment variable that changes what
+  grep, awk, sed, sort, jq or git print, such as `GREP_OPTIONS`, and runs
+  every tool in the C locale, so its text tools read bytes. It turns each
+  NUL byte of a tag or a diff into `?`, and refuses a commit that holds
+  one, which git log does not read past. When the stored read holds a
+  line of another shape, or a commit holds a second `commit` header,
+  which git never writes and which could hide a mergetag's tagger, it
+  refuses the push. A header line with no value is read like any other
+  header. Each line goes to the check once, where it first appears, so a
+  match is named once.
+
+  A new branch sends its history less what the target's branches and
+  tags hold. An existing branch sends what the
   target's branch lacks, less what the target's branches and tags hold.
   The hook reads those with `git ls-remote`, once per push, only when the
   tracking refs of the remotes of the same repository would leave commits
   out; otherwise it checks the whole range. A remote counts only when its
-  fetch URL and every push URL name the target. When `git ls-remote`
-  fails, the hook checks the whole range. Other refs, such as GitHub's
-  `refs/pull/*`, do not count, because a push does not see them. A ref
-  deletion sends nothing. It then runs the
-  checkout's own `.git/hooks/pre-push`.
+  fetch URL and every push URL name the target. `git ls-remote` is the
+  hook's one network call and the one command that runs with the
+  environment git gave the hook, so it uses the pusher's own credential
+  helper and ssh command; it never prompts, and when it fails the hook
+  refuses the push and shows what git said. When `url.<base>.insteadOf`
+  rewrites the target's URL, the hook says so and checks the whole range.
+  Both messages, and the refusal of a URL whose repository the hook
+  cannot tell, name the URL as git prints it, without the user part of
+  a `scheme://user@host` URL, which can hold a credential.
+  In a partial clone the hook reads only the objects the checkout holds,
+  with git 2.45 or later, and a read of a missing object refuses the
+  push. An older git may fetch the object, but never prompts for it:
+  git's own prompts are off, and ssh runs the pusher's ssh command with
+  `-o BatchMode=yes`. Other refs, such as GitHub's `refs/pull/*`, do not
+  count, because a push does not see them. A ref deletion sends nothing.
+  It then runs the checkout's own `.git/hooks/pre-push`.
 - `gh` sits ahead of gh on `PATH`. A short list of reads runs unchecked
   when its command and subcommand are the first two arguments: `pr view`,
   `list`, `diff`, `checks` and `status`; `issue view`, `list` and

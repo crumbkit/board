@@ -4,9 +4,8 @@
 //! [`crate::gitleaks::Gitleaks::redact`] cuts out, and for a key on a line a
 //! finding spans. The texts below are what a redaction reads. When
 //! gitleaks cannot finish its scan, nothing proves what a text holds, so
-//! the caller refuses or shows each text as `*`.
-
-use std::convert::Infallible;
+//! the caller refuses, shows each text as `*`, or prints none of a run's
+//! output.
 
 use board_model::{Fields, Lined, LogicalPath, Refusal};
 use serde_json::Value;
@@ -246,26 +245,6 @@ pub fn try_shown_output(
     outputs: &mut [&mut Vec<u8>],
 ) -> Result<(), Unscanned> {
     shown_with(outputs, |texts| gitleaks.redact(texts).map(|_| ()))
-}
-
-/// [`try_shown_output`], showing each text of `outputs`, keys included,
-/// as `*` when gitleaks cannot finish its scan.
-pub fn shown_output(gitleaks: &Gitleaks, outputs: &mut [&mut Vec<u8>]) {
-    if try_shown_output(gitleaks, outputs).is_err() {
-        starred_output(outputs);
-    }
-}
-
-/// `outputs`, what a run printed, with each text, keys included, shown as
-/// `*`, for when no scan proves what they hold. A JSON document is
-/// printed again in the same layout.
-pub fn starred_output(outputs: &mut [&mut Vec<u8>]) {
-    let Ok(()) = shown_with(outputs, |texts| {
-        for text in texts {
-            starred(text);
-        }
-        Ok::<(), Infallible>(())
-    });
 }
 
 /// `outputs` with each text written back as `redact` shows it, or as they

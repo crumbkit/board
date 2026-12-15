@@ -175,6 +175,7 @@ codes! {
     ForeignUnnamedBoard => "board::foreign::unnamed_board",
     ForeignTaken => "board::foreign::taken",
     CliUsage => "board::cli::usage",
+    RunUnshown => "board::run::unshown",
 }
 
 impl Code {
