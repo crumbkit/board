@@ -408,21 +408,17 @@ fn check_reports_a_loop_whose_path_names_another_cadence_and_passes_one_that_mat
             "loops/plain.md",
             &looped("monthly", "2026-12-15", &json!({})),
         );
-    let refused = board.refusal("loops.check", &[]);
-    assert_eq!(refused["code"], "loops::check::found", "{refused}");
-    assert_eq!(
-        refused["fields"]["findings"],
-        json!([{
-            "path": "/loops/review/daily.md",
-            "code": "loops::loop::cadence_mismatch",
-            "message": "/loops/review/daily.md names the cadence daily in its path, but its cadence is weekly",
-        }])
-    );
-    board.delete("loops/review/daily.md");
     assert_eq!(
         board.call("loops.check", &[]),
-        json!({"clean": true, "findings": []})
+        json!({"findings": [{
+            "path": "/loops/review/daily.md",
+            "code": "loops::loop::cadence_mismatch",
+            "says": "/loops/review/daily.md names the cadence daily in its path, but its cadence is weekly",
+            "hint": "move the loop to /loops/<name>/weekly.md, or set its cadence to daily",
+        }]})
     );
+    board.delete("loops/review/daily.md");
+    assert_eq!(board.call("loops.check", &[]), json!({"findings": []}));
 }
 
 #[test]
@@ -437,7 +433,7 @@ fn check_passes_a_run_that_read_the_current_or_a_committed_version_and_reports_o
     );
     assert_eq!(
         board.call("loops.check", &[]),
-        json!({"clean": true, "findings": []}),
+        json!({"findings": []}),
         "an uncommitted loop's current blob is a version of it"
     );
     board.committing();
@@ -457,15 +453,14 @@ fn check_passes_a_run_that_read_the_current_or_a_committed_version_and_reports_o
             "loops/a/runs/forged.json",
             &run("/loops/a.md", SOME_BLOB, "2026-12-15T08:00:00Z", &json!({})),
         );
-    let refused = board.refusal("loops.check", &[]);
-    assert_eq!(refused["code"], "loops::check::found", "{refused}");
     assert_eq!(
-        refused["fields"]["findings"],
-        json!([{
+        board.call("loops.check", &[]),
+        json!({"findings": [{
             "path": "/loops/a/runs/forged",
             "code": "loops::run::unknown_revision",
-            "message": format!("/loops/a/runs/forged names the loop blob {SOME_BLOB}, which is no version of /loops/a.md"),
-        }])
+            "says": format!("/loops/a/runs/forged names the loop blob {SOME_BLOB}, which is no version of /loops/a.md"),
+            "hint": "set the run's loop_blob to the blob `board loops show /loops/a.md` gives",
+        }]})
     );
 }
 
@@ -490,7 +485,7 @@ fn check_refuses_to_judge_a_run_s_blob_when_the_loop_s_history_is_cut_short_befo
     board.committing();
     assert_eq!(
         board.call("loops.check", &[]),
-        json!({"clean": true, "findings": []}),
+        json!({"findings": []}),
         "the whole history holds both versions"
     );
     // The commit that wrote the newer version becomes shallow, so the walk
@@ -513,6 +508,72 @@ fn check_refuses_to_judge_a_run_s_blob_when_the_loop_s_history_is_cut_short_befo
     assert_eq!(fields["loop"], "/loops/a.md", "{refused}");
     assert_eq!(fields["run"], "/loops/a/runs/old", "{refused}");
     assert_eq!(fields["loop_blob"], older, "{refused}");
+}
+
+#[test]
+fn board_check_lists_a_cadence_mismatch_and_an_unknown_revision_and_exits_1() {
+    let board = board();
+    board
+        .write(
+            "loops/review/daily.md",
+            &looped("weekly", "2026-12-15", &json!({})),
+        )
+        .write("loops/a.md", &looped("weekly", "2026-12-15", &json!({})))
+        .write(
+            "loops/a/runs/forged.json",
+            &run("/loops/a.md", SOME_BLOB, "2026-12-15T08:00:00Z", &json!({})),
+        );
+    board.committing();
+    let output = board.run(&["--json", "check"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    let report = json(&output);
+    assert_eq!(report["schema"], "board/check-report/v3", "{report}");
+    let findings: Vec<(&str, &str, &str)> = (report["data"].as_array().unwrap().iter())
+        .filter(|item| item["kind"] == "finding")
+        .map(|item| {
+            let field = |name: &str| item[name].as_str().unwrap();
+            (field("plugin"), field("code"), field("path"))
+        })
+        .collect();
+    assert_eq!(
+        findings,
+        [
+            (
+                "loops",
+                "loops::loop::cadence_mismatch",
+                "/loops/review/daily.md"
+            ),
+            (
+                "loops",
+                "loops::run::unknown_revision",
+                "/loops/a/runs/forged"
+            ),
+        ]
+    );
+    let summary = &report["summary"];
+    assert_eq!(summary["findings"], 2, "{report}");
+    assert_eq!(summary["plugins_failed"], 0, "{report}");
+    let shown = board.run(&["check"]);
+    assert_eq!(shown.code, 1);
+    let stdout = text(&shown.stdout);
+    assert!(
+        stdout.contains(
+            "finding loops::loop::cadence_mismatch /loops/review/daily.md /loops/review/daily.md names the cadence daily in its path, but its cadence is weekly\n"
+        ),
+        "{stdout}"
+    );
+    let stderr = text(&shown.stderr);
+    assert!(
+        stderr.contains(
+            "hint: /loops/a/runs/forged: set the run's loop_blob to the blob `board loops show /loops/a.md` gives"
+        ),
+        "{stderr}"
+    );
+    // Fixed, the board checks clean.
+    board.delete("loops/review/daily.md");
+    board.delete("loops/a/runs/forged.json");
+    let clean = board.run(&["check"]);
+    assert_eq!(clean.code, 0, "{}", text(&clean.stdout));
 }
 
 #[test]

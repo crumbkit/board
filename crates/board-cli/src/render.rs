@@ -5,11 +5,11 @@
 use std::fmt;
 use std::fmt::Write as _;
 
-use board_model::{Code, Fields, Location, LogicalPath, Refusal};
+use board_model::{Code, Fields, Location, LogicalPath, Refusal, escaped};
 use board_ops::MAX_LIMIT;
 use board_ops::{
-    Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Listed, LsReport,
-    MountUpdateReport, QueryReport, source_name,
+    Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Finding, Listed, LsReport,
+    MAX_FINDINGS, MountUpdateReport, QueryReport, source_name,
 };
 use board_tree::{Status, Synced};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
@@ -185,10 +185,12 @@ pub(crate) fn said(value: Value, text: String) -> Answer {
     Prose::new(Said::new(value, text))
 }
 
-/// `check`: a line or an object per degraded entry, or with `healthy` per
-/// entry, degraded first, so a limited listing never hides one behind
-/// healthy entries. The summary counts the entries checked and the
-/// degraded ones. Each degraded entry reports a problem, so the run exits 1.
+/// `check`: a line or an object per degraded entry, then per plugin
+/// finding, or with `healthy` per entry too, problems first, so a limited
+/// listing never hides one behind healthy entries. The summary counts the
+/// entries checked, the degraded ones, the findings and the plugins whose
+/// check failed. Each degraded entry and each finding reports a problem,
+/// so the run exits 1.
 pub(crate) fn check(
     printer: Printer,
     report: &CheckReport,
@@ -201,59 +203,118 @@ pub(crate) fn check(
     entries.sort_by_key(|entry| entry.status == Status::Ok);
     let degraded = entries.iter().filter(|entry| entry.status != Status::Ok);
     let degraded = degraded.count();
-    // Only the entries shown get a hint line (STANDARDS.md 23).
+    let (problems, fine) = entries.split_at(degraded);
+    // Only the rows shown get a hint line (STANDARDS.md 23).
     let shown = page.limit().unwrap_or(usize::MAX);
     let mut hints = Vec::new();
-    let rows = entries.into_iter().enumerate().map(|(at, entry)| {
-        // Past the page, a row is only counted as a problem or not.
-        if at >= shown {
-            return Flagged(Whole::new(match entry.status {
-                Status::Degraded(code) => json!({"code": code.as_str()}),
-                Status::Ok => Value::Null,
-            }));
-        }
-        let path = named(&entry.path, entry.logical.as_ref(), entry.status);
-        let why = entry.detail.as_ref().map_or_default(detail_text);
-        let line = format!("{} {path}{why}", Health(entry.status));
-        let mut value = json!({
-            "source": source_name(&entry.source),
-            "path": entry.path,
-            "logical": entry.logical.as_ref().map(ToString::to_string),
-            "kind": entry.kind.as_str(),
-        });
-        status_fields(&mut value, entry.status);
-        if let (Some(detail), Some(object)) = (&entry.detail, value.as_object_mut()) {
-            object.extend(detail_fields(detail));
-            if let Some(schema) = &entry.schema {
-                object.insert("schema".to_owned(), json!(schema));
-            }
-        }
-        if let (Some(hint), Some(object)) = (entry.hint(), value.as_object_mut()) {
-            hints.push(format!("hint: {path}: {hint}"));
-            object.insert("hint".to_owned(), json!(hint));
-        }
-        Flagged(Whole::lined(value, line))
-    });
-    let listing = page.first_of(rows.collect()).described("entries");
+    let mut rows = Vec::with_capacity(entries.len() + report.findings.len());
+    for entry in problems {
+        rows.push(checked_row(entry, rows.len() < shown, &mut hints));
+    }
+    for finding in &report.findings {
+        rows.push(finding_row(finding, rows.len() < shown, &mut hints));
+    }
+    for entry in fine {
+        rows.push(checked_row(entry, rows.len() < shown, &mut hints));
+    }
+    let listing = page.first_of(rows).described("entries");
     let checked = report.entries.len();
+    let findings = report.findings.len();
+    let mut text = format!(
+        "{checked} {} checked, {degraded} degraded",
+        if checked == 1 { "entry" } else { "entries" }
+    );
+    if findings > 0 {
+        let _ = write!(
+            text,
+            ", {findings} {}",
+            if findings == 1 { "finding" } else { "findings" }
+        );
+    }
     let summary = Said::new(
-        json!({"checked": checked, "degraded": degraded}),
-        format!(
-            "{checked} {} checked, {degraded} degraded",
-            if checked == 1 { "entry" } else { "entries" }
-        ),
+        json!({
+            "checked": checked,
+            "degraded": degraded,
+            "findings": findings,
+            "plugins_failed": report.plugins_failed(),
+        }),
+        text,
     );
     let listing = listing.summary(summary);
-    printer.noted(CHECK, listing, notes(report.memory, hints))
+    let dropped = (report.dropped.iter()).map(|(plugin, dropped)| {
+        Note::Always(format!(
+            "note: the {plugin} plugin's check returned {dropped} findings past the first {MAX_FINDINGS}, which are not listed"
+        ))
+    });
+    let mut notes = notes(report.memory, hints);
+    notes.extend(dropped);
+    printer.noted(CHECK, listing, notes)
 }
 
-/// `check`'s document: each degraded entry, or with `--healthy` each entry,
-/// with the counts of entries checked and degraded under `summary`.
+/// A checked entry's row, its hint added to `hints` when it is `shown`.
+/// Past the page, a row is only counted as a problem or not.
+fn checked_row(entry: &Checked, shown: bool, hints: &mut Vec<String>) -> Flagged {
+    if !shown {
+        return Flagged(Whole::new(match entry.status {
+            Status::Degraded(code) => json!({"code": code.as_str()}),
+            Status::Ok => Value::Null,
+        }));
+    }
+    let path = named(&entry.path, entry.logical.as_ref(), entry.status);
+    let why = entry.detail.as_ref().map_or_default(detail_text);
+    let line = format!("{} {path}{why}", Health(entry.status));
+    let mut value = json!({
+        "source": source_name(&entry.source),
+        "path": entry.path,
+        "logical": entry.logical.as_ref().map(ToString::to_string),
+        "kind": entry.kind.as_str(),
+    });
+    status_fields(&mut value, entry.status);
+    if let (Some(detail), Some(object)) = (&entry.detail, value.as_object_mut()) {
+        object.extend(detail_fields(detail));
+        if let Some(schema) = &entry.schema {
+            object.insert("schema".to_owned(), json!(schema));
+        }
+    }
+    if let (Some(hint), Some(object)) = (entry.hint(), value.as_object_mut()) {
+        hints.push(format!("hint: {path}: {hint}"));
+        object.insert("hint".to_owned(), json!(hint));
+    }
+    Flagged(Whole::lined(value, line))
+}
+
+/// A plugin finding's row, as `finding <code> <path> <says>`, its hint
+/// added to `hints` when it is `shown`. What a plugin wrote is escaped, so
+/// it cannot hide or reorder what the line says.
+fn finding_row(finding: &Finding, shown: bool, hints: &mut Vec<String>) -> Flagged {
+    if !shown {
+        return Flagged(Whole::new(json!({"code": finding.code})));
+    }
+    let (code, path) = (escaped(&finding.code), escaped(&finding.path));
+    let line = format!("finding {code} {path} {}", escaped(&finding.says));
+    if let Some(hint) = &finding.hint {
+        hints.push(format!("hint: {path}: {}", escaped(hint)));
+    }
+    let value = json!({
+        "kind": "finding",
+        "plugin": finding.plugin,
+        "code": finding.code,
+        "path": finding.path,
+        "says": finding.says,
+        "hint": finding.hint,
+    });
+    Flagged(Whole::lined(value, line))
+}
+
+/// `check`'s document: each degraded entry and each plugin finding, or
+/// with `--healthy` each entry too, with the counts of entries checked and
+/// degraded, findings and failed plugin checks under `summary`. Version 3
+/// added the findings.
 const CHECK: Document<Listing<Flagged, Said>> = Document::new(
     "board",
     "check-report",
-    2,
-    "The degraded entries, or with --healthy every entry, and how many were checked.",
+    3,
+    "The degraded entries and plugin findings, or with --healthy every entry too, and how many were checked.",
 )
 .when_empty("no entry is degraded");
 

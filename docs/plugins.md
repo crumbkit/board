@@ -86,8 +86,53 @@ unknown fields. An installed plugin's `name` equals its directory's name, and
 ships each type's schema; `check` and `put` check only the content.
 `version` is `MAJOR.MINOR.PATCH` in digits. The optional `alias` is one
 word of lowercase ASCII letters, described under Plugin commands, as are the
-optional `former_names` of a renamed plugin. The schemas compile under a mounted
-board's rules. Breaking any of these is `board::plugin::bad_manifest`.
+optional `former_names` of a renamed plugin. The optional `check` names
+the capability `board check` calls, described under Checks. The schemas
+compile under a mounted board's rules. Breaking any of these is
+`board::plugin::bad_manifest`.
+
+## Checks
+
+A plugin reports findings that a schema cannot state, such as a loop
+whose path names another cadence, through `board check`. Its manifest's
+`check` names one capability whose `readOnlyHint` is true, lists each code
+it reports with what it means, and lists the record types it reads:
+
+```json
+"check": {
+  "capability": "check",
+  "codes": {
+    "loops::loop::cadence_mismatch": "The cadence in a loop's path differs from its frontmatter cadence."
+  },
+  "types": ["loops/loop/v1", "loops/run/v1"]
+}
+```
+
+Each code is `<plugin>::<area>::<reason>`. A capability the manifest lacks,
+one whose `readOnlyHint` is not true, or a code outside the plugin is
+`board::plugin::bad_manifest`. A plugin has one check and no severities.
+
+`board check` calls the check of each plugin the root board enables, with
+`{}`, after deciding its own entries. A mounted board's plugins are never
+called. The capability returns `{"findings": [{"path", "code", "says",
+"hint"}]}`, with `hint` optional. A finding makes `check` exit 1; with a
+path, `check` keeps only findings at or beneath it. A call that is refused,
+times out or returns more than 16 MiB, a finding whose code the manifest
+does not list, or one without a board path, gives one failed item for the
+plugin, coded as the call failed (`board::plugin::bad_output` for a
+finding Board refuses), and the other checks still run. Board keeps the
+first 1,000 findings of one check and notes how many it dropped. As any
+call to a built-in plugin does, the call first replaces the board's stale
+copies of the plugin's schemas.
+
+The index keeps each check's findings under the plugin's name and version
+and a digest of the path and blob of every entry of its `types`; an
+unchanged digest means no call. A check with no `types`, a scoped check, and
+a check that failed are called every time. A check that reads anything
+beyond its `types`, such as `board log`, can show findings that a change
+outside them made stale, until an entry of its types changes or a cold
+check. A check whose code changes without a new version, as a built-in
+plugin's can, gets a new digest from each Board build.
 
 ## Finding plugins
 

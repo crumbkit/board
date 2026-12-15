@@ -185,7 +185,8 @@ def _cadence_mismatches(held):
             found.append({
                 "path": path,
                 "code": "loops::loop::cadence_mismatch",
-                "message": "%s names the cadence %s in its path, but its cadence is %s" % (path, named, loop["cadence"]),
+                "says": "%s names the cadence %s in its path, but its cadence is %s" % (path, named, loop["cadence"]),
+                "hint": "move the loop to /loops/<name>/%s.md, or set its cadence to %s" % (loop["cadence"], named),
             })
     return found
 
@@ -232,6 +233,9 @@ def _unknown_revisions(held):
         blob = run["body"].get("loop_blob")
         if loop not in held or type(blob) != "string":
             continue
+        # The loop's current blob is a version of it, with no log to read.
+        if blob == held[loop]["row"]["blob"]:
+            continue
         if loop not in known:
             known[loop] = _versions(loop, held[loop]["row"]["blob"])
         versions, complete = known[loop]
@@ -247,23 +251,13 @@ def _unknown_revisions(held):
         found.append({
             "path": run["path"],
             "code": "loops::run::unknown_revision",
-            "message": "%s names the loop blob %s, which is no version of %s" % (run["path"], blob, loop),
+            "says": "%s names the loop blob %s, which is no version of %s" % (run["path"], blob, loop),
+            "hint": "set the run's loop_blob to the blob `board loops show %s` gives" % loop,
         })
     return found
 
 def check(input):
     """Each loop whose path names another cadence, and each run that names
-    a revision its loop never had."""
+    a revision its loop never had. `board check` lists them too."""
     held, _ = _loops()
-    findings = _cadence_mismatches(held) + _unknown_revisions(held)
-    if not findings:
-        return {"clean": True, "findings": []}
-    counts = {}
-    for finding in findings:
-        counts[finding["code"]] = counts.get(finding["code"], 0) + 1
-    refuse(
-        "loops::check::found",
-        "the loops check found %s" % ", ".join(["%d %s" % (counts[code], code) for code in sorted(counts)]),
-        "move a loop to the path of its cadence, or correct its cadence; a run's loop_blob is the blob `board loops show` gave",
-        fields = {"findings": findings},
-    )
+    return {"findings": _cadence_mismatches(held) + _unknown_revisions(held)}

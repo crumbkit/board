@@ -52,4 +52,6 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 document's `fields` carries for Board's own codes, and what each means.
 
 [errors/reports.md](errors/reports.md) says what check and put report about a
-degraded entry.
+degraded entry, and how `check` lists a plugin's own codes, such as
+`loops::loop::cadence_mismatch`, which an enabled plugin's check reports
+beside Board's.

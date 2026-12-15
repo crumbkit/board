@@ -254,7 +254,7 @@
     },
     {
       "name": "check",
-      "description": "List each loop whose path names another cadence than its frontmatter, and each run whose loop_blob is no version of its loop's path; exits 1 when it lists any. `board check` reports a run's references that reach nothing.",
+      "description": "List each loop whose path names another cadence than its frontmatter, and each run whose loop_blob is no version of its loop's path. `board check` lists the same findings, and exits 1 when there are any; it also reports a run's references that reach nothing.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -264,14 +264,10 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "clean",
           "findings"
         ],
-        "description": "A clean board: `clean` is true and `findings` is empty. A board with a finding is refused with loops::check::found, whose `findings` field lists them.",
+        "description": "Each finding, empty on a clean board.",
         "properties": {
-          "clean": {
-            "type": "boolean"
-          },
           "findings": {
             "type": "array",
             "items": {
@@ -280,7 +276,7 @@
               "required": [
                 "path",
                 "code",
-                "message"
+                "says"
               ],
               "properties": {
                 "path": {
@@ -295,7 +291,10 @@
                     "loops::run::unknown_revision"
                   ]
                 },
-                "message": {
+                "says": {
+                  "type": "string"
+                },
+                "hint": {
                   "type": "string"
                 }
               }
@@ -313,6 +312,17 @@
       "timeout": 300
     }
   ],
+  "check": {
+    "capability": "check",
+    "codes": {
+      "loops::loop::cadence_mismatch": "The cadence in a loop's path differs from its frontmatter cadence.",
+      "loops::run::unknown_revision": "A run's loop_blob is no version of its loop."
+    },
+    "types": [
+      "loops/loop/v1",
+      "loops/run/v1"
+    ]
+  },
   "programs": {
     "log": {
       "program": "board",

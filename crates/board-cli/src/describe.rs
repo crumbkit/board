@@ -38,7 +38,7 @@ Examples:
 pub(crate) const SCHEMAS_HELP: &str = "\
 Examples:
   board schemas list
-  board schemas show board/check-report/v2";
+  board schemas show board/check-report/v3";
 
 /// The commands that describe Board's commands.
 #[derive(Debug, Subcommand)]
@@ -68,7 +68,7 @@ Examples:
     /// does not list.
     #[command(after_help = "\
 Examples:
-  board schemas show board/check-report/v2
+  board schemas show board/check-report/v3
   board schemas show rules/source/v1")]
     Show(SchemasShow),
 }

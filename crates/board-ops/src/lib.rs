@@ -44,6 +44,7 @@ pub use board_index::{
 pub use crate::attachment::{FetchError, MAX_INLINE_BYTES};
 pub use crate::board::{Backend, Board, Config, OpenError, StartedIn, Store};
 pub use crate::check::{CheckError, CheckReport, Checked, Detail};
+pub use crate::check::{Finding, MAX_FINDINGS};
 pub use crate::checkout::Refused as CheckoutRefused;
 pub use crate::enable::{EnableError, EnableReport, Kept};
 pub use crate::guard::{Asker, EffectError};

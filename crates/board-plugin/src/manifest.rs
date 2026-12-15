@@ -8,7 +8,9 @@ use std::str::FromStr;
 use std::time::Duration;
 
 pub use board_model::MANIFEST_TYPE;
-use board_model::{CapabilityName, Code, JsonError, PluginName, RecordType, parse_json};
+use board_model::{
+    CapabilityName, Code, JsonError, PluginCode, PluginName, RecordType, parse_json,
+};
 use board_validate::{Schema, SchemaError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -229,6 +231,62 @@ struct RawManifest {
     needs: Vec<PluginName>,
     #[serde(default)]
     programs: BTreeMap<CapabilityName, programs::RawDeclaration>,
+    #[serde(default)]
+    check: Option<RawCheck>,
+}
+
+/// `check` as written: the capability `board check` calls, the codes it
+/// reports and the record types it reads.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCheck {
+    capability: CapabilityName,
+    codes: BTreeMap<String, String>,
+    types: Vec<RecordType>,
+}
+
+/// The capability `board check` calls for a plugin's own findings
+/// (docs/plugins.md, Checks), the codes it may report, each with what it
+/// means, and the record types it reads, whose entries key the findings
+/// the index keeps.
+#[derive(Debug)]
+pub struct Check {
+    pub capability: CapabilityName,
+    pub codes: BTreeMap<String, String>,
+    pub types: Vec<RecordType>,
+}
+
+/// `raw` read against `capabilities`: it names one of them whose
+/// `readOnlyHint` is true, and each code is the plugin's own.
+fn check_of(
+    raw: RawCheck,
+    plugin: &PluginName,
+    capabilities: &[Capability],
+) -> Result<Box<Check>, ManifestError> {
+    let offered = (capabilities.iter()).find(|offered| offered.name == raw.capability);
+    let Some(offered) = offered else {
+        return Err(ManifestError::CheckCapability {
+            capability: raw.capability,
+        });
+    };
+    let read_only = (offered.annotations.as_ref()).and_then(|hints| hints.read_only_hint);
+    if read_only != Some(true) {
+        return Err(ManifestError::CheckWrites {
+            capability: raw.capability,
+        });
+    }
+    let foreign = |code: &&String| PluginCode::parse(plugin, (*code).clone()).is_err();
+    if let Some(code) = raw.codes.keys().find(foreign) {
+        return Err(ManifestError::CheckCode {
+            code: code.clone(),
+            plugin: plugin.clone(),
+        });
+    }
+    Ok(Box::new(Check {
+        capability: raw.capability,
+        codes: raw.codes,
+        types: raw.types,
+    }))
 }
 
 /// An MCP Tool object (MCP 2025-11-25), with `description` and both schemas
@@ -292,6 +350,8 @@ pub struct Manifest {
     pub needs: Vec<PluginName>,
     /// The programs its starlark code may run through `board.run`.
     pub programs: Programs,
+    /// The capability `board check` calls for the plugin's own findings.
+    pub check: Option<Box<Check>>,
 }
 
 #[derive(Debug)]
@@ -452,7 +512,11 @@ impl Manifest {
                 env: capability.env,
             });
         }
+        let check = (raw.check)
+            .map(|check| check_of(check, &raw.name, &capabilities))
+            .transpose()?;
         Ok(Self {
+            check,
             name: raw.name,
             version: raw.version,
             description: raw.description,
@@ -590,6 +654,18 @@ pub enum ManifestError {
         capability: CapabilityName,
         record_type: RecordType,
     },
+    #[error(
+        "the manifest's check names the capability {capability}, which the manifest does not offer"
+    )]
+    CheckCapability { capability: CapabilityName },
+    #[error(
+        "the manifest's check names the capability {capability}, whose annotations do not set readOnlyHint to true; a check only reads"
+    )]
+    CheckWrites { capability: CapabilityName },
+    #[error(
+        "the manifest's check lists the code {code:?}, which is not {plugin}::<area>::<reason> with the area and reason in lowercase ASCII letters, digits and underscores"
+    )]
+    CheckCode { code: String, plugin: PluginName },
     #[error("the manifest capability {capability} has an {side} whose root is not an object type")]
     NotObject {
         capability: CapabilityName,
@@ -643,6 +719,9 @@ impl ManifestError {
             | Self::WritesShape { .. }
             | Self::WritesType { .. }
             | Self::WritesUnshipped { .. }
+            | Self::CheckCapability { .. }
+            | Self::CheckWrites { .. }
+            | Self::CheckCode { .. }
             | Self::NotObject { .. }
             | Self::Schema { .. }
             | Self::ShippedMissing { .. }

@@ -32,7 +32,7 @@ reviewed: "2026-12-15"
 
 - `cadence` is `daily`, `weekly` or `monthly`. A loop at
   `/loops/<name>/<cadence>.md` names the same cadence in its path, and
-  `board loops check` reports one that does not with
+  `board check` and `board loops check` report one that does not with
   `loops::loop::cadence_mismatch`.
 - `owner` is who the loop belongs to, a person's name or `agent`.
 - `runs_by` says what starts a run.
@@ -67,7 +67,7 @@ or `changed` path that reaches nothing, as `board::ref::dangling`, and a
 | --- | --- |
 | `board loops list` | each loop in this board and the boards it mounts, with its cadence, owner, status, reviewed date and latest run; `due` when an active loop has no run that started within a day, 7 days or 30 days, by cadence; `stale` when `reviewed` is more than 14 days ago for a daily loop or 45 for a weekly or monthly one |
 | `board loops show --loop <path>` | the loop's fields, its whole text, its `blob` and its latest run |
-| `board loops check` | each loop whose path names another cadence, `loops::loop::cadence_mismatch`, and each run whose `loop_blob` is no version of its loop's path, `loops::run::unknown_revision`; refused with `loops::check::found` when it finds one |
+| `board loops check` | each loop whose path names another cadence, `loops::loop::cadence_mismatch`, and each run whose `loop_blob` is no version of its loop's path, `loops::run::unknown_revision`, each with a hint; `board check` lists the same findings and exits 1 when there are any |
 
 A run's latest is the one with the latest `started`. `check` reads a loop's
 past versions with `board log`, so a version that was never committed is
@@ -78,8 +78,13 @@ version, and refuses with `loops::check::history_cut_short`, naming the loop
 and the run.
 
 `check` may run for up to 300 seconds, where `list` and `show` have 30. Its
-time limit covers every `board log` it runs, one for each loop with a run,
-and one such log takes several seconds on a board with a long history.
+time limit covers every `board log` it runs, one for each loop with a run
+that names an older blob, and one such log takes several seconds on a
+board with a long history.
 
-`board check` cannot report a plugin's own codes, so the two loops
-findings come only from `board loops check`.
+The manifest's `check` names `check`, so `board check` calls it on a board
+that enables loops and lists both codes beside its own. The index keeps
+the findings until a loop or a run changes. A run that names its loop's
+current blob needs no `board log`. A change to a loop's history alone, such
+as a rewritten commit, shows only after a loop or run changes or a cold
+check.

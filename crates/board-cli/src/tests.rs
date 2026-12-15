@@ -227,7 +227,10 @@ fn check_of_a_healthy_board_prints_one_summary_line_and_exits_0() {
     let report = json(&board_in(scenario.workdir(), &["check", "--json"]));
     assert_eq!(report["data"], json!([]));
     assert_eq!(report["total"], 0);
-    assert_eq!(report["summary"], json!({"checked": 4, "degraded": 0}));
+    assert_eq!(
+        report["summary"],
+        json!({"checked": 4, "degraded": 0, "findings": 0, "plugins_failed": 0})
+    );
     let healthy = board_in(scenario.workdir(), &["check", "--healthy"]);
     assert_eq!(healthy.code, 0);
     let printed = text(&healthy.stdout);
@@ -254,7 +257,10 @@ fn check_lists_only_the_degraded_entry_by_default_and_every_entry_with_healthy()
          is invalid: json does not parse: EOF while parsing an object at line 1 column 1\n"
     );
     let report = json(&board_in(scenario.workdir(), &["check", "--json"]));
-    assert_eq!(report["summary"], json!({"checked": 5, "degraded": 1}));
+    assert_eq!(
+        report["summary"],
+        json!({"checked": 5, "degraded": 1, "findings": 0, "plugins_failed": 0})
+    );
     assert_eq!(
         (report["total"].clone(), report["truncated"].clone()),
         (json!(1), json!(false))
@@ -322,7 +328,10 @@ fn check_all_pages_every_degraded_entry_and_with_healthy_every_entry() {
         (first["total"].clone(), first["truncated"].clone()),
         (json!(6), json!(true))
     );
-    assert_eq!(first["summary"], json!({"checked": 6, "degraded": 2}));
+    assert_eq!(
+        first["summary"],
+        json!({"checked": 6, "degraded": 2, "findings": 0, "plugins_failed": 0})
+    );
 }
 
 /// The row declares the columns a table shows, so flightdeck shows where an
@@ -354,7 +363,7 @@ fn check_json_is_a_check_report() {
     scenario.write("bad.json", Item::File("{"));
     let output = board_in(scenario.workdir(), &["check", "--json"]);
     let report = json(&output);
-    assert_eq!(report["schema"], "board/check-report/v2");
+    assert_eq!(report["schema"], "board/check-report/v3");
     assert_eq!(report["summary"]["degraded"], 1);
     let bad = report["data"]
         .as_array()

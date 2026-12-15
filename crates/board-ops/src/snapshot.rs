@@ -279,6 +279,8 @@ impl Board {
             entries: decided.checked,
             memory: None,
             work,
+            findings: Vec::new(),
+            dropped: Vec::new(),
         };
         let mut walked = vec![(Source::WorkingTree, entries)];
         walked.extend(

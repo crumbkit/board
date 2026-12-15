@@ -20,6 +20,16 @@
   again once gitleaks works to see the original refusal.
 - A failed run whose output Board cannot scan for credentials now says why
   and how to fix it.
+- A plugin can report its own findings through `board check`. Its
+  manifest's `check` names a read-only capability, the codes it reports and
+  the record types it reads. `board check` calls the check of each plugin
+  the board enables, lists each finding as `finding <code> <path> <says>`
+  after the degraded entries, and exits 1 when there is one. A check that
+  fails is listed the same way, under the code of its failure. `--json`
+  prints `board/check-report/v3`, whose summary adds `findings` and
+  `plugins_failed`. The loops plugin's two codes now appear in
+  `board check`, and `board loops check` lists its findings with a hint for
+  each instead of refusing with `loops::check::found`.
 
 ## 0.2.0 (2026-12-10)
 

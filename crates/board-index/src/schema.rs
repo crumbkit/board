@@ -3,7 +3,7 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 37;
+pub const INDEX_VERSION: u32 = 38;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A blob's
@@ -206,6 +206,16 @@ CREATE TABLE resolutions (
     reached TEXT NOT NULL,
     UNIQUE (key, path)
 );
+-- The findings each plugin's check last returned, for `board check` alone
+-- (docs/plugins.md, Checks): `version` is the plugin's, `digest` a digest
+-- of the path and blob of every entry of the types the check reads, and
+-- `findings` the findings as JSON. `board query` cannot read it.
+CREATE TABLE plugin_findings (
+    plugin TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    findings TEXT NOT NULL
+) WITHOUT ROWID;
 -- What the views look entries up by, so a query that names a logical path,
 -- a blob or a record type reads those rows alone.
 CREATE INDEX decided_logical ON decided (logical);

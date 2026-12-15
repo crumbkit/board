@@ -46,7 +46,7 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("skills list", &[], &[]),
     ("commands list", &[], &[]),
     ("schemas list", &[], &[]),
-    ("schemas show", &[], &["board/check-report/v2"]),
+    ("schemas show", &[], &["board/check-report/v3"]),
 ];
 
 /// The leaves whose JSON already holds every field, because they print
@@ -245,7 +245,7 @@ fn schemas_list_names_each_document_board_prints_and_show_prints_its_schema() {
         .map(|row| row["id"].as_str().unwrap().to_owned())
         .collect();
     for id in [
-        "board/check-report/v2",
+        "board/check-report/v3",
         "board/put-report/v2",
         "board/commands-list/v1",
         "board/schemas-show/v1",
@@ -263,12 +263,12 @@ fn schemas_list_names_each_document_board_prints_and_show_prints_its_schema() {
             "--json",
             "--no-input",
             "--",
-            "board/check-report/v2",
+            "board/check-report/v3",
         ],
     );
     assert_eq!(shown.code, 0, "{}", text(&shown.stderr));
     let row = &json(&shown)["data"][0];
-    assert_eq!(row["id"], "board/check-report/v2");
+    assert_eq!(row["id"], "board/check-report/v3");
     assert!(row["schema"]["$schema"].is_string(), "{row}");
     let unknown = board_in(
         outside.workdir(),
@@ -397,7 +397,7 @@ fn schemas_show_keeps_the_order_of_documents_plugin_types_and_unknown_ids() {
             "--",
             "rules/report/v1",
             "nothing/here/v1",
-            "board/check-report/v2",
+            "board/check-report/v3",
         ],
     );
     assert_eq!(shown.code, 1, "{}", text(&shown.stdout));
@@ -405,7 +405,7 @@ fn schemas_show_keeps_the_order_of_documents_plugin_types_and_unknown_ids() {
     let ids: Vec<&str> = (shown["data"].as_array().unwrap().iter())
         .map(|row| row["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["rules/report/v1", "board/check-report/v2"]);
+    assert_eq!(ids, ["rules/report/v1", "board/check-report/v3"]);
     let failure = &shown["failures"][0];
     assert_eq!(failure["code"], "board::schemas::not_found");
     assert_eq!(failure["key"], "nothing/here/v1");
