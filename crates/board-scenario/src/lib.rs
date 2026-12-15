@@ -19,6 +19,7 @@ use gix::bstr::BStr;
 use gix::object::tree::EntryKind;
 use tempfile::TempDir;
 
+pub mod credentials;
 pub mod generated;
 pub mod seed;
 

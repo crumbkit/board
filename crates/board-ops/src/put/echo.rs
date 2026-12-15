@@ -8,6 +8,7 @@ use board_model::{Code, Fields, Refusal};
 use super::refused::said_lines;
 use super::{PutError, credential, remove};
 use crate::board::Board;
+use crate::gitleaks::Unscanned;
 
 /// What to do about a batch, or a plugin's write, whose every refused line
 /// holds a credential.
@@ -94,16 +95,22 @@ impl Board {
     /// `*`. Only the errors that quote a record's content or a caller's
     /// input change: a batch keeps its variant, with each line's refusal
     /// shown so, and the rest become [`PutError::Redacted`] only when a
-    /// span is cut. One gitleaks process reads every text.
+    /// span is cut. One gitleaks process reads every text. When it cannot
+    /// finish its scan, nothing proves what the refusal quotes, so it is
+    /// refused as unscanned in its place; nothing was written, since
+    /// these refusals come before any write.
     pub(crate) fn echoless(&self, error: PutError) -> PutError {
         match error {
             PutError::Batch { code, mut refusals } => {
-                self.redacting(&mut |each| {
+                let redacted = self.try_redacting(&mut |each| {
                     for lined in &mut refusals {
                         credential::lined_texts(lined, each);
                     }
                 });
-                PutError::Batch { code, refusals }
+                match redacted {
+                    Ok(_) => PutError::Batch { code, refusals },
+                    Err(why) => unscanned(&why),
+                }
             }
             mut error @ (PutError::Record { .. }
             | PutError::Unplaced { .. }
@@ -126,7 +133,7 @@ impl Board {
                 let (mut echoed, mut fields) = (error.echoed(), error.fields());
                 let mut display = error.to_string();
                 let mut lines = echoed.lines.clone();
-                let changed = self.redacting(&mut |each| {
+                let redacted = self.try_redacting(&mut |each| {
                     each(&mut display);
                     credential::refusal_texts(&mut echoed, each);
                     credential::field_texts(&mut fields, each);
@@ -134,8 +141,10 @@ impl Board {
                         lines.each(each);
                     }
                 });
-                if !changed {
-                    return error;
+                match redacted {
+                    Ok(true) => {}
+                    Ok(false) => return error,
+                    Err(why) => return unscanned(&why),
                 }
                 let message = if error.echoed().message == error.to_string() {
                     display
@@ -159,7 +168,8 @@ impl Board {
     /// pointer and sentence as the record holds them, before anything
     /// escapes them for printing. An escape, such as `\0` for a NUL in a
     /// property name, could otherwise join a credential to the character
-    /// before it, where a rule that needs a word boundary misses it.
+    /// before it, where a rule that needs a word boundary misses it. When
+    /// gitleaks cannot finish the scan, each text shows as `*`.
     pub(crate) fn shown_faults<'e>(
         &self,
         errors: impl IntoIterator<Item = &'e mut board_validate::RecordError>,
@@ -173,5 +183,13 @@ impl Board {
                 error.texts(each);
             }
         });
+    }
+}
+
+/// The refusal a put gets in place of one it raised before any write, when
+/// the scan of what that refusal quotes could not finish.
+fn unscanned(why: &Unscanned) -> PutError {
+    PutError::Unscanned {
+        why: why.describe(),
     }
 }

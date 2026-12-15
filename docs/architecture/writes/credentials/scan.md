@@ -164,7 +164,8 @@ escape written later, such as `\0` for a NUL in a property name after a
 backslash, cannot join a credential to the character before it, because
 the credential is already cut. A put, `put --batch` (every refused line
 with one gitleaks process), a plugin's input and output and `plugin run`
-read their faults so.
+read their faults so. When gitleaks cannot finish this scan, each fault
+text shows as `*`, and the refusal's own scan then fails closed as below.
 
 The reason the index keeps for a degraded record, which `board check`
 prints, is the first fault's line, and no scan reads it before it is
@@ -178,6 +179,13 @@ right after either follows a digit there; the pointer and the line are
 each scanned with those escapes decoded as well, and a refusal that lists
 eight faults masks a key in the pointer of any of them.
 
+When gitleaks cannot finish that scan, because it is missing, runs past
+its deadline or has no scratch folder, nothing proves what a text holds.
+A put refusal raised before any write is then refused with
+`board::put::unscanned` in its place, giving the scan's reason. A dropped
+or kept field's pointer, which a put reports without refusing, shows as
+`*`, and the put's own scan refuses next if gitleaks still cannot run.
+
 The command line does the same for everything a failed run prints, on
 stdout and stderr, whichever command refused, so a value clap quotes from
 `--expect` or `--wait`, a path refused for an empty or `..` segment, a
@@ -185,9 +193,10 @@ missing path, `mount add`'s refusal of a directory that is no repository
 and a plugin's refusal of its input show `*` too. A JSON document is read
 string by string, keys included, each string once, and printed again in
 its layout. When
-gitleaks cannot run, each word the prefilter `put::credential::prefilter`
-passes shows as `*` instead; the prefilter is a guess and misses shapes
-gitleaks finds, and it never decides whether a write is scanned.
+gitleaks cannot finish that scan, a run refused with
+`board::put::unscanned` prints that refusal again with the second scan's
+reason, and any other failed run prints each text as `*`, keys included.
+The run keeps its exit code.
 
 - Put and autosync's push scan run only the Homebrew gitleaks at
   Homebrew's fixed prefix, `board_ops::gitleaks::TRUSTED`:

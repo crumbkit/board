@@ -222,6 +222,21 @@ impl Printer {
         Self { view }
     }
 
+    /// A printer for a refusal Board prints in place of a run's own output,
+    /// as JSON when `json` is set.
+    pub(crate) fn bare(json: bool) -> Option<Self> {
+        use clap::CommandFactory as _;
+        let view = crumbkit::Run::new_to(
+            &mut Sink::new(std::io::sink(), std::io::sink()),
+            crumbkit::ViewFlags::new().json(json),
+            crumbkit::DryRun::default(),
+            crate::run::Cli::command(),
+            &TOOL,
+            [board_model::BINARY_NAME],
+        );
+        Some(Self { view: view.ok()? })
+    }
+
     pub(crate) const fn json(&self) -> bool {
         self.view.is_json()
     }
