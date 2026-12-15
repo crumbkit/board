@@ -9,8 +9,9 @@
 //! merge of a signed tag, a merge whose headers end at its mergetag, a
 //! second `commit` header, a header with no value, a pattern file in the
 //! shape the owner builds, environment variables and exported shell
-//! functions that change the tools the hook runs, NUL bytes, signature
-//! armor and a signal that ends the hook.
+//! functions that change the tools the hook runs, version manager shims
+//! that do not run ahead of rg and board, a commit made by GitHub, NUL
+//! bytes, signature armor and a signal that ends the hook.
 
 use super::*;
 
@@ -1612,6 +1613,127 @@ fn a_hook_ended_by_a_signal_leaves_no_private_directory_under_any_shell() {
             assert!(left.is_empty(), "{shell} {signal}: {left:?}");
         }
     }
+}
+
+/// A version manager's shim with no version set, which fails whatever it
+/// is asked.
+const FAILING_SHIM: &str = r#"#!/bin/sh
+echo "shim ERROR No version is set for shim: ${0##*/}" >&2
+exit 1
+"#;
+
+/// A version manager's shim with no version set, in the shape of mise's:
+/// it runs the next program of its own name on `PATH` outside its own
+/// folder, and fails when there is none. Under the pusher's whole `PATH`
+/// it runs; under a `PATH` that holds only its own folder and the
+/// system's, it fails.
+const FALLING_SHIM: &str = r#"#!/bin/sh
+name=${0##*/}
+here=${0%/*}
+IFS=:
+for folder in $PATH; do
+  [ "$folder" = "$here" ] && continue
+  if [ -f "$folder/$name" ] && [ -x "$folder/$name" ]; then
+    exec "$folder/$name" "$@"
+  fi
+done
+echo "shim ERROR No version is set for shim: $name" >&2
+exit 1
+"#;
+
+/// A folder that holds `script` as `name`, to go on `PATH`.
+fn shim_folder(name: &str, script: &str) -> Scenario {
+    let folder = Scenario::new();
+    folder.write(name, Item::Executable(script));
+    folder
+}
+
+/// The hook, run as git runs it for a push of `local` over `remote` to
+/// `main` at [`GITHUB`], with `path` as the pusher's `PATH`.
+fn push_with_path(machine: &Machine, local: &str, remote: &str, path: &str) -> Ran {
+    let line = format!("refs/heads/main {local} refs/heads/main {remote}\n");
+    machine.run_with(PRE_PUSH, &["origin", GITHUB], &line, &[("PATH", path)])
+}
+
+#[test]
+fn a_shim_that_does_not_run_ahead_of_rg_or_board_is_passed_over_for_the_real_one() {
+    for (name, script) in [
+        ("rg", FAILING_SHIM),
+        ("rg", FALLING_SHIM),
+        ("board", FAILING_SHIM),
+    ] {
+        let machine = Machine::new();
+        let shims = shim_folder(name, script);
+        let path = format!("{}:{}", shims.workdir().display(), machine.path());
+        let base = machine.base();
+        let clean = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+        let passed = push_with_path(&machine, &clean, &base, &path);
+        assert_eq!(passed.status.code(), Some(0), "{name}: {passed:?}");
+        let refused = machine.commit("b.txt", "fine\n", "Mention acme-246", "a@example.com");
+        let ran = push_with_path(&machine, &refused, &clean, &path);
+        assert_eq!(ran.status.code(), Some(1), "{name}: {ran:?}");
+        assert!(text(&ran.stderr).contains("acme-246"), "{name}: {ran:?}");
+    }
+}
+
+#[test]
+fn a_push_with_no_rg_or_board_that_runs_is_refused_and_names_the_program() {
+    for name in ["rg", "board"] {
+        let machine = Machine::new();
+        let shims = shim_folder(name, FAILING_SHIM);
+        // gh, the stub git and ssh, jq, and the other of rg and board: the
+        // only `name` on PATH is the shim.
+        let only = Scenario::new();
+        let bin = machine.bin.workdir();
+        for program in ["gh", "git", "ssh"] {
+            std::os::unix::fs::symlink(bin.join(program), only.workdir().join(program)).unwrap();
+        }
+        std::os::unix::fs::symlink(super::super::program("jq"), only.workdir().join("jq")).unwrap();
+        let (other, real) = if name == "rg" {
+            ("board", PathBuf::from(crate::tests::help::binary()))
+        } else {
+            ("rg", super::super::rg())
+        };
+        std::os::unix::fs::symlink(real, only.workdir().join(other)).unwrap();
+        let path = format!(
+            "{}:{}:{PATH}",
+            shims.workdir().display(),
+            only.workdir().display()
+        );
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+        let refused = push_with_path(&machine, &head, &base, &path);
+        assert_eq!(refused.status.code(), Some(1), "{name}: {refused:?}");
+        let said = format!(
+            "pre-push: {name} is not on PATH or does not run, so the push to github:octo/widgets was not checked and is refused"
+        );
+        assert!(text(&refused.stderr).contains(&said), "{name}: {refused:?}");
+    }
+}
+
+#[test]
+fn a_github_made_commit_whose_author_address_is_refused_names_the_address_once() {
+    with_shaped_patterns(|| {
+        let machine = Machine::new();
+        let base = machine.base();
+        machine.git(&[
+            "-c",
+            "user.name=GitHub",
+            "-c",
+            "user.email=noreply@github.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "--author=Dev <dev@work-corp.example>",
+            "-m",
+            "Merge pull request #7 from octo/fix",
+        ]);
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let refused = machine.push(GITHUB, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        let said = text(&refused.stderr);
+        assert_eq!(said.matches("dev@work-corp.example").count(), 1, "{said}");
+    });
 }
 
 // The author and committer name test is left out: the shaped pattern file

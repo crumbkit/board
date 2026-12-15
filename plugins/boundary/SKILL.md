@@ -80,7 +80,8 @@ cannot resolve or whose path is not `owner/repo`.
   line of another shape, or a commit holds a second `commit` header,
   which git never writes and which could hide a mergetag's tagger, it
   refuses the push. A header line with no value is read like any other
-  header.
+  header. Each line goes to the check once, where it first appears, so a
+  match is named once.
 
   A new branch sends its history less what the target's branches and
   tags hold. An existing branch sends what the

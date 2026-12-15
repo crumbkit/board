@@ -49,7 +49,12 @@ cat > 'HERE/gh-stdin.txt'
 /// A stub ssh, which answers `ssh -G <host>` as ssh does with a config
 /// whose host aliases HERE/ssh-config lists as `<alias> <host>` lines, and
 /// fails as ssh does with a broken config while HERE/ssh-fails says yes.
+/// It answers `ssh -V` as ssh does, which reads no config.
 const STUB_SSH: &str = r#"#!/bin/sh
+if [ "$*" = -V ]; then
+  echo 'OpenSSH_stub' >&2
+  exit 0
+fi
 if [ "$(cat 'HERE/ssh-fails' 2> /dev/null)" = yes ] || [ "$1" != -G ]; then
   echo 'ssh: cannot read its configuration' >&2
   exit 255

@@ -18,8 +18,8 @@ IFS='
 # A shell set up as people set one up can change what a tool below reads
 # or prints: GREP_OPTIONS adds options to macOS grep, and an exported grep
 # function, which macOS /bin/sh (bash) loads even as sh, can add colour.
-# So the hook runs twice. The outer run, below, finds git, ssh, jq, board
-# and rg on the pusher's PATH, saves the refs, and runs the hook again
+# So the hook runs twice. The outer run, below, finds git, rg, board, jq
+# and ssh on the pusher's PATH, saves the refs, and runs the hook again
 # under `env -i`, which passes only these variables: PATH, set to
 # /usr/bin:/bin and the folder of that git; HOME, XDG_CONFIG_HOME,
 # XDG_CACHE_HOME, XDG_DATA_HOME and SSH_AUTH_SOCK, which name the pusher's
@@ -39,6 +39,16 @@ IFS='
 # shell function, and runs the checkout's own hook with the environment
 # git gave it.
 #
+# Each program is the first on the pusher's PATH that answers
+# `--version` (`-V` for ssh) when run as the inner run runs it: under
+# `env -i` with the variables above and the PATH that program gets in the
+# inner run. A version manager's shim, such as mise's with no version
+# set, can run under the pusher's PATH, where it hands over to the next
+# program of its name, and fail under the inner run's, so it is passed
+# over for the next one. The outer run runs only programs on the
+# pusher's PATH. When no program of a name runs, the inner run refuses
+# the push and names it.
+#
 # The one network call, `git ls-remote` of the target, runs in the outer
 # run with the environment git gave the hook, so that git finds the
 # pusher's own credential helper, such as `!gh auth git-credential`, and
@@ -54,29 +64,10 @@ IFS='
 # environment runs can skip the hook anyway, which this hook does not
 # guard against.
 if [ -z "${BOARD_HOOK_WORK-}" ]; then
-  # `program` in the first absolute folder of PATH that holds it;
-  # nothing when none does.
-  found() {
-    IFS=:
-    for folder in $PATH; do
-      case $folder in /*) ;; *) continue ;; esac
-      if [ -f "$folder/$1" ] && [ -x "$folder/$1" ]; then
-        printf '%s\n' "$folder/$1"
-        break
-      fi
-    done
-    IFS=' 	
-'
-  }
   # The folder of `program`, followed by `:`; nothing for no program.
   folder() {
     case $1 in /*) printf '%s:' "${1%/*}" ;; esac
   }
-  git_at=$(found git)
-  ssh_at=$(found ssh)
-  jq_at=$(found jq)
-  board_at=$(found board)
-  rg_at=$(found rg)
   given=$PATH
   PATH=/usr/bin:/bin
   # Every file the hook writes and reads back lies in one directory that
@@ -95,6 +86,34 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
   for name in HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME SSH_AUTH_SOCK $(command env | command sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
     eval "[ -z \"\${$name+1}\" ] || set -- \"\$@\" \"$name=\$$name\""
   done
+  # Each program, as the comment at the top says: git first, whose folder
+  # is on every PATH of the inner run, then rg, whose folder is on
+  # board's. Nothing when none of that name runs.
+  for program in git rg board jq ssh; do
+    flag=--version
+    [ "$program" = ssh ] && flag=-V
+    at=
+    IFS=:
+    for dir in $given; do
+      IFS='
+'
+      case $dir in /*) ;; *) continue ;; esac
+      [ -f "$dir/$program" ] && [ -x "$dir/$program" ] || continue
+      case $program in
+        git) runs=/usr/bin:/bin:$dir ;;
+        rg) runs=$(folder "$git_at")$dir:/usr/bin:/bin ;;
+        board) runs=$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin ;;
+        *) runs=/usr/bin:/bin${git_at:+:${git_at%/*}} ;;
+      esac
+      if command env -i "$@" LC_ALL=C PATH="$runs" "$dir/$program" "$flag" < /dev/null > /dev/null 2>&1; then
+        at=$dir/$program
+        break
+      fi
+    done
+    IFS='
+'
+    eval "${program}_at=\$at"
+  done
   # The pusher's ssh command, as git picks it: GIT_SSH_COMMAND, then
   # core.sshCommand, then GIT_SSH, quoted for the shell git runs it with,
   # then ssh. Both runs give it to git with `-o BatchMode=yes`.
@@ -111,7 +130,7 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
       GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= GCM_INTERACTIVE=never \
       GIT_SSH_COMMAND="$batch_ssh" \
       BOARD_HOOK_WORK="$work" BOARD_HOOK_GIT="$git_at" BOARD_HOOK_SSH="$ssh_at" \
-      BOARD_HOOK_JQ="$jq_at" BOARD_HOOK_BOARD="$board_at" \
+      BOARD_HOOK_JQ="$jq_at" BOARD_HOOK_BOARD="$board_at" BOARD_HOOK_RG="$rg_at" \
       BOARD_HOOK_BOARD_PATH="$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin" \
       /bin/sh "$0" "$remote" "$url" < /dev/null
     checked=$?
@@ -143,6 +162,7 @@ git_at=$BOARD_HOOK_GIT
 ssh_at=$BOARD_HOOK_SSH
 jq_at=$BOARD_HOOK_JQ
 board_at=$BOARD_HOOK_BOARD
+rg_at=$BOARD_HOOK_RG
 url=$2
 zero=0000000000000000000000000000000000000000
 newline='
@@ -239,10 +259,10 @@ if [ -n "$unread" ] && [ -f "$config" ]; then
   exit 1
 fi
 if [ -n "$to" ] && [ -f "$config" ]; then
-  for program in board jq git; do
+  for program in board jq git rg; do
     eval "at=\$${program}_at"
     if [ -z "$at" ]; then
-      echo "pre-push: $program is not on PATH, so the push to $to was not checked and is refused" >&2
+      echo "pre-push: $program is not on PATH or does not run, so the push to $to was not checked and is refused" >&2
       exit 1
     fi
   done
@@ -576,8 +596,12 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     LC_ALL=C grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
+    # Each commit is read twice, so most of its lines appear twice. The
+    # patterns read one line at a time, so each line goes to the check
+    # only where it first appears, and a match is named once.
+    LC_ALL=C awk '!seen[$0]++' < "$text" > "$text.once" || exit 1
     # shellcheck disable=SC2016 # $to is jq's variable, not the shell's.
-    "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
+    "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$text.once" |
       PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal call boundary.check --stdin > /dev/null || {
         echo "pre-push: the boundary refused the push to $to; nothing was pushed" >&2
         exit 1
