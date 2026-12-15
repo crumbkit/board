@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `board check --json` adds `folders` to its `summary` when any entry is
+  degraded: the count of degraded entries under each top-level folder, such
+  as `{"/tasks": 166, "/changes": 78}`, with `/` for files at the root. When
+  `--limit` leaves degraded entries out, the text summary line gives the
+  same counts in parentheses after the degraded count, such as
+  `412 entries checked, 244 degraded (/tasks 166, /changes 78)`, so a long
+  list no longer hides which folders it covers.
 - `board foreign add` and `board.foreign` take a mounted repository, such
   as `/repos/<name>`, as a target, so `tasks add --context /repos/<name>`
   writes its task. The ref keeps the blob of the mount's pointer record, so
