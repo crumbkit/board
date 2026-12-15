@@ -18,6 +18,12 @@
   size limit still apply, and `.board/` and paths through a mount are
   refused. A board can refuse `--as-is` with a `refuse` entry for
   `board::put::unchecked`.
+- The `board-handoff` mod, at 0.1.10, no longer tells a session to hand off
+  for its context when the session's id names a file in
+  `board-handoff/compacts/` under the account's Claude config directory.
+  Such a session, one that runs through compaction, is still told to hand
+  off for the account's seven-day usage. `/handoff-compacts` writes the file
+  for the session it runs in.
 - The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
   decision only on a board that mounts its repository. The session's board
   takes it when it mounts the repository. Otherwise the mod reads the boards

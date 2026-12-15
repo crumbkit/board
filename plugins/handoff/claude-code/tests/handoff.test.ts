@@ -234,6 +234,36 @@ test('when the asked turn ends the session shows one resume line, and /handoff-l
   expect(out.text).toBe(`cd /work/z && claude --resume s0  # handoff: /changes/z — resume: board changes next --path /changes/z\n${line}`)
 })
 
+test('a session listed in compacts/ is never told about its context, and is still told about the seven_day window', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const disk = new Map([[`${STATE}/compacts/s1`, '']])
+  const { submitted } = host(on, 's1', undefined, disk)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure(usage(300_000))
+  expect(submitted).toEqual([])
+  await $.session.measure(usage(300_000, 10, 97))
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toMatch(/the seven_day usage limit is 97% used/)
+})
+
+test('/handoff-compacts lists the session in compacts/, so a session told nothing yet is not told about its context', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk, submitted } = host(on, 's1')
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('command.run', () => ({}))
+  await start($)
+
+  const out = await $.command.run({ command: 'handoff-compacts', args: '', origin: { kind: 'composer' } } as never)
+  expect(disk.has(`${STATE}/compacts/s1`)).toBe(true)
+  expect(out.text).toMatch(/runs through compaction/)
+  await $.session.measure(usage(300_000))
+  expect(submitted).toEqual([])
+})
+
 test('a session that reloads does not get the prompt again for a crossing it was already asked', async ($, on) => {
   mock.clock(on, { now: NOW })
   const disk = new Map([[`${STATE}/sessions/s1.json`, JSON.stringify({ cwd: '/work/a', asked: ['context-tokens'], status: 'asked' })]])
