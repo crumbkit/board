@@ -470,6 +470,70 @@ fn check_passes_a_run_that_read_the_current_or_a_committed_version_and_reports_o
 }
 
 #[test]
+fn check_refuses_to_judge_a_run_s_blob_when_the_loop_s_history_is_cut_short_before_it() {
+    let board = board();
+    board.write("loops/a.md", &looped("weekly", "2026-12-01", &json!({})));
+    board.committing();
+    let older = blob(&board, "/loops/a.md");
+    let longer = json!({"runs_by": "a scheduled task, Mondays"});
+    board.write("loops/a.md", &looped("weekly", "2026-12-15", &longer));
+    let newer = blob(&board, "/loops/a.md");
+    board
+        .write(
+            "loops/a/runs/old.json",
+            &run("/loops/a.md", &older, "2026-12-01T07:00:00Z", &json!({})),
+        )
+        .write(
+            "loops/a/runs/new.json",
+            &run("/loops/a.md", &newer, "2026-12-15T07:00:00Z", &json!({})),
+        );
+    board.committing();
+    assert_eq!(
+        board.call("loops.check", &[]),
+        json!({"clean": true, "findings": []}),
+        "the whole history holds both versions"
+    );
+    // The commit that wrote the newer version becomes shallow, so the walk
+    // ends there and never reaches the older version.
+    let log = board.json(&["log", "/loops/a.md"]);
+    let cut = log["data"][0]["commit"].as_str().unwrap().to_owned();
+    board.write(".git/shallow", &format!("{cut}\n"));
+    let refused = board.refusal("loops.check", &[]);
+    assert_eq!(
+        refused["code"], "loops::check::history_cut_short",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["message"],
+        format!(
+            "board log stopped before the start of the history of /loops/a.md, so the loops check cannot tell whether the loop blob {older} that /loops/a/runs/old names is a version of it"
+        )
+    );
+    let fields = &refused["fields"];
+    assert_eq!(fields["loop"], "/loops/a.md", "{refused}");
+    assert_eq!(fields["run"], "/loops/a/runs/old", "{refused}");
+    assert_eq!(fields["loop_blob"], older, "{refused}");
+}
+
+#[test]
+fn check_may_run_300_seconds_for_its_board_logs_and_list_and_show_30() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/loops");
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("plugin.json")).unwrap()).unwrap();
+    let timeouts: BTreeMap<&str, &Value> = (manifest["capabilities"].as_array().unwrap().iter())
+        .map(|capability| (capability["name"].as_str().unwrap(), &capability["timeout"]))
+        .collect();
+    assert_eq!(
+        timeouts,
+        BTreeMap::from([
+            ("check", &json!(300)),
+            ("list", &json!(30)),
+            ("show", &json!(30))
+        ])
+    );
+}
+
+#[test]
 fn the_manifest_description_is_the_skill_description() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/loops");
     let manifest: Value =

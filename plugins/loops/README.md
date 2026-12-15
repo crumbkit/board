@@ -71,7 +71,15 @@ or `changed` path that reaches nothing, as `board::ref::dangling`, and a
 
 A run's latest is the one with the latest `started`. `check` reads a loop's
 past versions with `board log`, so a version that was never committed is
-known only while it is the current file.
+known only while it is the current file. When `board log` stops before the
+start of a loop's history, at its bound of 100,000 commits or at a shallow
+commit, `check` cannot tell whether a blob it did not find is an older
+version, and refuses with `loops::check::history_cut_short`, naming the loop
+and the run.
+
+`check` may run for up to 300 seconds, where `list` and `show` have 30. Its
+time limit covers every `board log` it runs, one for each loop with a run,
+and one such log takes several seconds on a board with a long history.
 
 `board check` cannot report a plugin's own codes, so the two loops
 findings come only from `board loops check`.

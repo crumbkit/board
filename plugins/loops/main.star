@@ -190,7 +190,8 @@ def _cadence_mismatches(held):
     return found
 
 def _versions(path, current):
-    """Each git blob the file at `path` has had, the current one included."""
+    """Each git blob the file at `path` has had, the current one included,
+    and whether `board log` read the path's whole history."""
     versions = {current: True}
     out, err = board.run(programs.log, path = path)
     if out == None:
@@ -205,7 +206,7 @@ def _versions(path, current):
         report = {}
     if out["exit"] != 0:
         if report.get("code") == "board::path::not_found":
-            return versions
+            return versions, True
         refuse(
             "loops::check::history_unread",
             "the history of %s could not be read: %s" % (path, report.get("message") or out["stderr"]),
@@ -215,11 +216,15 @@ def _versions(path, current):
     for row in report.get("data") or []:
         if type(row) == "dict" and row.get("blob") != None:
             versions[row["blob"]] = True
-    return versions
+    summary = report.get("summary")
+    complete = type(summary) != "dict" or summary.get("complete") != False
+    return versions, complete
 
 def _unknown_revisions(held):
     """A finding for each run whose loop_blob is no version of the path of
-    the loop it names. A run whose loop reaches no loop is board check's."""
+    the loop it names. A run whose loop reaches no loop is board check's.
+    A blob not found in a history `board log` cut short is refused, since
+    it may be an older version."""
     found = []
     known = {}
     for run in _runs():
@@ -229,12 +234,21 @@ def _unknown_revisions(held):
             continue
         if loop not in known:
             known[loop] = _versions(loop, held[loop]["row"]["blob"])
-        if blob not in known[loop]:
-            found.append({
-                "path": run["path"],
-                "code": "loops::run::unknown_revision",
-                "message": "%s names the loop blob %s, which is no version of %s" % (run["path"], blob, loop),
-            })
+        versions, complete = known[loop]
+        if blob in versions:
+            continue
+        if not complete:
+            refuse(
+                "loops::check::history_cut_short",
+                "board log stopped before the start of the history of %s, so the loops check cannot tell whether the loop blob %s that %s names is a version of it" % (loop, blob, run["path"]),
+                "run `board log %s` to see where its walk stopped" % loop,
+                fields = {"loop": loop, "run": run["path"], "loop_blob": blob},
+            )
+        found.append({
+            "path": run["path"],
+            "code": "loops::run::unknown_revision",
+            "message": "%s names the loop blob %s, which is no version of %s" % (run["path"], blob, loop),
+        })
     return found
 
 def check(input):

@@ -310,7 +310,7 @@
         "openWorldHint": false
       },
       "_meta": {},
-      "timeout": 30
+      "timeout": 300
     }
   ],
   "programs": {
