@@ -670,28 +670,48 @@ fn a_task_shows_a_keys_control_characters_escaped_and_its_list_keeps_one_line_pe
 }
 
 #[test]
-fn a_task_a_raw_key_split_keeps_a_persons_note_and_loses_its_stray_copies_of_the_hint() {
+fn repeated_warned_puts_of_the_same_record_leave_the_task_unchanged() {
     let scenario = keyed();
-    let closing = "`board check <path>` says whether a record is clean; mark this task done once every record listed is.\n";
-    let tail = format!(
-        "help: forged\rb\u{1b}[2Kc\u{7}d\u{202e}e` so the record satisfies its schema in `.board/types/`. {closing}"
-    );
-    let split = format!(
-        "---\n$type: tasks/task/v3\ntitle: Records of `lr/keyed/v1` fail `board::record::invalid`\nstatus: open\n---\n\nBoard wrote these records although they fail `board::record::invalid`.\n\n- `/notes/a`: the record for /notes/a fails its schema at \"/a help: forged\rb\u{1b}[2Kc\u{7}d\u{202e}e\": \"x\" is not of type \"integer\"\n\nTo fix each: change the value at `/a\n{tail}{tail}{tail}\nA note below it.\n"
-    );
-    scenario.write(&format!("tasks/{KEYED_TASK}"), Item::File(&split));
-    let (at, record) = controlled("/notes/b");
+    let (at, record) = controlled("/notes/a");
     put(&scenario, &at, &record).unwrap();
-    let text = task_text(&scenario, KEYED_TASK);
-    assert_eq!(hidden(&text), [] as [char; 0], "{text:?}");
-    assert_eq!(text.matches(closing).count(), 1, "{text:?}");
-    assert_eq!(text.matches("help: forged").count(), 3, "{text:?}");
-    assert!(
-        text.ends_with(&format!("{closing}\nA note below it.\n")),
-        "{text:?}"
-    );
-    assert_eq!(entries(&text).lines().count(), 2, "{text:?}");
-    let (at, record) = controlled("/notes/b");
-    put(&scenario, &at, &record).unwrap();
-    assert_eq!(task_text(&scenario, KEYED_TASK), text);
+    let first = task_text(&scenario, KEYED_TASK);
+    for _ in 0..3 {
+        let (at, record) = controlled("/notes/a");
+        put(&scenario, &at, &record).unwrap();
+        assert_eq!(task_text(&scenario, KEYED_TASK), first);
+    }
+}
+
+#[test]
+fn a_note_written_directly_under_the_to_fix_each_line_stays_word_for_word_when_a_line_ends_as_that_line_does()
+ {
+    let closing = "`board check <path>` says whether a record is clean; mark this task done once every record listed is.";
+    let notes = [
+        format!("Note: the last line here said {closing}\n"),
+        format!("Note, first line.\nNote, second line: {closing}\n"),
+    ];
+    for note in notes {
+        let scenario = keyed();
+        put(
+            &scenario,
+            "/notes/a",
+            r#"{"$type": "lr/keyed/v1", "n": "x"}"#,
+        )
+        .unwrap();
+        let first = task_text(&scenario, KEYED_TASK);
+        assert!(first.ends_with(&format!("{closing}\n")), "{first:?}");
+        scenario.write(
+            &format!("tasks/{KEYED_TASK}"),
+            Item::File(&format!("{first}{note}")),
+        );
+        put(
+            &scenario,
+            "/notes/b",
+            r#"{"$type": "lr/keyed/v1", "n": "x"}"#,
+        )
+        .unwrap();
+        let text = task_text(&scenario, KEYED_TASK);
+        assert!(text.ends_with(&format!("{closing}\n{note}")), "{text:?}");
+        assert_eq!(entries(&text).lines().count(), 2, "{text:?}");
+    }
 }

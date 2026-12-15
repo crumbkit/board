@@ -458,34 +458,16 @@ const LIST_CLOSE: &str = "`board check <path>` says whether a record is clean; m
 /// its first line through its "To fix each" line, and what comes after,
 /// so a warned write rewrites only the list. Prose with no list is all
 /// before it.
-///
-/// A task an earlier build wrote with a line feed in its hint has the rest
-/// of that line, and a copy of it for each later warned write, on the
-/// lines below. The list runs on to the last line before the next blank
-/// line that ends as the "To fix each" line ends, so those copies go and
-/// a person's text, which follows a blank line, stays.
 fn list_in(prose: &str) -> (&str, &str, &str) {
     let Some(start) = prose.find(&format!("\n{LIST_START}")) else {
         return (prose, "", "");
     };
-    let Some(line) = (prose[start..].find(LIST_END)).map(|at| start + at + LIST_END.len()) else {
-        return (&prose[..start], &prose[start..], "");
-    };
-    let Some(eol) = prose[line..].find('\n') else {
-        return (&prose[..start], &prose[start..], "");
-    };
-    let mut end = line + eol + 1;
-    let mut next = end;
-    while let Some(eol) = prose[next..].find('\n') {
-        let line = &prose[next..next + eol];
-        if line.is_empty() {
-            break;
-        }
-        next += eol + 1;
-        if line.ends_with(LIST_CLOSE) {
-            end = next;
-        }
-    }
+    let end = (prose[start..].find(LIST_END))
+        .and_then(|at| {
+            let line = start + at + LIST_END.len();
+            prose[line..].find('\n').map(|eol| line + eol + 1)
+        })
+        .unwrap_or(prose.len());
     (&prose[..start], &prose[start..end], &prose[end..])
 }
 
