@@ -339,8 +339,8 @@ pub(crate) fn run(
 /// (docs/architecture/writes/credentials/scan.md). When gitleaks cannot
 /// finish that scan, as in a run with no cache directory, nothing proves
 /// what the output holds: a run refused as unscanned is refused so again
-/// with this scan's reason, and any other shows each text as `*`. The run
-/// keeps its exit code.
+/// with this scan's reason, and any other prints the unshown refusal in
+/// place of its output. The run keeps its exit code.
 fn shown(context: &Context, mut output: Output) -> Output {
     if output.code == 0 {
         return output;
@@ -357,8 +357,7 @@ fn shown(context: &Context, mut output: Output) -> Output {
     {
         return again;
     }
-    board_ops::starred_output(&mut [&mut output.stdout, &mut output.stderr]);
-    output
+    unshown(&output, &why)
 }
 
 /// The unscanned refusal `output` printed, printed again in the same form
@@ -374,6 +373,35 @@ fn unscanned_again(output: &Output, why: &board_ops::gitleaks::Unscanned) -> Opt
         code: output.code,
         ..again
     })
+}
+
+/// Why a failed run prints none of its output: the scan of it could not
+/// finish, for the reason it holds, which names no input.
+struct Unshown(String);
+
+impl std::fmt::Display for Unshown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the command failed, and the credential scan of what it printed could not finish, so Board prints none of it: {}",
+            self.0
+        )
+    }
+}
+
+/// The unshown refusal, with `why` as its reason, in place of all that
+/// `output` printed, as JSON when `output` printed JSON, with its exit
+/// code. When no printer can be made, it prints nothing.
+fn unshown(output: &Output, why: &board_ops::gitleaks::Unscanned) -> Output {
+    let json = output.stdout.trim_ascii_start().starts_with(b"{");
+    let error = Unshown(why.describe());
+    let refusal = Refusal::new(Code::RunUnshown, &error, &Fields::default());
+    let printed = Printer::bare(json).map(|printer| render::refused(printer, refusal));
+    Output {
+        code: output.code,
+        error: Some(Code::RunUnshown.as_str().to_owned()),
+        ..printed.unwrap_or_default()
+    }
 }
 
 fn run_command(
