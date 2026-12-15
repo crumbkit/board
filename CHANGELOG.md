@@ -73,7 +73,8 @@
   warning in `--json` output is unchanged. A warned
   put files no task over a file at the task's path that is not a task. A
   warned put only appends to its task: it adds one entry line for each path
-  the task does not list yet and changes no line already there, so it keeps
+  the task does not list yet, at the end of the task or above a code fence
+  left open there, and changes no line already there, so it keeps
   every line a person wrote, a note on an entry and the task's frontmatter
   comments and key order included, and lists a path holding a backtick
   once. A task lists every path, with no "and N more" count.

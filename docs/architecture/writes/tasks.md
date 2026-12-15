@@ -26,13 +26,17 @@ changes a line that is already there. A later warned write adds one entry
 line for each path that no entry lists in the exact form Board writes,
 outside any code fence; a path already listed adds nothing, so an entry
 keeps the message it was first written with even when its record later
-fails in another way. The new line goes after the paragraph that holds the
-last such entry, which ends at the first blank line, code fence or end of
-text below it, or at the end of the task when no entry is left, above a
-code fence left open there. It never
-goes between two lines of one paragraph or into a code fence, so every
-line a person wrote stays word for word and in its order, a note on an
-entry, a reworded "To fix each" line or a list quoted in a fence included.
+fails in another way. A line inside an HTML comment or another HTML block
+that has an entry's exact form still counts as listing its path. The new
+line goes at the end of the task, or directly above the opening line of a
+code fence the task leaves open at its end, after adding a line ending to
+a last line that has none. Board never looks for the list or its last
+entry, so a new line never lands inside a fence, a note or an HTML block
+a person wrote under an entry, and every line a person wrote stays word
+for word and in its order, a note on an entry, a reworded "To fix each"
+line or a list quoted in a fence included. An HTML comment, or an HTML
+block such as `<details>` with no blank line after it, left open at the
+end of the task takes the new line in.
 Every byte of the frontmatter but its `status` line stays as the person
 wrote it: a task that is not open has its one `status` line replaced, or a
 `status` line added, and a task whose status cannot be set open that way,

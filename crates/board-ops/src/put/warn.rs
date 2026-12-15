@@ -453,12 +453,11 @@ fn entries(listed: &[(LogicalPath, &Warning)], held: &BTreeSet<String>, newline:
 
 /// `prose`, a task's text below its frontmatter, with an entry line for
 /// each of `listed` that no entry outside a code fence lists by the same
-/// span. The lines go in whole after the paragraph that holds the last
-/// such entry, which is at the line before the first blank line, fence or
-/// end of text below it, or at the end of `prose` when it holds no entry,
-/// above a code fence `prose` leaves open there. So they never go between
-/// two lines of one paragraph or into a code fence a person wrote, and
-/// every byte of `prose` stays in its order.
+/// span. The lines go at the end of `prose`, or directly above the line
+/// that opens a code fence `prose` leaves open at its end. Board never
+/// looks for the list or its last entry, so a new line never lands inside
+/// a block a person wrote under an entry, and every byte of `prose` stays
+/// in its order.
 fn appended(prose: &str, listed: &[(LogicalPath, &Warning)]) -> String {
     let (lines, unclosed) = task_lines(prose);
     let held: BTreeSet<String> = (lines.iter())
@@ -470,16 +469,7 @@ fn appended(prose: &str, listed: &[(LogicalPath, &Warning)]) -> String {
     if added.is_empty() {
         return prose.to_owned();
     }
-    let last = (lines.iter()).rposition(|line| !line.fenced && entry(line.text).is_some());
-    let at = match last {
-        Some(last) => {
-            let paragraph = (lines[last..].iter())
-                .take_while(|line| !line.ends_paragraph())
-                .last();
-            paragraph.map_or(prose.len(), |line| line.end)
-        }
-        None => unclosed.unwrap_or(prose.len()),
-    };
+    let at = unclosed.unwrap_or(prose.len());
     let mut text = prose[..at].to_owned();
     if !text.is_empty() && !text.ends_with('\n') {
         text.push_str(newline);
@@ -489,21 +479,11 @@ fn appended(prose: &str, listed: &[(LogicalPath, &Warning)]) -> String {
     text
 }
 
-/// A line of a task's prose: its text with no line ending, the offset
-/// just past its line ending, and whether it opens, closes or lies inside
-/// a code fence.
+/// A line of a task's prose: its text with no line ending, and whether it
+/// opens, closes or lies inside a code fence.
 struct TaskLine<'t> {
     text: &'t str,
-    end: usize,
     fenced: bool,
-}
-
-impl TaskLine<'_> {
-    /// Whether this line is not part of the paragraph above it: a blank
-    /// line or a code fence's.
-    fn ends_paragraph(&self) -> bool {
-        self.fenced || self.text.trim().is_empty()
-    }
 }
 
 /// The lines of `prose`, each marked when it belongs to a fenced code
@@ -534,7 +514,7 @@ fn task_lines(prose: &str) -> (Vec<TaskLine<'_>>, Option<usize>) {
             }
             (None, _) => false,
         };
-        lines.push(TaskLine { text, end, fenced });
+        lines.push(TaskLine { text, fenced });
     }
     (lines, open.map(|(_, _, start)| start))
 }

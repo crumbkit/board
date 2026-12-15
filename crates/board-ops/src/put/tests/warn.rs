@@ -747,7 +747,11 @@ fn a_note_written_directly_under_the_to_fix_each_line_stays_word_for_word_when_a
         )
         .unwrap();
         let text = task_text(&scenario, KEYED_TASK);
-        assert!(text.ends_with(&format!("{closing}\n{note}")), "{text:?}");
+        let added = text.strip_prefix(&format!("{first}{note}"));
+        assert!(
+            added.is_some_and(|line| line.starts_with("- `/notes/b`: ")),
+            "the note stays word for word and the new entry goes after it: {text:?}"
+        );
         assert_eq!(entries(&text).lines().count(), 2, "{text:?}");
     }
 }
@@ -872,6 +876,68 @@ fn shaped_edits() -> [(&'static str, Edit); 5] {
             )
         }),
     ]
+}
+
+/// `filed` with `text` written directly under the entry of `/notes/a`.
+fn under_entry_a(filed: &str, text: &str) -> String {
+    let start = filed.find("- `/notes/a`: ").unwrap();
+    let end = start + filed[start..].find('\n').unwrap() + 1;
+    format!("{}{text}{}", &filed[..end], &filed[end..])
+}
+
+/// Each block a person can write in a task that a new entry line placed
+/// after the last entry it finds would land inside or under: a log in a
+/// fence under an entry with a blank line inside the fence, a fence
+/// indented four spaces under an entry, a note under an entry after a
+/// blank line, and an entry-shaped line inside an HTML comment and inside
+/// a `<details>` block followed by a blank line, each at the end.
+fn blocks_under_entries() -> [(&'static str, Edit); 5] {
+    [
+        (
+            "a log in a fence under an entry with a blank line in it",
+            |filed| {
+                under_entry_a(
+                    filed,
+                    "  Sam's log:\n    ```\n    one\n\n    two\n    ```\n",
+                )
+            },
+        ),
+        ("a fence indented four spaces under an entry", |filed| {
+            under_entry_a(filed, "    ```\n    one\n\n    two\n    ```\n")
+        }),
+        ("a note under an entry after a blank line", |filed| {
+            under_entry_a(filed, "\n  Sam: a waits on the schema PR.\n")
+        }),
+        ("an entry inside an HTML comment", |filed| {
+            format!("{filed}\n<!--\n- `/notes/hidden`: kept out of sight\n\nmore\n-->\n")
+        }),
+        ("an entry inside a details block", |filed| {
+            format!(
+                "{filed}\n<details>\n<summary>Older</summary>\n- `/notes/folded`: folded away\nmore\n</details>\n\n"
+            )
+        }),
+    ]
+}
+
+#[test]
+fn a_warned_put_appends_its_entry_at_the_end_of_the_task_under_every_block_a_person_wrote() {
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let mut failed = Vec::new();
+    for (case, edit) in blocks_under_entries() {
+        let (scenario, edited) = edited_task(edit);
+        put(&scenario, "/notes/b", invalid).unwrap();
+        let text = task_text(&scenario, INVALID_TASK);
+        let added = text.strip_prefix(edited.as_str());
+        if !added.is_some_and(|line| {
+            line.starts_with("- `/notes/b`: ") && line.matches('\n').count() == 1
+        }) {
+            failed.push(format!("{case}: the entry is not at the end:\n{text}"));
+        }
+        if let Err(why) = appends_one_line(invalid, edit) {
+            failed.push(format!("{case}: {why}"));
+        }
+    }
+    assert_eq!(failed, [] as [String; 0]);
 }
 
 #[test]
