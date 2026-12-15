@@ -881,6 +881,7 @@ mod evals;
 mod handoff;
 mod init;
 mod lint;
+mod loops;
 mod not_enabled;
 mod plans;
 mod projects;

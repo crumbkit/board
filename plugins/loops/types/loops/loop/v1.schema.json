@@ -1,0 +1,53 @@
+{
+  "additionalProperties": false,
+  "description": "`loops/loop/v1`: a loop, something done again on a cadence, as the\nfrontmatter of a Markdown record at `/loops/<name>.md`, or at\n`/loops/<name>/<cadence>.md` when the loop has a version for each\ncadence. Its body holds the loop's purpose, its steps and what the\nowner decides. A run of the loop is a `loops/run/v1` record, so the\nfile changes only when the loop itself changes.",
+  "properties": {
+    "$type": {
+      "const": "loops/loop/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "cadence": {
+      "description": "How often the loop runs. A loop at `/loops/<name>/<cadence>.md`\nnames the same cadence in its path, which `board loops check` checks.",
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly"
+      ],
+      "type": "string"
+    },
+    "owner": {
+      "description": "Who the loop belongs to, such as a person's name or `agent`.",
+      "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+      "type": "string"
+    },
+    "reviewed": {
+      "description": "The day someone last confirmed the file says what the loop does.",
+      "format": "date",
+      "type": "string"
+    },
+    "runs_by": {
+      "description": "What starts a run, such as a scheduled task's id or `by hand`.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "status": {
+      "description": "Whether the loop still runs. A retired loop is never due.",
+      "enum": [
+        "active",
+        "retired"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "cadence",
+    "owner",
+    "runs_by",
+    "status",
+    "reviewed"
+  ],
+  "title": "LoopRecord",
+  "type": "object"
+}
