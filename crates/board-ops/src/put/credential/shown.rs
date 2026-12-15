@@ -140,6 +140,17 @@ impl Board {
     /// whether any changed, or why the scan could not finish, in which
     /// case nothing is written back.
     pub(crate) fn try_redacting(&self, visit: &mut Visit<'_>) -> Result<bool, Unscanned> {
+        self.try_redacting_with(visit, true)
+    }
+
+    /// [`Board::try_redacting`] without the second scan that checks the
+    /// result ([`Gitleaks::redact_unchecked`]), for a caller whose next
+    /// scan reads the result again.
+    pub(crate) fn try_redacting_unchecked(&self, visit: &mut Visit<'_>) -> Result<bool, Unscanned> {
+        self.try_redacting_with(visit, false)
+    }
+
+    fn try_redacting_with(&self, visit: &mut Visit<'_>, checked: bool) -> Result<bool, Unscanned> {
         // A board with no `Credentials` scans nothing, so it shows every
         // text as it is.
         let Some(credentials) = &self.credentials else {
@@ -147,7 +158,15 @@ impl Board {
         };
         let mut texts = Vec::new();
         visit(&mut |text: &mut String| texts.push(text.clone()));
-        if texts.iter().all(String::is_empty) || !credentials.gitleaks.redact(&mut texts)? {
+        if texts.iter().all(String::is_empty) {
+            return Ok(false);
+        }
+        let changed = if checked {
+            credentials.gitleaks.redact(&mut texts)?
+        } else {
+            credentials.gitleaks.redact_unchecked(&mut texts)?
+        };
+        if !changed {
             return Ok(false);
         }
         let mut shown = texts.into_iter();

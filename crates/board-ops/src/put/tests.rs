@@ -275,7 +275,7 @@ fn a_record_its_schema_refuses_is_named_once_as_the_subject_and_its_twin_is_admi
         (
             r#"{"$type": "lr/task/v1", "title": 5}"#.to_owned(),
             Code::RecordInvalid,
-            "the record for /tasks/a fails its schema at /title: 5 is an integer; give a string; smallest input: {\"title\":\"<title>\"}",
+            "the record for /tasks/a fails its schema at \"/title\": 5 is an integer; give a string; smallest input: {\"title\":\"<title>\"}",
         ),
         (
             r#"{"$type": "lr/task/v1"}"#.to_owned(),

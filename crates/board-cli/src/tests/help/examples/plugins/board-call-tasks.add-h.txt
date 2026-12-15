@@ -2,16 +2,13 @@ Write a new open task to tasks/<slug>.md in the repo the caller's remote routes 
 
 Usage: board call tasks.add --title <title> [OPTIONS]
 
-Options:
-  -h, --help  Print help (see more with '--help')
-
 Required:
       --title <title>  The task's title, which names its file once and for all.
 
-`board call tasks.add --help` lists every flag.
-
-Examples:
+Example:
   board call tasks.add --title '<title>' --context /projects/garden.md
+
+`board call tasks.add --help` lists every flag.
 
 Effects: additive, not idempotent, closed-world.
 Global flags: --json, --no-input. `board call tasks.add --help` describes them.

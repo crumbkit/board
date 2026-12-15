@@ -393,7 +393,7 @@ fn input_that_fails_the_schema_is_refused_naming_where() {
         input_refusal(&schema, r#"{"before": 5}"#),
         (
             Board(Code::PluginBadInput),
-            "the input to capability due fails its schema at /before: 5 is an integer; give a string; smallest input: {}"
+            "the input to capability due fails its schema at \"/before\": 5 is an integer; give a string; smallest input: {}"
                 .to_owned(),
             json!({
                 "plugin": "tasks",

@@ -487,10 +487,7 @@ fn a_put_refusal_whose_token_straddles_its_budget_prints_no_part_of_it_and_its_s
             holds_no_part(text(&ran.stdout).trim(), &token, &format!("pad {pad}"));
             holds_no_part(&shown, &token, &format!("pad {pad}"));
             if pad == 10 {
-                assert!(
-                    shown.contains("at /a7: "),
-                    "the short twin lists a7: {shown}"
-                );
+                assert!(lists_at(&shown, "/a7"), "the short twin lists a7: {shown}");
             }
         }
     }
@@ -534,10 +531,7 @@ fn a_plugin_input_refusal_whose_token_straddles_its_budget_prints_no_part_of_it_
             holds_no_part(text(&ran.stdout).trim(), &token, &format!("pad {pad}"));
             holds_no_part(&shown, &token, &format!("pad {pad}"));
             if pad == 10 {
-                assert!(
-                    shown.contains("at /a7: "),
-                    "the short twin lists a7: {shown}"
-                );
+                assert!(lists_at(&shown, "/a7"), "the short twin lists a7: {shown}");
             }
         }
     }
@@ -633,6 +627,13 @@ fn strings(value: &Value, out: &mut Vec<String>) {
         }),
         _ => {}
     }
+}
+
+/// Whether `shown` lists a fault at `pointer`, quoted in text output or
+/// with its quotes escaped inside a JSON message.
+fn lists_at(shown: &str, pointer: &str) -> bool {
+    shown.contains(&format!("at \"{pointer}\": "))
+        || shown.contains(&format!("at \\\"{pointer}\\\": "))
 }
 
 /// Asserts that `stdout`, a JSON failure, holds `faults` in its fields
@@ -856,7 +857,7 @@ fn a_key_after_any_json_escape_is_masked_in_a_refusal_and_refuses_a_put() {
         let shown = format!("{stdout}{stderr}");
         assert_ne!(code, 0, "{shown}");
         assert!(shown.contains("board::record::invalid"), "{shown}");
-        assert!(shown.contains("at /a7: "), "every fault is listed: {shown}");
+        assert!(lists_at(&shown, "/a7"), "every fault is listed: {shown}");
         for (escaped, key) in ESCAPED.iter().zip(&keys) {
             assert!(
                 !shown.contains(&key[4..]),
@@ -1008,7 +1009,7 @@ fn a_token_with_only_some_characters_written_as_doubled_u_escapes_is_masked_in_a
         let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
         let shown = format!("{stdout}{stderr}");
         assert_ne!(code, 0, "{shown}");
-        assert!(shown.contains("at /a2: "), "{shown}");
+        assert!(lists_at(&shown, "/a2"), "{shown}");
         for stretch in plain {
             assert!(!shown.contains(stretch), "json {json}: {stretch}: {shown}");
             if json {
@@ -1065,7 +1066,7 @@ fn named_value() -> (serde_json::Map<String, Value>, Vec<String>) {
 fn shows_no_named_key(code: u8, stdout: &str, stderr: &str, keys: &[String], at: &str) {
     let shown = format!("{stdout}{stderr}");
     assert_eq!(code, 1, "{at}: {shown}");
-    assert!(shown.contains("at /o: "), "{at}: {shown}");
+    assert!(lists_at(&shown, "/o"), "{at}: {shown}");
     for key in keys {
         assert!(!shown.contains(&key[4..]), "{at}: {shown}");
         if stdout.trim_start().starts_with('{') {
@@ -1476,5 +1477,7 @@ fn a_put_refused_in_eight_places_under_one_long_key_prints_and_scans_the_key_abo
     );
 }
 
+mod help;
+mod pointer;
 mod tilde;
 mod unscanned;

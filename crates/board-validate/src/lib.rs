@@ -245,6 +245,19 @@ impl RecordError {
         }
     }
 
+    /// Whether a credential scan has read this refusal whole, its faults
+    /// as the record holds them and then the text that prints them.
+    pub fn scanned(&self) -> bool {
+        matches!(self, Self::Invalid { faults, .. } if faults.scanned)
+    }
+
+    /// Records that a credential scan has read this refusal whole.
+    pub fn mark_scanned(&mut self) {
+        if let Self::Invalid { faults, .. } = self {
+            faults.scanned = true;
+        }
+    }
+
     /// The same refusal without the smallest input, for a value that the
     /// caller did not write, such as a plugin's output.
     #[must_use]
@@ -262,14 +275,16 @@ impl RecordError {
         }
     }
 
-    /// The JSON pointer of the first fault, and each fault listed.
+    /// The JSON pointer of the first fault, and each fault listed, its fix
+    /// escaped as the message escapes it, so a control or format character
+    /// from the record or the schema prints in neither.
     pub fn fields(&self) -> Fields {
         let (Self::Invalid { pointer, .. } | Self::MalformedReference { pointer, .. }) = self;
         let faults = match self {
             Self::Invalid { faults, .. } => (faults.listed.iter())
                 .map(|fault| SchemaFault {
                     pointer: fault.pointer.clone(),
-                    fix: fault.fix.clone(),
+                    fix: board_model::controls_escaped(&fault.fix),
                 })
                 .collect(),
             Self::MalformedReference { .. } => Vec::new(),

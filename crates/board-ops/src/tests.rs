@@ -666,7 +666,7 @@ fn a_degraded_entry_says_where_and_why_and_how_many_failures_it_has() {
         detail(&scenario, "invalid.json"),
         at(
             "/see",
-            r"fails its schema at /see: 1 is an integer; give a string",
+            r#"fails its schema at "/see": 1 is an integer; give a string"#,
             2
         )
     );

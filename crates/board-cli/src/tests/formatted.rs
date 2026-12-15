@@ -60,7 +60,10 @@ fn a_format_character_in_a_later_fault_line_and_the_smallest_input_prints_as_its
             .find(|line| line.trim_start().starts_with(start))
             .unwrap_or_else(|| panic!("{start}: {stderr}"))
     };
-    assert!(line("at /z: ").contains(r"\u{202e}x\u{200b}"), "{stderr}");
+    assert!(
+        line("at \"/z\": ").contains(r"\u{202e}x\u{200b}"),
+        "{stderr}"
+    );
     let smallest = line("smallest input: ");
     assert!(
         smallest.contains(r"\u{202e}k") && smallest.contains(r"\u{200b}m"),

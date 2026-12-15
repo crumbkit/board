@@ -142,7 +142,9 @@ fn unparsed(name: &str, error: &CodeError) -> Refusal {
 
 /// `value` checked against `schema`, or refused with `code` as the `what`
 /// it is, such as its input. `shown` shows each credential in the faults,
-/// as `value` holds them, before the refusal is made.
+/// as `value` holds them, before the refusal is made. Only a refused
+/// input names the smallest input its schema admits, since the caller
+/// gave it; a plugin's output is the plugin's to fix.
 pub(super) fn admitted(
     schema: &Value,
     value: &Value,
@@ -154,7 +156,12 @@ pub(super) fn admitted(
     };
     let compiled = board_validate::Schema::compile(schema.clone())
         .map_err(|error| fail(format!("schema does not compile: {error}"), &[]))?;
-    compiled.validate(value).map_err(|mut error| {
+    compiled.validate(value).map_err(|error| {
+        let mut error = if code == Code::PluginBadInput {
+            error
+        } else {
+            error.without_smallest()
+        };
         shown(&mut error);
         // The JSON refusal keeps the first fault's pointer and adds each fault.
         let fields = error.fields().json();

@@ -2,18 +2,15 @@ Record a decision at /decisions/<id>, about the records refs names, filling in i
 
 Usage: board call plans.decide --decision <decision> --refs <refs>... --why <why> [OPTIONS]
 
-Options:
-  -h, --help  Print help (see more with '--help')
-
 Required:
       --decision <decision>  What was chosen.
       --refs <refs>          The records the decision concerns, its context first, such as /repos/board, a plan or an answer; each must exist; repeat the flag for each path, or give none alone for an empty list; a path without a leading / is read from the current directory, so give ./none for a path named none.
       --why <why>            The reason for the choice.
 
-`board call plans.decide --help` lists every flag.
-
-Examples:
+Example:
   board call plans.decide --decision '<decision>' --refs /repos/board --why '<why>' --session '<session>'
+
+`board call plans.decide --help` lists every flag.
 
 Effects: additive, not idempotent, closed-world.
 Global flags: --json, --no-input. `board call plans.decide --help` describes them.

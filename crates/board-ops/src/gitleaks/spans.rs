@@ -19,9 +19,17 @@ impl Gitleaks {
     /// holds a JSON pointer's `~1` or `~0` escapes is also scanned as
     /// [`decoded_pointers`] gives it, and a span found in one of its runs
     /// cuts the whole run.
-    pub(super) fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
+    ///
+    /// With `checked`, a second scan reads the result, and a text in which
+    /// gitleaks still finds one is shown as `*` whole; without it, the
+    /// caller scans the result again itself.
+    pub(super) fn redact_together(
+        &self,
+        texts: &mut [String],
+        checked: bool,
+    ) -> Result<bool, Unscanned> {
         let mut changed = false;
-        for round in 0..2 {
+        for round in 0..if checked { 2 } else { 1 } {
             let mut scanned: Vec<String> = texts.to_vec();
             let mut owner: Vec<usize> = (0..texts.len()).collect();
             let mut halves: Vec<Option<Halved>> = texts.iter().map(|_| None).collect();

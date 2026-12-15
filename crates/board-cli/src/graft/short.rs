@@ -10,13 +10,89 @@ use serde_json::Value;
 use super::{Flag, Holds};
 
 /// The short help of a grafted command: one usage line naming the
-/// required flags, the text after them, and the example's words.
+/// required flags, and its one example, either the flags and the values it
+/// gives them or the smallest input it pipes on stdin.
 #[derive(Default)]
 pub(super) struct Short {
     pub(super) usage: Option<String>,
-    pub(super) after: String,
-    pub(super) example: Vec<String>,
+    /// Each flag the example gives, with its value, when every required
+    /// property is a flag.
+    pub(super) given: Vec<(String, String)>,
+    /// Whether the example gives the input on stdin.
+    pub(super) piped: bool,
+    /// The smallest input the example pipes, as JSON, when Board built one.
+    pub(super) smallest: Option<String>,
 }
+
+impl Short {
+    /// The words after `board call <name>` of the one example.
+    pub(super) fn example(&self) -> Vec<String> {
+        (self.given.iter())
+            .flat_map(|(flag, value)| [format!("--{flag}"), value.clone()])
+            .collect()
+    }
+
+    /// What `-h` of the command called `name` prints after the required
+    /// flags: how it takes stdin, when the example pipes it, the example
+    /// under `Example:`, and a last line that sends the reader to `--help`.
+    pub(super) fn after(&self, name: &str) -> String {
+        let command = format!("board call {name}");
+        let example = if self.piped {
+            (self.smallest.as_ref()).map(|smallest| {
+                let quoted = crumbkit::help::quote(smallest);
+                format!("echo {quoted} | {command}")
+            })
+        } else {
+            let words = self.example();
+            let words = words.iter().map(|word| crumbkit::help::quote(word));
+            Some(
+                std::iter::once(command.clone())
+                    .chain(words)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        };
+        let stdin = if self.piped {
+            "Give the input as JSON on stdin.\n\n"
+        } else {
+            ""
+        };
+        let example = example.map_or_default(|example| format!("{EXAMPLE}:\n  {example}\n\n"));
+        format!("{stdin}{example}`{command} --help` lists every flag.")
+    }
+
+    /// Calls `each` on each text the example takes from the input schema,
+    /// as the credential scan reads it: each value with its flag before
+    /// it, as `--<flag> <value>`, so a rule that needs a name before a
+    /// key sees one, and the smallest input. A value whose flag the scan
+    /// cut becomes `<flag>`.
+    pub(super) fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
+        for (flag, value) in &mut self.given {
+            let prefix = format!("--{flag} ");
+            let mut text = format!("{prefix}{value}");
+            each(&mut text);
+            *value = match text.strip_prefix(&prefix) {
+                Some(rest) => rest.to_owned(),
+                None => format!("<{flag}>"),
+            };
+        }
+        if let Some(smallest) = &mut self.smallest {
+            each(smallest);
+        }
+    }
+
+    /// The example with no text from the input schema, for when the scan of
+    /// it could not finish: each value as `<flag>`, and no smallest input.
+    pub(super) fn unscanned(&mut self) {
+        for (flag, value) in &mut self.given {
+            *value = format!("<{flag}>");
+        }
+        self.smallest = None;
+    }
+}
+
+/// The heading of the one example `-h` of a grafted command prints.
+pub(super) const EXAMPLE: &str = "Example";
 
 /// The keyword of an input schema that lists the optional properties the
 /// example gives as well, such as the author or the context a plugin's
@@ -39,13 +115,12 @@ const MAX_SUCH_AS: usize = 2_048;
 /// Whether `arguments` ask for help, the only time a grafted command's
 /// short help is read, so a call that does not ask builds no smallest
 /// input for it.
-pub(super) fn helping(arguments: &[OsString]) -> bool {
+pub(crate) fn helping(arguments: &[OsString]) -> bool {
     (arguments.iter()).any(|word| matches!(word.to_str(), Some("-h" | "--help" | "help")))
 }
 
 /// The short help of `offered`, called as `name`, whose flags are `flags`:
-/// a usage line naming each required flag, a last line that sends the
-/// reader to `--help`, and one example. The example gives each required
+/// a usage line naming each required flag and one example. The example gives each required
 /// flag and each flag the input schema lists in [`EXAMPLE_FLAGS`] when
 /// every required property is a flag, and otherwise pipes the smallest
 /// input the schema admits to the command, which is built only when
@@ -75,7 +150,6 @@ pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag], helping: b
     let usage: Vec<String> = usage.collect();
     let usage =
         (!usage.is_empty()).then(|| format!("board call {name} {} [OPTIONS]", usage.join(" ")));
-    let every = format!("`board call {name} --help` lists every flag.");
     if let Some(required) = required
         && required.iter().all(flagged)
     {
@@ -84,24 +158,20 @@ pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag], helping: b
                 .iter()
                 .filter(|flag| !flag.required && also.contains(&flag.name.as_str())),
         );
-        let example = given.flat_map(|flag| [format!("--{}", flag.name), flag.example.clone()]);
         return Short {
             usage,
-            after: every,
-            example: example.collect(),
+            given: given
+                .map(|flag| (flag.name.clone(), flag.example.clone()))
+                .collect(),
+            ..Short::default()
         };
     }
-    let piped = match helping.then(|| offered.input.smallest()).flatten() {
-        Some(smallest) => format!(
-            "Give the input as JSON on stdin, as in:\n  echo {} | board call {name}\n\n",
-            crumbkit::help::quote(&smallest.to_string())
-        ),
-        None => "Give the input as JSON on stdin.\n\n".to_owned(),
-    };
+    let smallest = helping.then(|| offered.input.smallest()).flatten();
     Short {
         usage,
-        after: format!("{piped}{every}"),
-        example: Vec::new(),
+        piped: true,
+        smallest: smallest.map(ToString::to_string),
+        ..Short::default()
     }
 }
 

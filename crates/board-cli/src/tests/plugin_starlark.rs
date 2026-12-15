@@ -902,6 +902,32 @@ def count(input):
 }
 
 #[test]
+fn run_prints_a_smallest_input_for_a_refused_input_and_none_for_a_refused_output() {
+    let code = Code::new();
+    code.count("count", &[], "def count(input):\n    return {'total': 1}\n");
+    let run = |input: &str| {
+        let ran = code.run(&[
+            "plugin",
+            "run",
+            "--name",
+            "count",
+            "--capability",
+            "count",
+            "--input",
+            input,
+        ]);
+        text(&ran.stderr)
+    };
+    let output = run("{}");
+    assert!(output.contains("board::plugin::bad_output"), "{output}");
+    assert!(output.contains("add `count`"), "{output}");
+    assert!(!output.contains("smallest input"), "{output}");
+    let input = run(r#"{"n": "one"}"#);
+    assert!(input.contains("board::plugin::bad_input"), "{input}");
+    assert!(input.contains("smallest input: {}"), "{input}");
+}
+
+#[test]
 fn shipped_code_whose_output_its_schema_refuses_commits_nothing_and_output_it_admits_commits() {
     let code = Code::new();
     let before = code.message();

@@ -166,6 +166,20 @@ the credential is already cut. A put, `put --batch` (every refused line
 with one gitleaks process), a plugin's input and output and `plugin run`
 read their faults so. When gitleaks cannot finish this scan, each fault
 text shows as `*`, and the refusal's own scan then fails closed as below.
+This first scan runs one round, because the refusal's own scan reads the
+same texts again and checks what was cut. A put's refusal is marked as
+scanned once it has passed both, so a later step of the same put shows it
+as it is: a put whose record fails its schema under a name that holds a
+key runs gitleaks 4 times, as it did before refusals listed every fault.
+
+`-h` and `--help` of a plugin command are scanned the same way before
+they print (`Grafted::shown`): each value of the example line as
+`--<flag> <value>`, so a rule that needs the flag's name sees it, and the
+smallest input of a stdin example. A value the scan cuts together with
+its flag prints as `<flag>`, and a span inside a value prints as `*`. When
+gitleaks cannot finish the scan, the example gives every flag as
+`<flag>` and prints no stdin example. A flag's description, which comes
+from the schema, is printed as the schema holds it, as on main.
 
 The reason the index keeps for a degraded record, which `board check`
 prints, is the first fault's line, and no scan reads it before it is

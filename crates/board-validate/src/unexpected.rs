@@ -3,6 +3,8 @@
 //! `unevaluatedProperties: false`, which `board put` drops
 //! (docs/architecture/records/drops.md).
 
+use std::collections::BTreeSet;
+
 use jsonschema::error::ValidationErrorKind;
 use serde_json::Value;
 
@@ -73,28 +75,48 @@ impl Schema {
         named
     }
 
-    /// The first [`MAX_NAMED`] property names of the schema object that
-    /// holds the keyword at `keyword`, in sorted order, skipping each
-    /// longer than [`MAX_NAME`] bytes, and how many it names in all, for a
-    /// fault that lists them.
+    /// The first [`MAX_NAMED`] property names that the schema object
+    /// holding the keyword at `keyword` admits, in sorted order, skipping
+    /// each longer than [`MAX_NAME`] bytes, and how many it names in all,
+    /// for a fault that lists them. An `additionalProperties` keyword
+    /// admits the properties beside it; `unevaluatedProperties` also admits
+    /// those of each `allOf` branch, its first [`MAX_BRANCHES`], with a
+    /// branch's one local `$ref` followed.
     pub(crate) fn named_within(&self, keyword: &str) -> (Vec<&String>, usize) {
         let parent = keyword.rsplit_once('/').map_or("", |(parent, _)| parent);
-        let properties = (self.document.pointer(parent))
-            .and_then(|schema| schema.get("properties"))
-            .and_then(Value::as_object);
-        let Some(properties) = properties else {
+        let Some(schema) = self.document.pointer(parent) else {
             return (Vec::new(), 0);
         };
-        // A map's keys come in sorted order.
-        let named = (properties.keys().take(MAX_NAMED))
+        let mut objects = vec![schema];
+        if keyword.ends_with("/unevaluatedProperties") {
+            let branches = schema.get("allOf").and_then(Value::as_array);
+            let branches = branches.into_iter().flatten().take(MAX_BRANCHES);
+            objects.extend(branches.map(|branch| self.followed(branch)));
+        }
+        let mut named: BTreeSet<&String> = BTreeSet::new();
+        let mut unread = 0;
+        for object in objects {
+            let Some(properties) = object.get("properties").and_then(Value::as_object) else {
+                continue;
+            };
+            unread += properties.len().saturating_sub(MAX_NAMED);
+            named.extend(properties.keys().take(MAX_NAMED));
+        }
+        let all = named.len() + unread;
+        // A set's names come in sorted order.
+        let named = (named.into_iter().take(MAX_NAMED))
             .filter(|name| name.len() <= MAX_NAME)
             .collect();
-        (named, properties.len())
+        (named, all)
     }
 }
 
-/// The most property names a fault reads to list them.
+/// The most property names a fault reads from one schema object to list
+/// them.
 const MAX_NAMED: usize = 64;
+
+/// The most `allOf` branches whose property names a fault reads.
+const MAX_BRANCHES: usize = 32;
 
 /// The longest property name, in bytes, a fault lists.
 const MAX_NAME: usize = crate::faults::MAX_REFUSAL;

@@ -134,14 +134,14 @@ fn a_reason_doubles_the_backslashes_before_an_escaped_control_character_and_keep
     ] {
         assert_eq!(
             reason(name),
-            format!("fails its schema at /o: drop `{shown}`; it takes k"),
+            format!("fails its schema at \"/o\": drop `{shown}`; it takes k"),
             "{name:?}"
         );
     }
     // Its twin with no control character keeps its backslashes as they are.
     assert_eq!(
         reason("\\\\K"),
-        r"fails its schema at /o: drop `\\K`; it takes k"
+        r#"fails its schema at "/o": drop `\\K`; it takes k"#
     );
 }
 
@@ -154,7 +154,7 @@ fn a_failure_says_why_in_at_most_200_characters_and_counts_every_failure() {
     let wrong = json!({"title": 5});
     assert_eq!(
         schema.validate(&wrong).unwrap_err().reason(),
-        "fails its schema at /title: 5 is an integer; give a string"
+        "fails its schema at \"/title\": 5 is an integer; give a string"
     );
     assert_eq!(schema.failures(&wrong), 1);
     let long = json!({"title": ["x".repeat(300)]});
@@ -181,7 +181,7 @@ fn a_failure_reads_as_a_predicate_for_its_caller_to_give_a_subject() {
     for (record, message) in [
         (
             json!({"title": 5}),
-            format!("fails its schema at /title: 5 is an integer; give a string\n  {smallest}"),
+            format!("fails its schema at \"/title\": 5 is an integer; give a string\n  {smallest}"),
         ),
         (
             json!({}),
@@ -228,8 +228,8 @@ fn three_faults_are_reported_in_path_order_each_with_how_to_fix_it() {
         error.printed(),
         "fails its schema in 3 places:\n  \
          at its root: drop `priority`; tasks/task/v3 takes $type, owner, refs, status, title\n  \
-         at /status: \"doing\" is not allowed; use one of \"open\", \"done\", \"dropped\"\n  \
-         at /title: 42 is an integer; give a string: What the task is, in a line.\n  \
+         at \"/status\": \"doing\" is not allowed; use one of \"open\", \"done\", \"dropped\"\n  \
+         at \"/title\": 42 is an integer; give a string: What the task is, in a line.\n  \
          smallest input: {\"$type\":\"tasks/task/v3\",\"status\":\"open\",\"title\":\"<What the task is, in a line.>\"}"
     );
     let fields = error.fields();
@@ -298,7 +298,7 @@ fn a_refusal_fits_1500_characters_and_drops_the_smallest_input_first() {
     let message = error.printed();
     assert!(message.chars().count() <= MAX_REFUSAL, "{}", message.len());
     assert!(!message.contains("smallest input"), "{message}");
-    assert!(message.contains("at /f2: "), "{message}");
+    assert!(message.contains("at \"/f2\": "), "{message}");
     // One fault leaves room for it.
     let error = schema
         .validate(&json!({"f0": 1, "f1": "a", "f2": "b"}))
@@ -323,8 +323,10 @@ fn a_refusal_fits_1500_characters_and_drops_the_smallest_input_first() {
         .printed();
     assert!(message.chars().count() <= MAX_REFUSAL, "{}", message.len());
     assert!(!message.contains('…'), "{message}");
-    assert!(message.contains(&format!("at /f2: 1 is an integer; give a string: {long}\n")));
-    assert!(!message.contains("at /f3: "), "{message}");
+    assert!(message.contains(&format!(
+        "at \"/f2\": 1 is an integer; give a string: {long}\n"
+    )));
+    assert!(!message.contains("at \"/f3\": "), "{message}");
     assert!(message.ends_with("\n  and 7 more"), "{message}");
 }
 
@@ -362,7 +364,7 @@ fn a_value_that_would_straddle_the_budget_is_never_printed_in_part_and_its_short
     let (schema, record) = straddling(10, &value);
     let message = schema.validate(&record).unwrap_err().printed();
     assert!(
-        message.contains(&format!("at /a7: \"{value}\" is a string")),
+        message.contains(&format!("at \"/a7\": \"{value}\" is a string")),
         "{message}"
     );
 }
@@ -409,11 +411,11 @@ fn a_value_longer_than_the_budget_is_named_by_its_type_and_size() {
     let message = schema.validate(&record).unwrap_err().printed();
     assert!(!message.contains(&long), "{message}");
     for line in [
-        "at /a: it is an array of 1000 items; give a string",
-        "at /e: a string of 1501 bytes is not allowed; use one of \"open\"",
-        "at /m: a string of 1501 bytes fails its schema's `maxLength`",
-        "at /o: an object of 1 properties is not allowed; use 1",
-        "at /s: it is a string of 1501 bytes; give an integer",
+        "at \"/a\": it is an array of 1000 items; give a string",
+        "at \"/e\": a string of 1501 bytes is not allowed; use one of \"open\"",
+        "at \"/m\": a string of 1501 bytes fails its schema's `maxLength`",
+        "at \"/o\": an object of 1 properties is not allowed; use 1",
+        "at \"/s\": it is a string of 1501 bytes; give an integer",
     ] {
         assert!(message.contains(line), "{line}\n{message}");
     }
@@ -560,7 +562,7 @@ fn a_fault_quotes_and_escapes_a_pointer_whose_key_holds_a_newline_as_0_2_0_did()
     );
     // Its twin with a plain key prints the pointer as it is.
     assert!(
-        message.contains("\n  at /b: 2 is an integer; give a string"),
+        message.contains("\n  at \"/b\": 2 is an integer; give a string"),
         "{message}"
     );
 }
@@ -591,7 +593,7 @@ fn a_fault_escapes_control_characters_in_a_nested_key_and_in_an_array_index_path
         r#"  at "/l\r/0": 1 is an integer; give a string"#,
         r#"  at "/m/0/x\ty": 1 is an integer; give a string"#,
         r#"  at "/o/k\u{1b}[31m": 1 is an integer; give a string"#,
-        "  at /p/0: 1 is an integer; give a string",
+        "  at \"/p/0\": 1 is an integer; give a string",
     ] {
         assert!(message.contains(line), "{line} in {message}");
     }
@@ -1398,7 +1400,7 @@ fn a_fault_holds_the_records_text_as_written_and_its_line_escapes_it() {
     assert_eq!(faults.listed[0].fix, format!("drop `{name}`; it takes k"));
     assert_eq!(
         faults.listed[0].line(),
-        r"at /o: drop `\\\0AKIAEXAMPLE`; it takes k"
+        r#"at "/o": drop `\\\0AKIAEXAMPLE`; it takes k"#
     );
     // A scan reads the line and the pointer as the record holds them, and
     // what it writes back is what the refusal says.
@@ -1413,7 +1415,7 @@ fn a_fault_holds_the_records_text_as_written_and_its_line_escapes_it() {
     );
     assert_eq!(
         refused.to_string(),
-        r"fails its schema at /o: drop `\\\0*`; it takes k; smallest input: {}"
+        r#"fails its schema at "/o": drop `\\\0*`; it takes k; smallest input: {}"#
     );
 }
 
@@ -1480,4 +1482,38 @@ fn an_extra_property_at_the_root_names_only_the_type_its_schema_fixes() {
         said.contains("drop `zz`; lr/t/v1 takes $type, title"),
         "{said}"
     );
+}
+
+#[test]
+fn an_unevaluated_property_fault_lists_the_properties_of_each_all_of_branch() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "allOf": [{"properties": {"a": {}}}, {"$ref": "#/$defs/d"}],
+        "$defs": {"d": {"properties": {"d": {}}}},
+        "properties": {"$type": {"const": "lr/u/v1"}, "b": {}},
+        "unevaluatedProperties": false
+    }))
+    .unwrap();
+    let said = schema
+        .validate(&json!({"$type": "lr/u/v1", "c": 1}))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        said.contains("drop `c`; lr/u/v1 takes $type, a, b, d;"),
+        "{said}"
+    );
+    // Its twin, an `additionalProperties` fault, lists only the properties
+    // beside the keyword, since only they are allowed.
+    let closed = Schema::compile(json!({
+        "type": "object",
+        "allOf": [{"properties": {"a": {}}}],
+        "properties": {"$type": {"const": "lr/u/v1"}, "b": {}},
+        "additionalProperties": false
+    }))
+    .unwrap();
+    let said = closed
+        .validate(&json!({"$type": "lr/u/v1", "c": 1}))
+        .unwrap_err()
+        .to_string();
+    assert!(said.contains("drop `c`; lr/u/v1 takes $type, b;"), "{said}");
 }

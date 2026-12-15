@@ -125,27 +125,38 @@ impl Board {
             | PutError::TooDeep { .. }
             | PutError::NameTaken { .. }
             | PutError::Credential(_)) => {
+                // A refusal scanned whole once, as `prepare` and then `put`
+                // both scan it, is shown as it is.
+                if error
+                    .record_error_mut()
+                    .is_some_and(|record| record.scanned())
+                {
+                    return error;
+                }
                 // A schema's faults are shown first, as the record holds
-                // them, before any escape is written into the message.
+                // them, before any escape is written into the message. The
+                // scan of the refusal below reads them again, as the
+                // record holds them, in place of a second scan of its own.
                 if let Some(record) = error.record_error_mut() {
-                    self.shown_faults([record]);
+                    self.shown_faults_unchecked(record);
                 }
-                let (mut echoed, mut fields) = (error.echoed(), error.fields());
-                let mut display = error.to_string();
-                let mut lines = echoed.lines.clone();
-                let redacted = self.try_redacting(&mut |each| {
-                    each(&mut display);
-                    credential::refusal_texts(&mut echoed, each);
-                    credential::field_texts(&mut fields, each);
-                    if let Some(lines) = &mut lines {
-                        lines.each(each);
-                    }
-                });
-                match redacted {
-                    Ok(true) => {}
-                    Ok(false) => return error,
+                let redacted = self.scanned_refusal(&mut error);
+                // Only a board that scans has read the refusal.
+                if self.credentials.is_some()
+                    && let Some(record) = error.record_error_mut()
+                {
+                    record.mark_scanned();
+                }
+                let Shown {
+                    echoed,
+                    fields,
+                    display,
+                    lines,
+                } = match redacted {
+                    Ok(Some(shown)) => shown,
+                    Ok(None) => return error,
                     Err(why) => return unscanned(&why),
-                }
+                };
                 let message = if error.echoed().message == error.to_string() {
                     display
                 } else {
@@ -160,6 +171,67 @@ impl Board {
                 }))
             }
             error => error,
+        }
+    }
+
+    /// The refusal `error` prints, its message, hint, fields and lines,
+    /// each with every span gitleaks finds a credential in shown as `*`,
+    /// or `None` when it finds none. One gitleaks process reads them with
+    /// the error's schema faults as the record holds them, which a first
+    /// scan has already masked. When that process cuts a fault, the
+    /// printed texts quote it before the cut, so each of its texts is
+    /// shown as `*` whole and the refusal is built and scanned again.
+    fn scanned_refusal(&self, error: &mut PutError) -> Result<Option<Shown>, Unscanned> {
+        let (shown, cut_fault) = self.scanned_once(error)?;
+        if !cut_fault {
+            return Ok(shown);
+        }
+        if let Some(record) = error.record_error_mut() {
+            record.texts(&mut |text| crate::gitleaks::REDACTED.clone_into(text));
+        }
+        let (shown, _) = self.scanned_once(error)?;
+        Ok(shown)
+    }
+
+    /// One scan of [`Board::scanned_refusal`]: the refusal as shown, when
+    /// gitleaks cut anything, and whether it cut a schema fault.
+    fn scanned_once(&self, error: &mut PutError) -> Result<(Option<Shown>, bool), Unscanned> {
+        let echoed = error.echoed();
+        let mut shown = Shown {
+            lines: echoed.lines.clone(),
+            echoed,
+            fields: error.fields(),
+            display: error.to_string(),
+        };
+        let mut raw: Vec<String> = Vec::new();
+        if let Some(record) = error.record_error_mut() {
+            record.texts(&mut |text| raw.push(text.clone()));
+        }
+        let mut after = raw.clone();
+        let changed = self.try_redacting(&mut |each| {
+            each(&mut shown.display);
+            credential::refusal_texts(&mut shown.echoed, each);
+            credential::field_texts(&mut shown.fields, each);
+            if let Some(lines) = &mut shown.lines {
+                lines.each(each);
+            }
+            after.clone_from(&raw);
+            for text in &mut after {
+                each(text);
+            }
+        })?;
+        Ok((changed.then_some(shown), after != raw))
+    }
+
+    /// [`Board::shown_faults`] for one refusal without the second scan
+    /// that checks the result, for [`Board::echoless`], whose scan of the
+    /// refusal reads the faults again.
+    fn shown_faults_unchecked(&self, error: &mut board_validate::RecordError) {
+        if self
+            .try_redacting_unchecked(&mut |each| error.texts(each))
+            .is_err()
+        {
+            error.texts(&mut |text| crate::gitleaks::REDACTED.clone_into(text));
         }
     }
 
@@ -184,6 +256,14 @@ impl Board {
             }
         });
     }
+}
+
+/// What a refusal prints, as [`Board::scanned_refusal`] shows it.
+struct Shown {
+    echoed: Refusal,
+    fields: Fields,
+    display: String,
+    lines: Option<Box<board_model::Lines>>,
 }
 
 /// The refusal a put gets in place of one it raised before any write, when

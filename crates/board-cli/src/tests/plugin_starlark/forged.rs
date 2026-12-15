@@ -49,7 +49,7 @@ fn keys() -> Code {
 fn one_line_for_the_forged_key(stderr: &str) {
     assert!(stderr.contains(FORGED_LINE), "{stderr}");
     assert!(
-        stderr.contains("\n  at /b: 2 is an integer; give a string"),
+        stderr.contains("\n  at \"/b\": 2 is an integer; give a string"),
         "{stderr}"
     );
     let starting = |start: &str| {

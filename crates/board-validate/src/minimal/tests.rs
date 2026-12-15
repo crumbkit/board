@@ -357,7 +357,9 @@ fn an_exclusive_minimum_of_the_largest_integer_has_no_smallest_input_and_still_r
     assert_eq!(schema.smallest(), None);
     let refused = schema.validate(&json!({"n": "x"})).unwrap_err();
     assert!(
-        refused.to_string().starts_with("fails its schema at /n: "),
+        refused
+            .to_string()
+            .starts_with("fails its schema at \"/n\": "),
         "{refused}"
     );
     // Its twin one below the largest integer has a smallest input.

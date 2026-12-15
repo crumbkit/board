@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use board_plugin::{Capability, Manifest};
 use serde_json::{Map, Value, json};
 
-use super::super::{Holds, flags, graft, shortened};
+use super::super::{Holds, flags, graft};
 use super::example_value;
 
 /// The capability `tasks.due`, whose input schema is `input`.
@@ -65,32 +65,34 @@ fn such_as_is_looked_for_only_in_the_first_2048_bytes_of_a_description() {
 }
 
 #[test]
-fn a_flag_help_longer_than_its_cap_is_cut_and_ends_in_an_ellipsis() {
-    assert_eq!(shortened("A path.", 1_500), "A path.");
+fn a_flag_help_gives_its_whole_description_however_long_as_board_0_2_0_did() {
     let long = "é".repeat(1_000);
-    let cut = shortened(&long, 1_500);
-    assert!(
-        cut.ends_with('…') && cut.len() <= 1_500 + '…'.len_utf8(),
-        "{cut}"
-    );
+    let input = json!({
+        "type": "object",
+        "properties": {"path": {"type": "string", "description": long}}
+    });
+    let flags = flags(&offered(&input));
+    assert_eq!(flags[0].help, long);
 }
 
 #[test]
 fn a_schema_that_requires_more_than_64_names_gives_the_stdin_example() {
     let names = numbered("n", 65);
     let many = graft("tasks.due", &offered(&strings(&names, &names)), true);
-    assert!(many.short.example.is_empty(), "{:?}", many.short.example);
     assert!(
-        many.short
-            .after
-            .starts_with("Give the input as JSON on stdin"),
-        "{}",
-        many.short.after
+        many.short.example().is_empty(),
+        "{:?}",
+        many.short.example()
+    );
+    let after = many.short.after("tasks.due");
+    assert!(
+        after.starts_with("Give the input as JSON on stdin"),
+        "{after}"
     );
     // With 64 required names, every one a flag, the example gives them.
     let names = numbered("n", 64);
     let some = graft("tasks.due", &offered(&strings(&names, &names)), true);
-    assert_eq!(some.short.example.len(), 2 * 64);
+    assert_eq!(some.short.example().len(), 2 * 64);
 }
 
 #[test]
@@ -100,13 +102,13 @@ fn the_example_gives_the_first_64_example_flags() {
     input["x-board-example-flags"] = json!(names);
     let grafted = graft("tasks.due", &offered(&input), true);
     // The flags come in the order of the schema's properties.
-    let mut given: Vec<&String> = (grafted.short.example.iter())
+    let mut given: Vec<String> = (grafted.short.example().into_iter())
         .filter(|word| word.starts_with("--"))
         .collect();
     given.sort();
     let mut first: Vec<String> = (0..64).map(|n| format!("--o{n}")).collect();
     first.sort();
-    assert_eq!(given, first.iter().collect::<Vec<_>>());
+    assert_eq!(given, first);
 }
 
 #[test]
@@ -143,20 +145,14 @@ fn a_call_that_asks_for_no_help_builds_no_smallest_input() {
     let called = offered(&input);
     let grafted = graft("tasks.due", &called, false);
     assert!(!called.input.smallest_built());
-    assert!(
-        !grafted.short.after.contains("echo"),
-        "{}",
-        grafted.short.after
-    );
+    let after = grafted.short.after("tasks.due");
+    assert!(!after.contains("echo"), "{after}");
     // Its twin that asks for help builds it and prints it.
     let helped = offered(&input);
     let grafted = graft("tasks.due", &helped, true);
     assert!(helped.input.smallest_built());
-    assert!(
-        grafted.short.after.contains("echo"),
-        "{}",
-        grafted.short.after
-    );
+    let after = grafted.short.after("tasks.due");
+    assert!(after.contains("echo"), "{after}");
     let arguments = |words: &[&str]| -> Vec<std::ffi::OsString> {
         words.iter().map(std::ffi::OsString::from).collect()
     };
@@ -173,4 +169,54 @@ fn a_call_that_asks_for_no_help_builds_no_smallest_input() {
         "tasks.due",
         "-h"
     ])));
+}
+
+#[test]
+fn the_example_prints_under_example_after_the_required_flags_and_before_the_help_line() {
+    let input = json!({
+        "type": "object",
+        "required": ["title"],
+        "properties": {"title": {"type": "string", "examples": ["Paint the shed"]}}
+    });
+    let grafted = graft("tasks.due", &offered(&input), true);
+    assert_eq!(
+        grafted.short.after("tasks.due"),
+        "Example:\n  board call tasks.due --title 'Paint the shed'\n\n\
+         `board call tasks.due --help` lists every flag."
+    );
+    let piped = json!({
+        "type": "object",
+        "required": ["o"],
+        "properties": {"o": {"type": "object"}}
+    });
+    let grafted = graft("tasks.due", &offered(&piped), true);
+    assert_eq!(
+        grafted.short.after("tasks.due"),
+        "Give the input as JSON on stdin.\n\nExample:\n  echo '{\"o\":{}}' | board call tasks.due\n\n\
+         `board call tasks.due --help` lists every flag."
+    );
+}
+
+#[test]
+fn a_value_the_scan_cuts_with_its_flag_becomes_the_flags_name_and_an_unscanned_example_quotes_no_schema()
+ {
+    let input = json!({
+        "type": "object",
+        "required": ["a", "b"],
+        "properties": {
+            "a": {"type": "string", "examples": ["KEY"]},
+            "b": {"type": "string", "examples": ["plain"]}
+        }
+    });
+    let mut grafted = graft("tasks.due", &offered(&input), true);
+    grafted.shown(|texts| {
+        for text in texts.iter_mut() {
+            *text = text.replace("--a KEY", "*").replace("KEY", "*");
+        }
+        Ok::<bool, ()>(true)
+    });
+    assert_eq!(grafted.short.example(), ["--a", "<a>", "--b", "plain"]);
+    let mut failed = graft("tasks.due", &offered(&input), true);
+    failed.shown(|_| Err(()));
+    assert_eq!(failed.short.example(), ["--a", "<a>", "--b", "<b>"]);
 }

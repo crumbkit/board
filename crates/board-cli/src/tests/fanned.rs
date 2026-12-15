@@ -90,7 +90,7 @@ fn refused_put_finishes(mut schema: Value) {
     let stderr = text(&refused.stderr);
     assert_ne!(refused.code, 0, "{stderr}");
     assert!(stderr.contains("board::record::invalid"), "{stderr}");
-    assert!(stderr.contains("at /x: "), "{stderr}");
+    assert!(stderr.contains("at \"/x\": "), "{stderr}");
     assert!(!stderr.contains("smallest input"), "{stderr}");
     // Its valid twin is written.
     let valid = r#"{"$type": "lr/fanned/v1", "x": "a"}"#;
@@ -345,34 +345,41 @@ fn a_plugin_command_whose_input_schema_is_oversized_everywhere_prints_its_help_a
 /// `-h` and `--help` of the command `call` runs with [`oversized`]'s input
 /// schema, each within a second. `-h` names `w` and `p`, the required
 /// flags, and gives no example, because the walk stops at `p`'s pattern;
-/// the 1 MiB name is no flag. `--help` cuts `s`'s description and the 1 MiB
-/// name in the stdin list.
+/// the 1 MiB name is no flag. Both print a description whole, as Board
+/// 0.2.0 did: `-h` gives `w`'s 1 MiB description, and `--help` lists `s`'s
+/// description and the 1 MiB name on stdin whole.
 fn helps_are_capped(call: &impl Fn(&[&str], &str) -> Output) {
     let help = quick("-h", || call(&["call", "tasks.due", "-h"], ""));
     assert_eq!(help.code, 0, "{}", text(&help.stderr));
     let short = text(&help.stdout);
-    assert!(short.len() < 16 * 1024, "-h printed {} bytes", short.len());
     assert!(
         short.contains("--p <p> --w <w>") && short.contains("Give the input as JSON on stdin.\n"),
-        "{short}"
+        "{} bytes",
+        short.len()
     );
     assert!(!short.contains("ffff"), "{} bytes", short.len());
+    assert!(!short.contains("Example:"), "{} bytes", short.len());
     let long = quick("--help", || call(&["call", "tasks.due", "--help"], ""));
     assert_eq!(long.code, 0, "{}", text(&long.stderr));
     let long = text(&long.stdout);
-    assert!(
-        long.len() < 64 * 1024,
-        "--help printed {} bytes",
-        long.len()
-    );
     let line = |start: &str| {
         let found = long
             .lines()
             .find(|line| line.trim_start().starts_with(start));
-        found.unwrap_or_else(|| panic!("no line starts with {start:?}:\n{long}"))
+        found.unwrap_or_else(|| panic!("no line starts with {start:?}: {} bytes", long.len()))
     };
-    assert!(line("s: word word").ends_with('…'), "{}", line("s: "));
-    assert!(line("ffff").ends_with('…'), "{} bytes", line("ffff").len());
+    let said = line("s: word word");
+    assert!(
+        said.len() > 200 * 1024 * "word ".len() - 1 && !said.ends_with('…'),
+        "{}",
+        said.len()
+    );
+    let named = line("ffff");
+    assert!(
+        named.len() > 1024 * 1024 && !named.ends_with('…'),
+        "{}",
+        named.len()
+    );
 }
 
 /// The `--json` refusal of [`oversized`]'s bad input: `b`'s type list is

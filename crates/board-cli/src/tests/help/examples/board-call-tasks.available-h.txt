@@ -2,13 +2,10 @@ List the open tasks that can be started now, then those due within 7 days, the s
 
 Usage: board call tasks.available [OPTIONS]
 
-Options:
-  -h, --help  Print help (see more with '--help')
+Example:
+  board call tasks.available
 
 `board call tasks.available --help` lists every flag.
-
-Examples:
-  board call tasks.available
 
 Effects: read-only, closed-world.
 Global flags: --json, --no-input. `board call tasks.available --help` describes them.

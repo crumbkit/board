@@ -17,7 +17,7 @@ fn output_its_schema_refuses_says_where_and_why_and_valid_output_is_admitted() {
     for (output, message) in [
         (
             json!({"count": "two"}),
-            r#"its output fails its schema at /count: "two" is a string; give an integer"#,
+            r#"its output fails its schema at "/count": "two" is a string; give an integer"#,
         ),
         (
             json!({"task": "a//b"}),

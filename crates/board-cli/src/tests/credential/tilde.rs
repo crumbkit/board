@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 
-use super::{aws_key, json_holds_faults_and_no, swept_board, swept_run};
+use super::{aws_key, json_holds_faults_and_no, lists_at, swept_board, swept_run};
 use board_scenario::Item;
 
 /// An object whose nine top-level names each hold an integer, which
@@ -36,7 +36,7 @@ fn shows_no_tilded_key(
     assert_eq!(code, 1, "{at}: {shown}");
     assert!(shown.contains(wanted), "{at}: {shown}");
     assert!(shown.contains("in 9 places"), "{at}: {shown}");
-    assert!(shown.contains("at /g: "), "{at}: {shown}");
+    assert!(lists_at(&shown, "/g"), "{at}: {shown}");
     for part in hidden {
         assert!(!shown.contains(part.as_str()), "{at}: {part}: {shown}");
         if stdout.trim_start().starts_with('{') && !wanted.ends_with("bad_output") {
@@ -98,6 +98,6 @@ fn a_key_after_a_slash_or_tilde_in_a_later_faults_pointer_is_masked_in_text_and_
     let plain = serde_json::json!({"$type": "lr/named/v1", "b/plain": 1, "h~plain": 1, "a": 1});
     let (_, stdout, stderr) = run(&["put", "--strict", "/n/a"], &plain.to_string());
     let shown = format!("{stdout}{stderr}");
-    assert!(shown.contains("at /b~1plain: "), "{shown}");
-    assert!(shown.contains("at /h~0plain: "), "{shown}");
+    assert!(lists_at(&shown, "/b~1plain"), "{shown}");
+    assert!(lists_at(&shown, "/h~0plain"), "{shown}");
 }

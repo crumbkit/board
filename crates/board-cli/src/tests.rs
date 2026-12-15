@@ -396,8 +396,8 @@ fn check_says_where_and_why_an_entry_is_degraded_and_how_many_failures_it_has() 
     let output = board_in(scenario.workdir(), &["check", "--healthy"]);
     let lines = text(&output.stdout);
     for line in [
-        r"degraded board::record::invalid /tasks/t5 fails its schema at /title: 5 is an integer; give a string",
-        r"degraded board::record::invalid /tasks/t6 fails its schema at /project: 1 is an integer; give a string (and 1 more)",
+        r#"degraded board::record::invalid /tasks/t5 fails its schema at "/title": 5 is an integer; give a string"#,
+        r#"degraded board::record::invalid /tasks/t6 fails its schema at "/project": 1 is an integer; give a string (and 1 more)"#,
         r"degraded board::record::invalid /tasks/t7 fails its schema at its root: add `title`",
         r#"degraded board::ref::malformed /tasks/t10 holds a reference at "/project": "a//b" is not a logical path"#,
         r#"degraded board::ref::dangling /tasks/t8 holds a reference at "/project": nothing is at /nowhere"#,
@@ -425,7 +425,7 @@ fn check_says_where_and_why_an_entry_is_degraded_and_how_many_failures_it_has() 
     assert_eq!(t6["pointer"], "/project");
     assert_eq!(
         t6["reason"],
-        r"fails its schema at /project: 1 is an integer; give a string"
+        r#"fails its schema at "/project": 1 is an integer; give a string"#
     );
     assert_eq!(t6["failures"], 2);
     let t9 = entry("tasks/t9.json");

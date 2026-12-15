@@ -827,7 +827,7 @@ fn tasks_add_short_help_prints_its_usage_required_flags_and_one_example() {
 /// splits them: a word in single quotes keeps its spaces.
 fn example_words(help: &str) -> Vec<String> {
     let line = (help.lines())
-        .skip_while(|line| *line != "Examples:")
+        .skip_while(|line| *line != "Example:")
         .nth(1)
         .unwrap_or_else(|| panic!("no example in {help}"));
     let mut words = Vec::new();
@@ -965,7 +965,7 @@ fn a_bad_input_lists_every_fault_and_the_smallest_input_and_its_json_keeps_point
     assert!(stderr.contains("\n  at its root: add `refs`: "), "{stderr}");
     assert!(
         stderr.contains(
-            "\n  at /question: 7 is an integer; give a string: What the owner is asked.\n"
+            "\n  at \"/question\": 7 is an integer; give a string: What the owner is asked.\n"
         ),
         "{stderr}"
     );
@@ -1017,14 +1017,21 @@ error: the input to capability ask fails its schema in 2 places:
 /// What each line of a refusal is, in order: its first line whole, then
 /// each later line by its label, such as `at /status:`, `smallest input:`
 /// or `help:`, so two refusals compare by the order of their lines and
-/// not by the words a golden settles.
+/// not by the words a golden settles. A pointer is compared without the
+/// quotes Board prints around it, which the plan's example leaves out.
 fn shape(refusal: &str) -> Vec<String> {
     let mut lines = refusal.lines();
     let first = lines.next().unwrap_or_default().to_owned();
     let labels = lines.map(|line| {
         let line = line.trim_start();
         match line.strip_prefix("at ") {
-            Some(rest) => format!("at {}", rest.split(": ").next().unwrap_or_default()),
+            Some(rest) => format!(
+                "at {}",
+                rest.split(": ")
+                    .next()
+                    .unwrap_or_default()
+                    .trim_matches('"')
+            ),
             None => line.split(':').next().unwrap_or_default().to_owned(),
         }
     });

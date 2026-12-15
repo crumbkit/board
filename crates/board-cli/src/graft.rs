@@ -1,7 +1,6 @@
 //! `board call <plugin>.<capability>` with the capability's input as flags
 //! (docs/plugins.md, Calling a capability).
 
-use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Read;
@@ -22,10 +21,14 @@ use crate::render::{CALL_REPORT, TOOL};
 use crate::run::{Cli, Prefix};
 use crate::stdin::Input;
 
+mod page;
 mod short;
 mod stdin;
 
-use short::{Short, example_value, helping, short};
+use page::help_flag;
+pub(crate) use page::one_example;
+pub(crate) use short::helping;
+use short::{Short, example_value, short};
 
 /// The target a command line names after `call`, and the description, the
 /// flags and the help on stdin of the capability an installed plugin offers
@@ -52,19 +55,6 @@ pub(crate) const RESERVED_FLAGS: &[&str] = &[
     "no-input",
     "stdin",
 ];
-
-/// The most bytes of a property's description a flag's help gives; a
-/// longer one is cut there and ends in `…`.
-const MAX_FLAG_HELP: usize = 1_500;
-
-/// `text` cut to at most `most` bytes at a character boundary, ending in
-/// `…` when cut, found without reading past the cut.
-fn shortened(text: &str, most: usize) -> Cow<'_, str> {
-    if text.len() <= most {
-        return Cow::Borrowed(text);
-    }
-    Cow::Owned(format!("{}…", &text[..text.floor_char_boundary(most)]))
-}
 
 /// The longest property name, in bytes, that becomes a flag, as a refusal
 /// quotes; a longer one goes on stdin, so `-h` never copies it.
@@ -511,7 +501,7 @@ fn flags(capability: &Capability) -> Vec<Flag> {
             let help = property
                 .get("description")
                 .and_then(Value::as_str)
-                .map_or(Cow::Borrowed(kind), |help| shortened(help, MAX_FLAG_HELP));
+                .unwrap_or(kind);
             let boolean = kind == "boolean";
             let added = match (path, boolean) {
                 _ if many && path => REPEATED_PATHS.to_owned(),
@@ -527,7 +517,7 @@ fn flags(capability: &Capability) -> Vec<Flag> {
             let help = help
                 .strip_suffix('.')
                 .filter(|_| !added.is_empty())
-                .unwrap_or(&help);
+                .unwrap_or(help);
             Some(Flag {
                 name: name.clone(),
                 help: format!("{help}{added}"),
@@ -720,8 +710,10 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                 // `-h` shows the required flags and one example; `--help`
                 // every flag and how stdin is read.
                 let leaf = (leaf.about(about.clone()))
-                    .after_help(grafted.short.after.clone())
-                    .after_long_help(stdin.clone());
+                    .after_help(grafted.short.after(&grafted.name))
+                    .after_long_help(stdin.clone())
+                    .disable_help_flag(true)
+                    .arg(help_flag());
                 let leaf = match &grafted.short.usage {
                     Some(usage) => leaf.override_usage(usage.clone()),
                     None => leaf,
@@ -790,7 +782,7 @@ pub(crate) fn tool(grafted: &[Grafted]) -> Tool {
             grafted.name
         );
         let leaf = RuntimeLeaf::new(vec!["call".to_owned(), grafted.name.clone()]);
-        let leaf = (leaf.example(grafted.short.example.clone(), about)).document(CALL_REPORT);
+        let leaf = (leaf.example(grafted.short.example(), about)).document(CALL_REPORT);
         match &grafted.offered {
             Some((.., effects)) => leaf.effects(*effects),
             None => leaf,

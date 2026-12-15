@@ -551,12 +551,23 @@ impl Gitleaks {
     /// each is redacted alone, and one it still skips is shown as `*` whole,
     /// since nothing proves what it holds.
     pub fn redact(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
+        self.redacted(texts, true)
+    }
+
+    /// [`Gitleaks::redact`] without the second scan that checks the
+    /// result, for a caller that scans the result again in its next scan,
+    /// so one refusal runs gitleaks no more often than it must.
+    pub fn redact_unchecked(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
+        self.redacted(texts, false)
+    }
+
+    fn redacted(&self, texts: &mut [String], checked: bool) -> Result<bool, Unscanned> {
         let before = texts.to_vec();
-        match self.redact_together(texts) {
+        match self.redact_together(texts, checked) {
             Err(Unscanned::Skipped) => {
                 for text in texts.iter_mut() {
                     let mut alone = [std::mem::take(text)];
-                    let redacted = self.redact_together(&mut alone);
+                    let redacted = self.redact_together(&mut alone, checked);
                     let [shown] = alone;
                     *text = match redacted {
                         Err(Unscanned::Skipped) => REDACTED.to_owned(),

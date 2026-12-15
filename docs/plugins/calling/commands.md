@@ -65,8 +65,10 @@ refuses such an item that holds a comma, with a hint to repeat the flag, so
 ## Short help
 
 `-h` of a plugin command prints a usage line naming the required flags,
-those flags, one example and a line saying that `--help` lists every flag.
-The example gives each required flag. A capability whose code needs a flag
+those flags under `Required:`, one example under `Example:` and a line
+saying that `--help` lists every flag, and no `Options:` section. A command
+that reads its input from stdin says so and gives its example as
+`echo <input> | board call <command>`. The example gives each required flag. A capability whose code needs a flag
 its schema cannot require, such as an author or a context that one of
 several flags may give, lists that flag in its input schema's top-level
 `x-board-example-flags`, such as `["session"]` for `plans.decide`, and the

@@ -2,17 +2,14 @@ File a question for the owner at /questions/<id>, about the records refs names. 
 
 Usage: board call plans.ask --question <question> --refs <refs>... [OPTIONS]
 
-Options:
-  -h, --help  Print help (see more with '--help')
-
 Required:
       --question <question>  What the owner is asked.
       --refs <refs>          The records the question concerns, its context first, such as /repos/board or /projects/garden; each must exist; repeat the flag for each path, or give none alone for an empty list; a path without a leading / is read from the current directory, so give ./none for a path named none.
 
-`board call plans.ask --help` lists every flag.
-
-Examples:
+Example:
   board call plans.ask --question '<question>' --refs /repos/board --session '<session>'
+
+`board call plans.ask --help` lists every flag.
 
 Effects: additive, idempotent, closed-world.
 Global flags: --json, --no-input. `board call plans.ask --help` describes them.

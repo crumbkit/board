@@ -57,7 +57,7 @@ pub struct Fault {
 
 impl Fault {
     /// The line a refusal prints for the fault, such as
-    /// `at /status: "doing" is not allowed; use one of "open", "done"`.
+    /// `at "/status": "doing" is not allowed; use one of "open", "done"`.
     /// Every text of the line built from the record or the schema is
     /// escaped: the pointer by [`place`], and the fix by [`escaped`].
     pub fn line(&self) -> String {
@@ -73,6 +73,9 @@ pub struct Faults {
     pub listed: Vec<Fault>,
     pub total: usize,
     pub smallest: Option<Value>,
+    /// Whether a credential scan has read the faults and the refusal that
+    /// prints them, so a caller that sees the refusal again need not.
+    pub scanned: bool,
 }
 
 impl Faults {
@@ -197,19 +200,17 @@ pub(crate) fn cut(text: &str, most: usize) -> String {
     cut
 }
 
-/// How a refusal names the place at `pointer`: `its root`, the pointer as
-/// it is, or, when it holds a character that Rust's debug format escapes,
-/// such as a newline in a record's key, the pointer quoted and escaped as
-/// Board 0.2.0 printed it, so a key never starts a line of its own.
+/// How a refusal names the place at `pointer`: `its root`, or the pointer
+/// quoted and escaped as Rust's debug format writes it, as Board 0.2.0
+/// printed it. The quote keeps a key in a property name from ending
+/// before a bare `:`, where gitleaks rules such as generic-api-key do not
+/// match it, and keeps a name that reads like a fault line, such as
+/// `title: 42 is a number`, from passing as one.
 pub fn place(pointer: &str) -> Cow<'_, str> {
     if pointer.is_empty() {
-        return Cow::Borrowed("its root");
-    }
-    let quoted = format!("{pointer:?}");
-    if quoted.len() == pointer.len() + 2 {
-        Cow::Borrowed(pointer)
+        Cow::Borrowed("its root")
     } else {
-        Cow::Owned(quoted)
+        Cow::Owned(format!("{pointer:?}"))
     }
 }
 
@@ -268,6 +269,7 @@ impl Schema {
                 listed,
                 total: seen.len(),
                 smallest: self.smallest().cloned(),
+                scanned: false,
             },
         ))
     }

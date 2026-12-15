@@ -414,7 +414,13 @@ fn run_command(
     board_ops::declare_build(crate::version::BUILD);
     let mut arguments: Vec<OsString> = arguments.into_iter().collect();
     let root = crate::alias::before(&mut arguments, context, Cli::command());
-    let found = graft::find(&arguments, context.built_in, context.plugins.as_deref());
+    let mut found = graft::find(&arguments, context.built_in, context.plugins.as_deref());
+    // Help exits 0, so the scan of a failed run's output never reads it.
+    if graft::helping(&arguments)
+        && let (Some(grafted), Some(credentials)) = (&mut found, credentials(context))
+    {
+        grafted.shown(|texts| credentials.gitleaks.redact(texts));
+    }
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let sink = &mut Sink::new(&mut stdout, &mut stderr);
     let parsed = crumbkit::try_parse_to::<graft::Parsed>(
@@ -432,6 +438,7 @@ fn run_command(
                 return output;
             }
             let code = unparsed.print_to(sink).exit();
+            graft::one_example(found.as_ref(), &mut stdout);
             let error = (code == 2).then(|| Code::CliUsage.as_str().to_owned());
             return Output {
                 stdout,

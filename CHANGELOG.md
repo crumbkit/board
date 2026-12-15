@@ -11,15 +11,17 @@
   The JSON failure's message holds the same
   lines on one line, joined by `; `. The JSON failure keeps `pointer` as
   the first fault's and adds `faults`, each with its `pointer` and `fix`,
-  both as the record holds them. A fault after the first whose pointer is
+  the pointer as the record holds it and the fix escaped as the message
+  prints it, so a format character such as U+202E, a DEL or a NEL in a
+  name is written as `\u{202e}`, `\u{7f}` or `\u{85}` there too. A fault after the first whose pointer is
   longer than 1,500 bytes is counted in `and <n> more` and not listed, so
   a long key under many faults is printed once.
   Board leaves out the smallest input when building it would take more
   than 4,096 schema nodes or it would print longer than 1,500 bytes, so a
   schema whose required `$ref`s fan out, or copy a large `const` many
   times, refuses quickly, and `-h` of a plugin command with such an input
-  prints no example. Every piece of schema text a refusal, a smallest
-  input or `-h` reads has a cap, so no step costs more for a larger
+  prints no example. Every piece of schema text a refusal or a smallest
+  input reads has a cap, so no step costs more for a larger
   schema: a placeholder reads the first 320 characters of a description,
   a fault leaves out a description, name, `const` or pattern longer than
   1,500 bytes and lists `enum` values and property names only as far as
@@ -38,14 +40,22 @@
   line of its own, and each Unicode format character, such as U+202E,
   which reverses the text after it, as `\u{202e}`, the way the `error:`
   line escapes one. Its pointer is
-  printed quoted and escaped, as 0.2.0 printed it, when a key in it holds
-  a character that needs escaping, such as a newline or a quote. The property names, `$type` and descriptions in its
+  always printed quoted and escaped, as 0.2.0 printed it, such as
+  `at "/status":`, so a property whose name looks like a fault line or a
+  `key=value` pair reads as a name. The property names, `$type` and descriptions in its
   sentence are escaped the same way, and values print as JSON. When `board
   put` drops fields before a check that refuses in several lines, its note
   is a line of its own, and the `smallest input:` line stays JSON. Every
   other refusal prints its message on one line with each control character
   escaped, as 0.2.0 did, so no text from a record, an input, a query or a
-  plugin's failure starts a line of its own. A fault names a type in
+  plugin's failure starts a line of its own.
+  A fault for a property `unevaluatedProperties` refuses names, in its
+  `takes` list, the properties of the object and of each `allOf` branch,
+  up to 32 branches, as `additionalProperties` names the object's own.
+  A plugin's refused output prints no smallest input, because the
+  smallest input describes what the caller gives; a refused input still
+  prints one.
+  A fault names a type in
   `<type> takes` only at the root and only the type its schema fixes with
   a `const` on `$type`, never the `$type` an input holds. A required
   integer whose `exclusiveMinimum` is the largest integer gives no smallest
@@ -74,11 +84,17 @@
   or a `~` in a property name, which a pointer writes as `~1` or `~0`, is
   masked in every fault line that names it.
 - `-h` of a plugin command prints a usage line naming the required flags,
-  those flags, one example and a line saying that `--help` lists every
-  flag. The example also gives each flag the input schema lists in
+  those flags under `Required:`, one example under `Example:` and a line
+  saying that `--help` lists every flag. It prints no `Options:` section.
+  A command whose input is read from stdin says so and gives its example
+  as `echo <input> | board call <command>`. The example also gives each flag the input schema lists in
   `x-board-example-flags`, so the examples of `plans.decide` and `plans.ask`
   pass `--session` and the example of `tasks.add` passes `--context`.
-  `--help` still lists every flag and how stdin is read.
+  `--help` still lists every flag and how stdin is read, and prints each
+  flag's description and each stdin name whole, as 0.2.0 did. The credential
+  scan reads the example line and the stdin example before `-h` or
+  `--help` prints them, so a key in a required `const` or in the first of
+  a flag's `examples` prints as `*` or as the flag's `<name>`.
 - When gitleaks cannot finish the scan of what a refusal or a failed run
   prints, because it is missing, runs past its deadline or has no scratch
   folder, Board no longer prints that output with a guess at what to hide,
