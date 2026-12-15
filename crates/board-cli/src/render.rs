@@ -728,3 +728,39 @@ pub(crate) fn too_many_paths(unparsed: &crumbkit::Refused) -> Option<Output> {
     };
     Some(refused(printer, refusal))
 }
+
+/// The built-in command that a word other tools use for it names: `board
+/// read` is a guess at `get`. A built-in command has no aliases, so the
+/// word is refused, and the refusal says which command it meant.
+const GUESSED: [(&str, &str); 7] = [
+    ("read", "get"),
+    ("cat", "get"),
+    ("show", "get"),
+    ("list", "ls"),
+    ("write", "put"),
+    ("delete", "rm"),
+    ("remove", "rm"),
+];
+
+/// Board's refusal of a first word that is a guess at a built-in command,
+/// which says which command it guessed; `None` for any other refusal.
+pub(crate) fn guessed(unparsed: &crumbkit::Refused) -> Option<Output> {
+    let error = unparsed.error()?;
+    if error.kind() != ErrorKind::InvalidSubcommand {
+        return None;
+    }
+    let Some(ContextValue::String(word)) = error.get(ContextKind::InvalidSubcommand) else {
+        return None;
+    };
+    let (_, meant) = GUESSED.iter().find(|(guess, _)| guess == word)?;
+    let message = format!("unrecognized subcommand '{word}'; did you mean `{meant}`?");
+    let hint = format!("run `board {meant} -h` for how it is used");
+    let mut refusal = Refusal::new(Code::CliUsage, &message, &Fields::default()).with_hint(hint);
+    refusal
+        .fields
+        .insert("subcommand".to_owned(), word.as_str().into());
+    let printer = Printer {
+        view: unparsed.run().clone(),
+    };
+    Some(refused(printer, refusal))
+}
