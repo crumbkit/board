@@ -290,8 +290,18 @@ impl Board {
             let listed: Vec<(LogicalPath, &Warning)> = (warned.iter())
                 .map(|(at, each)| (prepared[*at].path.clone(), &prepared[*at].warnings[*each]))
                 .collect();
-            let Some(mut task) = self.task(lock, view, schemas, &path, &listed) else {
-                continue;
+            let mut task = match self.task(lock, view, schemas, &path, &listed) {
+                Ok(task) => task,
+                Err(Unfiled::Uncommitted) => {
+                    for (at, each) in warned {
+                        let warning = &mut prepared[at].warnings[each];
+                        if let Some(task) = &warning.shown_task {
+                            let _ = write!(warning.message, "; the task {task} {LEFT_ALONE}");
+                        }
+                    }
+                    continue;
+                }
+                Err(Unfiled::Other) => continue,
             };
             // Two files whose paths differ only in case are one file on a
             // case-insensitive file system, as a batch's lines are.
@@ -343,9 +353,11 @@ impl Board {
         }
     }
 
-    /// The task at `path` with each of `listed` added, ready to write, or
-    /// `None` when it cannot be read or placed, a file there is not a
-    /// task, or it would itself warn.
+    /// The task at `path` with each of `listed` added, ready to write.
+    /// [`Unfiled::Uncommitted`] when the board commits its puts and the
+    /// task's file holds edits no commit holds, which the put's commit
+    /// would otherwise carry; [`Unfiled::Other`] when it cannot be read or
+    /// placed, a file there is not a task, or it would itself warn.
     fn task<'b>(
         &'b self,
         lock: &Lock,
@@ -353,26 +365,53 @@ impl Board {
         schemas: &mut Schemas<'b>,
         path: &LogicalPath,
         listed: &[(LogicalPath, &Warning)],
-    ) -> Option<Prepared> {
-        let target = view.file_target(path).ok()?;
-        let (held, expect) = match self.repository().read_working(&target.path).ok()? {
+    ) -> Result<Prepared, Unfiled> {
+        let target = view.file_target(path).map_err(|_| Unfiled::Other)?;
+        let repository = self.repository();
+        if self.config().commit_on_put {
+            match repository.uncommitted(&target.path) {
+                Ok(false) => {}
+                Ok(true) => return Err(Unfiled::Uncommitted),
+                Err(_) => return Err(Unfiled::Other),
+            }
+        }
+        let read = repository.read_working(&target.path);
+        let (held, expect) = match read.map_err(|_| Unfiled::Other)? {
             Working::Missing => (None, Expect::Absent),
             Working::Read(contents) => (
-                Some(String::from_utf8(contents.bytes).ok()?),
+                Some(String::from_utf8(contents.bytes).map_err(|_| Unfiled::Other)?),
                 Expect::Blob(contents.blob),
             ),
-            Working::TooLarge => return None,
+            Working::TooLarge => return Err(Unfiled::Other),
         };
         // A file there that is not a task, such as a person's notes, is
         // left as it is, and the warning names no task.
         if held.as_deref().is_some_and(|text| !is_task(text)) {
-            return None;
+            return Err(Unfiled::Other);
         }
-        let text = task_text(held.as_deref(), listed)?;
-        let task = (self.prepare_file(lock, view, schemas, path, expect, text.as_bytes())).ok()?;
-        task.warnings.is_empty().then_some(task)
+        let text = task_text(held.as_deref(), listed).ok_or(Unfiled::Other)?;
+        let task = self.prepare_file(lock, view, schemas, path, expect, text.as_bytes());
+        let task = task.map_err(|_| Unfiled::Other)?;
+        if task.warnings.is_empty() {
+            Ok(task)
+        } else {
+            Err(Unfiled::Other)
+        }
     }
 }
+
+/// Why a put filed no task for a warning.
+enum Unfiled {
+    /// The task's file holds edits no commit holds, so the put leaves it
+    /// as the person left it, and each warning says so.
+    Uncommitted,
+    /// Anything else: the warning names no task and says nothing more.
+    Other,
+}
+
+/// What a warning adds after its task's path when the task holds edits no
+/// commit holds.
+const LEFT_ALONE: &str = "was left alone because it has uncommitted edits";
 
 /// Whether `text` is a task: Markdown whose frontmatter claims a
 /// `tasks/task/` type.
@@ -421,8 +460,22 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
         return Some(text);
     };
     let prose = frontmatter_prose(held)?;
-    let mut text = reopened(&held[..held.len() - prose.len()])?;
-    text.push_str(&appended(prose, listed));
+    let block = &held[..held.len() - prose.len()];
+    // A task with no line below its frontmatter takes its line ending from
+    // the frontmatter.
+    let lined = if prose.contains('\n') { prose } else { held };
+    let newline = if lined.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut text = reopened(block)?;
+    match appended(prose, listed, newline) {
+        // The closing `---` line of a task with no body and no final line
+        // ending gets one, so the entry goes on a line of its own.
+        Some(added) if !text.ends_with('\n') => {
+            text.push_str(newline);
+            text.push_str(&added);
+        }
+        Some(added) => text.push_str(&added),
+        None => text.push_str(prose),
+    }
     Some(text)
 }
 
@@ -453,21 +506,22 @@ fn entries(listed: &[(LogicalPath, &Warning)], held: &BTreeSet<String>, newline:
 
 /// `prose`, a task's text below its frontmatter, with an entry line for
 /// each of `listed` that no entry outside a code fence lists by the same
-/// span. The lines go at the end of `prose`, or directly above the line
-/// that opens a code fence `prose` leaves open at its end. Board never
-/// looks for the list or its last entry, so a new line never lands inside
-/// a block a person wrote under an entry, and every byte of `prose` stays
-/// in its order.
-fn appended(prose: &str, listed: &[(LogicalPath, &Warning)]) -> String {
+/// span, each ending with `newline`, or `None` when every path is listed.
+/// The lines go at the end of `prose`, or directly above the line that
+/// opens a code fence `prose` leaves open at its end. Board never looks
+/// for the list or its last entry, so every byte of `prose` stays in its
+/// order. Fences are read without HTML or list items, so an HTML block or
+/// element, or a list item's fence, left open at the end takes the lines
+/// in (docs/architecture/writes/tasks.md lists each case).
+fn appended(prose: &str, listed: &[(LogicalPath, &Warning)], newline: &str) -> Option<String> {
     let (lines, unclosed) = task_lines(prose);
     let held: BTreeSet<String> = (lines.iter())
         .filter(|line| !line.fenced)
         .filter_map(|line| Some(entry(line.text)?.0))
         .collect();
-    let newline = if prose.contains("\r\n") { "\r\n" } else { "\n" };
     let added = entries(listed, &held, newline);
     if added.is_empty() {
-        return prose.to_owned();
+        return None;
     }
     let at = unclosed.unwrap_or(prose.len());
     let mut text = prose[..at].to_owned();
@@ -476,7 +530,7 @@ fn appended(prose: &str, listed: &[(LogicalPath, &Warning)]) -> String {
     }
     text.push_str(&added);
     text.push_str(&prose[at..]);
-    text
+    Some(text)
 }
 
 /// A line of a task's prose: its text with no line ending, and whether it

@@ -317,3 +317,86 @@ fn a_degraded_write_and_a_softly_named_removal_show_a_credential_head_holds_as_a
     let shown = format!("{:?}", report.referenced_softly);
     assert!(!shown.contains(&token) && shown.contains('*'), "{shown}");
 }
+
+/// What a warning adds when its task holds edits no commit holds.
+const LEFT_ALONE: &str = "was left alone because it has uncommitted edits";
+
+/// A board that commits its puts, scanned by the real gitleaks, whose HEAD
+/// holds the task a warned put of an invalid `lr/count/v1` record filed,
+/// and that task's text.
+fn committed_task() -> (Scenario, String) {
+    let scenario = Scenario::new();
+    scenario.identified();
+    let config = r#"{"$type": "board/config/v1", "commit_on_put": true}"#;
+    let files = [
+        (".board/board.json", config),
+        (".board/types/lr/count/v1.schema.json", COUNTED),
+        (".board/types/tasks/task/v3.schema.json", TASK_V3),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    let invalid = r#"{"$type": "lr/count/v1", "n": "x"}"#;
+    (scanned(&scenario).put(&path("/notes/a"), Expect::Any, invalid.as_bytes())).unwrap();
+    let held = scenario.head().unwrap().files[TASK].clone();
+    (scenario, String::from_utf8(held).unwrap())
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test deletes a task as a person would, without Board"
+)]
+fn deleted(file: &std::path::Path) {
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn a_warned_put_leaves_a_task_holding_uncommitted_edits_as_the_person_left_it_and_commits_none_of_them()
+ {
+    let token = super::secret();
+    for case in ["a note", "a deletion", "a credential"] {
+        let (scenario, committed) = committed_task();
+        let file = scenario.workdir().join(TASK);
+        match case {
+            "a note" => {
+                let noted = format!("{committed}A note not yet committed.\n");
+                scenario.write(TASK, Item::File(&noted));
+            }
+            "a deletion" => deleted(&file),
+            _ => {
+                let noted = format!("{committed}The probe's token: {token}\n");
+                scenario.write(TASK, Item::File(&noted));
+            }
+        }
+        let working = std::fs::read(&file).ok();
+        let invalid = r#"{"$type": "lr/count/v1", "n": "y"}"#;
+        let report = (scanned(&scenario).put(&path("/notes/b"), Expect::Any, invalid.as_bytes()))
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        let warning = &report.writes[0].warnings[0];
+        assert_eq!(warning.task, None, "{case}");
+        let said = format!("; the task /{TASK} {LEFT_ALONE}");
+        assert!(
+            warning.message.ends_with(&said),
+            "{case}: {}",
+            warning.message
+        );
+        assert!(!warning.message.contains(&token), "{case}");
+        assert_eq!(
+            std::fs::read(&file).ok(),
+            working,
+            "{case}: the working tree keeps the person's bytes"
+        );
+        let head = scenario.head().unwrap().files;
+        assert!(head.contains_key("notes/b.json"), "{case}");
+        assert_eq!(
+            head.get(TASK).map(Vec::as_slice),
+            Some(committed.as_bytes()),
+            "{case}: the commit holds the task as it was committed"
+        );
+        assert!(
+            !(head.values()).any(|bytes| String::from_utf8_lossy(bytes).contains(&token)),
+            "{case}"
+        );
+    }
+}

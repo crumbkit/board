@@ -77,7 +77,18 @@
   left open there, and changes no line already there, so it keeps
   every line a person wrote, a note on an entry and the task's frontmatter
   comments and key order included, and lists a path holding a backtick
-  once. A task lists every path, with no "and N more" count.
+  once. A task lists every path, with no "and N more" count. A task with
+  no text below its frontmatter gets its entry on a new line after its
+  closing `---` line. On a board that commits its puts, a warned put leaves
+  a task whose file holds uncommitted edits as the person left it: it writes
+  the record, adds no entry, and the warning ends with `; the task <path>
+  was left alone because it has uncommitted edits`, so the person's edits
+  never go into the put's commit. Known limits: Board reads code fences but
+  not HTML or list items, so the new entry can land inside a block a person
+  wrote when the task ends with an HTML comment or HTML block left open, an
+  HTML element such as `<details>` or `<pre>` whose closing tag is missing,
+  or a fence indented under a list item and left open, or when a closed HTML
+  comment holds a line of three backticks.
   A `put --new --var` that names no placeholder writes with a warning
   (`board::put::var_unused`), and a `--bulk` reason no trailer can hold is
   left off the commit with a warning (`board::put::bulk_reason`). Both used

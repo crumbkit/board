@@ -1044,3 +1044,61 @@ fn a_task_whose_status_is_a_block_is_left_alone_and_the_warning_names_no_task() 
     assert_eq!(report.writes[0].warnings[0].task, None);
     assert_eq!(task_text(&scenario, INVALID_TASK), edited);
 }
+
+/// A task with no body: its frontmatter alone, each line ending with
+/// `newline`, and `last` after its closing `---` line.
+fn bodyless(newline: &str, last: &str) -> String {
+    format!(
+        "---{newline}$type: \"tasks/task/v3\"{newline}title: \"Records fail\"{newline}status: \"open\"{newline}---{last}"
+    )
+}
+
+#[test]
+fn a_warned_put_lists_its_entry_on_its_own_line_under_a_task_with_no_body_and_later_puts_leave_it_unchanged()
+ {
+    let cases = [
+        ("no final line ending", "\n", ""),
+        ("a final line ending", "\n", "\n"),
+        ("CRLF and no final line ending", "\r\n", ""),
+        ("CRLF and a final line ending", "\r\n", "\r\n"),
+    ];
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    for (case, newline, last) in cases {
+        let scenario = tasked();
+        scenario.write(
+            &format!("tasks/{INVALID_TASK}"),
+            Item::File(&bodyless(newline, last)),
+        );
+        let report = put(&scenario, "/notes/z2", invalid).unwrap();
+        let task = format!("/tasks/{INVALID_TASK}");
+        assert_eq!(
+            report.writes[0].warnings[0].task.as_deref(),
+            Some(task.as_str()),
+            "{case}"
+        );
+        let text = task_text(&scenario, INVALID_TASK);
+        let added = text.strip_prefix(&bodyless(newline, newline));
+        assert!(
+            added.is_some_and(|line| line.starts_with("- `/notes/z2`: ")
+                && line.ends_with(newline)
+                && line.matches('\n').count() == 1
+                && line.matches('\r').count() == newline.matches('\r').count()),
+            "{case}: the closing line stays on its own line and the entry follows it: {text:?}"
+        );
+        let read = open(&scenario).get(&path(&task)).unwrap();
+        let record = read
+            .record
+            .unwrap_or_else(|refusal| panic!("{case}: {refusal:?}"));
+        assert_eq!(record["$type"], "tasks/task/v3", "{case}");
+        assert_eq!(record["status"], "open", "{case}");
+        for _ in 0..3 {
+            let again = put(&scenario, "/notes/z2", invalid).unwrap();
+            assert_eq!(
+                again.writes[0].warnings[0].task.as_deref(),
+                Some(task.as_str()),
+                "{case}"
+            );
+            assert_eq!(task_text(&scenario, INVALID_TASK), text, "{case}");
+        }
+    }
+}

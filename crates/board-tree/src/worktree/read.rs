@@ -194,6 +194,18 @@ impl Repository {
         })
     }
 
+    /// Whether the `/`-separated `relative` holds edits no commit holds:
+    /// the working-tree file, or git's index entry, differs from what HEAD
+    /// holds there, a path missing on one side and not the other included.
+    /// A file over [`MAX_RECORD_BYTES`] in HEAD counts as differing.
+    pub fn uncommitted(&self, relative: &str) -> Result<bool, GitError> {
+        let head = (self.head_bytes(relative)?).map(|bytes| self.blob_id(&bytes));
+        let index = self.index()?;
+        let staged = (index.entry_by_path(relative.as_bytes().as_bstr()))
+            .map(|entry| crate::git::model_id(&entry.id));
+        Ok(staged != head || self.working_held(relative)? != head)
+    }
+
     /// The blob of the working-tree file at `relative`, hashed in constant
     /// memory, for a file too large to read.
     pub fn working_blob(&self, relative: impl AsRef<Path>) -> Result<ObjectId, GitError> {

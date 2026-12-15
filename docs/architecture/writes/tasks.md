@@ -30,13 +30,31 @@ fails in another way. A line inside an HTML comment or another HTML block
 that has an entry's exact form still counts as listing its path. The new
 line goes at the end of the task, or directly above the opening line of a
 code fence the task leaves open at its end, after adding a line ending to
-a last line that has none. Board never looks for the list or its last
-entry, so a new line never lands inside a fence, a note or an HTML block
-a person wrote under an entry, and every line a person wrote stays word
-for word and in its order, a note on an entry, a reworded "To fix each"
-line or a list quoted in a fence included. An HTML comment, or an HTML
-block such as `<details>` with no blank line after it, left open at the
-end of the task takes the new line in.
+a last line that has none. A task with no text below its frontmatter gets
+the line after its closing `---` line, which keeps a line of its own. The
+new line ends as the task's lines do: CRLF in a task written with CRLF,
+judged by its frontmatter when it has no body. Board never looks for the
+list or its last entry, so every line a person wrote stays word for word
+and in its order, a note on an entry, a reworded "To fix each" line or a
+list quoted in a fence included, and a new line never lands inside a
+fence or a note a person wrote under an entry.
+
+Board reads code fences but not HTML or list items, so in these known
+cases a new line lands inside a block a person wrote, and the entry is
+hidden or out of place when the task renders:
+
+- An HTML comment, or an HTML block such as `<details>` with no blank line
+  after it, left open at the end of the task takes the new line in.
+- An HTML element such as `<details>` or `<pre>` whose closing tag is
+  missing at the end of the task takes the new line in even after a blank
+  line; GitHub renders the entry inside it.
+- A line of three backticks inside a closed HTML comment reads to Board as
+  a fence left open, so the new line goes above it, inside the comment. A
+  real entry below the comment then counts as fenced, and its path gets a
+  second entry once.
+- A fence indented two spaces under a list item and left open at the end
+  of the task gets the new line between the item's text and its fence.
+
 Every byte of the frontmatter but its `status` line stays as the person
 wrote it: a task that is not open has its one `status` line replaced, or a
 `status` line added, and a task whose status cannot be set open that way,
@@ -44,3 +62,14 @@ such as one written as a block, is left alone and the warning names no
 task. A put through a mount files the task whenever a direct put would,
 the same put made again included. Mark the task done once `board check`
 shows each path clean.
+
+On a board that commits its puts, a task whose file holds edits no commit
+holds, in the working tree or in git's index, is left as the person left
+it. An uncommitted deletion of the task, or a task file not yet committed,
+counts as such an edit. The put writes its record and files no entry, the
+warning names no task, and its message ends with `; the task <path> was
+left alone because it has uncommitted edits`. The person's edits stay in
+their working tree and never go into the put's commit, so a credential in
+them does not refuse the put. Commit or discard the edits, then put the
+record again to list it. A board whose `commit_on_put` is false reads and
+writes the task in the working tree, because its puts commit nothing.
