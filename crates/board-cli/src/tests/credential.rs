@@ -372,3 +372,5 @@ fn a_put_with_no_cache_folder_is_refused_as_unscanned_and_its_twin_with_one_writ
     assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
     assert!(scenario.workdir().join("tasks/a.json").exists());
 }
+
+mod unscanned;

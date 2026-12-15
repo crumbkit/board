@@ -336,18 +336,44 @@ pub(crate) fn run(
 /// `output`, when the run failed, with each span gitleaks finds a
 /// credential in shown as `*`, whichever command refused, so no refusal
 /// prints one, such as a value clap quotes from `--expect`
-/// (docs/architecture/writes/credentials/scan.md). A run with no cache
-/// directory cannot run gitleaks, so it shows as `*` each word the
-/// prefilter passes.
+/// (docs/architecture/writes/credentials/scan.md). When gitleaks cannot
+/// finish that scan, as in a run with no cache directory, nothing proves
+/// what the output holds: a run refused as unscanned is refused so again
+/// with this scan's reason, and any other shows each text as `*`. The run
+/// keeps its exit code.
 fn shown(context: &Context, mut output: Output) -> Output {
     if output.code == 0 {
         return output;
     }
-    if let Some(credentials) = credentials(context) {
-        let outputs = &mut [&mut output.stdout, &mut output.stderr];
-        board_ops::shown_output(&credentials.gitleaks, outputs);
+    let Some(credentials) = credentials(context) else {
+        return output;
+    };
+    let outputs = &mut [&mut output.stdout, &mut output.stderr];
+    let Err(why) = board_ops::try_shown_output(&credentials.gitleaks, outputs) else {
+        return output;
+    };
+    if output.error.as_deref() == Some(Code::PutUnscanned.as_str())
+        && let Some(again) = unscanned_again(&output, &why)
+    {
+        return again;
     }
+    board_ops::starred_output(&mut [&mut output.stdout, &mut output.stderr]);
     output
+}
+
+/// The unscanned refusal `output` printed, printed again in the same form
+/// with `why` as its reason, which names no input.
+fn unscanned_again(output: &Output, why: &board_ops::gitleaks::Unscanned) -> Option<Output> {
+    let json = output.stdout.trim_ascii_start().starts_with(b"{");
+    let error = PutError::Unscanned {
+        why: why.describe(),
+    };
+    let refusal = Refusal::new(Code::PutUnscanned, &error, &Fields::default());
+    let again = render::refused(Printer::bare(json)?, refusal);
+    Some(Output {
+        code: output.code,
+        ..again
+    })
 }
 
 fn run_command(

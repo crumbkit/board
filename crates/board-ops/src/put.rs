@@ -33,7 +33,7 @@ mod refreshing;
 mod report;
 mod trailer;
 pub use bulk::Bulk;
-pub use credential::{Credential, Credentials, shown_output};
+pub use credential::{Credential, Credentials, shown_output, starred_output, try_shown_output};
 pub use drops::Dropped;
 pub(crate) use drops::Drops;
 pub use echo::Redacted;

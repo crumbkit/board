@@ -492,9 +492,10 @@ fn without_gitleaks_at_its_trusted_path_a_board_merges_and_pushes_nothing() {
     shared.commit(&[("notes/a.json", "{}")]);
     let (code, report) = mac.run_with(&["autosync", "run"], &path, &[], MACHINE);
     assert_eq!(code, 1, "{report}");
-    let team = &report["fields"]["boards"][0];
-    assert_eq!(team["code"], "autosync::scan::scanner_missing", "{team}");
-    assert_eq!(team["merged"], true, "{team}");
+    // Board cannot scan what the failed run printed without gitleaks, so
+    // it prints each text of the report as `*` and keeps the exit code.
+    assert!(report.to_string().contains('*'), "{report}");
+    assert!(!report.to_string().contains("scanner_missing"), "{report}");
     assert_eq!(shared.remote_head(), theirs);
     assert!(
         shared
