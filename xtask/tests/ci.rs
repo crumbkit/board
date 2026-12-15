@@ -530,9 +530,10 @@ fn a_renamed_workflow_is_refused_and_ci_yml_with_its_own_name_is_admitted() {
     assert_eq!(compliance_problems(&ci().unwrap()), Vec::<String>::new());
 }
 
-/// The `uses:` of trew's reusable compliance workflow at its release v0.4.0,
-/// the first that judges a word limit such as REPO-1.
-const TREW_V0_4_0: &str = "crumbkit/trew/.github/workflows/compliance.yml@cd60456f7be7be10003c1bc1c2ecb1e9f4304a57 # v0.4.0";
+/// The `uses:` of trew's reusable compliance workflow at its release v0.5.0,
+/// which judges a word limit such as REPO-1 and reads the profile of each
+/// rule from a `trew/index/v3` index.
+const TREW_V0_5_0: &str = "crumbkit/trew/.github/workflows/compliance.yml@725528da81a527b19b0bca7a61ceaf28d1b570da # v0.5.0";
 
 /// What is wrong with the `standards` job, which runs `trew report --gate`
 /// on each pull request so that an AGENTS.md over REPO-1's limit fails it,
@@ -551,15 +552,15 @@ fn standards_problems(workflow: &str) -> Vec<String> {
     if key(standards, "if") != Some("github.event_name == 'pull_request'") {
         problems.push("the `standards` job does not run on pull requests alone".to_owned());
     }
-    if key(standards, "uses") != Some(TREW_V0_4_0) {
-        problems.push(format!("the `standards` job does not call `{TREW_V0_4_0}`"));
+    if key(standards, "uses") != Some(TREW_V0_5_0) {
+        problems.push(format!("the `standards` job does not call `{TREW_V0_5_0}`"));
     }
     if !standards.iter().any(|line| line.trim() == "gate: true") {
         problems.push("the `standards` job does not set `gate: true`".to_owned());
     }
-    if job("compliance").and_then(|lines| key(lines, "uses")) != Some(TREW_V0_4_0) {
+    if job("compliance").and_then(|lines| key(lines, "uses")) != Some(TREW_V0_5_0) {
         problems.push(format!(
-            "the `compliance` job does not call `{TREW_V0_4_0}`, the commit the `standards` job calls"
+            "the `compliance` job does not call `{TREW_V0_5_0}`, the commit the `standards` job calls"
         ));
     }
     problems

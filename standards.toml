@@ -3,7 +3,7 @@
 # ci.yml on main that is not a pull request, and that the `standards` job
 # runs with `--gate` on each pull request. STANDARDS.md stays Board's own
 # list of standards; this file only declares what the report covers.
-# https://github.com/crumbkit/trew/blob/v0.4.0/docs/standards-toml.md
+# https://github.com/crumbkit/trew/blob/v0.5.0/docs/standards-toml.md
 # describes this file.
 schema = "trew/standards/v1"
 repository = "crumbkit/board"
