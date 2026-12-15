@@ -339,3 +339,45 @@ fn a_file_beneath_a_symlink_to_a_directory_outside_the_repository_is_missing_and
         (read, false)
     );
 }
+
+#[test]
+fn the_uncommitted_check_judges_the_bytes_it_returns_from_one_read_and_applies_gits_line_ending_conversion()
+ {
+    let scenario = Scenario::new();
+    scenario.write("a.md", Item::File("one\ntwo\n"));
+    let head = scenario.commit(&[("a.md", "one\ntwo\n")]);
+    scenario.track(head);
+    let repository = scenario.open();
+    let judged = |expected: &[u8]| {
+        let before = repository.files_opened();
+        let (working, uncommitted) = repository.read_uncommitted("a.md").unwrap();
+        assert_eq!(repository.files_opened() - before, 1, "one read");
+        let Working::Read(contents) = working else {
+            panic!("{working:?}")
+        };
+        assert_eq!(contents.bytes, expected);
+        uncommitted
+    };
+    assert!(!judged(b"one\ntwo\n"), "as HEAD holds it");
+    scenario.write("a.md", Item::File("one\ntwo\nthree\n"));
+    assert!(judged(b"one\ntwo\nthree\n"), "an edit");
+    scenario.write("a.md", Item::File("one\r\ntwo\r\n"));
+    assert!(
+        judged(b"one\r\ntwo\r\n"),
+        "CRLF with no conversion is an edit"
+    );
+    scenario.write(".git/config", Item::Appended("[core]\n\tautocrlf = true\n"));
+    let repository = scenario.open();
+    let before = repository.files_opened();
+    let (_, uncommitted) = repository.read_uncommitted("a.md").unwrap();
+    assert!(
+        !uncommitted,
+        "CRLF that core.autocrlf converts to HEAD's bytes"
+    );
+    assert_eq!(repository.files_opened() - before, 1, "one read");
+    scenario.write("a.md", Item::File("one\r\ntwo\r\nthree\r\n"));
+    assert!(
+        repository.read_uncommitted("a.md").unwrap().1,
+        "a converted edit"
+    );
+}

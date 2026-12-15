@@ -401,3 +401,229 @@ fn a_warned_put_leaves_a_task_holding_uncommitted_edits_as_the_person_left_it_an
         );
     }
 }
+
+/// The absolute path of `name` on the PATH these tests run with.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test finds the programs a person runs beside Board, as their shell would"
+)]
+fn on_path(name: &str) -> String {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&path)
+        .map(|directory| directory.join(name))
+        .find(|program| program.is_file())
+        .unwrap_or_else(|| panic!("the tests need {name} on PATH"));
+    found.to_string_lossy().into_owned()
+}
+
+/// What git prints for `args` in `scenario`'s working tree.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test runs git as a person would, beside Board"
+)]
+fn git(scenario: &Scenario, args: &[&str]) -> String {
+    let output = std::process::Command::new(on_path("git"))
+        .arg("-C")
+        .arg(scenario.workdir())
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// A gitleaks that runs `save` the first time a scan's input holds the
+/// entry a warned put of `/notes/b` adds to its task, then runs the real
+/// gitleaks on the same input: a person who saves the task while the
+/// put's scan runs. Its scratch directory holds `saved` once `save` ran.
+fn saving_during_the_scan(save: &str) -> (Scenario, String) {
+    let scratch = Scenario::new();
+    let at = |name: &str| scratch.workdir().join(name).to_string_lossy().into_owned();
+    let (input, saved) = (at("input"), at("saved"));
+    let text = format!(
+        "#!/bin/sh\n\
+         case \"$1\" in version) exec '{real}' \"$@\" ;; esac\n\
+         /bin/cat > '{input}'\n\
+         if /usr/bin/grep -qF -e '- `/notes/b`:' '{input}' && [ ! -e '{saved}' ]; then\n\
+         : > '{saved}'\n\
+         {save}\n\
+         fi\n\
+         exec '{real}' \"$@\" < '{input}'\n",
+        real = super::gitleaks(),
+    );
+    scratch.write("gitleaks", Item::Executable(&text));
+    let program = at("gitleaks");
+    (scratch, program)
+}
+
+#[test]
+fn an_edit_saved_to_the_task_while_a_warned_put_scans_stays_as_the_person_left_it_and_the_put_commits_none_of_it()
+ {
+    for case in ["a note", "a staged note"] {
+        let (scenario, committed) = committed_task();
+        let scratch = Scenario::new();
+        let noted = format!("{committed}A note saved during the scan.\n");
+        scratch
+            .write("noted", Item::File(&noted))
+            .write("committed", Item::File(&committed));
+        let at = |name: &str| scratch.workdir().join(name).to_string_lossy().into_owned();
+        let file = scenario.workdir().join(TASK);
+        let task = file.to_string_lossy().into_owned();
+        let save = match case {
+            "a note" => format!("/bin/cat '{}' > '{task}'", at("noted")),
+            // Staged, then the working file put back as HEAD holds it, so
+            // only git's index holds the note.
+            _ => format!(
+                "/bin/cat '{}' > '{task}' && '{}' -C '{}' add -- '{TASK}' && /bin/cat '{}' > '{task}'",
+                at("noted"),
+                on_path("git"),
+                scenario.workdir().display(),
+                at("committed"),
+            ),
+        };
+        let (fake, program) = saving_during_the_scan(&save);
+        let mut board = crate::Board::open(scenario.workdir(), None).unwrap();
+        board.scan_with(super::credentials(
+            &scenario,
+            program,
+            std::time::Duration::from_secs(30),
+        ));
+        let invalid = r#"{"$type": "lr/count/v1", "n": "y"}"#;
+        let report = (board.put(&path("/notes/b"), Expect::Any, invalid.as_bytes()))
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert!(
+            fake.workdir().join("saved").exists(),
+            "{case}: the person saved the task during the put's scan"
+        );
+        let warning = &report.writes[0].warnings[0];
+        assert_eq!(warning.task, None, "{case}");
+        let said = format!("; the task /{TASK} {NOT_UPDATED}");
+        assert!(
+            warning.message.ends_with(&said),
+            "{case}: {}",
+            warning.message
+        );
+        assert_eq!(report.writes.len(), 1, "{case}: the put wrote no task");
+        let working = std::fs::read_to_string(&file).unwrap();
+        let staged = scenario.index()[TASK];
+        if case == "a note" {
+            assert_eq!(working, noted, "{case}: the working file keeps the note");
+        } else {
+            assert_eq!(working, committed, "{case}");
+            assert_eq!(
+                staged,
+                scenario.blob(&noted),
+                "{case}: the index keeps the note"
+            );
+        }
+        let head = scenario.head().unwrap().files;
+        assert!(head.contains_key("notes/b.json"), "{case}");
+        assert_eq!(
+            head.get(TASK).map(Vec::as_slice),
+            Some(committed.as_bytes()),
+            "{case}: the commit holds the task as it was committed"
+        );
+    }
+}
+
+/// `text` with each line ending `\r\n`, as git writes a text file on a
+/// checkout that converts line endings.
+fn crlf(text: &str) -> String {
+    text.replace('\n', "\r\n")
+}
+
+/// A board that commits its puts, set up as `setup` says to convert line
+/// endings, holding the committed task a warned put filed, whose working
+/// file holds it with CRLF line endings, as a checkout writes it; and the
+/// task's committed text. `git status` shows nothing to commit.
+fn converting(setup: &str) -> (Scenario, String) {
+    let scenario = Scenario::new();
+    scenario.identified();
+    let config = r#"{"$type": "board/config/v1", "commit_on_put": true}"#;
+    let mut files = vec![
+        (".board/board.json", config),
+        (".board/types/lr/count/v1.schema.json", COUNTED),
+        (".board/types/tasks/task/v3.schema.json", TASK_V3),
+    ];
+    match setup {
+        "core.autocrlf" => {
+            scenario.write(".git/config", Item::Appended("[core]\n\tautocrlf = true\n"));
+        }
+        _ => files.push((".gitattributes", "*.md text eol=crlf\n")),
+    }
+    for (at, text) in &files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    let invalid = r#"{"$type": "lr/count/v1", "n": "x"}"#;
+    (scanned(&scenario).put(&path("/notes/a"), Expect::Any, invalid.as_bytes())).unwrap();
+    let held = String::from_utf8(scenario.head().unwrap().files[TASK].clone()).unwrap();
+    assert!(!held.contains('\r'), "{setup}: HEAD holds the task with LF");
+    scenario.write(TASK, Item::File(&crlf(&held)));
+    assert_eq!(
+        git(&scenario, &["status", "--porcelain", "--", TASK]),
+        "",
+        "{setup}: git has nothing to commit"
+    );
+    (scenario, held)
+}
+
+#[test]
+fn a_warned_put_extends_a_task_git_shows_clean_on_a_checkout_that_converts_line_endings_and_leaves_one_with_a_real_edit_alone()
+ {
+    for setup in ["core.autocrlf", "eol=crlf in .gitattributes"] {
+        let (scenario, _) = converting(setup);
+        let invalid = r#"{"$type": "lr/count/v1", "n": "y"}"#;
+        let report = (scanned(&scenario).put(&path("/notes/b"), Expect::Any, invalid.as_bytes()))
+            .unwrap_or_else(|error| panic!("{setup}: {error}"));
+        let warning = &report.writes[0].warnings[0];
+        assert_eq!(
+            warning.task.as_deref(),
+            Some(&*format!("/{TASK}")),
+            "{setup}: {}",
+            warning.message
+        );
+        assert!(!warning.message.contains(NOT_UPDATED), "{setup}");
+        let extended = String::from_utf8(scenario.head().unwrap().files[TASK].clone()).unwrap();
+        assert!(extended.contains("- `/notes/b`: "), "{setup}: {extended}");
+        // A later warned put extends it again.
+        let report = (scanned(&scenario).put(&path("/notes/c"), Expect::Any, invalid.as_bytes()))
+            .unwrap_or_else(|error| panic!("{setup}: {error}"));
+        let warning = &report.writes[0].warnings[0];
+        assert_eq!(
+            warning.task.as_deref(),
+            Some(&*format!("/{TASK}")),
+            "{setup}: {}",
+            warning.message
+        );
+
+        let (scenario, held) = converting(setup);
+        let noted = crlf(&format!("{held}A note not yet committed.\n"));
+        scenario.write(TASK, Item::File(&noted));
+        let report = (scanned(&scenario).put(&path("/notes/b"), Expect::Any, invalid.as_bytes()))
+            .unwrap_or_else(|error| panic!("{setup}: {error}"));
+        let warning = &report.writes[0].warnings[0];
+        assert_eq!(warning.task, None, "{setup}");
+        assert!(
+            warning
+                .message
+                .ends_with(&format!("; the task /{TASK} {NOT_UPDATED}")),
+            "{setup}: {}",
+            warning.message
+        );
+        assert_eq!(
+            std::fs::read_to_string(scenario.workdir().join(TASK)).unwrap(),
+            noted,
+            "{setup}"
+        );
+        assert_eq!(
+            scenario.head().unwrap().files[TASK],
+            held.as_bytes(),
+            "{setup}: the commit holds the task as it was committed"
+        );
+    }
+}

@@ -294,10 +294,7 @@ impl Board {
                 Ok(task) => task,
                 Err(Unfiled::Uncommitted) => {
                     for (at, each) in warned {
-                        let warning = &mut prepared[at].warnings[each];
-                        if let Some(task) = &warning.shown_task {
-                            let _ = write!(warning.message, "; the task {task} {NOT_UPDATED}");
-                        }
+                        not_updated(&mut prepared[at].warnings[each]);
                     }
                     continue;
                 }
@@ -367,16 +364,14 @@ impl Board {
         listed: &[(LogicalPath, &Warning)],
     ) -> Result<Prepared, Unfiled> {
         let target = view.file_target(path).map_err(|_| Unfiled::Other)?;
-        let repository = self.repository();
-        if self.config().commit_on_put {
-            match repository.uncommitted(&target.path) {
-                Ok(false) => {}
-                Ok(true) => return Err(Unfiled::Uncommitted),
-                Err(_) => return Err(Unfiled::Other),
-            }
-        }
-        let read = repository.read_working(&target.path);
-        let (held, expect) = match read.map_err(|_| Unfiled::Other)? {
+        // One read gives both the bytes the task is built from and the
+        // judgement that no commit is missing them.
+        let read = match self.read_task(&target.path) {
+            Ok(Read::Committed(working)) => working,
+            Ok(Read::Uncommitted) => return Err(Unfiled::Uncommitted),
+            Err(_) => return Err(Unfiled::Other),
+        };
+        let (held, expect) = match read {
             Working::Missing => (None, Expect::Absent),
             Working::Read(contents) => (
                 Some(String::from_utf8(contents.bytes).map_err(|_| Unfiled::Other)?),
@@ -397,6 +392,80 @@ impl Board {
         } else {
             Err(Unfiled::Other)
         }
+    }
+}
+
+impl Board {
+    /// The task's working-tree file at `file`, read once: on a board that
+    /// commits its puts, [`Read::Uncommitted`] when it holds edits no
+    /// commit holds ([`board_tree::Repository::read_uncommitted`]).
+    fn read_task(&self, file: &str) -> Result<Read, board_tree::GitError> {
+        let repository = self.repository();
+        if !self.config().commit_on_put {
+            return Ok(Read::Committed(repository.read_working(file)?));
+        }
+        Ok(match repository.read_uncommitted(file)? {
+            (_, true) => Read::Uncommitted,
+            (working, false) => Read::Committed(working),
+        })
+    }
+
+    /// Takes out of `prepared`, and out of `previous`, which holds one
+    /// entry for each of `prepared`, each task the put files whose file no
+    /// longer holds what the put read from it, or that now holds edits no
+    /// commit holds, such as a note a person saved while the put ran. The
+    /// task is left as the person left it, and each warning that named it
+    /// names no task and says the task was not updated.
+    pub(crate) fn leave_moved_tasks<T>(&self, prepared: &mut Vec<Prepared>, previous: &mut Vec<T>) {
+        let mut at = 0;
+        while at < prepared.len() {
+            let item = &prepared[at];
+            let moved = item.filed.is_some() && !self.task_unmoved(item);
+            if !moved {
+                at += 1;
+                continue;
+            }
+            let task = prepared.remove(at);
+            previous.remove(at);
+            let shown = task.filed.map(|filed| filed.shown);
+            for warning in prepared.iter_mut().flat_map(|item| &mut item.warnings) {
+                if warning.task.is_some() && warning.task == shown {
+                    warning.task = None;
+                    not_updated(warning);
+                }
+            }
+        }
+    }
+
+    /// Whether `task`'s file still holds what the put read from it, with
+    /// no edit that no commit holds.
+    fn task_unmoved(&self, task: &Prepared) -> bool {
+        let held = match self.read_task(&task.target.path) {
+            Ok(Read::Committed(Working::Missing)) => None,
+            Ok(Read::Committed(Working::Read(contents))) => Some(contents.blob),
+            _ => return false,
+        };
+        match task.expect {
+            Expect::Absent => held.is_none(),
+            Expect::Blob(blob) => held == Some(blob),
+            Expect::Any => false,
+        }
+    }
+}
+
+/// A task's working-tree file as [`Board::read_task`] reads it.
+enum Read {
+    /// What the file holds, which no edit outside a commit changed.
+    Committed(Working),
+    /// The file holds edits no commit holds.
+    Uncommitted,
+}
+
+/// Ends `warning`'s message with what it says when its task holds edits no
+/// commit holds and the put left it alone.
+fn not_updated(warning: &mut Warning) {
+    if let Some(task) = &warning.shown_task {
+        let _ = write!(warning.message, "; the task {task} {NOT_UPDATED}");
     }
 }
 

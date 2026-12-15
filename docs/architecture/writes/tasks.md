@@ -66,7 +66,17 @@ shows each path clean.
 On a board that commits its puts, a task whose file holds edits no commit
 holds, in the working tree or in git's index, is left as the person left
 it. An uncommitted deletion of the task, or a task file not yet committed,
-counts as such an edit. The put writes its record and files no entry, the
+counts as such an edit. Board judges the working file as git would store
+it, through the line-ending conversion that `core.autocrlf` or an `eol`
+attribute names, so a task `git status` shows clean is not an edit. Board
+runs no filter driver, so a task under a clean filter such as LFS counts as
+edited. The put reads the task's file once, and judges and builds the new
+task from that one read. After the credential scan, which can take seconds,
+and just before it stages anything, the put compares the task's file, and
+on a board that commits its puts its index entry against `HEAD`, again; a
+task a person saved meanwhile is left alone in the same way. A save in the
+moment between that comparison and the rename that writes the task is not
+caught. The put writes its record and files no entry, the
 warning names no task, and its message ends with `; the task <path> was
 not updated because it has uncommitted edits; commit or discard them, then
 run the put again`. The person's edits stay in their working tree and never

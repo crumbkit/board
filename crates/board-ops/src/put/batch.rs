@@ -268,12 +268,12 @@ impl Board {
         // no failure names, so a removal keeps its line number.
         let written = prepared.len();
         let prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared, &removals);
-        let prepared = schemas.beside(&lock, &mut view, prepared)?;
+        let mut prepared = schemas.beside(&lock, &mut view, prepared)?;
         numbers.splice(
             written..written,
             std::iter::repeat_n(0, prepared.len() - written),
         );
-        let report = self.write_all(lock, &prepared, &removals, &message);
+        let report = self.write_all(lock, &mut prepared, &removals, &message);
         report
             .map(|report| PutReport { absent, ..report })
             .map_err(|failure| match failure {

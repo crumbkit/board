@@ -65,8 +65,8 @@ impl Board {
         let prepared = self.prepare_file(&lock, &mut view, schemas, path, expect, bytes)?;
         let message = format!("{BINARY_NAME} put {path}");
         let prepared = self.file_tasks(&lock, &mut view, schemas, vec![prepared], &[]);
-        let prepared = schemas.beside(&lock, &mut view, prepared)?;
-        self.write_all(lock, &prepared, &[], &message)
+        let mut prepared = schemas.beside(&lock, &mut view, prepared)?;
+        self.write_all(lock, &mut prepared, &[], &message)
             .map_err(Failure::one)
     }
 

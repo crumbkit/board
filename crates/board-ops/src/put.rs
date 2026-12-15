@@ -180,8 +180,8 @@ impl Board {
         let prepared = self.warn_unused(prepared, unused)?;
         let message = format!("{BINARY_NAME} put {path}");
         let prepared = self.file_tasks(&lock, &mut view, &mut schemas, vec![prepared], &[]);
-        let prepared = schemas.beside(&lock, &mut view, prepared)?;
-        self.write_all(lock, &prepared, &[], &message)
+        let mut prepared = schemas.beside(&lock, &mut view, prepared)?;
+        self.write_all(lock, &mut prepared, &[], &message)
             .map_err(Failure::one)
     }
 
@@ -292,7 +292,7 @@ impl Board {
     pub(crate) fn write_judged(
         &self,
         lock: Lock,
-        prepared: &[Prepared],
+        prepared: &mut Vec<Prepared>,
         removed: &[Removal],
         message: &str,
     ) -> Result<PutReport, Failure> {
@@ -329,10 +329,10 @@ impl Board {
         }
         self.keep_board_id(prepared, removed)
             .map_err(Failure::Lines)?;
-        let scan = self
-            .scan_credentials(prepared, &self.marked(message))
-            .map_err(Failure::Error)?;
-        Self::refuse_found(scan)?;
+        let scan = self.scan_credentials(prepared, &self.marked(message));
+        Self::refuse_found(scan.map_err(Failure::Error)?)?;
+        // A person may save a task during the scan, which can take seconds.
+        self.leave_moved_tasks(prepared, &mut previous);
         for (item, previous) in prepared.iter().zip(previous) {
             let blob = repository.blob_id(&item.canonical);
             let location = Location {
@@ -375,7 +375,7 @@ impl Board {
         drop(lock);
         let mut view = self.repositories().snapshot().map_err(ResolveError::Git);
         let root = &mut self.repositories().root().reader();
-        for (written, item) in writes.iter_mut().zip(prepared) {
+        for (written, item) in writes.iter_mut().zip(prepared.iter()) {
             written.degraded = match &mut view {
                 Ok(view) => {
                     let resolve = &mut |path: &LogicalPath| view.resolve(path);
@@ -384,7 +384,7 @@ impl Board {
                 Err(error) => Self::unresolvable(item, error),
             };
         }
-        self.show_tasks(&mut writes, prepared);
+        self.show_tasks(&mut writes, prepared.iter());
         let removed = removed.iter().map(Removal::removed).collect();
         let dropped = (prepared.iter().zip(&writes))
             .flat_map(|(item, written)| item.drops.at(&written.display))

@@ -84,7 +84,11 @@
   the record, adds no entry, and the warning ends with `; the task <path>
   was not updated because it has uncommitted edits; commit or discard them,
   then run the put again`, so the person's edits
-  never go into the put's commit. Known limits: Board reads code fences but
+  never go into the put's commit. The task is judged as git would store
+  it, through `core.autocrlf` and `eol` attributes, so a task `git status`
+  shows clean is extended, and it is compared again just before the put
+  stages anything, so a person's save during the credential scan is left
+  alone the same way. Known limits: Board reads code fences but
   not HTML or list items, so the new entry can land inside a block a person
   wrote when the task ends with an HTML comment or HTML block left open, an
   HTML element such as `<details>` or `<pre>` whose closing tag is missing,

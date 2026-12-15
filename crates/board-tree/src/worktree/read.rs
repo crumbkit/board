@@ -194,16 +194,76 @@ impl Repository {
         })
     }
 
-    /// Whether the `/`-separated `relative` holds edits no commit holds:
-    /// the working-tree file, or git's index entry, differs from what HEAD
-    /// holds there, a path missing on one side and not the other included.
-    /// A file over [`MAX_RECORD_BYTES`] in HEAD counts as differing.
-    pub fn uncommitted(&self, relative: &str) -> Result<bool, GitError> {
+    /// The working-tree file at the `/`-separated `relative`, read once,
+    /// and whether it holds edits no commit holds: the file, or git's index
+    /// entry, differs from what HEAD holds there, a path missing on one
+    /// side and not the other included. The file is judged by the bytes
+    /// returned, as git would store them: through the line-ending,
+    /// `ident` and encoding conversions its configuration and attributes
+    /// name, with no filter driver run, so a file `git status` shows clean
+    /// is not an edit. A file over [`MAX_RECORD_BYTES`] in HEAD counts as
+    /// differing.
+    pub fn read_uncommitted(&self, relative: &str) -> Result<(Working, bool), GitError> {
         let head = (self.head_bytes(relative)?).map(|bytes| self.blob_id(&bytes));
         let index = self.index()?;
         let staged = (index.entry_by_path(relative.as_bytes().as_bstr()))
             .map(|entry| crate::git::model_id(&entry.id));
-        Ok(staged != head || self.working_held(relative)? != head)
+        let working = self.read_working(relative)?;
+        let stored = match &working {
+            Working::Missing => None,
+            Working::Read(contents) if Some(contents.blob) == head => head,
+            Working::Read(contents) => Some(self.stored_blob(relative, &contents.bytes, &index)?),
+            Working::TooLarge => Some(self.working_blob(relative)?),
+        };
+        let uncommitted = staged != head || stored != head;
+        Ok((working, uncommitted))
+    }
+
+    /// The blob git would store for `bytes` at `relative`: `bytes` through
+    /// the conversions to git that the repository's configuration and the
+    /// attributes at `relative` name, as `git add` applies them, with no
+    /// filter driver run, since Board runs no program a board names.
+    fn stored_blob(
+        &self,
+        relative: &str,
+        bytes: &[u8],
+        index: &gix::index::State,
+    ) -> Result<ObjectId, GitError> {
+        let unreadable = |source: Box<dyn std::error::Error + Send + Sync>| GitError::Unreadable {
+            repository: self.path().to_path_buf(),
+            source,
+        };
+        let git = self.git();
+        let (pipeline, _) =
+            (git.filter_pipeline(None)).map_err(|error| unreadable(error.into()))?;
+        let (mut pipeline, mut attributes) = pipeline.into_parts();
+        let options = pipeline.options_mut();
+        options.drivers.clear();
+        options.crlf_roundtrip_check = gix::filter::plumbing::pipeline::CrlfRoundTripCheck::Skip;
+        let path = Path::new(relative);
+        let entry = (attributes.at_path(path, None, &git.objects))
+            .map_err(|error| unreadable(Box::new(error)))?;
+        let converted = pipeline.convert_to_git(
+            bytes,
+            path,
+            &mut |_, outcome| {
+                entry.matching_attributes(outcome);
+            },
+            &mut |buffer| {
+                let Some(entry) = index.entry_by_path(relative.as_bytes().as_bstr()) else {
+                    return Ok(None);
+                };
+                let object = gix::prelude::Find::try_find(&git.objects, &entry.id, buffer)?;
+                Ok(object
+                    .filter(|object| object.kind == gix::object::Kind::Blob)
+                    .map(|_| ()))
+            },
+        );
+        let mut stored = Vec::new();
+        (converted.map_err(|error| unreadable(error.into()))?)
+            .read_to_end(&mut stored)
+            .map_err(|error| unreadable(Box::new(error)))?;
+        Ok(self.blob_id(&stored))
     }
 
     /// The blob of the working-tree file at `relative`, hashed in constant

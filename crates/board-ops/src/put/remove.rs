@@ -189,7 +189,12 @@ impl Board {
                 path: removal.path.clone(),
             }));
         }
-        let report = self.write_all(lock, &[], &removals, message.unwrap_or(&default));
+        let report = self.write_all(
+            lock,
+            &mut Vec::new(),
+            &removals,
+            message.unwrap_or(&default),
+        );
         report.map(Locked::Removed).map_err(Failure::one)
     }
 

@@ -305,7 +305,8 @@ impl Board {
             (head, unchanged)
         } else {
             prepared = schemas.beside(&lock, &mut view, prepared)?;
-            let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
+            let report =
+                (self.write_all(lock, &mut prepared, &[], &message)).map_err(Failure::one)?;
             let filed = (report.writes.iter().skip(crossed.len()))
                 .map(|written| written.previous)
                 .collect();
