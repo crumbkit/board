@@ -79,6 +79,17 @@ async function dir($: EngineInterface) {
   return `${config}/board-handoff`
 }
 
+/** Whether the session `id` runs through compaction: a file named by its id in `compacts/`. Such a session is never told about its context. */
+async function compacts($: EngineInterface, id: string | undefined) {
+  if (id === undefined || !SESSION_ID.test(id)) return false
+  try {
+    await $.fs.read(`${await dir($)}/compacts/${id}`)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function readJson<T>($: EngineInterface, path: string): Promise<T | undefined> {
   try {
     return JSON.parse(await $.fs.read(path)) as T
@@ -178,6 +189,7 @@ export const register: Register = (on) => {
     mem.cwd = e.cwd
     await sync($, mem)
     await $.command.register({ name: 'handoff-lines', description: 'Print the resume line of each session on this account that was told to hand off' })
+    await $.command.register({ name: 'handoff-compacts', description: 'Never tell this session to hand off for its context; it still hands off for account usage' })
     if (mem.polling) return next(e)
     mem.polling = true
     $.clock.every(POLL_MS, async () => {
@@ -207,7 +219,7 @@ export const register: Register = (on) => {
     for (const w of e.rateLimits) mem.usage.set(w.kind, { percent: w.percentUsed, at: now })
     // Claude Code leaves `context.tokens` out only before the session has used any input tokens, such as just after
     // /clear; such a payload is no reading, so it makes no context check and re-arms nothing.
-    const tokens = e.context.tokens
+    const tokens = (await compacts($, mem.id)) ? undefined : e.context.tokens
     const reading: Reading = { context: tokens === undefined ? {} : { tokens }, rateLimits: e.rateLimits }
     // A count back under the limit (after /compact) re-arms the context prompt.
     if (mem.asked.has(CONTEXT) && tokens !== undefined && tokens < limits.contextTokens) mem.asked.delete(CONTEXT)
@@ -237,6 +249,18 @@ export const register: Register = (on) => {
     $.ui.log(`handoff: ${mem.line}`)
     await save($, mem)
     return result
+  })
+
+  on('command.run', { command: 'handoff-compacts' }, async ($) => {
+    const id = await $.session.id()
+    if (!SESSION_ID.test(id)) return { text: `The session id ${id} cannot name a file, so this session is still told about its context.` }
+    const path = `${await dir($)}/compacts/${id}`
+    try {
+      await $.fs.write(path, '')
+    } catch (error) {
+      return { text: `Could not write ${path}: ${String(error)}` }
+    }
+    return { text: `This session runs through compaction: it is no longer told to hand off for its context, and is still told for account usage. Delete ${path} to undo.` }
   })
 
   on('command.run', { command: 'handoff-lines' }, async ($, e, next) => {
