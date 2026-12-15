@@ -68,9 +68,9 @@ pub use crate::plugins::{
     SchemaProblem,
 };
 pub use crate::put::{
-    Bulk, Credential, Credentials, Dropped, Expect, MAX_BATCH_LINES, MAX_LISTED, MAX_TASK_PATHS,
-    Named, PluginTrailer, PutError, PutReport, Redacted, Referrer, Referrers, Refused, Removed,
-    Removing, TASK_TYPE, Unmatched, Vars, Warning, Written, folder_text, try_shown_output,
+    Bulk, Credential, Credentials, Dropped, Expect, MAX_BATCH_LINES, MAX_LISTED, Named,
+    PluginTrailer, PutError, PutReport, Redacted, Referrer, Referrers, Refused, Removed, Removing,
+    TASK_TYPE, Unmatched, Vars, Warning, Written, folder_text, try_shown_output,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};

@@ -179,44 +179,80 @@ fn a_v1_config_reads_with_no_refuse_list_and_one_that_holds_one_or_names_an_unkn
 }
 
 #[test]
-fn a_second_warned_write_extends_the_same_task_and_a_listed_path_is_listed_once() {
+fn a_second_warned_write_extends_the_same_task_and_a_listed_path_adds_nothing() {
     let scenario = tasked();
     let invalid = r#"{"$type": "lr/task/v1"}"#;
     put(&scenario, "/notes/a", invalid).unwrap();
+    let first = task_text(&scenario, INVALID_TASK);
     put(&scenario, "/notes/b", invalid).unwrap();
+    let second = task_text(&scenario, INVALID_TASK);
+    assert_eq!(without_entries(&second, "/notes/b"), first, "{second}");
+    assert_eq!(second.matches("- `/notes/b`:").count(), 1, "{second}");
+    // The task is append only: an entry keeps the message it was written
+    // with when its record fails in another way.
     put(
         &scenario,
         "/notes/a",
         r#"{"$type": "lr/task/v1", "title": 1}"#,
     )
     .unwrap();
-    let text = task_text(&scenario, "board-record-invalid-lr-task-v1.md");
-    assert_eq!(text.matches("- `/notes/a`:").count(), 1, "{text}");
-    assert_eq!(text.matches("- `/notes/b`:").count(), 1, "{text}");
-    assert!(
-        text.contains("\"/title\""),
-        "the newer message replaces the older: {text}"
-    );
+    assert_eq!(task_text(&scenario, INVALID_TASK), second);
 }
 
 #[test]
-fn a_task_lists_at_most_fifty_paths_and_counts_the_rest() {
+fn a_new_task_holds_its_heading_every_path_and_its_to_fix_each_line_once() {
     let scenario = tasked();
     let invalid = r#"{"$type": "lr/task/v1"}"#;
-    let lines: String = (0..crate::MAX_TASK_PATHS + 3)
+    let count = 53;
+    let lines: String = (0..count)
         .map(|at| format!(r#"{{"path": "/notes/{at}", "record": {invalid}}}"#) + "\n")
         .collect();
     open(&scenario).put_batch(&mut lines.as_bytes()).unwrap();
-    let text = task_text(&scenario, "board-record-invalid-lr-task-v1.md");
-    assert_eq!(
-        text.matches("\n- `").count(),
-        crate::MAX_TASK_PATHS,
-        "{text}"
+    let text = task_text(&scenario, INVALID_TASK);
+    let prose = &text[text.find("\n---\n").unwrap() + 5..];
+    let listed: Vec<&str> = prose
+        .lines()
+        .filter(|line| line.starts_with("- `"))
+        .collect();
+    assert_eq!(listed.len(), count, "{text}");
+    let expected = format!(
+        "\nBoard wrote these records although they fail `board::record::invalid`.\n\n{}\n\nTo fix each: ",
+        listed.join("\n")
     );
-    assert!(text.contains("\nand 3 more.\n"), "{text}");
+    assert!(prose.starts_with(&expected), "{prose}");
+    let fix = &prose[expected.len() - "To fix each: ".len()..];
+    assert_eq!(fix.lines().count(), 1, "{prose}");
+    assert!(fix.ends_with("every record listed is.\n"), "{prose}");
+    assert!(!prose.contains(" more."), "{prose}");
     put(&scenario, "/notes/more", invalid).unwrap();
-    let text = task_text(&scenario, "board-record-invalid-lr-task-v1.md");
-    assert!(text.contains("\nand 4 more.\n"), "{text}");
+    let more = task_text(&scenario, INVALID_TASK);
+    assert_eq!(without_entries(&more, "/notes/more"), text);
+}
+
+/// The text `after` holds in place of `before` when it is `before` with
+/// text put in at the start of one of its lines, or at its end after a
+/// line ending added to a last line that had none; `None` when `after`
+/// differs from `before` in any other way.
+fn inserted_line(before: &str, after: &str) -> Option<String> {
+    if !before.is_empty() && !before.ends_with('\n') {
+        let rest = after.strip_prefix(before)?.strip_prefix('\n')?;
+        return Some(rest.to_owned());
+    }
+    let added = after.len().checked_sub(before.len())?;
+    let same = (before.bytes().zip(after.bytes()))
+        .take_while(|(a, b)| a == b)
+        .count();
+    let at = before[..same].rfind('\n').map_or(0, |at| at + 1);
+    (after[..at] == before[..at] && after[at + added..] == before[at..])
+        .then(|| after[at..at + added].to_owned())
+}
+
+/// `text` without each entry line that lists `path`.
+fn without_entries(text: &str, path: &str) -> String {
+    let entry = format!("- `{path}`: ");
+    (text.split_inclusive('\n'))
+        .filter(|line| !line.starts_with(&entry))
+        .collect()
 }
 
 #[test]
@@ -793,27 +829,103 @@ fn a_warned_put_keeps_every_line_a_person_wrote_when_the_tasks_list_is_not_intac
     }
 }
 
+/// Each way a person can edit a task's list while keeping its shape: the
+/// middle of the "To fix each" line rewritten, an entry's message replaced
+/// with their own note, and an older list from another code's task quoted
+/// in a code fence above the list, holding a path that warns later; and
+/// the whole list replaced by a note with no line ending, so the entries
+/// go at the end, or by a code fence left open, so they go above it.
+fn shaped_edits() -> [(&'static str, Edit); 5] {
+    [
+        ("the list replaced by a note", |filed| {
+            let at = filed.find("\n---\n").unwrap() + 5;
+            format!("{}Sam took the list to the tracker.", &filed[..at])
+        }),
+        ("the list replaced by a code fence left open", |filed| {
+            let at = filed.find("\n---\n").unwrap() + 5;
+            format!("{}Sam's log:\n```\n- `/notes/b`: seen\n", &filed[..at])
+        }),
+        ("the To fix each line's middle rewritten", |filed| {
+            let start = filed.find("To fix each: ").unwrap() + "To fix each: ".len();
+            let end = filed.find("`board check <path>`").unwrap();
+            format!(
+                "{}ask Sam which schema is right, then put it again. {}",
+                &filed[..start],
+                &filed[end..]
+            )
+        }),
+        ("an entry's message replaced", |filed| {
+            let start = filed.find("- `/notes/a`: ").unwrap();
+            let end = start + filed[start..].find('\n').unwrap();
+            format!(
+                "{}- `/notes/a`: Sam is on it, see the thread.{}",
+                &filed[..start],
+                &filed[end..]
+            )
+        }),
+        ("an older list quoted in a code fence", |filed| {
+            let at = filed.find("\n---\n").unwrap() + 5;
+            format!(
+                "{}The list we had last week:\n\n```\nBoard wrote these records although they fail `board::record::unknown_type`.\n\n- `/notes/old`: no schema for lr/old/v1\n\nTo fix each: write the schema. `board check <path>` says whether a record is clean; mark this task done once every record listed is.\n```\n{}",
+                &filed[..at],
+                &filed[at..]
+            )
+        }),
+    ]
+}
+
 #[test]
-fn a_task_whose_list_is_not_intact_gets_one_fresh_list_that_repeated_warned_puts_leave_unchanged() {
+fn a_warned_put_appends_one_entry_line_and_keeps_every_byte_a_person_wrote() {
     let invalid = r#"{"$type": "lr/task/v1"}"#;
-    // A list a person left intact under a note above it is rewritten in
-    // place, not appended to.
-    let broken = broken_lists().into_iter();
-    for (case, edit) in broken.filter(|(case, _)| !case.starts_with("a note above")) {
-        let (scenario, edited) = edited_task(edit);
-        put(&scenario, "/notes/b", invalid).unwrap();
-        let appended = task_text(&scenario, INVALID_TASK);
-        assert!(appended.starts_with(&edited), "{case}: {appended}");
-        for _ in 0..3 {
-            put(&scenario, "/notes/b", invalid).unwrap();
-            assert_eq!(task_text(&scenario, INVALID_TASK), appended, "{case}");
-        }
-        put(&scenario, "/notes/c", invalid).unwrap();
+    let edits = shaped_edits().into_iter().chain(broken_lists());
+    let failed: Vec<String> = (edits.filter_map(|(case, edit)| {
+        appends_one_line(invalid, edit)
+            .err()
+            .map(|why| format!("{case}: {why}"))
+    }))
+    .collect();
+    assert_eq!(failed, [] as [String; 0]);
+}
+
+/// Whether warned puts into a task `edit` rewrote add one entry line for
+/// each path it does not list and leave every other byte as it was, and
+/// whether three rounds of the same puts then leave the task unchanged.
+fn appends_one_line(invalid: &str, edit: Edit) -> Result<(), String> {
+    let (scenario, edited) = edited_task(edit);
+    let mut before = edited;
+    for path in ["/notes/b", "/notes/old"] {
+        put(&scenario, path, invalid).unwrap();
         let text = task_text(&scenario, INVALID_TASK);
-        assert!(text.starts_with(&edited), "{case}: {text}");
-        assert_eq!(text.matches("- `/notes/c`: ").count(), 1, "{case}: {text}");
-        assert_eq!(text.matches("- `/notes/b`: ").count(), 1, "{case}: {text}");
+        let line = inserted_line(&before, &text).ok_or_else(|| {
+            format!("{path}: the task changed by more than one line:\n{before}\n=>\n{text}")
+        })?;
+        if !line.starts_with(&format!("- `{path}`: ")) || line.matches('\n').count() != 1 {
+            return Err(format!(
+                "{path}: the inserted text is not one entry: {line:?}"
+            ));
+        }
+        before = text;
     }
+    // A person who deleted the entry of `/notes/a` gets it back once;
+    // otherwise its entry, the person's words included, stays as it is.
+    put(&scenario, "/notes/a", invalid).unwrap();
+    let text = task_text(&scenario, INVALID_TASK);
+    if before.contains("\n- `/notes/a`: ") && text != before {
+        return Err(format!("/notes/a changed the task:\n{before}\n=>\n{text}"));
+    }
+    let before = text;
+    for _ in 0..3 {
+        for path in ["/notes/a", "/notes/b", "/notes/old"] {
+            put(&scenario, path, invalid).unwrap();
+            let text = task_text(&scenario, INVALID_TASK);
+            if text != before {
+                return Err(format!(
+                    "{path} again changed the task:\n{before}\n=>\n{text}"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]

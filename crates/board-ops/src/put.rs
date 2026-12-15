@@ -42,7 +42,7 @@ pub use report::{PutReport, Removed, Written};
 pub(crate) use schemas::Schemas;
 pub use trailer::PluginTrailer;
 pub(crate) use warn::{Filed, ShownThrough};
-pub use warn::{MAX_TASK_PATHS, TASK_TYPE, Warning};
+pub use warn::{TASK_TYPE, Warning};
 
 // owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
 /// What a put expects to find where it writes.

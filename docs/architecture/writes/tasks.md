@@ -4,9 +4,9 @@ Each warned write files one `tasks/task/v3` at
 `/tasks/board-<area>-<reason>-<type>.md` in the board it writes, in the same
 commit, when that board holds the `tasks/task/v3` schema. `<type>` is the
 record's type with `-` for `/`, or `untyped`. A later warned write of the
-same code and type adds its path, up to 50 with their messages, then "and N
-more", and opens the task again. The task's path passes every check a
-caller's path does. The task is left out, and the warning names none, when
+same code and type adds one line for its path, with no limit on how many
+paths a task lists, and opens the task again. The task's path passes every
+check a caller's path does. The task is left out, and the warning names none, when
 its file is not a task, differs only in case from a file HEAD holds or the
 write touches, or lies through a link outside the board or under `.board/`.
 A record whose new task path would hold a credential from its `$type` is
@@ -20,16 +20,23 @@ its path as a Markdown code span fenced by one more backtick than the
 path's longest run of them, so a path holding a backtick reads back whole
 and is listed once.
 
-A warned write rewrites a task's list only when the list is intact: its
-"Board wrote these records" line, then only blank lines, entries and an
-"and N more" line, then its "To fix each" line, each starting a line. When
-the task holds no intact list, such as after a person deletes or rewords
-the "To fix each" line or writes a note inside the list, the write appends
-one fresh list after the task's text, which later warned writes find and
-rewrite. Every other line, and every byte of the frontmatter but its
-`status` line, stays as the person wrote it: a task that is not open has
-its one `status` line replaced, or a `status` line added, and a task whose
-status cannot be set open that way, such as one written as a block, is left
-alone and the warning names no task. A put through a mount files the task
-whenever a direct put would, the same put made again included. Mark the
-task done once `board check` shows each path clean.
+A task is append only. Board writes its "Board wrote these records" line
+and its "To fix each" line once, when it creates the task, and never
+changes a line that is already there. A later warned write adds one entry
+line for each path that no entry lists in the exact form Board writes,
+outside any code fence; a path already listed adds nothing, so an entry
+keeps the message it was first written with even when its record later
+fails in another way. The new line goes after the paragraph that holds the
+last such entry, which ends at the first blank line, code fence or end of
+text below it, or at the end of the task when no entry is left, above a
+code fence left open there. It never
+goes between two lines of one paragraph or into a code fence, so every
+line a person wrote stays word for word and in its order, a note on an
+entry, a reworded "To fix each" line or a list quoted in a fence included.
+Every byte of the frontmatter but its `status` line stays as the person
+wrote it: a task that is not open has its one `status` line replaced, or a
+`status` line added, and a task whose status cannot be set open that way,
+such as one written as a block, is left alone and the warning names no
+task. A put through a mount files the task whenever a direct put would,
+the same put made again included. Mark the task done once `board check`
+shows each path clean.

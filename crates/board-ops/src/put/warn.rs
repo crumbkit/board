@@ -2,7 +2,7 @@
 //! and the task each such write files in the board it writes
 //! (docs/architecture/writes.md, Warnings).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use board_model::{
@@ -20,9 +20,6 @@ use crate::verdict::{Fault, SchemaFound};
 
 /// The type of the task a warned write files.
 pub const TASK_TYPE: &str = "tasks/task/v3";
-
-/// The most paths a filed task lists; it counts the rest.
-pub const MAX_TASK_PATHS: usize = 50;
 
 /// What a task a put files for its warnings is filed for.
 #[derive(Debug)]
@@ -403,145 +400,164 @@ pub(crate) fn task_path(code: Code, record_type: Option<&RecordType>) -> Option<
     format!("/tasks/{code}-{kind}.md").parse().ok()
 }
 
-/// The task's text: `held` with its status set open and its list of paths
-/// brought up to date, or a new task's. The list gains each of `listed`
-/// whose path it does not hold, up to [`MAX_TASK_PATHS`], then a count of
-/// the rest, and an entry it holds takes the newer message. Only an intact
-/// list ([`intact_list`]) is rewritten; when `held` has none, one fresh
-/// list is appended, so every line a person wrote stays word for word.
-/// `None` when `listed` is empty or `held`'s frontmatter cannot be set
-/// open by changing its `status` line alone.
+/// The task's text: a new task's, or `held` with its status set open and
+/// one entry line added for each of `listed` whose path no entry outside a
+/// code fence lists ([`appended`]). A task is append only: Board writes its
+/// heading and its "To fix each" line once, when it creates the task, and
+/// never changes a line that is already there, an entry's message
+/// included. `None` when `listed` is empty or `held`'s frontmatter cannot
+/// be set open by changing its `status` line alone.
 fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<String> {
     let (_, first) = listed.first()?;
-    let (block, prose) = match held {
-        Some(text) => {
-            let prose = frontmatter_prose(text)?;
-            (reopened(&text[..text.len() - prose.len()])?, prose)
-        }
-        None => (render_frontmatter(&new_task(first), ""), ""),
+    let Some(held) = held else {
+        let mut text = render_frontmatter(&new_task(first), "");
+        let _ = write!(text, "\n{LIST_START} `{}`.\n\n", first.code);
+        text.push_str(&entries(listed, &BTreeSet::new(), "\n"));
+        let hint = first.code.hint(&Fields {
+            path: None,
+            ..first.fields.clone()
+        });
+        let _ = writeln!(text, "\n{LIST_FIX}{}. {LIST_CLOSE}", escaped(&hint));
+        return Some(text);
     };
-    let (before, mut entries, mut more, after) = match intact_list(prose) {
-        Some(list) => (
-            prose[..list.start].to_owned(),
-            list.entries,
-            list.more,
-            &prose[list.end..],
-        ),
-        None => (appended_to(prose), Vec::new(), 0, ""),
-    };
-    for (path, warning) in listed {
-        let span = code_span(path.as_str());
-        let message = escaped(&warning.listed);
-        if let Some(entry) = entries.iter_mut().find(|(listed, _)| *listed == span) {
-            entry.1 = message;
-        } else if entries.len() < MAX_TASK_PATHS {
-            entries.push((span, message));
-        } else {
-            more += 1;
-        }
-    }
-    let mut text = block + &before;
-    let _ = write!(text, "{LIST_START} `{}`.\n\n", first.code);
-    for (span, message) in &entries {
-        let _ = writeln!(text, "- {span}: {}", escaped(message));
-    }
-    if more > 0 {
-        let _ = write!(text, "\nand {more} more.\n");
-    }
-    let hint = first.code.hint(&Fields {
-        path: None,
-        ..first.fields.clone()
-    });
-    let _ = writeln!(text, "\n{LIST_FIX}{}. {LIST_CLOSE}", escaped(&hint));
-    text.push_str(after);
+    let prose = frontmatter_prose(held)?;
+    let mut text = reopened(&held[..held.len() - prose.len()])?;
+    text.push_str(&appended(prose, listed));
     Some(text)
 }
 
-/// The line that starts a task's list of paths.
+/// The line that starts a new task's list of paths.
 const LIST_START: &str = "Board wrote these records although they fail";
 
-/// How the line that ends a task's list starts.
+/// How the line that ends a new task's list starts.
 const LIST_FIX: &str = "To fix each: ";
 
-/// How the line that ends a task's list ends.
+/// How the line that ends a new task's list ends.
 const LIST_CLOSE: &str = "`board check <path>` says whether a record is clean; mark this task done once every record listed is.";
 
-/// A task's list of paths as a warned write finds it: where it starts and
-/// ends in the task's prose, each entry's path as written and its message,
-/// and the count of the paths it leaves out.
-struct List {
-    start: usize,
-    end: usize,
-    entries: Vec<(String, String)>,
-    more: usize,
-}
-
-/// The first intact list in `prose`: a line that starts as
-/// [`LIST_START`] and names a code, then only blank lines, entries and an
-/// "and N more." line, then a line that starts with [`LIST_FIX`] and ends
-/// with [`LIST_CLOSE`]. A list a person has changed in any other way is
-/// not intact, and a warned write leaves it as it is.
-fn intact_list(prose: &str) -> Option<List> {
-    let mut lines = Vec::new();
-    let mut at = 0;
-    for line in prose.split_inclusive('\n') {
-        lines.push((
-            at,
-            line.len(),
-            line.trim_end_matches('\n').trim_end_matches('\r'),
-        ));
-        at += line.len();
-    }
-    'heading: for (index, &(start, _, heading)) in lines.iter().enumerate() {
-        let named = heading
-            .strip_prefix(LIST_START)
-            .and_then(|rest| rest.strip_prefix(" `"));
-        if !named.is_some_and(|rest| rest.ends_with("`.")) {
+/// One entry line, `` - <path as a code span>: <message> ``, for each of
+/// `listed` whose path's span is not in `held` or listed before it, each
+/// ending with `newline`.
+fn entries(listed: &[(LogicalPath, &Warning)], held: &BTreeSet<String>, newline: &str) -> String {
+    let mut seen = BTreeSet::new();
+    let mut text = String::new();
+    for (path, warning) in listed {
+        let span = code_span(path.as_str());
+        if held.contains(&span) || !seen.insert(span.clone()) {
             continue;
         }
-        let (mut entries, mut more) = (Vec::new(), 0);
-        for &(at, length, line) in &lines[index + 1..] {
-            if line.is_empty() {
-                continue;
-            }
-            if let Some(entry) = entry(line) {
-                entries.push(entry);
-            } else if let Some(count) = (line.strip_prefix("and "))
-                .and_then(|rest| rest.strip_suffix(" more."))
-                .and_then(|count| count.parse().ok())
-            {
-                more = count;
-            } else if line.starts_with(LIST_FIX) && line.ends_with(LIST_CLOSE) {
-                return Some(List {
-                    start,
-                    end: at + length,
-                    entries,
-                    more,
-                });
-            } else {
-                continue 'heading;
-            }
-        }
+        let _ = write!(text, "- {span}: {}{newline}", escaped(&warning.listed));
     }
-    None
+    text
 }
 
-/// `prose`, with no intact list, ready for one to be appended after a
-/// blank line.
-fn appended_to(prose: &str) -> String {
-    let mut before = prose.to_owned();
-    if !before.is_empty() && !before.ends_with('\n') {
-        before.push('\n');
+/// `prose`, a task's text below its frontmatter, with an entry line for
+/// each of `listed` that no entry outside a code fence lists by the same
+/// span. The lines go in whole after the paragraph that holds the last
+/// such entry, which is at the line before the first blank line, fence or
+/// end of text below it, or at the end of `prose` when it holds no entry,
+/// above a code fence `prose` leaves open there. So they never go between
+/// two lines of one paragraph or into a code fence a person wrote, and
+/// every byte of `prose` stays in its order.
+fn appended(prose: &str, listed: &[(LogicalPath, &Warning)]) -> String {
+    let (lines, unclosed) = task_lines(prose);
+    let held: BTreeSet<String> = (lines.iter())
+        .filter(|line| !line.fenced)
+        .filter_map(|line| Some(entry(line.text)?.0))
+        .collect();
+    let newline = if prose.contains("\r\n") { "\r\n" } else { "\n" };
+    let added = entries(listed, &held, newline);
+    if added.is_empty() {
+        return prose.to_owned();
     }
-    if !before.ends_with("\n\n") {
-        before.push('\n');
+    let last = (lines.iter()).rposition(|line| !line.fenced && entry(line.text).is_some());
+    let at = match last {
+        Some(last) => {
+            let paragraph = (lines[last..].iter())
+                .take_while(|line| !line.ends_paragraph())
+                .last();
+            paragraph.map_or(prose.len(), |line| line.end)
+        }
+        None => unclosed.unwrap_or(prose.len()),
+    };
+    let mut text = prose[..at].to_owned();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push_str(newline);
     }
-    before
+    text.push_str(&added);
+    text.push_str(&prose[at..]);
+    text
+}
+
+/// A line of a task's prose: its text with no line ending, the offset
+/// just past its line ending, and whether it opens, closes or lies inside
+/// a code fence.
+struct TaskLine<'t> {
+    text: &'t str,
+    end: usize,
+    fenced: bool,
+}
+
+impl TaskLine<'_> {
+    /// Whether this line is not part of the paragraph above it: a blank
+    /// line or a code fence's.
+    fn ends_paragraph(&self) -> bool {
+        self.fenced || self.text.trim().is_empty()
+    }
+}
+
+/// The lines of `prose`, each marked when it belongs to a fenced code
+/// block: from a line of three or more backticks or tildes, indented by
+/// at most three spaces, through the line that closes it with at least as
+/// many of the same character, or to the end of `prose`; and where the
+/// line that opens a fence `prose` leaves open starts.
+fn task_lines(prose: &str) -> (Vec<TaskLine<'_>>, Option<usize>) {
+    let mut lines = Vec::new();
+    let mut open: Option<(char, usize, usize)> = None;
+    let mut end = 0;
+    for line in prose.split_inclusive('\n') {
+        let start = end;
+        end += line.len();
+        let text = line.trim_end_matches('\n').trim_end_matches('\r');
+        let fence = fence(text);
+        let fenced = match (open, fence) {
+            (Some((mark, length, _)), Some((closing, run, rest)))
+                if closing == mark && run >= length && rest.trim().is_empty() =>
+            {
+                open = None;
+                true
+            }
+            (Some(_), _) => true,
+            (None, Some((mark, run, rest))) if mark == '~' || !rest.contains('`') => {
+                open = Some((mark, run, start));
+                true
+            }
+            (None, _) => false,
+        };
+        lines.push(TaskLine { text, end, fenced });
+    }
+    (lines, open.map(|(_, _, start)| start))
+}
+
+/// The fence `line` starts with, when it starts with one: its character,
+/// how many of it, and the rest of the line.
+fn fence(line: &str) -> Option<(char, usize, &str)> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    if indent > 3 {
+        return None;
+    }
+    let rest = &line[indent..];
+    let mark = rest
+        .chars()
+        .next()
+        .filter(|mark| matches!(mark, '`' | '~'))?;
+    let run = rest.len() - rest.trim_start_matches(mark).len();
+    (run >= 3).then(|| (mark, run, &rest[run..]))
 }
 
 /// The entry `line` holds, `` - <path as a code span>: <message> ``: the
 /// path's code span as written, and the message.
-fn entry(line: &str) -> Option<(String, String)> {
+fn entry(line: &str) -> Option<(String, &str)> {
     let rest = line.strip_prefix("- ")?;
     let fence = rest.len() - rest.trim_start_matches('`').len();
     if fence == 0 {
@@ -558,7 +574,7 @@ fn entry(line: &str) -> Option<(String, String)> {
         }
     }
     let message = rest[at..].strip_prefix(": ")?;
-    Some((rest[..at].to_owned(), message.to_owned()))
+    Some((rest[..at].to_owned(), message))
 }
 
 /// `path` as a Markdown code span that reads back as `path` whatever
