@@ -35,8 +35,10 @@ other record it concerns, such as a plan, a task or an answer.
    it as its own record, even while you write a change's plan; the plan can
    name it.
 
-       board -C <board> plans decide --refs <context> --decision '<what was chosen>' --why '<the reason>' --alternatives '<what was not chosen>' --session <your local_ id>
+       board -C <board> plans decide --refs <context> --decision '<what was chosen>' --why '<the reason>' --alternatives '<what was not chosen>'
 
+   Claude Code's session is named for you. Any other agent adds
+   `--program <program> --agent '<your name>'`.
    It writes `/decisions/<id>` and prints the path. Repeat `--alternatives`
    for each option not chosen and `--urls` for each web page, such as a pull
    request. Give `--decides` with the one record the decision decides, such
@@ -46,7 +48,7 @@ other record it concerns, such as a plan, a task or an answer.
 3. When the owner approves a change's plan in chat, record that with the
    owner's name as `--person` and their words, quoted, in `--why`:
 
-       board -C <board> plans decide --refs '/changes/<name>' --decides '<plan record>' --decision 'The owner approves the plan <plan record>.' --why 'Asked whether they approve the plan, the owner answered "<their words>".' --person '<the owner>' --session <your local_ id>
+       board -C <board> plans decide --refs '/changes/<name>' --decides '<plan record>' --decision 'The owner approves the plan <plan record>.' --why 'Asked whether they approve the plan, the owner answered "<their words>".' --person '<the owner>'
 
    Set `--person` only for a decision the owner made. Record the owner's
    reply to a question with `plans answer`, never as a decision.

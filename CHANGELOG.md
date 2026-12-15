@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `plans decide` takes `--agent`, and records a decision whose flags name
+  only a program and an agent's name, as `plans ask` does. With no session,
+  person or agent, it names the session that `BOARD_SESSION` or Claude Code
+  names, as `plans ask` does. When none is set, the `plans::ask::no_author`
+  and `plans::decide::no_author` refusals give the flags to add, such as
+  `--program claude-code --agent 'release checker'`.
 - `board foreign add` and `board.foreign` take a mounted repository, such
   as `/repos/<name>`, as a target, so `tasks add --context /repos/<name>`
   writes its task. The ref keeps the blob of the mount's pointer record, so
