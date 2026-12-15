@@ -319,7 +319,11 @@ impl Board {
     /// shown by its path and file with each span gitleaks finds a
     /// credential in as `*`, as its warnings show it. Only a task whose
     /// warnings' path was cut is read again.
-    pub(crate) fn show_tasks(&self, writes: &mut [Written], prepared: &[Prepared]) {
+    pub(crate) fn show_tasks<'p>(
+        &self,
+        writes: &mut [Written],
+        prepared: impl IntoIterator<Item = &'p Prepared>,
+    ) {
         for (written, item) in writes.iter_mut().zip(prepared) {
             let Some(filed) = &item.filed else { continue };
             if filed.shown == item.path.as_str() {

@@ -157,11 +157,8 @@ impl Board {
                     previous,
                 )
             });
-        // The tasks come before the refreshed schemas in `filed`, so the
-        // tasks are its first items.
-        let tasks = filed.iter().take_while(|item| item.filed.is_some()).count();
-        let filed = &filed[..tasks];
-        let beside = filed.iter().zip(written.filed).map(|(item, previous)| {
+        let tasks = filed_tasks(filed, written.filed);
+        let beside = tasks.iter().map(|&(item, previous)| {
             let shown = (mount.beneath(&item.path)).unwrap_or_else(|_| item.path.clone());
             (item, shown, &item.path, &item.target.path, previous)
         });
@@ -190,7 +187,10 @@ impl Board {
             });
         }
         // A task's path is shown as its warnings show it.
-        self.show_tasks(&mut writes[items.len()..], filed);
+        self.show_tasks(
+            &mut writes[items.len()..],
+            tasks.iter().map(|&(item, _)| item),
+        );
         // A `--bulk` reason the trailer cannot hold is left off the commit,
         // and its warning goes on the first write, as in a put made there.
         if let (Some(warning), Some(first)) = (&mounted.writing.bulk_warning, writes.first_mut()) {
@@ -319,6 +319,19 @@ impl Board {
     }
 }
 
+/// Each task among `filed`, the items the mounted board wrote beside the
+/// records, with the blob it replaced from `previous`, which pairs with
+/// `filed` by position. An item is a task when it was filed for warnings,
+/// wherever it sits among the refreshed schemas.
+fn filed_tasks(
+    filed: &[Prepared],
+    previous: Vec<Option<ObjectId>>,
+) -> Vec<(&Prepared, Option<ObjectId>)> {
+    (filed.iter().zip(previous))
+        .filter(|(item, _)| item.filed.is_some())
+        .collect()
+}
+
 /// The crossing of each batch line in `numbers`, in their order.
 fn by_number<'a>(crossings: &'a [Crossing], numbers: &[usize]) -> Vec<&'a Crossing> {
     let by_number: HashMap<usize, &Crossing> = (crossings.iter())
@@ -335,4 +348,71 @@ fn refused(path: &LogicalPath, mount: &LogicalPath, why: Through) -> PutError {
         why: Box::new(why),
         inside: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use board_model::{Location, Object, ObjectId, Source};
+    use board_tree::Target;
+    use serde_json::Value;
+
+    use super::filed_tasks;
+    use crate::put::{Drops, Expect, Filed, Prepared};
+    use crate::verdict::Admitted;
+
+    /// An item the mounted board wrote at `path`, a task when `task`.
+    fn item(path: &str, task: bool) -> Prepared {
+        let blob = ObjectId::from_hex(&"ab".repeat(20)).unwrap();
+        Prepared {
+            path: path.parse().unwrap(),
+            expect: Expect::Any,
+            canonical: Vec::new(),
+            target: Target {
+                path: path.trim_start_matches('/').to_owned(),
+                location: Location {
+                    board: board_model::Board {
+                        repository: PathBuf::from("/mounted"),
+                        source: Source::Commit(blob),
+                    },
+                    path: path.trim_start_matches('/').to_owned(),
+                    object: Object::Blob(blob),
+                    pointers: Vec::new(),
+                    follow: None,
+                },
+            },
+            admitted: Admitted {
+                value: Value::Null,
+                pointer: false,
+                references: Vec::new(),
+            },
+            drops: Drops::default(),
+            warnings: Vec::new(),
+            filed: task.then(|| Filed {
+                shown: path.to_owned(),
+            }),
+        }
+    }
+
+    #[test]
+    fn the_tasks_a_mounted_put_filed_are_its_tasks_in_whatever_order_it_wrote_them() {
+        let filed = [
+            item("/.board/types/lr/schema/v1.schema.json", false),
+            item("/tasks/a.md", true),
+            item("/types/other.schema.json", false),
+            item("/tasks/b.md", true),
+        ];
+        let previous = [
+            None,
+            Some(ObjectId::from_hex(&"cd".repeat(20)).unwrap()),
+            None,
+            None,
+        ];
+        let tasks = filed_tasks(&filed, previous.to_vec());
+        let shown: Vec<_> = (tasks.iter())
+            .map(|(item, previous)| (item.path.as_str(), *previous))
+            .collect();
+        assert_eq!(shown, [("/tasks/a.md", previous[1]), ("/tasks/b.md", None)]);
+    }
 }
