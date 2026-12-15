@@ -647,7 +647,7 @@ fn a_limited_check_lists_degraded_entries_and_counts_every_entry_checked() {
     assert_eq!(output.code, 1);
     assert_eq!(
         text(&output.stdout),
-        "9 entries checked, 2 degraded\ndegraded board::json::parse /zz/bad \
+        "9 entries checked, 2 degraded: /zz 2\ndegraded board::json::parse /zz/bad \
          is invalid: json does not parse: EOF while parsing an object at line 1 column 1\n"
     );
     let stderr = text(&output.stderr);
@@ -656,7 +656,10 @@ fn a_limited_check_lists_degraded_entries_and_counts_every_entry_checked() {
         scenario.workdir(),
         &["check", "--limit", "1", "--json"],
     ));
-    assert_eq!(report["summary"], json!({"checked": 9, "degraded": 2}));
+    assert_eq!(
+        report["summary"],
+        json!({"checked": 9, "degraded": 2, "folders": {"/zz": 2}})
+    );
     assert_eq!(report["total"], 2);
     assert_eq!(report["data"].as_array().unwrap().len(), 1);
     assert_eq!(report["data"][0]["path"], "zz/bad.json");
@@ -731,7 +734,13 @@ fn a_limited_check_prints_the_first_entries_of_the_whole_listing() {
         let limit = shown.to_string();
         let cut = check(&["--limit", &limit]);
         assert_eq!(cut.code, 1, "--limit {limit}");
-        let mut expected = vec![summary.clone()];
+        // The cut leaves one degraded entry out, so the summary names the folders.
+        let heading = if shown < entries.len() {
+            format!("{summary}: /notes 1, /zz 1")
+        } else {
+            summary.clone()
+        };
+        let mut expected = vec![heading];
         expected.extend_from_slice(&entries[..shown]);
         let printed: Vec<String> = text(&cut.stdout).lines().map(str::to_owned).collect();
         assert_eq!(printed, expected, "--limit {limit}");

@@ -254,7 +254,10 @@ fn check_lists_only_the_degraded_entry_by_default_and_every_entry_with_healthy()
          is invalid: json does not parse: EOF while parsing an object at line 1 column 1\n"
     );
     let report = json(&board_in(scenario.workdir(), &["check", "--json"]));
-    assert_eq!(report["summary"], json!({"checked": 5, "degraded": 1}));
+    assert_eq!(
+        report["summary"],
+        json!({"checked": 5, "degraded": 1, "folders": {"/": 1}})
+    );
     assert_eq!(
         (report["total"].clone(), report["truncated"].clone()),
         (json!(1), json!(false))
@@ -322,7 +325,10 @@ fn check_all_pages_every_degraded_entry_and_with_healthy_every_entry() {
         (first["total"].clone(), first["truncated"].clone()),
         (json!(6), json!(true))
     );
-    assert_eq!(first["summary"], json!({"checked": 6, "degraded": 2}));
+    assert_eq!(
+        first["summary"],
+        json!({"checked": 6, "degraded": 2, "folders": {"/": 2}})
+    );
 }
 
 /// The row declares the columns a table shows, so flightdeck shows where an
