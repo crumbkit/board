@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::Asker;
 use crate::Board;
 use crate::gitleaks::Gitleaks;
-use crate::put::credential::{could_hold, held_span, line_pointers};
+use crate::put::credential::{held_span, line_pointers};
 use crate::put::{Credentials, Expect, PutError, PutReport};
 
 const CONFIG: &str = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
@@ -124,34 +124,6 @@ fn holds(haystack: &[u8], needle: &str) -> bool {
     haystack
         .windows(needle.len())
         .any(|window| window == needle.as_bytes())
-}
-
-#[test]
-fn the_prefilter_passes_known_prefixes_mixed_runs_and_passworded_urls_and_skips_ids_and_times() {
-    let token = secret();
-    for line in [
-        format!("  \"token\": \"{token}\","),
-        "-----BEGIN OPENSSH PRIVATE KEY-----".to_owned(),
-        "aws = AKIAZZZZZZZZZZZZZZZZ".to_owned(),
-        "postgres://admin:hunter2@db.internal/app".to_owned(),
-        // Built from pieces, so no file holds a value gitleaks flags.
-        ["key: Zx81kPq0", "LmN3vB7cRt5wYa"].concat(),
-    ] {
-        assert!(could_hold(&line), "{line}");
-    }
-    for line in [
-        "the api token is stored in the keychain",
-        "  \"blob\": \"0123456789abcdef0123456789abcdef01234567\",",
-        "commit 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        "  \"asked\": \"20261129T031539323474Z\",",
-        "/repos/board/crates/board-ops/src/put/credential.rs",
-        "a task-runner and a disk-bound job",
-        "https://example.com/path:with@colon",
-        "  \"additionalProperties\": false,",
-        "  \"id\": \"0123456789abcdefghjkmnpqrs\",",
-    ] {
-        assert!(!could_hold(line), "{line}");
-    }
 }
 
 #[test]
@@ -485,10 +457,9 @@ fn short_key() -> String {
 #[test]
 fn a_short_key_gitleaks_flags_shows_as_a_star_in_the_refusal() {
     let (scenario, key) = (board(), short_key());
-    assert!(key.len() < 20 && !could_hold(&key), "{key}");
+    assert!(key.len() < 20, "{key}");
     let mut devices = serde_json::Map::new();
     devices.insert(key.clone(), json!("laptop"));
-    // A value the prefilter passes, so gitleaks runs.
     let run = format!("{}12345", secret()[4..24].to_owned());
     let record = json!({"$type": "lr/note/v1", "devices": devices, "note": run}).to_string();
     let error = put(&scanned(&scenario), "/notes/a", &record).unwrap_err();
@@ -614,6 +585,7 @@ fn a_token_in_a_new_path_is_refused_with_a_hint_to_remove_it_from_the_path() {
 }
 
 mod echo;
+mod fallback;
 mod fragments;
 mod shapes;
 mod sniffed;

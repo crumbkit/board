@@ -1,0 +1,285 @@
+//! When gitleaks cannot finish a redaction scan, because it runs past its
+//! deadline, is missing, or has no scratch folder to scan in, no caller of
+//! the masker shows a credential: a put refusal raised before the write
+//! is refused as unscanned, and a dropped field's pointer and a run's
+//! output show each text as `*`. Each test runs every shape of
+//! `board_scenario::credentials::shapes()`, and its twin runs the real
+//! gitleaks, which keeps the refusal's own code and quotes a plain value.
+
+use std::time::Duration;
+
+use board_model::Code;
+use board_scenario::{Item, Scenario, credentials::shapes};
+use serde_json::json;
+
+use super::{CONFIG, credentials, gitleaks, put, shown};
+use crate::Board;
+use crate::put::{Credentials, PutError, Schemas};
+use crate::tests::open;
+
+/// A closed type with an enum, so its refusal quotes the value it refuses,
+/// and drops every other field from a board that drops unnamed fields.
+const PROBE_SCHEMA: &str = r#"{
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+        "$type": {"const": "lr/probe/v1"},
+        "kind": {"enum": ["a", "b"]}
+    }
+}"#;
+
+fn probing() -> Scenario {
+    let scenario = Scenario::new();
+    scenario
+        .write(".board/board.json", Item::File(CONFIG))
+        .write(
+            ".board/types/lr/probe/v1.schema.json",
+            Item::File(PROBE_SCHEMA),
+        );
+    scenario
+}
+
+/// Every shape, one after another on one line.
+fn every_shape() -> String {
+    (shapes().into_iter())
+        .map(|(_, value)| value)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The shape `shown` holds, if any, by name.
+fn held(shown: &str, values: &[(&'static str, String)]) -> Option<&'static str> {
+    (values.iter())
+        .find(|(_, value)| shown.contains(value.as_str()))
+        .map(|(name, _)| *name)
+}
+
+/// A gitleaks that answers `version` and then sleeps past every deadline
+/// these tests give it.
+const SLOW: &str = concat!(
+    "#!/bin/sh\n",
+    "case \"$1\" in version) echo 8.30.1; exit 0 ;; esac\n",
+    "sleep 5\n",
+);
+
+/// The scans that cannot finish, by name, and the folder that holds their
+/// programs: a gitleaks that sleeps past a 1 s deadline, a program that is
+/// not there, and a real gitleaks whose scratch folder cannot be made,
+/// because a file holds its place.
+fn failing(scenario: &Scenario) -> (Scenario, Vec<(&'static str, Credentials)>) {
+    let fake = Scenario::new();
+    fake.write("gitleaks", Item::Executable(SLOW)).write(
+        "blocked",
+        Item::File("a file where the scratch folder goes"),
+    );
+    let program = fake.workdir().join("gitleaks");
+    let blocked = fake.workdir().join("blocked");
+    let missing = fake.workdir().join("absent/gitleaks");
+    let failures = vec![
+        (
+            "slow",
+            credentials(
+                scenario,
+                program.to_string_lossy().into_owned(),
+                Duration::from_secs(1),
+            ),
+        ),
+        (
+            "missing",
+            credentials(
+                scenario,
+                missing.to_string_lossy().into_owned(),
+                Duration::from_secs(30),
+            ),
+        ),
+        (
+            "unwritable",
+            Credentials {
+                gitleaks: crate::gitleaks::Gitleaks::new(
+                    gitleaks(),
+                    Vec::new(),
+                    blocked.join("state"),
+                    Duration::from_secs(30),
+                ),
+            },
+        ),
+    ];
+    (fake, failures)
+}
+
+fn scanning(scenario: &Scenario, credentials: Credentials) -> Board {
+    let mut board = open(scenario);
+    board.scan_with(credentials);
+    board
+}
+
+fn probe(kind: &str) -> String {
+    json!({"$type": "lr/probe/v1", "kind": kind}).to_string()
+}
+
+/// A schema refusal that quotes every shape, from a board that scans
+/// nothing, for `echoless` to show.
+fn quoting_every_shape(scenario: &Scenario) -> PutError {
+    let error = put(&open(scenario), "/notes/p", &probe(&every_shape())).unwrap_err();
+    assert_eq!(error.code(), Code::RecordInvalid, "{error}");
+    error
+}
+
+#[test]
+fn a_refusal_that_quotes_every_shape_is_refused_as_unscanned_when_the_scan_fails_and_its_twin_keeps_its_code()
+ {
+    let (scenario, values) = (probing(), shapes());
+    let (_fake, failures) = failing(&scenario);
+    for (failure, credentials) in failures {
+        let error = scanning(&scenario, credentials).echoless(quoting_every_shape(&scenario));
+        let shown = shown(&error);
+        let PutError::Unscanned { why } = &error else {
+            panic!("{failure}: {shown}");
+        };
+        let reason = match failure {
+            "slow" => "ran past its deadline",
+            "missing" => "no gitleaks is installed",
+            _ => "could not make a scratch folder",
+        };
+        assert!(why.contains(reason), "{failure}: {why}");
+        assert_eq!(held(&shown, &values), None, "{failure}: {shown}");
+        assert_eq!(held(&format!("{error:?}"), &values), None, "{failure}");
+    }
+    let board = scanning(
+        &scenario,
+        credentials(&scenario, gitleaks(), Duration::from_secs(30)),
+    );
+    let error = board.echoless(quoting_every_shape(&scenario));
+    assert_eq!(error.code(), Code::RecordInvalid, "{error}");
+    let plain =
+        board.echoless(put(&open(&scenario), "/notes/p", &probe("plain7value")).unwrap_err());
+    assert_eq!(plain.code(), Code::RecordInvalid, "{plain}");
+    assert!(shown(&plain).contains("plain7value"), "{}", shown(&plain));
+    assert!(!scenario.workdir().join("notes").exists());
+}
+
+/// A batch whose every line names a path that does not parse, with a
+/// shape in it, so the batch is refused as it is read, before any scan.
+fn unparsed_batch(values: &[(&'static str, String)]) -> String {
+    let mut batch = String::new();
+    for (_, value) in values {
+        let line = json!({"path": format!("/notes//{value}"), "record": {"$type": "lr/probe/v1"}});
+        batch.push_str(&line.to_string());
+        batch.push('\n');
+    }
+    batch
+}
+
+#[test]
+fn a_batch_whose_lines_quote_every_shape_is_refused_as_unscanned_when_the_scan_fails_and_its_twin_keeps_its_code()
+ {
+    let (scenario, values) = (probing(), shapes());
+    let batch = unparsed_batch(&values);
+    let (_fake, failures) = failing(&scenario);
+    for (failure, credentials) in failures {
+        let board = scanning(&scenario, credentials);
+        let error = board.put_batch(&mut batch.as_bytes()).unwrap_err();
+        let shown = shown(&error);
+        assert_eq!(error.code(), Code::PutUnscanned, "{failure}: {shown}");
+        assert_eq!(held(&shown, &values), None, "{failure}: {shown}");
+        assert_eq!(held(&format!("{error:?}"), &values), None, "{failure}");
+    }
+    let board = scanning(
+        &scenario,
+        credentials(&scenario, gitleaks(), Duration::from_secs(30)),
+    );
+    let error = board.put_batch(&mut batch.as_bytes()).unwrap_err();
+    assert_eq!(error.code(), Code::PutInvalid, "{error}");
+    let plain = unparsed_batch(&[("plain", "plain7value".to_owned())]);
+    let error = board.put_batch(&mut plain.as_bytes()).unwrap_err();
+    assert_eq!(error.code(), Code::PutInvalid, "{error}");
+    assert!(shown(&error).contains("plain7value"), "{}", shown(&error));
+}
+
+/// The pointer of each field `board` drops from a probe whose keys are
+/// every shape and `extra`.
+fn dropped_pointers(board: &Board, values: &[(&'static str, String)]) -> Vec<String> {
+    let mut record = json!({"$type": "lr/probe/v1", "extra": 1});
+    for (_, value) in values {
+        record[value.as_str()] = json!(1);
+    }
+    let bytes = record.to_string().into_bytes();
+    let mut applied = board.dropped(&mut Schemas::default(), &bytes);
+    let mut pointers = Vec::new();
+    applied.pointers(&mut |pointer| pointers.push(pointer.clone()));
+    pointers.sort();
+    pointers
+}
+
+#[test]
+fn a_dropped_field_named_by_any_shape_shows_as_a_star_when_the_scan_fails_and_its_twin_keeps_a_plain_name()
+ {
+    let (scenario, values) = (probing(), shapes());
+    let (_fake, failures) = failing(&scenario);
+    for (failure, credentials) in failures {
+        let mut board = scanning(&scenario, credentials);
+        board.drop_unnamed_fields();
+        let pointers = dropped_pointers(&board, &values);
+        assert_eq!(pointers.len(), values.len() + 1, "{failure}: {pointers:?}");
+        assert!(
+            pointers.iter().all(|pointer| pointer == "*"),
+            "{failure}: {pointers:?}"
+        );
+    }
+    let mut board = scanning(
+        &scenario,
+        credentials(&scenario, gitleaks(), Duration::from_secs(30)),
+    );
+    board.drop_unnamed_fields();
+    let pointers = dropped_pointers(&board, &[("plain", "plain7name".to_owned())]);
+    assert_eq!(pointers, ["/extra", "/plain7name"]);
+}
+
+/// What a run printed that quotes every shape: text on stderr, and a JSON
+/// document on stdout with each shape as a value and as a key.
+fn printed(values: &[(&'static str, String)]) -> (Vec<u8>, Vec<u8>) {
+    let mut document = serde_json::Map::new();
+    for (at, (_, value)) in values.iter().enumerate() {
+        document.insert(format!("value{at}"), json!(value));
+        document.insert(value.clone(), json!(at));
+    }
+    let stdout = serde_json::to_vec_pretty(&document).unwrap();
+    let stderr = format!("error: the value {} is refused\n", every_shape()).into_bytes();
+    (stdout, stderr)
+}
+
+#[test]
+fn a_runs_output_that_quotes_every_shape_shows_each_text_as_a_star_when_the_scan_fails_and_its_twin_is_kept_byte_for_byte()
+ {
+    let (scenario, values) = (probing(), shapes());
+    let (_fake, failures) = failing(&scenario);
+    for (failure, credentials) in failures {
+        let (mut stdout, mut stderr) = printed(&values);
+        crate::shown_output(&credentials.gitleaks, &mut [&mut stdout, &mut stderr]);
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&stdout),
+            String::from_utf8_lossy(&stderr)
+        );
+        assert_eq!(held(&shown, &values), None, "{failure}: {shown}");
+        assert_eq!(String::from_utf8_lossy(&stderr), "*", "{failure}");
+        let document: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+        // Every key and string is `*`, so the keys fold into one.
+        let keys: Vec<&String> = document.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["*"], "{failure}");
+        assert!(
+            credentials
+                .gitleaks
+                .redact(&mut [String::from("x")])
+                .is_err()
+        );
+    }
+    let plain = credentials(&scenario, gitleaks(), Duration::from_secs(30));
+    let (mut stdout, mut stderr) = (
+        b"{\n  \"value\": \"plain7value\"\n}\n".to_vec(),
+        b"error: the value plain7value is refused\n".to_vec(),
+    );
+    let before = (stdout.clone(), stderr.clone());
+    crate::shown_output(&plain.gitleaks, &mut [&mut stdout, &mut stderr]);
+    assert_eq!((stdout, stderr), before);
+}
