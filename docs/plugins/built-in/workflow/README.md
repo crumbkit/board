@@ -42,6 +42,12 @@ what each records and offers.
   their schemas byte for byte, which
   `crates/board-cli/src/tests/built_in/workflow.rs` checks against digests
   taken before the Rust plugins were removed.
+- A call of a capability that `changes` or `github` offered before 0.2.0 and
+  the plugin does not, such as `github.push` or `changes.approve`, is
+  refused with `board::plugin::no_capability`. The message says it was
+  removed in release 0.2.0, and the hint says what replaces it, such as
+  `git push` or `gh pr create`, or that nothing does. The plugin's
+  `removed` list in `plugin.json` holds the table.
 
 ## Rules
 

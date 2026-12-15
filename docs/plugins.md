@@ -88,7 +88,8 @@ They accept a manifest with no `run`, as each built-in plugin has;
 installing a plugin refuses it.
 `version` is `MAJOR.MINOR.PATCH` in digits. The optional `alias` is one
 word of lowercase ASCII letters, described under Plugin commands, as are the
-optional `former_names` of a renamed plugin. The optional `check` names
+optional `former_names` of a renamed plugin and its `removed` capabilities.
+The optional `check` names
 the capability `board check` calls, described under Checks. The schemas
 compile under a mounted board's rules. Breaking any of these is
 `board::plugin::bad_manifest`.

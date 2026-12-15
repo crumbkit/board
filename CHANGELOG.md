@@ -26,6 +26,15 @@
   size limit still apply, and `.board/` and paths through a mount are
   refused. A board can refuse `--as-is` with a `refuse` entry for
   `board::put::unchecked`.
+- A call of a capability that the former plugin names `changes` and `github`
+  offered before 0.2.0 and that the `workflow` plugin does not offer, such as
+  `github.push`, `github.pr-create`, `github.issue-create`, `github.ref` or
+  `changes.round`, is still refused with `board::plugin::no_capability`.
+  The message now says the capability was removed in release 0.2.0, and the
+  hint says what replaces it: plain `git push`, the forge's own CLI such as
+  `gh pr create`, the boundary plugin's example hook and wrapper,
+  `board workflow next`, `board workflow list`, `board plans ask`, or that
+  nothing does. A plugin manifest can list such capabilities in `removed`.
 - The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
   decision only on a board that mounts its repository. The session's board
   takes it when it mounts the repository. Otherwise the mod reads the boards

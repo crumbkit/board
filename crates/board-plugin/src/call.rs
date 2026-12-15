@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use crate::choose::Chosen;
 use crate::installed::DiscoveryError;
-use crate::manifest::{Manifest, ManifestError, VariableName};
+use crate::manifest::{Manifest, ManifestError, Removed, VariableName};
 use crate::process::{self, Limits, Scope, Spawned, Stopped};
 use crate::protocol::{self, BadOutput, CALL_RESULT_TYPE, PluginFailure, RawCallResult, Reply};
 
@@ -546,6 +546,16 @@ pub enum CallError {
         offered: Vec<CapabilityName>,
     },
     #[error(
+        "{}.{capability} was removed in release {}; plugin {plugin} has no capability {capability}",
+        gone.former, gone.release
+    )]
+    Removed {
+        plugin: PluginName,
+        capability: CapabilityName,
+        gone: Box<Removed>,
+        offered: Vec<CapabilityName>,
+    },
+    #[error(
         "no installed plugin offers capability {capability}{}",
         nearest.as_ref().map_or_else(String::new, |nearest| format!("; the nearest is {nearest}"))
     )]
@@ -656,6 +666,18 @@ impl CallError {
     /// plugin's own refusal keeps its code and fields, with `plugin` and
     /// `stderr` added, and the plugin's own hint when it gave one.
     pub fn refusal(&self) -> Refusal {
+        let refusal = self.refused();
+        match self {
+            // A removed capability's manifest says what replaces it.
+            Self::Removed { gone, .. } => Refusal {
+                hint: Some(gone.instead.clone()),
+                ..refusal
+            },
+            _ => refusal,
+        }
+    }
+
+    fn refused(&self) -> Refusal {
         let stderr = self.stderr();
         let (mut extra, mut first, mut at) = (Map::new(), None, None);
         let (mut faults, mut lines) = (Vec::new(), None);
@@ -683,6 +705,12 @@ impl CallError {
                 plugin,
                 capability,
                 offered,
+            }
+            | Self::Removed {
+                plugin,
+                capability,
+                offered,
+                ..
             } => {
                 extra.insert("offered".to_owned(), json!(offered));
                 (Code::PluginNoCapability, Some(plugin), Some(capability))
