@@ -557,9 +557,44 @@ fn random(alphabet: &[u8], count: u64) -> String {
 }
 
 /// An AWS access key that gitleaks's aws-access-token rule flags, made for
-/// this run.
+/// this run. The rule drops a key whose entropy is 3 or less, which about
+/// one random key in 5,000 has, so such a key is drawn again.
 fn aws_key() -> String {
-    format!("AKIA{}", random(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 16))
+    loop {
+        let key = format!("AKIA{}", random(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 16));
+        if entropy(&key) > 3.0 {
+            return key;
+        }
+    }
+}
+
+/// The Shannon entropy of `text` in bits per character, as gitleaks
+/// computes it over a rule's match: each character's share of the text.
+fn entropy(text: &str) -> f64 {
+    let mut counts = std::collections::BTreeMap::<char, u32>::new();
+    text.chars()
+        .for_each(|c| *counts.entry(c).or_default() += 1);
+    let total = f64::from(u32::try_from(text.chars().count()).unwrap());
+    counts
+        .values()
+        .map(|&count| {
+            let share = f64::from(count) / total;
+            -share * share.log2()
+        })
+        .sum()
+}
+
+/// gitleaks's aws-access-token rule drops a key whose entropy is 3 or
+/// less, such as `AKIAKEAMIDJ6BQDDAAAI` at 2.97, so every key `aws_key`
+/// draws is above 3.
+#[test]
+fn every_drawn_aws_key_has_the_entropy_gitleaks_flags() {
+    assert!(entropy("AKIAKEAMIDJ6BQDDAAAI") <= 3.0);
+    assert!(entropy("AKIALVBYNKBKKZKZKLLL") <= 3.0);
+    for _ in 0..100_000 {
+        let key = aws_key();
+        assert!(entropy(&key) > 3.0, "{key} has entropy {}", entropy(&key));
+    }
 }
 
 /// A value that gitleaks's generic-api-key rule flags after a word such
