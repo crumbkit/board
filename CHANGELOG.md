@@ -9,7 +9,7 @@
   writes is refused with `board::put::unscanned` instead. Run the command
   again once gitleaks works to see the original refusal.
 - A failed run whose output Board cannot scan for credentials now says why
-  and how to fix it, in place of printing each text as `*`.
+  and how to fix it.
 
 ## 0.2.0 (2026-12-10)
 
