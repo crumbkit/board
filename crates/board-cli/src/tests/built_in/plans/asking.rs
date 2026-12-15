@@ -142,7 +142,7 @@ fn ask_names_the_callers_session_when_no_flag_names_an_author_and_is_refused_wit
     assert_eq!(refused.code, 1);
     let refusal = json(&refused);
     assert_eq!(refusal["code"], "plans::ask::no_author", "{refusal}");
-    for flag in ["--session", "--person", "--program", "--agent"] {
+    for flag in ["--session", "--person", "--program claude-code --agent"] {
         assert!(
             refusal["recovery"].to_string().contains(flag),
             "{flag}: {refusal}"

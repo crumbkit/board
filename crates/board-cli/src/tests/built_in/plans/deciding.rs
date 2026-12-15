@@ -79,7 +79,7 @@ fn a_repeat_of_the_same_call_writes_a_second_decision() {
 }
 
 #[test]
-fn decide_reads_its_input_on_stdin_and_refuses_one_with_no_session_or_person() {
+fn decide_reads_its_input_on_stdin_and_refuses_one_with_no_session_person_or_agent() {
     let board = board();
     board.write("projects/a.md", "# A\n");
     let mut input = json!({"decision": "Ship it.", "why": "It is ready.",
@@ -87,10 +87,40 @@ fn decide_reads_its_input_on_stdin_and_refuses_one_with_no_session_or_person() {
     let refused = board.run_with(&["--json", "plans", "decide"], &input.to_string());
     let refusal = json(&refused);
     assert_eq!(refusal["code"], "plans::decide::no_author", "{refusal}");
+    assert!(
+        (refusal["recovery"].to_string()).contains("--program claude-code --agent"),
+        "{refusal}"
+    );
     assert!(!board.board.workdir().join("decisions").exists());
     input["person"] = json!("pat");
     let written = board.run_with(&["--json", "plans", "decide"], &input.to_string());
     assert_eq!(written.code, 0, "{}", text(&written.stdout));
+}
+
+#[test]
+fn decide_names_an_agent_by_program_and_name_else_the_session_the_environment_names() {
+    let board = board();
+    board.write("projects/a.md", "# A\n");
+    let flags = [
+        &DECIDING[..],
+        &["--refs", "/projects/a", "--program", "codex"],
+    ]
+    .concat();
+    let named = [&flags[..], &["--agent", "release checker"]].concat();
+    let decided = board.call("plans.decide", &named);
+    assert_eq!(
+        stored(&board, decided["path"].as_str().unwrap())["by"],
+        json!({"program": "codex", "agent": "release checker"})
+    );
+    let arguments = [&["--json", "call", "plans.decide"][..], &flags].concat();
+    let session = [("BOARD_SESSION", "local_5e55")];
+    let written = board.run_inheriting(&arguments, "", &session);
+    assert_eq!(written.code, 0, "{}", text(&written.stdout));
+    let output = json(&written)["data"]["output"].clone();
+    assert_eq!(
+        stored(&board, output["path"].as_str().unwrap())["by"],
+        json!({"session": "local_5e55", "program": "codex"})
+    );
 }
 
 #[test]

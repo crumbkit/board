@@ -12,7 +12,7 @@ load("answer.star", "put_unanswered")
 load("digest.star", "first", "readable")
 load("match.star", "answered", "asking", "beyond", "newest", "settling")
 load("read.star", "ACTOR", "answers", "base", "concerns", "part", "questions", "subjects", "unanswered")
-load("write.star", "author", "new", "resolved")
+load("write.star", "NO_AUTHOR", "author", "new", "resolved")
 
 # The inputs a question stores under their own names.
 STORED = ["recommendation", "why", "blocks", "blocked_work", "note", "context_path"]
@@ -43,7 +43,7 @@ def asker(input):
         refuse(
             "plans::ask::no_author",
             "the question names no author, so its answer could reach no one",
-            "give --session with your local_ id, --person, or --program and --agent, or set BOARD_SESSION",
+            NO_AUTHOR,
         )
     return {"session": session}
 
