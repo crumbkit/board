@@ -6,6 +6,7 @@ missing  boundary        skills/boundary
 missing  evals           skills/evals
 missing  handoff         skills/handoff
 missing  lint            skills/lint
+missing  loops           skills/loops
 missing  plans           skills/plans
 missing  projects        skills/projects
 missing  prompts         skills/prompts

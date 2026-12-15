@@ -1,0 +1,132 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`loops/run/v1`: one run of a loop, at `/loops/<name>/runs/<id>.json`\nfor every loop of that name, whatever its cadence. It names the loop\nfile it followed and the git blob of the version it read, who ran it,\nwhen, how it ended, and every record it created or changed.",
+  "if": {
+    "properties": {
+      "outcome": {
+        "enum": [
+          "partial",
+          "skipped"
+        ]
+      }
+    },
+    "required": [
+      "outcome"
+    ]
+  },
+  "properties": {
+    "$type": {
+      "const": "loops/run/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who ran the loop."
+    },
+    "changed": {
+      "description": "Each existing record the run changed, such as a task it closed.",
+      "items": {
+        "format": "board-ref",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "created": {
+      "description": "Each record the run created, such as a run of a suite, a task, a\nnote or a decision.",
+      "items": {
+        "format": "board-ref",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "finished": {
+      "description": "When the run finished, in UTC.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "loop": {
+      "description": "The loop file the run followed, such as /loops/review/weekly.md.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": "loops/loop/v1"
+    },
+    "loop_blob": {
+      "description": "The git blob of the loop file the run read, as `board loops show`\nand `board get --json` give it.",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "type": "string"
+    },
+    "note": {
+      "description": "Why the run was partial or skipped.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "outcome": {
+      "description": "How the run ended: `done`, `partial` or `skipped`. A partial or\nskipped run needs a `note`.",
+      "enum": [
+        "done",
+        "partial",
+        "skipped"
+      ],
+      "type": "string"
+    },
+    "started": {
+      "description": "When the run started, in UTC.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "summary": {
+      "description": "What the run found.",
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "$type",
+    "loop",
+    "loop_blob",
+    "by",
+    "started",
+    "outcome"
+  ],
+  "then": {
+    "required": [
+      "note"
+    ]
+  },
+  "title": "LoopRunRecord",
+  "type": "object",
+  "x-board-folder": "/loops/{loop}/runs/"
+}

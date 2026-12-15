@@ -1,0 +1,332 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "loops",
+  "version": "0.1.0",
+  "description": "Loops done on a cadence, and runs that name the loop revision they followed. Use it to see which loops are due or stale, to read a loop before a run, and to check loops and runs.",
+  "metadata": {
+    "area": "planning"
+  },
+  "types": [
+    "loops/loop/v1",
+    "loops/run/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "list",
+      "description": "Each loop in this board and the boards it mounts, by path, with its cadence, owner, status and reviewed date, its latest run, whether a run is due and whether the loop is stale.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "No input."
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "loops",
+          "unreadable"
+        ],
+        "properties": {
+          "loops": {
+            "type": "array",
+            "description": "Each loop by path. `due` is true when an active loop has no run that started within its cadence: a day, 7 days or 30 days. `stale` is true when `reviewed` is more than 14 days ago for a daily loop, or more than 45 days ago for a weekly or monthly one.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "cadence",
+                "owner",
+                "status",
+                "reviewed",
+                "latest",
+                "due",
+                "stale"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "cadence": {
+                  "type": "string"
+                },
+                "owner": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "reviewed": {
+                  "type": "string"
+                },
+                "latest": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "required": [
+                    "path",
+                    "started",
+                    "finished",
+                    "outcome"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "format": "board-path",
+                      "pattern": "^/"
+                    },
+                    "started": {
+                      "type": "string"
+                    },
+                    "finished": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partial",
+                        "skipped"
+                      ]
+                    }
+                  },
+                  "description": "The loop's latest run by `started`, or null when it has none."
+                },
+                "due": {
+                  "type": "boolean"
+                },
+                "stale": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "unreadable": {
+            "type": "array",
+            "description": "Each loop record that cannot be listed, with Board's code for it.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "code"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "show",
+      "description": "One loop's text and the git blob of the version it shows, with its latest run, so a runner records the revision it read as its run's `loop_blob`.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "loop"
+        ],
+        "description": "The loop to show.",
+        "properties": {
+          "loop": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The loop's record, such as /loops/review/weekly.md; `.md` may be left out."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "blob",
+          "cadence",
+          "owner",
+          "runs_by",
+          "status",
+          "reviewed",
+          "text",
+          "latest"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "blob": {
+            "type": "string",
+            "description": "The git blob of the loop file, as `board get --json` gives it."
+          },
+          "cadence": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "runs_by": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reviewed": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The loop file's whole text."
+          },
+          "latest": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "started",
+              "finished",
+              "outcome"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "started": {
+                "type": "string"
+              },
+              "finished": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "partial",
+                  "skipped"
+                ]
+              }
+            },
+            "description": "The loop's latest run by `started`, or null when it has none."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "check",
+      "description": "List each loop whose path names another cadence than its frontmatter, and each run whose loop_blob is no version of its loop's path; exits 1 when it lists any. `board check` reports a run's references that reach nothing.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "No input."
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "clean",
+          "findings"
+        ],
+        "description": "A clean board: `clean` is true and `findings` is empty. A board with a finding is refused with loops::check::found, whose `findings` field lists them.",
+        "properties": {
+          "clean": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "code",
+                "message"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "loops::loop::cadence_mismatch",
+                    "loops::run::unknown_revision"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    }
+  ],
+  "programs": {
+    "log": {
+      "program": "board",
+      "args": [
+        "log",
+        "--json",
+        "--all",
+        "--fields",
+        "blob",
+        {
+          "name": "path",
+          "kind": "path"
+        }
+      ]
+    }
+  }
+}
