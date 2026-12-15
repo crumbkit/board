@@ -439,15 +439,21 @@ fn git(scenario: &Scenario, args: &[&str]) -> String {
 /// A gitleaks that runs `save` the first time a scan's input holds the
 /// entry a warned put of `/notes/b` adds to its task, then runs the real
 /// gitleaks on the same input: a person who saves the task while the
-/// put's scan runs. Its scratch directory holds `saved` once `save` ran.
-fn saving_during_the_scan(save: &str) -> (Scenario, String) {
+/// put's scan runs. A scan whose input [`MASKING`] or [`WARNING_MASKING`]
+/// picks out, given as `fails`, exits 9 first, as a scan that cannot
+/// finish does. Its scratch directory holds `saved` once `save` ran.
+fn saving_during_the_scan(save: &str, fails: Option<&str>) -> (Scenario, String) {
     let scratch = Scenario::new();
     let at = |name: &str| scratch.workdir().join(name).to_string_lossy().into_owned();
     let (input, saved) = (at("input"), at("saved"));
+    let fails = fails.map_or_else(String::new, |fails| {
+        format!("if {} ; then exit 9; fi\n", fails.replace("INPUT", &input))
+    });
     let text = format!(
         "#!/bin/sh\n\
          case \"$1\" in version) exec '{real}' \"$@\" ;; esac\n\
          /bin/cat > '{input}'\n\
+         {fails}\
          if /usr/bin/grep -qF -e '- `/notes/b`:' '{input}' && [ ! -e '{saved}' ]; then\n\
          : > '{saved}'\n\
          {save}\n\
@@ -485,7 +491,7 @@ fn an_edit_saved_to_the_task_while_a_warned_put_scans_stays_as_the_person_left_i
                 at("committed"),
             ),
         };
-        let (fake, program) = saving_during_the_scan(&save);
+        let (fake, program) = saving_during_the_scan(&save, None);
         let mut board = crate::Board::open(scenario.workdir(), None).unwrap();
         board.scan_with(super::credentials(
             &scenario,
@@ -528,6 +534,105 @@ fn an_edit_saved_to_the_task_while_a_warned_put_scans_stays_as_the_person_left_i
             "{case}: the commit holds the task as it was committed"
         );
     }
+}
+
+/// Picks out every scan but the put's own: one whose input at `INPUT`
+/// holds neither a `lr/count/v1` record nor a line starting with a task's
+/// file, which only the put's scan of its files and new paths holds.
+const MASKING: &str = "! /usr/bin/grep -qE -e 'lr/count/v1\"|^tasks/' 'INPUT'";
+
+/// Picks out the first scan that masks each warning: one whose input at
+/// `INPUT` holds the warning's task path as it shows it, a line starting
+/// `/tasks/`, but no task's file, a line starting `tasks/`, as the put's
+/// own scan does, and no `*`, as a later scan of text already masked,
+/// such as a strict refusal's, does. That later scan still finishes, as
+/// one may on a busy machine where only some scans run past their
+/// deadline.
+const WARNING_MASKING: &str = "/usr/bin/grep -q -e '^/tasks/' 'INPUT' && ! /usr/bin/grep -q -e '^tasks/' 'INPUT' && ! /usr/bin/grep -qF -e '*' 'INPUT'";
+
+/// The scan that masks warnings cannot finish, so each task's path shows
+/// as `*`; a person saves one of two tasks the put files while its own
+/// scan runs. Only that task's warnings name no task.
+#[test]
+fn a_task_saved_during_a_warned_put_whose_masking_scan_fails_takes_only_its_own_warnings_off_their_task()
+ {
+    let (scenario, committed) = committed_task();
+    let file = scenario.workdir().join(TASK);
+    let save = format!(
+        "echo 'A note saved during the scan.' >> '{}'",
+        file.display()
+    );
+    let (fake, program) = saving_during_the_scan(&save, Some(MASKING));
+    let mut board = crate::Board::open(scenario.workdir(), None).unwrap();
+    board.scan_with(super::credentials(
+        &scenario,
+        program,
+        std::time::Duration::from_secs(30),
+    ));
+    let lines = format!(
+        "{}\n{}\n",
+        json!({"path": "/notes/b", "record": {"$type": "lr/count/v1", "n": "y"}}),
+        json!({"path": "/notes/c", "record": {"$type": "lr/none/v1", "t": "y"}}),
+    );
+    let report = board.put_batch(&mut lines.as_bytes()).unwrap();
+    assert!(
+        fake.workdir().join("saved").exists(),
+        "the person saved the task during the put's scan"
+    );
+    let warned = |at: &str| {
+        let written = (report.writes.iter()).find(|written| written.display.to_string() == at);
+        written
+            .unwrap_or_else(|| panic!("{at}: {report:?}"))
+            .warnings[0]
+            .clone()
+    };
+    let (saved, other) = (warned("/notes/b"), warned("/notes/c"));
+    assert_eq!(saved.task, None, "{}", saved.message);
+    assert!(saved.message.ends_with(NOT_UPDATED), "{}", saved.message);
+    assert_eq!(other.task.as_deref(), Some("*"), "{}", other.message);
+    assert!(!other.message.contains(NOT_UPDATED), "{}", other.message);
+    let head = scenario.head().unwrap().files;
+    assert!(
+        head.contains_key("tasks/board-record-unknown-type-lr-none-v1.md"),
+        "the other task is written"
+    );
+    assert_eq!(
+        head.get(TASK).map(Vec::as_slice),
+        Some(committed.as_bytes()),
+        "the commit holds the saved task as it was committed"
+    );
+    let working = std::fs::read_to_string(&file).unwrap();
+    assert!(working.ends_with("A note saved during the scan.\n"));
+}
+
+/// The scan that masks warnings cannot finish, so each task's path shows
+/// as `*`; the put's own scan finds a credential in the path of one
+/// line's new task. Only that line is refused.
+#[test]
+fn a_batch_line_whose_task_path_holds_a_credential_when_the_masking_scan_fails_refuses_only_that_line()
+ {
+    let token = trigger_token();
+    let (scenario, held) = typed_after(&token, false);
+    let (_fake, program) = saving_during_the_scan(":", Some(WARNING_MASKING));
+    let mut board = crate::Board::open(scenario.workdir(), None).unwrap();
+    board.scan_with(super::credentials(
+        &scenario,
+        program,
+        std::time::Duration::from_secs(30),
+    ));
+    let record: Value = parse_json(held.as_bytes()).unwrap();
+    let lines = format!(
+        "{}\n{}\n",
+        json!({"path": "/notes/b", "record": {"$type": "lr/count/v1", "n": "y"}}),
+        json!({"path": "/notes/a", "record": record}),
+    );
+    let refused = board.put_batch(&mut lines.as_bytes()).unwrap_err();
+    let shown = format!("{refused} {:?}", refused.fields());
+    assert!(!shown.contains(&token), "{shown}");
+    let refusals = refused.fields().refusals;
+    let lines: Vec<usize> = refusals.iter().map(|refusal| refusal.line).collect();
+    assert_eq!(lines, [2], "{shown}");
+    assert_eq!(refusals[0].message, "*", "the masking scan failed: {shown}");
 }
 
 /// `text` with each line ending `\r\n`, as git writes a text file on a

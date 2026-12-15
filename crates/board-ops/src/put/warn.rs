@@ -53,6 +53,18 @@ pub struct Warning {
     pub(crate) listed: String,
 }
 
+impl Warning {
+    /// Whether the put filed this warning's record in `task`, the path of
+    /// a task in the board that files it. The task is matched by the path
+    /// [`task_path`] gives for the warning's code and record type, which
+    /// no masking changes, never by [`Warning::task`], which shows every
+    /// task as `*` when the scan that masks it cannot finish.
+    pub(crate) fn filed_in(&self, task: &LogicalPath) -> bool {
+        self.task.is_some()
+            && task_path(self.code, self.record_type.as_ref()).as_ref() == Some(task)
+    }
+}
+
 /// The paths a put through a mount shows its caller: the mount, and each
 /// record's path from the caller's root by the path it lands at in the
 /// mounted board.
@@ -427,9 +439,8 @@ impl Board {
             }
             let task = prepared.remove(at);
             previous.remove(at);
-            let shown = task.filed.map(|filed| filed.shown);
             for warning in prepared.iter_mut().flat_map(|item| &mut item.warnings) {
-                if warning.task.is_some() && warning.task == shown {
+                if warning.filed_in(&task.path) {
                     warning.task = None;
                     not_updated(warning);
                 }

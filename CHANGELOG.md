@@ -34,7 +34,9 @@
   caller's path does: a task whose path differs only in case from a file the
   write touches or HEAD holds is left out. A record whose new task path would
   hold a credential from its `$type` is refused as Board 0.2.0 refuses it,
-  with the same code and message, and no task is written. A warning and the
+  with the same code and message, and no task is written. Only the records
+  that task is for are refused, also when the scan that masks warnings cannot
+  finish and every task's path shows as `*`. A warning and the
   put's report show a task's path with a credential as `*`.
 - A put through a mount carries every put setting to the mounted board,
   which judges every warning, a `--bulk` reason no trailer can hold and an
@@ -88,7 +90,9 @@
   it, through `core.autocrlf` and `eol` attributes, so a task `git status`
   shows clean is extended, and it is compared again just before the put
   stages anything, so a person's save during the credential scan is left
-  alone the same way. Known limits: Board reads code fences but
+  alone the same way. Only the warnings of the task the person saved say
+  so, also when the scan that masks warnings cannot finish and every task's
+  path shows as `*`. Known limits: Board reads code fences but
   not HTML or list items, so the new entry can land inside a block a person
   wrote when the task ends with an HTML comment or HTML block left open, an
   HTML element such as `<details>` or `<pre>` whose closing tag is missing,

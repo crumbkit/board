@@ -11,7 +11,10 @@ its file is not a task, differs only in case from a file HEAD holds or the
 write touches, or lies through a link outside the board or under `.board/`.
 A record whose new task path would hold a credential from its `$type` is
 refused with its warning's code and message, as `--strict` and Board 0.2.0
-refuse it, and no task is written. Where HEAD already
+refuse it, and no task is written. Only the records that task is for are
+refused: Board matches them by the task's path from their code and type,
+never by the path a warning shows, which is `*` for every task when the
+scan that masks warnings cannot finish. Where HEAD already
 holds such a task, the warning and the put's report show its path with the
 credential as `*`. Each entry's message and the "To fix each" line write
 every control or format character as its escape, such as `\n` for a line
@@ -74,7 +77,9 @@ edited. The put reads the task's file once, and judges and builds the new
 task from that one read. After the credential scan, which can take seconds,
 and just before it stages anything, the put compares the task's file, and
 on a board that commits its puts its index entry against `HEAD`, again; a
-task a person saved meanwhile is left alone in the same way. A save in the
+task a person saved meanwhile is left alone in the same way, and only the
+warnings filed in that task, matched as above by the task's path from their
+code and type, lose it. A save in the
 moment between that comparison and the rename that writes the task is not
 caught. The put writes its record and files no entry, the
 warning names no task, and its message ends with `; the task <path> was

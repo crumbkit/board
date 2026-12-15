@@ -275,9 +275,10 @@ impl Board {
                 .map_err(|error| PutError::Write(error.into()))?;
             if old.is_none() {
                 let paths = format!("{}\n{}\n", item.path, item.target.path);
-                match &item.filed {
-                    Some(super::Filed { shown }) => tasks.push((at, shown, paths)),
-                    None => names.push_str(&paths),
+                if item.filed.is_some() {
+                    tasks.push((at, paths));
+                } else {
+                    names.push_str(&paths);
                 }
             }
             files.push(Scanning {
@@ -288,7 +289,7 @@ impl Board {
             });
         }
         names.push_str(message);
-        let paths: Vec<String> = (tasks.iter()).map(|(_, _, paths)| paths.clone()).collect();
+        let paths: Vec<String> = (tasks.iter()).map(|(_, paths)| paths.clone()).collect();
         let (mut found, held) = scan(&credentials.gitleaks, &files, &names, &paths)?;
         // A record whose task's path would hold a credential is refused as
         // its warning would be under `--strict`, as Board 0.2.0 refused it
@@ -297,11 +298,11 @@ impl Board {
         // its text.
         let mut typed: Vec<(usize, Warning)> = Vec::new();
         for task in held {
-            let (unwritten, shown, _) = tasks[task];
+            let (unwritten, _) = tasks[task];
             found.retain(|(at, _)| *at != unwritten);
+            let path = &prepared[unwritten].path;
             for (at, item) in prepared.iter().enumerate() {
-                let warned =
-                    (item.warnings.iter()).find(|warning| warning.task.as_ref() == Some(shown));
+                let warned = (item.warnings.iter()).find(|warning| warning.filed_in(path));
                 if let Some(warning) = warned
                     && !typed.iter().any(|(other, _)| *other == at)
                 {
