@@ -945,7 +945,7 @@ board plugin run --name deep --capability go
   hint
 
 codes that no start provokes:
-  board::schema::differs: only a line of `put --batch` gives it, as a warning, and a strict batch then refuses as a whole with board::put::invalid; board-ops/src/put/tests/batch.rs pairs the line's code
+  board::schema::differs: only a line of `put --batch` gives it, and the batch then refuses as a whole with board::put::invalid; board-ops/src/put/tests/batch.rs pairs the line's code
   board::attachment::missing: the store must lose an object between the put and the fetch; board-ops/src/attachment/tests.rs removes one
   board::attachment::mismatch: the store must hold other bytes under the digest between the put and the fetch; board-ops/src/attachment/tests.rs alters one
   board::index::failed: the index fails only when SQLite does, even in memory; board-index/src/tests.rs maps SQLite's failures to it
