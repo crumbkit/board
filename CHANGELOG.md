@@ -33,8 +33,11 @@
   one large value thousands of times costs about the memory it did
   before, whether the value is put, read from a commit or printed by a plugin.
   Errors at one pointer for the same keyword and the same name count as one
-  fault. A fault line escapes each control character it prints from the
-  record or its schema, so none starts a line of its own. Its pointer is
+  fault. A fault line and the `smallest input:` line escape each control
+  character they print from the record or its schema, so none starts a
+  line of its own, and each Unicode format character, such as U+202E,
+  which reverses the text after it, as `\u{202e}`, the way the `error:`
+  line escapes one. Its pointer is
   printed quoted and escaped, as 0.2.0 printed it, when a key in it holds
   a character that needs escaping, such as a newline or a quote. The property names, `$type` and descriptions in its
   sentence are escaped the same way, and values print as JSON. When `board
@@ -66,7 +69,10 @@
   A third copy writes each `\u` escape behind an escaped backslash, such
   as in a token stored as `\\u0067\\u0068…` or with only some of its
   characters written so, with one backslash, so a refusal that quotes such
-  a token masks it.
+  a token masks it. A text that holds a JSON pointer's `~1` or `~0`
+  escapes is also scanned with them decoded, so a key right after a `/`
+  or a `~` in a property name, which a pointer writes as `~1` or `~0`, is
+  masked in every fault line that names it.
 - `-h` of a plugin command prints a usage line naming the required flags,
   those flags, one example and a line saying that `--help` lists every
   flag. The example also gives each flag the input schema lists in

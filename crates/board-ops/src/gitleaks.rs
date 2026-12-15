@@ -390,6 +390,54 @@ fn braced(bytes: &[u8]) -> Option<usize> {
     ((1..=6).contains(&digits) && rest.get(digits) == Some(&b'}')).then_some(digits + 4)
 }
 
+/// `text` with each run that holds a JSON pointer's escapes, `~1` for `/`
+/// and `~0` for `~`, decoded and padded with spaces to the run's length,
+/// and the byte range of each run; `None` when it holds none. A run is a
+/// stretch of text with no space, quote or backtick in it. A refusal names
+/// a key by its pointer, so a key that is a URL shows each `/` as `~1`,
+/// where gitleaks does not find it. A span found in the copy may sit
+/// anywhere in its run, so the caller cuts the whole run; every byte
+/// outside the runs keeps its place.
+pub(crate) fn decoded_pointers(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
+    let bytes = text.as_bytes();
+    let ends = |byte: &u8| byte.is_ascii_whitespace() || matches!(byte, b'"' | b'\'' | b'`');
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut runs = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let length = bytes[at..].iter().take_while(|byte| !ends(byte)).count();
+        let run = &bytes[at..at + length];
+        let escaped = run
+            .windows(2)
+            .any(|pair| matches!(pair, [b'~', b'0' | b'1']));
+        if !escaped {
+            out.extend_from_slice(run);
+            if let Some(end) = bytes.get(at + length) {
+                out.push(*end);
+            }
+            at += length + 1;
+            continue;
+        }
+        let mut each = 0;
+        while each < run.len() {
+            match (run[each], run.get(each + 1)) {
+                (b'~', Some(b'1')) => (out.push(b'/'), each += 2),
+                (b'~', Some(b'0')) => (out.push(b'~'), each += 2),
+                (byte, _) => (out.push(byte), each += 1),
+            };
+        }
+        out.resize(at + length, b' ');
+        runs.push((at, at + length));
+        if let Some(end) = bytes.get(at + length) {
+            out.push(*end);
+        }
+        at += length + 1;
+    }
+    // Only ASCII bytes were decoded or replaced, by ASCII bytes, and each
+    // run keeps its length, so `out` is UTF-8 of the same length as `text`.
+    (!runs.is_empty()).then(|| (String::from_utf8(out).unwrap_or_default(), runs))
+}
+
 /// A copy of a text with each `\uXXXX` escape whose backslash is itself
 /// escaped, once or more, written with one backslash, and where each byte
 /// of the copy came from in the text.

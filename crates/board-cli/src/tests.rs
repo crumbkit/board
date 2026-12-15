@@ -2474,6 +2474,7 @@ mod directory;
 mod fanned;
 mod flags;
 mod foreign;
+mod formatted;
 mod get;
 mod help;
 mod hints;

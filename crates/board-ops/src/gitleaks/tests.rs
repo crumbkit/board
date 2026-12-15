@@ -336,3 +336,16 @@ fn u_escapes_behind_escaped_backslashes_are_halved_wherever_they_sit_and_map_bac
     // An odd run of backslashes or a single escape is left to the plain scan.
     assert!(super::halved_escapes(r#""\\\u0042" "\u0043" "\\uZZ""#).is_none());
 }
+
+#[test]
+fn a_json_pointers_escapes_are_decoded_in_their_run_and_padded_in_place() {
+    let text = "at \"/https:~1~1h.example~1a~0b\": x, `/c~1d` and /plain é ~2";
+    let (decoded, runs) = super::decoded_pointers(text).expect("the text holds escapes");
+    assert_eq!(
+        decoded,
+        "at \"/https://h.example/a~b    \": x, `/c/d ` and /plain é ~2"
+    );
+    assert_eq!(decoded.len(), text.len());
+    assert_eq!(runs, [(4, 30), (37, 42)]);
+    assert_eq!(super::decoded_pointers("/plain ~2 and ~"), None);
+}

@@ -86,9 +86,11 @@ impl Faults {
     /// is printed whole or not at all, and the credential scan that runs
     /// over the printed refusal sees each value whole. The first fault is
     /// always printed, even when its line alone is longer than the budget.
-    /// Each line is escaped, so none holds a line break.
+    /// Each line is escaped, so none holds a line break or a format
+    /// character.
     pub fn lines(&self) -> (String, Vec<String>) {
-        let smallest = (self.smallest.as_ref()).map(|value| format!("smallest input: {value}"));
+        let smallest = (self.smallest.as_ref())
+            .map(|value| format!("smallest input: {}", escaped(&value.to_string())));
         let length = |head: &str, lines: &[String]| {
             head.chars().count()
                 + (lines.iter())

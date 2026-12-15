@@ -131,7 +131,10 @@ dropped or kept field's pointer, to one gitleaks process and shows each
 span a finding covers as `*`; a second scan checks the result, and a text
 gitleaks still flags shows as `*` whole. When gitleaks skips the texts read
 together, each is redacted alone, and a text it still skips alone shows as
-`*` whole, since nothing proves what it holds. The texts are sent in the
+`*` whole, since nothing proves what it holds. A text that holds a JSON
+pointer's `~1` or `~0` escapes, as a refusal names a key, is also scanned
+with each run of them decoded and padded to its length, and a finding in a
+run cuts the whole run. The texts are sent in the
 same windows as every scan, so a token is cut wherever it sits in a long
 text. gitleaks 8.30.1 gives byte columns from 1 on a fragment's first line
 and from 2 on later lines, and a window can start a fragment, so the span
@@ -169,7 +172,11 @@ escaped. Each escape of a control character in a fault's line therefore
 doubles the backslashes right before it, as Rust's debug format writes a
 backslash (`board_model::controls_escaped`): `\` and a NUL print `\\\0`,
 which the spaced copy reads as an escaped backslash and then `\0`, so a
-key after them starts a word and is found in the whole-output scan.
+key after them starts a word and is found in the whole-output scan. A
+fault's pointer writes `/` in a key as `~1` and `~` as `~0`, so a key
+right after either follows a digit there; the pointer and the line are
+each scanned with those escapes decoded as well, and a refusal that lists
+eight faults masks a key in the pointer of any of them.
 
 The command line does the same for everything a failed run prints, on
 stdout and stderr, whichever command refused, so a value clap quotes from

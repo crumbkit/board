@@ -112,25 +112,33 @@ impl Refusal {
 }
 
 /// `text` with each control character escaped as Rust's debug format
-/// escapes it, as a fault's pointer is escaped, so text from a record or a
-/// schema, such as a property name or a description, never starts a line
-/// of its own in a refusal. Each backslash right before a control
+/// escapes it, as a fault's pointer is escaped, and each Unicode format
+/// character (category Cf), such as U+202E, which reverses the text after
+/// it, written as `\u{202e}`, as crumbkit escapes a refusal's `error:`
+/// message, so text from a record or a schema, such as a property name or
+/// a description, never starts a line of its own in a refusal or reorders
+/// or hides the text around it. Each backslash right before an escaped
 /// character is doubled, as Rust's debug format writes a backslash, so a
 /// reader of the text takes each escape as it was written: `\` and a NUL
 /// read `\\\0`, never `\\0`, which reads as an escaped backslash and a
 /// `0`. A credential scan of the printed text, such as the one `board
 /// check` runs, then sees a key after the escape start a word.
 pub fn controls_escaped(text: &str) -> String {
-    if !text.chars().any(char::is_control) {
+    let escaped = |character: char| character.is_control() || is_format(character);
+    if !text.chars().any(escaped) {
         return text.to_owned();
     }
     let mut out = String::with_capacity(text.len());
     // The backslashes of the record's text just written, none an escape's.
     let mut slashes = 0;
     for character in text.chars() {
-        if character.is_control() {
+        if escaped(character) {
             out.extend(std::iter::repeat_n('\\', slashes));
-            out.extend(character.escape_debug());
+            if character.is_control() {
+                out.extend(character.escape_debug());
+            } else {
+                out.extend(character.escape_default());
+            }
             slashes = 0;
         } else {
             slashes = if character == '\\' { slashes + 1 } else { 0 };
@@ -139,6 +147,51 @@ pub fn controls_escaped(text: &str) -> String {
     }
     out
 }
+
+/// Whether `character` is in Unicode general category Cf, a format
+/// character.
+fn is_format(character: char) -> bool {
+    let point = u32::from(character);
+    FORMAT
+        .binary_search_by(|&(first, last)| {
+            if last < point {
+                std::cmp::Ordering::Less
+            } else if first > point {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+}
+
+/// The code-point ranges of general category Cf in Unicode 16.0, sorted,
+/// with the first and last code point of each: the table crumbkit 0.6
+/// escapes a refusal's message with, which it does not export. The
+/// standard library has no test for the category.
+const FORMAT: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD),
+    (0x0600, 0x0605),
+    (0x061C, 0x061C),
+    (0x06DD, 0x06DD),
+    (0x070F, 0x070F),
+    (0x0890, 0x0891),
+    (0x08E2, 0x08E2),
+    (0x180E, 0x180E),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x2064),
+    (0x2066, 0x206F),
+    (0xFEFF, 0xFEFF),
+    (0xFFF9, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0001, 0xE0001),
+    (0xE0020, 0xE007F),
+];
 
 #[cfg(test)]
 mod tests {
@@ -373,5 +426,21 @@ mod tests {
         assert_eq!(refusal.hint, None);
         assert_eq!(refusal.fields, fields);
         assert_eq!(refusal.stderr, None);
+    }
+
+    #[test]
+    fn a_format_character_is_escaped_as_crumbkit_escapes_a_refusals_message() {
+        // crumbkit 0.6 escapes each control and Unicode format character
+        // (category Cf) of an `error:` message with `char::escape_default`.
+        assert_eq!(
+            controls_escaped("a\u{202e}b\u{200b}c\u{feff}d\u{e0001}e\u{ad}"),
+            r"a\u{202e}b\u{200b}c\u{feff}d\u{e0001}e\u{ad}"
+        );
+        // A backslash right before one is doubled, as before a control
+        // character, and a character outside Cc and Cf stays as written.
+        assert_eq!(
+            controls_escaped("\\\u{202e}\u{a0}é"),
+            "\\\\\\u{202e}\u{a0}é"
+        );
     }
 }
