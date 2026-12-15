@@ -101,8 +101,11 @@ everything is answered, the same `ask` gives every answer.
 
 It records a decision. `--refs` works as in `ask`. `--alternatives`, `--refs`
 and `--urls` are repeated, `--decides` names one record, and `--review` asks
-the owner to look. `by` comes from `--session`, `--person` and `--program`,
-and needs a session or a person. A repeat records a second decision.
+the owner to look. `by` comes from `--session`, `--person`, `--program` and
+`--agent`. With no session, person or agent, it names the session as `ask`
+does: the one in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`, else
+`local_` and Claude Code's own `CLAUDE_CODE_SESSION_ID`. A repeat records a
+second decision.
 
 A decision approves a change's plan when its `--decides` is the plan revision
 and its `--refs` name the change. An agent that records an approval the owner
@@ -233,7 +236,7 @@ the first copy, although nobody answered it.
 | --- | --- |
 | `plans::ask::bad_option` | an option is not `<id>=<text>`, or repeats an id |
 | `plans::ask::no_author` | no flag and no environment variable names who asks |
-| `plans::decide::no_author` | neither a session nor a person is given |
+| `plans::decide::no_author` | no flag names a session, a person or an agent, and no environment variable names a session |
 | `plans::decide::other_board` | the first ref is in another board, mounted here, that enables this plugin; record the decision there, or give a record of this board or `/` first |
 | `plans::answer::unknown_option` | the question does not offer the option |
 | `plans::answer::words_needed` | `none` chooses no option and no words are given |
