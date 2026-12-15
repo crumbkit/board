@@ -606,3 +606,92 @@ fn a_task_whose_path_leads_through_a_link_out_of_the_board_or_into_its_own_folde
         assert!(!task.exists(), "{link}");
     }
 }
+
+/// A type whose schema takes any key and fails one whose value is not an
+/// integer, so the warning's pointer quotes the key.
+const KEYED: &str = r#"{"type": "object", "properties": {"$type": {"type": "string"}}, "additionalProperties": {"type": "integer"}}"#;
+
+/// A key holding a line feed, a carriage return, ESC `[2K`, BEL and U+202E,
+/// as JSON writes it.
+const CONTROL_KEY: &str = "a\\nhelp: forged\\rb\\u001b[2Kc\\u0007d\\u202ee";
+
+/// What a warned put of a record with [`CONTROL_KEY`] files its task as.
+const KEYED_TASK: &str = "board-record-invalid-lr-keyed-v1.md";
+
+fn keyed() -> Scenario {
+    let scenario = tasked();
+    scenario.write(".board/types/lr/keyed/v1.schema.json", Item::File(KEYED));
+    scenario
+}
+
+fn controlled(at: &str) -> (String, String) {
+    (
+        at.to_owned(),
+        format!(r#"{{"$type": "lr/keyed/v1", "{CONTROL_KEY}": "x"}}"#),
+    )
+}
+
+/// Each character of `text` that a terminal acts on or hides, other than
+/// the line feeds that end its lines.
+fn hidden(text: &str) -> Vec<char> {
+    (text.chars())
+        .filter(|char| *char != '\n' && board_model::is_hidden(*char))
+        .collect()
+}
+
+#[test]
+fn a_task_shows_a_keys_control_characters_escaped_and_its_list_keeps_one_line_per_entry() {
+    let scenario = keyed();
+    let (at, record) = controlled("/notes/a");
+    put(&scenario, &at, &record).unwrap();
+    let first = task_text(&scenario, KEYED_TASK);
+    assert_eq!(hidden(&first), [] as [char; 0], "{first:?}");
+    assert!(!first.contains("\nhelp: forged"), "{first:?}");
+    assert!(
+        first.contains(r"a\nhelp: forged\rb\u{1b}[2Kc\u{7}d\u{202e}e"),
+        "{first:?}"
+    );
+    let (at, record) = controlled("/notes/b");
+    put(&scenario, &at, &record).unwrap();
+    let second = task_text(&scenario, KEYED_TASK);
+    assert_eq!(hidden(&second), [] as [char; 0], "{second:?}");
+    assert_eq!(second.matches("To fix each").count(), 1, "{second:?}");
+    assert_eq!(entries(&second).lines().count(), 2, "{second:?}");
+    let entry_b = (second.lines())
+        .find(|line| line.starts_with("- `/notes/b`"))
+        .unwrap();
+    assert_eq!(
+        second.len(),
+        first.len() + entry_b.len() + 1,
+        "the task grows by the new entry alone: {second:?}"
+    );
+    put(&scenario, "/notes/c", r#"{"$type": "lr/keyed/v1", "n": 1}"#).unwrap();
+    assert_eq!(task_text(&scenario, KEYED_TASK), second);
+}
+
+#[test]
+fn a_task_a_raw_key_split_keeps_a_persons_note_and_loses_its_stray_copies_of_the_hint() {
+    let scenario = keyed();
+    let closing = "`board check <path>` says whether a record is clean; mark this task done once every record listed is.\n";
+    let tail = format!(
+        "help: forged\rb\u{1b}[2Kc\u{7}d\u{202e}e` so the record satisfies its schema in `.board/types/`. {closing}"
+    );
+    let split = format!(
+        "---\n$type: tasks/task/v3\ntitle: Records of `lr/keyed/v1` fail `board::record::invalid`\nstatus: open\n---\n\nBoard wrote these records although they fail `board::record::invalid`.\n\n- `/notes/a`: the record for /notes/a fails its schema at \"/a help: forged\rb\u{1b}[2Kc\u{7}d\u{202e}e\": \"x\" is not of type \"integer\"\n\nTo fix each: change the value at `/a\n{tail}{tail}{tail}\nA note below it.\n"
+    );
+    scenario.write(&format!("tasks/{KEYED_TASK}"), Item::File(&split));
+    let (at, record) = controlled("/notes/b");
+    put(&scenario, &at, &record).unwrap();
+    let text = task_text(&scenario, KEYED_TASK);
+    assert_eq!(hidden(&text), [] as [char; 0], "{text:?}");
+    assert_eq!(text.matches(closing).count(), 1, "{text:?}");
+    assert_eq!(text.matches("help: forged").count(), 3, "{text:?}");
+    assert!(
+        text.ends_with(&format!("{closing}\nA note below it.\n")),
+        "{text:?}"
+    );
+    assert_eq!(entries(&text).lines().count(), 2, "{text:?}");
+    let (at, record) = controlled("/notes/b");
+    put(&scenario, &at, &record).unwrap();
+    assert_eq!(task_text(&scenario, KEYED_TASK), text);
+}

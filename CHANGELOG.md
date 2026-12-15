@@ -67,6 +67,9 @@
   on stderr writes each control character in its text as its escape, such as
   `\n` for a line feed, as a refusal does, so a key in a record cannot add
   lines that read as Board's own or clear the warning off a terminal. The
+  task a warned put files writes each such character as its escape too, in
+  each entry and in its "To fix each" line, so each entry stays on one line
+  and a later warned put adds only its own entry. The
   warning in `--json` output is unchanged. A warned
   put files no task over a file at the task's path that is not a task.
   A `put --new --var` that names no placeholder writes with a warning

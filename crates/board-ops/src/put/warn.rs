@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use board_model::{
-    Code, Fields, LogicalPath, RecordType, frontmatter, frontmatter_prose, render_frontmatter,
+    Code, Fields, LogicalPath, RecordType, escaped, frontmatter, frontmatter_prose,
+    render_frontmatter,
 };
 use board_tree::{Lock, Resolver, Working};
 use serde_json::{Map, Value, json};
@@ -418,7 +419,7 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
     let (mut entries, mut more) = entries_in(list);
     for (path, warning) in listed {
         let path = path.to_string();
-        let message = warning.listed.replace('\n', " ");
+        let message = escaped(&warning.listed);
         if let Some(entry) = entries.iter_mut().find(|(listed, _)| *listed == path) {
             entry.1 = message;
         } else if entries.len() < MAX_TASK_PATHS {
@@ -430,19 +431,16 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
     let mut prose = before.to_owned();
     let _ = write!(prose, "\n{LIST_START} `{}`.\n\n", first.code);
     for (path, message) in &entries {
-        let _ = writeln!(prose, "- `{path}`: {message}");
+        let _ = writeln!(prose, "- `{path}`: {}", escaped(message));
     }
     if more > 0 {
         let _ = write!(prose, "\nand {more} more.\n");
     }
-    let _ = write!(
-        prose,
-        "\nTo fix each: {}. `board check <path>` says whether a record is clean; mark this task done once every record listed is.\n",
-        first.code.hint(&Fields {
-            path: None,
-            ..first.fields.clone()
-        })
-    );
+    let hint = first.code.hint(&Fields {
+        path: None,
+        ..first.fields.clone()
+    });
+    let _ = write!(prose, "{LIST_END}{}. {LIST_CLOSE}\n", escaped(&hint));
     prose.push_str(after);
     Some(render_frontmatter(&record, &prose))
 }
@@ -453,20 +451,41 @@ const LIST_START: &str = "Board wrote these records although they fail";
 /// The line that ends a task's list, after which a person's text follows.
 const LIST_END: &str = "\nTo fix each: ";
 
+/// How the "To fix each" line ends.
+const LIST_CLOSE: &str = "`board check <path>` says whether a record is clean; mark this task done once every record listed is.";
+
 /// `prose` split into what comes before its list of paths, the list from
 /// its first line through its "To fix each" line, and what comes after,
 /// so a warned write rewrites only the list. Prose with no list is all
 /// before it.
+///
+/// A task an earlier build wrote with a line feed in its hint has the rest
+/// of that line, and a copy of it for each later warned write, on the
+/// lines below. The list runs on to the last line before the next blank
+/// line that ends as the "To fix each" line ends, so those copies go and
+/// a person's text, which follows a blank line, stays.
 fn list_in(prose: &str) -> (&str, &str, &str) {
     let Some(start) = prose.find(&format!("\n{LIST_START}")) else {
         return (prose, "", "");
     };
-    let end = (prose[start..].find(LIST_END))
-        .and_then(|at| {
-            let line = start + at + LIST_END.len();
-            prose[line..].find('\n').map(|eol| line + eol + 1)
-        })
-        .unwrap_or(prose.len());
+    let Some(line) = (prose[start..].find(LIST_END)).map(|at| start + at + LIST_END.len()) else {
+        return (&prose[..start], &prose[start..], "");
+    };
+    let Some(eol) = prose[line..].find('\n') else {
+        return (&prose[..start], &prose[start..], "");
+    };
+    let mut end = line + eol + 1;
+    let mut next = end;
+    while let Some(eol) = prose[next..].find('\n') {
+        let line = &prose[next..next + eol];
+        if line.is_empty() {
+            break;
+        }
+        next += eol + 1;
+        if line.ends_with(LIST_CLOSE) {
+            end = next;
+        }
+    }
     (&prose[..start], &prose[start..end], &prose[end..])
 }
 
