@@ -25,6 +25,16 @@ names the count and the limit and tells the session to hand off now. The session
 account usage earlier. A count back under the limit, as after `/compact`,
 re-arms the prompt.
 
+A session that runs through compaction, such as a long-running orchestrator
+that relies on Claude Code's auto-compaction, can opt out of the context
+prompt and keep the usage prompt. The mod skips the context check for a
+session whose id names a file in `board-handoff/compacts/` under the
+account's Claude config directory, such as
+`~/.claude/board-handoff/compacts/<session id>`; what the file holds does
+not matter. `/handoff-compacts` writes that file for the session it runs in,
+and an agent can write it from the shell. Deleting the file turns the
+context prompt back on at the next turn.
+
 The limit is a token count, so it does not depend on the size of the window
 the model reports. Both limits, 280,000 tokens and 97% of the seven-day
 window, are fixed in the mod's `DEFAULTS`, and the mod reads no setting from

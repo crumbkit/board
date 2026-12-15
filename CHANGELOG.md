@@ -9,6 +9,12 @@
   writes is refused with `board::put::unscanned` instead, and any other
   failed run prints `*` for each text and keeps its exit code. Run the
   command again once gitleaks works to see the original refusal.
+- The `board-handoff` mod, at 0.1.8, no longer tells a session to hand off
+  for its context when the session's id names a file in
+  `board-handoff/compacts/` under the account's Claude config directory.
+  Such a session, one that runs through compaction, is still told to hand
+  off for the account's seven-day usage. `/handoff-compacts` writes the file
+  for the session it runs in.
 
 ## 0.2.0 (2026-12-10)
 
