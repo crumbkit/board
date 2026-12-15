@@ -1,6 +1,5 @@
-//! The credential scan of a put: the prefilter and the refusal, which
-//! never holds the credential. The scan tests run the real gitleaks on
-//! scratch boards.
+//! The credential scan of a put and its refusal, which never holds the
+//! credential. The scan tests run the real gitleaks on scratch boards.
 
 use std::time::Duration;
 
@@ -430,9 +429,8 @@ fn a_scan_that_outlasts_its_deadline_refuses_as_unscanned_and_writes_nothing() {
     assert!(!scenario.workdir().join("notes/a.json").exists());
 }
 
-/// A key gitleaks's generic-api-key rule flags though it is shorter than
-/// the prefilter's run: `secret=` and 12 distinct characters, made for
-/// this run.
+/// A key under 20 characters that gitleaks's generic-api-key rule flags:
+/// `secret=` and 12 distinct characters, made for this run.
 fn short_key() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut letters: Vec<char> = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"

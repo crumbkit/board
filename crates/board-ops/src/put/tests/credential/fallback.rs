@@ -3,8 +3,10 @@
 //! the masker shows a credential: a put refusal raised before the write
 //! is refused as unscanned, and a dropped field's pointer and a run's
 //! output show each text as `*`. Each test runs every shape of
-//! `board_scenario::credentials::shapes()`, and its twin runs the real
-//! gitleaks, which keeps the refusal's own code and quotes a plain value.
+//! `board_scenario::credentials::shapes()`. Its twin runs the real
+//! gitleaks, keeps the refusal's own code, and shows a plain value
+//! exactly as main shows it, byte for byte; each twin also passes on
+//! main's code.
 
 use std::time::Duration;
 
@@ -126,8 +128,7 @@ fn quoting_every_shape(scenario: &Scenario) -> PutError {
 }
 
 #[test]
-fn a_refusal_that_quotes_every_shape_is_refused_as_unscanned_when_the_scan_fails_and_its_twin_keeps_its_code()
- {
+fn a_refusal_that_quotes_every_shape_is_refused_as_unscanned_when_the_scan_fails() {
     let (scenario, values) = (probing(), shapes());
     let (_fake, failures) = failing(&scenario);
     for (failure, credentials) in failures {
@@ -145,6 +146,15 @@ fn a_refusal_that_quotes_every_shape_is_refused_as_unscanned_when_the_scan_fails
         assert_eq!(held(&shown, &values), None, "{failure}: {shown}");
         assert_eq!(held(&format!("{error:?}"), &values), None, "{failure}");
     }
+}
+
+/// What `echoless` shows for the probe refused for its `kind` of
+/// `plain7value`: main's refusal, byte for byte.
+const PLAIN_REFUSAL: &str = "the record for /notes/p fails its schema at \"/kind\": \"plain7value\" is not one of \"a\" or \"b\" change the value at `/kind` so the record satisfies its schema in `.board/types/` {\"path\":\"/notes/p\",\"pointer\":\"/kind\"}";
+
+#[test]
+fn with_the_real_gitleaks_a_refusal_keeps_its_code_and_shows_a_plain_value_as_main_does() {
+    let scenario = probing();
     let board = scanning(
         &scenario,
         credentials(&scenario, gitleaks(), Duration::from_secs(30)),
@@ -154,7 +164,7 @@ fn a_refusal_that_quotes_every_shape_is_refused_as_unscanned_when_the_scan_fails
     let plain =
         board.echoless(put(&open(&scenario), "/notes/p", &probe("plain7value")).unwrap_err());
     assert_eq!(plain.code(), Code::RecordInvalid, "{plain}");
-    assert!(shown(&plain).contains("plain7value"), "{}", shown(&plain));
+    assert_eq!(shown(&plain), PLAIN_REFUSAL);
     assert!(!scenario.workdir().join("notes").exists());
 }
 
@@ -171,8 +181,7 @@ fn unparsed_batch(values: &[(&'static str, String)]) -> String {
 }
 
 #[test]
-fn a_batch_whose_lines_quote_every_shape_is_refused_as_unscanned_when_the_scan_fails_and_its_twin_keeps_its_code()
- {
+fn a_batch_whose_lines_quote_every_shape_is_refused_as_unscanned_when_the_scan_fails() {
     let (scenario, values) = (probing(), shapes());
     let batch = unparsed_batch(&values);
     let (_fake, failures) = failing(&scenario);
@@ -184,16 +193,27 @@ fn a_batch_whose_lines_quote_every_shape_is_refused_as_unscanned_when_the_scan_f
         assert_eq!(held(&shown, &values), None, "{failure}: {shown}");
         assert_eq!(held(&format!("{error:?}"), &values), None, "{failure}");
     }
+}
+
+/// What a batch refused for the path `/notes//plain7value` shows: main's
+/// refusal, byte for byte.
+const PLAIN_BATCH_REFUSAL: &str = "the batch is refused fix each line listed, then send the whole batch again; nothing was written {\"refusals\":[{\"code\":\"board::put::invalid\",\"line\":1,\"message\":\"the line is not {path, expect, record}, {path, expect, text}, {path, expect, remove} or {new, record}: \\\"/notes//plain7value\\\" is not a logical path\"}]}";
+
+#[test]
+fn with_the_real_gitleaks_a_batch_refusal_keeps_its_code_and_shows_a_plain_path_as_main_does() {
+    let (scenario, values) = (probing(), shapes());
     let board = scanning(
         &scenario,
         credentials(&scenario, gitleaks(), Duration::from_secs(30)),
     );
-    let error = board.put_batch(&mut batch.as_bytes()).unwrap_err();
+    let error = board
+        .put_batch(&mut unparsed_batch(&values).as_bytes())
+        .unwrap_err();
     assert_eq!(error.code(), Code::PutInvalid, "{error}");
     let plain = unparsed_batch(&[("plain", "plain7value".to_owned())]);
     let error = board.put_batch(&mut plain.as_bytes()).unwrap_err();
     assert_eq!(error.code(), Code::PutInvalid, "{error}");
-    assert!(shown(&error).contains("plain7value"), "{}", shown(&error));
+    assert_eq!(shown(&error), PLAIN_BATCH_REFUSAL);
 }
 
 /// The pointer of each field `board` drops from a probe whose keys are
@@ -212,8 +232,7 @@ fn dropped_pointers(board: &Board, values: &[(&'static str, String)]) -> Vec<Str
 }
 
 #[test]
-fn a_dropped_field_named_by_any_shape_shows_as_a_star_when_the_scan_fails_and_its_twin_keeps_a_plain_name()
- {
+fn a_dropped_field_named_by_any_shape_shows_as_a_star_when_the_scan_fails() {
     let (scenario, values) = (probing(), shapes());
     let (_fake, failures) = failing(&scenario);
     for (failure, credentials) in failures {
@@ -226,6 +245,11 @@ fn a_dropped_field_named_by_any_shape_shows_as_a_star_when_the_scan_fails_and_it
             "{failure}: {pointers:?}"
         );
     }
+}
+
+#[test]
+fn with_the_real_gitleaks_a_dropped_field_with_a_plain_name_shows_its_pointer_as_main_does() {
+    let scenario = probing();
     let mut board = scanning(
         &scenario,
         credentials(&scenario, gitleaks(), Duration::from_secs(30)),
@@ -249,8 +273,7 @@ fn printed(values: &[(&'static str, String)]) -> (Vec<u8>, Vec<u8>) {
 }
 
 #[test]
-fn a_runs_output_that_quotes_every_shape_shows_each_text_as_a_star_when_the_scan_fails_and_its_twin_is_kept_byte_for_byte()
- {
+fn a_runs_output_that_quotes_every_shape_shows_each_text_as_a_star_when_the_scan_fails() {
     let (scenario, values) = (probing(), shapes());
     let (_fake, failures) = failing(&scenario);
     for (failure, credentials) in failures {
@@ -274,6 +297,11 @@ fn a_runs_output_that_quotes_every_shape_shows_each_text_as_a_star_when_the_scan
                 .is_err()
         );
     }
+}
+
+#[test]
+fn with_the_real_gitleaks_a_runs_plain_output_is_kept_byte_for_byte_as_main_keeps_it() {
+    let scenario = probing();
     let plain = credentials(&scenario, gitleaks(), Duration::from_secs(30));
     let (mut stdout, mut stderr) = (
         b"{\n  \"value\": \"plain7value\"\n}\n".to_vec(),

@@ -2,8 +2,9 @@
 //! because it is missing, has no scratch folder, or runs past its 30 s
 //! deadline, the run prints no credential: a run refused as unscanned is
 //! refused so again, and any other failed run prints `*` for each text.
-//! The run keeps its exit code. Each twin runs the real gitleaks and
-//! prints the refusal as main does.
+//! The run keeps its exit code. The twin runs the real gitleaks and
+//! prints each refusal of a plain value as main prints it, byte for byte;
+//! it also passes on main's code.
 
 use std::ffi::OsString;
 
@@ -132,8 +133,7 @@ fn blocked_cache() -> (Scenario, std::path::PathBuf) {
 }
 
 #[test]
-fn a_refused_run_whose_output_scan_cannot_finish_prints_no_shape_and_its_twin_prints_main_refusal()
-{
+fn a_refused_run_whose_output_scan_cannot_finish_prints_no_shape() {
     let scenario = uncommitted();
     let missing = scenario.workdir().join("../absent/gitleaks");
     let (_held, cache) = blocked_cache();
@@ -150,7 +150,37 @@ fn a_refused_run_whose_output_scan_cannot_finish_prints_no_shape_and_its_twin_pr
         let output = ran(scenario.workdir(), gitleaks(), Some(&cache), &line, &stdin);
         assert_unshown("unwritable", &values, &line, &output);
     }
-    for (line, stdin) in refused_runs(&["plain7value".to_owned()]) {
+    assert!(!scenario.workdir().join("tasks/a.json").exists());
+}
+
+/// What main prints on stdout and stderr for each of
+/// `refused_runs(["plain7value"])`, in its order: the `--expect` line as
+/// text and as JSON, then the batch as text and as JSON.
+const PLAIN_RUNS: [(&str, &str); 4] = [
+    (
+        "",
+        "error: invalid value 'plain7value' for '--expect <EXPECT>': must be `none` or a blob id in lowercase hex\n  help:  run `board put -h`\n  code:  board::cli::usage\n",
+    ),
+    (
+        "{\"schema\":\"board/failure/v1\",\"code\":\"board::cli::usage\",\"message\":\"invalid value 'plain7value' for '--expect <EXPECT>': must be `none` or a blob id in lowercase hex\",\"fields\":{\"argument\":\"--expect\",\"value\":\"plain7value\"},\"recovery\":{\"kind\":\"run\",\"call\":\"board put -h\"}}\n",
+        "",
+    ),
+    (
+        "",
+        "error: the batch is refused\n  help:  fix each line listed, then send the whole batch again; nothing was written\n  code:  board::put::invalid\n  line 1: board::put::invalid: the line is not {path, expect, record}, {path, expect, text}, {path, expect, remove} or {new, record}: \"/tasks//plain7value\" is not a logical path\n",
+    ),
+    (
+        "{\"schema\":\"board/failure/v1\",\"code\":\"board::put::invalid\",\"message\":\"the batch is refused\",\"fields\":{\"refusals\":[{\"code\":\"board::put::invalid\",\"line\":1,\"message\":\"the line is not {path, expect, record}, {path, expect, text}, {path, expect, remove} or {new, record}: \\\"/tasks//plain7value\\\" is not a logical path\"}]},\"recovery\":{\"kind\":\"hint\",\"text\":\"fix each line listed, then send the whole batch again; nothing was written\"}}\n",
+        "",
+    ),
+];
+
+#[test]
+fn with_the_real_gitleaks_a_refused_run_prints_a_plain_value_as_main_does() {
+    let scenario = uncommitted();
+    let runs = refused_runs(&["plain7value".to_owned()]);
+    let mut printed = Vec::new();
+    for (line, stdin) in runs {
         let output = ran(scenario.workdir(), gitleaks(), None, &line, &stdin);
         let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
         let code = if line.iter().any(|word| word == "--batch") {
@@ -160,8 +190,11 @@ fn a_refused_run_whose_output_scan_cannot_finish_prints_no_shape_and_its_twin_pr
         };
         assert_eq!(output.error.as_deref(), Some(code.0), "{line:?}: {shown}");
         assert_eq!(output.code, code.1, "{line:?}: {shown}");
-        assert!(shown.contains("plain7value"), "{line:?}: {shown}");
+        let utf8 = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        printed.push((utf8(output.stdout), utf8(output.stderr)));
     }
+    let main = PLAIN_RUNS.map(|(stdout, stderr)| (stdout.to_owned(), stderr.to_owned()));
+    assert_eq!(printed, main);
     assert!(!scenario.workdir().join("tasks/a.json").exists());
 }
 
