@@ -5,6 +5,7 @@
 use std::ffi::OsString;
 
 use board_plugin::Capability;
+use board_validate::Cut;
 use serde_json::Value;
 
 use super::{Flag, Holds};
@@ -22,6 +23,9 @@ pub(super) struct Short {
     pub(super) piped: bool,
     /// The smallest input the example pipes, as JSON, when Board built one.
     pub(super) smallest: Option<String>,
+    /// Each placeholder of the smallest input whose text was cut, which
+    /// the credential scan reads before the cut.
+    pub(super) cuts: Vec<Cut>,
     /// Whether the command line asks for `-h` alone, whose page lists the
     /// required flags under their own heading. `--help` lists every flag
     /// under `Options:`, in the order Board 0.2.0 listed them.
@@ -68,8 +72,12 @@ impl Short {
     /// Calls `each` on each text the example takes from the input schema,
     /// as the credential scan reads it: each value with its flag before
     /// it, as `--<flag> <value>`, so a rule that needs a name before a
-    /// key sees one, and the smallest input. A value whose flag the scan
-    /// cut becomes `<flag>`.
+    /// key sees one, the smallest input, and each placeholder of it whose
+    /// text was cut, as it reads before the cut. A value whose flag the
+    /// scan cut becomes `<flag>`. A string of the smallest input that the
+    /// scan cut prints as `"*"`, so the example stays JSON, and a cut
+    /// placeholder whose text before the cut the scan changed prints
+    /// masked, such as `<*>`.
     pub(super) fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
         for (flag, value) in &mut self.given {
             let prefix = format!("--{flag} ");
@@ -81,7 +89,22 @@ impl Short {
             };
         }
         if let Some(smallest) = &mut self.smallest {
+            let written = smallest.clone();
             each(smallest);
+            if *smallest != written {
+                *smallest = starred(&written, smallest);
+            }
+            for cut in &self.cuts {
+                let mut whole = cut.whole.clone();
+                each(&mut whole);
+                if whole != cut.whole {
+                    let (shown, masked) = (
+                        Value::from(cut.shown.as_str()),
+                        Value::from(cut.masked.as_str()),
+                    );
+                    *smallest = smallest.replace(&shown.to_string(), &masked.to_string());
+                }
+            }
         }
     }
 
@@ -93,6 +116,46 @@ impl Short {
         }
         self.smallest = None;
     }
+}
+
+/// `written`, a compact JSON text, with each string that the scan changed
+/// in `redacted`, the same text after the scan, printed as `"*"`, so a cut
+/// that took a closing quote or brace leaves the text JSON. The scan's
+/// changes lie between the bytes the two texts share at their start and
+/// at their end, and every string that reaches into those bytes is
+/// starred.
+fn starred(written: &str, redacted: &str) -> String {
+    let (from, to) = (written.as_bytes(), redacted.as_bytes());
+    let start = from.iter().zip(to).take_while(|(a, b)| a == b).count();
+    let shared = from.len().min(to.len()) - start;
+    let end_shared = (from.iter().rev().zip(to.iter().rev()))
+        .take(shared)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let end = (from.len() - end_shared).max(start + 1);
+    let mut starred = String::with_capacity(written.len());
+    let mut at = 0;
+    let mut kept = 0;
+    while at < from.len() {
+        if from[at] != b'"' {
+            at += 1;
+            continue;
+        }
+        let opened = at;
+        at += 1;
+        while at < from.len() && from[at] != b'"' {
+            at += if from[at] == b'\\' { 2 } else { 1 };
+        }
+        at += 1;
+        let closed = at.min(from.len());
+        if opened < end && closed > start {
+            starred.push_str(&written[kept..opened]);
+            starred.push_str("\"*\"");
+            kept = closed;
+        }
+    }
+    starred.push_str(&written[kept..]);
+    starred
 }
 
 /// The heading of the one example `-h` of a grafted command prints.
@@ -183,6 +246,11 @@ pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag], helping: b
         usage,
         piped: true,
         smallest: smallest.map(ToString::to_string),
+        cuts: if smallest.is_some() {
+            offered.input.smallest_cuts().to_vec()
+        } else {
+            Vec::new()
+        },
         ..Short::default()
     }
 }

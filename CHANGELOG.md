@@ -100,6 +100,11 @@
   escapes is also scanned with them decoded, so a key right after a `/`
   or a `~` in a property name, which a pointer writes as `~1` or `~0`, is
   masked in every fault line that names it.
+  A placeholder of the smallest input quotes the first 80 characters of a
+  description or a property name, and the scan reads the placeholder
+  before that cut as well, so a key that the cut parts, which gitleaks
+  would no longer find in the part printed, prints in no part: the
+  placeholder prints as `<*>`, in a refusal, its JSON message and `-h`.
 - `-h` of a plugin command prints a usage line naming the required flags,
   those flags under `Required:`, one example under `Example:` and a line
   saying that `--help` lists every flag. It prints no `Options:` section.
@@ -113,7 +118,11 @@
   flag's description and each stdin name whole, as 0.2.0 did. The credential
   scan reads the example line and the stdin example before `-h` or
   `--help` prints them, so a key in a required `const` or in the first of
-  a flag's `examples` prints as `*` or as the flag's `<name>`.
+  a flag's `examples` prints as `*` or as the flag's `<name>`. A string of
+  the stdin example that the scan cuts prints as `"*"`, so the example
+  stays JSON. `board commands list` prints each plugin command's example
+  after the same scan, with one gitleaks process for all of them, so its
+  `examples` column and `--full` print no key that `-h` masks.
 - Board has a built-in `loops` plugin. A loop is a Markdown record,
   `loops/loop/v1`, at `/loops/<name>.md` or `/loops/<name>/<cadence>.md`,
   and each run is a `loops/run/v1` record under `/loops/<name>/runs/` that

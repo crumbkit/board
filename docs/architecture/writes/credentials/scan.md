@@ -168,6 +168,11 @@ the credential is already cut. A put, `put --batch` (every refused line
 with one gitleaks process), a plugin's input and output and `plugin run`
 read their faults so. When gitleaks cannot finish this scan, each fault
 text shows as `*`, and the refusal's own scan then fails closed as below.
+The same scan reads each placeholder of the smallest input whose text
+was cut to 80 characters (`board_validate::Cut`) as it reads before the
+cut, so a key that the cut parts, whose printed part gitleaks no longer
+flags, still counts. When the scan changes that text, the placeholder
+prints as `<*>`, after the fixed text its `pattern` starts with.
 This first scan runs one round, because the refusal's own scan reads the
 same texts again and checks what was cut. A put's refusal is marked as
 scanned once it has passed both, so a later step of the same put shows it
@@ -189,11 +194,17 @@ failed run's is.
 `-h` and `--help` of a plugin command are scanned the same way before
 they print (`Grafted::shown`): each value of the example line as
 `--<flag> <value>`, so a rule that needs the flag's name sees it, and the
-smallest input of a stdin example. A value the scan cuts together with
-its flag prints as `<flag>`, and a span inside a value prints as `*`. When
+smallest input of a stdin example, with each cut placeholder before its
+cut, as a refusal reads them. A value the scan cuts together with
+its flag prints as `<flag>`, and a span inside a value prints as `*`. A
+string of the stdin example that a span reaches into prints as `"*"`
+whole, so the example stays JSON. When
 gitleaks cannot finish the scan, the example gives every flag as
 `<flag>` and prints no stdin example. A flag's description, which comes
 from the schema, is printed as the schema holds it, as on main.
+`board commands list` prints each plugin command's example from the same
+values and exits 0, so it scans the examples of every command it lists
+the same way first, with one gitleaks process (`graft::shown`).
 
 The reason the index keeps for a degraded record, which `board check`
 prints, is the first fault's line, and no scan reads it before it is

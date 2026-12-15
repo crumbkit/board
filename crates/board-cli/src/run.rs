@@ -552,7 +552,14 @@ fn describe(arguments: &[OsString], context: &Context, cli: &Cli, view: crumbkit
     let base = cli.personal.then(|| context.personal());
     let base = base.unwrap_or_else(|| Ok(context.start.clone()));
     let start = base.and_then(|base| entered(&base, &cli.directories));
-    let (tool, notes, view) = crate::describe::grafted(arguments, context, start, view);
+    // Only `commands list` prints the examples, which quote schema text.
+    let credentials = (matches!(cli.command, Command::Commands(_)))
+        .then(|| credentials(context))
+        .flatten();
+    let gitleaks = credentials
+        .as_ref()
+        .map(|credentials| &credentials.gitleaks);
+    let (tool, notes, view) = crate::describe::grafted(arguments, context, start, view, gitleaks);
     let printer = Printer { view };
     match &cli.command {
         Command::Commands(command) => crate::describe::commands(printer, &tool, command, notes),

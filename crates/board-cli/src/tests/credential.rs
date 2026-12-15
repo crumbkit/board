@@ -1485,5 +1485,6 @@ mod counts;
 mod help;
 mod listed;
 mod pointer;
+mod straddled;
 mod tilde;
 mod unscanned;

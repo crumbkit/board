@@ -17,6 +17,7 @@ use jsonschema::{
 use serde_json::Value;
 
 pub use crate::faults::{Fault, Faults, MAX_FAULTS, MAX_REFUSAL, place};
+pub use crate::minimal::Cut;
 pub use crate::references::Reference;
 pub use crate::unexpected::Unexpected;
 
@@ -41,8 +42,9 @@ fn check_draft(document: &Value) -> Result<(), SchemaError> {
 pub struct Schema {
     document: Value,
     validator: Validator,
-    /// The smallest input the schema admits, built on the first refusal.
-    smallest: OnceLock<Option<Value>>,
+    /// The smallest input the schema admits, built on the first refusal,
+    /// and each of its placeholders whose text was cut.
+    smallest: OnceLock<(Option<Value>, Vec<minimal::Cut>)>,
 }
 
 impl Schema {
@@ -264,6 +266,7 @@ impl RecordError {
     pub fn without_smallest(mut self) -> Self {
         if let Self::Invalid { faults, .. } = &mut self {
             faults.smallest = None;
+            faults.cuts.clear();
         }
         self
     }

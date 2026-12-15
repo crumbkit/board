@@ -88,3 +88,20 @@ fn help_of_a_plugin_command_shows_no_key_from_an_example_or_a_const_and_its_twin
     let (_, piped, _) = swept_run(&scenario, &plugins, &["call", "helped.piped", "-h"], "");
     assert!(piped.contains(r#""k":"plainfixed""#), "{piped}");
 }
+
+#[test]
+fn a_piped_help_example_whose_const_holds_a_key_is_still_json_with_the_key_as_a_star() {
+    let fixed = aws_key();
+    let (scenario, data) = helped_board("plainexample", &fixed);
+    let plugins = data.workdir().join("plugins");
+    let (code, help, stderr) = swept_run(&scenario, &plugins, &["call", "helped.piped", "-h"], "");
+    assert_eq!(code, 0, "{help}{stderr}");
+    assert!(!help.contains(&fixed[4..]), "{help}");
+    let line = (help.lines())
+        .find_map(|line| line.trim_start().strip_prefix("echo '"))
+        .unwrap_or_else(|| panic!("no piped example in {help}"));
+    let (piped, _) = line.split_once("' |").unwrap_or_else(|| panic!("{help}"));
+    let piped: Value =
+        serde_json::from_str(piped).unwrap_or_else(|error| panic!("{error}: {help}"));
+    assert_eq!(piped, json!({"o": {}, "k": "*"}), "{help}");
+}

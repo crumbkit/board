@@ -26,7 +26,7 @@ mod short;
 mod stdin;
 
 use page::help_flag;
-pub(crate) use page::one_example;
+pub(crate) use page::{one_example, shown};
 pub(crate) use short::helping;
 use short::{Short, example_value, short, short_only};
 

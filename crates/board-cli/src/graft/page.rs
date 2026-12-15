@@ -8,11 +8,13 @@ use super::Grafted;
 
 /// The help flag of a grafted command, as clap's own, which `-h` does not
 /// list, so its page names the required flags and no `Options:` section.
+/// `--help` lists it last, after the global flags, as clap lists its own.
 pub(super) fn help_flag() -> Arg {
     Arg::new("help")
         .short('h')
         .long("help")
         .action(ArgAction::Help)
+        .display_order(usize::MAX)
         .help("Print help (see more with '--help')")
         .long_help("Print help (see a summary with '-h')")
         .hide_short_help(true)
@@ -59,17 +61,32 @@ impl Grafted {
     /// each span gitleaks finds a credential in as `*`. When the scan
     /// cannot finish, the example gives no text from the schema.
     pub(crate) fn shown<E>(&mut self, redact: impl FnOnce(&mut [String]) -> Result<bool, E>) {
-        let mut texts = Vec::new();
-        self.short.texts(&mut |text| texts.push(text.clone()));
-        if texts.is_empty() {
-            return;
+        shown(std::slice::from_mut(self), redact);
+    }
+}
+
+/// Each of `grafted` as [`Grafted::shown`] shows it, read by one scan, as
+/// `board commands list` prints their examples.
+pub(crate) fn shown<E>(
+    grafted: &mut [Grafted],
+    redact: impl FnOnce(&mut [String]) -> Result<bool, E>,
+) {
+    let mut texts = Vec::new();
+    for each in grafted.iter_mut() {
+        each.short.texts(&mut |text| texts.push(text.clone()));
+    }
+    if texts.is_empty() {
+        return;
+    }
+    if redact(&mut texts).is_err() {
+        for each in grafted.iter_mut() {
+            each.short.unscanned();
         }
-        if redact(&mut texts).is_err() {
-            self.short.unscanned();
-            return;
-        }
-        let mut shown = texts.into_iter();
-        self.short.texts(&mut |text| {
+        return;
+    }
+    let mut shown = texts.into_iter();
+    for each in grafted.iter_mut() {
+        each.short.texts(&mut |text| {
             if let Some(next) = shown.next() {
                 *text = next;
             }

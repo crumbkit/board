@@ -3,7 +3,7 @@
 //! `const`, the first `enum` value, an empty list where a list may be empty,
 //! and a placeholder that names what a free string holds.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use jsonschema::ValidationError;
 use jsonschema::error::ValidationErrorKind;
@@ -58,7 +58,23 @@ impl Schema {
     /// a placeholder such as `<What the task is, in a line.>`, which may
     /// itself fail a `pattern` or a `format` that the caller must fill in.
     pub fn smallest(&self) -> Option<&Value> {
-        self.smallest.get_or_init(|| self.walked().0).as_ref()
+        self.built().0.as_ref()
+    }
+
+    /// Each placeholder of [`Schema::smallest`] whose text was cut to fit,
+    /// with its text before the cut, which a credential scan reads.
+    pub fn smallest_cuts(&self) -> &[Cut] {
+        &self.built().1
+    }
+
+    /// The smallest input, built on the first call, and its cut
+    /// placeholders.
+    fn built(&self) -> &(Option<Value>, Vec<Cut>) {
+        self.smallest.get_or_init(|| {
+            let (built, _, cuts) = self.walked();
+            let cuts = if built.is_some() { cuts } else { Vec::new() };
+            (built, cuts)
+        })
     }
 
     /// Whether [`Schema::smallest`] has built the smallest input, which
@@ -67,18 +83,20 @@ impl Schema {
         self.smallest.get().is_some()
     }
 
-    /// The smallest input, as [`Schema::smallest`] gives it, and how many
-    /// schema nodes the walk visited to build it.
-    fn walked(&self) -> (Option<Value>, usize) {
+    /// The smallest input, as [`Schema::smallest`] gives it, how many
+    /// schema nodes the walk visited to build it, and the placeholders it
+    /// cut.
+    fn walked(&self) -> (Option<Value>, usize, Vec<Cut>) {
         let walk = Smallest {
             schema: self,
             visits: Cell::new(0),
             nesting: Cell::new(0),
             printed: Cell::new(0),
+            cuts: RefCell::new(Vec::new()),
         };
         let built = walk.of(&self.document, None, None, &mut Vec::new());
         let built = built.filter(|built| self.fails_only_on_placeholders(built));
-        (built, walk.visits.get())
+        (built, walk.visits.get(), walk.cuts.into_inner())
     }
 
     /// Whether every failure of `value` is at a string that holds a
@@ -117,6 +135,8 @@ struct Smallest<'s> {
     /// The bytes the values built so far print as JSON, counted before
     /// each is copied, up to [`MAX_PRINTED`].
     printed: Cell<usize>,
+    /// Each placeholder built so far whose text was cut.
+    cuts: RefCell<Vec<Cut>>,
 }
 
 impl<'s> Smallest<'s> {
@@ -283,8 +303,14 @@ impl<'s> Smallest<'s> {
                 Value::Array(list)
             }
             "string" => {
-                let text = placeholder(node, name);
+                let (text, cut) = placeholder(node, name);
                 self.charge(text.len() + 2)?;
+                if let Some(cut) = cut {
+                    let mut cuts = self.cuts.borrow_mut();
+                    if !cuts.contains(&cut) {
+                        cuts.push(cut);
+                    }
+                }
                 Value::String(text)
             }
             "integer" | "number" => {
@@ -346,18 +372,43 @@ pub(crate) fn printed_len(value: &Value, most: usize) -> usize {
     total
 }
 
+/// A placeholder of the smallest input whose text was cut to 80
+/// characters: the placeholder as it prints, as it
+/// reads before the cut, and as it prints when a credential scan finds a
+/// credential in the text before the cut. A token that the cut parts would
+/// otherwise print as a prefix that gitleaks no longer flags.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cut {
+    pub shown: String,
+    pub whole: String,
+    pub masked: String,
+}
+
+impl Cut {
+    /// Replaces each string of `value` that is this placeholder with its
+    /// masked form, such as `<*>`.
+    pub fn mask(&self, value: &mut Value) {
+        match value {
+            Value::String(text) if *text == self.shown => self.masked.clone_into(text),
+            Value::Array(items) => items.iter_mut().for_each(|item| self.mask(item)),
+            Value::Object(members) => members.values_mut().for_each(|member| self.mask(member)),
+            _ => {}
+        }
+    }
+}
+
 /// The placeholder of a free string: what it holds, in angle brackets,
 /// after the fixed text its `pattern` starts with, as in
-/// `local_<session>`.
-fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> String {
+/// `local_<session>`, and the [`Cut`] when that text was cut to fit.
+fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> (String, Option<Cut>) {
     let said = (node.get("description").and_then(Value::as_str))
         .map(|description| prefix(description, MAX_SAID))
         .map(|description| description.split("\n\n").next().unwrap_or(description))
         .map(|description| description.split("; ").next().unwrap_or(description))
         .or_else(|| name.map(|name| prefix(name, MAX_SAID)))
         .unwrap_or("text");
-    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-    let said = crate::faults::cut(&said, MAX_PLACEHOLDER);
+    let whole = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    let said = crate::faults::cut(&whole, MAX_PLACEHOLDER);
     let prefix = (node.get("pattern").and_then(Value::as_str))
         .and_then(|pattern| pattern.strip_prefix('^'))
         .map_or_else(String::new, |pattern| {
@@ -369,7 +420,13 @@ fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> String {
                 .take_while(|c| c.is_alphanumeric() || "/_-:".contains(*c))
                 .collect::<String>()
         });
-    format!("{prefix}<{said}>")
+    let shown = format!("{prefix}<{said}>");
+    let cut = (said != whole).then(|| Cut {
+        shown: shown.clone(),
+        whole: format!("{prefix}<{whole}>"),
+        masked: format!("{prefix}<*>"),
+    });
+    (shown, cut)
 }
 
 /// The first `most` characters of `text`, found without reading past them.

@@ -11,7 +11,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use board_model::controls_escaped as escaped;
 use serde_json::Value;
 
-use crate::minimal::printed_len;
+use crate::minimal::{Cut, printed_len};
 use crate::{REFERENCE_FORMAT, Schema};
 
 /// The most faults a refusal lists.
@@ -124,6 +124,9 @@ pub struct Faults {
     pub listed: Vec<Fault>,
     pub total: usize,
     pub smallest: Option<Value>,
+    /// Each placeholder of the smallest input whose text was cut, which
+    /// the credential scan reads before the cut.
+    pub cuts: Vec<Cut>,
     /// Whether a credential scan has read the faults and the refusal that
     /// prints them, so a caller that sees the refusal again need not.
     pub scanned: bool,
@@ -219,7 +222,10 @@ impl Faults {
     /// When `each` changed the line, the fault's fix prints as `*` whole,
     /// since a change gitleaks cannot place, such as a key it decodes from
     /// `\u` escapes, may leave the key in the line beside the `*`. A
-    /// credential scan calls it before anything prints the faults.
+    /// credential scan calls it before anything prints the faults. Then
+    /// it calls `each` on each placeholder of the smallest input whose text
+    /// was cut, as it reads before the cut, and when `each` changed it,
+    /// the placeholder prints masked, such as `<*>`.
     pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
         for fault in &mut self.listed {
             let written = format!("at {}: {}", fault.pointer, fault.fix);
@@ -229,6 +235,16 @@ impl Faults {
             if line != written {
                 REDACTED.clone_into(&mut fault.fix);
                 REDACTED.clone_into(&mut fault.shown);
+            }
+        }
+        let Self { cuts, smallest, .. } = self;
+        for cut in cuts.iter() {
+            let mut whole = cut.whole.clone();
+            each(&mut whole);
+            if whole != cut.whole
+                && let Some(smallest) = smallest
+            {
+                cut.mask(smallest);
             }
         }
     }
@@ -320,6 +336,7 @@ impl Schema {
                 listed,
                 total: seen.len(),
                 smallest: self.smallest().cloned(),
+                cuts: self.smallest_cuts().to_vec(),
                 scanned: false,
             },
         ))

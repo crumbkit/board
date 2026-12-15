@@ -80,11 +80,15 @@ Examples:
 /// manifests for it.
 /// Outside a board they describe no capability, and their view stays
 /// `view`; a board that does not open gets a note with the code why.
+/// With `gitleaks`, each capability's example is read by one credential
+/// scan before it is listed, as `-h` reads it, since `commands list` exits
+/// 0 and the scan of a failed run's output never reads it.
 pub(crate) fn grafted(
     arguments: &[OsString],
     context: &Context,
     start: Result<PathBuf, Box<Refusal>>,
     view: crumbkit::Run,
+    gitleaks: Option<&board_ops::gitleaks::Gitleaks>,
 ) -> (Tool, Vec<String>, crumbkit::Run) {
     let opened = start.and_then(|start| context.open(&start, MountsAt::Pins));
     let mut board = match opened {
@@ -104,7 +108,10 @@ pub(crate) fn grafted(
     board.build_in(context.built_in.0);
     #[cfg(test)]
     let listing = std::time::Instant::now();
-    let (grafted, notes) = graft::enabled(&board, context.plugins.as_deref());
+    let (mut grafted, notes) = graft::enabled(&board, context.plugins.as_deref());
+    if let Some(gitleaks) = gitleaks {
+        graft::shown(&mut grafted, |texts| gitleaks.redact(texts));
+    }
     // The tests read how long reading the manifests took and what it found.
     #[cfg(test)]
     crate::run::TRACE.with_borrow_mut(|traced| {

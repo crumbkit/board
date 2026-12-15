@@ -37,6 +37,7 @@ board-plugins.workspace = true
 board-search.workspace = true
 board-tree.workspace = true
 board-types.workspace = true
+board-validate.workspace = true
 clap.workspace = true
 crumbkit = { workspace = true, features = ["complete"] }
 jiff.workspace = true
@@ -46,7 +47,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 board-scenario.workspace = true
-board-validate.workspace = true
 crumbkit-test.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

@@ -866,6 +866,37 @@ impl Personal {
     }
 }
 
+/// Board 0.2.0 listed `-h, --help` last under `Options:` in `--help` of
+/// every built-in plugin command, after the global `--json` and
+/// `--no-input`, and so does every one now.
+#[test]
+fn long_help_of_every_built_in_plugin_command_lists_its_help_flag_last() {
+    let board = uncommitted();
+    let mut misplaced = Vec::new();
+    let mut read = 0;
+    for plugin in board_plugins::BUILT_IN.0 {
+        let manifest = plugin.manifest();
+        for capability in &manifest.capabilities {
+            let name = format!("{}.{}", manifest.name.as_str(), capability.name);
+            let (output, _) = built_in(board.workdir(), None, &["call", &name, "--help"]);
+            assert_eq!(output.code, 0, "{name}: {}", text(&output.stderr));
+            let page = text(&output.stdout);
+            let flags: Vec<&str> = (page.lines())
+                .map(str::trim_start)
+                .filter(|line| line.starts_with("--") || line.starts_with("-h,"))
+                .map(|line| line.split(" <").next().unwrap_or(line))
+                .collect();
+            assert!(flags.contains(&"--no-input"), "{name}: {page}");
+            if flags.last() != Some(&"-h, --help") {
+                misplaced.push(format!("{name}: {flags:?}"));
+            }
+            read += 1;
+        }
+    }
+    assert!(read >= 59, "{read}");
+    assert!(misplaced.is_empty(), "{}", misplaced.join("\n"));
+}
+
 /// A board that does not commit.
 fn uncommitted() -> Scenario {
     let board = Scenario::new();

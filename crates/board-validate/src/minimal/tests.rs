@@ -334,8 +334,8 @@ fn a_required_name_past_the_budget_ends_the_walk_before_its_schema_is_visited() 
     };
     // Only the root is visited: the name is counted, and fails the budget,
     // before the walk looks it up or visits its schema.
-    assert_eq!(schema(&long).walked(), (None, 1));
-    let (built, visits) = schema("n").walked();
+    assert_eq!(schema(&long).walked(), (None, 1, Vec::new()));
+    let (built, visits, _) = schema("n").walked();
     assert_eq!(built, Some(json!({"n": {"a": "<a>"}})));
     assert_eq!(visits, 3);
 }
@@ -343,8 +343,9 @@ fn a_required_name_past_the_budget_ends_the_walk_before_its_schema_is_visited() 
 #[test]
 fn a_placeholder_reads_at_most_1501_characters_of_a_pattern_prefix() {
     let node = json!({"type": "string", "pattern": format!("^{}", "a".repeat(1024 * 1024))});
-    let said = super::placeholder(node.as_object().unwrap(), Some("p"));
+    let (said, cut) = super::placeholder(node.as_object().unwrap(), Some("p"));
     assert_eq!(said, format!("{}<p>", "a".repeat(super::MAX_PRINTED + 1)));
+    assert_eq!(cut, None);
 }
 
 #[test]
@@ -369,4 +370,46 @@ fn an_exclusive_minimum_of_the_largest_integer_has_no_smallest_input_and_still_r
         "properties": {"n": {"type": "integer", "exclusiveMinimum": i64::MAX - 1}}
     }));
     assert_eq!(twin.smallest(), Some(&json!({"n": i64::MAX})));
+}
+
+#[test]
+fn a_cut_placeholder_keeps_its_text_before_the_cut_and_a_scan_that_changes_it_masks_it() {
+    let described = format!("Holds {} and more.", "word ".repeat(30));
+    let schema = compiled(json!({
+        "type": "object",
+        "required": ["a", "b"],
+        "properties": {
+            "a": {"type": "string", "pattern": "^local_", "description": described},
+            "b": {"type": "string", "description": "Short."}
+        }
+    }));
+    let whole = described.split_whitespace().collect::<Vec<_>>().join(" ");
+    let shown: String = whole.chars().take(79).chain(['…']).collect();
+    assert_eq!(
+        schema.smallest_cuts(),
+        [super::Cut {
+            shown: format!("local_<{shown}>"),
+            whole: format!("local_<{whole}>"),
+            masked: "local_<*>".to_owned(),
+        }]
+    );
+    let Err(crate::RecordError::Invalid { mut faults, .. }) = schema.validate(&json!({})) else {
+        panic!("not refused");
+    };
+    let mut read = Vec::new();
+    faults.texts(&mut |text| read.push(text.clone()));
+    assert!(read.contains(&format!("local_<{whole}>")), "{read:?}");
+    assert_eq!(
+        faults.smallest,
+        Some(json!({"a": format!("local_<{shown}>"), "b": "<Short.>"}))
+    );
+    faults.texts(&mut |text| {
+        if text.contains("word word") {
+            *text = "*".to_owned();
+        }
+    });
+    assert_eq!(
+        faults.smallest,
+        Some(json!({"a": "local_<*>", "b": "<Short.>"}))
+    );
 }
