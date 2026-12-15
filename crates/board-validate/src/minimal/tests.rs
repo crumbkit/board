@@ -343,9 +343,10 @@ fn a_required_name_past_the_budget_ends_the_walk_before_its_schema_is_visited() 
 #[test]
 fn a_placeholder_reads_at_most_1501_characters_of_a_pattern_prefix() {
     let node = json!({"type": "string", "pattern": format!("^{}", "a".repeat(1024 * 1024))});
-    let (said, cut) = super::placeholder(node.as_object().unwrap(), Some("p"));
-    assert_eq!(said, format!("{}<p>", "a".repeat(super::MAX_PRINTED + 1)));
-    assert_eq!(cut, None);
+    let built = super::placeholder(node.as_object().unwrap(), Some("p"));
+    let prefix = "a".repeat(super::MAX_PRINTED + 1);
+    assert_eq!(built.shown, format!("{prefix}<p>"));
+    assert_eq!(built.parts, ["p".to_owned(), prefix]);
 }
 
 #[test]
@@ -373,7 +374,7 @@ fn an_exclusive_minimum_of_the_largest_integer_has_no_smallest_input_and_still_r
 }
 
 #[test]
-fn a_cut_placeholder_keeps_its_text_before_the_cut_and_a_scan_that_changes_it_masks_it() {
+fn each_placeholder_keeps_its_parts_without_brackets_and_a_scan_that_changes_one_masks_it() {
     let described = format!("Holds {} and more.", "word ".repeat(30));
     let schema = compiled(json!({
         "type": "object",
@@ -386,19 +387,25 @@ fn a_cut_placeholder_keeps_its_text_before_the_cut_and_a_scan_that_changes_it_ma
     let whole = described.split_whitespace().collect::<Vec<_>>().join(" ");
     let shown: String = whole.chars().take(79).chain(['…']).collect();
     assert_eq!(
-        schema.smallest_cuts(),
-        [super::Cut {
-            shown: format!("local_<{shown}>"),
-            whole: format!("local_<{whole}>"),
-            masked: "local_<*>".to_owned(),
-        }]
+        schema.smallest_placeholders(),
+        [
+            super::Placeholder {
+                shown: format!("local_<{shown}>"),
+                parts: vec![whole.clone(), "local_".to_owned()],
+            },
+            super::Placeholder {
+                shown: "<Short.>".to_owned(),
+                parts: vec!["Short.".to_owned()],
+            },
+        ]
     );
     let Err(crate::RecordError::Invalid { mut faults, .. }) = schema.validate(&json!({})) else {
         panic!("not refused");
     };
     let mut read = Vec::new();
     faults.texts(&mut |text| read.push(text.clone()));
-    assert!(read.contains(&format!("local_<{whole}>")), "{read:?}");
+    assert!(read.contains(&whole), "{read:?}");
+    assert!(read.contains(&"Short.".to_owned()), "{read:?}");
     assert_eq!(
         faults.smallest,
         Some(json!({"a": format!("local_<{shown}>"), "b": "<Short.>"}))
@@ -408,8 +415,11 @@ fn a_cut_placeholder_keeps_its_text_before_the_cut_and_a_scan_that_changes_it_ma
             *text = "*".to_owned();
         }
     });
-    assert_eq!(
-        faults.smallest,
-        Some(json!({"a": "local_<*>", "b": "<Short.>"}))
-    );
+    assert_eq!(faults.smallest, Some(json!({"a": "<*>", "b": "<Short.>"})));
+    // A part changed once keeps its change, so a second scan reads it as
+    // changed already and changes nothing more.
+    let mut again = Vec::new();
+    faults.texts(&mut |text| again.push(text.clone()));
+    assert!(again.contains(&"*".to_owned()), "{again:?}");
+    assert!(!again.contains(&whole), "{again:?}");
 }

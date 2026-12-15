@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 
-use super::{aws_key, swept_run, uncommitted};
+use super::{aws_key, random, swept_run, uncommitted};
 use board_scenario::{Item, Scenario};
 
 /// A board that enables the installed plugin `helped`, whose capability
@@ -104,4 +104,38 @@ fn a_piped_help_example_whose_const_holds_a_key_is_still_json_with_the_key_as_a_
     let piped: Value =
         serde_json::from_str(piped).unwrap_or_else(|error| panic!("{error}: {help}"));
     assert_eq!(piped, json!({"o": {}, "k": "*"}), "{help}");
+}
+
+/// Every spelling of help that clap reads, the ones Board names and those
+/// it does not, such as `-hh` and `-h=x`.
+const HELP_SPELLINGS: [&str; 7] = ["-h", "--help", "-hh", "-h=x", "-hhh", "-h=", "-hhelp"];
+
+#[test]
+fn every_spelling_of_help_shows_no_key_from_an_example_and_its_twin_shows_the_value() {
+    let tail = random(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+        24,
+    );
+    let example = format!("{}_live_{tail}", ["s", "k"].concat());
+    let (scenario, data) = helped_board(&example, "plainfixed");
+    let plugins = data.workdir().join("plugins");
+    for flag in HELP_SPELLINGS {
+        let arguments = ["call", "helped.flagged", flag];
+        let (code, stdout, stderr) = swept_run(&scenario, &plugins, &arguments, "");
+        assert_eq!(code, 0, "{flag}: {stdout}{stderr}");
+        assert!(
+            stdout.contains("board call helped.flagged --key"),
+            "{flag}: {stdout}"
+        );
+        assert!(!stdout.contains(&tail), "{flag}: {stdout}");
+        assert!(!stderr.contains(&tail), "{flag}: {stderr}");
+    }
+    let (scenario, data) = helped_board("plainexample", "plainfixed");
+    let plugins = data.workdir().join("plugins");
+    for flag in HELP_SPELLINGS {
+        let arguments = ["call", "helped.flagged", flag];
+        let (code, stdout, stderr) = swept_run(&scenario, &plugins, &arguments, "");
+        assert_eq!(code, 0, "{flag}: {stdout}{stderr}");
+        assert!(stdout.contains("--key plainexample"), "{flag}: {stdout}");
+    }
 }

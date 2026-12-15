@@ -180,7 +180,10 @@ impl Board {
     /// the error's schema faults as the record holds them, which a first
     /// scan has already masked. When that process cuts a fault, the
     /// printed texts quote it before the cut, so each of its texts is
-    /// shown as `*` whole and the refusal is built and scanned again.
+    /// shown as `*` whole and the refusal is built and scanned again. A
+    /// placeholder that the first scan masked keeps its parts as that scan
+    /// left them, so this scan finds nothing more in them and does not
+    /// count the placeholder as a cut fault.
     fn scanned_refusal(&self, error: &mut PutError) -> Result<Option<Shown>, Unscanned> {
         let (shown, cut_fault) = self.scanned_once(error)?;
         if !cut_fault {

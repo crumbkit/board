@@ -61,19 +61,22 @@ impl Schema {
         self.built().0.as_ref()
     }
 
-    /// Each placeholder of [`Schema::smallest`] whose text was cut to fit,
-    /// with its text before the cut, which a credential scan reads.
-    pub fn smallest_cuts(&self) -> &[Cut] {
+    /// Each placeholder of [`Schema::smallest`], with the parts Board read
+    /// it from, which a credential scan reads.
+    pub fn smallest_placeholders(&self) -> &[Placeholder] {
         &self.built().1
     }
 
-    /// The smallest input, built on the first call, and its cut
-    /// placeholders.
-    fn built(&self) -> &(Option<Value>, Vec<Cut>) {
+    /// The smallest input, built on the first call, and its placeholders.
+    fn built(&self) -> &(Option<Value>, Vec<Placeholder>) {
         self.smallest.get_or_init(|| {
-            let (built, _, cuts) = self.walked();
-            let cuts = if built.is_some() { cuts } else { Vec::new() };
-            (built, cuts)
+            let (built, _, placeholders) = self.walked();
+            let placeholders = if built.is_some() {
+                placeholders
+            } else {
+                Vec::new()
+            };
+            (built, placeholders)
         })
     }
 
@@ -84,19 +87,18 @@ impl Schema {
     }
 
     /// The smallest input, as [`Schema::smallest`] gives it, how many
-    /// schema nodes the walk visited to build it, and the placeholders it
-    /// cut.
-    fn walked(&self) -> (Option<Value>, usize, Vec<Cut>) {
+    /// schema nodes the walk visited to build it, and its placeholders.
+    fn walked(&self) -> (Option<Value>, usize, Vec<Placeholder>) {
         let walk = Smallest {
             schema: self,
             visits: Cell::new(0),
             nesting: Cell::new(0),
             printed: Cell::new(0),
-            cuts: RefCell::new(Vec::new()),
+            placeholders: RefCell::new(Vec::new()),
         };
         let built = walk.of(&self.document, None, None, &mut Vec::new());
         let built = built.filter(|built| self.fails_only_on_placeholders(built));
-        (built, walk.visits.get(), walk.cuts.into_inner())
+        (built, walk.visits.get(), walk.placeholders.into_inner())
     }
 
     /// Whether every failure of `value` is at a string that holds a
@@ -135,8 +137,8 @@ struct Smallest<'s> {
     /// The bytes the values built so far print as JSON, counted before
     /// each is copied, up to [`MAX_PRINTED`].
     printed: Cell<usize>,
-    /// Each placeholder built so far whose text was cut.
-    cuts: RefCell<Vec<Cut>>,
+    /// Each placeholder built so far.
+    placeholders: RefCell<Vec<Placeholder>>,
 }
 
 impl<'s> Smallest<'s> {
@@ -303,13 +305,12 @@ impl<'s> Smallest<'s> {
                 Value::Array(list)
             }
             "string" => {
-                let (text, cut) = placeholder(node, name);
-                self.charge(text.len() + 2)?;
-                if let Some(cut) = cut {
-                    let mut cuts = self.cuts.borrow_mut();
-                    if !cuts.contains(&cut) {
-                        cuts.push(cut);
-                    }
+                let built = placeholder(node, name);
+                self.charge(built.shown.len() + 2)?;
+                let text = built.shown.clone();
+                let mut placeholders = self.placeholders.borrow_mut();
+                if !placeholders.contains(&built) {
+                    placeholders.push(built);
                 }
                 Value::String(text)
             }
@@ -372,24 +373,42 @@ pub(crate) fn printed_len(value: &Value, most: usize) -> usize {
     total
 }
 
-/// A placeholder of the smallest input whose text was cut to 80
-/// characters: the placeholder as it prints, as it
-/// reads before the cut, and as it prints when a credential scan finds a
-/// credential in the text before the cut. A token that the cut parts would
-/// otherwise print as a prefix that gitleaks no longer flags.
+/// A placeholder of the smallest input: the text it prints, such as
+/// `local_<session>`, and the parts Board read it from, each without the
+/// angle brackets: the description or the property's name before any cut
+/// to 80 characters, and the fixed text the `pattern` starts with. A
+/// credential scan reads each part alone, since a key followed by `>` or
+/// `<`, or cut short, is one that a rule needing a quote, a space or a
+/// line end after the key does not flag.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cut {
+pub struct Placeholder {
     pub shown: String,
-    pub whole: String,
-    pub masked: String,
+    pub parts: Vec<String>,
 }
 
-impl Cut {
-    /// Replaces each string of `value` that is this placeholder with its
-    /// masked form, such as `<*>`.
+/// What a placeholder prints once a credential scan has changed one of
+/// its parts.
+pub const MASKED: &str = "<*>";
+
+impl Placeholder {
+    /// Calls `each` on each part, keeping what `each` leaves in it, and
+    /// says whether `each` changed any. A part changed once keeps its
+    /// changed text, so a later scan of it finds nothing more.
+    pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) -> bool {
+        let mut changed = false;
+        for part in &mut self.parts {
+            let read = part.clone();
+            each(part);
+            changed |= *part != read;
+        }
+        changed
+    }
+
+    /// Replaces each string of `value` that is this placeholder with
+    /// [`MASKED`].
     pub fn mask(&self, value: &mut Value) {
         match value {
-            Value::String(text) if *text == self.shown => self.masked.clone_into(text),
+            Value::String(text) if *text == self.shown => MASKED.clone_into(text),
             Value::Array(items) => items.iter_mut().for_each(|item| self.mask(item)),
             Value::Object(members) => members.values_mut().for_each(|member| self.mask(member)),
             _ => {}
@@ -399,8 +418,9 @@ impl Cut {
 
 /// The placeholder of a free string: what it holds, in angle brackets,
 /// after the fixed text its `pattern` starts with, as in
-/// `local_<session>`, and the [`Cut`] when that text was cut to fit.
-fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> (String, Option<Cut>) {
+/// `local_<session>`, cut to 80 characters, with the parts it was read
+/// from.
+fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> Placeholder {
     let said = (node.get("description").and_then(Value::as_str))
         .map(|description| prefix(description, MAX_SAID))
         .map(|description| description.split("\n\n").next().unwrap_or(description))
@@ -421,12 +441,10 @@ fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> (String, Option
                 .collect::<String>()
         });
     let shown = format!("{prefix}<{said}>");
-    let cut = (said != whole).then(|| Cut {
-        shown: shown.clone(),
-        whole: format!("{prefix}<{whole}>"),
-        masked: format!("{prefix}<*>"),
-    });
-    (shown, cut)
+    let parts = std::iter::once(whole)
+        .chain((!prefix.is_empty()).then_some(prefix))
+        .collect();
+    Placeholder { shown, parts }
 }
 
 /// The first `most` characters of `text`, found without reading past them.

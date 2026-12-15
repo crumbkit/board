@@ -27,7 +27,7 @@ fn slack_token() -> String {
 }
 
 /// Asserts that `shown` holds no 8 characters of `token` in a row.
-fn shows_no_part(shown: &str, token: &str, at: &str) {
+pub(super) fn shows_no_part(shown: &str, token: &str, at: &str) {
     let characters: Vec<char> = token.chars().collect();
     for window in characters.windows(8) {
         let part: String = window.iter().collect();
@@ -86,7 +86,7 @@ fn cut_board(described: &str) -> (Scenario, Scenario) {
 
 /// A folder of installed plugins that holds the plugin `name`, whose one
 /// capability is `capability`.
-fn installed(name: &str, capability: &Value) -> Scenario {
+pub(super) fn installed(name: &str, capability: &Value) -> Scenario {
     let manifest = json!({
         "$type": "board/plugin-manifest/v1",
         "name": name,
@@ -109,7 +109,7 @@ fn installed(name: &str, capability: &Value) -> Scenario {
 
 /// The JSON that `-h`'s example pipes to the command, read from its
 /// `echo '<json>' |` line.
-fn piped(help: &str) -> Value {
+pub(super) fn piped(help: &str) -> Value {
     let line = (help.lines())
         .find_map(|line| line.trim_start().strip_prefix("echo '"))
         .unwrap_or_else(|| panic!("no piped example in {help}"));

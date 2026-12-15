@@ -49,6 +49,12 @@ pub(crate) fn one_example(found: Option<&Grafted>, page: &mut Vec<u8>) {
 }
 
 impl Grafted {
+    /// Whether a plugin offers this command, so that its help gives an
+    /// example from the plugin's input schema.
+    pub(crate) fn is_offered(&self) -> bool {
+        self.offered.is_some()
+    }
+
     /// This graft, its required flags under their own heading when
     /// `headed`, as `-h` alone lists them.
     pub(super) fn headed(mut self, headed: bool) -> Self {

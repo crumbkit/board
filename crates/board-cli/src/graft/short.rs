@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 
 use board_plugin::Capability;
-use board_validate::Cut;
+use board_validate::{MASKED, Placeholder};
 use serde_json::Value;
 
 use super::{Flag, Holds};
@@ -23,9 +23,9 @@ pub(super) struct Short {
     pub(super) piped: bool,
     /// The smallest input the example pipes, as JSON, when Board built one.
     pub(super) smallest: Option<String>,
-    /// Each placeholder of the smallest input whose text was cut, which
-    /// the credential scan reads before the cut.
-    pub(super) cuts: Vec<Cut>,
+    /// Each placeholder of the smallest input, whose parts the credential
+    /// scan reads without the angle brackets.
+    pub(super) placeholders: Vec<Placeholder>,
     /// Whether the command line asks for `-h` alone, whose page lists the
     /// required flags under their own heading. `--help` lists every flag
     /// under `Options:`, in the order Board 0.2.0 listed them.
@@ -72,12 +72,11 @@ impl Short {
     /// Calls `each` on each text the example takes from the input schema,
     /// as the credential scan reads it: each value with its flag before
     /// it, as `--<flag> <value>`, so a rule that needs a name before a
-    /// key sees one, the smallest input, and each placeholder of it whose
-    /// text was cut, as it reads before the cut. A value whose flag the
-    /// scan cut becomes `<flag>`. A string of the smallest input that the
-    /// scan cut prints as `"*"`, so the example stays JSON, and a cut
-    /// placeholder whose text before the cut the scan changed prints
-    /// masked, such as `<*>`.
+    /// key sees one, the smallest input, and each part of each placeholder
+    /// of it, without its angle brackets and before any cut. A value whose
+    /// flag the scan cut becomes `<flag>`. A string of the smallest input
+    /// that the scan cut prints as `"*"`, so the example stays JSON, and a
+    /// placeholder a part of which the scan changed prints as `<*>`.
     pub(super) fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
         for (flag, value) in &mut self.given {
             let prefix = format!("--{flag} ");
@@ -94,15 +93,10 @@ impl Short {
             if *smallest != written {
                 *smallest = starred(&written, smallest);
             }
-            for cut in &self.cuts {
-                let mut whole = cut.whole.clone();
-                each(&mut whole);
-                if whole != cut.whole {
-                    let (shown, masked) = (
-                        Value::from(cut.shown.as_str()),
-                        Value::from(cut.masked.as_str()),
-                    );
-                    *smallest = smallest.replace(&shown.to_string(), &masked.to_string());
+            for placeholder in &mut self.placeholders {
+                if placeholder.texts(each) {
+                    let shown = Value::from(placeholder.shown.as_str()).to_string();
+                    *smallest = smallest.replace(&shown, &Value::from(MASKED).to_string());
                 }
             }
         }
@@ -246,8 +240,8 @@ pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag], helping: b
         usage,
         piped: true,
         smallest: smallest.map(ToString::to_string),
-        cuts: if smallest.is_some() {
-            offered.input.smallest_cuts().to_vec()
+        placeholders: if smallest.is_some() {
+            offered.input.smallest_placeholders().to_vec()
         } else {
             Vec::new()
         },

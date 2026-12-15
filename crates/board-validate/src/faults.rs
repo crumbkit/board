@@ -11,7 +11,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use board_model::controls_escaped as escaped;
 use serde_json::Value;
 
-use crate::minimal::{Cut, printed_len};
+use crate::minimal::{Placeholder, printed_len};
 use crate::{REFERENCE_FORMAT, Schema};
 
 /// The most faults a refusal lists.
@@ -124,9 +124,9 @@ pub struct Faults {
     pub listed: Vec<Fault>,
     pub total: usize,
     pub smallest: Option<Value>,
-    /// Each placeholder of the smallest input whose text was cut, which
-    /// the credential scan reads before the cut.
-    pub cuts: Vec<Cut>,
+    /// Each placeholder of the smallest input, whose parts the credential
+    /// scan reads without the angle brackets.
+    pub placeholders: Vec<Placeholder>,
     /// Whether a credential scan has read the faults and the refusal that
     /// prints them, so a caller that sees the refusal again need not.
     pub scanned: bool,
@@ -223,9 +223,10 @@ impl Faults {
     /// since a change gitleaks cannot place, such as a key it decodes from
     /// `\u` escapes, may leave the key in the line beside the `*`. A
     /// credential scan calls it before anything prints the faults. Then
-    /// it calls `each` on each placeholder of the smallest input whose text
-    /// was cut, as it reads before the cut, and when `each` changed it,
-    /// the placeholder prints masked, such as `<*>`.
+    /// it calls `each` on each part of each placeholder of the smallest
+    /// input, without its angle brackets and before any cut, and when
+    /// `each` changed a part, the placeholder prints as `<*>` and the part
+    /// keeps its changed text, so a later scan finds nothing more in it.
     pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
         for fault in &mut self.listed {
             let written = format!("at {}: {}", fault.pointer, fault.fix);
@@ -237,14 +238,16 @@ impl Faults {
                 REDACTED.clone_into(&mut fault.shown);
             }
         }
-        let Self { cuts, smallest, .. } = self;
-        for cut in cuts.iter() {
-            let mut whole = cut.whole.clone();
-            each(&mut whole);
-            if whole != cut.whole
+        let Self {
+            placeholders,
+            smallest,
+            ..
+        } = self;
+        for placeholder in placeholders.iter_mut() {
+            if placeholder.texts(each)
                 && let Some(smallest) = smallest
             {
-                cut.mask(smallest);
+                placeholder.mask(smallest);
             }
         }
     }
@@ -336,7 +339,7 @@ impl Schema {
                 listed,
                 total: seen.len(),
                 smallest: self.smallest().cloned(),
-                cuts: self.smallest_cuts().to_vec(),
+                placeholders: self.smallest_placeholders().to_vec(),
                 scanned: false,
             },
         ))

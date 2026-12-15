@@ -36,7 +36,7 @@ pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
     }
 }
 use clap::{CommandFactory, Parser, Subcommand};
-use crumbkit::{Sink, Unparsed};
+use crumbkit::{Printed, Sink, Unparsed};
 
 use crate::config::Context;
 use crate::graft;
@@ -410,6 +410,65 @@ fn unshown(output: &Output, why: &board_ops::gitleaks::Unscanned) -> Output {
     }
 }
 
+/// What the parse of a command line gives: the command and how it prints,
+/// or what ended the run before it.
+type Parse = Result<(graft::Parsed, crumbkit::Run), Unparsed>;
+
+/// The parse of `arguments`, with `found` grafted below `call` in Board's
+/// command tree `root`, printing what it prints, such as help, to `stdout`
+/// and `stderr`.
+fn parse(
+    stdout: &mut Vec<u8>,
+    stderr: &mut Vec<u8>,
+    found: Option<&graft::Grafted>,
+    root: clap::Command,
+    arguments: &mut Vec<OsString>,
+) -> Parse {
+    let command = graft::joined(found, root, arguments);
+    crumbkit::try_parse_to::<graft::Parsed>(
+        &mut Sink::new(stdout, stderr),
+        command,
+        &graft::tool(found.map_or(&[], std::slice::from_ref)),
+        arguments.clone(),
+    )
+}
+
+/// The parse of `arguments`, as [`parse`] gives it, with what it printed
+/// to stdout and stderr. Help exits 0, so the scan of a failed run's
+/// output never reads it. The words Board knows as help scan the example
+/// of `found` before the parse prints it; any other words that clap reads
+/// as help, such as `-hh`, print help from an example that is scanned, and
+/// parsed again, once clap has said so.
+fn scanned_parse(
+    context: &Context,
+    found: &mut Option<graft::Grafted>,
+    root: clap::Command,
+    arguments: &mut Vec<OsString>,
+) -> (Vec<u8>, Vec<u8>, Parse) {
+    let mut shown = false;
+    if graft::helping(arguments)
+        && let (Some(grafted), Some(credentials)) = (&mut *found, credentials(context))
+    {
+        grafted.shown(|texts| credentials.gitleaks.redact(texts));
+        shown = true;
+    }
+    // Only a plugin command whose example is not yet scanned can need the
+    // second parse.
+    let again = (!shown && found.as_ref().is_some_and(graft::Grafted::is_offered))
+        .then(|| (arguments.clone(), root.clone()));
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let mut parsed = parse(&mut stdout, &mut stderr, found.as_ref(), root, arguments);
+    if let Some((typed, root)) = again
+        && matches!(&parsed, Err(Unparsed::Stopped(stop)) if stop.printed() == Printed::Help)
+        && let (Some(grafted), Some(credentials)) = (&mut *found, credentials(context))
+    {
+        grafted.shown(|texts| credentials.gitleaks.redact(texts));
+        (stdout, stderr, *arguments) = (Vec::new(), Vec::new(), typed);
+        parsed = parse(&mut stdout, &mut stderr, found.as_ref(), root, arguments);
+    }
+    (stdout, stderr, parsed)
+}
+
 fn run_command(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
@@ -421,20 +480,8 @@ fn run_command(
     let mut arguments: Vec<OsString> = arguments.into_iter().collect();
     let root = crate::alias::before(&mut arguments, context, Cli::command());
     let mut found = graft::find(&arguments, context.built_in, context.plugins.as_deref());
-    // Help exits 0, so the scan of a failed run's output never reads it.
-    if graft::helping(&arguments)
-        && let (Some(grafted), Some(credentials)) = (&mut found, credentials(context))
-    {
-        grafted.shown(|texts| credentials.gitleaks.redact(texts));
-    }
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let (mut stdout, mut stderr, parsed) = scanned_parse(context, &mut found, root, &mut arguments);
     let sink = &mut Sink::new(&mut stdout, &mut stderr);
-    let parsed = crumbkit::try_parse_to::<graft::Parsed>(
-        sink,
-        graft::joined(found.as_ref(), root, &mut arguments),
-        &graft::tool(found.as_slice()),
-        arguments.clone(),
-    );
     let (graft::Parsed { mut cli, grafted }, view) = match parsed {
         Ok(parsed) => parsed,
         Err(unparsed) => {

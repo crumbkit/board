@@ -168,13 +168,21 @@ the credential is already cut. A put, `put --batch` (every refused line
 with one gitleaks process), a plugin's input and output and `plugin run`
 read their faults so. When gitleaks cannot finish this scan, each fault
 text shows as `*`, and the refusal's own scan then fails closed as below.
-The same scan reads each placeholder of the smallest input whose text
-was cut to 80 characters (`board_validate::Cut`) as it reads before the
-cut, so a key that the cut parts, whose printed part gitleaks no longer
-flags, still counts. When the scan changes that text, the placeholder
-prints as `<*>`, after the fixed text its `pattern` starts with.
+The same scan reads the parts of each placeholder of the smallest input
+(`board_validate::Placeholder`), each as its own text without the angle
+brackets: the description or the property's name before the cut to 80
+characters, and the fixed text the `pattern` starts with. A key in a
+placeholder is followed by `>` or `<`, which no rule that needs a quote,
+a space, `;` or a line end after the key accepts, as stripe-access-token
+and generic-api-key need; and a key that the cut parts has a printed part
+gitleaks no longer flags. Read alone, each still counts. When the scan
+changes a part, the placeholder prints as `<*>`, with no prefix, and the
+part keeps its changed text.
 This first scan runs one round, because the refusal's own scan reads the
-same texts again and checks what was cut. A put's refusal is marked as
+same texts again and checks what was cut. A placeholder part that the
+first scan masked reads the same the second time, so the second scan
+does not count it as a fault it cut, and the refusal lists every fault
+at its pointer. A put's refusal is marked as
 scanned once it has passed both, so a later step of the same put shows it
 as it is: a put whose record fails its schema under a name that holds a
 key runs gitleaks 4 times, as it did before refusals listed every fault.
@@ -194,8 +202,11 @@ failed run's is.
 `-h` and `--help` of a plugin command are scanned the same way before
 they print (`Grafted::shown`): each value of the example line as
 `--<flag> <value>`, so a rule that needs the flag's name sees it, and the
-smallest input of a stdin example, with each cut placeholder before its
-cut, as a refusal reads them. A value the scan cuts together with
+smallest input of a stdin example, with the parts of each placeholder,
+as a refusal reads them. Any other words that clap reads as help, such
+as `-hh` or `-h=x`, end the parse with help that was not scanned; Board
+then scans the example and parses again, so the help printed holds the
+scanned example (`run::scanned_parse`). A value the scan cuts together with
 its flag prints as `<flag>`, and a span inside a value prints as `*`. A
 string of the stdin example that a span reaches into prints as `"*"`
 whole, so the example stays JSON. When
