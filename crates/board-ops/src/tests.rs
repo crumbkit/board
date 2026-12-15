@@ -1177,10 +1177,8 @@ fn a_missing_path_that_ends_json_is_refused_with_a_hint_naming_it_without_json()
         assert_eq!(refusal.code.as_str(), refused.code().as_str());
         refusal.hint.unwrap()
     };
-    assert_eq!(
-        hint("get", "/projects/p.json"),
-        "a logical path leaves out .json: try `board get /projects/p`"
-    );
+    // `get` reads the record of such a path; the other commands refuse it.
+    assert!(board.get(&path("/projects/p.json")).is_ok());
     assert_eq!(
         hint("ls", "/projects/p.json"),
         "a logical path leaves out .json: try `board ls /projects/p`"
