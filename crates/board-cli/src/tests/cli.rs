@@ -647,7 +647,7 @@ fn a_limited_check_lists_degraded_entries_and_counts_every_entry_checked() {
     assert_eq!(output.code, 1);
     assert_eq!(
         text(&output.stdout),
-        "9 entries checked, 2 degraded\ndegraded board::json::parse /zz/bad \
+        "9 entries checked, 2 degraded: /zz 2\ndegraded board::json::parse /zz/bad \
          is invalid: json does not parse: EOF while parsing an object at line 1 column 1\n"
     );
     let stderr = text(&output.stderr);
@@ -656,11 +656,53 @@ fn a_limited_check_lists_degraded_entries_and_counts_every_entry_checked() {
         scenario.workdir(),
         &["check", "--limit", "1", "--json"],
     ));
-    assert_eq!(report["summary"], json!({"checked": 9, "degraded": 2}));
+    assert_eq!(
+        report["summary"],
+        json!({"checked": 9, "degraded": 2, "folders": {"/zz": 2}})
+    );
     assert_eq!(report["total"], 2);
     assert_eq!(report["data"].as_array().unwrap().len(), 1);
     assert_eq!(report["data"][0]["path"], "zz/bad.json");
     assert_eq!(report["data"][0]["status"], "degraded");
+}
+
+/// A cut listing hides which folders hold the degraded entries it left out,
+/// so the summary counts the degraded entries under each top-level folder.
+#[test]
+fn a_check_counts_degraded_entries_under_each_top_level_folder() {
+    let scenario = notes(3);
+    scenario
+        .write("zz/a.json", Item::File("{"))
+        .write("zz/b.json", Item::File("{"))
+        .write("zz/c.json", Item::File("{"))
+        .write("yy/a.json", Item::File("["))
+        .write("yy/b.json", Item::File("["))
+        .write("top.json", Item::File("["));
+    let cut = board_in(scenario.workdir(), &["check", "--limit", "2"]);
+    assert_eq!(
+        text(&cut.stdout).lines().next(),
+        Some("13 entries checked, 6 degraded: /zz 3, /yy 2, / 1")
+    );
+    let report = json(&board_in(
+        scenario.workdir(),
+        &["check", "--limit", "2", "--json"],
+    ));
+    assert_eq!(
+        report["summary"],
+        json!({"checked": 13, "degraded": 6, "folders": {"/": 1, "/yy": 2, "/zz": 3}})
+    );
+    // Nothing is left out of the whole listing, so text keeps its one short line.
+    let whole = board_in(scenario.workdir(), &["check"]);
+    let first = text(&whole.stdout);
+    assert_eq!(first.lines().next(), Some("13 entries checked, 6 degraded"));
+}
+
+/// The twin with no degraded entry has no counts.
+#[test]
+fn a_check_of_a_board_with_no_degraded_entry_counts_no_folders() {
+    let scenario = notes(3);
+    let report = json(&board_in(scenario.workdir(), &["check", "--json"]));
+    assert_eq!(report["summary"], json!({"checked": 7, "degraded": 0}));
 }
 
 /// A limited check prints, as text and as JSON, exactly the first entries
@@ -692,7 +734,13 @@ fn a_limited_check_prints_the_first_entries_of_the_whole_listing() {
         let limit = shown.to_string();
         let cut = check(&["--limit", &limit]);
         assert_eq!(cut.code, 1, "--limit {limit}");
-        let mut expected = vec![summary.clone()];
+        // The cut leaves one degraded entry out, so the summary names the folders.
+        let heading = if shown < entries.len() {
+            format!("{summary}: /notes 1, /zz 1")
+        } else {
+            summary.clone()
+        };
+        let mut expected = vec![heading];
         expected.extend_from_slice(&entries[..shown]);
         let printed: Vec<String> = text(&cut.stdout).lines().map(str::to_owned).collect();
         assert_eq!(printed, expected, "--limit {limit}");

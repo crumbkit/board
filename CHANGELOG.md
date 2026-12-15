@@ -9,6 +9,11 @@
   writes is refused with `board::put::unscanned` instead, and any other
   failed run prints `*` for each text and keeps its exit code. Run the
   command again once gitleaks works to see the original refusal.
+- `board check --json` adds `folders` to its `summary` when any entry is
+  degraded: the count of degraded entries under each top-level folder, such
+  as `{"/tasks": 166, "/changes": 78}`, with `/` for files at the root. When
+  `--limit` leaves degraded entries out, the text summary line ends with the
+  same counts, so a long list no longer hides which folders it covers.
 
 ## 0.2.0 (2026-12-10)
 
