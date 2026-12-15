@@ -9,6 +9,14 @@
   writes is refused with `board::put::unscanned` instead, and any other
   failed run prints `*` for each text and keeps its exit code. Run the
   command again once gitleaks works to see the original refusal.
+- A call of a capability that the former plugin names `changes` and `github`
+  offered before 0.2.0 and that the `workflow` plugin does not offer, such as
+  `github.push`, `github.pr-create`, `github.issue-create`, `github.ref` or
+  `changes.approve`, is still refused with `board::plugin::no_capability`.
+  The message now says the capability was removed in release 0.2.0, and the
+  hint says what replaces it: plain `git push`, the forge's own CLI such as
+  `gh pr create`, the boundary plugin's example hook and wrapper, or that
+  nothing does. A plugin manifest can list such capabilities in `removed`.
 
 ## 0.2.0 (2026-12-10)
 

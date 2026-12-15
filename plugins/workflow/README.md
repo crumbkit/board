@@ -10,7 +10,10 @@ plugin ships to `.board/types/`. The plugin was once two plugins, `changes`
 and `github`, and declares both as former names, so a board whose `plugins`
 list names either reaches it, and `board call changes.list` runs
 `workflow.list`. It ships every `changes/*` and `github/*` schema those
-plugins shipped, unchanged, so their records still validate.
+plugins shipped, unchanged, so their records still validate. A call of a
+capability those plugins offered that no longer exists, such as
+`board call github.push`, is refused saying it was removed in release 0.2.0
+and what replaces it.
 
 ## Records
 

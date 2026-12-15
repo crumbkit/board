@@ -1111,6 +1111,50 @@ fn a_board_listing_the_former_names_changes_and_github_reaches_the_workflow_plug
     assert_eq!(output["changes"][0]["path"], "/changes/fix-the-sync");
 }
 
+#[test]
+fn a_github_capability_that_no_longer_exists_is_refused_saying_it_was_removed_and_what_replaces_it()
+{
+    let board = Fixture::enabling(&[]);
+    board.write(
+        ".board/board.json",
+        r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["changes", "github"]}"#,
+    );
+    for (path, schema) in shipped("workflow") {
+        board.write(&path, &schema);
+    }
+    let removed = board.refusal("github.push", &[]);
+    assert_eq!(removed["code"], "board::plugin::no_capability", "{removed}");
+    assert_eq!(
+        removed["message"],
+        "github.push was removed in release 0.2.0; plugin workflow has no capability push",
+        "{removed}"
+    );
+    assert!(
+        removed["recovery"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("git push"),
+        "{removed}"
+    );
+    let pr = board.refusal("github.pr-create", &[]);
+    assert!(
+        pr["recovery"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("gh pr create"),
+        "{pr}"
+    );
+    let never_had = board.refusal("workflow.push", &[]);
+    assert_eq!(
+        never_had["code"], "board::plugin::no_capability",
+        "{never_had}"
+    );
+    assert!(
+        !never_had["message"].as_str().unwrap().contains("removed"),
+        "{never_had}"
+    );
+}
+
 /// The SHA-256 of each schema file Board shipped before the workflow and
 /// rules plugins replaced the Rust changes, github and rules plugins: the
 /// committed goldens that those plugins' tests held equal to what their
