@@ -48,13 +48,15 @@ priority = 50
 # walks would then wait until cargo-mutants stops the whole run, and it would
 # report the mutant as timed out. Under this profile a test still running
 # after a minute fails and the first failure stops the run, so cargo-mutants
-# reports the mutant as caught. The slowest test is board-cli's
-# warm-versus-cold consistency property test. In a debug build it used 16 to
-# 22 seconds of CPU on a laptop over three proptest seeds, and took 40
-# seconds in CI. cargo-mutants runs its baseline on the mutated crates' tests
-# only, so nothing checks that every test finishes within the minute in CI.
-# Once a correct test approaches 60 seconds in CI, every mutant fails it and
-# counts as caught, which would hide missed mutants.
+# reports the mutant as caught. The slowest tests are board-cli's. In the
+# lane's runs of 10 and 16 December 2026 plugin_starlark's call with a 120 s
+# timeout took 40 seconds, which its program sleeps. The warm-versus-cold
+# consistency property test took 29 to 37 seconds, the credential shapes in a
+# tasks warning 31 to 35 and the hint walk 31 to 34. cargo-mutants runs its
+# baseline on the mutated crates' tests only, so nothing checks that every
+# test finishes within the minute in CI. Once a correct test approaches 60
+# seconds in CI, every mutant fails it and counts as caught, which would hide
+# missed mutants.
 [profile.mutants]
 fail-fast = { max-fail = 1, terminate = "immediate" }
 slow-timeout = { period = "30s", terminate-after = 2 }
