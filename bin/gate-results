@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Writes the results file of standards.toml's suite `gates`, a
+# trew/results/v1 document, on standard output. Standard input is GitHub's
+# `needs` context of ci.yml's `results` job as JSON, which names each gate
+# job with its result. Each job is the case `gates/<job>`: `success` is
+# `pass`, `failure` is `fail`, and `skipped` and `cancelled` are `not_run`
+# with the code `board::gates::<result>`. Any other input is refused: the
+# script fails and prints nothing on standard output. It needs jq.
+set -euo pipefail
+
+jq --exit-status --slurp '
+  if length == 1 and (.[0] | type == "object" and length > 0) then .[0]
+  else error("standard input is not one JSON object of jobs") end
+  | {schema: "trew/results/v1", rules: [to_entries[] | .key as $job | .value.result as $result
+    | {id: "gates/\($job)"} + (
+        if $result == "success" then {result: "pass"}
+        elif $result == "failure" then {result: "fail", output: "the \($job) job failed; its log in this workflow run says why"}
+        elif $result == "skipped" or $result == "cancelled" then
+          {result: "not_run", code: "board::gates::\($result)", message: "the \($job) job was \($result), so this run did not judge it"}
+        else error("the job \($job) has the result \($result | tojson); a result is success, failure, skipped or cancelled") end)]}
+'
