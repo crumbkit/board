@@ -122,7 +122,7 @@ does not list, or one without a board path, gives one failed item for the
 plugin, coded as the call failed (`board::plugin::bad_output` for a
 finding Board refuses), and the other checks still run. Board keeps the
 first 1,000 findings of a check and notes how many it dropped. With a path,
-it counts only the findings at or beneath that path.
+the limit counts only the findings at or beneath that path.
 
 `board check` reports one failed item for an enabled plugin that it cannot
 run: `board::plugin::bad_manifest` when Board refuses the plugin's manifest,
@@ -157,9 +157,9 @@ because a check may read history, as the loops check reads `board log`,
 and a rewritten commit changes that history while every entry stays the
 same. Any new commit therefore calls each check once more. A check with no
 `types`, a scoped check, and a check that failed are called every time. A
-check of one path never changes the findings that the index keeps. A check
-whose code changes without a new version, as a built-in plugin's can, gets a
-new digest from each Board build.
+check of one path does not update the findings that the index keeps. A
+check whose code changes without a new version, as a built-in plugin's can,
+gets a new digest from each Board build.
 
 ## Finding plugins
 
