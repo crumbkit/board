@@ -72,11 +72,12 @@ When a subagent stops, or a task is completed, the mod writes a
 `runs/run/v1` at `<suite>/runs/<started>-<id>`, where `<id>` is the agent or
 task id. Its `by` is `{"program": "claude-code"}` with the subagent type or
 teammate as `agent`, and the session's `local_` id in the desktop app.
-`measures.duration_s` is the seconds since it started, and `summary` the subagent's last line of text or
-the task's subject. A stop that another hook blocks writes nothing, because
-the subagent goes on. When the mod did not see the unit start, as when it
-loaded after the unit started or the session was resumed, the run has no
-duration.
+`measures.duration_s` is the seconds since it started. The run has no
+`summary`, because the subagent's text or the task's subject can name a
+repository that the board does not mount. A stop that another hook blocks
+writes nothing, because the subagent goes on. When the mod did not see the
+unit start, as when it loaded after the unit started or the session was
+resumed, the run has no duration.
 
 After a Bash call that runs `gh pr create` succeeds, the mod asks
 `gh pr view` about the pull request whose URL stands alone on a line of the

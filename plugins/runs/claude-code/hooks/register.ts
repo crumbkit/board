@@ -18,7 +18,7 @@ const QUIET = ['board::config::not_found', 'board::record::unknown_type']
 const PR_URL = /^https:\/\/[^\s/]+\/[^\s/]+\/([^\s/]+)\/pull\/(\d+)$/
 
 type Config = { board: string; suite: string; decisionsTemplate: string }
-type Unit = { kind: 'agent' | 'task'; id: string; agent: string | undefined; summary: string | undefined; noun: string }
+type Unit = { kind: 'agent' | 'task'; id: string; agent: string | undefined; noun: string }
 const HOOK = { agent: 'subagent-stop', task: 'task-completed' }
 type Refused = { code: string; message: string }
 
@@ -35,11 +35,6 @@ async function actor($: EngineInterface): Promise<Actor> {
   const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
   if (host?.startsWith('local_')) return { program: 'claude-code', session: host }
   return { program: 'claude-code', agent: await $.session.id() }
-}
-
-/** The last line of `text` that holds anything but spaces, trimmed. */
-export function finalLine(text: string | undefined): string | undefined {
-  return text?.split('\n').map(line => line.trim()).filter(line => line !== '').at(-1)
 }
 
 /**
@@ -97,7 +92,11 @@ async function begin($: EngineInterface, key: string) {
   await update($, started, map => ({ ...map, [key]: now }))
 }
 
-/** Writes the run of a delegated unit that stopped. A failure is logged, never thrown. */
+/**
+ * Writes the run of a delegated unit that stopped. The run has no `summary`,
+ * because what the unit says can name a repository that this board does not
+ * mount. A failure is logged, never thrown.
+ */
 async function writeRun($: EngineInterface, { board, suite }: Config, unit: Unit) {
   try {
     const finished = await $.clock.now()
@@ -120,7 +119,6 @@ async function writeRun($: EngineInterface, { board, suite }: Config, unit: Unit
       scope: 'full',
       results: [],
       ...(since === undefined ? {} : { measures: { duration_s: Math.round((finished - since) / 1000) } }),
-      ...(unit.summary === undefined ? {} : { summary: unit.summary }),
       written_by: `runs/${HOOK[unit.kind]}`,
     }
     const refusal = await put($, board, path, run)
@@ -192,7 +190,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     if (result.block !== undefined) return result
     const noun = `${e.agent_type} subagent`
-    const unit = { kind: 'agent', id: e.agent_id, agent: e.agent_type, summary: finalLine(e.last_assistant_message), noun } as const
+    const unit = { kind: 'agent', id: e.agent_id, agent: e.agent_type, noun } as const
     await writeRun($, cfg, unit)
     return result
   })
@@ -205,7 +203,7 @@ export const register: Register = (on, options) => {
   on('classic.TaskCompleted', async ($, e, next) => {
     const result = await next(e)
     if (result.block !== undefined) return result
-    const unit = { kind: 'task', id: e.task_id, agent: e.teammate_name, summary: e.task_subject, noun: `task ${e.task_id}` } as const
+    const unit = { kind: 'task', id: e.task_id, agent: e.teammate_name, noun: `task ${e.task_id}` } as const
     await writeRun($, cfg, unit)
     return result
   })

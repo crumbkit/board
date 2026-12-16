@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { repository } from '../hooks/boards'
-import { finalLine, pullRequest } from '../hooks/register'
+import { pullRequest } from '../hooks/register'
 import { opensPullRequest } from '../hooks/shell'
 
 // These prove which `board put` and `gh` commands the hooks run, what records
@@ -103,7 +103,7 @@ const bash = (on: On, stdout: string) => on('tool.call', () => ({ result: { stdo
 /** The board each put went to. */
 const written = (puts: Put[]) => puts.map(({ argv }) => argv[argv.indexOf('-C') + 1])
 
-test('a subagent that stops is recorded as a run by Claude Code in its session, with its duration and final line', async ($, on) => {
+test('a subagent that stops is recorded as a run by Claude Code in its session, with its duration', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const { puts, logs, statuses } = host(on)
   on('classic.SubagentStart', () => ({}))
@@ -133,7 +133,6 @@ test('a subagent that stops is recorded as a run by Claude Code in its session, 
     scope: 'full',
     results: [],
     measures: { duration_s: 90 },
-    summary: 'The parser lives in src/parse.rs.',
     written_by: 'runs/subagent-stop',
   })
   expect(logs).toEqual([{ text: 'board: recorded the Explore subagent as /suites/claude-code/runs/20261025T093000Z-a1b2', to: 'transcript' }])
@@ -148,7 +147,7 @@ test('a subagent that a stop hook keeps running is not recorded until it stops',
   expect(puts).toEqual([])
 })
 
-test('a completed task is recorded under the configured board and suite, with its subject as the summary and no session outside the desktop app', { options: { board: '/boards/work', suite: '/suites/agents' } }, async ($, on) => {
+test('a completed task is recorded under the configured board and suite, with no session outside the desktop app', { options: { board: '/boards/work', suite: '/suites/agents' } }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const { puts } = host(on, undefined, {})
   on('classic.TaskCreated', () => ({}))
@@ -160,9 +159,41 @@ test('a completed task is recorded under the configured board and suite, with it
   expect(puts[1]?.record).toMatchObject({
     by: { program: 'claude-code', agent: 'builder' },
     measures: { duration_s: 5 },
-    summary: 'Write the parser',
     written_by: 'runs/task-completed',
   })
+})
+
+// What a subagent or a task says can name a repository that the session's board
+// does not mount, so a run holds none of it.
+const PLUMS = 'https://github.com/acme/plums/pull/7'
+const runOf = (puts: Put[]) => puts.find(({ record }) => record?.$type === 'runs/run/v1')?.record
+
+test('the run of a subagent holds nothing of its last line', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { puts } = host(on)
+  on('classic.SubagentStop', () => ({}))
+  await $.classic.SubagentStop({
+    agent_id: 'a1',
+    agent_type: 'Explore',
+    agent_transcript_path: '/t',
+    stop_hook_active: false,
+    last_assistant_message: `Done.\nOpened ${PLUMS} for acme/quinces`,
+  })
+  expect(runOf(puts)?.written_by).toBe('runs/subagent-stop')
+  expect(runOf(puts)).not.toHaveProperty('summary')
+  expect(JSON.stringify(puts)).not.toContain(PLUMS)
+  expect(JSON.stringify(puts)).not.toContain('quinces')
+})
+
+test('the run of a task holds nothing of its subject', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { puts } = host(on)
+  on('classic.TaskCompleted', () => ({}))
+  await $.classic.TaskCompleted({ task_id: '7', task_subject: `Review ${PLUMS} for acme/quinces` })
+  expect(runOf(puts)?.written_by).toBe('runs/task-completed')
+  expect(runOf(puts)).not.toHaveProperty('summary')
+  expect(JSON.stringify(puts)).not.toContain(PLUMS)
+  expect(JSON.stringify(puts)).not.toContain('quinces')
 })
 
 test('outside the desktop app a decision stub keeps the session id as its agent', async ($, on) => {
@@ -242,10 +273,7 @@ test('output with no pull request URL is logged and nothing is written; a refuse
   ])
 })
 
-test('the final line is the last line with text, and a pull request URL names its repository and number', () => {
-  expect(finalLine('a\n\n  b  \n\n')).toBe('b')
-  expect(finalLine('\n')).toBeUndefined()
-  expect(finalLine(undefined)).toBeUndefined()
+test('a pull request URL names its repository and number', () => {
   expect(pullRequest(`Warning: 1 uncommitted change\n${URL}\n`)).toEqual({ url: URL, repo: 'widgets', number: '42' })
   expect(pullRequest(`${URL}\n${URL}\n`)?.url).toBe(URL)
   expect(pullRequest(`${URL}\nhttps://github.com/acme/widgets/pull/43\n`)).toBeUndefined()

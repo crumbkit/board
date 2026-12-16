@@ -135,7 +135,8 @@
   nothing and says so. It used to write every stub on the session's board. A
   command that only mentions `gh pr create`, and a pull request opened before
   the command ran, no longer make a stub. The message that asks for the `why`
-  names the board in its commands.
+  names the board in its commands. New runs no longer say what the subagent or
+  the task did, and old runs keep their summaries.
 
 ## 0.2.0 (2026-12-10)
 
