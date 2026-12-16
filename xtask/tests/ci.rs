@@ -9,6 +9,7 @@
 //! matrix may not use `include:` or `exclude:`, because each lets a gate pass
 //! while a test fails or goes unrun.
 
+use std::io::{Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 
 /// The job whose names the ruleset requires.
@@ -489,51 +490,190 @@ fn workflow_name(workflow: &str) -> Option<&str> {
         .map(str::trim)
 }
 
-/// What is wrong with the `compliance` job's condition, which skips the job
-/// when release.yml calls this workflow by testing `github.workflow`. A
-/// called workflow's `github.workflow` is its caller's name, so the test
-/// must name this workflow's own `name:`; a renamed workflow would
-/// otherwise skip the job in every run and leave the compliance page with
-/// no report, with nothing red to say why.
-fn compliance_problems(workflow: &str) -> Vec<String> {
+/// The condition under which the `results` job reports: a run of this
+/// workflow on main that is not a pull request, whatever the gates' results.
+/// `name` is the workflow's own `name:`. A called workflow's
+/// `github.workflow` is its caller's name, so the last test skips the job
+/// when release.yml calls this workflow; a renamed workflow would otherwise
+/// skip it in every run and leave the compliance page with no report, with
+/// nothing red to say why.
+fn report_condition(name: &str) -> String {
+    format!(
+        "${{{{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main' && github.workflow == '{name}' }}}}"
+    )
+}
+
+/// The cases of standards.toml's suite `gates`, or none without the suite.
+fn cases() -> std::io::Result<Vec<String>> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../standards.toml");
+    let standards: toml::Table = std::fs::read_to_string(path)?
+        .parse()
+        .map_err(std::io::Error::other)?;
+    let suites = standards.get("suite").and_then(toml::Value::as_array);
+    Ok(suites
+        .into_iter()
+        .flatten()
+        .filter(|suite| suite.get("name").and_then(toml::Value::as_str) == Some("gates"))
+        .filter_map(|suite| suite.get("cases")?.as_array())
+        .flatten()
+        .filter_map(|case| case.as_str().map(str::to_owned))
+        .collect())
+}
+
+/// What is wrong with the `results` and `compliance` jobs, which report the
+/// gates named in `cases`. Every other job is a gate, but for `test`, which
+/// repeats the shards' result, and `standards`, which runs on pull requests
+/// alone.
+fn report_problems(workflow: &str, cases: &[String]) -> Vec<String> {
     let jobs = jobs(workflow);
-    let Some((_, lines)) = jobs.iter().find(|(name, _)| name == "compliance") else {
-        return vec!["there is no `compliance` job".to_owned()];
+    let job = |id: &str| {
+        jobs.iter()
+            .find(|(name, _)| name == id)
+            .map(|(_, lines)| lines)
+    };
+    let (Some(results), Some(compliance)) = (job("results"), job("compliance")) else {
+        return vec!["there is no `results` or no `compliance` job".to_owned()];
     };
     let Some(name) = workflow_name(workflow) else {
         return vec!["the workflow has no `name:`".to_owned()];
     };
-    let condition = key(lines, "if").unwrap_or_default();
-    let expected = format!("github.workflow == '{name}'");
-    if condition.contains(&expected) {
-        Vec::new()
-    } else {
-        vec![format!(
-            "the `compliance` job's `if:` does not test `{expected}`, the workflow's own name"
-        )]
+    let mut problems = Vec::new();
+    let gates: Vec<&str> = jobs
+        .iter()
+        .map(|(id, _)| id.as_str())
+        .filter(|id| ![GATE, "standards", "results", "compliance"].contains(id))
+        .collect();
+    if gates != cases {
+        problems.push(format!(
+            "standards.toml's suite `gates` lists {cases:?}, and the gate jobs are {gates:?}"
+        ));
+    }
+    let needs = format!("[{}]", gates.join(", "));
+    if key(results, "needs") != Some(&needs) {
+        problems.push(format!("the `results` job does not need `{needs}`"));
+    }
+    let condition = report_condition(name);
+    if key(results, "if") != Some(&condition) {
+        problems.push(format!("the `results` job's `if:` is not `{condition}`"));
+    }
+    if key(compliance, "needs") != Some("results")
+        || !compliance
+            .iter()
+            .any(|line| line.trim() == "results-artifact: gate-results")
+    {
+        problems.push("the `compliance` job does not report with `results`' file".to_owned());
+    }
+    problems
+}
+
+#[test]
+fn ci_yml_as_written_reports_every_gate_job_as_a_case_of_the_suite() {
+    assert_eq!(
+        report_problems(&ci().unwrap(), &cases().unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+/// Whether `workflow` has the one report problem that holds `problem`.
+fn report_refused(workflow: &str, problem: &str) -> bool {
+    let problems = report_problems(workflow, &cases().unwrap_or_default());
+    problems.len() == 1 && problems.iter().any(|each| each.contains(problem))
+}
+
+#[test]
+fn a_renamed_workflow_is_refused_because_its_report_would_be_skipped() {
+    let workflow = edited(&ci().unwrap(), "name: ci", "name: checks");
+    assert!(report_refused(&workflow, "github.workflow == 'checks'"));
+}
+
+#[test]
+fn a_gate_job_that_results_does_not_need_is_refused() {
+    let workflow = edited(
+        &ci().unwrap(),
+        "needs: [lint, test-shard, git-floor, supply-chain, zizmor]",
+        "needs: [lint, test-shard, git-floor, supply-chain]",
+    );
+    assert!(report_refused(&workflow, "does not need"));
+}
+
+#[test]
+fn a_gate_job_that_is_no_case_of_the_suite_is_refused() {
+    let mut cases = cases().unwrap();
+    cases.pop();
+    let problems = report_problems(&ci().unwrap(), &cases);
+    assert!(
+        problems.len() == 1 && problems[0].contains("suite `gates` lists"),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_compliance_job_without_the_results_file_is_refused() {
+    let workflow = edited(&ci().unwrap(), "results-artifact: gate-results", "");
+    assert!(report_refused(&workflow, "does not report with"));
+}
+
+/// Runs bin/gate-results with `needs` on its standard input. The file is
+/// its input, so a script that stops before reading cannot break a pipe.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test runs the script as ci.yml does, as a child process"
+)]
+fn gate_results(needs: &str) -> std::io::Result<std::process::Output> {
+    let mut input = tempfile::tempfile()?;
+    input.write_all(needs.as_bytes())?;
+    input.rewind()?;
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bin/gate-results");
+    std::process::Command::new(script).stdin(input).output()
+}
+
+#[test]
+fn gate_results_gives_each_job_its_own_result() {
+    let output = gate_results(
+        r#"{"a": {"result": "success", "outputs": {}}, "b": {"result": "failure"},
+            "c": {"result": "skipped"}, "d": {"result": "cancelled"}}"#,
+    )
+    .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let written: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({"schema": "trew/results/v1", "rules": [
+            {"id": "gates/a", "result": "pass"},
+            {"id": "gates/b", "result": "fail",
+             "output": "the b job failed; its log in this workflow run says why"},
+            {"id": "gates/c", "result": "not_run", "code": "board::gates::skipped",
+             "message": "the c job was skipped, so this run did not judge it"},
+            {"id": "gates/d", "result": "not_run", "code": "board::gates::cancelled",
+             "message": "the d job was cancelled, so this run did not judge it"},
+        ]})
+    );
+}
+
+#[test]
+fn gate_results_refuses_an_input_that_does_not_name_each_jobs_result() {
+    for (needs, problem) in [
+        ("", "not one JSON object of jobs"),
+        ("{}", "not one JSON object of jobs"),
+        ("[]", "not one JSON object of jobs"),
+        (r#"{"a": {}}"#, "the job a has the result null"),
+        (
+            r#"{"a": {"result": "success"}, "b": {"result": "neutral"}}"#,
+            r#"the job b has the result "neutral""#,
+        ),
+    ] {
+        let output = gate_results(needs).unwrap();
+        assert!(!output.status.success(), "{needs} is admitted");
+        assert_eq!(output.stdout, b"", "{needs}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(problem), "{needs}: {stderr}");
     }
 }
 
-#[test]
-fn ci_yml_as_written_has_a_compliance_job_whose_condition_names_the_workflow() {
-    assert_eq!(compliance_problems(&ci().unwrap()), Vec::<String>::new());
-}
-
-#[test]
-fn a_renamed_workflow_is_refused_and_ci_yml_with_its_own_name_is_admitted() {
-    let workflow = edited(&ci().unwrap(), "name: ci", "name: checks");
-    assert!(
-        compliance_problems(&workflow)
-            .iter()
-            .any(|problem| problem.contains("github.workflow == 'checks'"))
-    );
-    assert_eq!(compliance_problems(&ci().unwrap()), Vec::<String>::new());
-}
-
-/// The `uses:` of trew's reusable compliance workflow at its release v0.5.0,
+/// The `uses:` of trew's reusable compliance workflow at its release v0.6.0,
 /// which judges a word limit such as REPO-1 and reads the profile of each
 /// rule from a `trew/index/v3` index.
-const TREW_V0_5_0: &str = "crumbkit/trew/.github/workflows/compliance.yml@725528da81a527b19b0bca7a61ceaf28d1b570da # v0.5.0";
+const TREW: &str = "crumbkit/trew/.github/workflows/compliance.yml@42f3f60ef38a177044b146f2f1d0aa82d0c546d6 # v0.6.0";
 
 /// What is wrong with the `standards` job, which runs `trew report --gate`
 /// on each pull request so that an AGENTS.md over REPO-1's limit fails it,
@@ -552,22 +692,22 @@ fn standards_problems(workflow: &str) -> Vec<String> {
     if key(standards, "if") != Some("github.event_name == 'pull_request'") {
         problems.push("the `standards` job does not run on pull requests alone".to_owned());
     }
-    if key(standards, "uses") != Some(TREW_V0_5_0) {
-        problems.push(format!("the `standards` job does not call `{TREW_V0_5_0}`"));
+    if key(standards, "uses") != Some(TREW) {
+        problems.push(format!("the `standards` job does not call `{TREW}`"));
     }
     if !standards.iter().any(|line| line.trim() == "gate: true") {
         problems.push("the `standards` job does not set `gate: true`".to_owned());
     }
-    if job("compliance").and_then(|lines| key(lines, "uses")) != Some(TREW_V0_5_0) {
+    if job("compliance").and_then(|lines| key(lines, "uses")) != Some(TREW) {
         problems.push(format!(
-            "the `compliance` job does not call `{TREW_V0_5_0}`, the commit the `standards` job calls"
+            "the `compliance` job does not call `{TREW}`, the commit the `standards` job calls"
         ));
     }
     problems
 }
 
 #[test]
-fn ci_yml_as_written_gates_each_pull_request_with_trew_v0_4_0() {
+fn ci_yml_as_written_gates_each_pull_request_with_the_pinned_trew() {
     assert_eq!(standards_problems(&ci().unwrap()), Vec::<String>::new());
 }
 
