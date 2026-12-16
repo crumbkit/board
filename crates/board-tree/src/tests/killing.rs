@@ -49,17 +49,28 @@ fn put(repository: &Repository, path: &str, bytes: &[u8]) {
     repository.finish_commit(&lock, staged).unwrap();
 }
 
+/// `command`, which runs the test binary with the arguments it is given,
+/// set to run `action` on `clone`.
+pub(super) fn child(mut command: Command, clone: &Scenario, action: &str) -> Command {
+    let name = module_path!().split_once("::").unwrap().1;
+    command
+        .args(["--exact", &format!("{name}::the_child_of_the_kill_tests")])
+        .env(CLONE, clone.workdir())
+        .env(ACTION, action);
+    command
+}
+
 /// Runs `action` on `clone` in a child process that aborts at `stop`, and
 /// checks that it did.
-fn kill(clone: &Scenario, stop: Stop, action: &str) {
-    let name = module_path!().split_once("::").unwrap().1;
-    let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &format!("{name}::the_child_of_the_kill_tests")])
-        .env(STOP, stop.name())
-        .env(CLONE, clone.workdir())
-        .env(ACTION, action)
-        .status()
-        .unwrap();
+pub(super) fn kill(clone: &Scenario, stop: Stop, action: &str) {
+    let status = child(
+        Command::new(std::env::current_exe().unwrap()),
+        clone,
+        action,
+    )
+    .env(STOP, stop.name())
+    .status()
+    .unwrap();
     assert_eq!(status.signal(), Some(6), "{stop:?} did not abort: {status}");
 }
 
@@ -95,7 +106,9 @@ fn working_tree(clone: &Scenario) -> BTreeMap<String, Vec<u8>> {
     found
 }
 
-fn status(clone: &Scenario) -> String {
+/// What `git status` lists: each path where HEAD, the index and the working
+/// tree differ, in content or in mode.
+pub(super) fn status(clone: &Scenario) -> String {
     let output = Command::new("git")
         .args(["status", "--porcelain"])
         .current_dir(clone.workdir())

@@ -17,6 +17,8 @@ use super::{Lock, Staged, WriteError};
 use crate::git::{GitError, Repository, model_id};
 use crate::transport::{self, Deadline, Pushed, Ssh, Upstream};
 
+mod change;
+use change::{Change, File};
 mod checkout;
 use checkout::{Recorded, Started};
 mod fresh;
@@ -420,8 +422,8 @@ impl Repository {
         Ok(files)
     }
 
-    /// The paths to write between `old` and `new`, each with the blob to
-    /// write there, or `None` to remove the file. A path is listed when
+    /// The paths to write between `old` and `new`, each with the blob and
+    /// mode to write there, or `None` to remove the file. A path is listed when
     /// `old` and `new` differ there, and also when the target of a checkout
     /// in `recorded` differs from both at a path that checkout wrote. A file
     /// whose working-tree bytes are none of its old blob, its new one or the
@@ -451,12 +453,8 @@ impl Repository {
             if was == now && written.iter().all(|entry| *entry == was) {
                 continue;
             }
-            let blob = |entry: Option<&(gix::ObjectId, EntryKind)>| match entry {
-                Some((id, EntryKind::Blob | EntryKind::BlobExecutable)) => Some(model_id(id)),
-                _ => None,
-            };
-            let (was, now) = (blob(was), blob(now));
-            let written: Vec<_> = written.into_iter().map(blob).collect();
+            let (was, now) = (File::of(was), File::of(now));
+            let written: Vec<_> = written.into_iter().map(File::of).collect();
             let path = path.to_string();
             // A prefix that is still a file here, which the remote turned
             // into a directory, holds no symlink; check_out removes it first.
@@ -517,16 +515,21 @@ impl Repository {
             let held = self.working_held(&change.path)?;
             if change.is_edited(held) {
                 kept.push(fields_at(&change.path));
-            } else if let Some(blob) = change.now {
+            } else if let Some(now) = change.now {
                 let bytes = self
-                    .read_blob(blob)?
-                    .ok_or_else(|| self.missing(blob, "the blob is over the size limit"))?;
-                self.write_file(lock, &change.path, &bytes)?;
+                    .read_blob(now.blob)?
+                    .ok_or_else(|| self.missing(now.blob, "the blob is over the size limit"))?;
+                self.write_file_as(lock, &change.path, &bytes, change.executable(now, held))?;
             } else {
                 self.remove_file(lock, &change.path)?;
             }
             match change.now {
-                Some(blob) => stage_entry(&mut staged.index, &change.path, self.gix_id(blob)?),
+                Some(now) => stage_entry(
+                    &mut staged.index,
+                    &change.path,
+                    self.gix_id(now.blob)?,
+                    change.executable(now, held),
+                ),
                 None => unstage_entry(&mut staged.index, &change.path),
             }
             if position == 0 {
@@ -571,25 +574,6 @@ impl Written {
         self.start
             .as_ref()
             .is_some_and(|start| start.get(path) != self.target.get(path))
-    }
-}
-
-/// A working-tree file to write or remove: its blob in the old commit and
-/// in the new one, where `None` is no file.
-struct Change {
-    path: String,
-    was: Option<ObjectId>,
-    now: Option<ObjectId>,
-    /// Its blob in each commit an earlier checkout was moving to.
-    written: Vec<Option<ObjectId>>,
-}
-
-impl Change {
-    /// Whether a file holding `held` was edited by a person: its bytes are
-    /// neither of the blobs in the two commits nor one an earlier checkout
-    /// wrote.
-    fn is_edited(&self, held: Option<ObjectId>) -> bool {
-        held != self.was && held != self.now && !self.written.contains(&held)
     }
 }
 

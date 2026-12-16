@@ -72,8 +72,7 @@ pub enum Item<'a> {
     /// A directory, made if absent, that can be listed and passed through
     /// but not written (mode 555); working tree only. Unlocked like `Locked`.
     ReadOnly,
-    /// A file anyone may run (mode 755), such as a fixture plugin; working
-    /// tree only.
+    /// A file anyone may run (mode 755), such as a fixture plugin.
     Executable(&'a str),
     /// A FIFO, whose opener waits until another process opens its other
     /// end; working tree only.
@@ -332,6 +331,10 @@ impl Scenario {
             clone.write(path, Item::Bytes(bytes));
         }
         clone.track(head.id);
+        for path in clone.executables() {
+            let mode = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(clone.workdir().join(path), mode).unwrap();
+        }
         clone
     }
 
@@ -511,7 +514,10 @@ impl Scenario {
                 Item::Locked | Item::Searchable | Item::ReadOnly => {
                     panic!("a commit cannot hold a locked directory")
                 }
-                Item::Executable(_) => panic!("fixture plugins live outside commits"),
+                Item::Executable(text) => (
+                    EntryKind::BlobExecutable,
+                    self.git.write_blob(text).unwrap().detach(),
+                ),
                 Item::Fifo => panic!("git cannot hold a FIFO"),
                 Item::Deleted | Item::Appended(_) => {
                     panic!("a commit is built from whole files")
@@ -631,6 +637,16 @@ impl Scenario {
             .entries()
             .iter()
             .map(|entry| (entry.path(&index).to_string(), model(entry.id)))
+            .collect()
+    }
+
+    /// The paths git's index holds as executable files.
+    pub fn executables(&self) -> Vec<String> {
+        let git = gix::open(self.workdir()).unwrap();
+        let index = git.index_or_empty().unwrap();
+        (index.entries().iter())
+            .filter(|entry| entry.mode == gix::index::entry::Mode::FILE_EXECUTABLE)
+            .map(|entry| entry.path(&index).to_string())
             .collect()
     }
 }

@@ -3,7 +3,7 @@
 # ci.yml on main that is not a pull request, and that the `standards` job
 # runs with `--gate` on each pull request. STANDARDS.md stays Board's own
 # list of standards; this file only declares what the report covers.
-# https://github.com/crumbkit/trew/blob/v0.5.0/docs/standards-toml.md
+# https://github.com/crumbkit/trew/blob/v0.6.0/docs/standards-toml.md
 # describes this file.
 schema = "trew/standards/v1"
 repository = "crumbkit/board"
@@ -30,3 +30,18 @@ release = "x.y.z"
 [[adopt]]
 file = "repo-standards.toml"
 index = "standards/repo-standards.toml"
+
+# The concern group Tests, which counts the suite below. Board commits no
+# index that titles it, so the title is set here.
+[[group]]
+name = "testing"
+title = "Tests"
+
+# The jobs of .github/workflows/ci.yml that gate main, as one result. CI's
+# `results` job gives each case its job's result through bin/gate-results. A
+# new gate job gets a case here and a place in that job's `needs`;
+# xtask/tests/ci.rs checks that the two lists are equal.
+[[suite]]
+name = "gates"
+groups = ["testing"]
+cases = ["lint", "test-shard", "git-floor", "supply-chain", "zizmor"]
