@@ -1,11 +1,10 @@
-//! What a refusal or a warning shows in place of a
-//! credential (docs/architecture/writes/credentials/scan.md, What a
-//! refusal shows): `*` for each span gitleaks finds one in, which
-//! [`crate::gitleaks::Gitleaks::redact`] cuts out, and for a key on a line a
-//! finding spans. The texts below are what a redaction reads. When
-//! gitleaks cannot finish its scan, nothing proves what a text holds, so
-//! the caller refuses, shows each text as `*`, or prints none of a run's
-//! output.
+//! What a refusal or a warning shows in place of a credential
+//! (docs/architecture/writes/credentials/refusals.md): `*` for each span
+//! gitleaks finds one in, which [`crate::gitleaks::Gitleaks::redact`] cuts
+//! out, and for a key on a line a finding spans. The texts below are what
+//! a redaction reads. When gitleaks cannot finish its scan, nothing proves
+//! what a text holds, so the caller refuses, shows each text as `*`, or
+//! prints none of a run's output.
 
 use board_model::{Fields, Lined, LogicalPath, Refusal};
 use serde_json::Value;

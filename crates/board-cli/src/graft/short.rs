@@ -3,7 +3,9 @@
 //! sends the reader to `--help` for every flag.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 
+use board_model::controls_escaped;
 use board_plugin::Capability;
 use board_validate::{MASKED, Placeholder};
 use serde_json::Value;
@@ -33,10 +35,12 @@ pub(super) struct Short {
 }
 
 impl Short {
-    /// The words after `board call <name>` of the one example.
+    /// The words after `board call <name>` of the one example, each value
+    /// with its control and format characters escaped as a refusal escapes
+    /// them, so schema text cannot move the cursor or reorder the line.
     pub(super) fn example(&self) -> Vec<String> {
         (self.given.iter())
-            .flat_map(|(flag, value)| [format!("--{flag}"), value.clone()])
+            .flat_map(|(flag, value)| [format!("--{flag}"), controls_escaped(value)])
             .collect()
     }
 
@@ -47,7 +51,7 @@ impl Short {
         let command = format!("board call {name}");
         let example = if self.piped {
             (self.smallest.as_ref()).map(|smallest| {
-                let quoted = crumbkit::help::quote(smallest);
+                let quoted = crumbkit::help::quote(&json_escaped(smallest));
                 format!("echo {quoted} | {command}")
             })
         } else {
@@ -150,6 +154,28 @@ fn starred(written: &str, redacted: &str) -> String {
     }
     starred.push_str(&written[kept..]);
     starred
+}
+
+/// `json`, a compact JSON text, with each character that
+/// [`controls_escaped`] escapes written as a JSON `\u` escape, so the
+/// piped example stays JSON and prints no control or format character.
+/// `serde_json` escapes only the controls below U+0020, which leaves DEL,
+/// the C1 controls and the format characters, such as U+202E, raw.
+fn json_escaped(json: &str) -> String {
+    let mut escaped = String::with_capacity(json.len());
+    let mut bytes = [0; 4];
+    for character in json.chars() {
+        let one = character.encode_utf8(&mut bytes);
+        if controls_escaped(one) == *one {
+            escaped.push(character);
+            continue;
+        }
+        let mut units = [0; 2];
+        for unit in character.encode_utf16(&mut units) {
+            let _ = write!(escaped, "\\u{unit:04x}");
+        }
+    }
+    escaped
 }
 
 /// The heading of the one example `-h` of a grafted command prints.

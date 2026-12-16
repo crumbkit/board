@@ -1446,6 +1446,70 @@ fn a_fault_whose_scan_changed_its_line_prints_its_fix_as_a_star_and_its_pointer_
 }
 
 #[test]
+fn a_fault_whose_description_holds_a_key_prints_without_it_and_still_names_the_property() {
+    let described = |text: &str| {
+        Schema::compile(json!({
+            "type": "object",
+            "required": ["title", "AKIANAME"],
+            "properties": {
+                "title": {"type": "string", "description": text},
+                "size": {"type": "integer", "description": text},
+                "AKIANAME": {"type": "string", "description": text}
+            }
+        }))
+        .unwrap()
+    };
+    let schema = described("Holds AKIAEXAMPLE.");
+    let mut refused = schema.validate(&json!({"size": "big"})).unwrap_err();
+    let mask = |text: &mut String| {
+        *text = text.replace("AKIAEXAMPLE", "*").replace("AKIANAME", "*");
+    };
+    refused.texts(&mut |text| mask(text));
+    let RecordError::Invalid { faults, .. } = &refused else {
+        panic!("{refused}");
+    };
+    let lines: Vec<String> = faults.listed.iter().map(Fault::line).collect();
+    assert_eq!(
+        lines,
+        [
+            r#"at its root: add "title""#,
+            "at its root: *",
+            r#"at "/size": "big" is a string; give an integer"#
+        ]
+    );
+    let fixes: Vec<String> = (refused.fields().faults.into_iter())
+        .map(|fault| fault.fix)
+        .collect();
+    assert_eq!(
+        fixes,
+        [
+            r#"add "title""#,
+            "*",
+            r#""big" is a string; give an integer"#
+        ]
+    );
+    // A second scan of what the first one left finds nothing more.
+    let mut read = Vec::new();
+    refused.texts(&mut |text| read.push(text.clone()));
+    let mut again = read.clone();
+    again.iter_mut().for_each(mask);
+    assert_eq!(read, again);
+    // Its twin with a plain description prints it.
+    let plain = described("A plain line.");
+    let mut refused = plain
+        .validate(&json!({"size": "big", "AKIANAME": "x"}))
+        .unwrap_err();
+    refused.texts(&mut |text| mask(text));
+    assert_eq!(
+        refused.lines().1[..2],
+        [
+            r#"at its root: add "title": A plain line."#,
+            r#"at "/size": "big" is a string; give an integer: A plain line."#
+        ]
+    );
+}
+
+#[test]
 fn an_extra_property_at_the_root_names_only_the_type_its_schema_fixes() {
     let open = Schema::compile(json!({
         "type": "object",

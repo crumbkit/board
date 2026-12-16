@@ -56,6 +56,10 @@ pub struct Fault {
     pub pointer: String,
     pub fix: String,
     pub shown: String,
+    /// The fix without the property description it ends with, when it
+    /// ends with one, which a fault whose description holds a credential
+    /// prints in its place, so it still names the property and the type.
+    undescribed: Option<Said>,
 }
 
 impl Fault {
@@ -221,8 +225,13 @@ impl Faults {
     /// generic-api-key after `api_key`, sees it, then the pointer alone.
     /// When `each` changed the line, the fault's fix prints as `*` whole,
     /// since a change gitleaks cannot place, such as a key it decodes from
-    /// `\u` escapes, may leave the key in the line beside the `*`. A
-    /// credential scan calls it before anything prints the faults. Then
+    /// `\u` escapes, may leave the key in the line beside the `*`. A fix
+    /// that ends with a property's description is read a second time
+    /// without it, after the line and before the pointer, and when `each`
+    /// changed the line but not that one, the fault prints its fix without
+    /// the description in place of `*`, so it still names the property
+    /// and the type. A credential scan calls it before anything prints the
+    /// faults. Then
     /// it calls `each` on each part of each placeholder of the smallest
     /// input, without its angle brackets and before any cut, and when
     /// `each` changed a part, the placeholder prints as `<*>` and the part
@@ -232,8 +241,19 @@ impl Faults {
             let written = format!("at {}: {}", fault.pointer, fault.fix);
             let mut line = written.clone();
             each(&mut line);
+            let undescribed = (fault.undescribed.as_ref()).map(|said| {
+                let written = format!("at {}: {}", fault.pointer, said.raw);
+                let mut line = written.clone();
+                each(&mut line);
+                line == written
+            });
             each(&mut fault.pointer);
-            if line != written {
+            if line == written {
+                continue;
+            }
+            if let (Some(said), Some(true)) = (fault.undescribed.take(), undescribed) {
+                (fault.fix, fault.shown) = (said.raw, said.shown);
+            } else {
                 REDACTED.clone_into(&mut fault.fix);
                 REDACTED.clone_into(&mut fault.shown);
             }
@@ -324,11 +344,12 @@ impl Schema {
         let listed = (kept.iter().enumerate())
             .filter(|(at, (pointer, _))| *at == 0 || pointer.len() <= MAX_SCHEMA_TEXT)
             .map(|(_, (pointer, error))| {
-                let Said { raw, shown } = self.fix(error, pointer);
+                let (Said { raw, shown }, undescribed) = self.fix(error, pointer);
                 Fault {
                     pointer: pointer.clone(),
                     fix: raw,
                     shown,
+                    undescribed,
                 }
             })
             .collect();
@@ -346,8 +367,10 @@ impl Schema {
     }
 
     /// What to do about `error`, by its kind, with the record's and the
-    /// schema's text as written and as a refusal prints it.
-    fn fix(&self, error: &ValidationError<'_>, pointer: &str) -> Said {
+    /// schema's text as written and as a refusal prints it, and the same
+    /// without the property description it ends with, when it ends with
+    /// one.
+    fn fix(&self, error: &ValidationError<'_>, pointer: &str) -> (Said, Option<Said>) {
         // A path past the cap is looked up nowhere, so a fault never reads
         // a long property name more than once.
         let keyword =
@@ -355,12 +378,14 @@ impl Schema {
         let value: &Value = error.instance();
         let instance = shown(value);
         let text = |text: String| Said::text(&text);
-        match error.kind() {
+        let fix = match error.kind() {
             ValidationErrorKind::AdditionalProperties { unexpected }
             | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
                 self.unexpected_fix(keyword, pointer, unexpected)
             }
-            ValidationErrorKind::Required { property } => self.required_fix(keyword, property),
+            ValidationErrorKind::Required { property } => {
+                return self.required_fix(keyword, property);
+            }
             ValidationErrorKind::Enum { options } => {
                 let options = options.as_array().map_or(&[][..], Vec::as_slice);
                 match listing(options.iter(), options.len(), |option, left| {
@@ -385,7 +410,7 @@ impl Schema {
                     )),
                 }
             }
-            ValidationErrorKind::Type { kind } => text(self.type_fix(keyword, value, kind)),
+            ValidationErrorKind::Type { kind } => return self.type_fix(keyword, value, kind),
             ValidationErrorKind::Format { format } if format == REFERENCE_FORMAT => text(format!(
                 "{instance} is not a logical path; give one that starts with /"
             )),
@@ -413,7 +438,8 @@ impl Schema {
                 kind.keyword()
             )),
             _ => text(error.to_string()),
-        }
+        };
+        (fix, None)
     }
 
     /// What to do about the properties `unexpected` of the object at
@@ -456,29 +482,31 @@ impl Schema {
     }
 
     /// What to do about the missing required `property`, with its
-    /// description from the schema at `keyword`.
-    fn required_fix(&self, keyword: Option<&str>, property: &Value) -> Said {
+    /// description from the schema at `keyword`, and the same without it.
+    fn required_fix(&self, keyword: Option<&str>, property: &Value) -> (Said, Option<Said>) {
         let Some(name) = property
             .as_str()
             .filter(|name| name.len() <= MAX_SCHEMA_TEXT)
         else {
-            return Said::text(&format!(
+            let long = format!(
                 "add the property its schema requires, whose name is longer than {MAX_SCHEMA_TEXT} bytes"
-            ));
+            );
+            return (Said::text(&long), None);
         };
         let description = (keyword.and_then(|keyword| self.at(keyword)))
             .and_then(|parent| parent.get("properties")?.get(name))
             .and_then(described);
-        let add = Said::text("add ") + Said::name(name, true);
-        match description {
-            Some(description) => add + ": " + &*description,
-            None => add,
-        }
+        with_description(Said::text("add ") + Said::name(name, true), description)
     }
 
     /// What to do about `instance`, which is not of `kind`, with the
-    /// description of the schema at `keyword`.
-    fn type_fix(&self, keyword: Option<&str>, instance: &Value, kind: &TypeKind) -> String {
+    /// description of the schema at `keyword`, and the same without it.
+    fn type_fix(
+        &self,
+        keyword: Option<&str>,
+        instance: &Value,
+        kind: &TypeKind,
+    ) -> (Said, Option<Said>) {
         let wanted = match kind {
             TypeKind::Single(one) => article(&one.to_string()),
             TypeKind::Multiple(_) => {
@@ -501,10 +529,8 @@ impl Schema {
                 article(kind_of(instance))
             )
         };
-        match (keyword.and_then(|keyword| self.at(keyword))).and_then(described) {
-            Some(description) => format!("{fix}: {description}"),
-            None => fix,
-        }
+        let description = (keyword.and_then(|keyword| self.at(keyword))).and_then(described);
+        with_description(Said::text(&fix), description)
     }
 
     /// The schema object that holds the keyword at `keyword`, a pointer
@@ -564,6 +590,16 @@ impl Schema {
         target
             .and_then(|pointer| self.document.pointer(pointer))
             .unwrap_or(schema)
+    }
+}
+
+/// `fix` followed by `: <description>` when there is a description, with
+/// `fix` alone as the fault prints it when the description holds a
+/// credential.
+fn with_description(fix: Said, description: Option<String>) -> (Said, Option<Said>) {
+    match description {
+        Some(description) => (fix.clone() + ": " + &*description, Some(fix)),
+        None => (fix, None),
     }
 }
 

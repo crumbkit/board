@@ -74,7 +74,11 @@
   backslashes come before it. When that scan changes a fault's line, the
   refusal prints the fault's fix as `*` whole, so a key gitleaks finds
   but cannot place, such as one written as `\u` escapes in a property
-  name, is never printed beside the `*`. Each refused line of a batch is
+  name, is never printed beside the `*`. A fault for a missing property
+  or a value of the wrong type that ends with the property's description
+  is read once more without the description, and when only the
+  description holds the key, the fault prints without it, such as
+  `add "title"`, so it still names the property and the type. Each refused line of a batch is
   read so with one gitleaks process. A property name in a fault line, and
   in the reason `board check` gives for a degraded record, doubles each
   backslash, as Rust's debug format writes one, and the rest of the line
@@ -127,7 +131,13 @@
   the stdin example that the scan cuts prints as `"*"`, so the example
   stays JSON. `board commands list` prints each plugin command's example
   after the same scan, with one gitleaks process for all of them, so its
-  `examples` column and `--full` print no key that `-h` masks.
+  `examples` column and `--full` print no key that `-h` masks. Each value
+  of the example escapes its control and format characters as a fault
+  line does, such as `\u{1b}` for ESC and `\u{202e}` for U+202E, in
+  `-h`, `--help` and `board commands list`, and the stdin example writes
+  them as JSON `\u` escapes, such as `\u202e`, so it stays JSON and no
+  text from a plugin's schema can move the cursor, set the terminal's
+  title or reorder the line.
 - Board has a built-in `loops` plugin. A loop is a Markdown record,
   `loops/loop/v1`, at `/loops/<name>.md` or `/loops/<name>/<cadence>.md`,
   and each run is a `loops/run/v1` record under `/loops/<name>/runs/` that
