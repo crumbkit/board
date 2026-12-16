@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The data of a report, which names the report's `schema`.
 pub trait Data {
-    /// The report's id, such as `board/put-report/v2`.
+    /// The report's id, such as `board/put-report/v3`.
     const SCHEMA: &'static str;
 }
 

@@ -149,18 +149,24 @@ fn board(builder: &mut GlobalsBuilder) {
     /// function returns: `record` alone as a JSON record, `text` alone as
     /// the whole Markdown file, or `record` as the file's frontmatter with
     /// `text` after it. A path given `text` ends `.md`. `expect` is a blob,
-    /// `none` or `any`, as `board put --expect` takes it.
+    /// `none` or `any`, as `board put --expect` takes it. With `strict =
+    /// True`, Board refuses the write where it would otherwise write it
+    /// with a warning, as `board put --strict` does.
     fn put<'v>(
         #[starlark(require = pos)] path: &str,
         #[starlark(default = NoneOr::None)] record: NoneOr<Value<'v>>,
         #[starlark(require = named, default = NoneOr::None)] text: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] expect: NoneOr<&str>,
+        #[starlark(require = named, default = false)] strict: bool,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
         let bridge = host::<Bridge>(eval)?;
         let mut line = crate::put::line(bridge, path, record.into_option(), text.into_option())?;
         if let Some(expect) = expect.into_option() {
             line["expect"] = json!(expect);
+        }
+        if strict {
+            line["strict"] = json!(true);
         }
         bridge.queue(line)?;
         Ok(NoneType)

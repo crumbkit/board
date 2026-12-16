@@ -38,6 +38,8 @@ pub(crate) struct Line {
     expect: Expect,
     content: Content,
     new: Option<LogicalPath>,
+    /// Whether the line is refused where Board would write it and warn.
+    strict: bool,
 }
 
 /// What a batch line writes: a record, or a file's bytes as given; or
@@ -117,6 +119,16 @@ impl Board {
         draw: Draw<'_>,
     ) -> Result<PutReport, PutError> {
         let lines = Self::read_lines(input)?;
+        self.put_lines(lines, wait, draw)
+    }
+
+    /// Writes `lines` in one commit as [`Board::put_batch_named`] says.
+    fn put_lines(
+        &self,
+        lines: Vec<ReadLine>,
+        wait: Duration,
+        draw: Draw<'_>,
+    ) -> Result<PutReport, PutError> {
         if lines.is_empty() {
             return Ok(PutReport::new(Vec::new(), None));
         }
@@ -255,12 +267,13 @@ impl Board {
         // The refreshed schemas follow the batch's writes, numbered 0, which
         // no failure names, so a removal keeps its line number.
         let written = prepared.len();
-        let prepared = schemas.beside(&lock, &mut view, prepared)?;
+        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared, &removals);
+        let mut prepared = schemas.beside(&lock, &mut view, prepared)?;
         numbers.splice(
             written..written,
             std::iter::repeat_n(0, prepared.len() - written),
         );
-        let report = self.write_all(lock, &prepared, &removals, &message);
+        let report = self.write_all(lock, &mut prepared, &removals, &message);
         report
             .map(|report| PutReport { absent, ..report })
             .map_err(|failure| match failure {
@@ -351,6 +364,11 @@ impl Board {
             };
             let shown = line.shown.clone();
             let (item, board) = match self.check_line(lock, view, schemas, &line) {
+                Ok(Some(Step::Write(prepared))) if line.strict && !prepared.warnings.is_empty() => {
+                    let error = PutError::Strict(Box::new(prepared.warnings[0].clone()));
+                    refusals.push(Lined::new(number, error.code(), &error, error.fields()));
+                    continue;
+                }
                 Ok(item) => (item, None),
                 // `inside` is only set for one mount.
                 Err(PutError::Write(WriteError::ThroughMount {
@@ -480,7 +498,7 @@ impl Board {
                 ),
             });
         }
-        let (prepared, compiled) = Self::prepare_type(
+        let (prepared, compiled, differs) = Self::prepare_type(
             lock,
             (view, Schemas::reader(&mut schemas.reader, self)),
             &record_type,
@@ -491,6 +509,12 @@ impl Board {
             TypeError::Put(error) => shown_as(error, shown),
             error => PutError::Type(Box::new(error)),
         })?;
+        // A schema that differs from the board's is refused, as it was
+        // before warnings: whoever sends the line, a plugin included,
+        // cannot replace a schema the board holds.
+        if differs {
+            return Err(PutError::Type(Box::new(TypeError::Differs { record_type })));
+        }
         if let Some(prepared) = &prepared {
             let change = Change::Put(&prepared.admitted, Shape::Schema);
             self.gate(&prepared.target, change)?;
@@ -516,10 +540,15 @@ impl Board {
                 "the line is not {{path, expect, record}}, {{path, expect, text}}, {{path, expect, remove}} or {{new, record}}: {reason}"
             ),
         };
-        let value = parse_json(line).map_err(|error| PutError::Line {
+        let mut value = parse_json(line).map_err(|error| PutError::Line {
             code: error.code(),
             reason: error.to_string(),
         })?;
+        let strict = match value.as_object_mut().and_then(|line| line.remove("strict")) {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => return Err(invalid("strict is not true or false".to_owned())),
+        };
         let line: BatchLine<Value> =
             serde_json::from_value(value).map_err(|error| invalid(error.to_string()))?;
         let record = |record: &Value| {
@@ -572,6 +601,7 @@ impl Board {
             path,
             expect: if new { Expect::Absent } else { expect },
             content,
+            strict,
         })
     }
 }

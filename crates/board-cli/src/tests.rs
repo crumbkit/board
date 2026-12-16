@@ -1267,7 +1267,7 @@ fn put_writes_the_record_on_stdin_and_reports_where() {
         &["put", "/tasks/a", "--expect", &blob.to_string(), "--json"],
         record,
     ));
-    assert_eq!(again["schema"], "board/put-report/v2");
+    assert_eq!(again["schema"], "board/put-report/v3");
     assert_eq!(again["data"]["writes"][0]["previous"], blob.to_string());
     assert_eq!(again["data"]["writes"][0]["display"], "/tasks/a");
     assert_eq!(again["data"]["commit"], Value::Null);
@@ -1286,7 +1286,7 @@ fn rm_removes_the_file_and_reports_its_path_and_blob_and_a_stale_expect_removes_
     assert_eq!(stale.code, 1);
     assert!(scenario.workdir().join("projects/p.json").exists());
     let report = json(&run(&["rm", "/projects/p", "--json"]));
-    assert_eq!(report["schema"], "board/put-report/v2");
+    assert_eq!(report["schema"], "board/put-report/v3");
     assert_eq!(report["data"]["writes"], json!([]));
     assert_eq!(
         report["data"]["removed"],
@@ -1390,16 +1390,17 @@ fn put_notes_a_write_it_leaves_degraded_and_its_clean_twin_has_no_note() {
     );
     let report = json(&run(&["put", "/tasks/b", "--json"], "/nowhere"));
     assert_eq!(
-        report["data"]["writes"][0]["degraded"],
-        json!({
+        report["data"]["writes"][0]["warnings"],
+        json!([{
             "code": "board::ref::dangling",
+            "fields": ["/project"],
+            "message": "/tasks/b is written but degraded: holds a reference at \"/project\": nothing is at /nowhere",
             "pointer": "/project",
-            "reason": r#"holds a reference at "/project": nothing is at /nowhere"#,
-            "failures": 1,
-        })
+            "task": null,
+        }])
     );
     let report = json(&run(&["put", "/tasks/a", "--json"], "/projects/p"));
-    assert_eq!(report["data"]["writes"][0]["degraded"], Value::Null);
+    assert_eq!(report["data"]["writes"][0]["warnings"], json!([]));
 }
 
 #[test]
@@ -1427,7 +1428,8 @@ fn put_refuses_a_stale_expect_with_exit_one_and_a_malformed_one_with_exit_two() 
 }
 
 #[test]
-fn a_batch_refused_for_several_reasons_prints_each_line_as_golden_text_and_its_fixed_twin_writes() {
+fn a_strict_batch_refused_for_several_reasons_prints_each_line_as_golden_text_and_its_fixed_twin_writes()
+ {
     let scenario = board();
     scenario.write(
         ".board/board.json",
@@ -1437,7 +1439,7 @@ fn a_batch_refused_for_several_reasons_prints_each_line_as_golden_text_and_its_f
     let refused = board_with(
         scenario.workdir(),
         None,
-        &["put", "--batch"],
+        &["put", "--batch", "--strict"],
         format!("{good}\n{{\n{good}\n{{\"path\": \"/tasks/c\", \"record\": {{\"$type\": \"lr/nope/v1\"}}}}\n")
             .as_bytes(),
     );
@@ -1463,7 +1465,7 @@ fn a_batch_refused_for_several_reasons_prints_each_line_as_golden_text_and_its_f
 }
 
 #[test]
-fn put_batch_writes_every_line_or_lists_the_refused_ones() {
+fn put_batch_writes_every_line_or_strictly_lists_the_refused_ones() {
     let scenario = board();
     scenario.write(
         ".board/board.json",
@@ -1474,7 +1476,7 @@ fn put_batch_writes_every_line_or_lists_the_refused_ones() {
     let refused = board_with(
         scenario.workdir(),
         None,
-        &["put", "--batch"],
+        &["put", "--batch", "--strict"],
         format!("{good}\n{bad}\n").as_bytes(),
     );
     assert_eq!(refused.code, 1);
@@ -1489,7 +1491,7 @@ fn put_batch_writes_every_line_or_lists_the_refused_ones() {
     let document = json(&board_with(
         scenario.workdir(),
         None,
-        &["put", "--batch", "--json"],
+        &["put", "--batch", "--strict", "--json"],
         format!("{good}\n{bad}\n").as_bytes(),
     ));
     assert_eq!(document["schema"], "board/failure/v1");
@@ -1518,14 +1520,14 @@ fn put_batch_writes_every_line_or_lists_the_refused_ones() {
 }
 
 #[test]
-fn put_batch_bulk_ends_the_commit_message_in_its_trailer_and_an_empty_reason_is_refused() {
+fn put_batch_bulk_ends_the_commit_message_in_its_trailer_and_a_reason_no_trailer_holds_warns() {
     let scenario = board();
     scenario.identified();
     let line = r#"{"path": "/tasks/a", "record": {"$type": "lr/task/v1", "title": "a"}}"#;
     let refused = board_with(
         scenario.workdir(),
         None,
-        &["put", "--batch", "--bulk", "", "--json"],
+        &["put", "--batch", "--strict", "--bulk", "", "--json"],
         format!("{line}\n").as_bytes(),
     );
     assert_eq!(refused.code, 1);
@@ -1538,14 +1540,30 @@ fn put_batch_bulk_ends_the_commit_message_in_its_trailer_and_an_empty_reason_is_
         &["put", "--batch", "--bulk", &long, "--json"],
         format!("{line}\n").as_bytes(),
     );
-    assert_eq!(json(&over)["code"], "board::put::bulk_reason");
+    assert_eq!(over.code, 0, "{}", text(&over.stderr));
+    assert_eq!(
+        json(&over)["data"]["writes"][0]["warnings"][0]["code"],
+        "board::put::bulk_reason"
+    );
+    assert!(
+        text(&over.stderr).starts_with("warning: board::put::bulk_reason: --bulk "),
+        "{}",
+        text(&over.stderr)
+    );
+    assert_eq!(
+        scenario.head().unwrap().message,
+        "board put --batch (1 records)",
+        "the commit has no trailer"
+    );
+    let other = line.replace("/tasks/a", "/tasks/b");
     let wrote = board_with(
         scenario.workdir(),
         None,
         &["put", "--batch", "--bulk", "migrate flows"],
-        format!("{line}\n").as_bytes(),
+        format!("{other}\n").as_bytes(),
     );
     assert_eq!(wrote.code, 0, "{}", text(&wrote.stderr));
+    assert_eq!(text(&wrote.stderr), "");
     assert_eq!(
         scenario.head().unwrap().message,
         "board put --batch (1 records)\n\nBoard-Bulk: migrate flows"
@@ -1847,9 +1865,29 @@ fn put_new_refuses_a_type_that_declares_no_folder_and_its_twin_naming_one_is_adm
 }
 
 #[test]
-fn put_new_refuses_a_var_that_names_no_placeholder_and_its_twin_without_it_is_admitted() {
+fn put_new_warns_of_a_var_that_names_no_placeholder_and_refuses_it_strictly_and_its_twin_without_it_is_admitted()
+ {
     let scenario = questions();
-    let arguments = ["put", "--new", "--var", "project=board", "--var", "team=a"];
+    let warned = board_with(
+        scenario.workdir(),
+        None,
+        &["put", "--new", "--var", "project=board", "--var", "team=a"],
+        QUESTION,
+    );
+    assert_eq!(warned.code, 0, "{}", text(&warned.stderr));
+    assert_eq!(
+        text(&warned.stderr),
+        "warning: board::put::var_unused: --var team names no placeholder of the folder /projects/{project}/questions/\n"
+    );
+    let arguments = [
+        "put",
+        "--new",
+        "--strict",
+        "--var",
+        "project=board",
+        "--var",
+        "team=a",
+    ];
     let refused = board_with(scenario.workdir(), None, &arguments, QUESTION);
     assert_eq!(refused.code, 1);
     assert_eq!(
@@ -1858,7 +1896,7 @@ fn put_new_refuses_a_var_that_names_no_placeholder_and_its_twin_without_it_is_ad
          \x20 help:  drop `--var team`; the message names the folder's placeholders\n\
          \x20 code:  board::put::var_unused\n"
     );
-    let admitted = board_with(scenario.workdir(), None, &arguments[..4], QUESTION);
+    let admitted = board_with(scenario.workdir(), None, &arguments[..5], QUESTION);
     assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
 }
 
@@ -2002,7 +2040,7 @@ fn mount_add_json_is_puts_report_and_a_committing_board_names_its_commit() {
         scenario.workdir(),
         &["--json", "mount", "add", "/other", &library.path()],
     ));
-    assert_eq!(report["schema"], "board/put-report/v2");
+    assert_eq!(report["schema"], "board/put-report/v3");
     assert_eq!(
         report["data"]["commit"],
         scenario.head().unwrap().id.to_string()
@@ -2481,6 +2519,7 @@ mod known;
 mod not_found;
 mod plugin_starlark;
 mod plugins;
+mod put_warning;
 mod query;
 mod recoveries;
 mod refs;

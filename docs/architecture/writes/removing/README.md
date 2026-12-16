@@ -57,7 +57,7 @@ a removal does not leave references dangling without saying so.
 
 ### Report
 
-`warnings` in `board/put-report/v2` lists each referrer rm warned of, with
+`warnings` in `board/put-report/v3` lists each referrer rm warned of, with
 its `code` (`board::rm::referenced_softly`), the removed `path`, the
 `referrer`, and the JSON pointers or link destinations `at` it.
 

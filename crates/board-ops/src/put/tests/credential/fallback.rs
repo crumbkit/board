@@ -120,10 +120,19 @@ fn probe(kind: &str) -> String {
     json!({"$type": "lr/probe/v1", "kind": kind}).to_string()
 }
 
+/// A board in `scenario` that scans nothing and whose puts are strict, so
+/// a record its schema fails is refused rather than written with a
+/// warning.
+fn strict(scenario: &Scenario) -> Board {
+    let mut board = open(scenario);
+    board.put_strictly();
+    board
+}
+
 /// A schema refusal that quotes every shape, from a board that scans
 /// nothing, for `echoless` to show.
 fn quoting_every_shape(scenario: &Scenario) -> PutError {
-    let error = put(&open(scenario), "/notes/p", &probe(&every_shape())).unwrap_err();
+    let error = put(&strict(scenario), "/notes/p", &probe(&every_shape())).unwrap_err();
     assert_eq!(error.code(), Code::RecordInvalid, "{error}");
     error
 }
@@ -163,7 +172,7 @@ fn with_the_real_gitleaks_a_refusal_keeps_its_code_and_shows_a_plain_value_as_ma
     let error = board.echoless(quoting_every_shape(&scenario));
     assert_eq!(error.code(), Code::RecordInvalid, "{error}");
     let plain =
-        board.echoless(put(&open(&scenario), "/notes/p", &probe("plain7value")).unwrap_err());
+        board.echoless(put(&strict(&scenario), "/notes/p", &probe("plain7value")).unwrap_err());
     assert_eq!(plain.code(), Code::RecordInvalid, "{plain}");
     assert_eq!(shown(&plain), PLAIN_REFUSAL);
     assert!(!scenario.workdir().join("notes").exists());

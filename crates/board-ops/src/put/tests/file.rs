@@ -9,13 +9,17 @@ use super::{board, file, path, put};
 use crate::put::{Expect, PutError, PutReport};
 use crate::tests::{open, task};
 
+/// A strict `put --file`, so a check that would only warn refuses, as each
+/// test here expects; put/tests/warn.rs tests the warnings.
 fn put_file(
     scenario: &Scenario,
     at: &str,
     expect: Expect,
     bytes: &[u8],
 ) -> Result<PutReport, PutError> {
-    open(scenario).put_file(&path(at), expect, bytes)
+    let mut board = open(scenario);
+    board.put_strictly();
+    board.put_file(&path(at), expect, bytes)
 }
 
 fn code(result: Result<PutReport, PutError>) -> Code {

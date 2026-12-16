@@ -6,114 +6,14 @@
 //! commit message. Each is made for this run, so no secret is written in a
 //! test file.
 
-use std::fmt::Write as _;
-
 use board_model::Code;
-use board_scenario::credentials::{LOWER, generic_key, short_key};
+use board_scenario::credentials::{
+    HEX, LETTERS, LOWER, drawn, generic_key, github, short_key, upper_escaped,
+};
 
 use super::{board, flagged, gitleaks, path, scanned, shown};
 use crate::gitleaks::Gitleaks;
 use crate::put::Expect;
-
-const ALPHANUMERIC: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const UPPER: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const HEX: &str = "0123456789abcdef";
-
-/// `length` characters drawn from `alphabet` for this run.
-fn drawn(alphabet: &str, length: usize) -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let alphabet: Vec<char> = alphabet.chars().collect();
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    (0..length as u64)
-        .map(|round| {
-            hasher.write_u64(round);
-            let index = usize::try_from(hasher.finish()).unwrap() % alphabet.len();
-            alphabet[index]
-        })
-        .collect()
-}
-
-fn github() -> String {
-    format!("ghp_{}", drawn(ALPHANUMERIC, 36))
-}
-
-fn aws() -> String {
-    format!("AKIA{}", drawn("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 16))
-}
-
-fn stripe() -> String {
-    format!("sk_live_{}", drawn(ALPHANUMERIC, 24))
-}
-
-fn percent(text: &str) -> String {
-    text.bytes().fold(String::new(), |mut out, byte| {
-        let _ = write!(out, "%{byte:02X}");
-        out
-    })
-}
-
-fn escaped(text: &str) -> String {
-    text.chars().fold(String::new(), |mut out, c| {
-        let _ = write!(out, "\\u{:04x}", u32::from(c));
-        out
-    })
-}
-
-/// `\\U` escapes with four hex digits, which gitleaks reads whatever the
-/// case of the `u`.
-fn upper_escaped(text: &str) -> String {
-    text.chars().fold(String::new(), |mut out, c| {
-        let _ = write!(out, "\\U{:04X}", u32::from(c));
-        out
-    })
-}
-
-/// `\\\\u` escapes, with the backslash doubled as a JSON string holds it.
-fn doubled(text: &str) -> String {
-    text.chars().fold(String::new(), |mut out, c| {
-        let _ = write!(out, "\\\\u{:04x}", u32::from(c));
-        out
-    })
-}
-
-/// `U+XXXX` code points separated by spaces.
-fn code_points(text: &str) -> String {
-    (text.chars())
-        .map(|c| format!("U+{:04X}", u32::from(c)))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn hex(text: &str) -> String {
-    text.bytes().fold(String::new(), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
-}
-
-/// Standard base64 with padding, for the test's own input.
-fn base64(text: &str) -> String {
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in text.as_bytes().chunks(3) {
-        let bytes = [
-            chunk[0],
-            *chunk.get(1).unwrap_or(&0),
-            *chunk.get(2).unwrap_or(&0),
-        ];
-        let joined = u32::from(bytes[0]) << 16 | u32::from(bytes[1]) << 8 | u32::from(bytes[2]);
-        for at in 0..4 {
-            if at <= chunk.len() {
-                let index = usize::try_from((joined >> (18 - 6 * at)) & 63).unwrap();
-                out.push(char::from(ALPHABET[index]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
 
 /// The first value `draw` makes that gitleaks flags: its generic rule skips
 /// a draw whose entropy is low, so a fixed draw would make the test flaky.
@@ -124,88 +24,22 @@ fn entropic(draw: impl Fn() -> String) -> String {
         .expect("gitleaks flags one of twenty draws")
 }
 
-/// Each shape the review found put storing, as the line of a Markdown file.
+/// Each shape of the shared table, and the generic keys, whose draws are
+/// kept only when gitleaks flags them.
 fn shapes() -> Vec<(&'static str, String)> {
-    vec![
-        ("a percent-encoded GitHub token", percent(&github())),
-        ("a percent-encoded AWS key id", percent(&aws())),
-        ("a percent-encoded Stripe key", percent(&stripe())),
-        ("a \\u-escaped GitHub token", escaped(&github())),
-        ("a \\u-escaped AWS key id", escaped(&aws())),
-        ("a hex-encoded AWS key id of 40 digits", hex(&aws())),
-        ("a hex-encoded Stripe key of 64 digits", hex(&stripe())),
-        ("an ABIA key id", format!("ABIA{}", drawn(UPPER, 16))),
-        ("an ACCA key id", format!("ACCA{}", drawn(UPPER, 16))),
-        ("an A3T key id", format!("A3TX{}", drawn(UPPER, 16))),
-        (
-            "a GitHub prefix after a letter",
-            format!("xghp_{}", drawn(LETTERS, 36)),
-        ),
-        (
-            "a Slack incoming webhook",
-            format!(
-                "https://hooks.slack.com/services/T{}/B{}/{}",
-                drawn("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 10),
-                drawn("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 10),
-                drawn(ALPHANUMERIC, 24)
+    board_scenario::credentials::shapes()
+        .into_iter()
+        .chain([
+            (
+                "a generic key with 40 hex digits",
+                entropic(|| format!("api_key = {}", drawn(HEX, 40))),
             ),
-        ),
-        (
-            "a generic key with 40 hex digits",
-            entropic(|| format!("api_key = {}", drawn(HEX, 40))),
-        ),
-        (
-            "a generic key with 64 hex digits",
-            entropic(|| format!("secret: {}", drawn(HEX, 64))),
-        ),
-        (
-            "a base64 GitHub prefix with a letters-only tail",
-            base64(&format!("xghp_{}", drawn(LETTERS, 36))),
-        ),
-    ]
-    .into_iter()
-    .chain(missed())
-    .collect()
-}
-
-/// The shapes the fourth review found put storing because the prefilter
-/// did not pass them, each with a prefix split so no file holds it whole.
-fn missed() -> Vec<(&'static str, String)> {
-    vec![
-        ("a \\U-escaped GitHub token", upper_escaped(&github())),
-        ("a doubled \\u-escaped GitHub token", doubled(&github())),
-        ("U+ escapes of a GitHub token", code_points(&github())),
-        (
-            "key= and a base64 AWS key id",
-            format!("key={}", base64(&aws())),
-        ),
-        (
-            "a generic key of 26 lower-case letters and digits",
-            format!("api_token = \"{}\"", generic_key(26, LOWER)),
-        ),
-        (
-            "a GitLab trigger token with a hex tail",
-            format!("{}{}", ["glp", "tt-"].concat(), drawn(HEX, 40)),
-        ),
-        (
-            "a Shippo key with a hex tail",
-            format!("{}{}", ["shippo_", "live_"].concat(), drawn(HEX, 40)),
-        ),
-        (
-            "an Intra 42 secret with a hex tail",
-            format!("{}{}", ["s-s4t", "2ud-"].concat(), drawn(HEX, 64)),
-        ),
-        (
-            "a Slack app token with a hex tail",
-            format!(
-                "{}{}-{}-{}",
-                ["xa", "pp-1-A"].concat(),
-                drawn("0123456789", 10),
-                drawn("0123456789", 13),
-                drawn(HEX, 64)
+            (
+                "a generic key with 64 hex digits",
+                entropic(|| format!("secret: {}", drawn(HEX, 64))),
             ),
-        ),
-    ]
+        ])
+        .collect()
 }
 
 #[test]

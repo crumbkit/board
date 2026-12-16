@@ -453,12 +453,12 @@
     {
       "declaration": "document-name",
       "applies_to": "board put",
-      "declares": "The command prints board/put-report/v2, where its path gives the name put."
+      "declares": "The command prints board/put-report/v3, where its path gives the name put."
     },
     {
       "declaration": "document-name",
       "applies_to": "board rm",
-      "declares": "The command prints board/put-report/v2, where its path gives the name rm."
+      "declares": "The command prints board/put-report/v3, where its path gives the name rm."
     },
     {
       "declaration": "document-name",
@@ -468,7 +468,7 @@
     {
       "declaration": "document-name",
       "applies_to": "board mount add",
-      "declares": "The command prints board/put-report/v2, where its path gives the name mount-add."
+      "declares": "The command prints board/put-report/v3, where its path gives the name mount-add."
     },
     {
       "declaration": "document-name",

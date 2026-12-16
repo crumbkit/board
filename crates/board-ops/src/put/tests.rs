@@ -27,6 +27,7 @@ mod removing;
 mod through;
 mod trailer;
 mod waiting;
+mod warn;
 
 /// The test board, set not to commit: committing is tested on its own,
 /// with an identity in the repository's own configuration.
@@ -45,6 +46,26 @@ fn path(text: &str) -> LogicalPath {
 
 fn put(scenario: &Scenario, at: &str, expect: Expect, record: &str) -> Result<PutReport, Code> {
     open(scenario)
+        .put(&path(at), expect, record.as_bytes())
+        .map_err(|error| error.code())
+}
+
+/// The board in `scenario`, open for strict puts, which refuse what Board
+/// would otherwise write with a warning.
+fn strict(scenario: &Scenario) -> Board {
+    let mut board = open(scenario);
+    board.put_strictly();
+    board
+}
+
+/// A strict put of `record` at `at`, or its refusal's code.
+fn put_strict(
+    scenario: &Scenario,
+    at: &str,
+    expect: Expect,
+    record: &str,
+) -> Result<PutReport, Code> {
+    strict(scenario)
         .put(&path(at), expect, record.as_bytes())
         .map_err(|error| error.code())
 }
@@ -189,7 +210,7 @@ fn input_that_is_not_one_object_with_a_type_is_refused_and_its_twin_is_admitted(
         ("", Code::JsonParse),
     ] {
         assert_eq!(
-            put(&scenario, "/tasks/a", Expect::Any, refused).unwrap_err(),
+            put_strict(&scenario, "/tasks/a", Expect::Any, refused).unwrap_err(),
             code,
             "{refused}"
         );
@@ -236,7 +257,7 @@ fn a_refusal_names_what_is_wrong_with_the_record_and_its_twin_is_admitted() {
         ("[1]", Code::PutInvalid, "it is not a json object"),
         (" \n", Code::JsonParse, "it is empty"),
     ] {
-        let error = open(&scenario)
+        let error = strict(&scenario)
             .put(&path("/tasks/a"), Expect::Any, refused.as_bytes())
             .unwrap_err();
         assert_eq!(error.code(), code, "{refused}");
@@ -288,7 +309,7 @@ fn a_record_its_schema_refuses_is_named_once_as_the_subject_and_its_twin_is_admi
             r#"the record for /tasks/a holds a reference at "/see": "a//b" is not a logical path"#,
         ),
     ] {
-        let error = open(&scenario)
+        let error = strict(&scenario)
             .put(&path("/tasks/a"), Expect::Any, refused.as_bytes())
             .unwrap_err();
         assert_eq!(error.code(), code, "{refused}");
@@ -307,7 +328,7 @@ fn a_record_its_schema_refuses_is_named_once_as_the_subject_and_its_twin_is_admi
 
 /// The fields of the refusal of `record` at `at`.
 fn refused_fields(scenario: &Scenario, at: &str, expect: Expect, record: &str) -> Fields {
-    open(scenario)
+    strict(scenario)
         .put(&path(at), expect, record.as_bytes())
         .unwrap_err()
         .fields()
@@ -1101,7 +1122,7 @@ fn a_batch_reference_to_a_later_line_is_not_degraded() {
 fn put_refuses_a_broken_plugin_manifest_and_writes_a_valid_one() {
     let scenario = board();
     let broken = MANIFEST.replace(r#"["./run"]"#, "[]");
-    let refused = open(&scenario)
+    let refused = strict(&scenario)
         .put(&path("/plugins/p/plugin"), Expect::Any, broken.as_bytes())
         .unwrap_err();
     assert_eq!(refused.code(), Code::PluginBadManifest);

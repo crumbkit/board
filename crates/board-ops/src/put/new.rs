@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use board_model::LogicalPath;
 
-use super::{Expect, PutError, PutReport};
+use super::{Expect, PutError, PutReport, UnusedVar};
 use crate::board::Board;
 
 /// How many more names a put draws after the one it drew is taken.
@@ -35,8 +35,25 @@ impl Board {
         wait: Duration,
         draw: Draw<'_>,
     ) -> Result<PutReport, PutError> {
+        self.put_named_unused(folder, bytes, wait, draw, None)
+    }
+
+    /// [`Board::put_named`], with the `--var` that names no placeholder of
+    /// `folder`, if any ([`Board::put_record`]).
+    pub(crate) fn put_named_unused(
+        &self,
+        folder: &LogicalPath,
+        bytes: &[u8],
+        wait: Duration,
+        draw: Draw<'_>,
+        unused: Option<&UnusedVar>,
+    ) -> Result<PutReport, PutError> {
         let stale = |error: &PutError| matches!(error, PutError::Stale { .. });
-        let put = || self.put_waiting(&under(folder, draw)?, Expect::Absent, bytes, wait);
+        let put = || {
+            let path = under(folder, draw)?;
+            (self.put_record(&path, Expect::Absent, bytes, wait, unused))
+                .map_err(|error| self.echoless(error))
+        };
         match redrawing(put, stale) {
             Err(error) if stale(&error) => Err(taken(folder)),
             put => put,

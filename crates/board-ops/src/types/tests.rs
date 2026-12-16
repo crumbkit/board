@@ -253,11 +253,13 @@ fn an_equal_schema_held_through_a_symlink_is_left_uncommitted_and_a_different_or
     let kept = std::fs::read_link(board.workdir().join(AT)).unwrap();
     assert_eq!(kept, std::path::Path::new("../../../../schemas/note.json"));
 
+    // No put writes over a symlink, so a different schema it holds is
+    // refused as one.
     let board = linked(Some(r#"{"type": "object"}"#));
     let refused = open(&board)
         .type_add(&note(1), SCHEMA.as_bytes())
         .unwrap_err();
-    assert_eq!(refused.code(), Code::SchemaDiffers);
+    assert_eq!(refused.code(), Code::PutSymlink);
 
     let board = linked(Some(r#"{"type": "object"}"#));
     let folder = r#"{"type": "object", "x-board-folder": "/notes/"}"#;

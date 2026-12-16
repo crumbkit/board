@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::io::Read;
 
 use board_model::Refusal;
-use board_ops::{Board, Bulk};
+use board_ops::Board;
 
 use super::mount::MountCommand;
 use super::putting::{Checking, credentials};
@@ -37,9 +37,10 @@ pub(super) fn reread(
     })
 }
 
-/// Tells `board` who writes what `command` writes, marks a
-/// `put --bulk` as a bulk commit, refusing a reason a trailer cannot hold,
-/// and makes a put without `--strict` drop the fields its schema does not name.
+/// Tells `board` who writes what `command` writes, makes a put without
+/// `--strict` drop the fields its schema does not name, and one with it
+/// refuse what Board would write with a warning, and marks a `put --bulk`
+/// as a bulk commit, warning of a reason a trailer cannot hold.
 pub(super) fn ask(
     board: &mut Board,
     context: &Context,
@@ -49,17 +50,21 @@ pub(super) fn ask(
         board.scan_with(credentials);
     }
     if let Command::Put(Putting {
-        bulk: Some(reason), ..
-    }) = command
-    {
-        board.mark_bulk(Bulk::new(reason).map_err(|error| Box::new(error.refusal()))?);
-    }
-    if let Command::Put(Putting {
-        checking: Checking { strict: false },
+        checking: Checking { strict },
         ..
     }) = command
     {
-        board.drop_unnamed_fields();
+        if *strict {
+            board.put_strictly();
+        } else {
+            board.drop_unnamed_fields();
+        }
+    }
+    if let Command::Put(Putting {
+        bulk: Some(reason), ..
+    }) = command
+    {
+        (board.mark_bulk_reason(reason)).map_err(|error| Box::new(error.refusal()))?;
     }
     if let Command::Put(_)
     | Command::Rm(_)

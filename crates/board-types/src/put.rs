@@ -1,4 +1,4 @@
-//! `board/put-report/v2`: what a put wrote and removed and its commit, and
+//! `board/put-report/v3`: what a put wrote and removed and its commit, and
 //! one line of `board put --batch`.
 
 use serde::de::{self, Deserializer};
@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::report::Data;
 
-/// The data of a `board/put-report/v2`, which `put` and `rm` print.
+pub mod v2;
+
+/// The data of a `board/put-report/v3`, which `put` and `rm` print.
 /// `plugin enable` prints `board/plugin-enable-report/v2`, which this type
 /// does not read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +32,7 @@ pub struct PutReport {
 
 impl PutReport {
     /// The report's id.
-    pub const SCHEMA: &'static str = "board/put-report/v2";
+    pub const SCHEMA: &'static str = "board/put-report/v3";
 }
 
 impl Data for PutReport {
@@ -38,25 +40,29 @@ impl Data for PutReport {
 }
 
 /// One file a put wrote: its blob, the blob it replaced or `null` for a new
-/// file, and what `board check` finds wrong with it, or `null`.
+/// file, and each warning it carries, which is what a check found wrong
+/// with it although the put wrote it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Write {
     pub blob: String,
-    pub degraded: Option<Degraded>,
     /// The logical path the file was written at.
     pub display: String,
     pub location: Location,
     pub previous: Option<String>,
+    pub warnings: Vec<WriteWarning>,
 }
 
-/// Why a written file is degraded: its code, the JSON pointer at fault or
-/// `null`, why, and how many failures the check found.
+/// What a check found wrong with a written file: its code, what failed,
+/// the JSON pointers of the fields that failed and the first of them or
+/// `null`, and the path of the task the write filed or extended, or `null`
+/// when it filed none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Degraded {
+pub struct WriteWarning {
     pub code: String,
-    pub failures: u64,
+    pub fields: Vec<String>,
+    pub message: String,
     pub pointer: Option<String>,
-    pub reason: String,
+    pub task: Option<String>,
 }
 
 /// A field a put dropped: the logical path of the record, the field's JSON

@@ -158,7 +158,7 @@ impl Board {
             Ok(bulk) => bulk.mark(&message),
             Err(_) => message,
         };
-        self.write_all(lock, &prepared, &[], &message)
+        self.write_all(lock, &mut prepared, &[], &message)
             .map_err(Failure::one)?;
         Ok(Refreshed::Wrote)
     }
