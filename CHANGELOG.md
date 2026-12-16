@@ -134,9 +134,11 @@
   with a hint for each. `board loops check` still refuses with
   `loops::check::found`. `board check` never writes to the board: when the
   board holds a stale copy of a built-in plugin's schema, it lists that as
-  a failed check whose hint names the call that replaces the copy. The
-  findings a check last returned are kept until an entry of a type it reads
-  changes or `HEAD` moves.
+  a failed check whose hint names the call that replaces the copy. `board
+  check` also warns on standard error when an installed plugin's schema is
+  missing from the board or differs from the plugin's version. The findings
+  a check last returned are kept until an entry of a type it reads changes
+  or `HEAD` moves.
 
 ## 0.2.0 (2026-12-10)
 
