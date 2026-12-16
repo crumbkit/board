@@ -42,6 +42,24 @@ The next sync reads it under the board lock, and:
 A second killed checkout adds its entry to the record, so the files the first
 wrote are still known.
 
+## The executable bit
+
+A checkout gives each file it writes the new commit's mode, on disk and in the
+index, as git does. A new file gets the permissions the umask leaves of 777
+when it is executable, and of 666 when it is not. An existing file keeps its
+permissions, and gains or loses the executable bit when the old commit and the
+new one differ in it. It gains the bit for each of the owner, the group and
+others that may read it.
+
+When the two commits agree on the bit, a file or an index entry that has
+another one holds a person's uncommitted `chmod`. It stays, and never refuses
+the sync. After a kill, a file that holds a recorded checkout's blob counts as
+written by Board in its mode too, so it takes the new commit's bit.
+
+With `core.fileMode` false, git does not read a file's mode. The checkout
+still sets it on disk, and the index takes the commit's mode and never the
+disk's.
+
 ## The lock owner record
 
 `board-locks` names the device, inode and birth time (with nanoseconds) of each lock file Board holds:

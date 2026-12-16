@@ -122,6 +122,9 @@
   again once gitleaks works to see the original refusal.
 - A failed run whose output Board cannot scan for credentials now says why
   and how to fix it.
+- `board sync` keeps the executable bit of a file that the remote adds, and
+  applies the remote's change to the bit of a file the clone holds. Before,
+  the next `board sync --guarded` refused with `board::sync::staged`.
 - A plugin can report its own findings through `board check`. Its
   manifest's `check` names a read-only capability, the codes it reports and
   the record types it reads. `board check` calls the check of each plugin
