@@ -208,7 +208,8 @@ CREATE TABLE resolutions (
 );
 -- The findings each plugin's check last returned, for `board check` alone
 -- (docs/plugins.md, Checks): `version` is the plugin's, `digest` a digest
--- of the path and blob of every entry of the types the check reads, and
+-- of the plugin's code, the Board build, `HEAD`, and the path and blob of
+-- every entry of the types the check reads, and
 -- `findings` the findings as JSON. `board query` cannot read it.
 CREATE TABLE plugin_findings (
     plugin TEXT PRIMARY KEY,

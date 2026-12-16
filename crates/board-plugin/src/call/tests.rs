@@ -109,6 +109,22 @@ fn a_plugin_sees_the_board_binary_that_runs_it_in_board_bin_when_known_and_not_w
 }
 
 #[test]
+fn a_plugin_called_in_a_check_sees_board_check_at_every_depth_and_any_other_does_not() {
+    let checking = Environment {
+        check: Some(OsString::from("1")),
+        ..Environment::default()
+    };
+    let nested = (checking.nested_as(&[], &tasks(), Path::new("/board"))).unwrap();
+    for set in [&checking, &nested] {
+        let passed = environment(set, &[], 1, &tasks());
+        assert!(passed.contains(&("BOARD_CHECK", OsString::from("1"))));
+    }
+    let empty = Environment::default();
+    let unset = environment(&empty, &[], 1, &tasks());
+    assert!(!unset.iter().any(|(key, _)| *key == "BOARD_CHECK"));
+}
+
+#[test]
 fn a_plugin_sees_its_name_in_board_plugin_and_inherits_xdg_config_home_only_when_set() {
     let set = Environment {
         config: Some(OsString::from("/config")),

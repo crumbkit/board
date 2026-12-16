@@ -22,6 +22,7 @@ pub(crate) use listed::shipped_codes;
 pub use load::{
     Loaded, Origin as CodeOrigin, Shipped, in_board, record_path, shipped_code, source_path, writes,
 };
+pub(crate) use load::{holds_copy, unrun_copy};
 pub use record::{Capability as CodeCapability, PluginRecord};
 pub(crate) use run::MOUNTS;
 pub use run::{Offered, Ran, run, run_shipped};

@@ -7,7 +7,10 @@ use board_plugin::Programs;
 use board_plugin_runtime::{Ended, Limits, Reach, Runtime, Setup, function_name};
 use serde_json::{Map, Value, json};
 
-use super::load::{Loaded, Origin, Parsed, Shipped, in_board, record_path, refused, shipped_code};
+use super::load::{
+    Loaded, Origin, Parsed, Shipped, holds_copy, in_board, path, record_path, refused,
+    shipped_code, unrun_copy,
+};
 use super::served::Served;
 use crate::{Host, PluginError};
 
@@ -296,7 +299,8 @@ fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
 
 /// Runs `shipped`'s capability `capability` with `input`: from the board's
 /// copy when the board holds one, warning that it does and naming the blob
-/// of its code manifest, else from the shipped source. A built-in plugin
+/// of its code manifest, else from the shipped source. In a check it always
+/// runs the shipped source, warning of a copy it did not run. A built-in plugin
 /// whose [`crate::Plugin::starlark`] gives `shipped` calls this from
 /// its `call`, with the capability's `timeout` and output schema from its
 /// manifest in `offered`.
@@ -308,7 +312,17 @@ pub fn run_shipped(
 ) -> Result<Value, PluginError> {
     let plugin = shipped.plugin;
     let ran = (|| {
-        let code = in_board(host, plugin)?.unwrap_or_else(|| shipped_code(shipped));
+        let copy = if host.in_check() {
+            let at = [path(&record_path(plugin))?];
+            let read = (host.get_each(&at)).map_err(|error| Box::new(error.refusal("get")))?;
+            if holds_copy(read.into_iter().next()) {
+                host.warn(&unrun_copy(plugin));
+            }
+            None
+        } else {
+            in_board(host, plugin)?
+        };
+        let code = copy.unwrap_or_else(|| shipped_code(shipped));
         let limits = limits(&offered);
         let parsed = parse(host, &code, &limits)?;
         if code.origin == Origin::Board {

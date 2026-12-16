@@ -813,6 +813,167 @@ fn board_check_with_findings_and_current_schemas_writes_nothing() {
     }
 }
 
+/// A board's own copy of the loops plugin's code, which finds nothing and
+/// puts a loop at /loops/noted.md.
+const COPY: &str = r#"def list(input): return {}
+def show(input): return {}
+def check(input): return {"clean": True, "findings": []}
+def findings(input):
+    board.put("/loops/noted.md", record = {"$type": "loops/loop/v1", "cadence": "daily", "owner": "agent", "runs_by": "by hand", "status": "active", "reviewed": "2026-12-15"}, text = "Noted.\n")
+    return {"findings": []}
+"#;
+const COPY_RECORD: &str =
+    r#"{"$type": "board/plugin/v1", "summary": "Runs the loops plugin.", "customises": "loops"}"#;
+/// What `board check` prints on stderr for [`COPY`].
+const COPY_WARNING: &str = "warning: board::plugin::customised: the board holds its own copy of the loops plugin's code at /plugins/loops/plugin, which board check never runs; it uses the code built into Board\n";
+
+/// Asserts that a whole, a repeated and a scoped `board check` each list the
+/// two findings of [`found`], print [`COPY_WARNING`] once and write nothing.
+fn checks_with_the_built_in_code(board: &Fixture) {
+    let (commit, status, files) = (board.head(), board.status(), board.files());
+    for arguments in [
+        ["--json", "check"].as_slice(),
+        &["--json", "check"],
+        &["--json", "check", "/loops"],
+    ] {
+        let output = board.run(arguments);
+        assert_eq!(output.code, 1, "{arguments:?}: {}", text(&output.stdout));
+        assert_eq!(findings(&json(&output)).len(), 2, "{arguments:?}");
+        assert_eq!(text(&output.stderr), COPY_WARNING, "{arguments:?}");
+        assert_eq!(board.head(), commit, "{arguments:?} made no commit");
+        assert_eq!(board.status(), status, "{arguments:?}");
+        assert!(board.files() == files, "{arguments:?} wrote no file");
+    }
+}
+
+#[test]
+fn board_check_runs_the_built_in_code_when_the_board_holds_its_own_copy_and_board_call_runs_the_copy()
+ {
+    let board = found();
+    board
+        .write("plugins/loops/plugin.json", COPY_RECORD)
+        .write("plugins/loops/main.star", COPY);
+    board.committing();
+    checks_with_the_built_in_code(&board);
+    let commit = board.head();
+    let called = board.run(&["--json", "call", "loops.findings"]);
+    assert_eq!(called.code, 0, "{}", text(&called.stdout));
+    assert_eq!(json(&called)["data"]["output"], json!({"findings": []}));
+    let stderr = text(&called.stderr);
+    assert!(
+        stderr.contains("board::plugin::customised: loops runs the board's copy at"),
+        "{stderr}"
+    );
+    assert_ne!(board.head(), commit, "the copy's put is committed");
+}
+
+#[test]
+fn board_check_lists_the_same_findings_before_during_and_after_an_uncommitted_copy() {
+    let board = found();
+    board
+        .write("plugins/loops/plugin.json", COPY_RECORD)
+        .write("plugins/loops/main.star", COPY);
+    checks_with_the_built_in_code(&board);
+    board.delete("plugins/loops/plugin.json");
+    board.delete("plugins/loops/main.star");
+    let output = board.run(&["--json", "check"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    assert_eq!(findings(&json(&output)).len(), 2);
+    assert_eq!(text(&output.stderr), "");
+}
+
+#[test]
+fn board_check_runs_the_built_in_code_when_the_copy_does_not_parse() {
+    let board = found();
+    board
+        .write("plugins/loops/plugin.json", "{")
+        .write("plugins/loops/main.star", "def");
+    let output = board.run(&["--json", "check", "/loops"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    let report = json(&output);
+    assert_eq!(findings(&report).len(), 2, "{report}");
+    assert_eq!(report["summary"]["plugins_failed"], 0, "{report}");
+    assert_eq!(text(&output.stderr), COPY_WARNING);
+}
+
+#[test]
+fn board_check_runs_the_built_in_code_when_a_link_gives_the_board_a_mounted_board_s_copy() {
+    let board = found();
+    let library = Scenario::new();
+    let commit = library.commit(&[
+        (".board/board.json", r#"{"$type": "board/config/v1"}"#),
+        ("plugins/loops/plugin.json", COPY_RECORD),
+        ("plugins/loops/main.star", COPY),
+    ]);
+    let mount = json!({"$type": "board/mount/v1", "repo": library.path(), "follow": "main", "commit": commit.to_string()});
+    board.write("vendor.json", &mount.to_string()).write(
+        "plugins.json",
+        r#"{"$type": "board/mount/v1", "path": "/vendor/plugins"}"#,
+    );
+    board.committing();
+    checks_with_the_built_in_code(&board);
+    let called = board.run(&["--json", "call", "loops.findings"]);
+    let stderr = text(&called.stderr);
+    assert!(
+        stderr.contains("loops runs the board's copy at"),
+        "the link reaches the copy: {stderr}"
+    );
+}
+
+#[test]
+fn a_board_call_that_an_installed_plugin_s_check_makes_runs_the_built_in_code() {
+    let board = found();
+    board
+        .write("plugins/loops/plugin.json", COPY_RECORD)
+        .write("plugins/loops/main.star", COPY);
+    let mut config: Value = serde_json::from_str(&board.read(".board/board.json")).unwrap();
+    config["plugins"] = json!(["probe", "loops"]);
+    board.write(".board/board.json", &config.to_string());
+    board.committing();
+    let data = Scenario::new();
+    let manifest = json!({
+        "$type": "board/plugin-manifest/v1",
+        "name": "probe",
+        "version": "0.1.0",
+        "description": "",
+        "run": ["sh", "./run"],
+        "capabilities": [{
+            "name": "findings",
+            "description": "",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object"},
+            "annotations": {"readOnlyHint": true},
+        }],
+        "check": {"capability": "findings", "codes": {}, "types": []},
+    });
+    let root = board.board.workdir().display().to_string();
+    let seen = data.workdir().join("seen");
+    let script = format!(
+        "#!/bin/sh\ncat > /dev/null\n(cd '{root}' && \"$BOARD_BIN\" --json call loops.findings) > '{}'\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{\"findings\": []}}}}'\n",
+        seen.display()
+    );
+    data.write(
+        "plugins/probe/plugin.json",
+        Item::File(&manifest.to_string()),
+    )
+    .write("plugins/probe/run", Item::File(&script));
+    let commit = board.head();
+    let (code, report) = checked_with(&board, &data);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(report["summary"]["plugins_failed"], 0, "{report}");
+    let called: Value = serde_json::from_slice(&std::fs::read(&seen).unwrap()).unwrap();
+    let listed = called["data"]["output"]["findings"].as_array().unwrap();
+    assert_eq!(listed.len(), 2, "{called}");
+    assert!(
+        called["data"]["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("which board check never runs"),
+        "{called}"
+    );
+    assert_eq!(board.head(), commit, "no call wrote to the board");
+}
+
 /// `board --json check` on `board` with the plugins in `data`.
 fn checked_with(board: &Fixture, data: &Scenario) -> (u8, Value) {
     let (output, _) = ran_in(

@@ -2,8 +2,9 @@
 //! capability of each plugin the root board enables, called with `{}`, and
 //! the findings the index keeps for it until an entry of a type it reads
 //! changes or `HEAD` moves. A mounted board's plugins are never called
-//! (AGENTS.md rule 5), and `check` writes nothing to the board, so a
-//! built-in plugin whose schemas the board holds out of date is not called.
+//! (AGENTS.md rule 5), nor is the copy of a built-in plugin's code that a
+//! board holds, and `check` writes nothing to the board, so a built-in
+//! plugin whose schemas the board holds out of date is not called.
 
 use std::path::Path;
 
@@ -14,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::check::{CheckError, CheckReport};
+use crate::host::warning_line;
 use crate::snapshot::Need;
+use crate::starlark::{holds_copy, record_path, unrun_copy};
 use crate::{Board, Plugins};
 
 /// The most findings `check` lists from one plugin's check.
@@ -130,6 +133,10 @@ impl Board {
             return Ok(report);
         }
         let _timed = self.timed("check.plugins");
+        // Every call from here on, and each that a called plugin makes,
+        // runs the code built into Board and never a board's copy of it.
+        let mut plugins = plugins.clone();
+        plugins.environment.check = Some("1".into());
         // A scoped check decides only the entries in its scope, so only an
         // unscoped one can key the findings it keeps.
         let view = (scope.is_none())
@@ -149,14 +156,19 @@ impl Board {
                 }
             };
             let held = match &origin {
-                Origin::BuiltIn { .. } => self.held_current(&manifest, &schemas),
+                Origin::BuiltIn { .. } => {
+                    (report.warnings).extend(self.copy_warning(&manifest.name));
+                    self.held_current(&manifest, &schemas)
+                }
                 Origin::Directory(_) => {
                     (report.warnings).extend(self.schema_warnings(&manifest, &schemas));
                     Ok(())
                 }
             };
             let view = view.as_ref().filter(|_| !contested);
-            match held.and_then(|()| self.plugin_findings(&manifest, scope, view, plugins)) {
+            let called =
+                held.and_then(|()| self.plugin_findings(&manifest, &origin, scope, view, &plugins));
+            match called {
                 Ok(Kept { findings, dropped }) => {
                     let plugin = manifest.name.to_string();
                     (report.findings).extend(findings.into_iter().map(|finding| Finding {
@@ -177,6 +189,45 @@ impl Board {
         // only a failed run's output.
         self.shown_warnings(&mut report.warnings);
         Ok(report)
+    }
+
+    /// The warning that the board holds its own copy of the code of the
+    /// built-in plugin `name`, which this check does not run. It is read
+    /// from the board, not from the call, so a check whose findings the
+    /// index keeps gives it too.
+    fn copy_warning(&self, name: &PluginName) -> Option<String> {
+        let at = [record_path(name.as_str()).parse().ok()?];
+        let read = self.get_each(&at).ok()?.next();
+        holds_copy(read).then(|| warning_line(&unrun_copy(name.as_str())))
+    }
+
+    /// What decides the findings of the plugin at `origin` beside the board
+    /// and the Board build: for an installed plugin its directory and its
+    /// manifest's bytes, and for a built-in one the code it ships. `None`
+    /// when the manifest cannot be read, so that nothing is kept.
+    fn code_of(&self, origin: &Origin) -> Option<Vec<String>> {
+        match origin {
+            Origin::Directory(directory) => {
+                let manifest = std::fs::read(directory.join(MANIFEST_FILE)).ok()?;
+                Some(vec![
+                    directory.display().to_string(),
+                    Digest::of(&manifest).hex(),
+                ])
+            }
+            Origin::BuiltIn { index, .. } => {
+                let shipped = self.built_in.0[*index].starlark();
+                let modules = shipped.map_or(&[][..], |shipped| shipped.modules);
+                let files = (shipped
+                    .map(|shipped| ("main.star", shipped.source))
+                    .into_iter())
+                .chain(modules.iter().copied());
+                Some(
+                    files
+                        .map(|(file, text)| format!("{file} {}", Digest::of(text.as_bytes()).hex()))
+                        .collect(),
+                )
+            }
+        }
     }
 
     /// The warning for each of `schemas`, those the installed plugin
@@ -276,9 +327,10 @@ impl Board {
     }
 
     /// The findings of `manifest`'s check: those the index keeps under its
-    /// version, the commit `HEAD` names and the digest of the entries of the
-    /// types it reads, or else those a call returns, which the index then
-    /// keeps. `HEAD` is in the key because a check may read history, as the
+    /// version, its code as [`Board::code_of`] gives it for `origin`, the
+    /// commit `HEAD` names and the digest of the entries of the types it
+    /// reads, or else those a call returns, which the index then keeps.
+    /// `HEAD` is in the key because a check may read history, as the
     /// loops check reads `board log`, which a rewritten commit changes
     /// while every entry stays the same. A failed call gives its code, what
     /// it says and its hint. With a `scope`, they are those at or beneath
@@ -287,6 +339,7 @@ impl Board {
     fn plugin_findings(
         &self,
         manifest: &Manifest,
+        origin: &Origin,
         scope: Option<&LogicalPath>,
         view: Option<&View>,
         plugins: &Plugins<'_>,
@@ -299,7 +352,8 @@ impl Board {
             let types: Vec<&str> = check.types.iter().map(RecordType::as_str).collect();
             let entries = view.typed_entries(&types).ok()?;
             let head = self.repository().head().ok()?.map(|id| id.to_string());
-            let named = (plugin, version, self.build, head, entries);
+            let code = self.code_of(origin)?;
+            let named = (plugin, version, self.build, code, head, entries);
             let bytes = serde_json::to_vec(&named).expect("strings always serialize");
             Some((view, Digest::of(&bytes).hex()))
         });

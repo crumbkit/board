@@ -32,7 +32,7 @@ it can see is gone.
 | `probes` | what opening a mounted repository found ([performance/warm/index.md](performance/warm/index.md)) | stamp |
 | `slots`, `inputs` | the working tree's kept decision, and what each entry read | slot; slot, path |
 | `state` | index format, and when the last refresh that hashed or recorded a file began | key |
-| `plugin_findings` | the findings a plugin's check last returned, under its version, the commit `HEAD` names, and a digest of the path and blob of each entry of the types it reads (docs/plugins.md, Checks); only `board check` reads it, and `board query` is refused it | plugin |
+| `plugin_findings` | the findings a plugin's check last returned, under its version, its code, the commit `HEAD` names, and a digest of the path and blob of each entry of the types it reads (docs/plugins.md, Checks); only `board check` reads it, and `board query` is refused it | plugin |
 
 The `entries` view joins these across the root and its mounts, one row per
 entry: `source`, `path`, `logical` (the display path), `blob`, `size`, `kind`,

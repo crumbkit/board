@@ -387,6 +387,48 @@ fn a_warm_check_with_unchanged_records_makes_no_call_and_a_changed_record_of_a_r
 }
 
 #[test]
+fn an_installed_plugin_s_check_runs_its_own_program_beside_a_copy_the_board_holds() {
+    let fixture = Fixture::new(&["probe"]);
+    fixture.install("probe", &answering(&late()), None);
+    let record = r#"{"$type": "board/plugin/v1", "summary": "Runs probe.", "customises": "probe"}"#;
+    let code = "def check(input): return {\"findings\": []}\n";
+    (fixture.board)
+        .write("plugins/probe/plugin.json", Item::File(record))
+        .write("plugins/probe/main.star", Item::File(code));
+    let report = fixture.check(None);
+    assert_eq!(
+        found(&report),
+        [("probe", "probe::task::late", "/tasks/a", false)]
+    );
+    assert_eq!(report.warnings, Vec::<String>::new());
+    assert_eq!(fixture.calls("probe"), 1);
+}
+
+#[test]
+fn a_check_whose_manifest_changes_under_the_same_version_is_called_again_and_an_unchanged_one_is_not()
+ {
+    let fixture = Fixture::new(&["probe"]);
+    fixture.install("probe", &answering(&late()), None);
+    fixture.check(None);
+    fixture.check(None);
+    assert_eq!(fixture.calls("probe"), 1);
+    let at = fixture.data.workdir().join("plugins/probe/plugin.json");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(at).unwrap()).unwrap();
+    manifest["check"]["codes"] = json!({"probe::task::overdue": "A task is late."});
+    fixture.data.write(
+        "plugins/probe/plugin.json",
+        Item::File(&manifest.to_string()),
+    );
+    let report = fixture.check(None);
+    assert_eq!(fixture.calls("probe"), 2);
+    assert_eq!(
+        found(&report)[0].1,
+        Code::PluginBadOutput.as_str(),
+        "the renamed code is no longer listed"
+    );
+}
+
+#[test]
 fn a_failed_check_is_not_kept_and_is_called_again() {
     let fixture = Fixture::new(&["probe"]);
     let refusal = r#"{"$type": "board/error/v1", "code": "probe::check::broken", "message": "m"}"#;

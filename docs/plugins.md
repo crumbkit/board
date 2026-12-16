@@ -139,7 +139,14 @@ run:
 `board check` says nothing about an enabled plugin that is not installed.
 `board plugin list` lists it as `board::plugin::not_installed`.
 
-`board check` writes nothing to the board. A call to a built-in plugin
+`board check` never runs the copy of a built-in plugin's code that a board
+holds at `/plugins/<name>/`, and neither does a `board call` that a check
+makes. It runs the code built into Board and warns with
+`board::plugin::customised`, which does not change the exit code.
+
+`board check` and the checks built into Board write nothing to the board.
+An installed plugin's check is a program, and Board does not stop it from
+writing. A call to a built-in plugin
 replaces the board's stale copies of the plugin's schemas with a commit, so
 while the board holds a stale or absent copy, `check` does not call that
 plugin's check. It gives one failed item for the plugin instead, coded
@@ -157,15 +164,16 @@ run its check. `board check` gives no warning for a schema that a newer
 Board wrote, or for a plugin that has no check.
 
 The index keeps each check's findings under the plugin's name and version,
-the commit `HEAD` names, and a digest of the path and blob of every entry
-of its `types`; an unchanged key means no call. `HEAD` is in the key
+its code, the commit `HEAD` names, and a digest of the path and blob of
+every entry of its `types`; an unchanged key means no call. `HEAD` is in the key
 because a check may read history, as the loops check reads `board log`,
 and a rewritten commit changes that history while every entry stays the
 same. Any new commit therefore calls each check once more. A check with no
 `types`, a scoped check, and a check that failed are called every time. A
-check of one path does not update the findings that the index keeps. A
-check whose code changes without a new version, as a built-in plugin's can,
-gets a new digest from each Board build.
+check of one path does not update the findings that the index keeps. In the
+key, a built-in plugin's code is the code it ships and the Board build, and
+an installed plugin's is its directory and its manifest. An installed plugin
+whose program changes while both stay the same keeps its findings.
 
 ## Finding plugins
 
@@ -235,7 +243,8 @@ Then Board:
    plugin's when Board runs inside one) and `BOARD_BIN`, the Board nested
    calls run; `PATH`, `HOME`, `LANG`, `TZ`,
    `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `BOARD_TIMINGS`,
-   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; and those its
+   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; `BOARD_CHECK` in a
+   call that `board check` makes (Checks, above); and those its
    capability's `env` names;
 4. writes one request to the plugin's stdin:
 

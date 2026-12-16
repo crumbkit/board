@@ -24,6 +24,8 @@ use crate::protocol::{self, BadOutput, CALL_RESULT_TYPE, PluginFailure, RawCallR
 pub const MAX_DEPTH: u32 = 8;
 
 const DEPTH_VARIABLE: &str = "BOARD_CALL_DEPTH";
+/// The variable set when a Board runs inside a check.
+pub const CHECK_VARIABLE: &str = "BOARD_CHECK";
 /// The variable naming the plugin a Board runs inside.
 pub const PLUGIN_VARIABLE: &str = "BOARD_PLUGIN";
 
@@ -98,6 +100,10 @@ pub struct Environment {
     /// runs the same build whatever `PATH` finds. It is the inherited
     /// `BOARD_BIN` when set, else this Board's own executable.
     pub binary: Option<OsString>,
+    /// `BOARD_CHECK`, set for every call `board check` makes and for each
+    /// Board a plugin starts during one, so that none runs a board's own
+    /// copy of a built-in plugin's code.
+    pub check: Option<OsString>,
     /// Every variable Board inherited, which a capability's `env` may name.
     pub inherited: Inherited,
     /// The gitleaks `board put` runs: `board_ops::gitleaks::TRUSTED` on the
@@ -396,6 +402,7 @@ fn environment<'a>(
         ("BOARD_CALLER_DIR", &inherited.caller),
         ("BOARD_DAY_START", &inherited.day_start),
         ("BOARD_BIN", &inherited.binary),
+        (CHECK_VARIABLE, &inherited.check),
     ]
     .into_iter()
     .filter_map(|(key, value)| Some((key, value.clone()?)));
@@ -451,6 +458,7 @@ impl Environment {
             utc_offset: self.utc_offset,
             plugin: get(PLUGIN_VARIABLE),
             binary: get("BOARD_BIN"),
+            check: get(CHECK_VARIABLE),
             inherited: (given.into_iter())
                 .map(|(name, value)| (OsString::from(name), value))
                 .collect(),
