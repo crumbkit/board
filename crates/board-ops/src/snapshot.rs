@@ -281,6 +281,7 @@ impl Board {
             work,
             findings: Vec::new(),
             dropped: Vec::new(),
+            warnings: Vec::new(),
         };
         let mut walked = vec![(Source::WorkingTree, entries)];
         walked.extend(

@@ -252,6 +252,7 @@ pub(crate) fn check(
     });
     let mut notes = notes(report.memory, hints);
     notes.extend(dropped);
+    notes.extend(report.warnings.iter().map(|text| Note::warning(text)));
     printer.noted(CHECK, listing, notes)
 }
 

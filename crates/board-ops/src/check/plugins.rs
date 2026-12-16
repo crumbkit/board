@@ -107,7 +107,10 @@ impl Board {
         for (manifest, origin, schemas) in checking {
             let found = match &origin {
                 Origin::BuiltIn { .. } => self.held_current(&manifest, &schemas),
-                Origin::Directory(_) => Ok(()),
+                Origin::Directory(_) => {
+                    (report.warnings).extend(self.schema_warnings(&manifest, &schemas));
+                    Ok(())
+                }
             };
             let found =
                 found.and_then(|()| self.plugin_findings(&manifest, view.as_ref(), plugins));
@@ -139,7 +142,23 @@ impl Board {
                 }),
             }
         }
+        // A check that finds nothing exits 0, and the command line masks
+        // only a failed run's output.
+        self.shown_warnings(&mut report.warnings);
         Ok(report)
+    }
+
+    /// The warning for each of `schemas`, those the installed plugin
+    /// `manifest` ships, that the board lacks or holds a different copy of.
+    /// They are read from the board, not from the call, so a check whose
+    /// findings the index keeps gives them too. A code the board's `refuse`
+    /// list names at the schema's path fails the call instead.
+    fn schema_warnings(&self, manifest: &Manifest, schemas: &[(RecordType, Value)]) -> Vec<String> {
+        let reader = &mut self.repository().reader();
+        (self.problems(reader, schemas).iter())
+            .filter(|problem| !self.config().refuses(problem.code, &problem.path))
+            .filter_map(|problem| problem.check_warning(&manifest.name))
+            .collect()
     }
 
     /// Each plugin in `offered` that the board enables and that declares a

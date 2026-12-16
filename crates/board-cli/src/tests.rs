@@ -2512,6 +2512,7 @@ fn committing() -> Scenario {
 mod aliases;
 mod board_id;
 mod built_in;
+mod check_warning;
 mod cli;
 mod consistency;
 mod conventions;

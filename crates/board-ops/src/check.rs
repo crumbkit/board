@@ -271,6 +271,9 @@ pub struct CheckReport {
     /// Each plugin whose check returned more than [`MAX_FINDINGS`], and how
     /// many it returned past them.
     pub dropped: Vec<(String, usize)>,
+    /// One warning for each schema that an enabled installed plugin with a
+    /// check ships and the board lacks or holds a different copy of.
+    pub warnings: Vec<String>,
 }
 
 impl CheckReport {
