@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::check::{CheckError, CheckReport};
 use crate::host::warning_line;
 use crate::snapshot::Need;
-use crate::starlark::{holds_copy, record_path, unrun_copy};
+use crate::starlark::{record_path, unrun_copy};
 use crate::{Board, Plugins};
 
 /// The most findings `check` lists from one plugin's check.
@@ -197,8 +197,9 @@ impl Board {
     /// index keeps gives it too.
     fn copy_warning(&self, name: &PluginName) -> Option<String> {
         let at = [record_path(name.as_str()).parse().ok()?];
-        let read = self.get_each(&at).ok()?.next();
-        holds_copy(read).then(|| warning_line(&unrun_copy(name.as_str())))
+        let read = self.get_each(&at).ok()?.next()?;
+        read.is_ok()
+            .then(|| warning_line(&unrun_copy(name.as_str())))
     }
 
     /// What decides the findings of the plugin at `origin` beside the board

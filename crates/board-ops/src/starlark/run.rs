@@ -8,8 +8,7 @@ use board_plugin_runtime::{Ended, Limits, Reach, Runtime, Setup, function_name};
 use serde_json::{Map, Value, json};
 
 use super::load::{
-    Loaded, Origin, Parsed, Shipped, holds_copy, in_board, path, record_path, refused,
-    shipped_code, unrun_copy,
+    Loaded, Origin, Parsed, Shipped, in_board, path, record_path, refused, shipped_code, unrun_copy,
 };
 use super::served::Served;
 use crate::{Host, PluginError};
@@ -315,7 +314,7 @@ pub fn run_shipped(
         let copy = if host.in_check() {
             let at = [path(&record_path(plugin))?];
             let read = (host.get_each(&at)).map_err(|error| Box::new(error.refusal("get")))?;
-            if holds_copy(read.into_iter().next()) {
+            if matches!(read.first(), Some(Ok(_))) {
                 host.warn(&unrun_copy(plugin));
             }
             None
