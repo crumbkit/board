@@ -46,4 +46,6 @@ pub use crate::write::outside::write_outside;
 pub use crate::write::sync::{
     ATTEMPTS, BeforePush, Conflicted, Guard, PinBasis, PinResolution, Pushing, SyncError, Synced,
 };
-pub use crate::write::{LOCK_WAIT, Lock, Removes, Staged, Target, WriteError, default_blob_id};
+pub use crate::write::{
+    Executables, LOCK_WAIT, Lock, Removes, Staged, Target, WriteError, default_blob_id,
+};

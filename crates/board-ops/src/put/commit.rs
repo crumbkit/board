@@ -72,6 +72,7 @@ impl Board {
         removed: &[Removal],
     ) -> Result<Vec<usize>, WriteError> {
         let repository = self.repository();
+        let mut head = repository.head_executables()?;
         let mut moved = Vec::new();
         for (at, item) in prepared.iter().enumerate() {
             if item.filed.is_some() {
@@ -81,7 +82,7 @@ impl Board {
                     continue;
                 }
             }
-            repository.write_file(lock, &item.target.path, &item.canonical)?;
+            repository.write_file(lock, &item.target.path, &item.canonical, &mut head)?;
         }
         for removal in removed {
             repository.store_working(lock, &removal.file)?;

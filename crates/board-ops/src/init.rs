@@ -65,9 +65,8 @@ pub fn init(start: &Path) -> Result<InitReport, InitError> {
         None => json!({ "$type": CONFIG_TYPE }),
     };
     let config = canonical_json(&config).into_bytes();
-    repository
-        .write_file(&lock, &target.path, &config)
-        .map_err(write)?;
+    let mut head = (repository.head_executables()).map_err(|error| write(error.into()))?;
+    (repository.write_file(&lock, &target.path, &config, &mut head)).map_err(write)?;
     Ok(InitReport {
         root,
         created: true,

@@ -6,6 +6,8 @@ use std::io::{self, Write as _};
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::Path;
 
+use gix::object::tree::EntryKind;
+
 /// The executable bit of a file to write, on disk and in git's index.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Executable {
@@ -17,12 +19,20 @@ pub(super) struct Executable {
 }
 
 impl Executable {
-    /// A put's: a new file is not executable, and an existing one keeps its
-    /// bit.
+    /// A new file is not executable, and an existing one keeps its bit.
     pub(super) const KEPT: Self = Self {
         bit: false,
         replaces: false,
     };
+
+    /// The kind of tree entry a commit holds a file with this bit as.
+    pub(super) fn kind(self) -> EntryKind {
+        if self.bit {
+            EntryKind::BlobExecutable
+        } else {
+            EntryKind::Blob
+        }
+    }
 }
 
 /// Writes `bytes` to the file `target` so that a kill leaves the old file or
