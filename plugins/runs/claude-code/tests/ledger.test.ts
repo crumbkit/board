@@ -1,11 +1,13 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { repository } from '../hooks/boards'
 import { finalLine, pullRequest } from '../hooks/register'
+import { opensPullRequest } from '../hooks/shell'
 
 // These prove which `board put` and `gh` commands the hooks run, what records
-// they hand `board`, and what the agent and the person are told. `board` and
-// `gh` are stood in by a process.run hook, so the records are not checked
+// they hand `board`, and what the agent and the person are told. `board`, `gh`
+// and `git` are stood in by a process.run hook, so the records are not checked
 // against the shipped schemas here; tests/test_schema.py does that for the
 // `written_by` field.
 
@@ -14,23 +16,67 @@ const URL = 'https://github.com/acme/widgets/pull/42'
 
 type Put = { argv: readonly string[]; record: Record<string, unknown> | undefined }
 
-/** Stands in for `board` and `gh`: each `board put` answers `answer(path)`, and `gh pr view` prints a title. */
+/** The boards and clones a test's machine holds. */
+type World = {
+  /** Where the session runs. */
+  cwd: string
+  /** Each board's root, with the clone of each of its own mounts, or null when that clone is missing. */
+  boards: Record<string, Record<string, string | null>>
+  /** Each clone's origin. */
+  origins: Record<string, string>
+  /** What Board's config.json holds, as text. */
+  known: string
+  /** A board whose mounts `board query` cannot read. */
+  broken?: string
+  /** When `gh` says the pull request was created. */
+  created: string
+}
+
+const WORLD: World = {
+  cwd: '/work',
+  boards: { '/work': { 'repos/widgets.json': '/src/widgets' } },
+  origins: { '/src/widgets': 'git@github.com:Acme/Widgets.git' },
+  known: '{}',
+  created: '2026-10-25T09:30:02Z',
+}
+
+/** Stands in for `board`, `gh` and `git`: each `board put` answers `answer(path)`, and `gh pr view` prints a title. */
 function host(
   on: On,
   answer: (path: string) => { exitCode: number; stdout: string } = () => ({ exitCode: 0, stdout: '{}' }),
   env: Record<string, string> = { CLAUDE_CODE_HOST_SESSION_ID: 'local_cd34' },
+  changes: Partial<World> = {},
 ) {
+  const world = { ...WORLD, ...changes }
   const puts: Put[] = []
   const logs: { text: string; to: string }[] = []
   const statuses: (string | undefined)[] = []
   const whole = { stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+  const printed = (stdout: string | undefined) => ({ value: { exitCode: stdout === undefined ? 1 : 0, stdout: stdout ?? '', ...whole } })
+  /** The board or clone holding `dir`, as git finds it. */
+  const top = (dir: string) =>
+    [...Object.keys(world.boards), ...Object.keys(world.origins)].filter(root => `${dir}/`.startsWith(`${root}/`)).sort((a, b) => b.length - a.length)[0]
   on('process.run', (_, e) => {
-    if (e.argv[0] === 'gh') return { value: { exitCode: 0, stdout: 'Widgets ship in blue\n', ...whole } }
+    const { argv } = e
+    if (argv[0] === 'gh') return printed(JSON.stringify({ title: 'Widgets ship in blue', createdAt: world.created }))
+    if (argv[0] === 'git') return printed(argv[3] === 'remote' ? world.origins[argv[2]!] : top(argv[2]!))
+    if (argv.includes('query')) {
+      const board = argv[2]!
+      const mounts = Object.entries(world.boards[board]!).filter(([, clone]) => clone !== null)
+      return printed(board === world.broken ? undefined : JSON.stringify({ data: mounts.map(([path]) => [path]) }))
+    }
     const stdin = e.init?.stdin
-    puts.push({ argv: e.argv, record: stdin === undefined ? undefined : JSON.parse(stdin) })
-    const path = e.argv[e.argv.indexOf('put') + 1] ?? ''
+    puts.push({ argv, record: stdin === undefined ? undefined : JSON.parse(stdin) })
+    const path = argv[argv.indexOf('put') + 1] ?? ''
     return { value: { ...answer(path), ...whole } }
   })
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/ana/.config/board/config.json' || Object.keys(world.boards).some(root => e.path === `${root}/.board/board.json`) }))
+  on('fs.read', (_, e) => {
+    if (e.path.endsWith('/config.json')) return { value: world.known }
+    const [root, mounts] = Object.entries(world.boards).filter(([dir]) => e.path.startsWith(`${dir}/`)).sort(([a], [b]) => b.length - a.length)[0]!
+    return { value: JSON.stringify({ $type: 'board/mount/v1', repo: mounts[e.path.slice(root.length + 1)] }) }
+  })
+  on('session.cwd', () => ({ value: world.cwd }))
   on('ui.log', (_, e) => {
     logs.push({ text: e.text, to: e.to })
     return { value: undefined }
@@ -40,11 +86,22 @@ function host(
     return { value: undefined }
   })
   on('session.id', () => ({ value: 'session-1' }))
-  mock.env(on, env)
+  mock.env(on, { HOME: '/home/ana', ...env })
   const session = mock.session(on)
   const appended = () => session.appended().map(row => row.message.content)
-  return { puts, logs, statuses, appended }
+  /** Starts over on a machine that differs in `next`, with nothing written or logged. */
+  const move = (next: Partial<World>) => {
+    Object.assign(world, next)
+    puts.length = logs.length = 0
+  }
+  return { puts, logs, statuses, appended, move }
 }
+
+/** What a Bash call that printed `stdout` answers. */
+const bash = (on: On, stdout: string) => on('tool.call', () => ({ result: { stdout, stderr: '', interrupted: false } }))
+
+/** The board each put went to. */
+const written = (puts: Put[]) => puts.map(({ argv }) => argv[argv.indexOf('-C') + 1])
 
 test('a subagent that stops is recorded as a run by Claude Code in its session, with its duration and final line', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
@@ -123,7 +180,7 @@ test('gh pr create writes a decision stub and asks the agent for its why and alt
 
   await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
 
-  expect(puts.map(p => p.argv)).toEqual([['board', '--json', 'put', '/projects/widgets/decisions/20261025T093000Z-widgets-42']])
+  expect(puts.map(p => p.argv)).toEqual([['board', '-C', '/work', '--json', 'put', '/projects/widgets/decisions/20261025T093000Z-widgets-42']])
   expect(puts[0]?.record).toEqual({
     $type: 'plans/decision/v1',
     decision: 'Widgets ship in blue',
@@ -139,7 +196,9 @@ test('gh pr create writes a decision stub and asks the agent for its why and alt
       type: 'text',
       text:
         `The runs mod recorded ${URL} as a decision stub at /projects/widgets/decisions/20261025T093000Z-widgets-42. ` +
-        'Its why is empty. Fill in why and alternatives: read it with board get, then board put it back.',
+        'Its why is empty. Fill in why and alternatives: read it with ' +
+        '`board -C /work get /projects/widgets/decisions/20261025T093000Z-widgets-42`, then write it back with ' +
+        '`board -C /work put /projects/widgets/decisions/20261025T093000Z-widgets-42`.',
     },
   ]])
   expect(statuses).toEqual(['board: 1 record this session'])
@@ -178,7 +237,7 @@ test('output with no pull request URL is logged and nothing is written; a refuse
   expect(puts).toEqual([])
   await $.tool.call({ tool: 'Bash', command: 'git push && gh pr create --fill' })
   expect(logs).toEqual([
-    { text: 'board: gh pr create printed no pull request URL, so no decision stub was written', to: 'debug' },
+    { text: 'board: gh pr create printed no single pull request URL on a line of its own, so no decision stub was written', to: 'debug' },
     { text: 'board: no decision stub for /projects/widgets/decisions/20261025T093000Z-widgets-42: board::record::invalid written_by is not allowed', to: 'transcript' },
   ])
 })
@@ -188,5 +247,166 @@ test('the final line is the last line with text, and a pull request URL names it
   expect(finalLine('\n')).toBeUndefined()
   expect(finalLine(undefined)).toBeUndefined()
   expect(pullRequest(`Warning: 1 uncommitted change\n${URL}\n`)).toEqual({ url: URL, repo: 'widgets', number: '42' })
+  expect(pullRequest(`${URL}\n${URL}\n`)?.url).toBe(URL)
+  expect(pullRequest(`${URL}\nhttps://github.com/acme/widgets/pull/43\n`)).toBeUndefined()
+  expect(pullRequest(`docs/a.md: see ${URL}`)).toBeUndefined()
   expect(pullRequest('https://github.com/acme/widgets/issues/42')).toBeUndefined()
+})
+
+// Two boards, the outer one holding the inner one's clone, and three
+// repositories: apples is mounted on the outer board, pears on the inner one,
+// and plums on neither.
+const ORCHARD: Partial<World> = {
+  cwd: '/home/ana/outer/notes',
+  boards: {
+    '/home/ana/outer': { 'repos/apples.json': '~/src/apples', 'repos/inner.json': '/home/ana/outer/inner', 'repos/gone.json': null },
+    '/home/ana/outer/inner': { 'repos/pears.json': '../../src/pears' },
+  },
+  origins: {
+    '/home/ana/src/apples': 'https://github.com/acme/apples',
+    '/home/ana/outer/inner/../../src/pears': 'ssh://git@github.com/acme/pears.git',
+    '/home/ana/src/plums': 'https://github.com/acme/plums',
+  },
+}
+const PULL = { apples: 'https://github.com/acme/apples/pull/7', pears: 'https://github.com/acme/pears/pull/7', plums: 'https://github.com/acme/plums/pull/7' }
+const NO_BOARD = "board: no board found from this session mounts the pull request's repository, so no decision stub was written"
+
+for (const [repo, board] of [['apples', '/home/ana/outer'], ['pears', '/home/ana/outer/inner']] as const) {
+  test(`a pull request in ${repo} is recorded on ${board}, which mounts it, and the agent is told that board`, async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const { puts, appended } = host(on, undefined, undefined, ORCHARD)
+    bash(on, `${PULL[repo]}\n`)
+    await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+    expect(written(puts)).toEqual([board])
+    const path = `/projects/${repo}/decisions/20261025T093000Z-${repo}-7`
+    expect(JSON.stringify(appended())).toContain(`\`board -C ${board} get ${path}\``)
+    expect(JSON.stringify(appended())).toContain(`\`board -C ${board} put ${path}\``)
+  })
+}
+
+test('a pull request in a repository no board mounts is recorded nowhere, and the transcript says so without its name', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { puts, logs, appended } = host(on, undefined, undefined, ORCHARD)
+  bash(on, `${PULL.plums}\n`)
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  expect(puts).toEqual([])
+  expect(appended()).toEqual([])
+  expect(logs).toEqual([{ text: NO_BOARD, to: 'transcript' }])
+})
+
+test('a session on the inner board reaches a listed outer board, and a session outside every board reaches the listed ones', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const listed = '/home/ana/.config/board/../../outer'
+  const { puts, move } = host(on, undefined, undefined, {
+    ...ORCHARD,
+    cwd: '/home/ana/outer/inner',
+    boards: { ...ORCHARD.boards, [listed]: { 'repos/apples.json': '~/src/apples' } },
+    known: JSON.stringify({ boards: ['../../outer'] }),
+  })
+  bash(on, `${PULL.apples}\n`)
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  expect(written(puts)).toEqual([listed])
+  move({ cwd: '/tmp' })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  expect(written(puts)).toEqual([listed])
+})
+
+test('when two boards mount the repository the session\'s own takes the stub, and from a third board nothing is written', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const boards = { '/a': { 'x.json': '/src/widgets' }, '/b': { 'y.json': '/src/widgets' }, '/c': {} }
+  const known = JSON.stringify({ boards: ['/a', '/b'], personal: '/c' })
+  bash(on, `${URL}\n`)
+  const { puts, logs, move } = host(on, undefined, undefined, { cwd: '/b', boards, known })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  expect(written(puts)).toEqual(['/b'])
+  move({ cwd: '/c' })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  expect(puts).toEqual([])
+  expect(logs).toEqual([{ text: "board: /a and /b each mount the pull request's repository, so no decision stub was written", to: 'transcript' }])
+})
+
+test('a clone of a fork does not stand for the original repository', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { puts, logs } = host(on, undefined, undefined, { origins: { '/src/widgets': 'https://github.com/zoe/widgets' } })
+  bash(on, `${URL}\n`)
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  expect(puts).toEqual([])
+  expect(logs).toEqual([{ text: NO_BOARD, to: 'transcript' }])
+})
+
+test('a lookup that fails writes nothing and says why; with no board at all only the debug log has a line', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  bash(on, `${URL}\n`)
+  const { puts, logs, move } = host(on, undefined, undefined, { broken: '/work' })
+  expect(await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })).toMatchObject({ result: { stdout: `${URL}\n` } })
+  expect(puts).toEqual([])
+  expect(logs).toEqual([{ text: 'board: no decision stub: Error: board could not list the mounts of /work', to: 'transcript' }])
+  move({ boards: {} })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  expect(puts).toEqual([])
+  expect(logs).toEqual([{ text: NO_BOARD, to: 'debug' }])
+})
+
+test('a command that only mentions gh pr create writes nothing, and nor does a URL older than the command', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { puts, logs, move } = host(on)
+  bash(on, `${URL}\n`)
+  await $.tool.call({ tool: 'Bash', command: "rg -o 'x; gh pr create' docs" })
+  expect(puts).toEqual([])
+  expect(logs).toEqual([])
+  move({ created: '2026-10-25T09:29:59Z' })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill || gh pr view --json url --jq .url' })
+  expect(puts).toEqual([])
+  expect(logs).toEqual([{ text: 'board: the pull request printed was opened before this command, so no decision stub was written', to: 'debug' }])
+})
+
+test('gh pr create counts where a shell would run it', () => {
+  const runs = [
+    'gh pr create --fill',
+    'git push && gh pr create --fill',
+    'cd app; GH_TOKEN=x gh pr create -t a -b b | tail -1',
+    '(cd app && gh pr create --fill)',
+    'if gh pr create --fill; then echo ok; fi',
+    'url=$(gh pr create --fill)\necho "$url"',
+    'echo "opened `gh pr create --fill`"',
+    'echo "opened $(gh pr create --fill)"',
+    "cat > body.md <<'EOF'\nIt's \"done\nEOF\ngh pr create -F body.md",
+    'gh pr create --title "x" --body "$(cat <<\'EOF\'\nIt\'s (nearly) done\nEOF\n)"',
+    'gh pr \\\n  create --fill 2>&1',
+    "printf $'it\\'s' # a note\ngh pr create --fill",
+    'cat <<< "x"; gh pr create --fill',
+  ]
+  const mentions = [
+    "rg 'a; gh pr create' docs",
+    'rg "run; gh pr create" docs',
+    'echo gh pr create',
+    'rg gh\\ pr\\ create',
+    '# gh pr create\ngh pr list',
+    'cat <<EOF\ngh pr create --fill\nEOF',
+    'cat <<-"EOF" > a.sh\n\tgh pr create --fill\n\tEOF',
+    "bash -c 'gh pr create --fill'",
+    'gh pr create --help',
+    'gh pr create --dry-run --fill',
+    'gh pr created',
+    "echo 'unfinished; gh pr create",
+    'cat <<EOF\ngh pr create',
+  ]
+  expect(runs.filter(text => !opensPullRequest(text))).toEqual([])
+  expect(mentions.filter(opensPullRequest)).toEqual([])
+})
+
+test('each spelling of one address names one repository, and a directory names none', () => {
+  for (const remote of [
+    'https://github.com/acme/widgets',
+    'https://token@GitHub.com/Acme/Widgets.git/',
+    'https://ana:p@ss@github.com/acme/widgets.git',
+    'ssh://git@github.com:22/acme/widgets.git',
+    'ssh://git@ssh.github.com:443/acme/widgets.git',
+    'git@github.com:acme/widgets.git',
+    'git@github.com-work:/acme/widgets',
+    'https://www.github.com/acme/widgets',
+  ]) expect(repository(remote)).toBe('github.com/acme/widgets')
+  expect(repository('https://git.example.com/acme/widgets')).toBe('git.example.com/acme/widgets')
+  expect(repository('git@github.com-x.example.com:acme/widgets')).toBe('github.com-x.example.com/acme/widgets')
+  for (const directory of ['/src/widgets', '../widgets', 'file:///src/widgets', 'acme/widgets']) expect(repository(directory)).toBeUndefined()
 })

@@ -60,7 +60,8 @@ Three options, set in the `/config` menu or in settings under
 `pluginConfigs`, say where it writes:
 
 - `board`: the board's directory. When empty, `board` runs in the session's
-  working directory and finds the board there.
+  working directory and finds the board there. A decision stub may go to
+  another board, as described below.
 - `suite`: the suite of the runs, `/suites/claude-code` by default. The mod
   writes a `runs/suite/v1` record there when none exists.
 - `decisions_template`: the directory of the decision stubs, where `{repo}`
@@ -77,19 +78,36 @@ the subagent goes on. When the mod did not see the unit start, as when it
 loaded after the unit started or the session was resumed, the run has no
 duration.
 
-After a Bash call that runs `gh pr create` succeeds, the mod reads the last
-pull request URL in its output and asks `gh pr view` for the title. It writes
-a `plans/decision/v1` stub at `<directory>/<time>-<repo>-<number>`. The
-directory is `decisions_template` with the repository's name in place of
-`{repo}`. The stub holds the title as `decision`, the URL in `urls`,
-`review: "wanted"`, the session id, and an empty `why`. It then appends a row
-the person does not see to the conversation of the agent that ran `gh`,
-asking it to fill in `why` and `alternatives`.
+After a Bash call that runs `gh pr create` succeeds, the mod asks
+`gh pr view` about the pull request whose URL stands alone on a line of the
+output. It writes a `plans/decision/v1` stub at
+`<directory>/<time>-<repo>-<number>`. The directory is `decisions_template`
+with the repository's name in place of `{repo}`. The stub holds the title as
+`decision`, the URL in `urls`, `review: "wanted"`, the session id, and an
+empty `why`. It then appends a row the person does not see to the
+conversation of the agent that ran `gh`, asking it to fill in `why` and
+`alternatives`. The row gives the `board -C <board>` commands that read and
+write the stub.
 
-When the output holds no URL, as for `gh pr create --help`, the mod writes
-nothing and says so in the debug log. When `gh` gives no title, it writes
-nothing and logs why. When `board` refuses a record, the transcript row gives its code
-and message. Two refusals go only to the debug log, because they mean the
-board does not take the record at all: `board::config::not_found`, when the
-directory holds no board, and `board::record::unknown_type`, when the board
-has no plans plugin.
+The stub goes only to a board that mounts the pull request's repository: one
+of the board's own mounts names a clone whose `origin` is that repository, in
+any spelling. The session's board, or the one the `board` option names, takes
+it when it mounts the repository. Otherwise the mod reads the boards that
+Board's `config.json` lists and each board that one of these mounts, and
+exactly one of them must mount it. A board inside another board takes the
+stubs of its own mounts. A clone of a fork does not stand for the original.
+When no board or several mount the repository, or a board's mounts cannot be
+read, the mod writes nothing and the transcript says so.
+
+Text in quotes, comments and heredocs is no command, so a command that only
+mentions `gh pr create` writes nothing. Nor does a call whose output names
+several pull requests, or one opened before the call began. The mod does not
+see a pull request that a script or `bash -c` opens.
+
+When the output holds no such URL, the debug log says so. When `gh` gives no
+title, the mod writes nothing and the transcript says so. When `board`
+refuses a record, the transcript row gives its code and message. Two refusals
+go only to the debug log, because they mean the board does not take the
+record at all: `board::config::not_found`, when the directory holds no board,
+and `board::record::unknown_type`, when the board has no plans plugin. A
+pull request opened where the mod finds no board also shows only there.

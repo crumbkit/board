@@ -129,6 +129,13 @@
   executable, and writes it to the disk as executable when it is missing
   there. Before, the commit made it a plain file, and the next
   `board sync --guarded` refused with `board::sync::staged`.
+- The runs mod for Claude Code, `board-runs` 0.1.3, writes the decision stub
+  of a pull request on the board that mounts its repository, and on no other
+  board. When no board mounts it, or when several other boards do, it writes
+  nothing and says so. It used to write every stub on the session's board. A
+  command that only mentions `gh pr create`, and a pull request opened before
+  the command ran, no longer make a stub. The message that asks for the `why`
+  names the board in its commands.
 
 ## 0.2.0 (2026-12-10)
 
