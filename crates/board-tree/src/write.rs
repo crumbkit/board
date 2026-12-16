@@ -6,8 +6,8 @@
     reason = "board-tree's write module owns every write to the working tree and the git directory"
 )]
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -20,10 +20,12 @@ use crate::through::{Inside, Through, through_mount};
 use crate::tree::Tree;
 use crate::walk::{Beneath, Planned, Tense, reason};
 use entries::{stage_entry, unstage_entry, write_index};
+use replace::{Executable, replace, replace_as};
 
 mod entries;
 pub(crate) mod outside;
 mod removal;
+mod replace;
 pub use removal::Removes;
 mod locks;
 mod retry;
@@ -279,7 +281,19 @@ impl Repository {
     /// file beside it, fsynced, renamed into place, and the directory
     /// fsynced. Missing directories are created; an existing file keeps its
     /// permissions. The lock must be held.
-    pub fn write_file(&self, _lock: &Lock, path: &str, bytes: &[u8]) -> Result<(), WriteError> {
+    pub fn write_file(&self, lock: &Lock, path: &str, bytes: &[u8]) -> Result<(), WriteError> {
+        self.write_file_as(lock, path, bytes, Executable::KEPT)
+    }
+
+    /// Writes a file as [`Self::write_file`] does, with the executable bit
+    /// `executable` gives it.
+    fn write_file_as(
+        &self,
+        _lock: &Lock,
+        path: &str,
+        bytes: &[u8],
+        executable: Executable,
+    ) -> Result<(), WriteError> {
         let target = self.path().join(path);
         let io = |path: &Path| {
             let path = path.to_path_buf();
@@ -287,7 +301,7 @@ impl Repository {
         };
         let directory = target.parent().unwrap_or(self.path()).to_path_buf();
         fs::create_dir_all(&directory).map_err(io(&directory))?;
-        if let Err(source) = replace(&target, bytes) {
+        if let Err(source) = replace_as(&target, bytes, executable) {
             return Err(WriteError::Io {
                 path: target,
                 source,
@@ -455,7 +469,7 @@ impl Repository {
             editor
                 .upsert(*path, gix::object::tree::EntryKind::Blob, blob)
                 .map_err(|error| failed(error.into()))?;
-            stage_entry(&mut staged.index, path, blob);
+            stage_entry(&mut staged.index, path, blob, Executable::KEPT);
         }
         let tree = editor
             .write()
@@ -533,53 +547,6 @@ impl Repository {
         stop::at(Stop::BranchMoved);
         Ok(staged.commit)
     }
-}
-
-/// Writes `bytes` to the file `target` so that a kill leaves the old file or
-/// the new one: to the temporary file `.<name>.board-tmp` beside it, fsynced,
-/// then renamed into place. A failed step removes the temporary file. The
-/// directory must exist, and the caller fsyncs it when it needs the rename
-/// to survive a power loss.
-fn replace(target: &Path, bytes: &[u8]) -> io::Result<()> {
-    let name = target
-        .file_name()
-        .map_or_default(|name| name.to_string_lossy().into_owned());
-    let temporary = target.with_file_name(format!(".{name}.board-tmp"));
-    let written =
-        write_temporary(&temporary, target, bytes).and_then(|()| fs::rename(&temporary, target));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
-}
-
-/// Writes and fsyncs the temporary file, with the target's permissions when
-/// the target exists. A symlink at `temporary`, which a commit can plant,
-/// is removed first so the write never follows it. Soft limit: a symlink
-/// made between that check and the open is still followed, and so is a
-/// hard link a local process makes there; opening with `O_NOFOLLOW`, at
-/// the cost of a direct `libc` dependency, would close the first.
-/// Anything else there is reused, which the kill test's FIFO relies on.
-fn write_temporary(temporary: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
-    if fs::symlink_metadata(temporary).is_ok_and(|metadata| metadata.is_symlink()) {
-        fs::remove_file(temporary)?;
-    }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(temporary)?;
-    file.write_all(bytes)?;
-    if let Ok(metadata) = fs::metadata(target) {
-        file.set_permissions(metadata.permissions())?;
-    }
-    // Only a regular file can be flushed: Linux refuses `fsync` on a FIFO
-    // with `EINVAL`, which the tests that hold a write at its temporary file
-    // put there.
-    if file.metadata()?.is_file() {
-        file.sync_all()?;
-    }
-    Ok(())
 }
 
 /// The record file a resolved Location writes to: the file itself, or the
