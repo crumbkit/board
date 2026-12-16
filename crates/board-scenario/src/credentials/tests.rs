@@ -163,3 +163,37 @@ fn a_slack_webhook_the_global_allowlist_drops_is_drawn_again() {
         );
     }
 }
+
+/// Each generator here refuses every draw it can make. The panic's message
+/// is compared whole, so it holds no drawn value, in any form or part, and
+/// it names the line that called the generator.
+#[test]
+fn a_generator_that_never_passes_its_check_stops_and_names_its_place_but_no_draw() {
+    const REFUSED: &str = "refused-false-value";
+    let draws = std::cell::Cell::new(0);
+    let counted = || {
+        draws.set(draws.get() + 1);
+        REFUSED.to_owned()
+    };
+    let first = line!() + 2;
+    let generators: [&dyn Fn() -> String; 4] = [
+        &|| above(0.0, counted),
+        &|| generic_key(8, LOWER),
+        &|| aws_shaped("AKIA", "A"),
+        &|| decodable(|| "aaa".to_owned()),
+    ];
+    for (line, generator) in (first..).zip(generators) {
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(generator))
+            .expect_err("the generator returned a value it should refuse");
+        let message = panic.downcast_ref::<String>().expect("a message");
+        assert_eq!(
+            *message,
+            format!(
+                "the credential generator called at {}:{line} stopped: its check refused all {MAX_DRAWS} draws",
+                file!()
+            )
+        );
+        assert!(!message.contains(REFUSED), "the message holds a draw");
+    }
+    assert_eq!(draws.get(), MAX_DRAWS);
+}

@@ -53,20 +53,33 @@ pub fn allowlisted(secret: &str) -> bool {
     lower.starts_with("true") || lower.contains("false") || lower.ends_with("null")
 }
 
-/// The first value of `draw` that `kept` accepts. Each check here keeps
-/// over 99% of draws, so the loop ends quickly.
+/// How many draws a generator makes before it stops. The weakest generator,
+/// `decodable(aws)`, refuses about one draw in ten, so only a generator that
+/// can almost never pass its check reaches the limit.
+const MAX_DRAWS: u32 = 1_000;
+
+/// The first value of `draw` that `kept` accepts. Panics after `MAX_DRAWS`
+/// refused draws, naming the line that called the generator and no draw.
+#[track_caller]
 fn redrawn(draw: impl Fn() -> String, kept: impl Fn(&str) -> bool) -> String {
-    loop {
+    for _ in 0..MAX_DRAWS {
         let value = draw();
         if kept(&value) {
             return value;
         }
     }
+    let caller = std::panic::Location::caller();
+    panic!(
+        "the credential generator called at {}:{} stopped: its check refused all {MAX_DRAWS} draws",
+        caller.file(),
+        caller.line()
+    );
 }
 
 /// The first value of `draw` whose entropy is above `threshold` and that
 /// the global allowlist keeps, as gitleaks needs to report a rule's match.
 /// A rule with no threshold takes 0.
+#[track_caller]
 pub fn above(threshold: f64, draw: impl Fn() -> String) -> String {
     redrawn(draw, |value| {
         entropy(value) > threshold && !allowlisted(value)
@@ -86,12 +99,14 @@ pub fn xghp() -> String {
 /// An AWS key id: `prefix` and 16 characters from `alphabet`, redrawn
 /// while gitleaks's AWS rule would skip it for an entropy of 3 or less or
 /// for ending in `EXAMPLE`.
+#[track_caller]
 pub fn aws_shaped(prefix: &str, alphabet: &str) -> String {
     aws_key(prefix, || drawn(alphabet, 16))
 }
 
 /// The first key id of `prefix` and a tail from `tail` that gitleaks's AWS
 /// rule reports.
+#[track_caller]
 fn aws_key(prefix: &str, tail: impl Fn() -> String) -> String {
     redrawn(
         || format!("{prefix}{}", tail()),
@@ -126,6 +141,7 @@ fn slack_webhook(draw: impl Fn(&str, usize) -> String) -> String {
 /// with a digit, redrawn while its entropy is 3.5 or less. No two letters
 /// are adjacent, so it holds none of the generic rule's stopwords, no
 /// allowlisted word, and no letters-only run.
+#[track_caller]
 pub fn generic_key(length: usize, letters: &str) -> String {
     let draw = || {
         let (letters, digits) = (
@@ -167,6 +183,7 @@ pub fn short_key() -> String {
 /// The base64 encoding of the first value of `draw` whose encoding holds
 /// a digit or one of `+ / - _`: gitleaks decodes no base64 segment
 /// without one.
+#[track_caller]
 pub fn decodable(draw: impl Fn() -> String) -> String {
     redrawn(
         || base64(&draw()),
