@@ -47,16 +47,7 @@ pub(crate) fn unshown_reason(output: &crate::report::Output) -> Option<String> {
 
 /// A GitHub token that gitleaks flags, made for this run.
 fn secret() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut token = "ghp_".to_owned();
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    for round in 0..36_u64 {
-        hasher.write_u64(round);
-        let index = usize::try_from(hasher.finish() % 62).unwrap();
-        token.push(char::from(alphabet[index]));
-    }
-    token
+    board_scenario::credentials::github()
 }
 
 /// The absolute path of the real gitleaks on the PATH these tests run
