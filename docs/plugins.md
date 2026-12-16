@@ -125,13 +125,19 @@ first 1,000 findings of a check and notes how many it dropped. With a path,
 the limit counts only the findings at or beneath that path.
 
 `board check` reports one failed item for an enabled plugin that it cannot
-run: `board::plugin::bad_manifest` when Board refuses the plugin's manifest,
-so it cannot tell whether the plugin has a check; `board::plugin::duplicate`
-when a built-in plugin is also installed, unless neither copy has a check;
-`board::plugin::ambiguous` when the plugin has a check and another plugin
-lists its name as a former name. `board check` says nothing about an enabled
-plugin that is not installed. `board plugin list` lists it as
-`board::plugin::not_installed`.
+run:
+
+- `board::plugin::bad_manifest`: the plugin is not built into Board, and
+  Board refuses its manifest, so it cannot tell whether the plugin has a
+  check.
+- `board::plugin::duplicate`: the plugin is built into Board and also
+  installed, and at least one of the two copies has a check, or Board refuses
+  the installed copy's manifest.
+- `board::plugin::ambiguous`: the plugin has a check, and another plugin
+  lists its name as a former name.
+
+`board check` says nothing about an enabled plugin that is not installed.
+`board plugin list` lists it as `board::plugin::not_installed`.
 
 `board check` writes nothing to the board. A call to a built-in plugin
 replaces the board's stale copies of the plugin's schemas with a commit, so
