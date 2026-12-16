@@ -314,7 +314,7 @@
     },
     {
       "name": "findings",
-      "description": "List each loop whose path names a different cadence from its frontmatter, and each run whose loop_blob is not a version of its loop, with a hint for each. It refuses nothing and changes nothing. `board check` calls it and exits 1 when it lists any.",
+      "description": "List each loop whose path names a different cadence from its frontmatter, and each run whose loop_blob is not a version of its loop, with a hint for each. It changes nothing. `board check` calls it and exits 1 when it lists any.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

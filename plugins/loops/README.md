@@ -68,7 +68,7 @@ or `changed` path that reaches nothing, as `board::ref::dangling`, and a
 | `board loops list` | each loop in this board and the boards it mounts, with its cadence, owner, status, reviewed date and latest run; `due` when an active loop has no run that started within a day, 7 days or 30 days, by cadence; `stale` when `reviewed` is more than 14 days ago for a daily loop or 45 for a weekly or monthly one |
 | `board loops show --loop <path>` | the loop's fields, its whole text, its `blob` and its latest run |
 | `board loops check` | each loop whose path names another cadence, `loops::loop::cadence_mismatch`, and each run whose `loop_blob` is no version of its loop's path, `loops::run::unknown_revision`; refused with `loops::check::found` when it finds one |
-| `board loops findings` | lists the problems `board loops check` refuses on, with a hint for each, and exits 0; `board check` calls it, lists them and exits 1 when there are any |
+| `board loops findings` | lists the problems `board loops check` refuses on, with a hint for each, and exits 0 even when it lists some; `board check` calls it, lists them and exits 1 when there are any |
 
 A run's latest is the one with the latest `started`. `check` and
 `findings` find the same problems with the same code. `check` reads a loop's
