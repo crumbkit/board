@@ -1,3 +1,6 @@
+use std::io::Write;
+
+use super::replace::write_temporary;
 use super::*;
 
 fn failure() -> io::Error {
@@ -345,6 +348,7 @@ fn a_temporary_file_that_is_a_fifo_is_written_without_asking_to_flush_it() {
         &directory.join(".t.board-tmp"),
         &directory.join("t.json"),
         b"bytes",
+        Executable::KEPT,
     )
     .unwrap();
     assert_eq!(reading.join().unwrap(), b"bytes");

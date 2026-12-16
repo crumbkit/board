@@ -83,7 +83,8 @@ admits one sync per clone: a second exits at once with `board::sync::busy`.
    merge commit has HEAD as its first parent and the fetched commit as its
    second, so every commit made here keeps its id, and each conflict is
    recorded in that commit. Then move HEAD, the index and the
-   working tree to the result, writing each file as a put writes, the files
+   working tree to the result, writing each file as a put writes, with the
+   commit's [executable bit](writes/sync/checkout.md#the-executable-bit), the files
    first, then the index, then HEAD. A file whose
    working-tree bytes are neither its old blob nor its new one is an edit;
    the sync stops before it writes, with `board::sync::edited`. A
