@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use board_model::{Code, LogicalPath, canonical_json, parse_json};
+use board_scenario::credentials::short_key;
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
@@ -32,16 +33,7 @@ fn board() -> Scenario {
 /// A GitHub token that gitleaks flags, made for this run, so no secret is
 /// ever written in a test file.
 pub(crate) fn secret() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut token = "ghp_".to_owned();
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    for round in 0..36_u64 {
-        hasher.write_u64(round);
-        let index = usize::try_from(hasher.finish() % 62).unwrap();
-        token.push(char::from(alphabet[index]));
-    }
-    token
+    board_scenario::credentials::github()
 }
 
 fn note(token: &str, title: &str) -> String {
@@ -427,29 +419,6 @@ fn a_scan_that_outlasts_its_deadline_refuses_as_unscanned_and_writes_nothing() {
     let error = put(&board, "/notes/a", &note(&token, "a")).unwrap_err();
     assert_eq!(error.code(), Code::PutUnscanned, "{error}");
     assert!(!scenario.workdir().join("notes/a.json").exists());
-}
-
-/// A key under 20 characters that gitleaks's generic-api-key rule flags:
-/// `secret=` and 12 distinct characters, made for this run.
-fn short_key() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut letters: Vec<char> = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
-        .chars()
-        .collect();
-    let mut digits: Vec<char> = "23456789".chars().collect();
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    let mut key = "secret=".to_owned();
-    for round in 0..12_u64 {
-        hasher.write_u64(round);
-        let pool = if round % 3 == 1 {
-            &mut digits
-        } else {
-            &mut letters
-        };
-        let index = usize::try_from(hasher.finish()).unwrap() % pool.len();
-        key.push(pool.remove(index));
-    }
-    key
 }
 
 #[test]

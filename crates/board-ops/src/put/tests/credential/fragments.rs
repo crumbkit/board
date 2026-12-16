@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use board_model::Code;
+use board_scenario::credentials::{LETTERS, generic_key};
 use board_tree::LOCK_WAIT;
 
 use super::{board, gitleaks, path, scanned, secret, shown};
@@ -275,7 +276,7 @@ fn a_value_a_blank_line_parts_from_its_key_word_is_found_and_a_plain_twin_is_cle
     // The generic rule lets whitespace, a blank line included, come
     // between `api_key:` and its value, so the line Board sends in place
     // of a blank line must keep that match.
-    let value = secret()[4..].to_owned();
+    let value = generic_key(36, LETTERS);
     for gap in ["\n\n", "\n  \n", "\n\t\r\n"] {
         let found = scan.stdin(format!("plain\napi_key:{gap}{value}\n").as_bytes());
         assert!(!found.unwrap().is_empty(), "{gap:?}");

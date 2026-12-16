@@ -9,8 +9,10 @@
 use std::fmt::Write as _;
 
 use board_model::Code;
+use board_scenario::credentials::{LOWER, generic_key, short_key};
 
-use super::{board, flagged, path, scanned, shown};
+use super::{board, flagged, gitleaks, path, scanned, shown};
+use crate::gitleaks::Gitleaks;
 use crate::put::Expect;
 
 const ALPHANUMERIC: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -169,7 +171,6 @@ fn shapes() -> Vec<(&'static str, String)> {
 /// The shapes the fourth review found put storing because the prefilter
 /// did not pass them, each with a prefix split so no file holds it whole.
 fn missed() -> Vec<(&'static str, String)> {
-    let lower = "abcdefghijklmnopqrstuvwxyz0123456789";
     vec![
         ("a \\U-escaped GitHub token", upper_escaped(&github())),
         ("a doubled \\u-escaped GitHub token", doubled(&github())),
@@ -180,7 +181,7 @@ fn missed() -> Vec<(&'static str, String)> {
         ),
         (
             "a generic key of 26 lower-case letters and digits",
-            format!("api_token = \"{}\"", drawn(lower, 26)),
+            format!("api_token = \"{}\"", generic_key(26, LOWER)),
         ),
         (
             "a GitLab trigger token with a hex tail",
@@ -246,10 +247,7 @@ fn a_new_path_and_a_commit_message_holding_a_missed_shape_are_refused_and_plain_
     assert!(!shown(&error).contains(&token), "{}", shown(&error));
     assert!(!flagged(&shown(&error)), "{}", shown(&error));
     let mut bulk = scanned(&scenario);
-    let reason = format!(
-        "api_token = \"{}\"",
-        drawn("abcdefghijklmnopqrstuvwxyz0123456789", 26)
-    );
+    let reason = format!("api_token = \"{}\"", generic_key(26, LOWER));
     bulk.mark_bulk(crate::Bulk::new(&reason).unwrap());
     let error = (bulk.put_file(&path("/notes/b.md"), Expect::Any, b"# Note\n")).unwrap_err();
     assert_eq!(error.code(), Code::PutCredential, "{error}");
@@ -263,4 +261,75 @@ fn a_new_path_and_a_commit_message_holding_a_missed_shape_are_refused_and_plain_
     plain
         .put_file(&path("/notes/b.md"), Expect::Any, b"# Note\n")
         .unwrap();
+}
+
+/// Each random credential the shared table and these tests draw, as the
+/// lines of one entry of a scanned input: every shape of the shared table,
+/// the alternating generic key, the short key, and the generic key a blank
+/// line parts from its key word.
+fn draws() -> Vec<(String, Vec<String>)> {
+    let mut drawn: Vec<(String, Vec<String>)> = (board_scenario::credentials::shapes().into_iter())
+        .map(|(shape, line)| (shape.to_owned(), vec![format!("v: {line}")]))
+        .collect();
+    drawn.push((
+        "a generic key that alternates letters and digits".to_owned(),
+        vec![format!("api_token = \"{}\"", generic_key(26, LOWER))],
+    ));
+    drawn.push((
+        "a short key".to_owned(),
+        vec![format!("v: {}", short_key())],
+    ));
+    drawn.push((
+        "a generic key a blank line parts from its key word".to_owned(),
+        vec![
+            "plain".to_owned(),
+            "api_key:".to_owned(),
+            String::new(),
+            generic_key(36, LETTERS),
+        ],
+    ));
+    drawn
+}
+
+/// Gitleaks 8.30.1, scanning through the path put uses, reports every one
+/// of 2,000 draws of each random credential the tests use, in batches of
+/// 500 entries. A draw gitleaks skips, for a low entropy, a stopword, an
+/// allowlist or base64 it will not decode, would make a test that expects
+/// a refusal fail at random.
+#[test]
+fn gitleaks_reports_every_one_of_two_thousand_draws_of_each_random_credential() {
+    let state = tempfile::tempdir().unwrap();
+    let scan = Gitleaks::new(
+        gitleaks(),
+        Vec::new(),
+        state.path().to_path_buf(),
+        std::time::Duration::from_secs(60),
+    );
+    let mut by_kind = vec![Vec::new(); draws().len()];
+    for _ in 0..2_000 {
+        for (kind, entry) in draws().into_iter().enumerate() {
+            by_kind[kind].push(entry);
+        }
+    }
+    for batch in by_kind.iter().flat_map(|entries| entries.chunks(500)) {
+        let (mut input, mut ranges) = (String::new(), Vec::new());
+        let mut line = 1_u64;
+        for (_, lines) in batch {
+            let count = u64::try_from(lines.len()).unwrap();
+            ranges.push(line..line + count);
+            line += count;
+            for text in lines {
+                input.push_str(text);
+                input.push('\n');
+            }
+        }
+        let found = scan.stdin(input.as_bytes()).unwrap();
+        for ((shape, lines), range) in batch.iter().zip(ranges) {
+            assert!(
+                (found.iter()).any(|finding| finding.line < range.end
+                    && finding.end_line.max(finding.line) >= range.start),
+                "gitleaks skipped {shape}: {lines:?}"
+            );
+        }
+    }
 }
