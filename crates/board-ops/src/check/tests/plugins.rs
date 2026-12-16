@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use crate::tests::{TASK_SCHEMA, board, open, task};
 use crate::{CheckReport, Finding, Plugins};
 
+mod silent;
+
 /// A board with a task at `/tasks/a`, the plugins directory beside it, and
 /// a cache.
 struct Fixture {

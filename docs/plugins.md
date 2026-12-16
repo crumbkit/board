@@ -121,7 +121,16 @@ times out or returns more than 16 MiB, a finding whose code the manifest
 does not list, or one without a board path, gives one failed item for the
 plugin, coded as the call failed (`board::plugin::bad_output` for a
 finding Board refuses), and the other checks still run. Board keeps the
-first 1,000 findings of one check and notes how many it dropped.
+first 1,000 findings of one check, or with a path the first 1,000 at or
+beneath it, and notes how many it dropped.
+
+An enabled plugin whose manifest Board refuses is one failed item too,
+coded `board::plugin::bad_manifest`, whether or not it has a check, because
+Board cannot read whether it has one. So is a plugin that `board call`
+refuses because another install shares its name, coded
+`board::plugin::duplicate` or `board::plugin::ambiguous`. `board check`
+says nothing of an enabled plugin that is not installed; `board plugin
+list` lists it as `board::plugin::not_installed`.
 
 `board check` writes nothing to the board. A call to a built-in plugin
 replaces the board's stale copies of the plugin's schemas with a commit, so
@@ -147,8 +156,9 @@ because a check may read history, as the loops check reads `board log`,
 and a rewritten commit changes that history while every entry stays the
 same. Any new commit therefore calls each check once more. A check with no
 `types`, a scoped check, and a check that failed are called every time. A
-check whose code changes without a new version, as a built-in plugin's
-can, gets a new digest from each Board build.
+scoped check never changes the findings the index keeps. A check whose code
+changes without a new version, as a built-in plugin's can, gets a new digest
+from each Board build.
 
 ## Finding plugins
 

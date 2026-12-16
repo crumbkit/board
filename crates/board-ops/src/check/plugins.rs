@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use board_index::View;
-use board_model::{Code, Digest, LogicalPath, RecordType};
-use board_plugin::{Installed, MANIFEST_FILE, Manifest, Origin, Target};
+use board_model::{Code, Digest, LogicalPath, PluginName, RecordType, Refusal};
+use board_plugin::{CallError, Installed, MANIFEST_FILE, Manifest, ManifestError, Origin, Target};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -54,10 +54,39 @@ struct Kept {
 
 /// A plugin that declares a check, where it is installed, and the schemas
 /// it ships.
-type Checking = (Manifest, Origin, Vec<(RecordType, Value)>);
+struct Checking {
+    manifest: Manifest,
+    origin: Origin,
+    schemas: Vec<(RecordType, Value)>,
+    /// Whether another install holds its name, so that a call to it is
+    /// refused whatever findings the index keeps.
+    contested: bool,
+}
 
 /// Why a check gave no findings: its code, what it says and its hint.
 type Failed = (String, String, Option<String>);
+
+/// `refusal` as a failed check reports it.
+fn failed(refusal: Refusal) -> Failed {
+    (
+        refusal.code.as_str().to_owned(),
+        refusal.message,
+        refusal.hint,
+    )
+}
+
+/// The one item of `plugin`, whose manifest is at `path` and whose check
+/// gave no findings.
+fn failed_item(plugin: &PluginName, path: String, (code, says, hint): Failed) -> Finding {
+    Finding {
+        plugin: plugin.to_string(),
+        code,
+        path,
+        says,
+        hint,
+        failed: true,
+    }
+}
 
 /// A finding as a check returns it: `hint` may be left out.
 #[derive(Deserialize)]
@@ -74,6 +103,8 @@ impl Board {
     /// findings of each plugin the board enables that declares a check,
     /// after its own entries. With a `scope`, only findings at or beneath it
     /// are kept, and a check whose call failed is kept whatever the scope.
+    /// An enabled plugin whose manifest is refused is a failed check too,
+    /// because Board cannot tell whether it declares one.
     pub fn check_with(
         &self,
         scope: Option<&LogicalPath>,
@@ -104,42 +135,42 @@ impl Board {
         let view = (scope.is_none())
             .then(|| self.view(snapshot.decided).ok())
             .flatten();
-        for (manifest, origin, schemas) in checking {
-            let found = match &origin {
+        for checking in checking {
+            let Checking {
+                manifest,
+                origin,
+                schemas,
+                contested,
+            } = match checking {
+                Ok(checking) => checking,
+                Err(refused) => {
+                    report.findings.push(refused);
+                    continue;
+                }
+            };
+            let held = match &origin {
                 Origin::BuiltIn { .. } => self.held_current(&manifest, &schemas),
                 Origin::Directory(_) => {
                     (report.warnings).extend(self.schema_warnings(&manifest, &schemas));
                     Ok(())
                 }
             };
-            let found =
-                found.and_then(|()| self.plugin_findings(&manifest, view.as_ref(), plugins));
-            match found {
+            let view = view.as_ref().filter(|_| !contested);
+            match held.and_then(|()| self.plugin_findings(&manifest, scope, view, plugins)) {
                 Ok(Kept { findings, dropped }) => {
-                    let name = manifest.name.to_string();
-                    report
-                        .findings
-                        .extend(findings.into_iter().filter_map(|finding| {
-                            let path: LogicalPath = finding.path.parse().ok()?;
-                            scope
-                                .is_none_or(|scope| beneath(&path, scope))
-                                .then(|| Finding {
-                                    plugin: name.clone(),
-                                    ..finding
-                                })
-                        }));
+                    let plugin = manifest.name.to_string();
+                    (report.findings).extend(findings.into_iter().map(|finding| Finding {
+                        plugin: plugin.clone(),
+                        ..finding
+                    }));
                     if dropped > 0 {
-                        report.dropped.push((name, dropped));
+                        report.dropped.push((plugin, dropped));
                     }
                 }
-                Err((code, says, hint)) => report.findings.push(Finding {
-                    plugin: manifest.name.to_string(),
-                    code,
-                    path: manifest_path(&manifest, &origin),
-                    says,
-                    hint,
-                    failed: true,
-                }),
+                Err(failed) => {
+                    let path = manifest_path(&manifest.name, &origin);
+                    (report.findings).push(failed_item(&manifest.name, path, failed));
+                }
             }
         }
         // A check that finds nothing exits 0, and the command line masks
@@ -162,17 +193,51 @@ impl Board {
     }
 
     /// Each plugin in `offered` that the board enables and that declares a
-    /// check, with where it is installed and the schemas it ships.
-    fn checking(&self, offered: Vec<Installed>) -> Vec<Checking> {
+    /// check, or the failed item of one whose manifest is refused or whose
+    /// check only an installed copy of a built-in plugin declares.
+    fn checking(&self, offered: Vec<Installed>) -> Vec<Result<Checking, Finding>> {
         let enabled = &self.config().plugins;
+        let names: Vec<String> = offered.iter().map(|one| one.name.clone()).collect();
+        let former: Vec<PluginName> = (offered.iter())
+            .filter_map(|one| one.manifest.as_ref().ok())
+            .flat_map(|manifest| manifest.former_names.clone())
+            .collect();
         (offered.into_iter())
             .filter_map(|installed| {
-                let manifest = installed.manifest.ok()?;
-                (manifest.check.is_some() && manifest.enabling(enabled).is_some()).then_some((
+                let origin = installed.origin;
+                let manifest = match installed.manifest {
+                    Ok(manifest) => manifest,
+                    Err(source) => {
+                        let plugin = refused_name(&installed.name, &source, enabled, &names)?;
+                        let path = manifest_path(plugin, &origin);
+                        let plugin = plugin.clone();
+                        let error = CallError::BadManifest {
+                            plugin: plugin.clone(),
+                            source,
+                        };
+                        return Some(Err(failed_item(&plugin, path, failed(error.refusal()))));
+                    }
+                };
+                manifest.enabling(enabled)?;
+                if manifest.check.is_none() {
+                    let directory = origin.shadows().filter(|copy| may_check(copy))?;
+                    let error = CallError::Duplicate {
+                        plugin: manifest.name.clone(),
+                        directory: directory.to_path_buf(),
+                    };
+                    let path = manifest_path(&manifest.name, &origin);
+                    return Some(Err(failed_item(
+                        &manifest.name,
+                        path,
+                        failed(error.refusal()),
+                    )));
+                }
+                Some(Ok(Checking {
+                    contested: origin.shadows().is_some() || former.contains(&manifest.name),
                     manifest,
-                    installed.origin,
-                    installed.schemas,
-                ))
+                    origin,
+                    schemas: installed.schemas,
+                }))
             })
             .collect()
     }
@@ -216,10 +281,13 @@ impl Board {
     /// keeps. `HEAD` is in the key because a check may read history, as the
     /// loops check reads `board log`, which a rewritten commit changes
     /// while every entry stays the same. A failed call gives its code, what
-    /// it says and its hint.
+    /// it says and its hint. With a `scope`, they are those at or beneath
+    /// it, and `view` is `None`: a check of one path neither reads nor
+    /// replaces the kept findings, which are always the whole board's.
     fn plugin_findings(
         &self,
         manifest: &Manifest,
+        scope: Option<&LogicalPath>,
         view: Option<&View>,
         plugins: &Plugins<'_>,
     ) -> Result<Kept, Failed> {
@@ -245,18 +313,10 @@ impl Board {
             plugin: manifest.name.clone(),
             capability: check.capability.clone(),
         };
-        let output = match self.call(&target, b"{}", plugins) {
-            Ok(report) => report.output,
-            Err(failed) => {
-                let refusal = failed.refusal();
-                return Err((
-                    refusal.code.as_str().to_owned(),
-                    refusal.message,
-                    refusal.hint,
-                ));
-            }
-        };
-        let kept = findings(manifest, &output).map_err(|(code, says)| {
+        let output = (self.call(&target, b"{}", plugins))
+            .map_err(|refused| failed(refused.refusal()))?
+            .output;
+        let kept = findings(manifest, scope, &output).map_err(|(code, says)| {
             let says = format!("the {plugin} plugin's check returned {says}");
             (code.as_str().to_owned(), says, None)
         })?;
@@ -270,11 +330,16 @@ impl Board {
     }
 }
 
-/// The findings in a check's `output`, the first [`MAX_FINDINGS`] of them
-/// and how many more there were, or why the output is refused: past 16 MiB,
-/// not `{"findings": [...]}`, or with a finding whose path is not a board
-/// path or whose code the manifest does not list.
-fn findings(manifest: &Manifest, output: &Value) -> Result<Kept, (Code, String)> {
+/// The findings in a check's `output` at or beneath `scope`, the first
+/// [`MAX_FINDINGS`] of them and how many more there were, or why the output
+/// is refused: past 16 MiB, not `{"findings": [...]}`, or with a finding,
+/// in the scope or not, whose path is not a board path or whose code the
+/// manifest does not list.
+fn findings(
+    manifest: &Manifest,
+    scope: Option<&LogicalPath>,
+    output: &Value,
+) -> Result<Kept, (Code, String)> {
     let bytes = serde_json::to_vec(output).map_or(0, |bytes| bytes.len());
     if bytes > MAX_OUTPUT {
         return Err((Code::PluginTooLarge, format!("{bytes} bytes, past 16 MiB")));
@@ -284,26 +349,33 @@ fn findings(manifest: &Manifest, output: &Value) -> Result<Kept, (Code, String)>
         return Err(bad("no findings list".to_owned()));
     };
     let codes = &manifest.check.as_ref().expect("a check").codes;
-    let mut findings = Vec::with_capacity(listed.len().min(MAX_FINDINGS));
+    let (mut findings, mut dropped) = (Vec::new(), 0);
     for (at, item) in listed.iter().enumerate() {
         let returned = Returned::deserialize(item).map_err(|error| {
             bad(format!(
                 "finding {at}, which is not a path, a code, what it says and a hint: {error}"
             ))
         })?;
-        if returned.path.parse::<LogicalPath>().is_err() {
+        let Ok(path) = returned.path.parse::<LogicalPath>() else {
             return Err(bad(format!(
                 "finding {at} at {:?}, which is not a board path such as /tasks/a",
                 board_model::escaped(&returned.path)
             )));
-        }
+        };
         if !codes.contains_key(&returned.code) {
             return Err(bad(format!(
                 "finding {at} with the code {:?}, which its manifest's check does not list",
                 board_model::escaped(&returned.code)
             )));
         }
-        if findings.len() < MAX_FINDINGS {
+        // The cap counts only what the scope holds, so findings outside it
+        // never push out one inside it.
+        if scope.is_some_and(|scope| !beneath(&path, scope)) {
+            continue;
+        }
+        if findings.len() == MAX_FINDINGS {
+            dropped += 1;
+        } else {
             findings.push(Finding {
                 plugin: String::new(),
                 code: returned.code,
@@ -314,7 +386,6 @@ fn findings(manifest: &Manifest, output: &Value) -> Result<Kept, (Code, String)>
             });
         }
     }
-    let dropped = listed.len().saturating_sub(MAX_FINDINGS);
     Ok(Kept { findings, dropped })
 }
 
@@ -326,11 +397,37 @@ fn beneath(path: &LogicalPath, scope: &LogicalPath) -> bool {
         .all(|segment| segments.next() == Some(segment))
 }
 
-/// Where the manifest of the plugin installed at `origin` is: in its
+/// The plugin of `enabled` whose manifest `error` refuses: the one named
+/// as its directory, `directory`, or else the one the manifest names when
+/// no plugin in `names` has that name, as in a directory renamed or in
+/// another case.
+fn refused_name<'e>(
+    directory: &str,
+    error: &ManifestError,
+    enabled: &'e [PluginName],
+    names: &[String],
+) -> Option<&'e PluginName> {
+    (enabled.iter()).find(|plugin| {
+        plugin.as_str() == directory
+            || matches!(error, ManifestError::Directory { name, .. } if name == *plugin)
+                && !names.iter().any(|name| name == plugin.as_str())
+    })
+}
+
+/// Whether the plugin installed at `directory` declares a check, or may,
+/// since its manifest is refused.
+fn may_check(directory: &Path) -> bool {
+    let beside = directory.parent().map(board_plugin::installed);
+    (beside.into_iter().flatten().flatten())
+        .filter(|copy| copy.origin == Origin::Directory(directory.to_path_buf()))
+        .any(|copy| !matches!(copy.manifest, Ok(manifest) if manifest.check.is_none()))
+}
+
+/// Where the manifest of `plugin`, installed at `origin`, is: in its
 /// directory, or for a plugin built into Board, in Board's source.
-fn manifest_path(manifest: &Manifest, origin: &Origin) -> String {
+fn manifest_path(plugin: &PluginName, origin: &Origin) -> String {
     match origin {
         Origin::Directory(directory) => directory.join(MANIFEST_FILE).display().to_string(),
-        Origin::BuiltIn { .. } => format!("plugins/{}/{MANIFEST_FILE}", manifest.name),
+        Origin::BuiltIn { .. } => format!("plugins/{plugin}/{MANIFEST_FILE}"),
     }
 }

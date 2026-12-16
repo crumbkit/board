@@ -288,10 +288,21 @@ fn no_text_a_manifest_or_a_schema_holds_reaches_the_terminal_through_the_warning
     (fixture.data).write(at, Item::File(&manifest.to_string()));
     let output = fixture.run(&["check"]);
     assert_eq!(beside(&output), differs("probe"));
-    // A type name that holds them makes the manifest one Board refuses, so
-    // nothing of it is printed.
+    // A type name that holds them makes the manifest one Board refuses, and
+    // the failed item that says so prints them escaped.
     manifest["types"] = json!([format!("probe/{forged}/v1")]);
     (fixture.data).write(at, Item::File(&manifest.to_string()));
     let output = fixture.run(&["check"]);
-    assert_eq!(beside(&output), "");
+    assert_eq!(warnings(&output), "");
+    assert_eq!(output.code, 1);
+    let (stdout, stderr) = (text(&output.stdout), text(&output.stderr));
+    assert!(
+        stdout.contains("\nfinding board::plugin::bad_manifest "),
+        "{stdout}"
+    );
+    for printed in [&stdout, &stderr] {
+        assert!(!printed.contains('\u{1b}'), "{printed}");
+        assert!(!printed.contains("\nhelp: run this"), "{printed}");
+        assert!(!printed.contains("\ncode: board::forged"), "{printed}");
+    }
 }

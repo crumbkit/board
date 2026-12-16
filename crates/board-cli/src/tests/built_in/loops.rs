@@ -813,6 +813,60 @@ fn board_check_with_findings_and_current_schemas_writes_nothing() {
     }
 }
 
+/// `board --json check` on `board` with the plugins in `data`.
+fn checked_with(board: &Fixture, data: &Scenario) -> (u8, Value) {
+    let (output, _) = ran_in(
+        board.board.workdir(),
+        Some(data),
+        Some(board.cache.path()),
+        board.environment(&[]),
+        &["--json", "check"],
+        b"",
+    );
+    (output.code, json(&output))
+}
+
+#[test]
+fn board_check_fails_on_an_installed_copy_of_loops_even_when_it_keeps_the_built_in_s_findings() {
+    let board = board();
+    let data = Scenario::new();
+    let (code, report) = checked_with(&board, &data);
+    assert_eq!(code, 0, "{report}");
+    let copy = TASKS.replace(r#""tasks""#, r#""loops""#);
+    data.write("plugins/loops/plugin.json", Item::File(&copy));
+    let (code, report) = checked_with(&board, &data);
+    assert_eq!(code, 1, "{report}");
+    let failed = (
+        "loops".to_owned(),
+        "board::plugin::duplicate".to_owned(),
+        "plugins/loops/plugin.json".to_owned(),
+    );
+    assert_eq!(findings(&report), [failed]);
+}
+
+#[test]
+fn board_check_fails_on_an_installed_copy_that_may_have_a_check_the_built_in_plugin_lacks() {
+    let board = Fixture::enabling(&["tasks"]);
+    let data = Scenario::new();
+    let mut copy: Value = serde_json::from_str(TASKS).unwrap();
+    data.write("plugins/tasks/plugin.json", Item::File(&copy.to_string()));
+    let (code, report) = checked_with(&board, &data);
+    assert_eq!(code, 0, "neither copy has a check: {report}");
+    copy["capabilities"][0]["annotations"] = json!({"readOnlyHint": true});
+    copy["check"] = json!({"capability": "due", "codes": {}, "types": []});
+    for manifest in [copy.to_string(), "{".to_owned()] {
+        data.write("plugins/tasks/plugin.json", Item::File(&manifest));
+        let (code, report) = checked_with(&board, &data);
+        assert_eq!(code, 1, "{report}");
+        let failed = (
+            "tasks".to_owned(),
+            "board::plugin::duplicate".to_owned(),
+            "plugins/tasks/plugin.json".to_owned(),
+        );
+        assert_eq!(findings(&report), [failed]);
+    }
+}
+
 #[test]
 fn check_and_findings_may_run_300_seconds_for_their_board_logs_and_list_and_show_30() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/loops");
