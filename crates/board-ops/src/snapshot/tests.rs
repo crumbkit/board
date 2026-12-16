@@ -147,6 +147,7 @@ fn viewed(view: &View) -> Vec<Checked> {
                     Change::Uncommitted
                 },
                 schema: None,
+                own_type: None,
             }
         })
         .collect()
@@ -212,6 +213,7 @@ fn sorted(mut entries: Vec<Checked>) -> Vec<Checked> {
     for entry in &mut entries {
         entry.detail = None;
         entry.schema = None;
+        entry.own_type = None;
     }
     entries
 }

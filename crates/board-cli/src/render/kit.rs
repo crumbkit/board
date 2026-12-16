@@ -402,7 +402,7 @@ fn with_lines(stderr: &[u8], lines: &[String]) -> Vec<u8> {
 }
 
 /// What a refusal's text adds after crumbkit's: each refused line of a
-/// batch, then the end of a plugin's stderr.
+/// batch, on one line with its control characters escaped, then the end of a plugin's stderr.
 fn text_only(refusal: &Refusal) -> Vec<u8> {
     let mut text = String::new();
     // Board's own batch refusals list lines, and so does a plugin's
@@ -427,7 +427,7 @@ fn text_only(refusal: &Refusal) -> Vec<u8> {
             "  line {}: {}: {}",
             line["line"],
             line["code"].as_str().unwrap_or_default(),
-            line["message"].as_str().unwrap_or_default(),
+            board_model::controls_escaped(line["message"].as_str().unwrap_or_default()),
         );
     }
     let mut bytes = text.into_bytes();

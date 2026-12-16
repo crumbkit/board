@@ -151,6 +151,15 @@
   its property's name, prints in no warning, report or task. A warned put
   runs gitleaks 3 times, or 4 when a fault holds a key, and a batch runs
   it 2 times for each warned line, or 3, and once for its writes.
+- The same warning on stderr and in the report of `board call` or
+  `board plugin run` ends with a hint. For a record with several faults that
+  hint is "change the record to satisfy its schema in `.board/types/`".
+- A refused put, a refused batch line and `board check` of a
+  `board/attachment/v1`, `board/conflict/v1` or `board/foreign/v1` record that
+  does not read now say what is wrong, such as `unknown field`, with the
+  field's name. The hint of the put and of `board check` says that the type
+  is Board's own and has no schema in `.board/types/`. The index format moves
+  to 38, so the first run after the upgrade builds a new index.
 - A put at `/.board/board` refuses with `board::config::invalid` unless the
   record is a configuration Board reads, whatever its `$type`. Board 0.2.0
   let a record of a user type that its schema admits replace

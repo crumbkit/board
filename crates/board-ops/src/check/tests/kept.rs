@@ -44,8 +44,9 @@ fn checked() -> impl Strategy<Value = Checked> {
         prop::option::of(prop::sample::select(Code::ALL.to_vec())),
         prop::option::of(detail()),
         prop::option::of(any::<String>()),
+        prop::option::of(Just("board/foreign/v1".parse().unwrap())),
     )
-        .prop_map(|(logical, kind, code, detail, schema)| Checked {
+        .prop_map(|(logical, kind, code, detail, schema, own_type)| Checked {
             source: Source::Commit(ObjectId::Sha1([7; 20])),
             path: "tasks/a.json".to_owned(),
             logical,
@@ -54,6 +55,7 @@ fn checked() -> impl Strategy<Value = Checked> {
             detail,
             change: Change::Committed,
             schema,
+            own_type,
         })
 }
 
@@ -91,6 +93,7 @@ fn a_kept_detail_that_does_not_read_fails_with_the_index_code_and_its_twin_reads
         detail: None,
         change: Change::Committed,
         schema: Some(".board/types/lr/gone/v1.schema.json".to_owned()),
+        own_type: None,
     };
     let schema = r#""schema": ".board/types/lr/gone/v1.schema.json""#;
     let detail = r#""reason": "is gone", "failures": 1"#;

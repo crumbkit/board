@@ -1386,3 +1386,34 @@ def count(input):
         );
     }
 }
+
+#[test]
+fn a_plugins_put_warning_ends_with_a_hint_true_of_one_fault_and_of_several() {
+    const COMMAND: &str = "(1 more fault; to list up to 8 in total, run \"board get /notes/a | board put /notes/a --strict --json\")";
+    const GENERAL: &str = "change the record to satisfy its schema in `.board/types/`";
+    const AT: &str =
+        "change the value at `/n` so the record satisfies its schema in `.board/types/`";
+    let code = Code::new();
+    code.write(
+        ".board/types/demo/whole/v1.schema.json",
+        r#"{"type": "object", "properties": {"n": {"type": "integer"}, "m": {"type": "integer"}}}"#,
+    );
+    for (fields, ending) in [
+        ("'n': 'x'", format!("give an integer; {AT}")),
+        ("'n': 'x', 'm': 'x'", format!("{COMMAND}; {GENERAL}")),
+    ] {
+        let source = format!(
+            "def count(input):\n    board.put('/notes/a', {{'$type': 'demo/whole/v1', {fields}}})\n    return {{'count': 1}}\n"
+        );
+        code.count("count", &["demo/whole/v1"], &source);
+        let arguments = ["plugin", "run", "--name", "count", "--capability", "count"];
+        let ran = code.run(&arguments);
+        let stderr = text(&ran.stderr);
+        assert_eq!(ran.code, 0, "{stderr}");
+        let warning = (stderr.lines())
+            .find(|line| line.starts_with("warning: board::record::invalid: "))
+            .unwrap_or_else(|| panic!("{stderr}"));
+        assert!(warning.ends_with(&ending), "{warning}");
+        assert!(!warning.contains("smallest input"), "{warning}");
+    }
+}

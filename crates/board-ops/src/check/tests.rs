@@ -290,6 +290,7 @@ fn a_degraded_entry_hints_at_its_fix_where_its_file_is_and_an_ok_one_has_no_hint
         detail: None,
         change: Change::Uncommitted,
         schema: None,
+        own_type: None,
     };
     assert_eq!(
         degraded.hint().as_deref(),

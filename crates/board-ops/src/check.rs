@@ -31,6 +31,8 @@ pub struct Checked {
     /// The schema file of a record whose schema is missing, cannot be read
     /// or does not compile, from its source's root.
     pub schema: Option<String>,
+    /// The type of a record of Board's own type that does not read as it.
+    pub own_type: Option<RecordType>,
 }
 
 impl Checked {
@@ -47,6 +49,7 @@ impl Checked {
                 .or_else(|| self.logical.clone()),
             pointer: detail.and_then(|detail| detail.pointer.clone()),
             schema: self.schema.clone(),
+            record_type: self.own_type.clone(),
             target: detail.and_then(|detail| detail.target.clone()),
             ..Fields::default()
         };
@@ -82,17 +85,20 @@ pub struct Detail {
 struct RawKept {
     detail: Option<Detail>,
     schema: Option<String>,
+    own_type: Option<RecordType>,
 }
 
-/// The detail and named schema of `checked` as the index keeps them, or
-/// `None` when it has neither.
+/// The detail, named schema and own type of `checked` as the index keeps
+/// them, or `None` when it has none of them.
 pub(crate) fn to_kept(checked: &Checked) -> Option<String> {
-    if checked.detail.is_none() && checked.schema.is_none() {
+    if checked.detail.is_none() && checked.schema.is_none() && checked.own_type.is_none() {
         return None;
     }
-    let detail = checked.detail.clone();
-    let schema = checked.schema.clone();
-    let kept = serde_json::to_string(&RawKept { detail, schema });
+    let kept = serde_json::to_string(&RawKept {
+        detail: checked.detail.clone(),
+        schema: checked.schema.clone(),
+        own_type: checked.own_type.clone(),
+    });
     Some(kept.expect("strings, paths and an integer always serialize"))
 }
 
@@ -108,6 +114,7 @@ pub(crate) fn from_kept(source: &Source, row: KeptRow) -> Result<Checked, IndexE
         None => RawKept {
             detail: None,
             schema: None,
+            own_type: None,
         },
     };
     Ok(Checked {
@@ -119,6 +126,7 @@ pub(crate) fn from_kept(source: &Source, row: KeptRow) -> Result<Checked, IndexE
         detail: kept.detail,
         change: row.change,
         schema: kept.schema,
+        own_type: kept.own_type,
     })
 }
 

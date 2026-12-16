@@ -187,6 +187,10 @@ impl Decisions {
             },
             Some(_) => detail,
         });
+        let own_type = fact
+            .filter(|_| code == Some(Code::RecordInvalid))
+            .and_then(|indexed| indexed.fact.record_type.clone())
+            .filter(RecordType::is_known);
         self.resolved.push(Resolved {
             source: source.clone(),
             path: entry.path.clone(),
@@ -209,6 +213,7 @@ impl Decisions {
             detail,
             change,
             schema: named,
+            own_type,
         });
         Ok(())
     }

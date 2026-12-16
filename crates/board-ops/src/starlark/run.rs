@@ -241,11 +241,15 @@ fn run_parsed(
         let report = (host.put_traced(&finished.writes, &name, &parsed.blob))
             .map_err(|error| Box::new(writes_refused(error.refusal())))?;
         for warning in report.writes.iter().flat_map(|written| &written.warnings) {
-            host.warn(&Refusal::new(
-                warning.code,
-                warning.message.clone(),
-                &warning.fields,
-            ));
+            // The warning states one fault, so the hint for a refusal that
+            // lists several is untrue of it.
+            let general = Fields::default();
+            let fields = if warning.fields.faults.len() > 1 {
+                &general
+            } else {
+                &warning.fields
+            };
+            host.warn(&Refusal::new(warning.code, warning.message.clone(), fields));
         }
     }
     Ok(Ran {

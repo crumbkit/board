@@ -948,3 +948,26 @@ fn a_task_under_a_second_name_of_its_mount_is_written_to_the_same_clone() {
     let written = std::fs::read_to_string(work.join("tasks/report.md")).unwrap();
     assert!(written.contains(&day(0)), "{written}");
 }
+
+#[test]
+fn a_calls_warning_for_several_faults_gives_the_command_and_the_hint_of_the_whole_record() {
+    const COMMAND: &str = "to list up to 8 in total, run \"board get /tasks/held.md | board put /tasks/held.md --strict --json\")";
+    let tasks = Tasks::new();
+    tasks.write(
+        "tasks/held.md",
+        &open("Held", json!({"repeat": "often", "pinned": "x"})),
+    );
+    let arguments = ["--json", "call", "tasks.done", "--path", "/tasks/held.md"];
+    let output = tasks.run(&arguments, 0, Some(tasks.outside.path()), "");
+    let stderr = text(&output.stderr);
+    assert_eq!(output.code, 0, "{stderr}");
+    let document = json(&output);
+    let warning = document["data"]["warnings"][0].as_str().unwrap();
+    assert!(
+        warning.ends_with(&format!(
+            "{COMMAND}; change the record to satisfy its schema in `.board/types/`"
+        )),
+        "{warning}"
+    );
+    assert!(stderr.contains(warning), "{stderr}");
+}

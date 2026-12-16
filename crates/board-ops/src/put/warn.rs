@@ -112,7 +112,7 @@ impl Refused {
                 Fault::Record(_) | Fault::Manifest(_) | Fault::Repository(_) => true,
                 Fault::NoSchema { found, .. } => !matches!(found, SchemaFound::Symlink(_)),
                 Fault::Code(code) => *code == Code::RecordBadType,
-                Fault::Schema(_) => false,
+                Fault::Schema(_) | Fault::Own { .. } => false,
             },
             Self::Json(_) | Self::Frontmatter(_) | Self::Empty | Self::NotAnObject => false,
         }

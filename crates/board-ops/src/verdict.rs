@@ -29,6 +29,13 @@ pub enum Fault {
     /// says, with the value that would be.
     #[error(transparent)]
     Repository(#[from] RepositoryError),
+    /// A record of another of Board's own types that does not read as that
+    /// type, with what its reader says.
+    #[error("{reader}")]
+    Own {
+        record_type: RecordType,
+        reader: String,
+    },
     /// A record of a user's type with no usable schema at its schema path.
     #[error("{}", match found {
         SchemaFound::Missing => format!("no schema for {record_type} at {}", record_type.schema_path()),
@@ -50,6 +57,7 @@ impl Fault {
             Self::Schema(error) => error.code(),
             Self::Record(error) => error.code(),
             Self::Repository(error) => error.code(),
+            Self::Own { .. } => Code::RecordInvalid,
             Self::NoSchema { found, .. } => match found {
                 SchemaFound::Missing => Code::RecordUnknownType,
                 SchemaFound::Unreadable => Code::RepoUnreadable,
@@ -61,7 +69,7 @@ impl Fault {
 
     /// The pointer a schema refused, or the type and schema file of a
     /// record with no usable schema, and `/$type` when that schema does not
-    /// compile.
+    /// compile, or the type alone of a record of Board's own type.
     pub fn fields(&self) -> Fields {
         match self {
             Self::Record(error) => error.fields(),
@@ -77,6 +85,10 @@ impl Fault {
             },
             Self::Repository(_) => Fields {
                 record_type: REPOSITORY_TYPE.parse().ok(),
+                ..Fields::default()
+            },
+            Self::Own { record_type, .. } => Fields {
+                record_type: Some(record_type.clone()),
                 ..Fields::default()
             },
             Self::Code(_) | Self::Manifest(_) | Self::Schema(_) => Fields::default(),
@@ -119,6 +131,10 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
     if let Some(code) = classified.code {
         return Err(Fault::Code(code));
     }
+    let own = |record_type: &RecordType, reader: String| Fault::Own {
+        record_type: record_type.clone(),
+        reader,
+    };
     match &classified.content {
         Content::Schema { value } => Ok(Some(Schema::compile(value.clone())?)),
         Content::Record {
@@ -136,7 +152,7 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
             record_type, value, ..
         } if record_type.as_str() == ATTACHMENT_TYPE => Attachment::from_value(value)
             .map(|_| None)
-            .map_err(|_| Fault::Code(Code::RecordInvalid)),
+            .map_err(|error| own(record_type, error.to_string())),
         Content::Record {
             record_type, value, ..
         } if record_type.as_str() == REPOSITORY_TYPE => {
@@ -147,12 +163,12 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
             record_type, value, ..
         } if record_type.as_str() == CONFLICT_TYPE => Conflict::from_value(value)
             .map(|_| None)
-            .map_err(|_| Fault::Code(Code::RecordInvalid)),
+            .map_err(|error| own(record_type, error)),
         Content::Record {
             record_type, value, ..
         } if record_type.as_str() == FOREIGN_TYPE => ForeignRecord::from_value(value)
             .map(|_| None)
-            .map_err(|_| Fault::Code(Code::RecordInvalid)),
+            .map_err(|error| own(record_type, error.to_string())),
         _ => Ok(None),
     }
 }
