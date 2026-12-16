@@ -52,8 +52,9 @@ fn a_put_with_no_folder_writes_in_the_folder_its_type_declares_with_each_var_fil
 fn placeholders_fill_from_vars_and_a_brace_without_its_close_is_kept() {
     let record_type = "lr/question/v1".parse().unwrap();
     let declared = "/{a}/x-{b}/{c/";
-    let text = filled(&record_type, declared, &vars(&[("a", "1"), ("b", "2")])).unwrap();
+    let (text, unused) = filled(&record_type, declared, &vars(&[("a", "1"), ("b", "2")])).unwrap();
     assert_eq!(text, "/1/x-2/{c/");
+    assert!(unused.is_none());
 }
 
 #[test]
@@ -72,25 +73,54 @@ fn an_unfilled_placeholder_is_refused_naming_it_and_its_twin_with_the_var_is_adm
     assert_eq!(fields.var.as_deref(), Some("project"));
     assert_eq!(fields.record_type, Some("lr/question/v1".parse().unwrap()));
     let admitted = board.declared_folder(&vars(&[("project", "board")]), QUESTION.as_bytes());
-    assert_eq!(admitted.unwrap(), path("/projects/board/questions"));
+    assert_eq!(admitted.unwrap().1, path("/projects/board/questions"));
 }
 
 #[test]
-fn a_var_that_names_no_placeholder_is_refused_and_its_twin_without_it_is_admitted() {
+fn a_var_that_names_no_placeholder_warns_and_is_refused_when_strict_or_the_board_refuses_it() {
     let scenario = questions("/projects/{project}/questions/");
-    let board = open(&scenario);
     let extra = vars(&[("project", "board"), ("team", "a")]);
-    let refused = board
-        .declared_folder(&extra, QUESTION.as_bytes())
-        .unwrap_err();
-    assert_eq!(refused.code(), Code::PutVarUnused);
+    let put =
+        |board: &crate::Board| board.put_declared_waiting(&extra, QUESTION.as_bytes(), LOCK_WAIT);
+    let report = put(&open(&scenario)).unwrap();
+    let written = report.writes[0].display.to_string();
+    assert!(
+        written.starts_with("/projects/board/questions/2"),
+        "{written}"
+    );
+    let warnings = &report.writes[0].warnings;
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].code, Code::PutVarUnused);
     assert_eq!(
-        refused.to_string(),
+        warnings[0].message,
         "--var team names no placeholder of the folder /projects/{project}/questions/"
     );
-    assert_eq!(refused.fields().var.as_deref(), Some("team"));
+    assert_eq!(warnings[0].fields.var.as_deref(), Some("team"));
     let only = vars(&[("project", "board")]);
-    assert!(board.declared_folder(&only, QUESTION.as_bytes()).is_ok());
+    let clean = open(&scenario).put_declared_waiting(&only, QUESTION.as_bytes(), LOCK_WAIT);
+    assert_eq!(clean.unwrap().writes[0].warnings, []);
+
+    let mut strict = open(&scenario);
+    strict.put_strictly();
+    assert_eq!(put(&strict).unwrap_err().code(), Code::PutVarUnused);
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{"$type": "board/config/v2", "commit_on_put": false,
+                "refuse": [{"code": "board::put::var_unused", "paths": ["projects/*/questions"]}]}"#,
+        ),
+    );
+    let before = std::fs::read_dir(scenario.workdir().join("projects/board/questions"))
+        .unwrap()
+        .count();
+    assert_eq!(
+        put(&open(&scenario)).unwrap_err().code(),
+        Code::PutVarUnused
+    );
+    let after = std::fs::read_dir(scenario.workdir().join("projects/board/questions"))
+        .unwrap()
+        .count();
+    assert_eq!(after, before, "a refused put writes nothing");
 }
 
 #[test]
@@ -115,7 +145,7 @@ fn a_type_that_declares_no_folder_is_refused_naming_it_and_a_type_that_does_is_a
         Some("board/mount/v1".parse().unwrap())
     );
     let admitted = board.declared_folder(&vars(&[]), QUESTION.as_bytes());
-    assert_eq!(admitted.unwrap(), path("/questions"));
+    assert_eq!(admitted.unwrap().1, path("/questions"));
 }
 
 #[test]

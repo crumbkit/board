@@ -171,8 +171,10 @@ impl Board {
             target,
             admitted,
             drops: crate::put::Drops::default(),
+            warnings: Vec::new(),
+            filed: None,
         };
-        self.write_all(lock, &[prepared], &[], message)
+        self.write_judged(lock, &mut vec![prepared], &[], message)
             .map_err(|failure| match failure {
                 Failure::Lines(mut stale) => stale.remove(0).1,
                 Failure::Error(error) => error,

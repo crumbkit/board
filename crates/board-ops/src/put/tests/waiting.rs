@@ -58,12 +58,13 @@ fn batch_while_locked(
     let (done, read) = mpsc::channel();
     std::thread::scope(|scope| {
         let put = scope.spawn(move || {
-            crate::Board::open(&root, None)
-                .unwrap()
-                .put_batch(&mut Signalling {
-                    bytes: input.as_bytes(),
-                    done: Some(done),
-                })
+            let mut board = crate::Board::open(&root, None).unwrap();
+            // Strict, so a record the changed schema refuses is refused.
+            board.put_strictly();
+            board.put_batch(&mut Signalling {
+                bytes: input.as_bytes(),
+                done: Some(done),
+            })
         });
         read.recv().unwrap();
         meanwhile();

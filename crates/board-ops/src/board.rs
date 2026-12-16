@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use board_model::{
-    CONFIG_TYPE, Classified, Code, Content, Fields, LogicalPath, Object, ObjectId, PluginName,
-    Source, Types, classify,
+    Classified, Code, Content, Fields, LogicalPath, Object, ObjectId, PluginName, Source, Types,
+    classify, is_config_type,
 };
 use board_tree::{Checkout, GitError, Repositories, Repository, ResolveError, latest};
 use serde::Deserialize;
@@ -20,7 +20,7 @@ use crate::id::CONFIG_FILE;
 use crate::trace::Trace;
 use crate::version::{MinBoard, Running};
 
-/// `.board/board.json`, a `board/config/v1` record.
+/// `.board/board.json`, a `board/config/v1` or `board/config/v2` record.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -41,6 +41,36 @@ pub struct Config {
     /// a type (docs/architecture/records/typing.md).
     #[serde(default)]
     pub types: Types,
+    /// The codes this board keeps as refusals although Board would write
+    /// the record and warn (docs/architecture/writes.md, Warnings). Only a
+    /// `board/config/v2` holds it.
+    #[serde(default)]
+    pub refuse: Vec<Refuse>,
+}
+
+/// One entry of a board's `refuse` list: a code, and the patterns of the
+/// physical paths it refuses at, or every path when it has none.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Refuse {
+    pub code: Named,
+    #[serde(default)]
+    pub paths: Option<Vec<board_model::Glob>>,
+}
+
+/// A code as `refuse` names it, which must be one of Board's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Named(pub Code);
+
+impl TryFrom<String> for Named {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        Code::parse(&text)
+            .map(Self)
+            .ok_or_else(|| format!("{text:?} is not one of Board's codes"))
+    }
 }
 
 /// The object store a board uploads large and binary files to.
@@ -71,10 +101,41 @@ impl Config {
         self.min_board.as_ref().and_then(MinBoard::board_id)
     }
 
-    /// The configuration a parsed `board/config/v1` record holds. A plugin
-    /// enabled twice is refused.
+    /// Whether `refuse` keeps `code` a refusal at the physical `path`. A
+    /// pattern that starts with `/` is read from the board's root, as a
+    /// logical path is written.
+    pub fn refuses(&self, code: Code, path: &str) -> bool {
+        let rooted = format!("/{path}");
+        let matches = |glob: &board_model::Glob| {
+            let path = if glob.as_str().starts_with('/') {
+                rooted.as_str()
+            } else {
+                path
+            };
+            glob.matches(path)
+        };
+        self.refuse.iter().any(|entry| {
+            entry.code.0 == code
+                && (entry.paths.as_ref()).is_none_or(|paths| paths.iter().any(matches))
+        })
+    }
+
+    /// Whether `value` is a configuration Board reads: a
+    /// `board/config/v1` or `board/config/v2` record that
+    /// [`Config::from_value`] admits.
+    pub(crate) fn holds(value: &Value) -> bool {
+        (value.get("$type").and_then(Value::as_str)).is_some_and(board_model::is_config_type)
+            && Self::from_value(value).is_some()
+    }
+
+    /// The configuration a parsed `board/config/v1` or `board/config/v2`
+    /// record holds. A plugin enabled twice is refused, and so is a
+    /// `refuse` list in a v1 record.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
         let config = Self::deserialize(value).ok()?;
+        if value["$type"] == board_model::CONFIG_TYPE && !config.refuse.is_empty() {
+            return None;
+        }
         let mut plugins: Vec<&PluginName> = config.plugins.iter().collect();
         plugins.sort();
         plugins.dedup();
@@ -99,16 +160,8 @@ pub struct Board {
     /// The mount whose checkout this run started in, when Board found the
     /// board through it: see [`Board::started_in`].
     started: Option<(LogicalPath, PathBuf)>,
-    /// Why this run's commits touch many files, which each commit gives in
-    /// a `Board-Bulk:` trailer: see [`Board::mark_bulk`].
-    pub(crate) bulk: Option<crate::Bulk>,
-    /// The plugin whose starlark writes this run's commits hold, which each
-    /// commit gives in a `Board-Plugin:` trailer: see
-    /// [`Board::mark_traced`].
-    pub(crate) traced: Option<crate::PluginTrailer>,
-    /// Whether a put drops each field its schema does not name: see
-    /// [`Board::drop_unnamed_fields`].
-    pub(crate) drops_unnamed_fields: bool,
+    /// How this run's puts write, which a put through a mount takes whole.
+    pub(crate) writing: Writing,
     /// Runs before each attempt to move HEAD for a put's commit. Nothing in
     /// production; a test uses it to move HEAD at that moment.
     pub(crate) between: Between,
@@ -121,6 +174,37 @@ pub struct Board {
     /// The `types` of the working tree, under `None`, and of each commit a
     /// run has read them in: see [`Board::types_of`].
     types: RefCell<HashMap<Option<ObjectId>, Arc<Types>>>,
+}
+
+/// How a run's puts write: what marks their commits, what they drop and
+/// whether they warn, and the warnings each commit carries. A put through
+/// a mount gives the mounted board the whole of it, so a field added here
+/// reaches that put too.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Writing {
+    /// Why this run's commits touch many files, which each commit gives in
+    /// a `Board-Bulk:` trailer: see [`Board::mark_bulk`].
+    pub(crate) bulk: Option<crate::Bulk>,
+    /// The plugin whose starlark writes this run's commits hold, which each
+    /// commit gives in a `Board-Plugin:` trailer: see
+    /// [`Board::mark_traced`].
+    pub(crate) traced: Option<crate::PluginTrailer>,
+    /// Whether a put drops each field its schema does not name: see
+    /// [`Board::drop_unnamed_fields`].
+    pub(crate) drops_unnamed_fields: bool,
+    /// Whether a put refuses what it would otherwise write with a warning:
+    /// see [`Board::put_strictly`].
+    pub(crate) strict: bool,
+    /// A `--bulk` reason no trailer can hold, which the board that writes
+    /// judges against its own `refuse` list: see
+    /// [`Board::refuses_bulk_reason`].
+    pub(crate) bad_bulk_reason: Option<String>,
+    /// The warning for that reason, which each commit's first write
+    /// carries: see [`Board::mark_bulk_reason`].
+    pub(crate) bulk_warning: Option<crate::put::Warning>,
+    /// In a board a put reaches through a mount, the paths its warnings
+    /// show the caller: see [`Board::warned`].
+    pub(crate) through: Option<crate::put::ShownThrough>,
 }
 
 /// What a put runs, given the attempt number, after staging its commit and
@@ -199,9 +283,7 @@ impl Board {
             build: "",
             running: crate::version::declared(),
             started: None,
-            bulk: None,
-            traced: None,
-            drops_unnamed_fields: false,
+            writing: Writing::default(),
             between: Between::default(),
             cache: None,
             credentials: None,
@@ -255,13 +337,13 @@ impl Board {
     /// Marks every commit this board makes from now on as a bulk one,
     /// whose message ends in the trailer `Board-Bulk: <reason>`.
     pub fn mark_bulk(&mut self, bulk: crate::Bulk) {
-        self.bulk = Some(bulk);
+        self.writing.bulk = Some(bulk);
     }
 
     /// Marks each commit this board makes as caused by the starlark code of the plugin
     /// `code`, with a `Board-Plugin:` trailer.
     pub fn mark_traced(&mut self, code: crate::PluginTrailer) {
-        self.traced = Some(code);
+        self.writing.traced = Some(code);
     }
 
     pub fn repository(&self) -> &Repository {
@@ -420,7 +502,7 @@ fn config_types(path: &str, bytes: &[u8]) -> Option<Types> {
                 record_type, value, ..
             },
             code: None,
-        } if record_type.as_str() == CONFIG_TYPE => Some(Config::from_value(&value)?.types),
+        } if is_config_type(record_type.as_str()) => Some(Config::from_value(&value)?.types),
         _ => None,
     }
 }
@@ -450,7 +532,7 @@ pub(crate) fn config_file(
                 record_type, value, ..
             },
             code: None,
-        } if record_type.as_str() == CONFIG_TYPE => Config::from_value(&value)
+        } if is_config_type(record_type.as_str()) => Config::from_value(&value)
             .map(|config| (contents.blob, value, config))
             .ok_or(None),
         _ => Err(None),

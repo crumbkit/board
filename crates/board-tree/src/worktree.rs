@@ -7,7 +7,7 @@ mod settle;
 mod uncommitted;
 
 pub use crate::worktree::list::{Directories, DirectoryListing, Item, ItemType};
-pub use crate::worktree::read::{Directory, Reader, Working};
+pub use crate::worktree::read::{Directory, Judged, Reader, Working};
 pub use crate::worktree::uncommitted::uncommitted;
 
 use std::cell::OnceCell;

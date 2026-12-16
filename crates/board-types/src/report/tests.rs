@@ -20,7 +20,7 @@ fn not_found() -> Value {
 
 /// A put report with no write, as `board put --batch` prints for empty input.
 fn empty_put() -> Value {
-    json!({"schema": "board/put-report/v2", "data": {"commit": null, "writes": []}})
+    json!({"schema": "board/put-report/v3", "data": {"commit": null, "writes": []}})
 }
 
 #[test]
@@ -64,15 +64,15 @@ fn printed_refuses_another_schema_naming_it_and_admits_its_own() {
     let refused = serde_json::from_value::<Printed<PutReport>>(other).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "the document's schema is board/check-report/v2, not board/put-report/v2 or board/failure/v1"
+        "the document's schema is board/check-report/v2, not board/put-report/v3 or board/failure/v1"
     );
     assert!(serde_json::from_value::<Printed<PutReport>>(empty_put()).is_ok());
 }
 
 #[test]
 fn printed_reads_schema_after_the_data_as_crumbkits_order_puts_it_first() {
-    let late = r#"{"data": {"commit": null, "writes": []}, "schema": "board/put-report/v2"}"#;
-    let early = r#"{"schema": "board/put-report/v2", "data": {"commit": null, "writes": []}}"#;
+    let late = r#"{"data": {"commit": null, "writes": []}, "schema": "board/put-report/v3"}"#;
+    let early = r#"{"schema": "board/put-report/v3", "data": {"commit": null, "writes": []}}"#;
     let read = |text| serde_json::from_str::<Printed<PutReport>>(text).unwrap();
     assert_eq!(read(late), read(early));
 }

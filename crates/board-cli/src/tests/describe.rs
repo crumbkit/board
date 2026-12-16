@@ -246,7 +246,7 @@ fn schemas_list_names_each_document_board_prints_and_show_prints_its_schema() {
         .collect();
     for id in [
         "board/check-report/v3",
-        "board/put-report/v2",
+        "board/put-report/v3",
         "board/commands-list/v1",
         "board/schemas-show/v1",
     ] {

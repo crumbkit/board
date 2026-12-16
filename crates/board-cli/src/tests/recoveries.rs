@@ -362,9 +362,19 @@ fn writing(starts: &mut Starts, fixture: &RuntimePlace) {
     let unknown = format!("--expect {}", "1".repeat(40));
     let project = r#"{"$type": "lr/project/v1"}"#;
     let untyped = fixture.clone().stdin(r#"{"name": "no type"}"#);
-    starts.untwinned(&untyped, Code::PutInvalid, "put /projects/p", PUT_INVALID);
+    starts.untwinned(
+        &untyped,
+        Code::PutInvalid,
+        "put --strict /projects/p",
+        PUT_INVALID,
+    );
     let nul = fixture.clone().stdin("a\0b");
-    starts.untwinned(&nul, Code::PutNul, "put /notes/n.md --file", PUT_NUL);
+    starts.untwinned(
+        &nul,
+        Code::PutNul,
+        "put --strict /notes/n.md --file",
+        PUT_NUL,
+    );
     let questions = {
         let board = starts.seed_board();
         board.write(
@@ -373,24 +383,21 @@ fn writing(starts: &mut Starts, fixture: &RuntimePlace) {
         );
         starts.keep(board).stdin(r#"{"$type": "lr/question/v1"}"#)
     };
-    let unused = "put --new --var project=board --var=team=a";
+    let unused = "put --new --strict --var project=board --var=team=a";
     starts.add(&questions, Code::PutFolderUnfilled, "put --new");
     starts.add(&questions, Code::PutVarUnused, unused);
+    let strictly = "put --new --strict --var project=board";
+    starts.pair(&questions, Code::PutVarUnused, unused, strictly);
     let filled = "put --new --var project=board";
-    starts.pair(&questions, Code::PutVarUnused, unused, filled);
     let unfilled = "put --new --var team=board";
     starts.pair(&questions, Code::PutFolderUnfilled, unfilled, filled);
     let bulk = starts
         .seed()
         .stdin(r#"{"path": "/projects/b", "record": {"$type": "lr/project/v1"}}"#);
-    let long = format!("put --batch --bulk {}", "x".repeat(81));
+    let long = format!("put --batch --strict --bulk {}", "x".repeat(81));
     starts.add(&bulk, Code::PutBulkReason, &long);
-    starts.pair(
-        &bulk,
-        Code::PutBulkReason,
-        &long,
-        "put --batch --bulk migrate",
-    );
+    let migrate = "put --batch --strict --bulk migrate";
+    starts.pair(&bulk, Code::PutBulkReason, &long, migrate);
     if !starts.twins {
         // Following these hints runs `mount update` or a put that succeeds.
         let writing: [(Code, &str); 8] = [
@@ -460,9 +467,9 @@ fn writing(starts: &mut Starts, fixture: &RuntimePlace) {
 fn refused_puts(starts: &mut Starts, fixture: &RuntimePlace) {
     let task = |fields: &str| format!(r#"{{"$type": "lr/task/v1", "title": "t"{fields}}}"#);
     let project = r#"{"$type": "lr/project/v1"}"#;
-    let new = "put /projects/new";
+    let new = "put --strict /projects/new";
     let puts: [(Code, &str, &str); 15] = [
-        (Code::PutNul, "put /notes/n.md --file", "a\0b"),
+        (Code::PutNul, "put --strict /notes/n.md --file", "a\0b"),
         (Code::PathCaseCollision, "put /projects/P", project),
         (Code::PutNotAFile, "put /projects/p --file", project),
         (Code::ResolveCycle, "put /cycle/a/new", project),
@@ -476,12 +483,12 @@ fn refused_puts(starts: &mut Starts, fixture: &RuntimePlace) {
         (Code::PutSymlink, "put /symlinked", project),
         (
             Code::RecordInvalid,
-            "put /tasks/t",
+            "put --strict /tasks/t",
             r#"{"$type": "lr/task/v1", "title": 5}"#,
         ),
         (
             Code::RefMalformed,
-            "put /tasks/t",
+            "put --strict /tasks/t",
             &task(r#", "project": "projects/p""#),
         ),
         (
@@ -748,7 +755,10 @@ fn enabling_plugins(starts: &mut Starts) {
     board
         .write(
             ".board/board.json",
-            Item::File(r#"{"$type": "board/config/v1", "plugins": ["journal", "chores"]}"#),
+            Item::File(
+                r#"{"$type": "board/config/v2", "plugins": ["journal", "chores"],
+                    "refuse": [{"code": "board::plugin::schema_differs"}]}"#,
+            ),
         )
         .write(
             ".board/types/journal/note/v1.schema.json",

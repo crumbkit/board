@@ -169,7 +169,8 @@ fn a_run_needs_its_loop_blob_and_a_partial_or_skipped_run_needs_a_note() {
 }
 
 #[test]
-fn put_refuses_a_run_without_its_loop_blob_and_writes_one_with_it_under_the_loop_s_runs() {
+fn a_strict_put_refuses_a_run_without_its_loop_blob_and_a_put_writes_one_with_it_under_the_loop_s_runs()
+ {
     let board = board();
     board.write("loops/a.md", &looped("weekly", "2026-12-15", &json!({})));
     let mut without: Value = serde_json::from_str(&run(
@@ -180,8 +181,9 @@ fn put_refuses_a_run_without_its_loop_blob_and_writes_one_with_it_under_the_loop
     ))
     .unwrap();
     without.as_object_mut().unwrap().remove("loop_blob");
+    // A plain put writes it with a warning; a strict put keeps the refusal.
     let refused = board.run_with(
-        &["--json", "put", "--new", "--var", "loop=a"],
+        &["--json", "put", "--strict", "--new", "--var", "loop=a"],
         &without.to_string(),
     );
     assert_ne!(refused.code, 0, "{}", text(&refused.stdout));

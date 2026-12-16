@@ -180,6 +180,6 @@ impl Board {
     /// Makes every put of this board, and of a board it puts through a
     /// mount, drop the fields a schema does not name.
     pub const fn drop_unnamed_fields(&mut self) {
-        self.drops_unnamed_fields = true;
+        self.writing.drops_unnamed_fields = true;
     }
 }

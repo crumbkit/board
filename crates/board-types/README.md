@@ -20,7 +20,8 @@ compiler then shows what changed.
 | --- | --- |
 | `Report<D>`, `Printed<D>` | the envelope of every report, or a report or the failure document, told apart by `schema` |
 | `Failure`, `Recovery`, `FieldValue` | `board/failure/v1` and each entry of a report's `failures`; re-exported from `crumbkit_client::failure`, where `Decimal`, the number a `FieldValue::Decimal` holds, also lives |
-| `PutReport` | the data of `board/put-report/v2` |
+| `PutReport` | the data of `board/put-report/v3` |
+| `put_report_v2::PutReport` | the data of `board/put-report/v2`, which Board 0.2.0 and earlier print |
 | `File<R>` | each file in the data of `board/get-report/v2`; the default `R` skips records unread |
 | `BatchLine<R>` | one line of `board put --batch` |
 
@@ -38,7 +39,7 @@ type that does not match this one.
 ```rust
 use board_types::{Printed, PutReport};
 
-let printed = r#"{"schema":"board/put-report/v2","data":{"commit":null,"writes":[]}}"#;
+let printed = r#"{"schema":"board/put-report/v3","data":{"commit":null,"writes":[]}}"#;
 match serde_json::from_str::<Printed<PutReport>>(printed)? {
     Printed::Report(report) => assert!(report.data.writes.is_empty()),
     Printed::Failure(failure) => panic!("board refused: {}", failure.code),
@@ -47,5 +48,5 @@ match serde_json::from_str::<Printed<PutReport>>(printed)? {
 ```
 
 Until a release, a type changes in place as Board's output does; a new
-version of a document, such as a `put-report/v3`, gets a type beside the old
+version of a document, such as `put-report/v3`, gets a type beside the old
 one.

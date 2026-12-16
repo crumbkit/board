@@ -2,8 +2,14 @@
 
 `board put <path>` and `board put --batch` can write through one mount. Such a put is made in the mounted board as an ordinary put, which
 commits there, and then the mount's pointer is rewritten to pin that
-commit. `put --file` refuses a path through a mount with
-`board::put::through_mount`. A batch line writing in another board than its
+commit. The mounted board puts with the root's settings, and judges each
+warning, a bad `--bulk` reason and an unused `--var` included, by its own
+`refuse` list alone, as a put made there is. Its report, warnings and tasks
+name each path from the root, as its refusals do. It reports each record
+and each task it wrote there, and leaves out the schemas the mounted board
+refreshed. A task it files lists the record by its path in the mounted
+board. `put --file` refuses a path
+through a mount with `board::put::through_mount`. A batch line writing in another board than its
 first line's is `board::put::through_mount`.
 
 The put takes the root's `board.lock`, resolves the path, and finds the mount
@@ -39,8 +45,8 @@ pointer is rewritten with `--expect` set to its own blob, and committed when
 the root sets `commit_on_put`, with the message `board put <path>`, or the
 batch's.
 
-The report is `board/put-report/v2`. The write's Location is in the new pinned
-commit, `previous` is the blob at the old pin, and `degraded` resolves the
+The report is `board/put-report/v3`. The write's Location is in the new pinned
+commit, `previous` is the blob at the old pin, and the last of `warnings` resolves the
 record's references in the mounted board at the new pin, as the root now sees
 it. A reference to a file only in the mounted working tree is dangling.
 
@@ -121,3 +127,66 @@ Every write that reaches `Board::write_all` is checked for credentials
 with gitleaks before it is staged, and a finding refuses it with
 `board::put::credential`; [credentials/scan.md](writes/credentials/scan.md)
 says how.
+
+# Warnings
+
+A check whose class warns does not refuse a write: the put writes, returns
+the warning in `warnings`, prints `warning: <code>: <message> (task <path>)`
+on stderr, and exits 0. [errors.md](errors.md) gives each code's class.
+These checks warn:
+
+- a record of a user's type that its schema refuses (`board::record::invalid`),
+  or that holds a reference that is not a path (`board::ref::malformed`);
+- a record whose type, outside the `board` namespace, has no schema that
+  reads and compiles (`board::record::unknown_type`, `board::repo::unreadable`,
+  `board::schema::invalid`);
+- a JSON object with no `$type` (`board::put::invalid`), or a `$type` that is
+  not a type name (`board::record::bad_type`);
+- a plugin manifest or a repository record that does not read
+  (`board::plugin::bad_manifest`, the `board::repo::` record codes);
+- frontmatter that fails as a record does, and text holding NUL
+  (`board::put::nul`);
+- a `--var` naming no placeholder (`board::put::var_unused`), and a `--bulk`
+  reason no trailer can hold, left off the commit (`board::put::bulk_reason`);
+  neither files a task.
+
+`board::put::var_unused` is matched against a `refuse` entry's `paths` by
+the folder the record lands in, and `board::put::bulk_reason` only by an
+entry with no `paths`, each in the list of the board that writes.
+
+Each still refuses under `.board/`, and for a record whose `$type` a put's
+drops would remove. A warning and its task entry show a credential as `*`,
+as a refusal does. On stderr a warning writes each control character in its
+text as its escape, such as `\n` for a line feed, as a refusal does, so a
+key quoted from a record stays on the warning's one line.
+
+A plugin call beside a missing or different copy of a schema the plugin
+ships runs and warns (`board::plugin::schema_missing`,
+`board::plugin::schema_differs`).
+
+## Tasks
+
+Each warned write files one `tasks/task/v3` at
+`/tasks/board-<area>-<reason>-<type>.md` in the same commit, when the board
+holds that schema; [tasks.md](writes/tasks.md) says what it lists and when
+it is left out.
+
+## Making a check refuse
+
+`put --strict`, a batch line's `"strict": true` and `board.put(..., strict =
+True)` in a plugin refuse a write that would warn, with the code and
+message of the warning. A board makes a code refuse for every writer by
+listing it in `refuse` in `.board/board.json`, which needs
+`board/config/v2`:
+
+```json
+{"$type": "board/config/v2", "refuse": [{"code": "board::record::invalid", "paths": ["tasks/*"]}]}
+```
+
+Each entry names a code and, optionally, `paths`: patterns over the
+physical paths from the board's root, as `types` takes them, with or
+without a leading `/`. An entry with
+no `paths` refuses the code everywhere. A code Board does not know, or a
+`refuse` list in a `board/config/v1`, makes the configuration
+`board::config::invalid`. Board reads a v1 configuration as a v2 with no
+`refuse` list. A plugin cannot write `.board/` (`board::settings::from_plugin`).

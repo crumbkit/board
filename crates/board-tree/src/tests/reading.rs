@@ -6,7 +6,7 @@
 use board_model::MAX_RECORD_BYTES;
 
 use super::*;
-use crate::{Contents, Directory, GitError, Listings, Working};
+use crate::{Contents, Directory, GitError, Judged, Listings, Working};
 
 /// The blob the walk of `repository`'s working tree gave each file.
 fn walked(repository: &Repository) -> impl Fn(&str) -> ObjectId {
@@ -337,5 +337,50 @@ fn a_file_beneath_a_symlink_to_a_directory_outside_the_repository_is_missing_and
     assert_eq!(
         repository.reader().read_through("real/a.json").unwrap(),
         (read, false)
+    );
+}
+
+#[test]
+fn the_uncommitted_check_judges_the_bytes_it_returns_from_one_read_and_applies_gits_line_ending_conversion()
+ {
+    let scenario = Scenario::new();
+    scenario.write("a.md", Item::File("one\ntwo\n"));
+    let head = scenario.commit(&[("a.md", "one\ntwo\n")]);
+    scenario.track(head);
+    let repository = scenario.open();
+    let judged = |expected: &[u8]| {
+        let before = repository.files_opened();
+        let (working, judged) = repository.read_uncommitted("a.md").unwrap();
+        assert_eq!(repository.files_opened() - before, 1, "one read");
+        let Working::Read(contents) = working else {
+            panic!("{working:?}")
+        };
+        assert_eq!(contents.bytes, expected);
+        judged
+    };
+    assert_eq!(judged(b"one\ntwo\n"), Judged::Clean, "as HEAD holds it");
+    scenario.write("a.md", Item::File("one\ntwo\nthree\n"));
+    assert_eq!(judged(b"one\ntwo\nthree\n"), Judged::Edited, "an edit");
+    scenario.write("a.md", Item::File("one\r\ntwo\r\n"));
+    assert_eq!(
+        judged(b"one\r\ntwo\r\n"),
+        Judged::Edited,
+        "CRLF with no conversion is an edit"
+    );
+    scenario.write(".git/config", Item::Appended("[core]\n\tautocrlf = true\n"));
+    let repository = scenario.open();
+    let before = repository.files_opened();
+    let (_, judged) = repository.read_uncommitted("a.md").unwrap();
+    assert_eq!(
+        judged,
+        Judged::Converted(b"one\ntwo\n".to_vec()),
+        "CRLF that core.autocrlf converts to HEAD's bytes holds HEAD's bytes"
+    );
+    assert_eq!(repository.files_opened() - before, 1, "one read");
+    scenario.write("a.md", Item::File("one\r\ntwo\r\nthree\r\n"));
+    assert_eq!(
+        repository.read_uncommitted("a.md").unwrap().1,
+        Judged::Edited,
+        "a converted edit"
     );
 }

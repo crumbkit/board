@@ -538,7 +538,7 @@ fn call_json_wraps_the_output_in_a_call_report() {
         report,
         serde_json::json!({
             "schema": "board/call-report/v2",
-            "data": {"plugin": "tasks", "capability": "due", "output": {"count": 2}},
+            "data": {"plugin": "tasks", "capability": "due", "output": {"count": 2}, "warnings": []},
             "failures": []
         })
     );
@@ -733,14 +733,22 @@ const REPLACED: &str = "note: replaced .board/types/tasks/note/v1.schema.json wi
      `board check` lists them\n";
 
 #[test]
-fn a_call_refused_for_a_differing_schema_says_to_enable_again_which_replaces_it() {
+fn a_call_beside_a_differing_schema_warns_to_enable_again_which_replaces_it() {
     let (board, data) = holding(r#"{"type": "array"}"#);
-    let refused = call(&board, &data, &["--json", "call", "tasks.due"], "{}");
-    assert_eq!(refused.code, 1);
-    let report = json(&refused);
-    assert_eq!(report["code"], "board::plugin::schema_differs");
-    let hint = report["recovery"]["text"].as_str().unwrap();
-    assert!(hint.contains("`board plugin enable tasks`"), "{hint}");
+    let warned = call(&board, &data, &["--json", "call", "tasks.due"], "{}");
+    assert_eq!(warned.code, 0, "{}", text(&warned.stderr));
+    let warning = text(&warned.stderr);
+    let listed = json(&warned)["data"]["warnings"].clone();
+    assert_eq!(
+        format!("warning: {}\n", listed[0].as_str().unwrap_or_default()),
+        warning,
+        "the JSON report lists the warning stderr prints"
+    );
+    assert!(
+        warning.starts_with("warning: board::plugin::schema_differs: ")
+            && warning.contains("`board plugin enable tasks`"),
+        "{warning}"
+    );
     let enabled = plugin(&board, &data, &["plugin", "enable", "tasks"]);
     assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
     let lines: Vec<String> = text(&enabled.stdout).lines().map(str::to_owned).collect();
@@ -748,7 +756,9 @@ fn a_call_refused_for_a_differing_schema_says_to_enable_again_which_replaces_it(
     assert!(lines[1].starts_with("committed "));
     assert_eq!(lines[2], "enabled tasks");
     assert_eq!(text(&enabled.stderr), REPLACED);
-    assert_eq!(call(&board, &data, &["call", "tasks.due"], "{}").code, 0);
+    let called = call(&board, &data, &["call", "tasks.due"], "{}");
+    assert_eq!(called.code, 0);
+    assert_eq!(text(&called.stderr), "");
 }
 
 #[test]

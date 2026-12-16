@@ -2,7 +2,7 @@
 
 use board_model::{Code, Location, LogicalPath, ObjectId};
 
-use super::{Dropped, Named};
+use super::{Dropped, Named, Warning};
 use crate::check::Detail;
 
 /// One file a put wrote.
@@ -18,6 +18,9 @@ pub struct Written {
     /// reference that does not resolve, or reaches the wrong type, or a
     /// binding that does not fit its view.
     pub degraded: Option<(Code, Detail)>,
+    /// What a check found wrong with the record or file, which the put
+    /// wrote anyway, each with the task it filed.
+    pub warnings: Vec<Warning>,
     /// The `repo` of a mount written under a temporary directory.
     pub temporary: Option<String>,
 }

@@ -44,8 +44,9 @@ Each `--var <name>=<value>` fills the placeholder `{name}` with one path
 segment, so `board put --new --var suite=gates` writes a `runs/run/v1` under
 `/suites/gates/runs/`. A later `--var` of
 the same name wins. The put is refused with `board::put::no_folder` when the
-type declares no folder, `board::put::folder_unfilled` when no `--var` fills a
-placeholder, and `board::put::var_unused` when a `--var` names no placeholder.
+type declares no folder and `board::put::folder_unfilled` when no `--var` fills
+a placeholder. A `--var` that names no placeholder changes nothing, so the put
+writes and warns with `board::put::var_unused`, which files no task.
 A `--var` given with a folder, or without `--new`, exits 2 with
 `board::cli::usage`. The folder is read from this board's schema, and a
 record that no put admits keeps its own code. The plans types and
@@ -65,8 +66,9 @@ chosen.
 A bulk commit changes many files at once, such as a migration. Its message
 ends in the trailer `Board-Bulk: <reason>`, so a reader of git history can
 tell it from an edit. The reason is one line of 1 to 80 characters.
-`put --batch --bulk <reason>` writes it, and any other reason is
-`board::put::bulk_reason`. `mount update` writes `Board-Bulk: mount update
+`put --batch --bulk <reason>` writes it. Any other reason is left off the
+commit, and the commit's first write warns with `board::put::bulk_reason`,
+which files no task. `mount update` writes `Board-Bulk: mount update
 <path>`, and `plugin enable` writes `Board-Bulk: plugin enable <name>` when it
 replaces or removes schemas. A built-in plugin writes one through its host.
 

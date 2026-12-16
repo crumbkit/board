@@ -124,7 +124,7 @@ fn migrate_yes_rewrites_a_notes_repos_tasks_in_its_clone() {
 }
 
 #[test]
-fn migrate_yes_reports_a_repo_whose_rewrite_is_refused_and_still_rewrites_the_others() {
+fn migrate_yes_rewrites_a_task_its_schema_refuses_with_a_warning_and_rewrites_the_others() {
     let tasks = Tasks::new();
     let clone = tasks.mounted();
     let odd = task("Odd", "open", &json!({"colour": "red"}), "");
@@ -139,9 +139,17 @@ fn migrate_yes_reports_a_repo_whose_rewrite_is_refused_and_still_rewrites_the_ot
             .clone()
     };
     let own = repo("/");
-    assert_eq!(own["refused"]["code"], "tasks::board::refused", "{wrote}");
-    assert_eq!(own["wrote"], 0, "{wrote}");
-    assert_eq!(tasks.read("tasks/odd.md"), odd);
+    assert_eq!(
+        (&own["refused"], &own["wrote"]),
+        (&Value::Null, &json!(1)),
+        "{wrote}"
+    );
+    let rewritten = tasks.read("tasks/odd.md");
+    assert!(
+        rewritten.contains("$type: \"tasks/task/v3\""),
+        "{rewritten}"
+    );
+    assert!(rewritten.contains("colour"), "{rewritten}");
     let work = repo("/repos/work");
     assert_eq!(
         (&work["refused"], &wrote["wrote"]),

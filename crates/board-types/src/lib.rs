@@ -11,7 +11,8 @@ pub use crumbkit_client::failure::{
     Excerpt, Failure, FieldValue, Label, Recovery, Related, Severity,
 };
 pub use get::{Content, File};
+pub use put::v2 as put_report_v2;
 pub use put::{
-    BatchLine, Degraded, Dropped, Location, Pointer, PutReport, Removed, Warning, Write,
+    BatchLine, Dropped, Location, Pointer, PutReport, Removed, Warning, Write, WriteWarning,
 };
 pub use report::{Data, FailureSchema, Printed, Report};

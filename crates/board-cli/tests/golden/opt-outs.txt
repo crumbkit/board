@@ -202,16 +202,16 @@ document-name: board refs
   Declares: The command prints board/refs-report/v2, where its path gives the name refs.
 
 document-name: board put
-  Declares: The command prints board/put-report/v2, where its path gives the name put.
+  Declares: The command prints board/put-report/v3, where its path gives the name put.
 
 document-name: board rm
-  Declares: The command prints board/put-report/v2, where its path gives the name rm.
+  Declares: The command prints board/put-report/v3, where its path gives the name rm.
 
 document-name: board sync
   Declares: The command prints board/sync-report/v3, where its path gives the name sync.
 
 document-name: board mount add
-  Declares: The command prints board/put-report/v2, where its path gives the name mount-add.
+  Declares: The command prints board/put-report/v3, where its path gives the name mount-add.
 
 document-name: board mount update
   Declares: The command prints board/mount-update-report/v2, where its path gives the name mount-update.

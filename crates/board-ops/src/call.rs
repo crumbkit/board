@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::Board;
 use crate::host::{HostBoard, Hosted, Memo, PluginError, Settings, Variables};
-use crate::plugins::{Plugins, SchemaProblem};
+use crate::plugins::Plugins;
 use crate::refresh::Refreshed;
 
 pub use failed::CallFailed;
@@ -123,17 +123,23 @@ impl Board {
             }
         };
         (report.warnings).splice(0..0, (chosen.warnings.into_iter()).chain(newer));
+        // A call that runs prints its warnings unmasked by the command line,
+        // and a schema warning names the plugin, its type and its path.
+        self.shown_warnings(&mut report.warnings);
         Ok(report)
     }
 
-    /// The warning for each schema `chosen` ships that a newer Board wrote
-    /// the board's copy of, which the call runs against. A record Board
-    /// admits must be one the plugin's own schema admits, so any other
-    /// schema the board lacks or holds otherwise refuses the call.
+    /// The warning for each schema `chosen` ships that the board lacks,
+    /// holds otherwise, or holds as a newer Board wrote it, which the call
+    /// runs beside. A schema the board cannot read refuses the call, and so
+    /// does a code the board's `refuse` list names at the schema's path.
     fn schemas_held(&self, chosen: &Chosen) -> Result<Vec<String>, CallFailed> {
         let reader = &mut self.repository().reader();
-        let (newer, problems): (Vec<_>, Vec<_>) =
-            (self.problems(reader, &chosen.schemas).into_iter()).partition(SchemaProblem::warns);
+        let (newer, problems): (Vec<_>, Vec<_>) = (self.problems(reader, &chosen.schemas))
+            .into_iter()
+            .partition(|problem| {
+                problem.warns() && !self.config().refuses(problem.code, &problem.path)
+            });
         if let Some(problem) = problems.into_iter().next() {
             return Err(CallFailed::Schema {
                 plugin: chosen.manifest.name.clone(),
@@ -218,7 +224,9 @@ impl Board {
                         PluginFailure::parse(plugin, code, message, fields, hint).map_err(bad)?,
                     ),
                     stderr: (warnings.borrow().iter())
-                        .flat_map(|line| format!("warning: {line}\n").into_bytes())
+                        .flat_map(|line| {
+                            format!("warning: {}\n", board_model::escaped(line)).into_bytes()
+                        })
                         .collect(),
                 });
             }
