@@ -71,17 +71,23 @@ holds, in the working tree or in git's index, is left as the person left
 it. An uncommitted deletion of the task, or a task file not yet committed,
 counts as such an edit. Board judges the working file as git would store
 it, through the line-ending conversion that `core.autocrlf` or an `eol`
-attribute names, so a task `git status` shows clean is not an edit. Board
+attribute names, so a task `git status` shows clean is not an edit; such a
+task is extended from the bytes `HEAD` holds, so the commit keeps `HEAD`'s
+line endings, adds only the new entry line, and leaves nothing for `git
+status` to show. Board
 runs no filter driver, so a task under a clean filter such as LFS counts as
 edited. The put reads the task's file once, and judges and builds the new
 task from that one read. After the credential scan, which can take seconds,
 and just before it stages anything, the put compares the task's file, and
-on a board that commits its puts its index entry against `HEAD`, again; a
-task a person saved meanwhile is left alone in the same way, and only the
+on a board that commits its puts its index entry against `HEAD`, again. It
+compares them a third time directly before the rename that writes the
+task, after every record of the put is written, and when the task moved
+then, it writes no task and stages its commit again without it. A task a
+person saved meanwhile is left alone in the same way, and only the
 warnings filed in that task, matched as above by the task's path from their
 code and type, lose it. A save in the
-moment between that comparison and the rename that writes the task is not
-caught. The put writes its record and files no entry, the
+moment between that last comparison and the rename that writes the task is
+not caught. The put writes its record and files no entry, the
 warning names no task, and its message ends with `; the task <path> was
 not updated because it has uncommitted edits; commit or discard them, then
 run the put again`. The person's edits stay in their working tree and never

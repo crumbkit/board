@@ -30,6 +30,7 @@ mod echo;
 mod refreshing;
 mod report;
 mod schemas;
+pub(crate) mod seam;
 mod trailer;
 mod warn;
 pub use bulk::Bulk;
@@ -80,25 +81,6 @@ pub(crate) struct Removal {
     /// The `/`-separated path in the working tree.
     pub(crate) file: String,
     pub(crate) blob: ObjectId,
-}
-
-impl Board {
-    /// Writes each prepared file, then removes each of `removed`.
-    fn apply(
-        repository: &board_tree::Repository,
-        lock: &Lock,
-        prepared: &[Prepared],
-        removed: &[Removal],
-    ) -> Result<(), WriteError> {
-        for item in prepared {
-            repository.write_file(lock, &item.target.path, &item.canonical)?;
-        }
-        for removal in removed {
-            repository.store_working(lock, &removal.file)?;
-            repository.remove_file(lock, &removal.file)?;
-        }
-        Ok(())
-    }
 }
 
 impl Removal {
@@ -355,23 +337,8 @@ impl Board {
         if let (Some(warning), Some(first)) = (&self.writing.bulk_warning, writes.first_mut()) {
             first.warnings.push(warning.clone());
         }
-        // The commit is made ready before anything is renamed, so a put
-        // with no identity to commit as writes nothing.
         let message = &self.marked(message);
-        let files: Vec<_> = (prepared.iter())
-            .map(|item| (item.target.path.as_str(), Some(item.canonical.as_slice())))
-            .chain(removed.iter().map(|removal| (removal.file.as_str(), None)))
-            .collect();
-        let staged = if self.config().commit_on_put {
-            repository
-                .stage_commit(&lock, &files, message)
-                .map_err(|error| Failure::Error(error.into()))?
-        } else {
-            None
-        };
-        Self::apply(repository, &lock, prepared, removed)
-            .map_err(|error| Failure::Error(error.into()))?;
-        let commit = self.finish_put(&lock, staged, seen, &files, message, writes.clone())?;
+        let commit = self.commit_put(&lock, seen, message, (prepared, removed), &mut writes)?;
         drop(lock);
         let mut view = self.repositories().snapshot().map_err(ResolveError::Git);
         let root = &mut self.repositories().root().reader();

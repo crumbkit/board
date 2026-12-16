@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use super::{CONFIG, board, path, scanned};
 use crate::put::{Expect, Vars, Warning};
 
+mod endings;
+mod moved;
+
 /// A type whose `n` is an integer, filed under `/notes/`.
 const COUNTED: &str =
     r#"{"type": "object", "properties": {"n": {"type": "integer"}}, "x-board-folder": "/notes/"}"#;

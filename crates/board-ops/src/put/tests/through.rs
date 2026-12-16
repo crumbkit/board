@@ -1511,3 +1511,68 @@ fn a_warned_put_made_again_through_a_mount_names_its_task_as_the_same_put_made_a
     let through = outcome(through, &library);
     assert_eq!(through.0, through_vendor(&direct).0);
 }
+
+/// What a warning adds after its task's path when the put left the task
+/// alone, word for word as the owner approved it.
+const NOT_UPDATED: &str = "was not updated because it has uncommitted edits; commit or discard them, then run the put again";
+
+/// A person saves the mounted board's task after a batch through the mount
+/// has written its records and before the put reads the task again, at the
+/// test-only point [`crate::put::seam::before_task`].
+#[test]
+fn a_note_saved_to_a_mounted_boards_task_while_a_batch_through_the_mount_writes_its_records_stays_and_the_task_is_not_filed()
+ {
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let task = "tasks/board-record-invalid-lr-task-v1.md";
+    let (library, _) = tasked_library(None);
+    put(&library, "/notes/a", Expect::Any, invalid).unwrap();
+    let head = library.head().unwrap();
+    let committed = String::from_utf8(head.files[task].clone()).unwrap();
+    let scenario = mounting_with(&library, head.id, None);
+    let mut lines = batch_line("/vendor/notes/b", "record", invalid);
+    for at in 0..300 {
+        let note = r#"{"$type": "lr/note/v1"}"#;
+        lines += &batch_line(&format!("/vendor/notes/v{at}"), "record", note);
+    }
+    let noted = format!("{committed}A note saved while the batch wrote its records.\n");
+    let (seen, text) = (std::rc::Rc::new(std::cell::Cell::new(false)), noted.clone());
+    let saw = seen.clone();
+    let _unset = crate::put::seam::before_task_runs(move |file| {
+        saw.set(true);
+        save(file, &text);
+    });
+    let report = put_batch(&scenario, &lines).unwrap();
+    assert!(seen.get(), "the person saved the task during the put");
+    assert_eq!(
+        std::fs::read_to_string(library.workdir().join(task)).unwrap(),
+        noted,
+        "the mounted board's working file keeps the note"
+    );
+    let warning = &report.writes[0].warnings[0];
+    assert_eq!(warning.task, None, "{}", warning.message);
+    let said = format!("; the task /vendor/{task} {NOT_UPDATED}");
+    assert!(warning.message.ends_with(&said), "{}", warning.message);
+    let shown = format!("/vendor/{task}");
+    assert!(
+        (report.writes.iter()).all(|written| written.display.as_str() != shown),
+        "the put reports no write of the task"
+    );
+    let after = library.head().unwrap();
+    assert!(after.files.contains_key("notes/v299.json"));
+    assert_eq!(
+        after.files[task],
+        committed.as_bytes(),
+        "the commit holds the task as it was committed"
+    );
+    assert_eq!(library.index()[task], library.blob(&committed));
+    assert_eq!(pinned(&scenario), after.id.to_string());
+}
+
+/// Replaces the file at `file` with `text`, as a person's editor saves it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test saves a task as a person would, without Board"
+)]
+fn save(file: &std::path::Path, text: &str) {
+    std::fs::write(file, text).unwrap();
+}

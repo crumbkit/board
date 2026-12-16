@@ -88,9 +88,11 @@
   then run the put again`, so the person's edits
   never go into the put's commit. The task is judged as git would store
   it, through `core.autocrlf` and `eol` attributes, so a task `git status`
-  shows clean is extended, and it is compared again just before the put
-  stages anything, so a person's save during the credential scan is left
-  alone the same way. Only the warnings of the task the person saved say
+  shows clean is extended from the bytes `HEAD` holds, keeping `HEAD`'s line
+  endings, and it is compared again just before the put stages anything and
+  once more directly before the rename that writes it, after the put's
+  records are written, so a person's save during the credential scan or
+  while a batch writes its records is left alone the same way. Only the warnings of the task the person saved say
   so, also when the scan that masks warnings cannot finish and every task's
   path shows as `*`. Known limits: Board reads code fences but
   not HTML or list items, so the new entry can land inside a block a person

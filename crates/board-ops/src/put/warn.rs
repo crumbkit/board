@@ -9,7 +9,7 @@ use board_model::{
     Code, Fields, LogicalPath, RecordType, escaped, frontmatter, frontmatter_prose,
     render_frontmatter,
 };
-use board_tree::{Lock, Resolver, Working};
+use board_tree::{Judged, Lock, Resolver, Working};
 use serde_json::{Map, Value, json};
 
 use super::{Expect, Prepared, PutError, Refused, Removal, Schemas, credential};
@@ -377,16 +377,22 @@ impl Board {
     ) -> Result<Prepared, Unfiled> {
         let target = view.file_target(path).map_err(|_| Unfiled::Other)?;
         // One read gives both the bytes the task is built from and the
-        // judgement that no commit is missing them.
-        let read = match self.read_task(&target.path) {
-            Ok(Read::Committed(working)) => working,
+        // judgement that no commit is missing them. A file that differs
+        // from HEAD only by git's line-ending conversion is built from
+        // HEAD's bytes, so the commit keeps HEAD's line endings.
+        let (read, stored) = match self.read_task(&target.path) {
+            Ok(Read::Committed(working)) => (working, None),
+            Ok(Read::Converted(working, head)) => (working, Some(head)),
             Ok(Read::Uncommitted) => return Err(Unfiled::Uncommitted),
             Err(_) => return Err(Unfiled::Other),
         };
         let (held, expect) = match read {
             Working::Missing => (None, Expect::Absent),
             Working::Read(contents) => (
-                Some(String::from_utf8(contents.bytes).map_err(|_| Unfiled::Other)?),
+                Some(
+                    String::from_utf8(stored.unwrap_or(contents.bytes))
+                        .map_err(|_| Unfiled::Other)?,
+                ),
                 Expect::Blob(contents.blob),
             ),
             Working::TooLarge => return Err(Unfiled::Other),
@@ -417,8 +423,9 @@ impl Board {
             return Ok(Read::Committed(repository.read_working(file)?));
         }
         Ok(match repository.read_uncommitted(file)? {
-            (_, true) => Read::Uncommitted,
-            (working, false) => Read::Committed(working),
+            (_, Judged::Edited) => Read::Uncommitted,
+            (working, Judged::Converted(head)) => Read::Converted(working, head),
+            (working, Judged::Clean) => Read::Committed(working),
         })
     }
 
@@ -437,23 +444,42 @@ impl Board {
                 at += 1;
                 continue;
             }
-            let task = prepared.remove(at);
             previous.remove(at);
-            for warning in prepared.iter_mut().flat_map(|item| &mut item.warnings) {
-                if warning.filed_in(&task.path) {
-                    warning.task = None;
-                    not_updated(warning);
-                }
-            }
+            Self::leave_task(prepared, at, []);
         }
+    }
+
+    /// Takes the task at `at` out of `prepared`: each warning that named
+    /// it, in `prepared` and in `reported`, names no task and says the task
+    /// was not updated.
+    pub(crate) fn leave_task<'w>(
+        prepared: &mut Vec<Prepared>,
+        at: usize,
+        reported: impl IntoIterator<Item = &'w mut Warning>,
+    ) {
+        let task = prepared.remove(at);
+        let untie = |warning: &mut Warning| {
+            if warning.filed_in(&task.path) {
+                warning.task = None;
+                not_updated(warning);
+            }
+        };
+        prepared
+            .iter_mut()
+            .flat_map(|item| &mut item.warnings)
+            .for_each(untie);
+        reported.into_iter().for_each(untie);
     }
 
     /// Whether `task`'s file still holds what the put read from it, with
     /// no edit that no commit holds.
-    fn task_unmoved(&self, task: &Prepared) -> bool {
+    pub(crate) fn task_unmoved(&self, task: &Prepared) -> bool {
         let held = match self.read_task(&task.target.path) {
             Ok(Read::Committed(Working::Missing)) => None,
-            Ok(Read::Committed(Working::Read(contents))) => Some(contents.blob),
+            Ok(
+                Read::Committed(Working::Read(contents))
+                | Read::Converted(Working::Read(contents), _),
+            ) => Some(contents.blob),
             _ => return false,
         };
         match task.expect {
@@ -468,6 +494,9 @@ impl Board {
 enum Read {
     /// What the file holds, which no edit outside a commit changed.
     Committed(Working),
+    /// What the file holds, which differs from HEAD's blob only by git's
+    /// line-ending and other conversions, and HEAD's bytes.
+    Converted(Working, Vec<u8>),
     /// The file holds edits no commit holds.
     Uncommitted,
 }
