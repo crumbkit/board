@@ -131,10 +131,14 @@ plugin's check. It gives one failed item for the plugin instead, coded
 hint says to run `board call <plugin>.<capability>`, which replaces the
 copies.
 
-If an installed plugin's schema is missing from the board or differs from
-the plugin's version, `board check` still runs that plugin's check. It
-warns on standard error, naming the schema and the command to write the
-plugin's version into the board. The warning does not change the exit code.
+If the board lacks an installed plugin's schema, or its copy differs
+from the plugin's schema, `board check` still runs that plugin's check.
+It prints a warning to standard error that names the schema and the
+command to write the plugin's schema into the board. The warning does
+not change the exit code. If the board's `refuse` list includes the
+warning's code, `board check` reports the plugin as failed and does not
+run its check. `board check` gives no warning for a schema that a newer
+Board wrote, or for a plugin that has no check.
 
 The index keeps each check's findings under the plugin's name and version,
 the commit `HEAD` names, and a digest of the path and blob of every entry
