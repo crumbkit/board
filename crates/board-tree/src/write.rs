@@ -23,9 +23,11 @@ use entries::{stage_entry, unstage_entry, write_index};
 use replace::{Executable, replace, replace_as};
 
 mod entries;
+mod executables;
 pub(crate) mod outside;
 mod removal;
 mod replace;
+pub use executables::Executables;
 pub use removal::Removes;
 mod locks;
 mod retry;
@@ -280,9 +282,16 @@ impl Repository {
     /// so that a kill leaves the old file or the new one: to a temporary
     /// file beside it, fsynced, renamed into place, and the directory
     /// fsynced. Missing directories are created; an existing file keeps its
-    /// permissions. The lock must be held.
-    pub fn write_file(&self, lock: &Lock, path: &str, bytes: &[u8]) -> Result<(), WriteError> {
-        self.write_file_as(lock, path, bytes, Executable::KEPT)
+    /// permissions, and a file that is not there is executable when `head`
+    /// holds it as executable. The lock must be held.
+    pub fn write_file(
+        &self,
+        lock: &Lock,
+        path: &str,
+        bytes: &[u8],
+        head: &mut Executables<'_>,
+    ) -> Result<(), WriteError> {
+        self.write_file_as(lock, path, bytes, head.at(path)?)
     }
 
     /// Writes a file as [`Self::write_file`] does, with the executable bit
@@ -422,7 +431,9 @@ impl Repository {
     /// <paths>` would, without moving
     /// HEAD: checks there is an identity to commit as, takes git's
     /// `index.lock`, waiting for it as long as the board lock waited, and writes the blobs, trees and commit
-    /// object. The board lock must be held, so HEAD is read under it.
+    /// object. A file HEAD holds as executable is committed as executable, and
+    /// any other as a plain file. The board lock must be held, so HEAD is read
+    /// under it.
     /// `None` when HEAD already holds every write, as git commits nothing.
     pub fn stage_commit(
         &self,
@@ -454,6 +465,9 @@ impl Repository {
         let base =
             gix::ObjectId::try_from(base.as_bytes()).map_err(|error| failed(error.into()))?;
         let mut editor = git.edit_tree(base).map_err(|error| failed(error.into()))?;
+        let mut executables = self
+            .executables(staged.parent)
+            .map_err(|error| failed(error.into()))?;
         for (path, bytes) in writes {
             let Some(bytes) = bytes else {
                 editor
@@ -466,10 +480,11 @@ impl Repository {
                 .write_blob(bytes)
                 .map_err(|error| failed(error.into()))?
                 .detach();
+            let executable = executables.at(path).map_err(|error| failed(error.into()))?;
             editor
-                .upsert(*path, gix::object::tree::EntryKind::Blob, blob)
+                .upsert(*path, executable.kind(), blob)
                 .map_err(|error| failed(error.into()))?;
-            stage_entry(&mut staged.index, path, blob, Executable::KEPT);
+            stage_entry(&mut staged.index, path, blob, executable);
         }
         let tree = editor
             .write()
