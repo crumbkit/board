@@ -129,8 +129,8 @@ coded `board::plugin::bad_manifest`, whether or not it has a check, because
 Board cannot read whether it has one. So is a plugin that `board call`
 refuses because another install shares its name, coded
 `board::plugin::duplicate` or `board::plugin::ambiguous`. `board check`
-says nothing of an enabled plugin that is not installed; `board plugin
-list` lists it as `board::plugin::not_installed`.
+says nothing of an enabled plugin that is not installed;
+`board plugin list` lists it as `board::plugin::not_installed`.
 
 `board check` writes nothing to the board. A call to a built-in plugin
 replaces the board's stale copies of the plugin's schemas with a commit, so
