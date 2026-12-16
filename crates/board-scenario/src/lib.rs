@@ -598,6 +598,8 @@ pub struct HeadCommit {
     pub parents: Vec<ObjectId>,
     /// Every file in its tree, by `/`-separated path.
     pub files: std::collections::BTreeMap<String, Vec<u8>>,
+    /// The paths of `files` that the commit holds as executable files.
+    pub executables: Vec<String>,
 }
 
 impl Scenario {
@@ -607,6 +609,7 @@ impl Scenario {
         let id = git.head_id().ok()?.detach();
         let commit = git.find_commit(id).unwrap();
         let mut files = std::collections::BTreeMap::new();
+        let mut executables = Vec::new();
         let mut pending = vec![(String::new(), commit.tree_id().unwrap().detach())];
         while let Some((prefix, tree)) = pending.pop() {
             for entry in git.find_tree(tree).unwrap().decode().unwrap().entries {
@@ -614,6 +617,9 @@ impl Scenario {
                 if entry.mode.is_tree() {
                     pending.push((format!("{path}/"), entry.oid.to_owned()));
                 } else {
+                    if entry.mode.is_executable() {
+                        executables.push(path.clone());
+                    }
                     files.insert(path, git.find_blob(entry.oid).unwrap().data.clone());
                 }
             }
@@ -626,6 +632,7 @@ impl Scenario {
                 .map(|parent| model(parent.detach()))
                 .collect(),
             files,
+            executables,
         })
     }
 

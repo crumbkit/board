@@ -344,3 +344,33 @@ fn a_markdown_record_with_a_dangling_reference_is_written_and_reported_degraded(
         None
     );
 }
+
+/// One put of a file, of a record and of a batch, each over an executable
+/// file, and a file each adds beside it.
+#[test]
+fn every_kind_of_put_over_an_executable_file_commits_it_as_executable_and_a_new_one_as_plain() {
+    let scenario = super::committing();
+    let before = [("run.sh", "0"), ("old.sh", "0"), ("tasks/a.json", "{}")];
+    let items = before.map(|(path, text)| (path.as_bytes(), Item::Executable(text)));
+    scenario.track(scenario.commit_items(&items));
+    for (path, text) in before {
+        scenario.write(path, Item::Executable(text));
+    }
+
+    put_file(&scenario, "/run.sh", Expect::Any, b"1").unwrap();
+    put_file(&scenario, "/new.sh", Expect::Any, b"1").unwrap();
+    put(&scenario, "/tasks/a", Expect::Any, &task("")).unwrap();
+    let batch = "{\"path\": \"/old.sh\", \"text\": \"1\"}\n\
+                 {\"path\": \"/newer.sh\", \"text\": \"1\"}\n";
+    open(&scenario).put_batch(&mut batch.as_bytes()).unwrap();
+
+    let head = scenario.head().unwrap();
+    for path in ["run.sh", "old.sh", "new.sh", "newer.sh"] {
+        assert_eq!(head.files[path], b"1", "{path}");
+    }
+    let expected = ["old.sh", "run.sh", "tasks/a.json"];
+    let mut executables = head.executables;
+    executables.sort();
+    assert_eq!(executables, expected);
+    assert_eq!(scenario.executables(), expected, "git's index");
+}

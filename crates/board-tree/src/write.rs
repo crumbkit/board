@@ -20,9 +20,11 @@ use crate::through::{Inside, Through, through_mount};
 use crate::tree::Tree;
 use crate::walk::{Beneath, Planned, Tense, reason};
 use entries::{stage_entry, unstage_entry, write_index};
+use executables::Executables;
 use replace::{Executable, replace, replace_as};
 
 mod entries;
+mod executables;
 pub(crate) mod outside;
 mod removal;
 mod replace;
@@ -422,7 +424,9 @@ impl Repository {
     /// <paths>` would, without moving
     /// HEAD: checks there is an identity to commit as, takes git's
     /// `index.lock`, waiting for it as long as the board lock waited, and writes the blobs, trees and commit
-    /// object. The board lock must be held, so HEAD is read under it.
+    /// object. A file HEAD holds as executable is committed as executable, and
+    /// any other as a plain file. The board lock must be held, so HEAD is read
+    /// under it.
     /// `None` when HEAD already holds every write, as git commits nothing.
     pub fn stage_commit(
         &self,
@@ -454,6 +458,8 @@ impl Repository {
         let base =
             gix::ObjectId::try_from(base.as_bytes()).map_err(|error| failed(error.into()))?;
         let mut editor = git.edit_tree(base).map_err(|error| failed(error.into()))?;
+        let root = git.find_tree(base).map_err(|error| failed(error.into()))?;
+        let mut executables = Executables::of(root);
         for (path, bytes) in writes {
             let Some(bytes) = bytes else {
                 editor
@@ -466,10 +472,11 @@ impl Repository {
                 .write_blob(bytes)
                 .map_err(|error| failed(error.into()))?
                 .detach();
+            let executable = executables.at(path).map_err(failed)?;
             editor
-                .upsert(*path, gix::object::tree::EntryKind::Blob, blob)
+                .upsert(*path, executable.kind(), blob)
                 .map_err(|error| failed(error.into()))?;
-            stage_entry(&mut staged.index, path, blob, Executable::KEPT);
+            stage_entry(&mut staged.index, path, blob, executable);
         }
         let tree = editor
             .write()

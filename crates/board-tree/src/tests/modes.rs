@@ -1,6 +1,7 @@
-//! The executable bit of each file a sync writes: on disk and in git's index
-//! it is the new HEAD's, so the next guarded sync runs
-//! (docs/architecture/writes/sync/checkout.md).
+//! The executable bit of each file a sync or a put writes. A sync gives it
+//! the new HEAD's on disk and in git's index, and a put commits it with the
+//! one HEAD has, so the next guarded sync runs
+//! (docs/architecture/writes/sync/checkout.md, docs/architecture/writes/commit.md).
 #![expect(
     clippy::disallowed_methods,
     reason = "the mode tests change modes as a person does, and run git and the test binary"
@@ -14,7 +15,7 @@ use std::time::Duration;
 use super::killing::{child, kill, status};
 use super::*;
 use crate::write::stop::Stop;
-use crate::{BeforePush, Deadline, GIT_DEADLINE, Guard, SyncError, Synced};
+use crate::{BeforePush, Deadline, GIT_DEADLINE, Guard, LOCK_WAIT, SyncError, Synced};
 
 const RUN: &str = "bin/run";
 
@@ -272,4 +273,119 @@ fn a_new_file_has_the_mode_the_umask_leaves_it() {
         assert_eq!(mode(&clone, RUN), expected, "umask {umask}");
         assert_runs(&clone, expected & 0o100 != 0, umask);
     }
+}
+
+/// A put of `bytes` at each of `paths`, or a removal where there are none,
+/// committed as one commit.
+fn put(clone: &Scenario, writes: &[(&str, Option<&[u8]>)]) {
+    let repository = clone.open();
+    let lock = repository.lock(LOCK_WAIT).unwrap();
+    let staged = repository.stage_commit(&lock, writes, "board put").unwrap();
+    for (path, bytes) in writes {
+        match bytes {
+            Some(bytes) => repository.write_file(&lock, path, bytes).unwrap(),
+            None => repository.remove_file(&lock, path).unwrap(),
+        }
+    }
+    repository.finish_commit(&lock, staged.unwrap()).unwrap();
+}
+
+/// The mode, as git prints it, that HEAD holds [`RUN`] with.
+fn committed(clone: &Scenario) -> String {
+    let output = Command::new("git")
+        .args(["ls-tree", "HEAD", RUN])
+        .current_dir(clone.workdir())
+        .output()
+        .unwrap();
+    let listed = String::from_utf8(output.stdout).unwrap();
+    listed.split(' ').next().unwrap().to_owned()
+}
+
+#[test]
+fn a_put_commits_heads_mode_and_a_new_file_as_plain_and_the_next_guarded_sync_runs() {
+    for (case, before, executable) in [
+        ("executable", Some(Item::Executable("0")), true),
+        ("plain", Some(Item::File("0")), false),
+        ("new", None, false),
+    ] {
+        let (_remote, clone) = cloned(&tree(before));
+        put(&clone, &[("a.json", Some(b"1")), (RUN, Some(b"1"))]);
+        assert_eq!(clone.head().unwrap().files[RUN], b"1", "{case}");
+        let expected = if executable { "100755" } else { "100644" };
+        assert_eq!(committed(&clone), expected, "{case}");
+        assert_runs(&clone, executable, case);
+    }
+}
+
+/// The index lost the file and HEAD still holds it, as after `git rm
+/// --cached`, so the put adds the index entry with HEAD's bit.
+#[test]
+fn a_put_of_an_executable_file_the_index_lost_adds_it_as_executable() {
+    let (_remote, clone) = cloned(&tree(Some(Item::Executable("0"))));
+    git(&clone, &["rm", "--quiet", "--cached", RUN]);
+    put(&clone, &[(RUN, Some(b"1"))]);
+    assert_eq!(committed(&clone), "100755");
+    assert_runs(&clone, true, "removed from the index");
+}
+
+#[test]
+fn a_file_put_again_after_its_removal_was_committed_is_plain() {
+    let (_remote, clone) = cloned(&tree(Some(Item::Executable("0"))));
+    put(&clone, &[(RUN, None)]);
+    put(&clone, &[(RUN, Some(b"1"))]);
+    assert_eq!(committed(&clone), "100644");
+    assert_runs(&clone, false, "removed, then put");
+}
+
+/// The commit has HEAD's bit, and a person's `chmod` stays uncommitted: not
+/// staged where they ran `chmod` alone, staged where they ran `git add` too.
+#[test]
+fn a_put_never_commits_a_persons_uncommitted_mode_change() {
+    for (before, theirs, kept) in [
+        (Item::File("0"), 0o755, "100644"),
+        (Item::Executable("0"), 0o644, "100755"),
+    ] {
+        for (staged, shown) in [(false, " M"), (true, "M ")] {
+            let (_remote, clone) = cloned(&tree(Some(before)));
+            chmod(&clone, RUN, theirs);
+            if staged {
+                git(&clone, &["add", RUN]);
+            }
+            put(&clone, &[(RUN, Some(b"1"))]);
+            assert_eq!(committed(&clone), kept);
+            assert_eq!(mode(&clone, RUN), theirs);
+            assert_eq!(status(&clone), format!("{shown} {RUN}\n"), "{theirs:o}");
+        }
+    }
+}
+
+/// HEAD holds a symlink or a submodule where the put writes a file. The put
+/// commits a plain file there.
+#[test]
+fn a_put_over_a_symlink_or_a_submodule_in_head_commits_a_plain_file() {
+    for before in [Item::Symlink("a.json"), Item::Submodule] {
+        let scenario = Scenario::new();
+        commit(&scenario, &tree(Some(before)));
+        scenario.identified();
+        put(&scenario, &[(RUN, Some(b"1"))]);
+        assert_eq!(committed(&scenario), "100644");
+    }
+}
+
+/// HEAD moved to a commit that changes the file's mode alone, so the put
+/// stages again and takes the mode of the commit it is built on.
+#[test]
+fn a_put_staged_again_on_a_moved_head_commits_the_new_heads_mode() {
+    let (_remote, clone) = cloned(&tree(Some(Item::File("0"))));
+    let repository = clone.open();
+    let lock = repository.lock(LOCK_WAIT).unwrap();
+    let writes: &[(&str, Option<&[u8]>)] = &[(RUN, Some(b"1"))];
+    let seen = clone.head().map(|head| head.id);
+    let staged = repository.stage_commit(&lock, writes, "board put").unwrap();
+    commit(&clone, &tree(Some(Item::Executable("0"))));
+    repository
+        .finish_commit_retrying(&lock, staged.unwrap(), seen, writes, "board put", &|_| {})
+        .unwrap()
+        .unwrap();
+    assert_eq!(committed(&clone), "100755");
 }
