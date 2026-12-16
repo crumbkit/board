@@ -52,7 +52,7 @@ its description, so a later scan reads the line it printed and the
 pointer, and finds nothing more. An
 escape written later, such as `\0` for a NUL in a property name after a
 backslash, cannot join a credential to the character before it, because
-the credential is already cut. A put, `put --batch` (every refused line
+the credential is already cut. A put, whether it refuses or warns, `put --batch` (every refused line
 with one gitleaks process), a plugin's input and output and `plugin run`
 read their faults so. When gitleaks cannot finish this scan, each fault
 text shows as `*`, and the refusal's own scan then fails closed as below.
@@ -72,11 +72,20 @@ first scan masked reads the same the second time, so the second scan
 does not count it as a fault it cut, and the refusal lists every fault
 at its pointer. A put's refusal is marked as
 scanned once it has passed both, so a later step of the same put shows it
-as it is: a put whose record fails its schema under a name that holds a
-key runs gitleaks 4 times, as it did before refusals listed every fault.
+as it is: `put --strict` of a record that fails its schema under a name
+that holds a key runs gitleaks 4 times, as it did before refusals listed
+every fault.
+A put that warns reads the faults with `Board::shown_faults`, whose second
+round checks a cut, and then scans the warning made from them: its message,
+the entry its task gets, its pointer and each of `faults`. No later scan
+reads what a run that succeeds prints. It runs gitleaks 3 times with the
+scan of the write, or 4 when a fault holds a key, and a batch runs it twice
+for each warned line, or 3 times, and once for its writes. A batch line
+with `"strict": true` is refused with its warning's texts, read in this
+way. When a scan of a warning cannot finish, each of its texts shows as `*`.
 A line of `put --batch` is not scanned on its own when it is refused;
 the batch reads every refused line's faults with one process and then
-its own refusal, so a refused batch runs gitleaks 4 times, or 5 when a
+its own refusal, so `put --strict --batch` of a refused line runs gitleaks 4 times, or 5 when a
 key is in a property name, as before. A plugin's refused input or
 output is read in one process as its faults and as the refusal it prints
 (`Board::shown_refused`). When that process finds nothing, the refusal
@@ -84,7 +93,8 @@ is marked as read with a hash of its texts, and the run's output scan
 skips it when the run printed that refusal and nothing else, so `plugin
 run` of a refused output runs gitleaks once, or twice when a key is in a
 property name, as before. When it finds something, each fault whose line
-it changed prints its fix as `*` and the run's output is scanned as any
+it changed prints its fix as `*`, or without the description when only the
+description holds the credential, and the run's output is scanned as any
 failed run's is.
 
 `-h` and `--help` of a plugin command are scanned the same way before

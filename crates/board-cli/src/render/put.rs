@@ -121,6 +121,20 @@ pub(super) fn put_text(report: &PutReport) -> String {
     text
 }
 
+/// The pointer of each field `fields` says failed, once each: each fault's,
+/// which are in pointer order, or the one pointer of a refusal that lists
+/// no faults.
+fn failed(fields: &board_model::Fields) -> Vec<String> {
+    if fields.faults.is_empty() {
+        return fields.pointer.iter().cloned().collect();
+    }
+    let mut failed: Vec<String> = (fields.faults.iter())
+        .map(|fault| fault.pointer.clone())
+        .collect();
+    failed.dedup();
+    failed
+}
+
 /// What a put wrote and its commit, as `put --json` and `plugin enable
 /// --json` say it.
 pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
@@ -132,7 +146,13 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
         warnings: (written.warnings.iter())
             .map(|warning| board_types::WriteWarning {
                 code: warning.code.as_str().to_owned(),
-                fields: warning.fields.pointer.iter().cloned().collect(),
+                faults: (warning.fields.faults.iter())
+                    .map(|fault| board_types::Fault {
+                        fix: fault.fix.clone(),
+                        pointer: fault.pointer.clone(),
+                    })
+                    .collect(),
+                fields: failed(&warning.fields),
                 message: warning.message.clone(),
                 pointer: warning.fields.pointer.clone(),
                 task: warning.task.as_ref().map(ToString::to_string),
@@ -140,6 +160,7 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
             .chain(
                 (written.degraded.as_ref()).map(|(code, detail)| board_types::WriteWarning {
                     code: code.as_str().to_owned(),
+                    faults: Vec::new(),
                     fields: detail.pointer.iter().cloned().collect(),
                     message: format!(
                         "{} is written but degraded:{}",

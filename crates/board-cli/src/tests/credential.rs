@@ -1420,3 +1420,4 @@ mod straddled;
 mod tilde;
 mod unscanned;
 mod warned;
+mod warned_faults;

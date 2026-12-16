@@ -6,8 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_types::{
-    Content, Dropped, Excerpt, Failure, FailureSchema, FieldValue, File, Label, Location, Pointer,
-    Printed, PutReport, Recovery, Related, Removed, Report, Severity, Warning, Write, WriteWarning,
+    Content, Dropped, Excerpt, Failure, FailureSchema, Fault, FieldValue, File, Label, Location,
+    Pointer, Printed, PutReport, Recovery, Related, Removed, Report, Severity, Warning, Write,
+    WriteWarning,
 };
 
 use super::*;
@@ -195,6 +196,10 @@ fn each_document_board_types_writes_is_admitted_by_its_schema_and_one_lacking_a_
                 previous: None,
                 warnings: vec![WriteWarning {
                     code: "board::record::invalid".to_owned(),
+                    faults: vec![Fault {
+                        fix: "42 is an integer; give a string".to_owned(),
+                        pointer: "/title".to_owned(),
+                    }],
                     fields: vec!["/title".to_owned()],
                     message: "the record for /lib/tasks/a fails its schema".to_owned(),
                     pointer: Some("/title".to_owned()),

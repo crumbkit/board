@@ -13,6 +13,6 @@ pub use crumbkit_client::failure::{
 pub use get::{Content, File};
 pub use put::v2 as put_report_v2;
 pub use put::{
-    BatchLine, Dropped, Location, Pointer, PutReport, Removed, Warning, Write, WriteWarning,
+    BatchLine, Dropped, Fault, Location, Pointer, PutReport, Removed, Warning, Write, WriteWarning,
 };
 pub use report::{Data, FailureSchema, Printed, Report};

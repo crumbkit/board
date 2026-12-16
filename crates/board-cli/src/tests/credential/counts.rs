@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 
+use board_model::canonical_json;
 use board_scenario::{Item, Scenario};
 use serde_json::Value;
 
@@ -83,7 +84,6 @@ fn runs(
         stdin.as_bytes(),
     );
     let shown = format!("{}{}", super::text(&ran.stdout), super::text(&ran.stderr));
-    assert_eq!(ran.code, 1, "{arguments:?}: {shown}");
     let after = std::fs::read_to_string(&log).unwrap().lines().count();
     (after - before, shown)
 }
@@ -144,12 +144,70 @@ fn a_refusal_runs_gitleaks_no_more_often_than_main_in_text_and_json() {
                 }
                 let (ran, shown) = runs(&scenario, &counting, &all, &stdin);
                 assert!(shown.contains(code), "{all:?}: {shown}");
+                assert!(!shown.contains("committed"), "{all:?}: {shown}");
                 assert!(!shown.contains(&key[4..]), "{all:?}: {shown}");
                 assert!(
                     ran <= most[keyed],
                     "{all:?} with name {name}: {ran} gitleaks runs, main {}",
                     most[keyed]
                 );
+            }
+        }
+    }
+}
+
+/// A warned put reads the record's faults as the record holds them, then
+/// the warning that quotes them, then the write, with one process each. A
+/// fault that holds a key costs the second round that checks its cut. A
+/// batch reads each warned line's faults and warning in the same way and
+/// the write once.
+#[test]
+fn a_warned_put_runs_gitleaks_twice_for_its_warning_and_once_for_its_write() {
+    let record = |name: &str| serde_json::json!({"$type": "lr/counted/v1", name: 1});
+    let line = |at: usize, name: &str| {
+        let path = format!("/n/{at}");
+        format!(
+            "{}\n",
+            serde_json::json!({"path": path, "record": record(name)})
+        )
+    };
+    let key = super::aws_key();
+    let counting = counting_gitleaks();
+    for (name, single, triple) in [("plain", 3, 7), (key.as_str(), 4, 10)] {
+        let scenario = counted_board();
+        let held = canonical_json(&record(name));
+        let schema = counted_schema().to_string();
+        let files: Vec<(String, &str)> = std::iter::once((
+            ".board/types/lr/counted/v1.schema.json".to_owned(),
+            schema.as_str(),
+        ))
+        .chain((0..3).map(|at| (format!("n/{at}.json"), held.as_str())))
+        .collect();
+        for (at, text) in &files {
+            scenario.write(at, Item::File(text));
+        }
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(at, text)| (at.as_str(), *text))
+            .collect();
+        scenario.commit(&files);
+        let lines: String = (0..3).map(|at| line(at, name)).collect();
+        for (arguments, stdin, most) in [
+            (vec!["put", "/n/0"], record(name).to_string(), single),
+            (vec!["put", "--batch"], lines, triple),
+        ] {
+            for json in [false, true] {
+                let mut all = arguments.clone();
+                if json {
+                    all.insert(0, "--json");
+                }
+                let (ran, shown) = runs(&scenario, &counting, &all, &stdin);
+                assert!(
+                    shown.contains("warning: board::record::invalid: "),
+                    "{shown}"
+                );
+                assert!(!shown.contains(&key[4..]), "{shown}");
+                assert_eq!(ran, most, "{all:?} with name {name}: {shown}");
             }
         }
     }

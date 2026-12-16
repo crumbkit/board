@@ -338,10 +338,9 @@ impl Board {
         schemas: &mut Schemas<'b>,
     ) -> Result<Checked, PutError> {
         let mut steps: Vec<(usize, Step)> = Vec::new();
-        let mut refusals: Vec<Lined> = Vec::new();
-        // The lines whose check refused them, made into refusals once all
-        // are checked.
-        let mut refused: Vec<(usize, PutError)> = Vec::new();
+        // `refused` holds the lines whose check refused them, made into
+        // refusals once all are checked.
+        let (mut refusals, mut refused) = (Vec::new(), Vec::new());
         let (mut crossings, mut through) = (Vec::new(), Vec::new());
         // Each line checked and the mount it writes through, if any.
         let mut boards: Vec<(usize, Option<LogicalPath>)> = Vec::new();
@@ -368,8 +367,9 @@ impl Board {
             let shown = line.shown.clone();
             let (item, board) = match self.check_line(lock, view, schemas, &line) {
                 Ok(Some(Step::Write(prepared))) if line.strict && !prepared.warnings.is_empty() => {
+                    // The warning's texts are masked already.
                     let error = PutError::Strict(Box::new(prepared.warnings[0].clone()));
-                    refusals.push(Lined::new(number, error.code(), &error, error.fields()));
+                    refused.push((number, error));
                     continue;
                 }
                 Ok(item) => (item, None),

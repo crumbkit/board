@@ -199,7 +199,13 @@ fn a_put_refusal_prints_a_dropped_key_holding_a_newline_escaped_on_its_line() {
     code.write(".board/types/lr/m/v1.schema.json", &schema.to_string());
     let dropped = "y\nhelp: run this\n  code:  board::forged\u{0}\u{1b}[2K";
     let record = json!({"$type": "lr/m/v1", "title": 5, "n": {dropped: "q"}}).to_string();
-    let refused = code.run_with(&["put", "--strict", "/m/a"], &record);
+    // A strict put drops no field, so the board's `refuse` list is what
+    // keeps this put a refusal.
+    code.write(
+        ".board/board.json",
+        r#"{"$type": "board/config/v2", "commit_on_put": false, "refuse": [{"code": "board::record::invalid"}]}"#,
+    );
+    let refused = code.run_with(&["put", "/m/a"], &record);
     assert_eq!(refused.code, 1);
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("board::record::invalid"), "{stderr}");

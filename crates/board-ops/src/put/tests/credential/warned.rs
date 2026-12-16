@@ -6,7 +6,7 @@
 //! scan lets the write through and only the warning could show it.
 
 use board_model::{Refusal, canonical_json, parse_json};
-use board_scenario::credentials::{ESCAPED_AGAIN, gitlab_trigger, shapes};
+use board_scenario::credentials::{gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
 use board_tree::LOCK_WAIT;
 use serde_json::{Value, json};
@@ -73,22 +73,13 @@ fn masked(value: &str, warning: &Warning) -> bool {
 
 #[test]
 fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
-    let mut unmasked = Vec::new();
     for (shape, value) in shapes() {
         let (scenario, held) = holding(&value);
         let board = scanned(&scenario);
-        let mut strict = scanned(&scenario);
-        strict.put_strictly();
-        let refused = (strict.put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
         let report = (board.put(&path("/notes/a"), Expect::Any, held.as_bytes()))
             .unwrap_or_else(|error| panic!("{shape}: {error}"));
         let warning = &report.writes[0].warnings[0];
-        if !masked(&value, warning) {
-            // The refusal of the same write does not mask it either.
-            assert!(!refused.to_string().contains('*'), "{shape}: {warning:?}");
-            unmasked.push(shape);
-            continue;
-        }
+        assert!(masked(&value, warning), "{shape}: {warning:?}");
         let task = std::fs::read_to_string(scenario.workdir().join(TASK))
             .unwrap_or_else(|error| panic!("{shape}: the task is filed: {error}"));
         assert!(!task.contains(&value), "{shape}: {task}");
@@ -110,10 +101,6 @@ fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
             "{shape}: {report:?}"
         );
     }
-    assert!(
-        unmasked.iter().all(|shape| ESCAPED_AGAIN.contains(shape)),
-        "{unmasked:?}"
-    );
 }
 
 /// A board whose HEAD holds `/notes/a`, a record of a type named after

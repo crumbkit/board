@@ -204,7 +204,7 @@ impl Board {
     /// lists the record by its path in the mounted board.
     pub(crate) fn warned(
         &self,
-        error: PutError,
+        mut error: PutError,
         file: &str,
         record_type: Option<RecordType>,
     ) -> Result<Warning, PutError> {
@@ -216,6 +216,9 @@ impl Board {
         {
             return Err(error);
         }
+        // Each fault is masked as the record holds it, before an escape can
+        // join a credential to the character before it.
+        self.shown_faults(error.record_error_mut());
         let Some(through) = &self.writing.through else {
             return Ok(self.warning(&error, record_type, None));
         };
@@ -223,7 +226,8 @@ impl Board {
         Ok(self.warning(&through.shown(error), record_type, Some((through, listed))))
     }
 
-    /// The warning in place of `error`, a refusal whose class warns, with
+    /// The warning in place of `error`, a refusal whose class warns and
+    /// whose schema faults [`Board::shown_faults`] has read, with
     /// each span gitleaks finds a credential in shown as `*`. A put through
     /// a mount gives `through`, and the message its task lists.
     fn warning(
@@ -255,6 +259,12 @@ impl Board {
             each(&mut warning.listed);
             each(&mut warning.refusal);
             credential::field_texts(&mut warning.fields, each);
+            // No later scan reads what a put that succeeds prints, as one
+            // reads a refusal's, so each fault's printed texts are read.
+            for fault in &mut warning.fields.faults {
+                each(&mut fault.pointer);
+                each(&mut fault.fix);
+            }
             if let Some(task) = &mut shown_task {
                 each(task);
             }
@@ -561,10 +571,13 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
         let mut text = render_frontmatter(&new_task(first), "");
         let _ = write!(text, "\n{LIST_START} `{}`.\n\n", first.code);
         text.push_str(&entries(listed, &BTreeSet::new(), "\n"));
-        let hint = first.code.hint(&Fields {
-            path: None,
-            ..first.fields.clone()
-        });
+        // For several faults the code's own hint says what lists them.
+        let mut fields = first.fields.clone();
+        if fields.faults.len() > 1 {
+            fields = Fields::default();
+        }
+        fields.path = None;
+        let hint = first.code.hint(&fields);
         let _ = writeln!(text, "\n{LIST_FIX}{}. {LIST_CLOSE}", escaped(&hint));
         return Some(text);
     };

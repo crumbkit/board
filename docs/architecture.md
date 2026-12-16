@@ -253,7 +253,7 @@ order, then one commit.
 
 The report is `board/put-report/v3`, whose `data` holds `writes`, each with its Location, display
 path, `previous` blob (null for a new file), `blob` and `warnings` (each
-with `code`, `message`, `fields`, `pointer` and the `task` it filed, then
+with `code`, `message`, `faults` when its schema refuses it, `fields`, `pointer` and the `task` it filed, then
 what `check` finds wrong with the written record); and `commit` (null when
 none was made).
 

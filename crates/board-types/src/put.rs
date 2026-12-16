@@ -54,15 +54,27 @@ pub struct Write {
 
 /// What a check found wrong with a written file: its code, what failed,
 /// the JSON pointers of the fields that failed and the first of them or
-/// `null`, and the path of the task the write filed or extended, or `null`
-/// when it filed none.
+/// `null`, each place the record fails its schema, and the path of the task
+/// the write filed or extended, or `null` when it filed none. The message
+/// states the first fault and counts the rest, which may be more than
+/// `faults` lists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WriteWarning {
     pub code: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faults: Vec<Fault>,
     pub fields: Vec<String>,
     pub message: String,
     pub pointer: Option<String>,
     pub task: Option<String>,
+}
+
+/// One place a record fails its schema: the JSON pointer of the value at
+/// fault, and what to do about it, as a refusal's `fields.faults` gives them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fault {
+    pub fix: String,
+    pub pointer: String,
 }
 
 /// A field a put dropped: the logical path of the record, the field's JSON

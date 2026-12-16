@@ -6,7 +6,7 @@
 //! gitleaks cannot scan at all, the put is refused as unscanned.
 
 use board_model::{canonical_json, parse_json};
-use board_scenario::credentials::{ESCAPED_AGAIN, gitlab_trigger, shapes};
+use board_scenario::credentials::{gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
@@ -37,9 +37,6 @@ fn holding(value: &str) -> (Scenario, String) {
 #[test]
 fn a_put_warning_on_stderr_in_json_and_for_a_batch_line_shows_each_credential_shape_as_a_star() {
     for (shape, value) in shapes() {
-        if ESCAPED_AGAIN.contains(&shape) {
-            continue;
-        }
         let (scenario, held) = holding(&value);
         let line = json!({"path": "/notes/a", "record": parse_json(held.as_bytes()).unwrap()})
             .to_string()
@@ -322,6 +319,7 @@ fn a_warning_whose_scan_exits_wrongly_shows_each_text_as_a_star_and_the_put_stil
                     report["data"]["writes"][0]["warnings"],
                     json!([{
                         "code": "board::record::invalid",
+                        "faults": [{"fix": "*", "pointer": "*"}],
                         "fields": ["*"],
                         "message": "*",
                         "pointer": "*",

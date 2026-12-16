@@ -209,14 +209,23 @@ impl RecordError {
     /// The first fault on one line, cut to 200 characters, as the index
     /// records why a record is degraded.
     pub fn reason(&self) -> String {
-        let reason = match self {
+        faults::cut(&self.first().0, MAX_REASON)
+    }
+
+    /// The first fault on one line, whole, and how many more the record
+    /// has: one fewer than the count [`RecordError::lines`] starts with,
+    /// whether or not that refusal lists them all.
+    pub fn first(&self) -> (String, usize) {
+        match self {
             Self::Invalid { faults, .. } => match faults.listed.first() {
-                Some(first) => format!("fails its schema {}", first.line()),
-                None => self.to_string(),
+                Some(first) => (
+                    format!("fails its schema {}", first.line()),
+                    faults.total - 1,
+                ),
+                None => (self.to_string(), 0),
             },
-            Self::MalformedReference { .. } => self.to_string(),
-        };
-        faults::cut(&reason, MAX_REASON)
+            Self::MalformedReference { .. } => (self.to_string(), 0),
+        }
     }
 
     /// The message as a first line and the lines that follow it, each

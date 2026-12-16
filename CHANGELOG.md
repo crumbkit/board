@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- A record or a plugin call that fails its schema is refused with every
+- A refusal of a record or a plugin call that fails its schema, such as
+  that of `board put --strict`, lists every
   fault at once, up to 8 in pointer order, each with what to do about it,
   then the smallest input the schema admits, within 1,500 characters.
   Board drops whole lines to fit and never cuts one, so a quoted value is
@@ -50,8 +51,8 @@
   name and forges no fault, `help:` or `code:` line. `$type` and
   descriptions in its sentence escape each control and format character,
   and values print as JSON. When `board
-  put` drops fields before a check that refuses in several lines, its note
-  is a line of its own, and the `smallest input:` line stays JSON. Every
+  put` drops fields before a check that the board's `refuse` list keeps a
+  refusal, its note is a line of its own, and the `smallest input:` line stays JSON. Every
   other refusal prints its message on one line with each control character
   escaped, as 0.2.0 did, so no text from a record, an input, a query or a
   plugin's failure starts a line of its own.
@@ -84,8 +85,8 @@
   backslash, as Rust's debug format writes one, and the rest of the line
   doubles each backslash right before an escaped control character, so
   `\` and a NUL print `\\\0` and a key after them is masked there too.
-  A refusal runs gitleaks no more often than 0.2.0 did: a put whose
-  record fails its schema 4 times, `put --batch` 4 times, or 5 when a
+  A refusal runs gitleaks no more often than 0.2.0 did: `put --strict`
+  of a record that fails its schema 4 times, `put --strict --batch` 4 times, or 5 when a
   key is in a property name, and `plugin run` of a refused output once,
   or twice when a key is in a property name, since the scan of a
   plugin's refused input or output reads its faults and its text in one
@@ -136,8 +137,19 @@
   line does, such as `\u{1b}` for ESC and `\u{202e}` for U+202E, in
   `-h`, `--help` and `board commands list`, and the stdin example writes
   them as JSON `\u` escapes, such as `\u202e`, so it stays JSON and no
-  text from a plugin's schema can move the cursor, set the terminal's
+  text in the example can move the cursor, set the terminal's
   title or reorder the line.
+- A warning of a put whose record fails its schema in several places is
+  one line, as is the entry copied from it into the task: it states the
+  first fault and counts the others, as the refusal of `put --strict`
+  counts them, and never prints a smallest input. In `board --json put` a
+  warning gains `faults`, each with its `pointer` and `fix`, up to 8 in
+  pointer order, and its `fields` lists the pointer of each. Each fault is
+  masked as the record holds it before the warning is written, so a key
+  after a NUL in a property name, or one that gitleaks finds only after
+  its property's name, prints in no warning, report or task. A warned put
+  runs gitleaks 3 times, or 4 when a fault holds a key, and a batch runs
+  it 2 times for each warned line, or 3, and once for its writes.
 - A put at `/.board/board` refuses with `board::config::invalid` unless the
   record is a configuration Board reads, whatever its `$type`. Board 0.2.0
   let a record of a user type that its schema admits replace
@@ -207,8 +219,10 @@
   lines that read as Board's own or clear the warning off a terminal. The
   task a warned put files writes each such character as its escape too, in
   each entry and in its "To fix each" line, so each entry stays on one line
-  and a later warned put adds only its own entry. The
-  warning in `--json` output is unchanged. A warned
+  and a later warned put adds only its own entry. In
+  `--json` output the message of a warning escapes a property's name and
+  keeps the other texts as they are, and a pointer is as the record holds
+  it. A warned
   put files no task over a file at the task's path that is not a task. A
   warned put only appends to its task: it adds one entry line for each path
   the task does not list yet, at the end of the task or above a code fence

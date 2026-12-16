@@ -278,7 +278,7 @@ fn generic(code: Code) -> &'static str {
             "add the type's schema at `.board/types/<namespace>/<kind>/v<n>.schema.json`, or fix `$type`"
         }
         Code::RecordInvalid => {
-            "change the record to satisfy its schema in `.board/types/`; a refused `board put` lists each field that fails and the smallest input the schema admits"
+            "change the record to satisfy its schema in `.board/types/`; `board put --strict` with this record lists each field that fails and a minimal valid example"
         }
         Code::RecordNotARecord => {
             "only a record is put without `--file`, and nothing is put beneath a file; `board get <path>` prints any file's bytes, and `board ls <path>` shows what is there"

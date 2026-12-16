@@ -98,11 +98,15 @@ pub(super) fn said_lines(refused: &Refused) -> Option<(String, Vec<String>)> {
 }
 
 /// What is wrong with a record Board writes with a warning, after "the
-/// record" or its path: the fault as [`said`] states it, with no word that
-/// says the record was refused.
+/// record" or its path, on one line, with no word that says the record was
+/// refused: the fault as [`said`] states it, or of several faults the
+/// first and how many more there are.
 pub(super) fn stated(refused: &Refused) -> String {
     match refused {
-        Refused::Fault(Fault::Record(error)) => format!(" {error}"),
+        Refused::Fault(Fault::Record(error)) => {
+            let (first, more) = error.first();
+            format!(" {first}{}", counted(more))
+        }
         Refused::Fault(Fault::Code(Code::RecordBadType)) => {
             ": its $type is not of the form <namespace>/<kind>/v<n>".to_owned()
         }
@@ -110,6 +114,17 @@ pub(super) fn stated(refused: &Refused) -> String {
         Refused::AfterDrops { refused, notes } => lost(stated(refused), notes),
         _ => format!(": {refused}"),
     }
+}
+
+/// What a warning says after the fault it states when the record has
+/// `more` faults, and which command lists them; empty when it has none.
+fn counted(more: usize) -> String {
+    let faults = match more {
+        0 => return String::new(),
+        1 => "1 more fault".to_owned(),
+        _ => format!("{more} more faults"),
+    };
+    format!(" ({faults}; run \"board put --strict\" with this record to list them all)")
 }
 
 /// `said`, what a refused record is, then what it lost or kept before its
