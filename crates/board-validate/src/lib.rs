@@ -1,5 +1,5 @@
 //! JSON Schema validation of records against schemas from the tree
-//! (docs/architecture.md, Records; Typed references). Schemas from a mounted
+//! (docs/architecture/records/typed-references.md). Schemas from a mounted
 //! board are untrusted: patterns run on a linear-time engine and no `$ref`
 //! is ever fetched.
 

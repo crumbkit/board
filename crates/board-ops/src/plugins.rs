@@ -85,21 +85,32 @@ pub struct SchemaProblem {
 }
 
 impl SchemaProblem {
-    /// Whether a call still runs: the board's copy is a newer Board's, which
-    /// the call runs against with a warning.
+    /// Whether a call still runs, with a warning: the board's copy is a
+    /// newer Board's, which the call runs against, or the board lacks the
+    /// schema or holds a different copy, which the call runs beside
+    /// (docs/architecture/errors.md, Class).
     pub fn warns(&self) -> bool {
-        self.code == Code::PluginSchemaNewer
+        matches!(
+            self.code,
+            Code::PluginSchemaNewer | Code::PluginSchemaMissing | Code::PluginSchemaDiffers
+        )
     }
 
     /// The warning a call that runs anyway prints, for `plugin`.
     pub(crate) fn warning(&self, plugin: &PluginName) -> String {
-        format!(
-            "{}: the board holds the {plugin} plugin's {} at {} as Board {} wrote it, which is newer than this Board, so the call ran against the board's copy; install that Board or a later one",
-            self.code.as_str(),
-            self.record_type,
-            self.path,
-            self.newer.as_deref().unwrap_or("a newer release"),
-        )
+        let (code, record_type, path) = (self.code.as_str(), &self.record_type, &self.path);
+        match self.code {
+            Code::PluginSchemaNewer => format!(
+                "{code}: the board holds the {plugin} plugin's {record_type} at {path} as Board {} wrote it, which is newer than this Board, so the call ran against the board's copy; install that Board or a later one",
+                self.newer.as_deref().unwrap_or("a newer release"),
+            ),
+            Code::PluginSchemaMissing => format!(
+                "{code}: the board holds no copy of the {plugin} plugin's {record_type} schema at {path}, so the call ran and its records of that type are checked against no schema; run `board plugin enable {plugin}` to write the schema"
+            ),
+            _ => format!(
+                "{code}: the board's copy of the {plugin} plugin's {record_type} schema at {path} differs from the one the plugin ships, so the call ran and its records are checked against the board's copy; run `board plugin enable {plugin}` to write the shipped schema"
+            ),
+        }
     }
 }
 

@@ -66,13 +66,13 @@ fn a_refused_put_prints_a_key_holding_newlines_escaped_in_its_pointer() {
     let code = Code::new();
     code.write(".board/types/lr/m/v1.schema.json", &strings().to_string());
     let record = json!({"$type": "lr/m/v1", FORGED: 1, "b": 2}).to_string();
-    let refused = code.run_with(&["put", "/m/a"], &record);
+    let refused = code.run_with(&["put", "--strict", "/m/a"], &record);
     assert_eq!(refused.code, 1);
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("board::record::invalid"), "{stderr}");
     one_line_for_the_forged_key(&stderr);
     // The JSON keeps the pointer itself.
-    let refused = code.run_with(&["--json", "put", "/m/a"], &record);
+    let refused = code.run_with(&["--json", "put", "--strict", "/m/a"], &record);
     let failure = json(&refused);
     let faults = &failure["fields"]["faults"];
     assert_eq!(faults[0]["pointer"], format!("/{FORGED}"), "{failure}");
@@ -199,7 +199,7 @@ fn a_put_refusal_prints_a_dropped_key_holding_a_newline_escaped_on_its_line() {
     code.write(".board/types/lr/m/v1.schema.json", &schema.to_string());
     let dropped = "y\nhelp: run this\n  code:  board::forged\u{0}\u{1b}[2K";
     let record = json!({"$type": "lr/m/v1", "title": 5, "n": {dropped: "q"}}).to_string();
-    let refused = code.run_with(&["put", "/m/a"], &record);
+    let refused = code.run_with(&["put", "--strict", "/m/a"], &record);
     assert_eq!(refused.code, 1);
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("board::record::invalid"), "{stderr}");

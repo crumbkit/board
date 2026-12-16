@@ -738,7 +738,8 @@ fn open_returns_the_change_a_question_blocks_and_the_work_in_words() {
 }
 
 #[test]
-fn a_decision_whose_ref_names_a_check_after_a_path_that_exists_checks_clean_and_its_twin_dangles() {
+fn a_decision_whose_ref_names_a_check_after_a_path_that_exists_checks_clean_its_twin_dangles_and_a_bare_one_is_refused_strictly()
+ {
     let board = board();
     board.write("changes/x.json", &open(&json!({})));
     let waiver = |change: &str| {
@@ -767,7 +768,7 @@ fn a_decision_whose_ref_names_a_check_after_a_path_that_exists_checks_clean_and_
     for fragment in ["#design-conformance", "/#design-conformance"] {
         let by = json!({"person": "pat"});
         let refused = board.run_with(
-            &["put", "/projects/a/decisions/bare"],
+            &["put", "--strict", "/projects/a/decisions/bare"],
             &decision(&json!({"by": by, "refs": [fragment]})),
         );
         assert_ne!(refused.code, 0, "{fragment}");
@@ -1136,12 +1137,16 @@ fn put_drops_a_decisions_summary_with_a_warning_and_strict_refuses_it() {
 }
 
 #[test]
-fn put_refuses_a_misspelt_field_whose_right_spelling_the_record_lacks() {
+fn put_warns_of_a_misspelt_field_whose_right_spelling_the_record_lacks() {
     let board = board();
     let decision = decision(&json!({"alternative": ["Wait."]}));
     let output = board.run_with(&["put", "/projects/a/decisions/d"], &decision);
-    assert_eq!(output.code, 1, "{}", text(&output.stderr));
+    assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let stderr = text(&output.stderr);
+    assert!(
+        stderr.starts_with("warning: board::record::invalid: "),
+        "{stderr}"
+    );
     assert!(
         stderr.contains("board put kept /alternative, which its type does not name, since it is one edit from /alternatives, which the record lacks; rename it"),
         "{stderr}"

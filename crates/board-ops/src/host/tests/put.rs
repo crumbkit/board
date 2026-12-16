@@ -34,6 +34,12 @@ fn note(path: &str, title: Option<&str>) -> Value {
     json!({"path": path, "record": record})
 }
 
+/// `line` made strict, so a check that would only warn refuses it.
+fn strict(mut line: Value) -> Value {
+    line["strict"] = json!(true);
+    line
+}
+
 /// `line` with `expect` set.
 fn expecting(mut line: Value, expect: &str) -> Value {
     line["expect"] = json!(expect);
@@ -130,8 +136,8 @@ fn twins(blob: &str) -> Vec<Twin> {
     let stale = || vec!["board::put::stale"];
     vec![
         Twin {
-            case: "the schema refuses a note without a title",
-            refused: vec![note("/notes/a", None)],
+            case: "the schema refuses a strict note without a title",
+            refused: vec![strict(note("/notes/a", None))],
             codes: vec!["board::record::invalid"],
             admitted: vec![titled("/notes/a")],
         },
@@ -155,7 +161,7 @@ fn twins(blob: &str) -> Vec<Twin> {
         },
         Twin {
             case: "one refused line refuses the batch",
-            refused: vec![titled("/notes/a"), note("/notes/b", None)],
+            refused: vec![titled("/notes/a"), strict(note("/notes/b", None))],
             codes: vec!["board::record::invalid"],
             admitted: vec![titled("/notes/a"), titled("/notes/b")],
         },
@@ -269,7 +275,7 @@ fn a_built_ins_put_drops_no_field_its_type_does_not_name_though_the_command_line
     );
     let mut extra = note("/notes/a", Some("t"));
     extra["record"]["summary"] = json!("s");
-    let refusal = hosted_by_a_dropping_board(&scenario, &[extra]).unwrap_err();
+    let refusal = hosted_by_a_dropping_board(&scenario, &[strict(extra)]).unwrap_err();
     assert_eq!(line_codes(&refusal), ["board::record::invalid"]);
     assert!(!exists(&scenario, "notes/a.json"));
     let admitted = note("/notes/a", Some("t"));

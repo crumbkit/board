@@ -174,6 +174,24 @@ pub(crate) enum Note {
     Always(String),
 }
 
+impl Note {
+    /// A [`Note::Always`] that reads `warning: ` and `text`, escaped by
+    /// [`warning_line`].
+    pub(crate) fn warning(text: &str) -> Self {
+        Self::Always(warning_line(text))
+    }
+}
+
+/// `warning: ` and `text` as one line, with each character that could
+/// break the line, move the cursor or hide what it says written as its
+/// escape, such as `\n` for a line feed, as a refusal prints them. A
+/// warning's text can quote a key from a record someone else wrote, so
+/// it cannot add lines that read as Board's own `help:` or `code:` lines,
+/// or clear the warning off a terminal.
+pub(crate) fn warning_line(text: &str) -> String {
+    format!("warning: {}", board_model::escaped(text))
+}
+
 /// A result that carries crumbkit's note.
 pub(crate) trait Noted: Rows {
     fn noted(self, text: String) -> Self;

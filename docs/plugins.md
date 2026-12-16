@@ -175,8 +175,9 @@ Then Board:
    holding `output`, or `board/error/v1` holding `code`, `message`, typed
    `fields` and an optional `hint`;
 6. validates `output` against `outputSchema` and prints it: as JSON in text
-   mode, and with `--json` as `data` `{plugin, capability, output}` of a
-   `board/call-report/v2`.
+   mode, and with `--json` as `data` `{plugin, capability, output, warnings}`
+   of a `board/call-report/v2`. `warnings` lists each warning the call also
+   prints on stderr, such as one for a write its `board.put` made.
 
 A plugin exits 0 with a result, or 1 with an error whose code is
 `<plugin>::<area>::<reason>`, starting with its own name. Board reports that

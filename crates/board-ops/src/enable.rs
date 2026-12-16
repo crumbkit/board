@@ -157,7 +157,7 @@ impl Board {
             _ => message,
         };
         let put = self
-            .write_all(lock, &prepared, &removed, &message)
+            .write_all(lock, &mut prepared, &removed, &message)
             .map_err(|failure| match failure {
                 Failure::Error(error) => EnableError::Put(error),
                 Failure::Lines(_) => EnableError::Changed { name: name.clone() },

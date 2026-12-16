@@ -83,7 +83,7 @@ fn refused_put_finishes(mut schema: Value) {
         board_with(
             scenario.workdir(),
             None,
-            &["put", "/f/a"],
+            &["put", "--strict", "/f/a"],
             record.as_bytes(),
         )
     });

@@ -140,10 +140,11 @@ def go(input):
 }
 
 #[test]
-fn a_rendered_record_its_schema_refuses_writes_nothing_and_its_valid_twin_writes() {
+fn a_rendered_record_its_schema_refuses_writes_nothing_under_a_strict_put_and_its_valid_twin_writes()
+ {
     let source = "\
 def go(input):
-    board.put('/notes/a.md', {'$type': 'sample/note/v1', 'printed': input['printed']}, text = '# A\\n')
+    board.put('/notes/a.md', {'$type': 'sample/note/v1', 'printed': input['printed']}, text = '# A\\n', strict = True)
     return {}
 ";
     let code = md(source);

@@ -5,6 +5,9 @@
 use std::ffi::OsString;
 use std::path::Path;
 
+use board_scenario::credentials::{
+    ALPHANUMERIC, LETTERS, above, aws as aws_key, drawn, generic_key, github as github_token,
+};
 use board_scenario::{Item, Scenario};
 use serde_json::Value;
 
@@ -48,16 +51,7 @@ pub(crate) fn unshown_reason(output: &crate::report::Output) -> Option<String> {
 
 /// A GitHub token that gitleaks flags, made for this run.
 fn secret() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut token = "ghp_".to_owned();
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    for round in 0..36_u64 {
-        hasher.write_u64(round);
-        let index = usize::try_from(hasher.finish() % 62).unwrap();
-        token.push(char::from(alphabet[index]));
-    }
-    token
+    board_scenario::credentials::github()
 }
 
 /// The absolute path of the real gitleaks on the PATH these tests run
@@ -470,9 +464,9 @@ fn a_put_refusal_whose_token_straddles_its_budget_prints_no_part_of_it_and_its_s
         let record = record.to_string();
         for json in [false, true] {
             let arguments: &[&str] = if json {
-                &["--json", "put", "/tasks/w"]
+                &["--json", "put", "--strict", "/tasks/w"]
             } else {
-                &["put", "/tasks/w"]
+                &["put", "--strict", "/tasks/w"]
             };
             let ran = scanned(
                 scenario.workdir(),
@@ -537,70 +531,10 @@ fn a_plugin_input_refusal_whose_token_straddles_its_budget_prints_no_part_of_it_
     }
 }
 
-/// `count` characters drawn from `alphabet`, made for this run.
-fn random(alphabet: &[u8], count: u64) -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    let size = u64::try_from(alphabet.len()).unwrap();
-    (0..count)
-        .map(|round| {
-            hasher.write_u64(round);
-            char::from(alphabet[usize::try_from(hasher.finish() % size).unwrap()])
-        })
-        .collect()
-}
-
-/// An AWS access key that gitleaks's aws-access-token rule flags, made for
-/// this run. The rule drops a key whose entropy is 3 or less, which about
-/// one random key in 5,000 has, so such a key is drawn again.
-fn aws_key() -> String {
-    loop {
-        let key = format!("AKIA{}", random(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 16));
-        if entropy(&key) > 3.0 {
-            return key;
-        }
-    }
-}
-
-/// The Shannon entropy of `text` in bits per character, as gitleaks
-/// computes it over a rule's match: each character's share of the text.
-fn entropy(text: &str) -> f64 {
-    let mut counts = std::collections::BTreeMap::<char, u32>::new();
-    text.chars()
-        .for_each(|c| *counts.entry(c).or_default() += 1);
-    let total = f64::from(u32::try_from(text.chars().count()).unwrap());
-    counts
-        .values()
-        .map(|&count| {
-            let share = f64::from(count) / total;
-            -share * share.log2()
-        })
-        .sum()
-}
-
-/// gitleaks's aws-access-token rule drops a key whose entropy is 3 or
-/// less, such as `AKIAKEAMIDJ6BQDDAAAI` at 2.97, so every key `aws_key`
-/// draws is above 3.
-#[test]
-fn every_drawn_aws_key_has_the_entropy_gitleaks_flags() {
-    assert!(entropy("AKIAKEAMIDJ6BQDDAAAI") <= 3.0);
-    assert!(entropy("AKIALVBYNKBKKZKZKLLL") <= 3.0);
-    for _ in 0..100_000 {
-        let key = aws_key();
-        assert!(entropy(&key) > 3.0, "{key} has entropy {}", entropy(&key));
-    }
-}
-
 /// A value that gitleaks's generic-api-key rule flags after a word such
-/// as `api_key`, and not alone, made for this run. Letters and digits
-/// alternate, because the rule drops a value that holds one of its
-/// stopwords, such as `vpn`, and no stopword is a letter apart.
+/// as `api_key`, and not alone, made for this run.
 fn api_key() -> String {
-    let letters = random(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 16);
-    let digits = random(b"0123456789", 16);
-    (letters.chars().zip(digits.chars()))
-        .flat_map(|(letter, digit)| [letter, digit])
-        .collect()
+    generic_key(32, LETTERS)
 }
 
 /// Runs `board <arguments>` with `stdin`, scanning with the real
@@ -665,9 +599,9 @@ fn a_refused_value_whose_key_follows_an_escaped_newline_or_tab_prints_no_key_and
     .to_string();
     for json in [false, true] {
         let arguments: &[&str] = if json {
-            &["--json", "put", "/tasks/w"]
+            &["--json", "put", "--strict", "/tasks/w"]
         } else {
-            &["put", "/tasks/w"]
+            &["put", "--strict", "/tasks/w"]
         };
         let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
         assert_ne!(code, 0, "{stdout}{stderr}");
@@ -715,7 +649,8 @@ fn a_put_whose_api_key_field_refuses_a_key_prints_no_key_in_any_json_field_alone
         Item::File(&keyed_schema().to_string()),
     );
     let record = serde_json::json!({"$type": "lr/keyed/v1", "api_key": key}).to_string();
-    let (code, stdout, stderr) = scanned_run(&scenario, &["--json", "put", "/k/a"], &record);
+    let (code, stdout, stderr) =
+        scanned_run(&scenario, &["--json", "put", "--strict", "/k/a"], &record);
     assert_ne!(code, 0, "{stdout}{stderr}");
     assert!(stdout.contains("board::record::invalid"), "{stdout}");
     assert!(
@@ -724,7 +659,8 @@ fn a_put_whose_api_key_field_refuses_a_key_prints_no_key_in_any_json_field_alone
     );
     json_holds_faults_and_no(&stdout, &key, "put");
     let batch = format!("{{\"path\": \"/k/b\", \"record\": {record}}}\n");
-    let (code, stdout, stderr) = scanned_run(&scenario, &["--json", "put", "--batch"], &batch);
+    let (code, stdout, stderr) =
+        scanned_run(&scenario, &["--json", "put", "--strict", "--batch"], &batch);
     assert_ne!(code, 0, "{stdout}{stderr}");
     assert!(
         !format!("{stdout}{stderr}").contains(&key),
@@ -849,9 +785,9 @@ fn a_key_after_any_json_escape_is_masked_in_a_refusal_and_refuses_a_put() {
     let record = Value::Object(record).to_string();
     for json in [false, true] {
         let arguments: &[&str] = if json {
-            &["--json", "put", "/tasks/w"]
+            &["--json", "put", "--strict", "/tasks/w"]
         } else {
-            &["put", "/tasks/w"]
+            &["put", "--strict", "/tasks/w"]
         };
         let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
         let shown = format!("{stdout}{stderr}");
@@ -889,15 +825,6 @@ fn a_key_after_any_json_escape_is_masked_in_a_refusal_and_refuses_a_put() {
     assert_eq!(code, 0, "{stderr}");
 }
 
-/// A GitHub token that gitleaks's github-pat rule flags, made for this run.
-fn github_token() -> String {
-    let tail = random(
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-        36,
-    );
-    format!("{}{tail}", ["gh", "p_"].concat())
-}
-
 /// `text` as `\uXXXX` escapes with each backslash doubled, as a JSON
 /// string holds an escape written out: `\\u0067`.
 fn doubled_escapes(text: &str) -> String {
@@ -925,9 +852,9 @@ fn a_token_written_as_doubled_u_escapes_is_masked_in_a_refusal() {
     let record = serde_json::json!({"$type": "lr/wide/v1", "a0": value}).to_string();
     for json in [false, true] {
         let arguments: &[&str] = if json {
-            &["--json", "put", "/tasks/w"]
+            &["--json", "put", "--strict", "/tasks/w"]
         } else {
-            &["put", "/tasks/w"]
+            &["put", "--strict", "/tasks/w"]
         };
         let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
         let shown = format!("{stdout}{stderr}");
@@ -1002,9 +929,9 @@ fn a_token_with_only_some_characters_written_as_doubled_u_escapes_is_masked_in_a
     .to_string();
     for json in [false, true] {
         let arguments: &[&str] = if json {
-            &["--json", "put", "/tasks/w"]
+            &["--json", "put", "--strict", "/tasks/w"]
         } else {
-            &["put", "/tasks/w"]
+            &["put", "--strict", "/tasks/w"]
         };
         let (code, stdout, stderr) = scanned_run(&scenario, arguments, &record);
         let shown = format!("{stdout}{stderr}");
@@ -1020,7 +947,7 @@ fn a_token_with_only_some_characters_written_as_doubled_u_escapes_is_masked_in_a
     // Its twin, a plain value written the same way, is quoted.
     let twin = format!("{}plainvalue", doubled_escapes("ab"));
     let record = serde_json::json!({"$type": "lr/wide/v1", "a0": twin}).to_string();
-    let (_, stdout, stderr) = scanned_run(&scenario, &["put", "/tasks/w"], &record);
+    let (_, stdout, stderr) = scanned_run(&scenario, &["put", "--strict", "/tasks/w"], &record);
     assert!(
         format!("{stdout}{stderr}").contains("plainvalue"),
         "{stdout}{stderr}"
@@ -1171,20 +1098,20 @@ const SWEPT: [char; 4] = ['\0', '\t', '\n', '\r'];
 /// A Slack bot token that gitleaks's slack-bot-token rule flags, made for
 /// this run.
 fn slack_token() -> String {
-    let digits = b"0123456789";
-    let tail = random(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 24);
-    let (first, second) = (random(digits, 11), random(digits, 12));
-    format!("{}-{first}-{second}-{tail}", ["xo", "xb"].concat())
+    let digits = "0123456789";
+    above(3.0, || {
+        let (first, second) = (drawn(digits, 11), drawn(digits, 12));
+        let tail = drawn(LETTERS, 24);
+        format!("{}-{first}-{second}-{tail}", ["xo", "xb"].concat())
+    })
 }
 
 /// A GitLab token that gitleaks's gitlab-pat rule flags, made for this
 /// run.
 fn gitlab_token() -> String {
-    let tail = random(
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-        20,
-    );
-    format!("{}{tail}", ["gl", "pat-"].concat())
+    above(3.0, || {
+        format!("{}{}", ["gl", "pat-"].concat(), drawn(ALPHANUMERIC, 20))
+    })
 }
 
 /// For each kind of credential, the names an object holds: the credential
@@ -1451,7 +1378,7 @@ fn a_put_refused_in_eight_places_under_one_long_key_prints_and_scans_the_key_abo
     );
     let timed = |record: &str| {
         let started = std::time::Instant::now();
-        let ran = scanned_run(&scenario, &["--json", "put", "/k/a"], record);
+        let ran = scanned_run(&scenario, &["--json", "put", "--strict", "/k/a"], record);
         (started.elapsed(), ran)
     };
     let (one_took, (code, one_out, _)) = timed(&one);
@@ -1481,6 +1408,7 @@ fn a_put_refused_in_eight_places_under_one_long_key_prints_and_scans_the_key_abo
     );
 }
 
+mod called;
 mod controls;
 mod counts;
 mod described;
@@ -1491,3 +1419,4 @@ mod pointer;
 mod straddled;
 mod tilde;
 mod unscanned;
+mod warned;

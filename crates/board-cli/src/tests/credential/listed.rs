@@ -10,8 +10,9 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::{aws_key, random, swept_board, swept_run};
+use super::{aws_key, swept_board, swept_run};
 use board_scenario::Item;
+use board_scenario::credentials::stripe as stripe_key;
 
 /// Names that would read as another fault, a `help:` or `code:` line, or
 /// hide the text after them, printed raw.
@@ -89,13 +90,6 @@ fn a_listed_name_prints_quoted_and_escaped_and_forges_no_fault_help_or_code_line
             forges_nothing(&shown, name, &format!("{arguments:?} {name:?}"));
         }
     }
-}
-
-/// A Stripe key that gitleaks's stripe-access-token rule flags, made for
-/// this run.
-fn stripe_key() -> String {
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    format!("{}{}", ["sk", "_live_"].concat(), random(alphabet, 24))
 }
 
 /// `text` with each character written as a `\u` escape, as a property

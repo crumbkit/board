@@ -8,15 +8,9 @@
 
 use serde_json::Value;
 
-use super::{api_key, random, swept_board, swept_run};
+use super::{api_key, swept_board, swept_run};
 use board_scenario::Item;
-
-/// A Stripe key that gitleaks's stripe-access-token rule flags, made for
-/// this run.
-fn stripe_key() -> String {
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    format!("{}{}", ["sk", "_live_"].concat(), random(alphabet, 24))
-}
+use board_scenario::credentials::stripe as stripe_key;
 
 #[test]
 fn a_degraded_record_whose_property_name_holds_a_key_before_a_colon_shows_no_key_in_board_check() {

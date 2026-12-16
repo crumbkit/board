@@ -10,18 +10,9 @@
 use serde_json::{Value, json};
 
 use super::straddled::{installed, piped, shows_no_part};
-use super::{api_key, github_token, random, swept_run, uncommitted};
+use super::{api_key, github_token, swept_run, uncommitted};
+use board_scenario::credentials::stripe as stripe_key;
 use board_scenario::{Item, Scenario};
-
-/// A Stripe secret key that gitleaks's stripe-access-token rule flags
-/// when a space or a line end follows it, made for this run.
-fn stripe_key() -> String {
-    let tail = random(
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-        24,
-    );
-    format!("{}_live_{tail}", ["s", "k"].concat())
-}
 
 /// Where a schema puts the text a placeholder quotes.
 #[derive(Clone, Copy, Debug)]
@@ -101,8 +92,8 @@ fn printed_smallest(input: &Value, key: &str) -> Vec<(String, String)> {
     let record = json!({"$type": "lr/ph/v1"}).to_string();
     let mut printed = Vec::new();
     let runs: [(&[&str], &str); 4] = [
-        (&["put", "/n/a"], &record),
-        (&["--json", "put", "/n/a"], &record),
+        (&["put", "--strict", "/n/a"], &record),
+        (&["--json", "put", "--strict", "/n/a"], &record),
         (&["call", "ph.go"], "{}"),
         (&["--json", "call", "ph.go"], "{}"),
     ];

@@ -36,7 +36,8 @@ fn filled(example: &str) -> String {
 }
 
 #[test]
-fn the_skills_example_brief_and_report_are_accepted_and_the_report_without_patch_ids_is_refused() {
+fn the_skills_example_brief_and_report_are_accepted_and_the_report_without_patch_ids_is_refused_strictly()
+ {
     let repo = Repo::new();
     let put = |path: &str, record: &Value| {
         repo.run_reading(&["put", path], &[], record.to_string().as_bytes())
@@ -67,7 +68,11 @@ fn the_skills_example_brief_and_report_are_accepted_and_the_report_without_patch
     let mut without = report.clone();
     let removed = without.as_object_mut().unwrap().remove("patch_ids");
     assert!(removed.is_some(), "the example report holds patch_ids");
-    let refused = put("/reviews/without/report", &without);
+    let refused = repo.run_reading(
+        &["put", "--strict", "/reviews/without/report"],
+        &[],
+        without.to_string().as_bytes(),
+    );
     let stderr = text(&refused.stderr);
     assert_eq!(
         (refused.code, refused.error.as_deref()),

@@ -404,13 +404,14 @@ const CASES: [(&str, Case, Case); 15] = [
 fn every_refusal_without_a_process_has_the_same_code_built_in_or_installed() {
     for source in [Source::BuiltIn, Source::Process] {
         for (code, refused, admitted) in CASES {
-            // Board refreshes a built-in plugin's own schemas, so its call
-            // runs where an installed plugin's is refused.
+            // Board refreshes a built-in plugin's own schemas, and an
+            // installed plugin's call runs beside a schema the board lacks
+            // or holds otherwise, with a warning, so either call runs.
             let refreshed = [
                 "board::plugin::schema_missing",
                 "board::plugin::schema_differs",
             ];
-            if matches!(source, Source::BuiltIn) && refreshed.contains(&code) {
+            if refreshed.contains(&code) {
                 let report = refused.call(source).unwrap_or_else(|error| {
                     panic!("{source:?} {refused:?}: {}", error.refusal().message)
                 });

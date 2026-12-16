@@ -97,6 +97,21 @@ pub(super) fn said_lines(refused: &Refused) -> Option<(String, Vec<String>)> {
     }
 }
 
+/// What is wrong with a record Board writes with a warning, after "the
+/// record" or its path: the fault as [`said`] states it, with no word that
+/// says the record was refused.
+pub(super) fn stated(refused: &Refused) -> String {
+    match refused {
+        Refused::Fault(Fault::Record(error)) => format!(" {error}"),
+        Refused::Fault(Fault::Code(Code::RecordBadType)) => {
+            ": its $type is not of the form <namespace>/<kind>/v<n>".to_owned()
+        }
+        Refused::Fault(Fault::Code(code)) => format!(": it fails `{code}`"),
+        Refused::AfterDrops { refused, notes } => lost(stated(refused), notes),
+        _ => format!(": {refused}"),
+    }
+}
+
 /// `said`, what a refused record is, then what it lost or kept before its
 /// check, each note after "; ".
 fn lost(said: String, notes: &[String]) -> String {

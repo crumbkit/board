@@ -133,6 +133,35 @@ fn starred(text: &mut String) -> bool {
 }
 
 impl Board {
+    /// `lines`, warnings a command prints when it succeeds, each with every
+    /// span gitleaks finds a credential in shown as `*`, as a refusal shows
+    /// it: the command line masks only a failed run's output.
+    pub fn shown_warnings(&self, lines: &mut [String]) {
+        self.redacting(&mut |each| lines.iter_mut().for_each(&mut *each));
+    }
+
+    /// `report`, with each text its warnings show, beside the warnings a
+    /// write carries, with every span gitleaks finds a credential in shown
+    /// as `*`: why a write is degraded, and each referrer of a removed path
+    /// with where it names it.
+    pub(crate) fn shown_report(&self, mut report: crate::PutReport) -> crate::PutReport {
+        self.redacting(&mut |each| {
+            for written in &mut report.writes {
+                if let Some((_, detail)) = &mut written.degraded {
+                    each(&mut detail.reason);
+                    detail.pointer.iter_mut().for_each(&mut *each);
+                }
+            }
+            for named in &mut report.referenced_softly {
+                for referrer in &mut named.by {
+                    each(&mut referrer.path);
+                    referrer.at.iter_mut().for_each(&mut *each);
+                }
+            }
+        });
+        report
+    }
+
     /// Calls `visit` with a function to call on every text a refusal or
     /// report shows, then, once gitleaks has read them all with one
     /// process, calls it again to write each back as it is shown. Returns

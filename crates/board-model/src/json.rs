@@ -118,7 +118,7 @@ fn string_end(text: &[u8], start: usize) -> usize {
     text.len()
 }
 
-/// A document in canonical form (docs/architecture.md, Canonical form),
+/// A document in canonical form (docs/architecture/records/canonical.md),
 /// which only [`canonical_json`] makes: a store of bodies takes this type,
 /// so no other text can be stored as one.
 #[derive(Clone, Debug, PartialEq, Eq)]

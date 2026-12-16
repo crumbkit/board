@@ -5,7 +5,8 @@
 
 use serde_json::{Value, json};
 
-use super::{aws_key, random, swept_run, uncommitted};
+use super::{aws_key, swept_run, uncommitted};
+use board_scenario::credentials::stripe;
 use board_scenario::{Item, Scenario};
 
 /// A board that enables the installed plugin `helped`, whose capability
@@ -112,11 +113,8 @@ const HELP_SPELLINGS: [&str; 7] = ["-h", "--help", "-hh", "-h=x", "-hhh", "-h=",
 
 #[test]
 fn every_spelling_of_help_shows_no_key_from_an_example_and_its_twin_shows_the_value() {
-    let tail = random(
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-        24,
-    );
-    let example = format!("{}_live_{tail}", ["s", "k"].concat());
+    let example = stripe();
+    let tail = &example["sk_live_".len()..];
     let (scenario, data) = helped_board(&example, "plainfixed");
     let plugins = data.workdir().join("plugins");
     for flag in HELP_SPELLINGS {
@@ -127,8 +125,8 @@ fn every_spelling_of_help_shows_no_key_from_an_example_and_its_twin_shows_the_va
             stdout.contains("board call helped.flagged --key"),
             "{flag}: {stdout}"
         );
-        assert!(!stdout.contains(&tail), "{flag}: {stdout}");
-        assert!(!stderr.contains(&tail), "{flag}: {stderr}");
+        assert!(!stdout.contains(tail), "{flag}: {stdout}");
+        assert!(!stderr.contains(tail), "{flag}: {stderr}");
     }
     let (scenario, data) = helped_board("plainexample", "plainfixed");
     let plugins = data.workdir().join("plugins");

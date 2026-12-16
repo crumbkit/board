@@ -237,7 +237,7 @@ fn a_record_that_many_subschemas_refuse_costs_at_most_twice_mains_memory_whereve
         measured(
             scenario.workdir(),
             home.path(),
-            &["put", "/r"],
+            &["put", "--strict", "/r"],
             record.to_string().as_bytes(),
             1,
         )

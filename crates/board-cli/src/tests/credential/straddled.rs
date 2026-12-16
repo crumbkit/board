@@ -7,23 +7,23 @@
 
 use serde_json::{Value, json};
 
-use super::{github_token, random, swept_run, uncommitted};
+use super::{github_token, swept_run, uncommitted};
+use board_scenario::credentials::{ALPHANUMERIC, above, drawn};
 use board_scenario::{Item, Scenario};
 
 /// A Slack bot token that gitleaks's slack-bot-token rule flags, made for
 /// this run.
 fn slack_token() -> String {
-    let digits = b"0123456789";
-    let tail = random(
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-        24,
-    );
-    format!(
-        "{}-{}-{}-{tail}",
-        ["xo", "xb"].concat(),
-        random(digits, 12),
-        random(digits, 13)
-    )
+    let digits = "0123456789";
+    above(3.0, || {
+        format!(
+            "{}-{}-{}-{}",
+            ["xo", "xb"].concat(),
+            drawn(digits, 12),
+            drawn(digits, 13),
+            drawn(ALPHANUMERIC, 24)
+        )
+    })
 }
 
 /// Asserts that `shown` holds no 8 characters of `token` in a row.
@@ -125,15 +125,20 @@ fn a_token_that_straddles_a_placeholders_cut_prints_in_no_part_in_put_json_and_h
     let (scenario, data) = cut_board(&format!("{LEAD}{token} and more."));
     let plugins = data.workdir().join("plugins");
     let record = json!({"$type": "lr/cut/v1", "o": {}}).to_string();
-    let (code, stdout, stderr) = swept_run(&scenario, &plugins, &["put", "/n/a"], &record);
+    let (code, stdout, stderr) =
+        swept_run(&scenario, &plugins, &["put", "--strict", "/n/a"], &record);
     assert_eq!(code, 1, "{stdout}{stderr}");
     shows_no_part(&format!("{stdout}{stderr}"), &token, "put");
     assert!(
         stderr.contains(r#"smallest input: {"o":{"inner":"<*>"}}"#),
         "{stderr}"
     );
-    let (code, stdout, stderr) =
-        swept_run(&scenario, &plugins, &["--json", "put", "/n/a"], &record);
+    let (code, stdout, stderr) = swept_run(
+        &scenario,
+        &plugins,
+        &["--json", "put", "--strict", "/n/a"],
+        &record,
+    );
     assert_eq!(code, 1, "{stdout}{stderr}");
     shows_no_part(&format!("{stdout}{stderr}"), &token, "put --json");
     let document: Value = serde_json::from_str(stdout.trim()).unwrap();
@@ -152,7 +157,8 @@ fn a_long_description_without_a_token_prints_its_placeholder_cut_as_before() {
     let plugins = data.workdir().join("plugins");
     let cut: String = described.chars().take(79).chain(['…']).collect();
     let record = json!({"$type": "lr/cut/v1", "o": {}}).to_string();
-    let (code, stdout, stderr) = swept_run(&scenario, &plugins, &["put", "/n/a"], &record);
+    let (code, stdout, stderr) =
+        swept_run(&scenario, &plugins, &["put", "--strict", "/n/a"], &record);
     assert_eq!(code, 1, "{stdout}{stderr}");
     assert!(stderr.contains(&format!("\"<{cut}>\"")), "{stderr}");
     let (code, help, _) = swept_run(&scenario, &plugins, &["call", "cut.go", "-h"], "");

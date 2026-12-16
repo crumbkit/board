@@ -56,9 +56,18 @@ fn questions() -> Scenario {
 }
 
 /// The board in `scenario`, dropping the fields a schema does not name.
+/// Its puts are strict, so a record still invalid after its drops is
+/// refused, as these tests expect; put/tests/warn.rs tests the warnings.
 fn dropping(scenario: &Scenario) -> Board {
-    let mut board = crate::tests::open(scenario);
+    let mut board = refusing(scenario);
     board.drop_unnamed_fields();
+    board
+}
+
+/// The board in `scenario`, dropping nothing, whose puts are strict.
+fn refusing(scenario: &Scenario) -> Board {
+    let mut board = crate::tests::open(scenario);
+    board.put_strictly();
     board
 }
 
@@ -95,7 +104,7 @@ fn a_decision_with_an_extra_summary_is_written_without_it() {
 fn without_drops_a_decision_with_an_extra_summary_is_refused_at_its_root() {
     let scenario = questions();
     let decision = json!({"$type": "lr/decision/v1", "decision": "d", "why": "w", "summary": "s"});
-    let error = put(&crate::tests::open(&scenario), "/d/a", &decision).unwrap_err();
+    let error = put(&refusing(&scenario), "/d/a", &decision).unwrap_err();
     assert_eq!(error.code(), Code::RecordInvalid);
     assert_eq!(error.fields().pointer.as_deref(), Some(""));
     assert_eq!(file(&scenario, "d/a.json"), None);
@@ -206,7 +215,7 @@ fn a_new_put_in_its_types_folder_drops_as_a_put_at_a_path_does() {
     let display = report.writes[0].display.to_string();
     assert!(display.starts_with("/q/p/"), "{display}");
     assert_eq!(dropped(&report), [("/summary", None)]);
-    let error = crate::tests::open(&scenario)
+    let error = refusing(&scenario)
         .put_declared_waiting(
             &vars,
             question.to_string().as_bytes(),
@@ -228,7 +237,7 @@ fn a_new_put_in_a_named_folder_drops_as_a_put_at_a_path_does() {
         )
         .unwrap();
     assert_eq!(dropped(&report), [("/summary", None)]);
-    let error = crate::tests::open(&scenario)
+    let error = refusing(&scenario)
         .put_new_waiting(
             &path("/q"),
             question.to_string().as_bytes(),
@@ -285,4 +294,22 @@ fn a_batch_with_a_line_still_refused_writes_nothing() {
         refusals[0].message
     );
     assert_eq!(file(&scenario, "q/a.json"), None);
+}
+
+#[test]
+fn a_put_whose_closed_schema_does_not_name_type_is_refused_and_never_written_without_it() {
+    let scenario = board();
+    scenario.write(
+        ".board/types/lr/closed/v1.schema.json",
+        Item::File(
+            r#"{"type": "object", "additionalProperties": false, "properties": {"title": {"type": "string"}}}"#,
+        ),
+    );
+    let mut warning = crate::tests::open(&scenario);
+    warning.drop_unnamed_fields();
+    let record = json!({"$type": "lr/closed/v1", "title": "a"});
+    let error = put(&warning, "/notes/ok", &record).unwrap_err();
+    assert_eq!(error.code(), Code::PutInvalid, "{error}");
+    assert!(error.to_string().contains("it has no $type"), "{error}");
+    assert_eq!(file(&scenario, "notes/ok.json"), None);
 }

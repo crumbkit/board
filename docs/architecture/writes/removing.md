@@ -49,7 +49,7 @@ removes every file beneath a directory.
 
 ## Report
 
-- The report is `board/put-report/v2`. Its `data` gains `removed`, each with
+- The report is `board/put-report/v3`. Its `data` gains `removed`, each with
   the logical `path` and the `blob` removed. Text prints
   `removed <path> <blob>`. `absent`, when not empty, lists the paths
   `--ignore-unmatch` found absent; text prints `absent <path>`.

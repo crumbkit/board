@@ -58,7 +58,10 @@ fn a_fault_whose_description_holds_a_key_still_names_the_property_in_put_and_cal
     let plugins = data.workdir().join("plugins");
     let record = json!({"$type": "lr/described/v1", "size": "big"}).to_string();
     let input = json!({"size": "big"}).to_string();
-    let runs: [(&[&str], &str); 2] = [(&["put", "/n/a"], &record), (&["call", "said.go"], &input)];
+    let runs: [(&[&str], &str); 2] = [
+        (&["put", "--strict", "/n/a"], &record),
+        (&["call", "said.go"], &input),
+    ];
     for (arguments, stdin) in runs {
         let (code, stdout, stderr) = swept_run(&scenario, &plugins, arguments, stdin);
         assert_eq!(code, 1, "{arguments:?}: {stdout}{stderr}");
@@ -94,7 +97,7 @@ fn a_fault_whose_description_holds_a_key_still_names_the_property_in_put_and_cal
     // Its twin with a plain description prints it.
     let (scenario, data) = described_board("A plain line.");
     let plugins = data.workdir().join("plugins");
-    let (code, _, stderr) = swept_run(&scenario, &plugins, &["put", "/n/a"], &record);
+    let (code, _, stderr) = swept_run(&scenario, &plugins, &["put", "--strict", "/n/a"], &record);
     assert_eq!(code, 1, "{stderr}");
     assert!(
         stderr.contains(r#"at its root: add "title": A plain line."#),

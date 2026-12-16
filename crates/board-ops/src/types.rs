@@ -23,9 +23,9 @@ impl Board {
     /// schema already there is left as it is, and committed if it was not,
     /// unless a symlink holds it. One that differs only in its top-level
     /// `x-board-folder` replaces it, since the folder changes no record's
-    /// validity; any other difference is refused, since a changed type is a
-    /// new version. Only the tests add a type alone; a put adds one through
-    /// `prepare_type`.
+    /// validity; any other difference is refused here, where a batch's
+    /// schema line replaces it with a warning. Only the tests add a type
+    /// alone; a put adds one through `prepare_type`.
     #[cfg(test)]
     pub(crate) fn type_add(
         &self,
@@ -35,7 +35,7 @@ impl Board {
         let lock = self.repositories().lock(board_tree::LOCK_WAIT)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let reader = &mut self.repository().reader();
-        let (Some(prepared), _) = Self::prepare_type(
+        let (Some(prepared), _, differs) = Self::prepare_type(
             &lock,
             (&mut view, reader),
             record_type,
@@ -45,9 +45,14 @@ impl Board {
         else {
             return Ok(PutReport::new(Vec::new(), None));
         };
+        if differs {
+            return Err(TypeError::Differs {
+                record_type: record_type.clone(),
+            });
+        }
         let message = format!("Add the type {record_type}");
         let mut report = self
-            .write_all(lock, &[prepared], &[], &message)
+            .write_all(lock, &mut vec![prepared], &[], &message)
             .map_err(Failure::one)?;
         report
             .writes
@@ -62,14 +67,16 @@ impl Board {
     /// it if HEAD lacks it and is otherwise no write. An equal schema held
     /// through a symlink is not written, since no put writes over a
     /// symlink. A schema that differs only in its `x-board-folder` replaces
-    /// the board's; any other is refused.
+    /// the board's. Any other schema that differs replaces it too, and the
+    /// third value is true, so the caller warns of it or refuses it; one
+    /// that differs from a schema a newer Board stamped is refused.
     pub(crate) fn prepare_type(
         lock: &Lock,
         (view, reader): (&mut Resolver<'_, '_>, &mut Reader<'_>),
         record_type: &RecordType,
         bytes: &[u8],
         running: &Version,
-    ) -> Result<(Option<Prepared>, Schema), TypeError> {
+    ) -> Result<(Option<Prepared>, Schema, bool), TypeError> {
         let record_type = record_type.clone();
         if record_type.is_reserved() {
             return Err(TypeError::Reserved { record_type });
@@ -95,12 +102,13 @@ impl Board {
         let Ok(path) = schema_at(&record_type) else {
             return Err(TypeError::TooLong { record_type });
         };
-        let (expect, held) = match Self::held(reader, &record_type, &schema, running)? {
-            Held::Absent => (Expect::Absent, None),
-            Held::Same(bytes) => (Expect::Any, Some(bytes)),
-            Held::Linked => return Ok((None, compiled)),
-            Held::Annotated => (Expect::Any, None),
-            Held::Newer(_) | Held::Other => return Err(TypeError::Differs { record_type }),
+        let (expect, held, differs) = match Self::held(reader, &record_type, &schema, running)? {
+            Held::Absent => (Expect::Absent, None, false),
+            Held::Same(bytes) => (Expect::Any, Some(bytes), false),
+            Held::Linked => return Ok((None, compiled, false)),
+            Held::Annotated => (Expect::Any, None, false),
+            Held::Other => (Expect::Any, None, true),
+            Held::Newer(_) => return Err(TypeError::Differs { record_type }),
             Held::Unparsed(source) => {
                 return Err(TypeError::Held {
                     record_type,
@@ -110,7 +118,7 @@ impl Board {
         };
         let mut prepared = Self::schema(lock, view, path, expect, &schema)?;
         prepared.canonical = held.unwrap_or(prepared.canonical);
-        Ok((Some(prepared), compiled))
+        Ok((Some(prepared), compiled, differs))
     }
 
     /// How the working tree holds `schema` for `record_type`, as a Board
@@ -168,6 +176,8 @@ impl Board {
                 references: Vec::new(),
             },
             drops: crate::put::Drops::default(),
+            warnings: Vec::new(),
+            filed: None,
         })
     }
 }

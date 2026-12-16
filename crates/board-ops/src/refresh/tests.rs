@@ -101,6 +101,14 @@ fn put(
     built(scenario, plugins).put(&path, Expect::Any, record.as_bytes())
 }
 
+/// [`built`], with puts that refuse what Board would otherwise write with
+/// a warning.
+fn strictly(scenario: &Scenario, plugins: &'static [&'static dyn Plugin]) -> Board {
+    let mut board = built(scenario, plugins);
+    board.put_strictly();
+    board
+}
+
 fn read(scenario: &Scenario, at: &str) -> Value {
     serde_json::from_slice(&std::fs::read(scenario.workdir().join(at)).unwrap()).unwrap()
 }
@@ -374,16 +382,16 @@ fn a_batch_of_a_shipped_type_and_a_removal_writes_the_refreshed_schema_in_its_co
 }
 
 #[test]
-fn a_put_of_a_shipped_type_refreshes_the_copy_in_the_puts_commit_and_is_checked_against_the_shipped_schema()
+fn a_put_of_a_shipped_type_refreshes_the_copy_in_the_puts_commit_and_is_checked_strictly_against_the_shipped_schema()
  {
     let scenario = enabling(&[(NOTE_COPY, OLD)]);
-    let refused = put(
-        &scenario,
-        &SHIPS_DUE,
-        "/notes/a",
-        r#"{"$type": "notes/note/v1", "due": 5}"#,
-    )
-    .unwrap_err();
+    let refused = strictly(&scenario, &SHIPS_DUE)
+        .put(
+            &"/notes/a".parse().unwrap(),
+            Expect::Any,
+            br#"{"$type": "notes/note/v1", "due": 5}"#,
+        )
+        .unwrap_err();
     assert_eq!(refused.code(), Code::RecordInvalid, "{refused}");
     assert!(scenario.head().is_none());
     assert_eq!(read(&scenario, NOTE_COPY), shipped(OLD));
@@ -460,15 +468,21 @@ fn a_put_of_a_type_no_enabled_plugin_ships_writes_no_schema() {
 /// A board that mounts at `/vendor` a library enabling notes whose note
 /// copy is stale, with the library and the pinned commit.
 fn mounting_stale() -> (Scenario, Scenario, board_model::ObjectId) {
+    mounting_stale_with(&[])
+}
+
+/// [`mounting_stale`], with `more` files in the library's commit.
+fn mounting_stale_with(more: &[(&str, &str)]) -> (Scenario, Scenario, board_model::ObjectId) {
     let library = Scenario::new();
-    let files = [
+    let mut files = vec![
         (
             ".board/board.json",
             r#"{"$type": "board/config/v1", "plugins": ["notes"]}"#,
         ),
         (NOTE_COPY, OLD),
     ];
-    for (at, text) in files {
+    files.extend_from_slice(more);
+    for &(at, text) in &files {
         library.write(at, Item::File(text));
     }
     let commit = library.commit(&files);
@@ -480,6 +494,45 @@ fn mounting_stale() -> (Scenario, Scenario, board_model::ObjectId) {
         Item::File(&mount_of(&library.path(), commit)),
     );
     (scenario, library, commit)
+}
+
+/// The task schema as the tasks plugin ships it, so a warned put files
+/// its task.
+const TASK_V3: &str = include_str!("../../../../plugins/tasks/types/tasks/task/v3.schema.json");
+
+#[test]
+fn a_batch_through_a_mount_that_warns_reports_what_board_0_2_0_reports_for_its_records_and_each_warnings_task()
+ {
+    let (scenario, library, _) =
+        mounting_stale_with(&[(".board/types/tasks/task/v3.schema.json", TASK_V3)]);
+    let batch = format!(
+        "{}\n{}\n",
+        json!({"path": "/vendor/notes/a", "record": {"$type": NOTE, "due": "soon"}}),
+        json!({"path": "/vendor/notes/b", "record": {"$type": NOTE, "due": 5}}),
+    );
+    let report = (built(&scenario, &SHIPS_DUE))
+        .put_batch(&mut batch.as_bytes())
+        .unwrap();
+    // The `wrote` lines and `--json`'s writes are each one per write in
+    // the report, in its order.
+    let shown: Vec<String> = (report.writes.iter())
+        .map(|written| written.display.to_string())
+        .collect();
+    let tasks: Vec<String> = (report.writes.iter())
+        .flat_map(|written| &written.warnings)
+        .filter_map(|warning| warning.task.as_ref().map(ToString::to_string))
+        .collect();
+    assert_eq!(tasks.len(), 1, "{shown:?}");
+    // Board 0.2.0 reports the records of a batch through a mount and not
+    // the schemas the mounted board refreshed; the only line added is the
+    // task the warning names.
+    assert_eq!(
+        shown,
+        ["/vendor/notes/a", "/vendor/notes/b", tasks[0].as_str()]
+    );
+    let mounted = library.head().unwrap();
+    let written: Value = serde_json::from_slice(&mounted.files[NOTE_COPY]).unwrap();
+    assert_eq!(unstamped(written), shipped(ADDS_DUE));
 }
 
 #[test]
@@ -527,7 +580,7 @@ fn with_schema_line(schema: bool, due: &str) -> String {
 fn a_batch_with_a_schema_line_of_a_shipped_type_refreshes_none_of_the_plugins_schemas_and_checks_records_against_the_boards_copies()
  {
     let scenario = enabling(&[(NOTE_COPY, DUE_NUMBER), (LOG_COPY, OLD_LOG)]);
-    let refused = (built(&scenario, &SHIPS_TWO))
+    let refused = strictly(&scenario, &SHIPS_TWO)
         .put_batch(&mut with_schema_line(true, r#""soon""#).as_bytes())
         .unwrap_err();
     let PutError::Batch { refusals, .. } = &refused else {

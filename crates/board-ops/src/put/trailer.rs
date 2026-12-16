@@ -44,11 +44,11 @@ impl Board {
     /// `message` with this board's `Board-Bulk:` trailer, then its
     /// `Board-Plugin:` trailer, for each it has.
     pub(crate) fn marked(&self, message: &str) -> String {
-        let message = match &self.bulk {
+        let message = match &self.writing.bulk {
             Some(bulk) => bulk.mark(message),
             None => message.to_owned(),
         };
-        match &self.traced {
+        match &self.writing.traced {
             Some(code) => code.mark(&message),
             None => message,
         }

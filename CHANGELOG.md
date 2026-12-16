@@ -138,6 +138,108 @@
   them as JSON `\u` escapes, such as `\u202e`, so it stays JSON and no
   text from a plugin's schema can move the cursor, set the terminal's
   title or reorder the line.
+- A put at `/.board/board` refuses with `board::config::invalid` unless the
+  record is a configuration Board reads, whatever its `$type`. Board 0.2.0
+  let a record of a user type that its schema admits replace
+  `.board/board.json`, after which the board refused every command.
+- `board call --json` lists the call's warnings in `data.warnings` of
+  `board/call-report/v2`, as well as on stderr.
+- `board put`, `put --batch`, `put --file` and a plugin's `board.put` now
+  write a record that fails a check whose class warns, and return a warning,
+  where they used to refuse it. These checks change from refusing to
+  warning: a record its schema refuses or whose type has no usable schema
+  (`board::record::invalid`, `board::record::unknown_type`,
+  `board::schema::invalid`, `board::repo::unreadable`), a JSON object with no
+  `$type` (`board::put::invalid`), a `$type` that is not a type name
+  (`board::record::bad_type`), a reference that is not a path
+  (`board::ref::malformed`), a plugin manifest or repository record that does
+  not read, and text holding NUL (`board::put::nul`). A
+  `board/plugin-manifest/v1` or `board/repo/v2` record that does not read is
+  written with a warning wherever it is put outside `.board/`. These records
+  of a type in the `board` namespace still refuse: a `board/config/v1` or
+  `board/config/v2` record that does not read (`board::config::invalid`), a
+  `board/attachment/v1`, `board/conflict/v1` or `board/foreign/v1` record
+  that does not read, a `board/mount/v1` or `board/repo/v1` record whose
+  pointer does not read, and a record of a `board` type Board does not know
+  (`board::record::unknown_type`). Every harmful code still refuses.
+  docs/architecture/errors.md gives each code's class.
+- A batch with one warned line writes every line.
+- Each warned write files one task at
+  `/tasks/board-<area>-<reason>-<type>.md` in the same commit, when the board
+  holds the `tasks/task/v3` schema. The task's path passes every check a
+  caller's path does: a task whose path differs only in case from a file the
+  write touches or HEAD holds is left out. A record whose new task path would
+  hold a credential from its `$type` is refused as Board 0.2.0 refuses it,
+  with the same code and message, and no task is written. Only the records
+  that task is for are refused, also when the scan that masks warnings cannot
+  finish and every task's path shows as `*`. A warning and the
+  put's report show a task's path with a credential as `*`.
+- A put through a mount carries every put setting to the mounted board,
+  which judges every warning, a `--bulk` reason no trailer can hold and an
+  unused `--var` included, by its own `refuse` list alone, as a put made
+  there does. The mounting board's list does not judge it.
+- A refusal or warning that names a key by its JSON pointer shows a
+  credential in that key as `*`, such as a URL whose `/` the pointer writes
+  as `~1`. Board 0.2.0 printed it in full.
+- To keep a refusal, run `board put --strict`, add `"strict": true` to a
+  batch line, pass `strict = True` to `board.put`, or list the code in
+  `refuse` in `.board/board.json`, which needs `$type` `board/config/v2`.
+  Board 0.2.0 and earlier cannot open a board whose configuration is v2.
+- `board put` and `board rm` print `board/put-report/v3`: each write's
+  `degraded` is replaced by a `warnings` list. `board_types::put_report_v2`
+  still reads v2.
+- A plugin call runs, with a warning, when the board lacks a schema the
+  plugin ships or holds a different copy, instead of being refused with
+  `board::plugin::schema_missing` or `board::plugin::schema_differs`.
+- A batch's schema line that differs from the board's copy is still
+  refused with `board::schema::differs`, so no writer, a plugin included,
+  replaces a schema the board holds. A put under `.board/` keeps every
+  refusal that warns elsewhere, so a schema that does not compile, a schema
+  in the `board` namespace or a plugin manifest that does not read is
+  refused as before. A command-line put whose dropped fields would include
+  `$type` is refused as before. A warning, and the task it files, show each
+  span gitleaks finds a credential in as `*`, as a refusal does. When the
+  scan that masks a warning cannot finish, because gitleaks exits wrongly or
+  runs past its deadline, the warning shows each of its texts as `*`, such as
+  `warning: board::record::invalid: *`, and the put still writes. A warning
+  on stderr writes each control character in its text as its escape, such as
+  `\n` for a line feed, as a refusal does, so a key in a record cannot add
+  lines that read as Board's own or clear the warning off a terminal. The
+  task a warned put files writes each such character as its escape too, in
+  each entry and in its "To fix each" line, so each entry stays on one line
+  and a later warned put adds only its own entry. The
+  warning in `--json` output is unchanged. A warned
+  put files no task over a file at the task's path that is not a task. A
+  warned put only appends to its task: it adds one entry line for each path
+  the task does not list yet, at the end of the task or above a code fence
+  left open there, and changes no line already there, so it keeps
+  every line a person wrote, a note on an entry and the task's frontmatter
+  comments and key order included, and lists a path holding a backtick
+  once. A task lists every path, with no "and N more" count. A task with
+  no text below its frontmatter gets its entry on a new line after its
+  closing `---` line. On a board that commits its puts, a warned put leaves
+  a task whose file holds uncommitted edits as the person left it: it writes
+  the record, adds no entry, and the warning ends with `; the task <path>
+  was not updated because it has uncommitted edits; commit or discard them,
+  then run the put again`, so the person's edits
+  never go into the put's commit. The task is judged as git would store
+  it, through `core.autocrlf` and `eol` attributes, so a task `git status`
+  shows clean is extended from the bytes `HEAD` holds, keeping `HEAD`'s line
+  endings, and it is compared again just before the put stages anything and
+  once more directly before the rename that writes it, after the put's
+  records are written, so a person's save during the credential scan or
+  while a batch writes its records is left alone the same way. Only the warnings of the task the person saved say
+  so, also when the scan that masks warnings cannot finish and every task's
+  path shows as `*`. Known limits: Board reads code fences but
+  not HTML or list items, so the new entry can land inside a block a person
+  wrote when the task ends with an HTML comment or HTML block left open, an
+  HTML element such as `<details>` or `<pre>` whose closing tag is missing,
+  or a fence indented under a list item and left open, or when a closed HTML
+  comment holds a line of three backticks.
+  A `put --new --var` that names no placeholder writes with a warning
+  (`board::put::var_unused`), and a `--bulk` reason no trailer can hold is
+  left off the commit with a warning (`board::put::bulk_reason`). Both used
+  to refuse.
 - Board has a built-in `loops` plugin. A loop is a Markdown record,
   `loops/loop/v1`, at `/loops/<name>.md` or `/loops/<name>/<cadence>.md`,
   and each run is a `loops/run/v1` record under `/loops/<name>/runs/` that

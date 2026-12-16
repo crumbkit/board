@@ -287,7 +287,7 @@ fn generic(code: Code) -> &'static str {
             "a board needs `.board/board.json` at its repository root, spelled exactly so; in a git repository, `board init` makes it a board; outside one, run `git init` first; for a board elsewhere, run `board -C <dir> check`"
         }
         Code::ConfigInvalid => {
-            "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (an object with `version`, the oldest Board that may write the board, `board_id`, the board's id of 26 lowercase Crockford base32 characters, or both, such as {\"version\": \"0.4.0\"}), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
+            "`.board/board.json` holds `$type` `board/config/v1` or `board/config/v2`, and may hold `commit_on_put` (true or false), `min_board` (an object with `version`, the oldest Board that may write the board, `board_id`, the board's id of 26 lowercase Crockford base32 characters, or both, such as {\"version\": \"0.4.0\"}), `plugins` (distinct plugin names), `store` (a `backend` and a `location`), `types`, and in v2 only `refuse` (a list of `{\"code\": <one of Board's codes>, \"paths\": [<patterns>]}`), nothing else"
         }
         Code::ConfigBoardTooOld => {
             "reads still work; the message ends with the step that installs a release new enough; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"

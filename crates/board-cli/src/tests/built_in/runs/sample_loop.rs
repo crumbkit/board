@@ -449,7 +449,7 @@ fn a_case_the_suite_no_longer_lists_has_its_task_dropped_naming_the_run_that_lef
 }
 
 #[test]
-fn a_batch_whose_run_is_invalid_writes_neither_the_run_nor_the_task() {
+fn a_strict_batch_whose_run_is_invalid_writes_neither_the_run_nor_the_task() {
     let board = board();
     let run = format!("{SUITE}/runs/1");
     let task = "/tasks/app-tests-login-1.md";
@@ -464,7 +464,7 @@ fn a_batch_whose_run_is_invalid_writes_neither_the_run_nor_the_task() {
                "text": task_text(SUITE, "login", &run, "login failed")}),
     ];
     let batch: Vec<String> = lines.iter().map(Value::to_string).collect();
-    let put = board.run_with(&["put", "--batch"], &(batch.join("\n") + "\n"));
+    let put = board.run_with(&["put", "--batch", "--strict"], &(batch.join("\n") + "\n"));
     assert_ne!(put.code, 0, "{}", text(&put.stdout));
     assert!(
         text(&put.stderr).contains("board::record::invalid"),

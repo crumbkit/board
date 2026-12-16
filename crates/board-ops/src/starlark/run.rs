@@ -238,8 +238,15 @@ fn run_parsed(
                 Some("name a plugin by a slug, such as tasks"),
             ))
         })?;
-        (host.put_traced(&finished.writes, &name, &parsed.blob))
+        let report = (host.put_traced(&finished.writes, &name, &parsed.blob))
             .map_err(|error| Box::new(writes_refused(error.refusal())))?;
+        for warning in report.writes.iter().flat_map(|written| &written.warnings) {
+            host.warn(&Refusal::new(
+                warning.code,
+                warning.message.clone(),
+                &warning.fields,
+            ));
+        }
     }
     Ok(Ran {
         output: finished.output,

@@ -425,9 +425,33 @@ fn shipping_a_schema() -> Fixture {
     fixture
 }
 
+/// The board of `fixture`, enabling `tasks`, keeping `code` a refusal.
+fn refusing(fixture: &Fixture, code: &str) {
+    let config =
+        json!({"$type": "board/config/v2", "plugins": ["tasks"], "refuse": [{"code": code}]});
+    fixture
+        .board
+        .write(".board/board.json", Item::File(&config.to_string()));
+}
+
+/// The board of `fixture`, enabling `tasks`, with no `refuse` list.
+fn warning(fixture: &Fixture) {
+    let config = json!({"$type": "board/config/v1", "plugins": ["tasks"]});
+    fixture
+        .board
+        .write(".board/board.json", Item::File(&config.to_string()));
+}
+
+/// Whether `report` warns with `code` and only with it.
+fn warns_once(report: &CallReport, code: &str) -> bool {
+    report.warnings.len() == 1 && report.warnings[0].starts_with(&format!("{code}: "))
+}
+
 #[test]
-fn a_plugin_whose_schema_the_board_lacks_is_not_started_and_one_the_board_holds_is_called() {
+fn a_plugin_whose_schema_the_board_lacks_is_called_with_a_warning_unless_the_board_refuses_it_and_one_the_board_holds_is_called_clean()
+ {
     let fixture = shipping_a_schema();
+    refusing(&fixture, "board::plugin::schema_missing");
     let refused = fixture
         .call("tasks.due", r#"{"n": 1}"#)
         .unwrap_err()
@@ -440,35 +464,53 @@ fn a_plugin_whose_schema_the_board_lacks_is_not_started_and_one_the_board_holds_
         ".board/types/tasks/note/v1.schema.json"
     );
     assert!(!fixture.plugin("tasks").join("request.json").exists());
+    warning(&fixture);
+    let called = fixture.call("tasks.due", r#"{"n": 1}"#).unwrap();
+    assert!(
+        warns_once(&called, "board::plugin::schema_missing"),
+        "{:?}",
+        called.warnings
+    );
+    assert!(called.warnings[0].contains("board plugin enable tasks"));
     fixture.board.write(
         ".board/types/tasks/note/v1.schema.json",
         Item::File(r#"{"type": "object"}"#),
     );
-    assert!(fixture.call("tasks.due", r#"{"n": 1}"#).is_ok());
+    let called = fixture.call("tasks.due", r#"{"n": 1}"#).unwrap();
+    assert_eq!(called.warnings, Vec::<String>::new());
 }
 
 #[test]
-fn a_plugin_whose_schema_the_board_holds_differently_is_not_started_and_one_holding_equal_json_is_called()
+fn a_plugin_whose_schema_the_board_holds_differently_is_called_with_a_warning_unless_the_board_refuses_it_and_one_holding_equal_json_is_called_clean()
  {
     let fixture = shipping_a_schema();
     fixture.board.write(
         ".board/types/tasks/note/v1.schema.json",
         Item::File(r#"{"type": "object", "additionalProperties": true}"#),
     );
+    refusing(&fixture, "board::plugin::schema_differs");
     assert_eq!(
         fixture.refused("--capability due", r#"{"n": 1}"#),
         Board(Code::PluginSchemaDiffers)
     );
     assert!(!fixture.plugin("tasks").join("request.json").exists());
+    warning(&fixture);
+    let called = fixture.call("--capability due", r#"{"n": 1}"#).unwrap();
+    assert!(
+        warns_once(&called, "board::plugin::schema_differs"),
+        "{:?}",
+        called.warnings
+    );
     fixture.board.write(
         ".board/types/tasks/note/v1.schema.json",
         Item::File("{ \"type\" : \"object\" }\n"),
     );
-    assert!(fixture.call("--capability due", r#"{"n": 1}"#).is_ok());
+    let called = fixture.call("--capability due", r#"{"n": 1}"#).unwrap();
+    assert_eq!(called.warnings, Vec::<String>::new());
 }
 
 #[test]
-fn a_plugin_whose_schema_differs_is_called_once_enable_replaces_the_schema() {
+fn a_plugin_whose_schema_differs_is_called_clean_once_enable_replaces_the_schema() {
     let fixture = shipping_a_schema();
     let at = ".board/types/tasks/note/v1.schema.json";
     fixture
@@ -483,9 +525,11 @@ fn a_plugin_whose_schema_differs_is_called_once_enable_replaces_the_schema() {
             at,
             Item::File(r#"{"type": "object", "additionalProperties": true}"#),
         );
-    assert_eq!(
-        fixture.refused("tasks.due", r#"{"n": 1}"#),
-        Board(Code::PluginSchemaDiffers)
+    let called = fixture.call("tasks.due", r#"{"n": 1}"#).unwrap();
+    assert!(
+        warns_once(&called, "board::plugin::schema_differs"),
+        "{:?}",
+        called.warnings
     );
     let plugins = fixture.data.workdir().join("plugins");
     let name = "tasks".parse().unwrap();
@@ -493,11 +537,13 @@ fn a_plugin_whose_schema_differs_is_called_once_enable_replaces_the_schema() {
         .plugin_enable(Some(&plugins), None, &name, &[])
         .unwrap();
     assert_eq!(enabled.replaced, [at]);
-    assert!(fixture.call("tasks.due", r#"{"n": 1}"#).is_ok());
+    let called = fixture.call("tasks.due", r#"{"n": 1}"#).unwrap();
+    assert_eq!(called.warnings, Vec::<String>::new());
 }
 
 #[test]
-fn a_schema_a_newer_board_stamped_is_called_with_a_warning_and_an_older_stamp_is_refused() {
+fn a_schema_a_newer_board_stamped_or_an_older_one_wrote_differently_is_called_with_its_own_warning()
+{
     let fixture = shipping_a_schema();
     let at = ".board/types/tasks/note/v1.schema.json";
     let stamped = |release: &str| {
@@ -515,9 +561,11 @@ fn a_schema_a_newer_board_stamped_is_called_with_a_warning_and_an_older_stamp_is
         called.warnings
     );
     fixture.board.write(at, Item::File(&stamped("0.0.0")));
-    assert_eq!(
-        fixture.refused("--capability due", r#"{"n": 1}"#),
-        Board(Code::PluginSchemaDiffers)
+    let called = fixture.call("--capability due", r#"{"n": 1}"#).unwrap();
+    assert!(
+        warns_once(&called, "board::plugin::schema_differs"),
+        "{:?}",
+        called.warnings
     );
     // The shipped schema with any stamp is the same schema.
     fixture.board.write(
