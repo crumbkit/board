@@ -108,3 +108,30 @@ fn every_stripe_and_hex_tail_draw_meets_its_rules_threshold_and_is_not_allowlist
         }
     }
 }
+
+/// The random parts are scripted: the first URL is one the global
+/// allowlist drops and the second is one it keeps, so a generator that
+/// returns its first draw unchecked fails every time.
+#[test]
+fn a_slack_webhook_the_global_allowlist_drops_is_drawn_again() {
+    let kept = ["A1B2C3D4E5", "F6G7H8I9J0", "a1B2c3D4e5F6g7H8i9J0k1L2"];
+    for dropped in [
+        ["A1FALSE2B3", kept[1], kept[2]],
+        [kept[0], "A1FALSE2B3", kept[2]],
+        [kept[0], kept[1], "a1B2c3FaLsE4d5E6f7G8h9I0"],
+        [kept[0], kept[1], "a1B2c3D4e5F6g7H8i9J0nUlL"],
+    ] {
+        let parts = std::cell::RefCell::new(dropped.into_iter().chain(kept));
+        let url = slack_webhook(|_, length| {
+            let part = parts.borrow_mut().next().expect("a third URL was drawn");
+            assert_eq!(part.len(), length, "{part}");
+            part.to_owned()
+        });
+        let [team, app, tail] = kept;
+        assert_eq!(
+            url,
+            format!("https://hooks.slack.com/services/T{team}/B{app}/{tail}"),
+            "{dropped:?}"
+        );
+    }
+}

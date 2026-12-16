@@ -100,6 +100,21 @@ pub fn stripe() -> String {
     above(2.0, || format!("sk_live_{}", drawn(ALPHANUMERIC, 24)))
 }
 
+/// A Slack incoming webhook URL whose three random parts come from `draw`.
+/// gitleaks reports the whole URL as the secret, so the global allowlist
+/// applies to all of it; its rule has no entropy threshold.
+fn slack_webhook(draw: impl Fn(&str, usize) -> String) -> String {
+    const ID: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    above(0.0, || {
+        format!(
+            "https://hooks.slack.com/services/T{}/B{}/{}",
+            draw(ID, 10),
+            draw(ID, 10),
+            draw(ALPHANUMERIC, 24)
+        )
+    })
+}
+
 /// A generic key of `length` characters that alternates one of `letters`
 /// with a digit, redrawn while its entropy is 3.5 or less. No two letters
 /// are adjacent, so it holds none of the generic rule's stopwords, no
@@ -239,15 +254,7 @@ pub fn shapes() -> Vec<(&'static str, String)> {
         ("an ACCA key id", aws_shaped("ACCA", UPPER)),
         ("an A3T key id", aws_shaped("A3TX", UPPER)),
         ("a GitHub prefix after a letter", xghp()),
-        (
-            "a Slack incoming webhook",
-            format!(
-                "https://hooks.slack.com/services/T{}/B{}/{}",
-                drawn("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 10),
-                drawn("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 10),
-                drawn(ALPHANUMERIC, 24)
-            ),
-        ),
+        ("a Slack incoming webhook", slack_webhook(drawn)),
         (
             "a base64 GitHub prefix with a letters-only tail",
             decodable(xghp),
