@@ -640,6 +640,69 @@ fn board_check_lists_a_cadence_mismatch_and_an_unknown_revision_and_exits_1() {
     assert_eq!(clean.code, 0, "{}", text(&clean.stdout));
 }
 
+#[test]
+fn board_check_lists_a_run_a_warned_put_wrote_degraded_beside_the_loops_findings() {
+    let board = found();
+    // With tasks enabled, the warned put also files its task.
+    let enabled = board.run(&["plugin", "enable", "tasks"]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    let whole = run(
+        "/loops/a.md",
+        &blob(&board, "/loops/a.md"),
+        "2026-12-15T09:00:00Z",
+        &json!({}),
+    );
+    let mut without: Value = serde_json::from_str(&whole).unwrap();
+    without.as_object_mut().unwrap().remove("loop_blob");
+    let put = board.run_with(
+        &["--json", "put", "/loops/a/runs/unread"],
+        &without.to_string(),
+    );
+    assert_eq!(put.code, 0, "{}", text(&put.stdout));
+    let warnings = &json(&put)["data"]["writes"][0]["warnings"];
+    assert_eq!(warnings[0]["code"], "board::record::invalid", "{warnings}");
+    let task = warnings[0]["task"].as_str().unwrap().to_owned();
+
+    let loops = [
+        (
+            "loops".to_owned(),
+            "loops::loop::cadence_mismatch".to_owned(),
+            "/loops/review/daily.md".to_owned(),
+        ),
+        (
+            "loops".to_owned(),
+            "loops::run::unknown_revision".to_owned(),
+            "/loops/a/runs/forged".to_owned(),
+        ),
+    ];
+    // A cold check calls the plugin and a warm one reads what it kept.
+    for _ in 0..2 {
+        let output = board.run(&["--json", "check"]);
+        assert_eq!(output.code, 1, "{}", text(&output.stdout));
+        let report = json(&output);
+        let first = &report["data"][0];
+        assert_eq!(first["logical"], "/loops/a/runs/unread", "{report}");
+        assert_eq!(first["code"], "board::record::invalid", "{report}");
+        assert_eq!(report["total"], 3, "the filed task is healthy: {report}");
+        assert_eq!(findings(&report), loops);
+        let summary = &report["summary"];
+        assert_eq!(summary["degraded"], 1, "{report}");
+        assert_eq!(summary["findings"], 2, "{report}");
+        assert_eq!(summary["plugins_failed"], 0, "{report}");
+    }
+    assert!(
+        board.read(&task[1..]).contains("/loops/a/runs/unread"),
+        "{task}"
+    );
+
+    // Put again whole, the run is healthy and the findings stay.
+    let put = board.run_with(&["--json", "put", "/loops/a/runs/unread"], &whole);
+    assert_eq!(put.code, 0, "{}", text(&put.stdout));
+    let report = board.json(&["check"]);
+    assert_eq!(report["summary"]["degraded"], 0, "{report}");
+    assert_eq!(findings(&report), loops);
+}
+
 /// The plugin, code and path of each finding in a check report.
 fn findings(report: &Value) -> Vec<(String, String, String)> {
     (report["data"].as_array().unwrap().iter())

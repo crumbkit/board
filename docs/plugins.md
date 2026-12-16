@@ -129,7 +129,8 @@ while the board holds a stale or absent copy, `check` does not call that
 plugin's check. It gives one failed item for the plugin instead, coded
 `board::plugin::schema_differs` or `board::plugin::schema_missing`, whose
 hint says to run `board call <plugin>.<capability>`, which replaces the
-copies.
+copies. An installed plugin's check runs beside a stale or absent copy, as
+any call to it does, and `check` does not print that call's warnings.
 
 The index keeps each check's findings under the plugin's name and version,
 the commit `HEAD` names, and a digest of the path and blob of every entry

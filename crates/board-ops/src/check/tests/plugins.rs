@@ -158,6 +158,50 @@ fn an_enabled_plugin_s_finding_is_listed_with_its_hint_and_a_path_filter_keeps_o
 }
 
 #[test]
+fn an_installed_plugin_whose_schema_the_board_lacks_or_holds_differently_still_reports_unless_the_board_refuses_it()
+ {
+    let fixture = Fixture::new(&["probe"]);
+    fixture.install("probe", &answering(&late()), None);
+    let at = fixture.data.workdir().join("plugins/probe/plugin.json");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(at).unwrap()).unwrap();
+    manifest["types"] = json!(["probe/note/v1"]);
+    let schema = "types/probe/note/v1.schema.json";
+    fixture
+        .data
+        .write(
+            "plugins/probe/plugin.json",
+            Item::File(&manifest.to_string()),
+        )
+        .write(
+            &format!("plugins/probe/{schema}"),
+            Item::File(r#"{"type": "object"}"#),
+        );
+    let config = |refuse: &Value| {
+        let config = json!({"$type": "board/config/v2", "plugins": ["probe"], "refuse": refuse});
+        (fixture.board).write(".board/board.json", Item::File(&config.to_string()));
+    };
+    for code in [Code::PluginSchemaMissing, Code::PluginSchemaDiffers] {
+        config(&json!([]));
+        let report = fixture.check(None);
+        assert_eq!(
+            found(&report),
+            [("probe", "probe::task::late", "/tasks/a", false)],
+            "{code:?}"
+        );
+        config(&json!([{"code": code.as_str()}]));
+        // A scoped check reads no kept findings, so it calls the plugin.
+        let report = fixture.check(Some("/tasks"));
+        assert_eq!(report.plugins_failed(), 1, "{code:?}");
+        assert_eq!(found(&report)[0].1, code.as_str());
+        // The next code's copy: one that differs from the shipped schema.
+        fixture.board.write(
+            &format!(".board/{schema}"),
+            Item::File(r#"{"type": "object", "title": "Another"}"#),
+        );
+    }
+}
+
+#[test]
 fn a_plugin_the_root_board_does_not_enable_is_never_called_and_a_board_without_one_checks_clean() {
     let fixture = Fixture::new(&[]);
     fixture.install("probe", &answering(&late()), None);
