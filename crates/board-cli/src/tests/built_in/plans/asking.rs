@@ -444,20 +444,44 @@ fn assert_kept(board: &Fixture) {
 }
 
 /// The answer about `b` is none about `a`. The open question takes no ref to
-/// `b`, which another in the same words names.
-#[test]
-fn a_question_joined_about_what_an_answered_one_names_stays_open_through_a_sweep() {
-    for (other, named) in NAMING_B {
-        for status in ["open", "withdrawn"] {
-            for more in ["/projects/b", "/projects/b#part"] {
-                let board = beside_another(other, named, status);
-                let to = other.replace("/questions/", "/answers/");
-                board.write(&format!("{}.json", &to[1..]), &answer(other, &json!({})));
-                join(&board, more);
-                assert_kept(&board);
-            }
+/// `b`, which another in the same words names as one entry of [`NAMING_B`]
+/// does. Each entry has a test of its own, so that each stays well inside
+/// the minute the mutants profile gives a test, and each test takes the
+/// array apart, so that a new entry does not compile without a test.
+fn assert_kept_beside_an_answered((other, named): (&str, &str)) {
+    for status in ["open", "withdrawn"] {
+        for more in ["/projects/b", "/projects/b#part"] {
+            let board = beside_another(other, named, status);
+            let to = other.replace("/questions/", "/answers/");
+            board.write(&format!("{}.json", &to[1..]), &answer(other, &json!({})));
+            join(&board, more);
+            assert_kept(&board);
         }
     }
+}
+
+#[test]
+fn a_question_joined_about_what_an_answered_one_names_by_its_file_stays_open_through_a_sweep() {
+    let [case, _, _, _] = NAMING_B;
+    assert_kept_beside_an_answered(case);
+}
+
+#[test]
+fn a_question_joined_about_what_an_answered_one_names_by_its_path_stays_open_through_a_sweep() {
+    let [_, case, _, _] = NAMING_B;
+    assert_kept_beside_an_answered(case);
+}
+
+#[test]
+fn a_question_joined_about_what_an_answered_one_names_by_a_part_stays_open_through_a_sweep() {
+    let [_, _, case, _] = NAMING_B;
+    assert_kept_beside_an_answered(case);
+}
+
+#[test]
+fn a_question_joined_about_what_an_answered_one_names_by_its_folder_stays_open_through_a_sweep() {
+    let [_, _, _, case] = NAMING_B;
+    assert_kept_beside_an_answered(case);
 }
 
 #[test]
@@ -1246,48 +1270,66 @@ const SAME_WORDS: [&[&str]; 4] = [
 /// Texts of other words that hold the same letters as `Take it, now?`.
 const SAME_LETTERS: [&str; 3] = ["Now, take it?", "Teak it now?", "Take it no w?"];
 
+/// Asserts that `ask` and `sweep` take `stored` and `asked` for the same
+/// question when `same` says so, and for two when it does not.
+fn assert_asks(stored: &str, asked: &str, same: bool) {
+    let about = |words: &str| {
+        open(&json!({"$type": "plans/question/v2", "question": words, "refs": ["/projects/a.md"]}))
+    };
+    let board = asked_board();
+    board.write("questions/first.json", &about(stored));
+    board.committing();
+    let joined = ask(&board, asked, "/projects/a", &["--session", "local_0c2d"]);
+    let outcome = if same { "merged" } else { "filed" };
+    assert_eq!(joined["outcome"], outcome, "{stored:?} {asked:?}: {joined}");
+
+    let board = asked_board();
+    board
+        .write("questions/first.json", &about(stored))
+        .write(
+            "answers/first.json",
+            &answer("/questions/first", &json!({})),
+        )
+        .write("questions/second.json", &about(asked));
+    board.committing();
+    let swept = board.call("plans.sweep", &[]);
+    assert_eq!(
+        swept["counts"]["answered"],
+        u8::from(same),
+        "{stored:?} {asked:?}: {swept}"
+    );
+}
+
+/// Asserts that each of `texts` asks the same as the next, whichever is
+/// stored.
+fn assert_all_ask_the_same(texts: &[&str]) {
+    for pair in texts.windows(2) {
+        assert_asks(pair[0], pair[1], true);
+        assert_asks(pair[1], pair[0], true);
+    }
+}
+
 /// `ask` and `sweep` compare in full only texts in which a few letters occur
 /// equally often, so texts with the same words must all pass that, and other
 /// texts that pass it must still be told apart.
 #[test]
-fn texts_ask_the_same_exactly_when_their_words_match_whatever_letters_they_share() {
-    let ask_and_sweep = |stored: &str, asked: &str, same: bool| {
-        let about = |words: &str| {
-            open(
-                &json!({"$type": "plans/question/v2", "question": words, "refs": ["/projects/a.md"]}),
-            )
-        };
-        let board = asked_board();
-        board.write("questions/first.json", &about(stored));
-        board.committing();
-        let joined = ask(&board, asked, "/projects/a", &["--session", "local_0c2d"]);
-        let outcome = if same { "merged" } else { "filed" };
-        assert_eq!(joined["outcome"], outcome, "{stored:?} {asked:?}: {joined}");
+fn texts_of_the_same_english_words_ask_the_same() {
+    let [english, ..] = SAME_WORDS;
+    assert_all_ask_the_same(english);
+}
 
-        let board = asked_board();
-        board
-            .write("questions/first.json", &about(stored))
-            .write(
-                "answers/first.json",
-                &answer("/questions/first", &json!({})),
-            )
-            .write("questions/second.json", &about(asked));
-        board.committing();
-        let swept = board.call("plans.sweep", &[]);
-        assert_eq!(
-            swept["counts"]["answered"],
-            u8::from(same),
-            "{stored:?} {asked:?}: {swept}"
-        );
-    };
-    for texts in SAME_WORDS {
-        for pair in texts.windows(2) {
-            ask_and_sweep(pair[0], pair[1], true);
-            ask_and_sweep(pair[1], pair[0], true);
-        }
+#[test]
+fn texts_of_the_same_words_in_other_languages_ask_the_same() {
+    let [_, others @ ..] = SAME_WORDS;
+    for texts in others {
+        assert_all_ask_the_same(texts);
     }
+}
+
+#[test]
+fn texts_of_other_words_that_share_their_letters_do_not_ask_the_same() {
     for text in SAME_LETTERS {
-        ask_and_sweep(SAME_WORDS[0][0], text, false);
+        assert_asks(SAME_WORDS[0][0], text, false);
     }
 }
 
