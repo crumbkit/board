@@ -159,7 +159,8 @@ Each still refuses under `.board/`, and for a record whose `$type` a put's
 drops would remove. A warning is one line: for a record that fails its
 schema in several places it states the first fault and counts the others, as
 the refusal of `put --strict` counts them when the put dropped no field, and
-`--json` lists up to 8 in `faults`. A warning and its task entry show a credential as `*`,
+gives the command that lists up to 8 of them, which reads the stored record
+and writes nothing while a fault remains. `--json` lists up to 8 in `faults`. A warning and its task entry show a credential as `*`,
 as a refusal does. On stderr a warning writes each control character in its
 text as its escape, such as `\n` for a line feed, as a refusal does, so a
 key quoted from a record stays on the warning's one line.

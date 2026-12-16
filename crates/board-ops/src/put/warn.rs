@@ -7,12 +7,12 @@ use std::fmt::Write as _;
 
 use board_model::{
     Code, Fields, LogicalPath, RecordType, escaped, frontmatter, frontmatter_prose,
-    render_frontmatter,
+    render_frontmatter, several_faults,
 };
 use board_tree::{Judged, Lock, Resolver, Working};
 use serde_json::{Map, Value, json};
 
-use super::{Expect, Prepared, PutError, Refused, Removal, Schemas, credential};
+use super::{Expect, Prepared, PutError, Refused, Removal, Schemas, credential, refused};
 use crate::board::Board;
 use crate::put::Bulk;
 use crate::put::Written;
@@ -125,7 +125,7 @@ impl PutError {
     fn warning_text(&self) -> String {
         match self {
             Self::Record { path, refused } => {
-                format!("the record for {path}{}", super::refused::stated(refused))
+                format!("the record for {path}{}", refused::stated(refused, path))
             }
             Self::Nul { path, offset } => format!("{path} holds NUL at byte offset {offset}"),
             _ => self.to_string(),
@@ -566,18 +566,18 @@ pub(crate) fn task_path(code: Code, record_type: Option<&RecordType>) -> Option<
 /// included. `None` when `listed` is empty or `held`'s frontmatter cannot
 /// be set open by changing its `status` line alone.
 fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<String> {
-    let (_, first) = listed.first()?;
+    let (path, first) = listed.first()?;
     let Some(held) = held else {
         let mut text = render_frontmatter(&new_task(first), "");
         let _ = write!(text, "\n{LIST_START} `{}`.\n\n", first.code);
         text.push_str(&entries(listed, &BTreeSet::new(), "\n"));
-        // For several faults the code's own hint says what lists them.
         let mut fields = first.fields.clone();
-        if fields.faults.len() > 1 {
-            fields = Fields::default();
-        }
         fields.path = None;
-        let hint = first.code.hint(&fields);
+        let hint = if fields.faults.len() > 1 {
+            several_faults(&code_span(&refused::listing(path)))
+        } else {
+            first.code.hint(&fields)
+        };
         let _ = writeln!(text, "\n{LIST_FIX}{}. {LIST_CLOSE}", escaped(&hint));
         return Some(text);
     };

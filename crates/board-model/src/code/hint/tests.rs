@@ -190,3 +190,15 @@ fn the_invalid_config_hint_offers_a_min_board_object_with_the_keys_it_may_hold_a
         assert!(!text.contains(gone), "{gone}: {text}");
     }
 }
+
+#[test]
+fn the_hint_for_several_faults_gives_the_command_that_lists_them_and_the_generic_one_names_none() {
+    assert_eq!(
+        hint(Code::RecordInvalid),
+        "change the record to satisfy its schema in `.board/types/`"
+    );
+    assert_eq!(
+        several_faults("`board check /n/a`"),
+        "change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, run `board check /n/a`, which saves nothing while a fault remains"
+    );
+}

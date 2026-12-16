@@ -1,8 +1,9 @@
 //! Why `board put` refuses a record, and how its message says so.
 
-use board_model::{Code, Fields, FrontmatterError, JsonError};
+use board_model::{Code, Fields, FrontmatterError, JsonError, LogicalPath};
 use board_validate::RecordError;
 
+use crate::mount::quoted;
 use crate::verdict::Fault;
 
 /// Why a record is refused, with what failed when Board knows more than the
@@ -97,34 +98,45 @@ pub(super) fn said_lines(refused: &Refused) -> Option<(String, Vec<String>)> {
     }
 }
 
-/// What is wrong with a record Board writes with a warning, after "the
-/// record" or its path, on one line, with no word that says the record was
-/// refused: the fault as [`said`] states it, or of several faults the
-/// first and how many more there are.
-pub(super) fn stated(refused: &Refused) -> String {
+/// What is wrong with the record at `path`, which Board writes with a
+/// warning, after "the record" or its path, on one line, with no word that
+/// says the record was refused: the fault as [`said`] states it, or of
+/// several faults the first, how many more there are and the command that
+/// lists them.
+pub(super) fn stated(refused: &Refused, path: &LogicalPath) -> String {
     match refused {
         Refused::Fault(Fault::Record(error)) => {
             let (first, more) = error.first();
-            format!(" {first}{}", counted(more))
+            format!(" {first}{}", counted(more, path))
         }
         Refused::Fault(Fault::Code(Code::RecordBadType)) => {
             ": its $type is not of the form <namespace>/<kind>/v<n>".to_owned()
         }
         Refused::Fault(Fault::Code(code)) => format!(": it fails `{code}`"),
-        Refused::AfterDrops { refused, notes } => lost(stated(refused), notes),
+        Refused::AfterDrops { refused, notes } => lost(stated(refused, path), notes),
         _ => format!(": {refused}"),
     }
 }
 
-/// What a warning says after the fault it states when the record has
-/// `more` faults, and which command lists them; empty when it has none.
-fn counted(more: usize) -> String {
+/// What a warning says after the fault it states when the record at `path`
+/// has `more` faults, and which command lists them; empty when it has none.
+fn counted(more: usize, path: &LogicalPath) -> String {
     let faults = match more {
         0 => return String::new(),
         1 => "1 more fault".to_owned(),
         _ => format!("{more} more faults"),
     };
-    format!(" ({faults}; run \"board put --strict\" with this record to list them all)")
+    format!(
+        " ({faults}; to list up to 8 in total, run \"{}\")",
+        listing(path)
+    )
+}
+
+/// The command that lists up to 8 faults of the stored record at `path`
+/// and writes nothing while the record has one.
+pub(super) fn listing(path: &LogicalPath) -> String {
+    let path = quoted(path.as_str());
+    format!("board get {path} | board put {path} --strict --json")
 }
 
 /// `said`, what a refused record is, then what it lost or kept before its

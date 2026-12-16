@@ -27,6 +27,15 @@ impl Code {
     }
 }
 
+/// The hint for a stored record with several schema faults, where nothing
+/// lists them: `listing` is the command that does, as a Markdown code span.
+pub fn several_faults(listing: &str) -> String {
+    format!(
+        "{}; to list up to 8 of its faults, run {listing}, which saves nothing while a fault remains",
+        generic(Code::RecordInvalid)
+    )
+}
+
 /// The hint for a path that names nothing: the entries nearest it in its
 /// deepest ancestor that resolves, when any is near, else that ancestor's
 /// listing.
@@ -277,9 +286,7 @@ fn generic(code: Code) -> &'static str {
         Code::RecordUnknownType => {
             "add the type's schema at `.board/types/<namespace>/<kind>/v<n>.schema.json`, or fix `$type`"
         }
-        Code::RecordInvalid => {
-            "change the record to satisfy its schema in `.board/types/`; `board put --strict` with this record lists each field that fails and a minimal valid example"
-        }
+        Code::RecordInvalid => "change the record to satisfy its schema in `.board/types/`",
         Code::RecordNotARecord => {
             "only a record is put without `--file`, and nothing is put beneath a file; `board get <path>` prints any file's bytes, and `board ls <path>` shows what is there"
         }

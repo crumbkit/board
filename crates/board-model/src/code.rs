@@ -3,6 +3,7 @@
 use std::fmt;
 
 mod hint;
+pub use hint::several_faults;
 
 /// Declares `Code` and `ALL` in one order, with each code's spelling.
 macro_rules! codes {

@@ -114,14 +114,17 @@ fn faulty() -> Vec<(&'static str, Value, String, usize)> {
     cases
 }
 
-/// What a warning adds when its record has `more` faults than it states.
-fn counted(more: usize) -> String {
+/// What a warning adds when its record, at `path` as a shell takes it, has
+/// `more` faults than it states.
+fn counted(more: usize, path: &str) -> String {
     let faults = match more {
         0 => return String::new(),
         1 => "1 more fault".to_owned(),
         _ => format!("{more} more faults"),
     };
-    format!(" ({faults}; run \"board put --strict\" with this record to list them all)")
+    format!(
+        " ({faults}; to list up to 8 in total, run \"board get {path} | board put {path} --strict --json\")"
+    )
 }
 
 /// The line a batch takes for `record` at `path`, strict when `strict`.
@@ -167,7 +170,7 @@ fn no_credential_shows(as_json: bool) {
                 .find(|line| line.starts_with("warning: board::record::invalid: "))
                 .unwrap_or_else(|| panic!("{at}: {shown}"));
             assert!(
-                warning.contains(&format!("{} (task /", counted(*more))),
+                warning.contains(&format!("{} (task /", counted(*more, &path))),
                 "{at}: {warning}"
             );
             assert!(!warning.contains("smallest input"), "{at}: {warning}");
@@ -188,7 +191,10 @@ fn no_credential_shows(as_json: bool) {
         let entry = (task.lines())
             .find(|line| line.starts_with(&format!("- `/notes/c{at}`: ")))
             .unwrap_or_else(|| panic!("{place} {at}: {task}"));
-        assert!(entry.ends_with(&counted(*more)), "{place} {at}: {entry}");
+        assert!(
+            entry.ends_with(&counted(*more, &format!("/notes/c{at}"))),
+            "{place} {at}: {entry}"
+        );
     }
 }
 
@@ -292,7 +298,9 @@ fn a_warning_shows_no_credential_from_its_records_path() {
                 .unwrap();
             shows_no_part(warning, &key, "the warning");
             assert!(warning.contains("the record for /notes/*"), "{warning}");
-            assert!(warning.ends_with(&counted(more)), "{warning}");
+            // The mask takes the space after the key with it.
+            let listing = "; to list up to 8 in total, run \"board get /notes/*";
+            assert_eq!(warning.contains(listing), more > 0, "{warning}");
             if arguments[0] == "--json" {
                 let document: Value = serde_json::from_str(&stdout).unwrap();
                 let warnings = document["data"]["writes"][0]["warnings"].to_string();
@@ -348,7 +356,7 @@ fn a_plain_record_with_three_faults_warns_in_one_line_that_its_task_repeats() {
     let record = record(&[("a", "y"), ("m", "y"), ("z", "y")]);
     let (code, stdout, stderr) = scanned_run(&scenario, &["put", "/notes/b"], &record.to_string());
     assert_eq!(code, 0, "{stdout}{stderr}");
-    let said = "the record for /notes/b fails its schema at \"/a\": \"y\" is a string; give an integer (2 more faults; run \"board put --strict\" with this record to list them all)";
+    let said = "the record for /notes/b fails its schema at \"/a\": \"y\" is a string; give an integer (2 more faults; to list up to 8 in total, run \"board get /notes/b | board put /notes/b --strict --json\")";
     assert!(
         stderr.contains(&format!(
             "warning: board::record::invalid: {said} (task /{TASK})\n"
@@ -358,7 +366,98 @@ fn a_plain_record_with_three_faults_warns_in_one_line_that_its_task_repeats() {
     let task = std::fs::read_to_string(scenario.workdir().join(TASK)).unwrap();
     assert!(task.contains(&format!("- `/notes/b`: {said}\n")), "{task}");
     assert!(
-        task.contains("To fix each: change the record to satisfy its schema in `.board/types/`; `board put --strict` with this record lists each field that fails and a minimal valid example. "),
+        task.contains("To fix each: change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, run `board get /notes/b | board put /notes/b --strict --json`, which saves nothing while a fault remains. "),
         "{task}"
     );
+}
+
+#[test]
+fn the_command_a_warning_and_its_task_give_lists_up_to_eight_faults_and_writes_nothing() {
+    for (faults, more) in [(2, "1 more fault"), (9, "8 more faults")] {
+        let names: Vec<String> = (0..faults).map(|at| format!("f{at}")).collect();
+        let fields: Vec<(&str, &str)> = (names.iter()).map(|name| (name.as_str(), "y")).collect();
+        let scenario = holding(&[]);
+        let input = record(&fields).to_string();
+        let (code, _, warned) = scanned_run(&scenario, &["put", "/n/a"], &input);
+        assert_eq!(code, 0, "{warned}");
+        let given = "board get /n/a | board put /n/a --strict --json";
+        assert!(
+            warned.contains(&format!(
+                "({more}; to list up to 8 in total, run \"{given}\")"
+            )),
+            "{warned}"
+        );
+        let task = std::fs::read_to_string(scenario.workdir().join(TASK)).unwrap();
+        assert!(
+            task.contains(&format!(
+                "run `{given}`, which saves nothing while a fault remains. "
+            )),
+            "{task}"
+        );
+        let state = || {
+            let head = git(&scenario, &["rev-parse", "HEAD"]);
+            head + &git(&scenario, &["status", "--porcelain"])
+        };
+        let before = state();
+        let (code, stored, stderr) = scanned_run(&scenario, &["get", "/n/a"], "");
+        assert_eq!(code, 0, "{stderr}");
+        let arguments = ["put", "/n/a", "--strict", "--json"];
+        let (code, stdout, stderr) = scanned_run(&scenario, &arguments, &stored);
+        assert_eq!(code, 1, "{stdout}{stderr}");
+        let document: Value = serde_json::from_str(&stdout).unwrap();
+        let listed = document["fields"]["faults"].as_array();
+        assert_eq!(listed.expect(&stdout).len(), faults.min(8), "{stdout}");
+        assert_eq!(state(), before);
+    }
+}
+
+#[test]
+fn the_command_a_warning_and_its_task_give_quotes_a_path_a_shell_would_split_or_expand() {
+    let input = record(&[("a", "y"), ("m", "y")]).to_string();
+    for (path, word, fence) in [
+        ("/notes/b c", "'/notes/b c'", "`"),
+        ("/notes/it's", r"'/notes/it'\''s'", "`"),
+        ("/notes/$(x)`y", "'/notes/$(x)`y'", "``"),
+    ] {
+        let scenario = holding(&[]);
+        let (code, _, warned) = scanned_run(&scenario, &["put", path], &input);
+        assert_eq!(code, 0, "{warned}");
+        assert!(
+            warned.contains(&format!("{} (task /", counted(1, word))),
+            "{warned}"
+        );
+        let task = std::fs::read_to_string(scenario.workdir().join(TASK)).unwrap();
+        let command = format!("{fence}board get {word} | board put {word} --strict --json{fence}");
+        assert!(task.contains(&format!("run {command}, which")), "{task}");
+    }
+}
+
+#[test]
+fn a_warning_shows_no_credential_from_a_path_it_quotes_for_a_shell() {
+    for key in [aws_key(), api_key()] {
+        let path = format!("/notes/it's api_key={key}");
+        let record = record(&[("a", "x"), ("m", "x")]);
+        let scenario = holding(&[(path[1..].to_owned(), record.clone())]);
+        // With no task schema that compiles the batch files no task, so it
+        // is written.
+        scenario.write(
+            ".board/types/tasks/task/v3.schema.json",
+            Item::File(r#"{"type": 1}"#),
+        );
+        for arguments in [&["put", "--batch"][..], &["--json", "put", "--batch"][..]] {
+            let batch = line(&path, &record, false);
+            let (code, stdout, stderr) = scanned_run(&scenario, arguments, &batch);
+            assert_eq!(code, 0, "{stdout}{stderr}");
+            let warning = (stderr.lines())
+                .find(|line| line.starts_with("warning: "))
+                .unwrap();
+            assert!(warning.contains("(1 more fault; to list"), "{warning}");
+            shows_no_part(warning, &key, "the warning");
+            if arguments[0] == "--json" {
+                let document: Value = serde_json::from_str(&stdout).unwrap();
+                let warnings = document["data"]["writes"][0]["warnings"].to_string();
+                shows_no_part(&warnings, &key, "the JSON warning");
+            }
+        }
+    }
 }

@@ -142,7 +142,8 @@
 - A warning of a put whose record fails its schema in several places is
   one line, as is the entry copied from it into the task: it states the
   first fault and counts the others, as the refusal of `put --strict`
-  counts them, and never prints a smallest input. In `board --json put` a
+  counts them, gives the command that lists up to 8 of them, and never
+  prints a smallest input. The task's advice gives the same command. In `board --json put` a
   warning gains `faults`, each with its `pointer` and `fix`, up to 8 in
   pointer order, and its `fields` lists the pointer of each. Each fault is
   masked as the record holds it before the warning is written, so a key
