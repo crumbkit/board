@@ -6,7 +6,7 @@
 //! scan lets the write through and only the warning could show it.
 
 use board_model::{Refusal, canonical_json, parse_json};
-use board_scenario::credentials::{ESCAPED_AGAIN, shapes};
+use board_scenario::credentials::{ESCAPED_AGAIN, gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
 use board_tree::LOCK_WAIT;
 use serde_json::{Value, json};
@@ -116,16 +116,6 @@ fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
     );
 }
 
-/// A GitLab trigger token, made for this run, with its prefix split so no
-/// file holds it whole.
-fn trigger_token() -> String {
-    format!(
-        "{}{}",
-        ["glp", "tt-"].concat(),
-        board_scenario::credentials::drawn(board_scenario::credentials::HEX, 40)
-    )
-}
-
 /// A board whose HEAD holds `/notes/a`, a record of a type named after
 /// `token` that has no schema, and the task schema; with that record's
 /// task too when `with_task`.
@@ -165,7 +155,7 @@ fn typed_after(token: &str, with_task: bool) -> (Scenario, String) {
 
 #[test]
 fn a_warnings_task_path_shows_a_credential_in_the_record_type_as_a_star() {
-    let token = trigger_token();
+    let token = gitlab_trigger();
     let (scenario, held) = typed_after(&token, true);
     let report = (scanned(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap();
     let warning = &report.writes[0].warnings[0];
@@ -185,7 +175,7 @@ fn a_warnings_task_path_shows_a_credential_in_the_record_type_as_a_star() {
 #[test]
 fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_refused_as_board_0_2_0_refuses_it()
  {
-    let token = trigger_token();
+    let token = gitlab_trigger();
     let (scenario, held) = typed_after(&token, false);
     let refused =
         (scanned(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
@@ -210,7 +200,7 @@ fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_ref
 #[test]
 fn a_batch_line_whose_new_task_path_would_hold_a_credential_from_its_type_is_refused_as_board_0_2_0_refuses_it()
  {
-    let token = trigger_token();
+    let token = gitlab_trigger();
     let (scenario, held) = typed_after(&token, false);
     let record: Value = parse_json(held.as_bytes()).unwrap();
     let lines = format!(
@@ -614,7 +604,7 @@ fn a_task_saved_during_a_warned_put_whose_masking_scan_fails_takes_only_its_own_
 #[test]
 fn a_batch_line_whose_task_path_holds_a_credential_when_the_masking_scan_fails_refuses_only_that_line()
  {
-    let token = trigger_token();
+    let token = gitlab_trigger();
     let (scenario, held) = typed_after(&token, false);
     let (_fake, program) = saving_during_the_scan(":", Some(WARNING_MASKING));
     let mut board = crate::Board::open(scenario.workdir(), None).unwrap();

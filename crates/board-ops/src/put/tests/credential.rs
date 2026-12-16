@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use board_model::{Code, LogicalPath, canonical_json, parse_json};
-use board_scenario::credentials::short_key;
+use board_scenario::credentials::{above, short_key};
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
@@ -307,12 +307,17 @@ fn a_fake_gitleaks_earlier_on_path_is_never_run_and_a_marked_line_is_still_refus
 }
 
 /// A throwaway private key, made for this run by `ssh-keygen`, so no key
-/// is ever written in a test file.
+/// is ever written in a test file. It is made again while gitleaks's global
+/// allowlist would drop it, as it drops a key whose base64 holds `false`.
+fn private_key() -> String {
+    above(0.0, generated_key)
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "the test makes a throwaway key with ssh-keygen"
 )]
-fn private_key() -> String {
+fn generated_key() -> String {
     let directory = tempfile::tempdir().unwrap();
     let key = directory.path().join("key");
     let made = std::process::Command::new("/usr/bin/ssh-keygen")

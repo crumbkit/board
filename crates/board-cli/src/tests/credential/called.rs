@@ -5,20 +5,11 @@
 
 use std::ffi::OsString;
 
+use board_scenario::credentials::gitlab_trigger;
 use board_scenario::{Item, Scenario};
 
 use super::super::{board_environment, text};
 use super::gitleaks;
-
-/// A GitLab trigger token, made for this run, with its prefix split so no
-/// file holds it whole.
-fn trigger_token() -> String {
-    format!(
-        "{}{}",
-        ["glp", "tt-"].concat(),
-        board_scenario::credentials::drawn(board_scenario::credentials::HEX, 40)
-    )
-}
 
 /// A board whose HEAD enables a plugin named `name`, installed in the
 /// plugins directory of the second scenario, which ships `<name>/n/v1`
@@ -52,7 +43,7 @@ fn enabling(name: &str) -> (Scenario, Scenario) {
 
 #[test]
 fn a_plugin_calls_schema_warnings_show_a_credential_in_the_plugins_name_as_board_0_2_0_shows_it() {
-    let name = trigger_token();
+    let name = gitlab_trigger();
     let (board, data) = enabling(&name);
     let schema = format!(".board/types/{name}/n/v1.schema.json");
     let target = format!("{name}.hi");
@@ -115,7 +106,7 @@ fn a_plugin_calls_schema_warnings_show_a_credential_in_the_plugins_name_as_board
 #[test]
 fn a_needs_missing_warning_of_plugin_list_shows_a_credential_in_the_needed_plugins_name_as_a_star()
 {
-    let name = trigger_token();
+    let name = gitlab_trigger();
     let board = Scenario::board();
     let config = r#"{"$type": "board/config/v1", "plugins": ["journal"]}"#;
     board.write(".board/board.json", Item::File(config));

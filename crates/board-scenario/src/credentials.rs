@@ -66,7 +66,8 @@ fn redrawn(draw: impl Fn() -> String, kept: impl Fn(&str) -> bool) -> String {
 
 /// The first value of `draw` whose entropy is above `threshold` and that
 /// the global allowlist keeps, as gitleaks needs to report a rule's match.
-fn above(threshold: f64, draw: impl Fn() -> String) -> String {
+/// A rule with no threshold takes 0.
+pub fn above(threshold: f64, draw: impl Fn() -> String) -> String {
     redrawn(draw, |value| {
         entropy(value) > threshold && !allowlisted(value)
     })
@@ -86,8 +87,14 @@ pub fn xghp() -> String {
 /// while gitleaks's AWS rule would skip it for an entropy of 3 or less or
 /// for ending in `EXAMPLE`.
 pub fn aws_shaped(prefix: &str, alphabet: &str) -> String {
+    aws_key(prefix, || drawn(alphabet, 16))
+}
+
+/// The first key id of `prefix` and a tail from `tail` that gitleaks's AWS
+/// rule reports.
+fn aws_key(prefix: &str, tail: impl Fn() -> String) -> String {
     redrawn(
-        || format!("{prefix}{}", drawn(alphabet, 16)),
+        || format!("{prefix}{}", tail()),
         |key| entropy(key) > 3.0 && !allowlisted(key) && !key.ends_with("EXAMPLE"),
     )
 }
@@ -288,14 +295,20 @@ fn missed() -> Vec<(&'static str, String)> {
     ]
 }
 
+/// A GitLab trigger token with a hex tail, with its prefix split so no file
+/// holds it whole.
+pub fn gitlab_trigger() -> String {
+    above(3.0, || {
+        format!("{}{}", ["glp", "tt-"].concat(), drawn(HEX, 40))
+    })
+}
+
 /// A GitLab trigger token, a Shippo key, an Intra 42 secret and a Slack
 /// app token, each with a hex tail and the entropy threshold of its
 /// gitleaks rule, with each prefix split so no file holds it whole.
 fn hex_tails() -> [(f64, String); 4] {
     let draws: [(f64, fn() -> String); 4] = [
-        (3.0, || {
-            format!("{}{}", ["glp", "tt-"].concat(), drawn(HEX, 40))
-        }),
+        (3.0, gitlab_trigger),
         (2.0, || {
             format!("{}{}", ["shippo_", "live_"].concat(), drawn(HEX, 40))
         }),

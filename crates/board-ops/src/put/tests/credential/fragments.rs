@@ -14,7 +14,7 @@
 use std::time::Duration;
 
 use board_model::Code;
-use board_scenario::credentials::{LETTERS, generic_key};
+use board_scenario::credentials::{ALPHANUMERIC, LETTERS, above, drawn, generic_key};
 use board_tree::LOCK_WAIT;
 
 use super::{board, gitleaks, path, scanned, secret, shown};
@@ -176,22 +176,17 @@ fn redaction_of_a_long_value_cuts_its_token_at_every_offset_and_leaves_a_plain_t
 
 /// An encrypted-style private key block made for this run: its BEGIN
 /// line, two headers, a blank line, base64 lines and its END line. The
-/// marker words are built from pieces, so no file holds a key.
+/// marker words are built from pieces, so no file holds a key. It is drawn
+/// again while gitleaks's global allowlist would drop it, as it drops a key
+/// whose base64 holds `false`.
 fn private_key() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    let mut drawn = |count: usize, from: &[u8]| -> String {
-        (0..count)
-            .map(|round| {
-                hasher.write_usize(round);
-                let index = usize::try_from(hasher.finish()).unwrap() % from.len();
-                char::from(from[index])
-            })
-            .collect()
-    };
-    let iv = drawn(32, b"0123456789ABCDEF");
-    let body: Vec<String> = (0..12).map(|_| drawn(64, alphabet)).collect();
+    above(0.0, drawn_key)
+}
+
+fn drawn_key() -> String {
+    let alphabet = format!("{ALPHANUMERIC}+/");
+    let iv = drawn("0123456789ABCDEF", 32);
+    let body: Vec<String> = (0..12).map(|_| drawn(&alphabet, 64)).collect();
     let (begin, end, kind) = (
         ["BEG", "IN"].concat(),
         ["EN", "D"].concat(),

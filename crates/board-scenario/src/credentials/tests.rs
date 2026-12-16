@@ -49,6 +49,34 @@ fn every_aws_shaped_draw_is_above_three_and_neither_allowlisted_nor_an_example()
     }
 }
 
+/// The tails are scripted: the first key id is one gitleaks's AWS rule
+/// skips and the second is one it reports, so a generator that returns its
+/// first draw unchecked fails every time.
+#[test]
+fn an_aws_key_id_gitleaks_skips_is_drawn_again() {
+    let kept = "BDEFGHIJKLMNOPQR";
+    for prefix in ["AKIA", "ABIA", "ACCA", "A3TX"] {
+        for skipped in [
+            "AAAABBBBCCCCAAAA",
+            "BDFALSEGHIJKLMNO",
+            "BDGHIJKLMNOPNULL",
+            "BDGHIJKLNEXAMPLE",
+        ] {
+            let tails = std::cell::RefCell::new([skipped, kept].into_iter());
+            let key = aws_key(prefix, || {
+                tails.borrow_mut().next().expect("a third draw").to_owned()
+            });
+            assert_eq!(key, format!("{prefix}{kept}"), "{skipped}");
+        }
+    }
+    // A key id that gitleaks 8.30.1 skips for its entropy alone.
+    let tails = std::cell::RefCell::new(["CODRCFFCLIDAOECO", kept].into_iter());
+    let key = aws_key("ACCA", || {
+        tails.borrow_mut().next().expect("a third draw").to_owned()
+    });
+    assert_eq!(key, format!("ACCA{kept}"));
+}
+
 #[test]
 fn every_base64_aws_and_base64_xghp_draw_holds_a_character_gitleaks_decodes() {
     for _ in 0..DRAWS {
