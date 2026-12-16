@@ -69,16 +69,7 @@ fn git(directory: &Path, arguments: &[&str]) -> String {
 /// A GitHub token that gitleaks flags, made for this run, so no secret is
 /// ever written in a test file.
 fn secret() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut token = ["gh", "p_"].concat();
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    for round in 0..36_u64 {
-        hasher.write_u64(round);
-        let index = usize::try_from(hasher.finish() % 62).unwrap();
-        token.push(char::from(alphabet[index]));
-    }
-    token
+    board_scenario::credentials::github()
 }
 
 impl Mac {

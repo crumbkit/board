@@ -6,7 +6,7 @@
 //! gitleaks cannot scan at all, the put is refused as unscanned.
 
 use board_model::{canonical_json, parse_json};
-use board_scenario::credentials::{ESCAPED_AGAIN, shapes};
+use board_scenario::credentials::{ESCAPED_AGAIN, gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
@@ -78,19 +78,9 @@ fn a_put_warning_on_stderr_in_json_and_for_a_batch_line_shows_each_credential_sh
 /// The schema Board files warned writes' tasks with.
 const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
 
-/// A GitLab trigger token, made for this run, with its prefix split so no
-/// file holds it whole.
-fn trigger_token() -> String {
-    format!(
-        "{}{}",
-        ["glp", "tt-"].concat(),
-        board_scenario::credentials::drawn(board_scenario::credentials::HEX, 40)
-    )
-}
-
 #[test]
 fn a_warnings_task_path_on_stderr_and_in_json_shows_a_credential_in_the_record_type_as_a_star() {
-    let token = trigger_token();
+    let token = gitlab_trigger();
     let scenario = Scenario::board();
     let held = format!(r#"{{"$type":"{token}/x/v1","n":1}}"#);
     let held = canonical_json(&parse_json(held.as_bytes()).unwrap()).into_bytes();
@@ -203,7 +193,7 @@ const REFUSED_IN_0_2_0_JSON: &str = r#"{"schema":"board/failure/v1","code":"boar
 #[test]
 fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_refused_byte_for_byte_as_in_board_0_2_0()
  {
-    let token = trigger_token();
+    let token = gitlab_trigger();
     let sent = format!(r#"{{"$type":"{token}/x/v1","n":1}}"#);
     let canonical = canonical_json(&parse_json(sent.as_bytes()).unwrap()).into_bytes();
     let canonical = String::from_utf8(canonical).unwrap();
