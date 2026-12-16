@@ -144,7 +144,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those under a path; fail on degraded ones and findings.
+    /// Check every entry, or the entries under a path, and exit 1 on a degraded entry or a plugin finding.
     #[command(after_help = "\
 By default it lists the degraded entries, then each enabled plugin's
 findings as `finding <CODE> <PATH> <SAYS>`; the summary counts the

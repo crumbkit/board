@@ -25,11 +25,11 @@
   the record types it reads. `board check` calls the check of each plugin
   the board enables, lists each finding as `finding <code> <path> <says>`
   after the degraded entries, and exits 1 when there is one. A check that
-  fails is listed the same way, under the code of its failure. `--json`
+  fails is listed the same way, under the code of the error that stopped it. `--json`
   prints `board/check-report/v3`, whose summary adds `findings` and
   `plugins_failed`. The loops plugin's two codes now appear in
   `board check` through its new `board loops findings`, which lists them
-  with a hint for each; `board loops check` still refuses with
+  with a hint for each. `board loops check` still refuses with
   `loops::check::found`. `board check` never writes to the board: when the
   board holds a stale copy of a built-in plugin's schema, it lists that as
   a failed check whose hint names the call that replaces the copy. The

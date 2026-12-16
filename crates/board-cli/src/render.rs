@@ -243,7 +243,7 @@ pub(crate) fn check(
     let listing = listing.summary(summary);
     let dropped = (report.dropped.iter()).map(|(plugin, dropped)| {
         Note::Always(format!(
-            "note: the {plugin} plugin's check returned {dropped} findings past the first {MAX_FINDINGS}, which are not listed"
+            "note: the {plugin} plugin's check returned {dropped} more findings after the first {MAX_FINDINGS}, and board check does not list them"
         ))
     });
     let mut notes = notes(report.memory, hints);
@@ -314,7 +314,7 @@ const CHECK: Document<Listing<Flagged, Said>> = Document::new(
     "board",
     "check-report",
     3,
-    "The degraded entries and plugin findings, or with --healthy every entry too, and how many were checked.",
+    "The degraded entries and plugin findings, with every healthy entry too when --healthy is given, and their counts.",
 )
 .when_empty("no entry is degraded");
 

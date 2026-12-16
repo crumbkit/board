@@ -579,6 +579,29 @@ impl Fixture {
         String::from_utf8(done.stdout).unwrap()
     }
 
+    /// The bytes of every file under the board's root outside `.git`, by
+    /// its path from the root.
+    fn files(&self) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
+        fn walk(root: &Path, directory: &Path, files: &mut BTreeMap<std::path::PathBuf, Vec<u8>>) {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path == root.join(".git") {
+                    continue;
+                }
+                if path.is_dir() {
+                    walk(root, &path, files);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    files.insert(path.strip_prefix(root).unwrap().to_owned(), bytes);
+                }
+            }
+        }
+        let root = self.board.workdir();
+        let mut files = BTreeMap::new();
+        walk(root, root, &mut files);
+        files
+    }
+
     /// The subject lines of the last `count` commits, newest first.
     #[expect(
         clippy::disallowed_methods,

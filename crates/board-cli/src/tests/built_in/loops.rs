@@ -574,14 +574,14 @@ fn findings_returns_each_finding_with_a_hint_and_refuses_none() {
             {
                 "path": "/loops/review/daily.md",
                 "code": "loops::loop::cadence_mismatch",
-                "says": "/loops/review/daily.md names the cadence daily in its path, but its cadence is weekly",
+                "says": "/loops/review/daily.md names the cadence daily, but its frontmatter sets the cadence weekly",
                 "hint": "move the loop to /loops/<name>/weekly.md, or set its cadence to daily",
             },
             {
                 "path": "/loops/a/runs/forged",
                 "code": "loops::run::unknown_revision",
-                "says": format!("/loops/a/runs/forged names the loop blob {SOME_BLOB}, which is no version of /loops/a.md"),
-                "hint": "set the run's loop_blob to the blob `board loops show /loops/a.md` gives",
+                "says": format!("/loops/a/runs/forged names the loop blob {SOME_BLOB}, which is not any version of /loops/a.md"),
+                "hint": "set the run's loop_blob to the blob that `board loops show /loops/a.md` gives",
             },
         ]})
     );
@@ -620,14 +620,14 @@ fn board_check_lists_a_cadence_mismatch_and_an_unknown_revision_and_exits_1() {
     let stdout = text(&shown.stdout);
     assert!(
         stdout.contains(
-            "finding loops::loop::cadence_mismatch /loops/review/daily.md /loops/review/daily.md names the cadence daily in its path, but its cadence is weekly\n"
+            "finding loops::loop::cadence_mismatch /loops/review/daily.md /loops/review/daily.md names the cadence daily, but its frontmatter sets the cadence weekly\n"
         ),
         "{stdout}"
     );
     let stderr = text(&shown.stderr);
     assert!(
         stderr.contains(
-            "hint: /loops/a/runs/forged: set the run's loop_blob to the blob `board loops show /loops/a.md` gives"
+            "hint: /loops/a/runs/forged: set the run's loop_blob to the blob that `board loops show /loops/a.md` gives"
         ),
         "{stderr}"
     );
@@ -708,7 +708,7 @@ fn board_check_reports_a_stale_loops_schema_and_writes_nothing() {
     );
     assert_eq!(
         failed[0]["hint"],
-        "run `board call loops.findings`, which replaces the board's copies of the loops plugin's schemas, then run `board check` again",
+        "run `board call loops.findings` to replace the board's copies of the loops plugin's schemas, then run `board check` again",
         "{report}"
     );
     assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");
@@ -721,6 +721,31 @@ fn board_check_reports_a_stale_loops_schema_and_writes_nothing() {
     assert_ne!(board.head(), commit);
     let clean = board.run(&["check"]);
     assert_eq!(clean.code, 0, "{}", text(&clean.stdout));
+}
+
+#[test]
+fn board_check_with_findings_and_current_schemas_writes_nothing() {
+    let board = found();
+    let commit = board.head();
+    let status = board.status();
+    let files = board.files();
+    // A cold check calls the plugin and keeps its findings, a warm one reads
+    // what it kept, and a scoped one calls the plugin again.
+    for arguments in [
+        ["--json", "check"].as_slice(),
+        &["check"],
+        &["check", "/loops/a"],
+    ] {
+        let output = board.run(arguments);
+        assert_eq!(output.code, 1, "{arguments:?}: {}", text(&output.stdout));
+        assert_eq!(board.head(), commit, "{arguments:?} made no commit");
+        assert_eq!(
+            board.status(),
+            status,
+            "{arguments:?} changed no file git sees"
+        );
+        assert!(board.files() == files, "{arguments:?} wrote no file");
+    }
 }
 
 #[test]

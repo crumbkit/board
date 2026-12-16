@@ -181,11 +181,11 @@ impl Board {
         let plugin = &manifest.name;
         let check = manifest.check.as_ref().expect("checking keeps only checks");
         let says = format!(
-            "the board's copy of the {} schema at {} is not the one the {plugin} plugin built into this Board ships, so board check did not run the plugin's check, which would replace it",
+            "the board's copy of the {} schema at {} differs from the one the built-in {plugin} plugin ships, so board check did not run that plugin's check",
             problem.record_type, problem.path
         );
         let hint = format!(
-            "run `board call {plugin}.{}`, which replaces the board's copies of the {plugin} plugin's schemas, then run `board check` again",
+            "run `board call {plugin}.{}` to replace the board's copies of the {plugin} plugin's schemas, then run `board check` again",
             check.capability
         );
         Err((problem.code.as_str().to_owned(), says, Some(hint)))
