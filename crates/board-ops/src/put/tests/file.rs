@@ -2,6 +2,8 @@
 //! name, checked for size and, in a Markdown file, for frontmatter that
 //! parses and a record its schema admits.
 
+use std::os::unix::fs::PermissionsExt as _;
+
 use board_model::{Code, Fields, MAX_RECORD_BYTES};
 use board_scenario::{Item, Scenario};
 
@@ -373,4 +375,46 @@ fn every_kind_of_put_over_an_executable_file_commits_it_as_executable_and_a_new_
     executables.sort();
     assert_eq!(executables, expected);
     assert_eq!(scenario.executables(), expected, "git's index");
+}
+
+/// HEAD holds each file as executable and a person removed it. Each kind of
+/// put writes it to the disk with HEAD's bit, whether or not the board
+/// commits its puts. A file HEAD lacks is plain, and a file that is there
+/// keeps the mode a person gave it.
+#[test]
+fn every_kind_of_put_writes_a_missing_file_with_heads_bit_and_leaves_the_mode_of_one_that_is_there()
+{
+    for commits in [true, false] {
+        let scenario = super::committing();
+        let config = format!(r#"{{"$type": "board/config/v1", "commit_on_put": {commits}}}"#);
+        scenario.write(".board/board.json", Item::File(&config));
+        let held = ["run.sh", "old.sh", "bulk.sh", "tasks/a.json", "there.sh"];
+        let items = held.map(|path| (path.as_bytes(), Item::Executable("{}")));
+        scenario.track(scenario.commit_items(&items));
+        scenario.write("there.sh", Item::File("{}"));
+
+        put_file(&scenario, "/run.sh", Expect::Any, b"1").unwrap();
+        put_file(&scenario, "/there.sh", Expect::Any, b"1").unwrap();
+        put(&scenario, "/tasks/a", Expect::Any, &task("")).unwrap();
+        let batch = "{\"path\": \"/old.sh\", \"text\": \"1\"}\n\
+                     {\"path\": \"/new.sh\", \"text\": \"1\"}\n";
+        open(&scenario).put_batch(&mut batch.as_bytes()).unwrap();
+        let mut board = open(&scenario);
+        board.mark_bulk(crate::Bulk::new("a test").unwrap());
+        let bulk = "{\"path\": \"/bulk.sh\", \"text\": \"1\"}\n";
+        board.put_batch(&mut bulk.as_bytes()).unwrap();
+
+        for (path, executable) in [
+            ("run.sh", true),
+            ("tasks/a.json", true),
+            ("old.sh", true),
+            ("bulk.sh", true),
+            ("new.sh", false),
+            ("there.sh", false),
+        ] {
+            let metadata = std::fs::metadata(scenario.workdir().join(path)).unwrap();
+            let on_disk = metadata.permissions().mode() & 0o100 != 0;
+            assert_eq!(on_disk, executable, "{path}, commits: {commits}");
+        }
+    }
 }

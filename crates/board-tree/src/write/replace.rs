@@ -19,8 +19,7 @@ pub(super) struct Executable {
 }
 
 impl Executable {
-    /// A put's: a new file is not executable, and an existing one keeps its
-    /// bit.
+    /// A new file is not executable, and an existing one keeps its bit.
     pub(super) const KEPT: Self = Self {
         bit: false,
         replaces: false,

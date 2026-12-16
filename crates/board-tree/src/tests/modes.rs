@@ -281,9 +281,10 @@ fn put(clone: &Scenario, writes: &[(&str, Option<&[u8]>)]) {
     let repository = clone.open();
     let lock = repository.lock(LOCK_WAIT).unwrap();
     let staged = repository.stage_commit(&lock, writes, "board put").unwrap();
+    let mut head = repository.head_executables().unwrap();
     for (path, bytes) in writes {
         match bytes {
-            Some(bytes) => repository.write_file(&lock, path, bytes).unwrap(),
+            Some(bytes) => (repository.write_file(&lock, path, bytes, &mut head)).unwrap(),
             None => repository.remove_file(&lock, path).unwrap(),
         }
     }
@@ -314,6 +315,41 @@ fn a_put_commits_heads_mode_and_a_new_file_as_plain_and_the_next_guarded_sync_ru
         let expected = if executable { "100755" } else { "100644" };
         assert_eq!(committed(&clone), expected, "{case}");
         assert_runs(&clone, executable, case);
+    }
+}
+
+/// HEAD holds an executable file that a person removed with `rm` or `git rm`.
+/// The put gives it HEAD's bit in the commit, in the index and on disk, and a
+/// second clone that syncs the commit holds it as executable too.
+#[test]
+fn a_put_of_an_executable_file_missing_on_disk_writes_it_as_executable_for_every_clone() {
+    for staged in [false, true] {
+        let case = if staged { "git rm" } else { "rm" };
+        let (remote, clone) = cloned(&tree(Some(Item::Executable("0"))));
+        remote.accepting_pushes();
+        let second = Scenario::clone_of(&remote);
+        if staged {
+            git(&clone, &["rm", "--quiet", RUN]);
+        } else {
+            fs::remove_file(clone.workdir().join(RUN)).unwrap();
+        }
+        assert!(!clone.workdir().join(RUN).exists(), "{case}");
+
+        put(&clone, &[(RUN, Some(b"1"))]);
+        assert_eq!(committed(&clone), "100755", "{case}");
+        assert_runs(&clone, true, case);
+
+        let mut guard = Guard {
+            branch: "main".to_owned(),
+            before_push: &mut |_| BeforePush::Push,
+        };
+        let deadline = Deadline::after(GIT_DEADLINE);
+        let synced = (clone.open()).sync_guarded(true, &mut guard, deadline, Duration::ZERO);
+        assert!(synced.unwrap().pushed, "{case}");
+        guarded(&second).unwrap();
+        assert_eq!(fs::read(second.workdir().join(RUN)).unwrap(), b"1");
+        assert_eq!(committed(&second), "100755", "{case}");
+        assert_runs(&second, true, case);
     }
 }
 

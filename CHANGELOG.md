@@ -126,7 +126,8 @@
   applies the remote's change to the bit of a file the clone holds. Before,
   the next `board sync --guarded` refused with `board::sync::staged`.
 - `board put` over a file that HEAD holds as executable commits it as
-  executable. Before, the commit made it a plain file, and the next
+  executable, and writes it to the disk as executable when it is missing
+  there. Before, the commit made it a plain file, and the next
   `board sync --guarded` refused with `board::sync::staged`.
 
 ## 0.2.0 (2026-12-10)

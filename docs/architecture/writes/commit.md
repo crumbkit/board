@@ -10,7 +10,9 @@ does so before any file is written.
 The commit holds a written file as executable when HEAD, the commit it is
 built on, does, and as a plain file otherwise. The put never reads the bit
 from the disk or the index, so a person's uncommitted `chmod` stays
-uncommitted.
+uncommitted. A file that is missing on disk is written there with HEAD's bit,
+also when the board does not commit its puts, and one that is there keeps its
+mode.
 
 Before it checks `--expect`, the put notes the HEAD it sees. If HEAD moved by
 the time it moves HEAD itself, the put stages the same writes again on the new

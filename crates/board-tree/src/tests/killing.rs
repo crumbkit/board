@@ -41,7 +41,8 @@ fn the_child_of_the_kill_tests() {
 /// Writes `bytes` at `path` and commits them, as a put does.
 fn put(repository: &Repository, path: &str, bytes: &[u8]) {
     let lock = repository.lock(LOCK_WAIT).unwrap();
-    repository.write_file(&lock, path, bytes).unwrap();
+    let mut head = repository.head_executables().unwrap();
+    (repository.write_file(&lock, path, bytes, &mut head)).unwrap();
     let staged = repository
         .stage_commit(&lock, &[(path, Some(bytes))], "board put")
         .unwrap()
