@@ -11,7 +11,7 @@ Run `bin/lint` and `bin/test` before pushing.
 1. **Stay small.** Add only what a present need requires.
 2. **The tree is the truth.** A cold rebuild gives every answer.
 3. **One resolver.** Only `board-tree` reads git objects or the working tree and knows links and mounts.
-4. **Validate in, report out.** `put` refuses invalid records; `check` and the index mark files degraded, never refusing them.
+4. **Validate in, report out.** `put` warns of invalid records; `check` and the index mark files degraded, never refusing them.
 5. **Mounting brings data and schemas, never code.**
 6. **Copy, don't invent.** Follow git, POSIX, JSON Schema and SQL.
 7. **Pair refusals.** Each refusal test has an admitted twin and asserts the code.

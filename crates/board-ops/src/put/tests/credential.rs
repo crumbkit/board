@@ -587,6 +587,7 @@ mod fallback;
 mod fragments;
 mod shapes;
 mod sniffed;
+mod warned;
 
 #[test]
 fn a_key_that_head_held_on_a_flagged_line_shows_as_a_star_in_a_new_findings_pointer() {

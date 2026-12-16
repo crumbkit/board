@@ -132,11 +132,11 @@ fn a_stale_put_of_a_path_that_holds_nothing_hints_expect_none_and_that_put_runs(
 }
 
 #[test]
-fn a_record_of_an_unknown_type_names_its_schema_path_and_a_known_type_is_written() {
+fn a_record_of_an_unknown_type_put_strictly_names_its_schema_path_and_a_known_type_is_written() {
     let scenario = uncommitted();
     let refused = put(
         &scenario,
-        &["put", "/notes/a"],
+        &["put", "--strict", "/notes/a"],
         r#"{"$type": "lr/note/v1"}"#,
     );
     assert_eq!(
@@ -145,7 +145,7 @@ fn a_record_of_an_unknown_type_names_its_schema_path_and_a_known_type_is_written
     );
     let error = json(&put(
         &scenario,
-        &["put", "/notes/a", "--json"],
+        &["put", "--strict", "/notes/a", "--json"],
         r#"{"$type": "lr/note/v1"}"#,
     ));
     assert_eq!(error["code"], "board::record::unknown_type");
@@ -203,12 +203,16 @@ fn check_names_the_schema_an_unknown_type_needs_and_a_known_type_checks_clean() 
 fn a_record_its_schema_refuses_names_the_pointer_and_a_valid_one_is_written() {
     let scenario = uncommitted();
     let invalid = r#"{"$type": "lr/task/v1", "title": 5}"#;
-    let refused = put(&scenario, &["put", "/tasks/a"], invalid);
+    let refused = put(&scenario, &["put", "--strict", "/tasks/a"], invalid);
     assert_eq!(
         hint_of(&refused),
         "change the value at `/title` so the record satisfies its schema in `.board/types/`"
     );
-    let error = json(&put(&scenario, &["put", "/tasks/a", "--json"], invalid));
+    let error = json(&put(
+        &scenario,
+        &["put", "--strict", "/tasks/a", "--json"],
+        invalid,
+    ));
     assert_eq!(error["code"], "board::record::invalid");
     assert_eq!(
         error["fields"],
@@ -320,13 +324,17 @@ fn a_directory_asked_for_as_a_record_hints_listing_it_and_a_record_is_read() {
 fn a_malformed_reference_names_its_pointer_and_a_logical_path_is_written() {
     let scenario = uncommitted();
     let malformed = r#"{"$type": "lr/task/v1", "title": "a", "project": "projects/p"}"#;
-    let refused = put(&scenario, &["put", "/tasks/a"], malformed);
+    let refused = put(&scenario, &["put", "--strict", "/tasks/a"], malformed);
     assert_eq!(
         hint_of(&refused),
         "change the reference at `/project` to a logical path that starts with `/`, \
          such as `/projects/p`"
     );
-    let error = json(&put(&scenario, &["put", "/tasks/a", "--json"], malformed));
+    let error = json(&put(
+        &scenario,
+        &["put", "--strict", "/tasks/a", "--json"],
+        malformed,
+    ));
     assert_eq!(error["code"], "board::ref::malformed");
     assert_eq!(
         error["fields"],

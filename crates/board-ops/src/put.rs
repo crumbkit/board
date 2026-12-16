@@ -1,8 +1,6 @@
 //! `board put`: checking a record and writing it in canonical form, or
 //! writing a file as given (docs/architecture.md, Writes).
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::convert::Infallible;
 use std::time::Duration;
 
@@ -17,7 +15,7 @@ use board_tree::{
 };
 use board_validate::Schema;
 
-use crate::board::{Board, OpenError};
+use crate::board::{Board, Config, OpenError};
 use crate::check::{CheckError, Detail, Failed, Tally, follow, unresolved};
 use crate::guard::{Change, EffectError, Shape};
 use crate::refs::RefsError;
@@ -31,7 +29,10 @@ pub(crate) mod drops;
 mod echo;
 mod refreshing;
 mod report;
+mod schemas;
+pub(crate) mod seam;
 mod trailer;
+mod warn;
 pub use bulk::Bulk;
 pub use credential::{Credential, Credentials, try_shown_output};
 pub use drops::Dropped;
@@ -39,7 +40,10 @@ pub(crate) use drops::Drops;
 pub use echo::Redacted;
 pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
+pub(crate) use schemas::Schemas;
 pub use trailer::PluginTrailer;
+pub(crate) use warn::{Filed, ShownThrough};
+pub use warn::{TASK_TYPE, Warning};
 
 // owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
 /// What a put expects to find where it writes.
@@ -64,6 +68,10 @@ pub(crate) struct Prepared {
     pub(crate) admitted: Admitted,
     /// What a command-line put dropped from the record.
     pub(crate) drops: Drops,
+    /// What a check found wrong with what is written anyway.
+    pub(crate) warnings: Vec<Warning>,
+    /// For a task the put files for its warnings, what it is filed for.
+    pub(crate) filed: Option<Filed>,
 }
 
 /// A working-tree file a put removes, only if it still holds `blob`.
@@ -73,25 +81,6 @@ pub(crate) struct Removal {
     /// The `/`-separated path in the working tree.
     pub(crate) file: String,
     pub(crate) blob: ObjectId,
-}
-
-impl Board {
-    /// Writes each prepared file, then removes each of `removed`.
-    fn apply(
-        repository: &board_tree::Repository,
-        lock: &Lock,
-        prepared: &[Prepared],
-        removed: &[Removal],
-    ) -> Result<(), WriteError> {
-        for item in prepared {
-            repository.write_file(lock, &item.target.path, &item.canonical)?;
-        }
-        for removal in removed {
-            repository.store_working(lock, &removal.file)?;
-            repository.remove_file(lock, &removal.file)?;
-        }
-        Ok(())
-    }
 }
 
 impl Removal {
@@ -109,57 +98,6 @@ impl Removal {
             path: self.path.clone(),
             blob: self.blob,
         }
-    }
-}
-
-/// Each record type's schema, or what is there instead, read and compiled
-/// once while the lock is held, so a batch compiles a schema once per type
-/// and not once per line.
-#[derive(Debug, Default)]
-pub(crate) struct Schemas<'r> {
-    held: HashMap<RecordType, Result<Schema, SchemaFound>>,
-    /// How many schemas were compiled. Work-count tests assert it.
-    pub(crate) compiled: usize,
-    /// The working tree's reader, made by the first read, so the schemas
-    /// a command reads through symlinks share one snapshot.
-    reader: Option<Reader<'r>>,
-    /// The refresh of a built-in plugin's schemas that a put makes, when
-    /// its records have a type the plugin ships.
-    refresh: Option<Refreshing>,
-}
-
-impl<'r> Schemas<'r> {
-    /// The reader `reader` holds, made for `board` the first time. It
-    /// takes the field, so a caller can borrow the other fields beside it.
-    fn reader<'s>(reader: &'s mut Option<Reader<'r>>, board: &'r Board) -> &'s mut Reader<'r> {
-        reader.get_or_insert_with(|| board.repository().reader())
-    }
-
-    /// The schema of `record_type` in `board`'s working tree, read and
-    /// compiled the first time, or what is there instead, or the shipped
-    /// schema a refreshing put replaces a stale copy with.
-    pub(crate) fn schema(
-        &mut self,
-        board: &'r Board,
-        record_type: &RecordType,
-    ) -> Result<&Schema, SchemaFound> {
-        self.refresh_for(board, record_type);
-        let Self {
-            held,
-            compiled,
-            reader,
-            ..
-        } = self;
-        let schema = match held.entry(record_type.clone()) {
-            Entry::Occupied(held) => held.into_mut(),
-            Entry::Vacant(entry) => {
-                let reader = Self::reader(reader, board);
-                let schema = board.read_schema(reader, entry.key());
-                *compiled += usize::from(schema.is_ok());
-                entry.insert(schema)
-            }
-        };
-        schema.as_ref().map_err(SchemaFound::clone)
     }
 }
 
@@ -185,15 +123,19 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        (self.put_record(path, expect, bytes, wait)).map_err(|error| self.echoless(error))
+        (self.put_record(path, expect, bytes, wait, None)).map_err(|error| self.echoless(error))
     }
 
-    fn put_record(
+    /// [`Board::put_waiting`], with the `--var` that names no placeholder
+    /// of the folder `path` was named in, if any, judged by the board that
+    /// writes the record.
+    pub(crate) fn put_record(
         &self,
         path: &LogicalPath,
         expect: Expect,
         bytes: &[u8],
         wait: Duration,
+        unused: Option<&UnusedVar>,
     ) -> Result<PutReport, PutError> {
         let lock = self.repositories().lock(wait)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
@@ -212,13 +154,16 @@ impl Board {
                     mount,
                     inside: *inside,
                 };
-                return self.put_through(lock, &[crossing], Sent::Record(expect, bytes), wait);
+                let sent = Sent::Record(expect, bytes, unused);
+                return self.put_through(lock, &[crossing], sent, wait);
             }
             prepared => prepared?,
         };
+        let prepared = self.warn_unused(prepared, unused)?;
         let message = format!("{BINARY_NAME} put {path}");
-        let prepared = schemas.beside(&lock, &mut view, vec![prepared])?;
-        self.write_all(lock, &prepared, &[], &message)
+        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, vec![prepared], &[]);
+        let mut prepared = schemas.beside(&lock, &mut view, prepared)?;
+        self.write_all(lock, &mut prepared, &[], &message)
             .map_err(Failure::one)
     }
 
@@ -252,6 +197,7 @@ impl Board {
         let admitted = (self.check_record(schemas, &applied.bytes))
             .map_err(|refused| applied.refused(refused));
         let pointer = admitted.as_ref().is_ok_and(|admitted| admitted.pointer);
+        let mut warnings = Vec::new();
         // A record through a mount is checked against the mounted board's
         // schemas, so the mount is named before this board's verdict.
         let target = match view.target(path, pointer) {
@@ -262,8 +208,30 @@ impl Board {
             path: path.clone(),
             refused,
         };
-        let admitted = admitted.map_err(refuse)?;
         let target = target?;
+        let admitted = match admitted {
+            Ok(admitted) => admitted,
+            Err(refused) => {
+                let error = refuse(refused);
+                // A refusal that warns follows a parse, so the bytes parse.
+                let Ok(value) = parse_json(&applied.bytes) else {
+                    return Err(error);
+                };
+                let record_type = (value.get("$type").and_then(serde_json::Value::as_str))
+                    .and_then(|text| text.parse().ok());
+                warnings.push(self.warned(error, &target.path, record_type)?);
+                Admitted {
+                    value,
+                    pointer: false,
+                    references: Vec::new(),
+                }
+            }
+        };
+        // Whatever its `$type`, a record at the configuration's path must
+        // be one, or the board could not open again.
+        if target.path == crate::id::CONFIG_FILE && !Config::holds(&admitted.value) {
+            return Err(refuse(Refused::Fault(Fault::Code(Code::ConfigInvalid))));
+        }
         let canonical = canonical_json(&admitted.value).into_bytes();
         let change = Change::Put(&admitted, Shape::Record);
         self.gate(&target, change)?;
@@ -274,6 +242,8 @@ impl Board {
             target,
             admitted,
             drops: applied.drops,
+            warnings,
+            filed: None,
         })
     }
 
@@ -285,7 +255,7 @@ impl Board {
         schemas: &mut Schemas<'b>,
         bytes: &'a [u8],
     ) -> drops::Applied<'a> {
-        let mut applied = if self.drops_unnamed_fields {
+        let mut applied = if self.writing.drops_unnamed_fields {
             drops::Applied::dropping(bytes, |record_type| schemas.schema(self, record_type).ok())
         } else {
             drops::Applied::none(bytes)
@@ -298,11 +268,13 @@ impl Board {
     /// prepared under, and writes every prepared record in order, then
     /// removes each of `removed`, with one commit when `commit_on_put` is
     /// set. Writes nothing unless every expect holds and every file to
-    /// remove holds its blob.
-    pub(crate) fn write_all(
+    /// remove holds its blob. Only the commit that moves a mount's pin,
+    /// after the mounted board judged a `--bulk` reason and committed,
+    /// calls it in place of [`Board::write_all`].
+    pub(crate) fn write_judged(
         &self,
         lock: Lock,
-        prepared: &[Prepared],
+        prepared: &mut Vec<Prepared>,
         removed: &[Removal],
         message: &str,
     ) -> Result<PutReport, Failure> {
@@ -339,10 +311,10 @@ impl Board {
         }
         self.keep_board_id(prepared, removed)
             .map_err(Failure::Lines)?;
-        let scan = self
-            .scan_credentials(prepared, &self.marked(message))
-            .map_err(Failure::Error)?;
-        Self::refuse_found(scan)?;
+        let scan = self.scan_credentials(prepared, &self.marked(message));
+        Self::refuse_found(scan.map_err(Failure::Error)?)?;
+        // A person may save a task during the scan, which can take seconds.
+        self.leave_moved_tasks(prepared, &mut previous);
         for (item, previous) in prepared.iter().zip(previous) {
             let blob = repository.blob_id(&item.canonical);
             let location = Location {
@@ -356,30 +328,21 @@ impl Board {
                 previous,
                 blob,
                 degraded: None,
+                warnings: item.warnings.clone(),
                 temporary: temporary_repo(&item.admitted),
             });
         }
-        // The commit is made ready before anything is renamed, so a put
-        // with no identity to commit as writes nothing.
+        // A `--bulk` reason the trailer cannot hold is left off the commit,
+        // and its warning goes on the commit's first write.
+        if let (Some(warning), Some(first)) = (&self.writing.bulk_warning, writes.first_mut()) {
+            first.warnings.push(warning.clone());
+        }
         let message = &self.marked(message);
-        let files: Vec<_> = (prepared.iter())
-            .map(|item| (item.target.path.as_str(), Some(item.canonical.as_slice())))
-            .chain(removed.iter().map(|removal| (removal.file.as_str(), None)))
-            .collect();
-        let staged = if self.config().commit_on_put {
-            repository
-                .stage_commit(&lock, &files, message)
-                .map_err(|error| Failure::Error(error.into()))?
-        } else {
-            None
-        };
-        Self::apply(repository, &lock, prepared, removed)
-            .map_err(|error| Failure::Error(error.into()))?;
-        let commit = self.finish_put(&lock, staged, seen, &files, message, writes.clone())?;
+        let commit = self.commit_put(&lock, seen, message, (prepared, removed), &mut writes)?;
         drop(lock);
         let mut view = self.repositories().snapshot().map_err(ResolveError::Git);
         let root = &mut self.repositories().root().reader();
-        for (written, item) in writes.iter_mut().zip(prepared) {
+        for (written, item) in writes.iter_mut().zip(prepared.iter()) {
             written.degraded = match &mut view {
                 Ok(view) => {
                     let resolve = &mut |path: &LogicalPath| view.resolve(path);
@@ -388,15 +351,16 @@ impl Board {
                 Err(error) => Self::unresolvable(item, error),
             };
         }
+        self.show_tasks(&mut writes, prepared.iter());
         let removed = removed.iter().map(Removal::removed).collect();
         let dropped = (prepared.iter().zip(&writes))
             .flat_map(|(item, written)| item.drops.at(&written.display))
             .collect();
-        Ok(PutReport {
+        Ok(self.shown_report(PutReport {
             removed,
             dropped,
             ..PutReport::new(writes, commit)
-        })
+        }))
     }
 
     /// Checks `bytes` as `check` checks a record, with its codes, and
@@ -620,6 +584,10 @@ pub enum PutError {
     /// The credential scan could not finish.
     #[error("the credential scan could not finish, so nothing is written: {why}")]
     Unscanned { why: String },
+    /// A line of a batch that asks to be strict, refused for what Board
+    /// would otherwise write with this warning.
+    #[error("{}", .0.refusal)]
+    Strict(Box<Warning>),
     /// Another refusal whose text held a span gitleaks flags, shown with
     /// `*` in its place (`Board::echoless`).
     #[error("{}", .0.message)]
@@ -665,6 +633,7 @@ impl PutError {
             Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
             Self::Unscanned { .. } => Code::PutUnscanned,
             Self::Redacted(shown) => shown.code,
+            Self::Strict(warning) => warning.code,
         }
     }
 
@@ -726,6 +695,7 @@ impl PutError {
                 ..Fields::at(&found.path)
             },
             Self::Redacted(shown) => shown.fields.clone(),
+            Self::Strict(warning) => warning.fields.clone(),
             Self::HeadMoved { .. }
             | Self::Unscanned { .. }
             | Self::NamedCredential { .. }
@@ -785,6 +755,7 @@ mod through;
 
 pub use batch::MAX_BATCH_LINES;
 pub(crate) use batch::{Checked, ReadLine};
+pub(crate) use folder::UnusedVar;
 pub use folder::Vars;
 pub use new::folder_text;
 pub use refused::Refused;

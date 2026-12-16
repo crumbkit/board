@@ -938,7 +938,7 @@ fn a_record_its_schema_refuses_names_the_field_and_why_and_a_valid_one_is_writte
         board_with(
             scenario.workdir(),
             None,
-            &["put", "/tasks/a"],
+            &["put", "--strict", "/tasks/a"],
             record.as_bytes(),
         )
     };
@@ -1553,14 +1553,14 @@ fn put_of_a_markdown_path_checks_its_frontmatter_as_put_file_does() {
         let file = board_with(
             scenario.workdir(),
             None,
-            &["put", "/tasks/a.md", "--file"],
+            &["put", "--strict", "/tasks/a.md", "--file"],
             bad.as_bytes(),
         );
         assert_eq!(file.code, 1, "{}", text(&file.stderr));
         let refused = board_with(
             scenario.workdir(),
             None,
-            &["put", "/tasks/a.md"],
+            &["put", "--strict", "/tasks/a.md"],
             bad.as_bytes(),
         );
         assert_eq!(refused.code, 1, "{}", text(&refused.stderr));

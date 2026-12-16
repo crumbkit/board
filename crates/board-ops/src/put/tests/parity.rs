@@ -1,11 +1,13 @@
-//! `put` refuses a record with the code `check` gives the same bytes.
+//! A strict `put` refuses a record with the code `check` gives the same
+//! bytes; put/tests/warn.rs tests the warning a put that is not strict
+//! writes such a record with.
 
 use board_model::Code;
 use board_scenario::{Item, Scenario};
 use board_tree::Status;
 use proptest::prelude::*;
 
-use super::{board, put};
+use super::{board, put_strict, strict};
 use crate::put::Expect;
 use crate::tests::verdicts::{Case, TASK_SCHEMA_PATH, agrees, case, records, schemas, tasks};
 use crate::tests::{TASK_SCHEMA, locked, open, task, unreadable};
@@ -40,7 +42,8 @@ fn verdicts(scenario: &Scenario, records: &[String]) -> Vec<(Option<Code>, Resul
         .zip(checked)
         .enumerate()
         .map(|(n, (record, checked))| {
-            let put = put(scenario, &format!("/tasks/r{n}"), Expect::Absent, record).map(|_| ());
+            let put =
+                put_strict(scenario, &format!("/tasks/r{n}"), Expect::Absent, record).map(|_| ());
             (checked, put)
         })
         .collect()
@@ -276,7 +279,7 @@ fn put_names_the_text_of_a_schema_symlink_that_dangles_and_not_of_one_to_a_file_
             code,
             "a schema symlink to no file or to one unread",
         );
-        let refused = open(&scenario)
+        let refused = strict(&scenario)
             .put(
                 &super::path("/tasks/r"),
                 Expect::Absent,

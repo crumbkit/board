@@ -155,69 +155,16 @@ broken one is `plugin::bad_manifest`. Any other `board/*` type is
 
 ### Typed references
 
-A schema marks a string as a reference with `"format": "board-ref"`, and may
-name the types it accepts with `"x-board-type"` (a string or a list of exact
-`$type` values). A reference is an absolute logical path, read in the referring
-record's board. A `#` fragment after the path is kept in the record and
-dropped when the reference resolves, as in a Markdown link. Board finds references through `properties`,
-`patternProperties`, `additionalProperties`, `items`, `prefixItems`, `allOf`
-and local `$ref`. A schema that marks one under any other keyword that
-applies subschemas, or behind a `$dynamicRef`, is `schema::invalid`.
-[records/shapes.md](architecture/records/shapes.md) gives the shape every
-record schema keeps. A record in a mount names a target outside the mount
-through a foreign ref ([records/foreign.md](architecture/records/foreign.md)).
-A string that is not a logical path is
-`ref::malformed`. `check` reports the first failing reference in document
-order: `ref::dangling`, or,
-when the schema names types, `ref::wrong_type` for anything but a record of one
-of them. Without `x-board-type`, a reference may reach any entry, such as a
-Markdown file.
-
-A file ending `.md` is Markdown, and each of its links that names a board path
-is a reference. CommonMark decides what a link is: inline, reference and image
-links count, even in a footnote, and text in code or HTML does not. An
-autolink, a link with a URL scheme or starting `//`, and a fragment alone name
-no board path. Each segment is percent-decoded, so `%2e%2e` is `..`. A
-link is then read against the file's path as RFC 3986 5.2 reads a URL
-path: from the root when it starts `/`, else from the file's directory, with
-`.` and `..` removed and `..` stopping at the root. The query and fragment are
-ignored, and a final `.json` is dropped, so `../tasks/a.json` reaches
-`/tasks/a`. A link that is then not a logical path, or has a segment
-decoding to `/`, names nothing. `refs` lists each link as written. A link to
-nothing degrades the file with `ref::dangling`, as a reference does a record.
-
-A capability's input schema marks a string property as a path with
-`"format": "board-path"`. `board call` reads such a flag's value as a path
-argument is read, relative to the prefix, before it validates the input; a
-value that is not then a logical path is sent as given. JSON on stdin is
-sent as given. The format means nothing anywhere else, such as in a record.
-
-A mounted board's schemas are untrusted. Board never fetches a remote `$ref`,
-and runs `pattern` on a linear-time regex engine. A schema is `schema::invalid`
-when one record location would expand to more than 256 subschemas through
-`allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else`, `dependentSchemas`,
-`$ref` and `$dynamicRef`, or when a `$ref` or `$dynamicRef` is not `#` or a
-JSON pointer into the schema.
+A schema marks a string as a reference with `"format": "board-ref"`, and a
+reference is an absolute logical path; each link in a Markdown file is one
+too. [records/typed-references.md](architecture/records/typed-references.md)
+says how Board finds, reads and checks them.
 
 ### Canonical form
 
-Every file Board writes is canonical: keys sorted by code point, two-space
-indentation, one key or array element per line, empty `{}` and `[]` on one
-line, `\n` endings, one trailing newline and no byte-order mark. Strings are
-escaped as RFC 8785 (JCS) escapes them: only `"`, `\` and control characters.
-JCS sorts keys by UTF-16 unit instead of code point. Numbers print as
-`serde_json` prints them: an integer as an integer, and any other number as the
-shortest decimal that reads back to the same double, so `1e2` becomes `100.0`.
-When a double lies exactly halfway between two equally short decimals, either
-is read and `serde_json`'s choice is written.
-Board reads any valid JSON; only `put` rewrites a file into canonical form. One
-key per line lets git's line merge combine most concurrent edits.
-
-Mergiraf is the recommended merge driver for the rest. Board ships no
-configuration for it. A user adds `*.json merge=mergiraf` to `.gitattributes`
-and sets git's `merge.mergiraf.driver` to
-`mergiraf merge --git %O %A %B -s %S -x %X -y %Y -p %P -l %L`. A merged file
-may not be canonical until the next `put`.
+Every file `put` writes is canonical JSON, with one key per line so git's
+line merge combines most concurrent edits.
+[records/canonical.md](architecture/records/canonical.md) gives the form.
 
 ## Paths, links and mounts
 
@@ -246,9 +193,12 @@ tables and views, how a refresh decides what to redo, and `board query` and
 2. drops the fields its schema does not name
    ([records/drops.md](architecture/records/drops.md)) and checks it with the codes `check` uses: size and strict parse, `$type`,
    schema, validity, and that references parse. A reference need not resolve.
-   Input that is not one JSON object with a `$type` is `board::put::invalid`.
-   `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1` and `board/attachment/v1` are checked
-   as their own types;
+   Input that is not one JSON object is `board::put::invalid`.
+   `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1`, `board/config/v2` and `board/attachment/v1` are checked
+   as their own types. A record that fails a check whose class warns, such
+   as one with no `$type` or one its schema refuses, is written anyway with
+   a warning and a task, unless the put is strict
+   ([architecture/writes.md](architecture/writes.md), Warnings);
 3. resolves and checks the path, as architecture/paths.md says under Writes;
 4. with `--expect <blob>`, or `--expect none` for a new file, refuses with
    `board::put::stale` unless the target's current blob matches. Without
@@ -271,9 +221,9 @@ object, writes stdin as a file at its whole name. It takes steps 1, 3, 4, 5
 and 6, checks the size and frontmatter claiming a `$type`, and follows
 Markdown links for the report. A path that names a directory,
 or ends `.json`, which Board reads as a record, is `board::put::not_a_file`.
-Bytes that are UTF-8 are text, and text holding NUL is `board::put::nul`,
-whose hint gives the first NUL's byte offset; a file already in the tree that
-holds NUL is read as before.
+Bytes that are UTF-8 are text, and text holding NUL is written with the
+warning `board::put::nul`, whose hint gives the first NUL's byte offset; a
+file already in the tree that holds NUL is read as before.
 With a `store` in `.board/board.json`, a file over 1 MiB or not UTF-8 is
 uploaded under its digest and a `board/attachment/v1` record is written in
 its place, as [architecture/attachments.md](architecture/attachments.md)
@@ -290,17 +240,22 @@ holding both `record` and `text`, or neither and no `remove`, is `board::put::in
 record line at a schema's path, such as `/.board/types/lr/note/v1.schema`,
 takes no expect and is checked first: its type must be outside the reserved
 `board` namespace, its schema must be JSON that compiles, and a schema that
-differs from the one the board holds is `board::schema::differs`; an equal schema
+differs from the one the board holds is
+`board::schema::differs`; an equal schema
 is committed if HEAD lacks it, unless a symlink holds it. Every line is checked against one snapshot of
 the working tree, and every expect is compared before any write; two
-lines resolving to one file, one invalid line or one stale expect refuse the
+lines resolving to one file, one line refused or one stale expect refuse the
 whole batch, listing each failing line with its code, as
-[architecture/errors.md](architecture/errors.md) describes. Writes go in input
+[architecture/errors.md](architecture/errors.md) describes. A line that
+only warns is written. A line may hold `"strict": true`, which refuses it
+where Board would write it with a warning. Writes go in input
 order, then one commit.
 
-The report is `board/put-report/v2`, whose `data` holds `writes`, each with its Location, display
-path, `previous` blob (null for a new file), `blob` and `degraded` (as `check`
-reports it, or null); and `commit` (null when none was made).
+The report is `board/put-report/v3`, whose `data` holds `writes`, each with its Location, display
+path, `previous` blob (null for a new file), `blob` and `warnings` (each
+with `code`, `message`, `fields`, `pointer` and the `task` it filed, then
+what `check` finds wrong with the written record); and `commit` (null when
+none was made).
 
 `board rm <path>` removes one file, or with `-r` every file beneath a
 directory, and commits the removal, and a

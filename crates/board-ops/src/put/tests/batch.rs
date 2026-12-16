@@ -26,6 +26,14 @@ fn batch(scenario: &board_scenario::Scenario, input: &str) -> Result<PutReport, 
     open(scenario).put_batch(&mut input.as_bytes())
 }
 
+/// A strict batch, which refuses a line Board would otherwise write with a
+/// warning.
+fn strict_batch(scenario: &board_scenario::Scenario, input: &str) -> Result<PutReport, PutError> {
+    let mut board = open(scenario);
+    board.put_strictly();
+    board.put_batch(&mut input.as_bytes())
+}
+
 /// The refusals of a refused batch, as (line, code).
 fn refused(result: Result<PutReport, PutError>) -> (Code, Vec<(usize, Code)>) {
     match result.unwrap_err() {
@@ -166,7 +174,7 @@ fn a_line_with_both_record_and_text_or_neither_is_refused_and_a_line_with_one_is
 #[test]
 fn a_text_line_holding_nul_is_refused_and_the_same_line_without_it_is_admitted() {
     let scenario = board();
-    let (_, refusals) = refused(batch(&scenario, &text_line("/n.md", "a\0b")));
+    let (_, refusals) = refused(strict_batch(&scenario, &text_line("/n.md", "a\0b")));
     assert_eq!(refusals, [(1, Code::PutNul)]);
     assert!(file(&scenario, "n.md").is_none());
     assert_eq!(
@@ -179,11 +187,11 @@ fn a_text_line_holding_nul_is_refused_and_the_same_line_without_it_is_admitted()
 }
 
 #[test]
-fn a_batch_with_one_invalid_record_writes_nothing_and_its_twin_writes_all() {
+fn a_strict_batch_with_one_invalid_record_writes_nothing_and_its_twin_writes_all() {
     let scenario = board();
     let valid = line("/tasks/a", None, &task(""));
     let invalid = line("/tasks/b", None, r#"{"$type": "lr/task/v1", "title": 1}"#);
-    let (code, refusals) = refused(batch(&scenario, &(valid.clone() + &invalid)));
+    let (code, refusals) = refused(strict_batch(&scenario, &(valid.clone() + &invalid)));
     assert_eq!(code, Code::PutInvalid);
     assert_eq!(refusals, [(2, Code::RecordInvalid)]);
     assert!(file(&scenario, "tasks/a.json").is_none());
@@ -209,7 +217,7 @@ fn every_refused_line_is_listed_with_its_own_code() {
         line("/tasks/f", None, r#"{"$type": "lr/nothing/v1"}"#),
     ]
     .concat();
-    let (code, refusals) = refused(batch(&scenario, &input));
+    let (code, refusals) = refused(strict_batch(&scenario, &input));
     assert_eq!(code, Code::PutInvalid);
     assert_eq!(
         refusals,
@@ -313,6 +321,35 @@ fn a_batch_of_more_than_the_most_lines_is_refused_and_one_of_exactly_that_many_i
 }
 
 #[test]
+fn a_batch_over_the_most_lines_is_refused_whole_and_leaves_head_and_the_working_tree_as_they_were()
+{
+    let file_line = |at: usize| format!(r#"{{"path": "/f/a{at:05}.txt", "text": "x\n"}}"#) + "\n";
+    let valid: String = (0..=MAX_BATCH_LINES).map(file_line).collect();
+    // Line 11,000 of 12,000 is one Board refuses.
+    let refusable: String = (0..12_000)
+        .map(|at| match at {
+            10_999 => {
+                "{\"path\": \"/f/z\", \"record\": {\"$type\": \"board/nope/v1\"}}\n".to_owned()
+            }
+            at => file_line(at),
+        })
+        .collect();
+    for input in [valid, refusable] {
+        let scenario = committing();
+        scenario.commit(&[("notes.md", "committed")]);
+        let head = scenario.head().map(|head| head.id);
+        let refusal = batch(&scenario, &input).unwrap_err();
+        assert_eq!(
+            refusal.to_string(),
+            format!("a batch holds more than {MAX_BATCH_LINES} lines")
+        );
+        assert_eq!(refusal.code(), Code::PutInvalid);
+        assert_eq!(scenario.head().map(|head| head.id), head, "no commit");
+        assert!(!scenario.workdir().join("f").exists(), "no file written");
+    }
+}
+
+#[test]
 fn an_empty_batch_writes_nothing_and_makes_no_commit() {
     let scenario = committing();
     let report = batch(&scenario, "").unwrap();
@@ -325,7 +362,7 @@ fn line_numbers_count_blank_lines() {
     let scenario = board();
     let input = "\n\n".to_owned() + &line("/tasks/a", None, r#"{"$type": "lr/task/v1"}"#);
     assert_eq!(
-        refused(batch(&scenario, &input)).1,
+        refused(strict_batch(&scenario, &input)).1,
         [(3, Code::RecordInvalid)]
     );
 }
@@ -521,10 +558,11 @@ fn schema_line(expect: Option<&str>, schema: &str) -> String {
 }
 
 #[test]
-fn a_batch_writes_a_schema_and_records_of_its_type_in_one_commit_and_without_it_is_refused() {
+fn a_batch_writes_a_schema_and_records_of_its_type_in_one_commit_and_strictly_without_it_is_refused()
+ {
     let scenario = committing();
     let notes = line("/notes/a", None, NOTE) + &line("/notes/b", None, NOTE);
-    let (_, refusals) = refused(batch(&scenario, &notes));
+    let (_, refusals) = refused(strict_batch(&scenario, &notes));
     assert_eq!(
         refusals,
         [(1, Code::RecordUnknownType), (2, Code::RecordUnknownType)]
@@ -562,12 +600,12 @@ fn a_batch_reports_its_writes_in_input_order_though_it_checks_a_schema_line_firs
 }
 
 #[test]
-fn a_schema_the_board_holds_is_left_as_it_is_and_a_different_one_refuses_the_batch() {
+fn a_schema_the_board_holds_is_left_as_it_is_and_a_different_one_refuses_a_strict_batch() {
     let scenario = committing();
     scenario.write(NOTE_SCHEMA_PATH, Item::File(r#"{ "type": "object" }"#));
     let note = line("/notes/a", None, NOTE);
     let other = schema_line(None, r#"{"type": "object", "required": ["x"]}"#);
-    let (_, refusals) = refused(batch(&scenario, &(other + &note)));
+    let (_, refusals) = refused(strict_batch(&scenario, &(other + &note)));
     assert_eq!(refusals, [(1, Code::SchemaDiffers)]);
     assert!(file(&scenario, "notes/a.json").is_none());
     let same = schema_line(None, r#"{"type": "object"}"#);
@@ -657,6 +695,29 @@ fn a_schema_line_that_does_not_compile_or_carries_an_expect_is_refused_and_its_t
 }
 
 #[test]
+fn a_different_schema_is_refused_and_the_boards_copy_is_kept_whoever_writes_it() {
+    let scenario = committing();
+    let held = r#"{ "type": "object" }"#;
+    scenario.write(NOTE_SCHEMA_PATH, Item::File(held));
+    // A replacement a newer Board seems to have stamped, which `board
+    // plugin enable` could not write over.
+    for other in [
+        r#"{"type": "object", "required": ["x"]}"#,
+        r#"{"type": "object", "required": ["y"], "x-board-release": "999.0.0"}"#,
+    ] {
+        let input = schema_line(None, other) + &line("/notes/a", None, NOTE);
+        let (_, refusals) = refused(batch(&scenario, &input));
+        assert_eq!(refusals, [(1, Code::SchemaDiffers)], "{other}");
+        assert_eq!(file(&scenario, NOTE_SCHEMA_PATH).unwrap(), held.as_bytes());
+        assert!(file(&scenario, "notes/a.json").is_none());
+    }
+    // The same schema with a stamp is the board's: its copy is kept.
+    let stamped = schema_line(None, r#"{"type": "object", "x-board-release": "999.0.0"}"#);
+    batch(&scenario, &stamped).unwrap();
+    assert_eq!(file(&scenario, NOTE_SCHEMA_PATH).unwrap(), held.as_bytes());
+}
+
+#[test]
 fn a_schema_line_reads_a_schema_held_through_a_symlink_and_leaves_an_equal_one_unwritten_and_its_twin_over_a_file_is_written()
  {
     let scenario = committing();
@@ -670,8 +731,9 @@ fn a_schema_line_reads_a_schema_held_through_a_symlink_and_leaves_an_equal_one_u
     let note = line("/notes/a", None, NOTE);
     let other = schema_line(None, r#"{"type": "object", "required": ["x"]}"#);
     let same = schema_line(None, r#"{"type": "object"}"#);
+    // No put writes over a symlink, so a different schema is refused as one.
     let (_, refusals) = refused(batch(&scenario, &(other + &note)));
-    assert_eq!(refusals, [(1, Code::SchemaDiffers)]);
+    assert_eq!(refusals, [(1, Code::PutSymlink)]);
     let written = batch(&scenario, &(same.clone() + &note)).unwrap();
     assert_eq!(written.writes.len(), 1, "only the record: {written:?}");
     let head = scenario.head().unwrap();
@@ -704,13 +766,13 @@ fn a_schema_line_reads_a_schema_held_through_a_symlink_and_leaves_an_equal_one_u
 }
 
 #[test]
-fn a_batch_with_a_markdown_record_its_schema_refuses_writes_nothing_and_its_twin_writes() {
+fn a_strict_batch_with_a_markdown_record_its_schema_refuses_writes_nothing_and_its_twin_writes() {
     let scenario = board();
     let bad = text_line("/tasks/a.md", "---\n$type: lr/task/v1\ntitle: 1\n---\n")
         + &text_line("/notes/b.md", "---\n$type: lr/note/v1\nb: [\n---\n")
         + &text_line("/notes/c.md", "# c\n");
     assert_eq!(
-        refused(batch(&scenario, &bad)),
+        refused(strict_batch(&scenario, &bad)),
         (
             Code::PutInvalid,
             vec![(1, Code::RecordInvalid), (2, Code::FrontmatterParse)]

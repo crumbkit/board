@@ -78,7 +78,7 @@ impl Hosted<'_> {
         }
         // A call traced for a plugin's starlark code keeps its trailer on
         // every write the called plugin makes through this host.
-        board.traced.clone_from(&self.board.traced);
+        board.writing.traced.clone_from(&self.board.writing.traced);
         Ok(board)
     }
 

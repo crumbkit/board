@@ -61,7 +61,7 @@ pub(crate) fn plugin_run(printer: Printer, ran: &Hosting<CodeRan>) -> Output {
         serde_json::to_string_pretty(&returned.output).unwrap_or_default()
     );
     let notes = (ran.warnings.iter())
-        .map(|line| Note::Always(format!("warning: {line}")))
+        .map(|line| Note::warning(line))
         .collect();
     printer.noted(RUN_REPORT, said(value, text), notes)
 }

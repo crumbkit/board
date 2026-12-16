@@ -155,7 +155,7 @@ fn a_focus_holds_words_and_goals_and_one_without_words_is_refused_by_check() {
         "goals": [{"id": "garden", "title": "The beds are ready for winter."}],
     });
     let put = |record: &Value| {
-        let arguments = ["--json", "put", "/focus"];
+        let arguments = ["--json", "put", "--strict", "/focus"];
         tasks.run(&arguments, 0, None, &record.to_string()).code
     };
     assert_eq!(put(&focus), 0);

@@ -57,7 +57,7 @@ not a terminal, the hint says Board did not read stdin and to add
 
 A flag whose property has `"format": "board-path"` may be given relative to
 the run's prefix, such as `--path docs` from inside a mounted repository;
-Board sends the absolute logical path (architecture.md, Typed references).
+Board sends the absolute logical path (architecture/records/typed-references.md).
 So may each item of a list flag whose `items` have that format, and Board
 refuses such an item that holds a comma, with a hint to repeat the flag, so
 `--after /tasks/a.md,/tasks/b.md` is refused instead of sent as one path.

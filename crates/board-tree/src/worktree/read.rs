@@ -194,6 +194,87 @@ impl Repository {
         })
     }
 
+    /// The working-tree file at the `/`-separated `relative`, read once,
+    /// and whether it holds edits no commit holds: [`Judged::Edited`] when
+    /// the file, or git's index entry, differs from what HEAD holds there,
+    /// a path missing on one side and not the other included. The file is
+    /// judged by the bytes returned, as git would store them: through the
+    /// line-ending, `ident` and encoding conversions its configuration and
+    /// attributes name, with no filter driver run, so a file `git status`
+    /// shows clean is not an edit; when only those conversions make it
+    /// HEAD's blob, [`Judged::Converted`] holds HEAD's bytes. A file over
+    /// [`MAX_RECORD_BYTES`] in HEAD counts as differing.
+    pub fn read_uncommitted(&self, relative: &str) -> Result<(Working, Judged), GitError> {
+        let committed = self.head_bytes(relative)?;
+        let head = committed.as_ref().map(|bytes| self.blob_id(bytes));
+        let index = self.index()?;
+        let staged = (index.entry_by_path(relative.as_bytes().as_bstr()))
+            .map(|entry| crate::git::model_id(&entry.id));
+        let working = self.read_working(relative)?;
+        let (stored, converted) = match &working {
+            Working::Missing => (None, false),
+            Working::Read(contents) if Some(contents.blob) == head => (head, false),
+            Working::Read(contents) => (
+                Some(self.stored_blob(relative, &contents.bytes, &index)?),
+                true,
+            ),
+            Working::TooLarge => (Some(self.working_blob(relative)?), false),
+        };
+        let judged = match committed {
+            _ if staged != head || stored != head => Judged::Edited,
+            Some(committed) if converted => Judged::Converted(committed),
+            _ => Judged::Clean,
+        };
+        Ok((working, judged))
+    }
+
+    /// The blob git would store for `bytes` at `relative`: `bytes` through
+    /// the conversions to git that the repository's configuration and the
+    /// attributes at `relative` name, as `git add` applies them, with no
+    /// filter driver run, since Board runs no program a board names.
+    fn stored_blob(
+        &self,
+        relative: &str,
+        bytes: &[u8],
+        index: &gix::index::State,
+    ) -> Result<ObjectId, GitError> {
+        let unreadable = |source: Box<dyn std::error::Error + Send + Sync>| GitError::Unreadable {
+            repository: self.path().to_path_buf(),
+            source,
+        };
+        let git = self.git();
+        let (pipeline, _) =
+            (git.filter_pipeline(None)).map_err(|error| unreadable(error.into()))?;
+        let (mut pipeline, mut attributes) = pipeline.into_parts();
+        let options = pipeline.options_mut();
+        options.drivers.clear();
+        options.crlf_roundtrip_check = gix::filter::plumbing::pipeline::CrlfRoundTripCheck::Skip;
+        let path = Path::new(relative);
+        let entry = (attributes.at_path(path, None, &git.objects))
+            .map_err(|error| unreadable(Box::new(error)))?;
+        let converted = pipeline.convert_to_git(
+            bytes,
+            path,
+            &mut |_, outcome| {
+                entry.matching_attributes(outcome);
+            },
+            &mut |buffer| {
+                let Some(entry) = index.entry_by_path(relative.as_bytes().as_bstr()) else {
+                    return Ok(None);
+                };
+                let object = gix::prelude::Find::try_find(&git.objects, &entry.id, buffer)?;
+                Ok(object
+                    .filter(|object| object.kind == gix::object::Kind::Blob)
+                    .map(|_| ()))
+            },
+        );
+        let mut stored = Vec::new();
+        (converted.map_err(|error| unreadable(error.into()))?)
+            .read_to_end(&mut stored)
+            .map_err(|error| unreadable(Box::new(error)))?;
+        Ok(self.blob_id(&stored))
+    }
+
     /// The blob of the working-tree file at `relative`, hashed in constant
     /// memory, for a file too large to read.
     pub fn working_blob(&self, relative: impl AsRef<Path>) -> Result<ObjectId, GitError> {
@@ -325,4 +406,20 @@ impl<'r> Reader<'r> {
         };
         Ok((self.tree.insert(tree), &mut self.chains))
     }
+}
+
+/// Whether a working-tree file holds edits no commit holds, as
+/// [`Repository::read_uncommitted`] judges it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Judged {
+    /// The file and git's index entry hold what HEAD holds there, byte for
+    /// byte, or none of them holds the path.
+    Clean,
+    /// git's index entry holds HEAD's blob, and the file differs from it
+    /// only by the conversions git applies when it stores the file, such
+    /// as line endings, so `git status` shows it clean. Holds HEAD's bytes,
+    /// which a write that keeps the file unedited starts from.
+    Converted(Vec<u8>),
+    /// The file or git's index entry holds edits no commit holds.
+    Edited,
 }

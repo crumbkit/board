@@ -213,10 +213,16 @@ fn a_task_admits_the_id_and_pinned_reflect_writes_and_refuses_a_field_it_does_no
 }
 
 #[test]
-fn put_refuses_a_task_with_a_field_it_does_not_name_naming_the_field_and_writes_its_twin() {
+fn a_strict_put_refuses_a_task_with_a_field_it_does_not_name_naming_the_field_and_writes_its_twin()
+{
     let tasks = Tasks::new();
     let put = |path: &str, text: &str| {
-        let ran = tasks.run(&["--json", "put", path, "--file"], 0, None, text);
+        let ran = tasks.run(
+            &["--json", "put", "--strict", path, "--file"],
+            0,
+            None,
+            text,
+        );
         (ran.code, json(&ran))
     };
     let foreign = open("Foreign", json!({"programme_id": "ABC-1"}));

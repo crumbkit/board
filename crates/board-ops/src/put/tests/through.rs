@@ -8,7 +8,7 @@ use board_scenario::seed::mount_of;
 use board_scenario::{Item, Scenario};
 use board_tree::LOCK_WAIT;
 
-use super::{board, canonical, file, path, put};
+use super::{board, canonical, file, path, put, put_strict};
 use crate::Board;
 use crate::put::{Expect, PutError, PutReport};
 
@@ -251,13 +251,13 @@ fn a_mounted_head_that_does_not_descend_from_the_pin_is_refused_and_one_that_doe
 }
 
 #[test]
-fn a_record_whose_schema_only_the_mounted_board_holds_is_admitted_and_one_neither_holds_is_refused()
-{
+fn a_record_whose_schema_only_the_mounted_board_holds_is_admitted_and_one_neither_holds_is_refused_strictly()
+ {
     let (library, commit) = library();
     let scenario = mounting(&library, commit);
     let note = r#"{"$type": "lr/note/v1"}"#;
     assert_eq!(
-        put(&scenario, "/vendor/notes/n", Expect::Any, note).unwrap_err(),
+        put_strict(&scenario, "/vendor/notes/n", Expect::Any, note).unwrap_err(),
         Code::RecordUnknownType
     );
     library.write(
@@ -265,7 +265,7 @@ fn a_record_whose_schema_only_the_mounted_board_holds_is_admitted_and_one_neithe
         Item::File(r#"{"type": "object"}"#),
     );
     assert_eq!(
-        put(&scenario, "/notes/n", Expect::Any, note).unwrap_err(),
+        put_strict(&scenario, "/notes/n", Expect::Any, note).unwrap_err(),
         Code::RecordUnknownType
     );
     put(&scenario, "/vendor/notes/n", Expect::Any, note).unwrap();
@@ -401,6 +401,14 @@ fn put_batch(scenario: &Scenario, input: &str) -> Result<PutReport, PutError> {
     open(scenario).put_batch(&mut input.as_bytes())
 }
 
+/// A strict batch, which refuses a line Board would otherwise write with a
+/// warning.
+fn put_batch_strictly(scenario: &Scenario, input: &str) -> Result<PutReport, PutError> {
+    let mut board = open(scenario);
+    board.put_strictly();
+    board.put_batch(&mut input.as_bytes())
+}
+
 #[test]
 fn a_batch_of_a_schema_records_and_files_through_a_mount_commits_once_there_and_moves_the_pin() {
     let (library, commit) = library();
@@ -532,7 +540,7 @@ fn a_batch_through_a_mount_off_its_branch_or_not_committing_is_refused_writing_n
 }
 
 #[test]
-fn a_batch_the_mounted_board_refuses_names_the_callers_paths_and_leaves_both_boards_and_its_twin_is_admitted()
+fn a_strict_batch_the_mounted_board_refuses_names_the_callers_paths_and_leaves_both_boards_and_its_twin_is_admitted()
  {
     let (library, commit) = library();
     let scenario = mounting(&library, commit);
@@ -540,7 +548,8 @@ fn a_batch_the_mounted_board_refuses_names_the_callers_paths_and_leaves_both_boa
     let expect =
         r#"{"path": "/vendor/.board/types/lr/other/v1.schema", "expect": "none", "record": {}}"#;
     let input = shared() + &unknown + expect + "\n";
-    let PutError::Batch { refusals, .. } = put_batch(&scenario, &input).unwrap_err() else {
+    let PutError::Batch { refusals, .. } = put_batch_strictly(&scenario, &input).unwrap_err()
+    else {
         panic!("not a batch refusal");
     };
     let lines: Vec<_> = refusals.iter().map(|r| (r.line, r.code)).collect();
@@ -1157,4 +1166,413 @@ fn a_new_record_through_a_mount_draws_again_past_a_name_the_pin_holds() {
             .contains_key("projects/b.json")
     );
     assert_eq!(pinned(&scenario), library.head().unwrap().id.to_string());
+}
+
+/// The schema Board files warned writes' tasks with.
+const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
+
+/// One put, made at `/notes/...` in a board or at `/vendor/notes/...` from
+/// the board that mounts it: a record, a record at another path, a batch
+/// line holding `field`, or a record put in the folder its type declares
+/// with one `--var` that names no placeholder.
+#[derive(Clone, Copy, Debug)]
+enum Made {
+    Record(&'static str),
+    At(&'static str, &'static str),
+    Line(&'static str, &'static str, &'static str),
+    Declared(&'static str),
+}
+
+/// How a board is set before a put: strict, and the `--bulk` reason.
+#[derive(Clone, Copy, Debug)]
+struct Set {
+    strict: bool,
+    bulk: Option<&'static str>,
+}
+
+/// One warning as a put reports it: its code, its message, the refusal a
+/// strict put gives in its place, the path its fields name and its task.
+type Warned = (Code, String, String, Option<String>, Option<String>);
+
+/// What a put gave: the display path of each file it wrote, which the text
+/// report prints as `wrote` lines, and each warning; or the code of its
+/// refusal. Then the message of the mounted board's HEAD.
+type Outcome = (Result<(Vec<String>, Vec<Warned>), Code>, String);
+
+fn made(board: &mut Board, set: Set, prefix: &str, made: Made) -> Result<PutReport, PutError> {
+    if set.strict {
+        board.put_strictly();
+    }
+    if let Some(reason) = set.bulk {
+        board.mark_bulk_reason(reason)?;
+    }
+    match made {
+        Made::Record(record) => board.put(
+            &path(&format!("{prefix}/notes/a")),
+            Expect::Any,
+            record.as_bytes(),
+        ),
+        Made::At(at, record) => board.put(
+            &path(&format!("{prefix}{at}")),
+            Expect::Any,
+            record.as_bytes(),
+        ),
+        Made::Line(at, field, value) => {
+            let line = batch_line(&format!("{prefix}{at}"), field, value);
+            board.put_batch(&mut line.as_bytes())
+        }
+        Made::Declared(record) => {
+            let vars = [("team".to_owned(), "a".to_owned())].into();
+            board.put_declared_waiting(&vars, record.as_bytes(), LOCK_WAIT)
+        }
+    }
+}
+
+fn outcome(result: Result<PutReport, PutError>, library: &Scenario) -> Outcome {
+    let warned = result
+        .map(|report| {
+            let wrote = (report.writes.iter())
+                .map(|written| drawn(&written.display.to_string()))
+                .collect();
+            let warnings = (report.writes.iter())
+                .flat_map(|written| &written.warnings)
+                .map(|warning| {
+                    (
+                        warning.code,
+                        warning.message.clone(),
+                        warning.refusal.clone(),
+                        warning
+                            .fields
+                            .path
+                            .as_ref()
+                            .map(|path| drawn(path.as_str())),
+                        warning.task.as_ref().map(ToString::to_string),
+                    )
+                })
+                .collect();
+            (wrote, warnings)
+        })
+        .map_err(|error| error.code());
+    let message = library.head().unwrap().message;
+    (warned, drawn(&message))
+}
+
+/// `text` with the name of a record put in its type's folder, which is
+/// drawn at random, shown as `<drawn>`.
+fn drawn(text: &str) -> String {
+    let Some((before, name)) = text.split_once("/notes/") else {
+        return text.to_owned();
+    };
+    match name {
+        "a" | "a.md" | "" => text.to_owned(),
+        _ => format!("{before}/notes/<drawn>"),
+    }
+}
+
+/// What the caller of a put through the mount at `/vendor` must see when
+/// the same put made directly in the mounted board gives `direct`: each
+/// path it shows, in a message, a refusal, a field, a task or a `wrote`
+/// line, named from the caller's board.
+fn through_vendor(direct: &Outcome) -> Outcome {
+    let prefixed = |path: &str| format!("/vendor{path}");
+    // The record a message names, and the folder an unused `--var` names.
+    let shown = |text: &str, path: Option<&str>| match path {
+        Some(path) if text.starts_with(path) => prefixed(text),
+        Some(path) => text.replace(&format!(" {path}"), &format!(" {}", prefixed(path))),
+        None => text.replace(" /notes/", " /vendor/notes/"),
+    };
+    let warned = (direct.0.as_ref()).map(|(wrote, warnings)| {
+        let wrote = wrote.iter().map(|path| prefixed(path)).collect();
+        let warnings = (warnings.iter())
+            .map(|(code, message, refusal, path, task)| {
+                (
+                    *code,
+                    shown(message, path.as_deref()),
+                    shown(refusal, path.as_deref()),
+                    path.as_deref().map(prefixed),
+                    task.as_deref().map(prefixed),
+                )
+            })
+            .collect();
+        (wrote, warnings)
+    });
+    (warned.map_err(|code| *code), direct.1.clone())
+}
+
+/// A type whose records are put in `/notes/`, or `/vendor/notes/` from the
+/// board that mounts the library.
+const NOTE: &str = r#"{"type": "object", "x-board-folder": "/notes/"}"#;
+const VENDOR_NOTE: &str = r#"{"type": "object", "x-board-folder": "/vendor/notes/"}"#;
+
+/// A library holding the task schema, the note type and `config`, if
+/// given, and its HEAD.
+fn tasked_library(config: Option<&str>) -> (Scenario, ObjectId) {
+    let (library, _) = library();
+    let mut files = vec![
+        (".board/types/tasks/task/v3.schema.json", TASK_V3),
+        (".board/types/lr/note/v1.schema.json", NOTE),
+    ];
+    files.extend(config.map(|config| (".board/board.json", config)));
+    let commit = commit_in(&library, &files);
+    (library, commit)
+}
+
+/// A board that mounts `library` at `/vendor`, holding the note type that
+/// puts its records there, and `config`, if given, with no commit on put.
+fn mounting_with(library: &Scenario, commit: ObjectId, config: Option<&str>) -> Scenario {
+    let scenario = mounting(library, commit);
+    scenario.write(
+        ".board/types/lr/note/v1.schema.json",
+        Item::File(VENDOR_NOTE),
+    );
+    if let Some(config) = config {
+        let config = config.replacen('{', r#"{"commit_on_put": false, "#, 1);
+        scenario.write(".board/board.json", Item::File(&config));
+    }
+    scenario
+}
+
+/// A configuration whose `refuse` list names `code`.
+fn refusing(code: &str) -> &'static str {
+    Box::leak(
+        format!(r#"{{"$type": "board/config/v2", "refuse": [{{"code": "{code}"}}]}}"#)
+            .into_boxed_str(),
+    )
+}
+
+/// One put made directly and through a mount: how the boards are set,
+/// the library's configuration, the mounting board's, and the code the
+/// put warns with or is refused with.
+#[derive(Debug)]
+struct Case {
+    put: Made,
+    set: Set,
+    library: Option<&'static str>,
+    root: Option<&'static str>,
+    expected: Result<Code, Code>,
+}
+
+fn case(
+    put: Made,
+    set: Set,
+    library: Option<&'static str>,
+    root: Option<&'static str>,
+    expected: Result<Code, Code>,
+) -> Case {
+    Case {
+        put,
+        set,
+        library,
+        root,
+        expected,
+    }
+}
+
+/// Each warning kind a put through a mount can carry, and a refusal by the
+/// library's or the mounting board's `refuse` list.
+fn cases() -> Vec<Case> {
+    let valid_text = Box::leak(task("").into_boxed_str());
+    let (valid, valid_line) = (
+        Made::Record(valid_text),
+        Made::Line("/notes/a", "record", valid_text),
+    );
+    let malformed = Made::Record(Box::leak(task(r#", "see": "a//b""#).into_boxed_str()));
+    let invalid = Made::Record(r#"{"$type": "lr/task/v1"}"#);
+    let invalid_line = Made::Line("/notes/a", "record", r#"{"$type": "lr/task/v1"}"#);
+    let unknown = Made::Record(r#"{"$type": "lr/none/v1"}"#);
+    let untyped = Made::Record(r#"{"title": "no type"}"#);
+    let bad_type = Made::Record(r#"{"$type": "Not A Type"}"#);
+    let nul = Made::Line("/notes/a.md", "text", r#""a\u0000b""#);
+    let plain = Set {
+        strict: false,
+        bulk: None,
+    };
+    let bulk = Set {
+        strict: false,
+        bulk: Some("bad\nreason"),
+    };
+    let strict_bulk = Set {
+        strict: true,
+        bulk: Some("bad\nreason"),
+    };
+    let strict = Set {
+        strict: true,
+        bulk: None,
+    };
+    let repository = Made::At(
+        "/repositories/crumbkit/board",
+        r#"{"$type": "board/repo/v2", "remote": "CrumbKit/Board"}"#,
+    );
+    let unused = Made::Declared(r#"{"$type": "lr/note/v1"}"#);
+    let bulk_refused = Some(refusing("board::put::bulk_reason"));
+    let unused_refused = Some(refusing("board::put::var_unused"));
+    vec![
+        case(invalid, plain, None, None, Ok(Code::RecordInvalid)),
+        case(unknown, plain, None, None, Ok(Code::RecordUnknownType)),
+        case(untyped, plain, None, None, Ok(Code::PutInvalid)),
+        case(bad_type, plain, None, None, Ok(Code::RecordBadType)),
+        case(malformed, plain, None, None, Ok(Code::RefMalformed)),
+        case(malformed, strict, None, None, Err(Code::RefMalformed)),
+        case(repository, plain, None, None, Ok(Code::RepoInvalid)),
+        case(repository, strict, None, None, Err(Code::RepoInvalid)),
+        case(invalid_line, plain, None, None, Ok(Code::RecordInvalid)),
+        case(nul, plain, None, None, Ok(Code::PutNul)),
+        case(valid, bulk, None, None, Ok(Code::PutBulkReason)),
+        case(valid_line, bulk, None, None, Ok(Code::PutBulkReason)),
+        case(valid, strict_bulk, None, None, Err(Code::PutBulkReason)),
+        case(valid, bulk, bulk_refused, None, Err(Code::PutBulkReason)),
+        case(valid, bulk, None, bulk_refused, Ok(Code::PutBulkReason)),
+        case(unused, plain, None, None, Ok(Code::PutVarUnused)),
+        case(unused, strict, None, None, Err(Code::PutVarUnused)),
+        case(unused, plain, unused_refused, None, Err(Code::PutVarUnused)),
+        case(unused, plain, None, unused_refused, Ok(Code::PutVarUnused)),
+    ]
+}
+
+#[test]
+fn a_put_through_a_mount_shows_the_caller_the_warnings_writes_and_refusals_of_the_same_put_made_directly_named_from_the_callers_board()
+ {
+    // The same put made directly in the library reads only the library's
+    // configuration.
+    for case in cases() {
+        let Case {
+            put,
+            set,
+            library: config,
+            root,
+            expected,
+        } = case;
+        let (library, _) = tasked_library(config);
+        let direct = made(&mut open(&library), set, "", put);
+        let direct = outcome(direct, &library);
+        let code = (direct.0.as_ref())
+            .map(|(_, warnings)| warnings.first().map(|(code, ..)| *code))
+            .map_err(|code| *code);
+        assert_eq!(
+            code,
+            expected.map(Some),
+            "{put:?} {set:?} {config:?}: {direct:?}"
+        );
+        if let Ok((wrote, warnings)) = &direct.0 {
+            // An unused `--var` and a bad `--bulk` reason file no task;
+            // every other warning files one, which the put reports writing.
+            for (code, .., task) in warnings {
+                let filed = !matches!(code, Code::PutVarUnused | Code::PutBulkReason);
+                assert_eq!(task.is_some(), filed, "{put:?}: {warnings:?}");
+                if let Some(task) = task {
+                    assert!(wrote.contains(task), "{put:?}: {wrote:?} {task}");
+                }
+            }
+        }
+        let (library, commit) = tasked_library(config);
+        let scenario = mounting_with(&library, commit, root);
+        let mut board = open(&scenario);
+        let through = made(&mut board, set, "/vendor", put);
+        let through = outcome(through, &library);
+        assert_eq!(
+            through,
+            through_vendor(&direct),
+            "{put:?} {set:?} {config:?} {root:?}"
+        );
+        // Each task a warning names is, from the caller's board, the task
+        // that lists the record.
+        if let Ok((_, warnings)) = &through.0 {
+            for (.., path, task) in warnings {
+                let (Some(task), Some(path)) = (task, path) else {
+                    continue;
+                };
+                let listed = path.trim_start_matches("/vendor");
+                let held = board.get(&super::path(task)).unwrap();
+                let text = String::from_utf8(held.bytes).unwrap();
+                assert!(text.contains(&format!("- `{listed}`: ")), "{task}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_warned_put_made_again_through_a_mount_names_its_task_as_the_same_put_made_again_directly() {
+    let invalid = Made::Record(r#"{"$type": "lr/task/v1"}"#);
+    let plain = Set {
+        strict: false,
+        bulk: None,
+    };
+    let (library, _) = tasked_library(None);
+    made(&mut open(&library), plain, "", invalid).unwrap();
+    let direct = outcome(made(&mut open(&library), plain, "", invalid), &library);
+    let Ok((_, warnings)) = &direct.0 else {
+        panic!("{direct:?}");
+    };
+    assert!(warnings[0].4.is_some(), "a direct put names its task again");
+    let (library, commit) = tasked_library(None);
+    let scenario = mounting_with(&library, commit, None);
+    made(&mut open(&scenario), plain, "/vendor", invalid).unwrap();
+    let through = made(&mut open(&scenario), plain, "/vendor", invalid);
+    let through = outcome(through, &library);
+    assert_eq!(through.0, through_vendor(&direct).0);
+}
+
+/// What a warning adds after its task's path when the put left the task
+/// alone, word for word as the owner approved it.
+const NOT_UPDATED: &str = "was not updated because it has uncommitted edits; commit or discard them, then run the put again";
+
+/// A person saves the mounted board's task after a batch through the mount
+/// has written its records and before the put reads the task again, at the
+/// test-only point [`crate::put::seam::before_task`].
+#[test]
+fn a_note_saved_to_a_mounted_boards_task_while_a_batch_through_the_mount_writes_its_records_stays_and_the_task_is_not_filed()
+ {
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let task = "tasks/board-record-invalid-lr-task-v1.md";
+    let (library, _) = tasked_library(None);
+    put(&library, "/notes/a", Expect::Any, invalid).unwrap();
+    let head = library.head().unwrap();
+    let committed = String::from_utf8(head.files[task].clone()).unwrap();
+    let scenario = mounting_with(&library, head.id, None);
+    let mut lines = batch_line("/vendor/notes/b", "record", invalid);
+    for at in 0..300 {
+        let note = r#"{"$type": "lr/note/v1"}"#;
+        lines += &batch_line(&format!("/vendor/notes/v{at}"), "record", note);
+    }
+    let noted = format!("{committed}A note saved while the batch wrote its records.\n");
+    let (seen, text) = (std::rc::Rc::new(std::cell::Cell::new(false)), noted.clone());
+    let saw = seen.clone();
+    let _unset = crate::put::seam::before_task_runs(move |file| {
+        saw.set(true);
+        save(file, &text);
+    });
+    let report = put_batch(&scenario, &lines).unwrap();
+    assert!(seen.get(), "the person saved the task during the put");
+    assert_eq!(
+        std::fs::read_to_string(library.workdir().join(task)).unwrap(),
+        noted,
+        "the mounted board's working file keeps the note"
+    );
+    let warning = &report.writes[0].warnings[0];
+    assert_eq!(warning.task, None, "{}", warning.message);
+    let said = format!("; the task /vendor/{task} {NOT_UPDATED}");
+    assert!(warning.message.ends_with(&said), "{}", warning.message);
+    let shown = format!("/vendor/{task}");
+    assert!(
+        (report.writes.iter()).all(|written| written.display.as_str() != shown),
+        "the put reports no write of the task"
+    );
+    let after = library.head().unwrap();
+    assert!(after.files.contains_key("notes/v299.json"));
+    assert_eq!(
+        after.files[task],
+        committed.as_bytes(),
+        "the commit holds the task as it was committed"
+    );
+    assert_eq!(library.index()[task], library.blob(&committed));
+    assert_eq!(pinned(&scenario), after.id.to_string());
+}
+
+/// Replaces the file at `file` with `text`, as a person's editor saves it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test saves a task as a person would, without Board"
+)]
+fn save(file: &std::path::Path, text: &str) {
+    std::fs::write(file, text).unwrap();
 }

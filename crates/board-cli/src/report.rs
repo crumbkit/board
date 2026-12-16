@@ -2,6 +2,8 @@
 
 use std::io::Write;
 
+use crate::render::warning_line;
+
 /// What one run prints, and its exit code: 0 done, 1 failed, 2 the command
 /// line was refused.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -26,8 +28,9 @@ impl Output {
         for unmarked in board_ops::take_unmarked() {
             let code = unmarked.code();
             let hint = code.hint(&board_model::Fields::default());
-            self.stderr
-                .extend(format!("warning: {code}: {unmarked}; {hint}\n").into_bytes());
+            self.stderr.extend(
+                format!("{}\n", warning_line(&format!("{code}: {unmarked}; {hint}"))).into_bytes(),
+            );
         }
         self
     }

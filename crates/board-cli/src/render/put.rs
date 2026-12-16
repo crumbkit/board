@@ -13,8 +13,9 @@ use super::{PUT, detail_text, location, said};
 use crate::report::Output;
 
 /// `put`: as text, one line per write naming its display path and new
-/// blob, and the commit when one was made. A write left degraded gets a
-/// note on stderr in either format, and `note` follows as text.
+/// blob, and the commit when one was made. Each warning a write carries
+/// gets a line on stderr, and so does a write left degraded, in either
+/// format; `note` follows as text.
 pub(crate) fn put(printer: Printer, report: &PutReport, note: Option<String>) -> Output {
     put_as(printer, report, put_text(report), note)
 }
@@ -40,9 +41,17 @@ pub(crate) fn mount_add(printer: Printer, mount: &Mount, report: &PutReport) -> 
     put_as(printer, report, text, None)
 }
 
-/// Put's report as `text`, with a note on stderr for each write left
-/// degraded or mounting a temporary directory, then `note` as text.
+/// Put's report as `text`, with a line on stderr for each warning, and a
+/// note for each write left degraded or mounting a temporary directory,
+/// then `note` as text.
 fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<String>) -> Output {
+    let warned = (report.writes.iter())
+        .flat_map(|written| &written.warnings)
+        .map(|warning| {
+            let task =
+                (warning.task.as_ref()).map_or_else(String::new, |task| format!(" (task {task})"));
+            Note::warning(&format!("{}: {}{task}", warning.code, warning.message))
+        });
     let notes = (report.writes.iter()).filter_map(|written| {
         let (code, detail) = written.degraded.as_ref()?;
         let (display, why) = (&written.display, detail_text(detail));
@@ -64,19 +73,19 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
         };
         let near = (dropped.near.as_ref())
             .map_or_else(String::new, |near| format!("; the type has {near}"));
-        Note::Always(format!(
-            "warning: {at}: dropped {}, which its type does not name{near}",
+        Note::warning(&format!(
+            "{at}: dropped {}, which its type does not name{near}",
             dropped.pointer
         ))
     });
     let answer = said(json!(put_data(report)), text);
-    let notes = (dropped.chain(notes).chain(temporary))
-        .chain(softly(report).map(Note::Always))
+    let notes = (dropped.chain(warned).chain(notes).chain(temporary))
+        .chain(softly(report).map(|line| Note::warning(&line)))
         .chain(note.map(Note::Text));
     printer.noted(PUT, answer, notes.collect())
 }
 
-/// One warning for each referrer that still names a path rm removed, up to
+/// The text of one warning for each referrer that still names a path rm removed, up to
 /// [`MAX_LISTED`] for each path, then one that counts the rest.
 fn softly(report: &PutReport) -> impl Iterator<Item = String> + '_ {
     let code = Code::RmReferencedSoftly;
@@ -84,13 +93,13 @@ fn softly(report: &PutReport) -> impl Iterator<Item = String> + '_ {
         let listed = (named.by.iter().take(MAX_LISTED)).map(move |referrer| {
             let at = referrer.at.join(" and ");
             format!(
-                "warning: {code}: {} is listed by {} at {at}",
+                "{code}: {} is listed by {} at {at}",
                 named.path, referrer.path
             )
         });
         let more = named.by.len().saturating_sub(MAX_LISTED);
         let counted =
-            (more > 0).then(|| format!("warning: {code}: {} is listed by {more} more", named.path));
+            (more > 0).then(|| format!("{code}: {} is listed by {more} more", named.path));
         listed.chain(counted)
     })
 }
@@ -117,15 +126,31 @@ pub(super) fn put_text(report: &PutReport) -> String {
 pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
     let write = |written: &board_ops::Written| board_types::Write {
         blob: written.blob.to_string(),
-        degraded: (written.degraded.as_ref()).map(|(code, detail)| board_types::Degraded {
-            code: code.as_str().to_owned(),
-            failures: detail.failures,
-            pointer: detail.pointer.clone(),
-            reason: detail.reason.clone(),
-        }),
         display: written.display.to_string(),
         location: location(&written.location, &written.display.to_string()),
         previous: written.previous.map(|blob| blob.to_string()),
+        warnings: (written.warnings.iter())
+            .map(|warning| board_types::WriteWarning {
+                code: warning.code.as_str().to_owned(),
+                fields: warning.fields.pointer.iter().cloned().collect(),
+                message: warning.message.clone(),
+                pointer: warning.fields.pointer.clone(),
+                task: warning.task.as_ref().map(ToString::to_string),
+            })
+            .chain(
+                (written.degraded.as_ref()).map(|(code, detail)| board_types::WriteWarning {
+                    code: code.as_str().to_owned(),
+                    fields: detail.pointer.iter().cloned().collect(),
+                    message: format!(
+                        "{} is written but degraded:{}",
+                        written.display,
+                        detail_text(detail)
+                    ),
+                    pointer: detail.pointer.clone(),
+                    task: None,
+                }),
+            )
+            .collect(),
     };
     let dropped = report.dropped.iter().map(|dropped| board_types::Dropped {
         line: dropped.line.map(|line| line as u64),

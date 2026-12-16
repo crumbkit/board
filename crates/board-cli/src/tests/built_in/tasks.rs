@@ -11,6 +11,7 @@ use super::*;
 mod added;
 mod available;
 mod context;
+mod credential;
 mod dates;
 mod edit;
 mod lines;
@@ -151,6 +152,8 @@ struct Tasks {
     cache: tempfile::TempDir,
     /// The clones of the notes repos, by name.
     clones: RefCell<Vec<(String, Scenario)>>,
+    /// The gitleaks each run scans its writes with, when a test sets one.
+    gitleaks: RefCell<Option<OsString>>,
 }
 
 impl Tasks {
@@ -162,6 +165,7 @@ impl Tasks {
             config: Scenario::new(),
             cache: tempfile::tempdir().unwrap(),
             clones: RefCell::default(),
+            gitleaks: RefCell::default(),
         };
         tasks.config.write("board/config.json", Item::File("{}"));
         tasks.write("projects/garden.md", "The garden.\n");
@@ -342,6 +346,7 @@ impl Tasks {
             environment: board_plugin::Environment {
                 caller: Some(start.into_os_string()),
                 utc_offset: offset,
+                gitleaks: self.gitleaks.borrow().clone(),
                 ..running_board(environment(PATH, &[]), &self.cache.path().join("home"))
             },
             terminal: false,

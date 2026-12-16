@@ -51,8 +51,9 @@ pub use crate::pointer::{
     holds_no_pointer, pointer, repinned,
 };
 pub use crate::record::{
-    CONFIG_TYPE, Classified, Content, Kind, MANIFEST_TYPE, PLUGIN_TYPE, RESERVED_NAMESPACES,
-    RecordType, RecordTypeError, Role, TYPES_DIRECTORY, classify, is_json_file,
+    CONFIG_TYPE, CONFIG_V2_TYPE, Classified, Content, Kind, MANIFEST_TYPE, PLUGIN_TYPE,
+    RESERVED_NAMESPACES, RecordType, RecordTypeError, Role, TYPES_DIRECTORY, classify,
+    is_config_type, is_json_file,
 };
 pub use crate::refusal::{Refusal, RefusalCode};
 pub use crate::repo::{
