@@ -1,6 +1,7 @@
 //! The version check, the check token and the windows a long input is
 //! sent in.
 
+use super::canary::{ALPHABET, EVEN, fresh};
 use super::windows::{FIXED, Layout, OVERLAP, WINDOW, windows};
 use super::{Checked, LEAD, OLDEST, Reported, version};
 
@@ -53,6 +54,76 @@ fn a_checked_input_sits_between_the_lead_and_a_fresh_token_on_a_line_of_its_own(
         assert!(token[4..].bytes().all(|byte| byte.is_ascii_alphanumeric()));
         assert_ne!(token, self::token(&Checked::new(input).unwrap()));
     }
+}
+
+/// The lines of `tokens`, one on each line, that the trusted gitleaks
+/// reports, from 1.
+fn reported(tokens: &[String]) -> std::collections::BTreeSet<u64> {
+    let cache = tempfile::tempdir().unwrap();
+    let gitleaks = super::Gitleaks::new(
+        super::TRUSTED.to_owned(),
+        Vec::new(),
+        cache.path().to_owned(),
+        super::Gitleaks::DEADLINE,
+    );
+    let found = gitleaks.stdin(tokens.join("\n").as_bytes()).unwrap();
+    found.into_iter().map(|finding| finding.line).collect()
+}
+
+/// Made-up tokens of the check token's shape. Its prefix keeps "true" from
+/// its start, the only place where gitleaks ignores that word.
+#[test]
+fn gitleaks_ignores_a_check_token_that_spells_false_or_ends_in_null_and_reports_its_twins() {
+    let start = "Q7wE9rT2yU4iO6p";
+    let end = "A8sD1fG3hJ5kZ0zX";
+    let tokens = [
+        (format!("{start}false{end}"), false),
+        (format!("{start}FaLsE{end}"), false),
+        (format!("{start}{end}xnull"), false),
+        (format!("{start}{end}xNULL"), false),
+        (format!("{start}fa1se{end}"), true),
+        (format!("{start}{end}xnu11"), true),
+        (format!("{start}null{end}x"), true),
+        (format!("true{start}{end}x"), true),
+    ];
+    let lines: Vec<String> = (tokens.iter())
+        .map(|(random, _)| {
+            assert_eq!(random.len(), 36);
+            ["gh", "p_", random].concat()
+        })
+        .collect();
+    let expected = (1..)
+        .zip(&tokens)
+        .filter(|(_, (_, kept))| *kept)
+        .map(|(line, _)| line)
+        .collect();
+    assert_eq!(reported(&lines), expected);
+}
+
+#[test]
+fn a_check_token_draws_evenly_from_every_letter_and_digit_but_l_in_either_case() {
+    let expected: Vec<u8> = (b'A'..=b'Z')
+        .chain(b'a'..=b'z')
+        .chain(b'0'..=b'9')
+        .filter(|byte| !byte.eq_ignore_ascii_case(&b'l'))
+        .collect();
+    assert_eq!(ALPHABET[..], expected[..]);
+    // The bytes below EVEN stand for each character equally often, and no
+    // further whole round of them fits in a byte.
+    assert_eq!(EVEN % ALPHABET.len(), 0);
+    assert!(EVEN <= 256 && EVEN + ALPHABET.len() > 256, "{EVEN}");
+}
+
+#[test]
+fn gitleaks_reports_every_one_of_two_thousand_drawn_check_tokens() {
+    let tokens: Vec<String> = (0..2_000).map(|_| fresh().unwrap()).collect();
+    for token in &tokens {
+        assert!(
+            token[4..].bytes().all(|byte| ALPHABET.contains(&byte)),
+            "{token}"
+        );
+    }
+    assert_eq!(reported(&tokens), (1..=2_000).collect());
 }
 
 #[test]

@@ -69,6 +69,68 @@ fn a_secret_in_a_commit_message_or_a_path_holds_the_push_with_no_fingerprint_and
     assert_eq!(shared.remote_head(), new);
 }
 
+/// What the plugin's `token` program prints when it reads `source` and
+/// keeps `length` characters.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test runs the plugin's own program with another input and length"
+)]
+fn tokens(source: &Path, length: usize) -> String {
+    let manifest: Value = serde_json::from_str(include_str!(
+        "../../../../../../plugins/autosync/plugin.json"
+    ))
+    .unwrap();
+    let program = &manifest["programs"]["token"];
+    let script = program["args"][1].as_str().unwrap();
+    for part in ["/dev/urandom", "head -c 36"] {
+        assert_eq!(script.matches(part).count(), 1, "{script}");
+    }
+    let script = script
+        .replace("/dev/urandom", "\"$1\"")
+        .replace("head -c 36", &format!("head -c {length}"));
+    let ran = std::process::Command::new(program["program"].as_str().unwrap())
+        .args(["-c", &script, "sh"])
+        .arg(source)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    text(&ran.stdout)
+}
+
+#[test]
+fn a_check_token_draws_from_every_letter_and_digit_but_l_in_either_case() {
+    let bytes = Scenario::new();
+    let every: Vec<u8> = (0..=u8::MAX).collect();
+    bytes.write("bytes", Item::Bytes(&every));
+    let source = bytes.workdir().join("bytes");
+    let expected: String = ('0'..='9')
+        .chain('A'..='Z')
+        .chain('a'..='z')
+        .filter(|c| !c.eq_ignore_ascii_case(&'l'))
+        .collect();
+    assert_eq!(tokens(&source, 256), expected);
+}
+
+#[test]
+fn gitleaks_reports_every_one_of_two_thousand_drawn_check_tokens() {
+    let drawn = tokens(Path::new("/dev/urandom"), 2_000 * 36);
+    let lines: Vec<String> = (drawn.as_bytes().chunks(36))
+        .map(|random| ["gh", "p_", &text(random)].concat())
+        .collect();
+    assert_eq!(lines.len(), 2_000);
+    let cache = tempfile::tempdir().unwrap();
+    let scan = board_ops::gitleaks::Gitleaks::new(
+        gitleaks().display().to_string(),
+        Vec::new(),
+        cache.path().to_owned(),
+        board_ops::gitleaks::Gitleaks::DEADLINE,
+    );
+    let found = scan.stdin(lines.join("\n").as_bytes()).unwrap();
+    let reported: std::collections::BTreeSet<u64> =
+        found.into_iter().map(|finding| finding.line).collect();
+    assert_eq!(reported, (1..=2_000).collect());
+}
+
 #[test]
 fn a_message_that_copies_the_next_commits_header_line_still_has_its_secret_scanned_and_its_clean_twin_pushes()
  {
