@@ -596,7 +596,7 @@
       "program": "/bin/sh",
       "args": [
         "-c",
-        "LC_ALL=C tr -dc A-Za-z0-9 < /dev/urandom | head -c 36"
+        "LC_ALL=C tr -dc A-KM-Za-km-z0-9 < /dev/urandom | head -c 36"
       ],
       "timeout": 10
     },

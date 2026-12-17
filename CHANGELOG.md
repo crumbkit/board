@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The check token that Board and autosync end a credential scan's input with
+  holds no letter l, so a scan of an input that gitleaks read is never
+  reported as skipped because of the token.
 - A put at `/.board/board` refuses with `board::config::invalid` unless the
   record is a configuration Board reads, whatever its `$type`. Board 0.2.0
   let a record of a user type that its schema admits replace
