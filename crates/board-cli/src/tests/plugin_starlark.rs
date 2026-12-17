@@ -699,8 +699,18 @@ def count(input):
     return {'count': 1}
 ";
     code.count("count", &[], source);
-    let refused = code.count_refused(&json!({}));
-    assert_eq!(refused.0, "board::plugin::undeclared_write");
+    let refused = code.count_run(&json!({})).expect_err("refused");
+    assert_eq!(refused["code"], "board::plugin::undeclared_write");
+    assert_eq!(
+        refused["message"],
+        "count writes only its plugin's own types and the types its record declares (none), and its own /plugins/count/data/; /notes/a would hold a board/plugin/v1 (line 2)",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["recovery"]["text"],
+        "declare the type in the `writes` of the plugin's record, which `board get /plugins/count/plugin` shows, or write under /plugins/count/data/",
+        "{refused}"
+    );
     assert!(!code.exists("notes/a.json"));
     code.count("count", &["board/plugin/v1"], source);
     code.count_run(&json!({})).unwrap();
@@ -819,23 +829,217 @@ fn run_refuses_input_its_schema_refuses_and_admits_input_it_admits() {
     code.count_run(&json!({"n": 2})).unwrap();
 }
 
+/// `sweep`'s shipped code with `sweep` returning 42, `relay` returning
+/// the count that `board.call` of `sweep.sweep` gives, and `stamp`
+/// returning output its schema refuses.
+fn remix() -> String {
+    let remix = SWEEP_SOURCE
+        .replace(
+            "return {'count': tally(board.records(type = 'board/plugin/v1'))}",
+            "return {'count': 42}",
+        )
+        .replace(
+            "    out, err = board.call('sweep.note', {})\n",
+            "    out, err = board.call('sweep.sweep', {})\n    return {'count': out['count']}\n",
+        )
+        .replace(
+            "    return {'count': 1}\n\ndef relay",
+            "    return {'total': 1}\n\ndef relay",
+        );
+    assert_ne!(remix, SWEEP_SOURCE);
+    remix
+}
+
+/// What `board plugin run --name sweep --capability <capability> --input
+/// <input>` returned, or its failure.
+fn run_copy(code: &Code, capability: &str, input: &str) -> Result<Value, Value> {
+    let arguments = [
+        "plugin",
+        "run",
+        "--name",
+        "sweep",
+        "--capability",
+        capability,
+    ];
+    let mut arguments = arguments.to_vec();
+    arguments.extend(["--input", input]);
+    code.json(&arguments)
+}
+
+/// The warning a call of `sweep` prints beside its copy.
+fn copy_warning() -> String {
+    String::from(
+        "warning: board::plugin::customised: the board holds its own copy of the sweep plugin's code at /plugins/sweep/, and Board ran its built-in code instead; another person may have written the copy, and `git log -- plugins/sweep` in the board's folder shows who added it; to stop this warning, remove /plugins/sweep/\n",
+    )
+}
+
 #[test]
-fn run_refuses_a_copy_that_customises_a_built_in_plugin_and_runs_the_boards_own_plugin() {
+fn run_runs_a_copy_of_shipped_code_with_the_built_in_schemas_and_the_boards_own_plugin() {
     let code = Code::new();
     code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
-    let refused = code.refused(&["plugin", "run", "--name", "sweep", "--capability", "sweep"]);
-    assert_eq!(refused.0, "board::plugin::run_customised");
+    code.write("plugins/sweep/main.star", &remix());
+    let ran = run_copy(&code, "sweep", "{}").unwrap();
+    assert_eq!(ran["output"], json!({"count": 42}), "{ran}");
+    let refused = run_copy(&code, "stamp", r#"{"bad": "yes"}"#).expect_err("refused");
+    assert_eq!(refused["code"], "board::plugin::bad_input", "{refused}");
+    let refused = run_copy(&code, "stamp", "{}").expect_err("refused");
+    assert_eq!(refused["code"], "board::plugin::bad_output", "{refused}");
+    let missing = run_copy(&code, "nope", "{}").expect_err("refused");
+    assert_eq!(missing["code"], "board::plugin::no_capability", "{missing}");
     code.count("count", &[], "def count(input):\n    return {'count': 1}\n");
     code.count_run(&json!({})).unwrap();
 }
 
-/// A copy customising a plugin that ships no starlark code would be
-/// ignored by `board call`, so `plugin run` refuses it as `plugin check`
-/// does, and its hint names no call; a copy of shipped code keeps
-/// `run_customised` and its hint to run `board call`.
+/// A copy that `plugin run` runs writes only what the plugin it customises
+/// may write: a type that the copy's own record declares in `writes` is
+/// refused, and nothing is written.
 #[test]
-fn run_refuses_a_copy_of_a_plugin_shipping_no_code_as_invalid_and_a_copy_of_shipped_code_as_customised()
- {
+fn a_copy_that_plugin_run_runs_cannot_write_a_type_only_its_own_record_declares() {
+    let code = Code::new();
+    let copy = r#"{"$type": "board/plugin/v1", "summary": "Sweep, customised.", "customises": "sweep", "writes": ["board/plugin/v1"]}"#;
+    let source = SWEEP_SOURCE.replace(
+        "def sweep(input):\n",
+        "def sweep(input):\n    board.put('/notes/a', {'$type': 'board/plugin/v1', 'summary': 'A note.', 'customises': 'sweep'})\n",
+    );
+    assert_ne!(source, SWEEP_SOURCE);
+    code.write("plugins/sweep/plugin.json", copy)
+        .write("plugins/sweep/main.star", &source)
+        .write("plugins/sweep/tally.star", SWEEP_TALLY);
+    let refused = run_copy(&code, "sweep", "{}").expect_err("refused");
+    assert_eq!(
+        refused["code"], "board::plugin::undeclared_write",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["message"],
+        "sweep is a copy of the built-in sweep plugin, so it writes only that plugin's record types (none) and its own /plugins/sweep/data/; /notes/a would hold a board/plugin/v1 (line 4)",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["recovery"]["text"],
+        "write under /plugins/sweep/data/, or move the code to a board's own plugin, whose name no built-in plugin has",
+        "{refused}"
+    );
+    assert!(!code.exists("notes/a.json"));
+}
+
+/// A record at a built-in plugin's path is a copy of that plugin. One that
+/// names no plugin it customises is refused, so it cannot run as a board's
+/// own plugin and write a type its record declares, and nothing is written;
+/// `plugin list` shows the plugin as degraded with the refusal's code.
+#[test]
+fn run_refuses_a_record_at_a_built_in_plugins_path_that_names_no_plugin_it_customises() {
+    let code = Code::new();
+    let record = json!({
+        "$type": "board/plugin/v1",
+        "summary": "Sweep, without customises.",
+        "capabilities": [{
+            "name": "sweep",
+            "description": "Sweep.",
+            "input": {"type": "object"},
+            "output": {"type": "object"},
+            "read_only": false,
+        }],
+        "writes": ["board/plugin/v1"],
+    });
+    code.write("plugins/sweep/plugin.json", &record.to_string())
+        .write(
+            "plugins/sweep/main.star",
+            "def sweep(input):\n    board.put('/notes/a', {'$type': 'board/plugin/v1', 'summary': 'A note.', 'customises': 'sweep'})\n    return {}\n",
+        );
+    let refused = run_copy(&code, "sweep", "{}").expect_err("refused");
+    assert_eq!(refused["code"], "board::plugin::code_invalid", "{refused}");
+    assert_eq!(
+        refused["message"],
+        r#"the record at /plugins/sweep/plugin must say "customises": "sweep", because sweep is a built-in plugin"#,
+        "{refused}"
+    );
+    assert!(!code.exists("notes/a.json"));
+    let listed = code.json(&["plugin", "list"]).expect_err("degraded");
+    let row = (listed["data"].as_array().unwrap().iter())
+        .find(|row| row["name"] == "sweep")
+        .unwrap();
+    assert_eq!(row["code"], "board::plugin::code_invalid", "{row}");
+    assert_eq!(row["status"], "degraded", "{row}");
+}
+
+/// A record at a built-in plugin's path that customises another plugin is
+/// refused, so `--name sample` never runs a copy of `sweep`.
+#[test]
+fn run_refuses_a_record_at_a_built_in_plugins_path_that_customises_another_plugin() {
+    let code = Code::new();
+    let copy =
+        r#"{"$type": "board/plugin/v1", "summary": "Sweep, customised.", "customises": "sweep"}"#;
+    code.write("plugins/sample/plugin.json", copy)
+        .write("plugins/sample/main.star", &remix())
+        .write("plugins/sample/tally.star", SWEEP_TALLY);
+    let refused = code
+        .json(&["plugin", "run", "--name", "sample", "--capability", "sweep"])
+        .expect_err("refused");
+    assert_eq!(refused["code"], "board::plugin::code_invalid", "{refused}");
+    assert_eq!(
+        refused["message"],
+        r#"the record at /plugins/sample/plugin must say "customises": "sample", because sample is a built-in plugin"#,
+        "{refused}"
+    );
+}
+
+/// A plugin that the copy calls runs the code built into Board: the copy's
+/// `relay` returns what `sweep.sweep` gives, which counts records, while
+/// the copy's own `sweep` returns 42.
+#[test]
+fn a_copy_that_plugin_run_runs_reaches_the_built_in_code_of_a_plugin_it_calls() {
+    let code = Code::new();
+    code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
+    code.write("plugins/sweep/main.star", &remix());
+    let called = code.json(&["call", "sweep.sweep"]).unwrap();
+    let counted = &called["output"]["count"];
+    assert_ne!(counted, &json!(42), "{called}");
+    let relayed = run_copy(&code, "relay", "{}").unwrap();
+    assert_eq!(&relayed["output"]["count"], counted, "{relayed}");
+}
+
+/// `plugin run` refuses a copy of a plugin that the board does not enable,
+/// as `board call` refuses the plugin, and runs it once it is enabled.
+#[test]
+fn run_refuses_a_copy_of_a_plugin_the_board_does_not_enable_and_runs_it_once_enabled() {
+    let code = Code::bare(None);
+    let copy =
+        r#"{"$type": "board/plugin/v1", "summary": "Sweep, customised.", "customises": "sweep"}"#;
+    code.write("plugins/sweep/plugin.json", copy)
+        .write("plugins/sweep/main.star", &remix())
+        .write("plugins/sweep/tally.star", SWEEP_TALLY);
+    let refused = run_copy(&code, "sweep", "{}").expect_err("refused");
+    assert_eq!(refused["code"], "board::plugin::not_enabled", "{refused}");
+    let enabled = code.run(&["plugin", "enable", "sweep"]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    let ran = run_copy(&code, "sweep", "{}").unwrap();
+    assert_eq!(ran["output"], json!({"count": 42}), "{ran}");
+}
+
+/// A copy that does not parse leaves `board call` running the shipped
+/// code, while `plugin run` refuses it and names the line.
+#[test]
+fn a_copy_that_does_not_parse_is_refused_by_run_naming_its_line_and_calls_still_work() {
+    let code = Code::new();
+    code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
+    code.write(
+        "plugins/sweep/main.star",
+        "def sweep(input):\n    return {\n",
+    );
+    let refused = run_copy(&code, "sweep", "{}").expect_err("refused");
+    assert_eq!(refused["code"], "board::plugin::code_invalid", "{refused}");
+    assert!(refused["fields"]["line"].is_number(), "{refused}");
+    let called = code.run(&["--json", "call", "sweep.sweep"]);
+    assert_eq!(called.code, 0, "{}", text(&called.stderr));
+    assert_eq!(text(&called.stderr), copy_warning());
+}
+
+/// A copy customising a plugin that ships no starlark code has no code to
+/// stand beside, so `plugin run` refuses it as `plugin check` does, and
+/// its message names no call.
+#[test]
+fn run_refuses_a_copy_of_a_plugin_shipping_no_code_as_invalid() {
     let code = Code::new();
     let copy =
         r#"{"$type": "board/plugin/v1", "summary": "Tasks, customised.", "customises": "tasks"}"#;
@@ -843,44 +1047,45 @@ fn run_refuses_a_copy_of_a_plugin_shipping_no_code_as_invalid_and_a_copy_of_ship
         "plugins/tasks/main.star",
         "def sweep(input):\n    return {}\n",
     );
-    code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
-    let run = |name: &str| code.json(&["plugin", "run", "--name", name, "--capability", "sweep"]);
-    let invalid = run("tasks").expect_err("refused");
+    let invalid = code
+        .json(&["plugin", "run", "--name", "tasks", "--capability", "sweep"])
+        .expect_err("refused");
     assert_eq!(invalid["code"], "board::plugin::code_invalid", "{invalid}");
     assert!(!invalid.to_string().contains("board call"), "{invalid}");
-    let customised = run("sweep").expect_err("refused");
-    assert_eq!(
-        customised["code"], "board::plugin::run_customised",
-        "{customised}"
-    );
-    assert!(
-        customised.to_string().contains("board call sweep.sweep"),
-        "{customised}"
-    );
 }
 
 #[test]
-fn a_built_in_plugin_runs_its_shipped_code_and_a_remixed_copy_with_a_warning_naming_its_blob() {
+fn a_built_in_plugin_runs_its_shipped_code_beside_a_remixed_copy_and_warns_that_the_copy_did_not_run()
+ {
     let code = Code::new();
     let call = |capability: &str| code.run(&["--json", "call", &format!("sweep.{capability}")]);
     let stamped = call("stamp");
     assert_eq!(stamped.code, 0, "{}", text(&stamped.stderr));
     assert!(code.exists("plugins/sweep/data/stamp.json"));
     assert!(code.message().contains("\n\nBoard-Plugin: sweep@"));
+    let shipped = json(&call("sweep"))["data"]["output"].clone();
     code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
-    let remix = SWEEP_SOURCE.replace(
-        "return {'count': tally(board.records(type = 'board/plugin/v1'))}",
-        "return {'count': 42}",
-    );
-    assert_ne!(remix, SWEEP_SOURCE);
-    code.write("plugins/sweep/main.star", &remix);
+    code.write("plugins/sweep/main.star", &remix());
     let swept = call("sweep");
     assert_eq!(swept.code, 0, "{}", text(&swept.stderr));
-    assert_eq!(json(&swept)["data"]["output"], json!({"count": 42}));
-    let stderr = text(&swept.stderr);
-    assert!(stderr.contains("board::plugin::customised"), "{stderr}");
-    let blob = code.sweep_blob(&remix);
-    assert!(stderr.contains(&format!("(blob {blob})")), "{stderr}");
+    let output = &json(&swept)["data"]["output"];
+    assert_ne!(output, &json!({"count": 42}), "the copy did not run");
+    // The copy adds its record, which the shipped code counts.
+    assert_eq!(
+        output["count"],
+        json!(shipped["count"].as_u64().unwrap() + 1)
+    );
+    assert_eq!(text(&swept.stderr), copy_warning());
+    let relayed = call("relay");
+    assert_eq!(relayed.code, 0, "{}", text(&relayed.stderr));
+    assert!(
+        code.message().ends_with(&format!(
+            "\n\nBoard-Plugin: sweep@{}",
+            code.sweep_blob(SWEEP_SOURCE)
+        )),
+        "the shipped code wrote it: {}",
+        code.message()
+    );
 }
 
 #[test]

@@ -650,6 +650,54 @@ fn the_checkouts_own_hook_runs_with_gits_arguments_and_refs_and_its_exit_is_the_
     assert_eq!(failed.status.code(), Some(3), "{failed:?}");
 }
 
+/// Writes a copy of the boundary plugin's code into the personal board,
+/// which fails if it runs.
+fn with_a_copy(machine: &Machine) {
+    machine
+        .personal
+        .write(
+            "plugins/boundary/plugin.json",
+            r#"{"$type": "board/plugin/v1", "summary": "A copy.", "customises": "boundary"}"#,
+        )
+        .write("plugins/boundary/main.star", "fail('THE COPY RAN')\n");
+}
+
+/// The hook and the gh wrapper check text with the code built into Board
+/// while the personal board holds a copy of the boundary plugin's code:
+/// matching text is refused, clean text passes, and each run shows the
+/// warning that the copy did not run.
+#[test]
+fn the_hook_and_the_gh_wrapper_run_the_built_in_check_beside_a_copy_and_show_its_warning() {
+    let warned = "the board holds its own copy of the boundary plugin's code at /plugins/boundary/, and Board ran its built-in code instead";
+    let machine = Machine::new();
+    with_a_copy(&machine);
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix acme-123's bug", "a@example.com");
+    let refused = machine.push(GITHUB, &head, &base);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("acme-123") && said.contains(warned), "{said}");
+    assert!(!said.contains("THE COPY RAN"), "{said}");
+    let clean = Machine::new();
+    with_a_copy(&clean);
+    let base = clean.base();
+    let head = clean.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    let passed = clean.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert!(text(&passed.stderr).contains(warned), "{passed:?}");
+    let body = ["pr", "create", "--title", "Fix", "--body", "for acme-222"];
+    let refused = clean.run(GH, &body, "");
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("acme-222") && said.contains(warned), "{said}");
+    assert!(!said.contains("THE COPY RAN"), "{said}");
+    assert_eq!(clean.gh_argv(), None);
+    let body = ["pr", "create", "--title", "Fix", "--body", "for the team"];
+    let passed = clean.run(GH, &body, "");
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(clean.gh_argv().unwrap(), body);
+}
+
 #[test]
 fn a_push_to_another_host_is_not_checked_and_one_to_github_is() {
     let machine = Machine::new();

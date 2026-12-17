@@ -9,7 +9,9 @@ account's seven-day usage nears a limit.
 
 The plugin is starlark code: `main.star` runs each capability, and
 `plugin.json` is its manifest (docs/plugins/starlark.md). A board
-customises it with `board plugin copy --name handoff`.
+customises it with `board plugin copy --name handoff`, and runs the copy
+with `board plugin run --name handoff --capability <capability>`; `board
+call` and the mod run the built-in code.
 
 `board skills install` refuses every skill while a folder or symlink named
 `handoff` that is not Board's is in the skills directory. Remove or rename such a folder, or move it aside

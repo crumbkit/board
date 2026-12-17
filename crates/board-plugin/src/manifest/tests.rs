@@ -455,13 +455,7 @@ fn a_variable_name_that_is_not_a_shell_name_is_refused_and_one_that_is_admitted(
 
 #[test]
 fn a_variable_board_sets_is_refused_in_env_and_one_it_does_not_admitted() {
-    for name in [
-        "BOARD_DAY_START",
-        "BOARD_PLUGIN",
-        "BOARD_CHECK",
-        "PATH",
-        "XDG_CONFIG_HOME",
-    ] {
+    for name in ["BOARD_DAY_START", "BOARD_PLUGIN", "PATH", "XDG_CONFIG_HOME"] {
         let error = refused(&capability_with("env", json!([name])));
         assert_eq!(error.code().as_str(), "board::plugin::bad_manifest");
         assert!(

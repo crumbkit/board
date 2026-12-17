@@ -121,6 +121,21 @@
   path nor the command; otherwise the warning says in words what to run.
   The filed task's hint says the same, and through a mount the command
   names the record by its path in the caller's board.
+- `board call`, and the short form such as `board plans open`, always runs
+  the code built into Board.
+- `board plugin run --name <name> --capability <capability>` now runs a
+  board's copy of a built-in plugin. It takes the input as JSON in
+  `--input`. It no longer refuses with `board::plugin::run_customised`.
+  A copy writes only the record types that the built-in plugin writes.
+  A record at a built-in plugin's path, such as `/plugins/plans/plugin`,
+  is always a copy of that plugin: `board plugin run` and `plugin check`
+  refuse it with `board::plugin::code_invalid`, and `plugin list` shows
+  that code on its row, unless it says `"customises": "plans"`.
+- The warning `board::plugin::customised` now says that the board holds a
+  copy and that Board did not run it.
+- If you changed a plugin on purpose, run your copy with `board plugin run`.
+  Hooks, timers, Claude Code mods and other plugins use the built-in code.
+  Run `board ls /plugins` to see whether your board holds a copy.
 
 - The example pre-push hook refuses a push over a target branch tip that the
   checkout does not have, and says to fetch first. It used to read every

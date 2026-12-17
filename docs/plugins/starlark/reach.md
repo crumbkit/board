@@ -9,7 +9,8 @@ path with a `.board` segment, under `/effects/` or `/orders/`, or under the
 `effects/` or `orders/` folder at the root of a mount, such as
 `/repos/team/effects/` (`board::plugin::protected`). Segments compare
 without case, and a `.` or `..` segment is refused too. It writes only the
-plugin's own types (those of the built-in plugin a copy customises, and the
+plugin's own types (for a copy, those of the built-in plugin it customises,
+whatever the copy's record lists in `writes`; for a board's own plugin, the
 types its record lists in `writes`) and anything under
 `/plugins/<name>/data/`; any other type is `board::plugin::undeclared_write`.
 Both checks catch a plugin writing what it never meant to. Neither is a

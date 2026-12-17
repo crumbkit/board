@@ -28,10 +28,7 @@ mod uri;
 pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
     Plugins {
         directory: context.plugins.as_deref(),
-        environment: board_plugin::Environment {
-            check: context.environment.inherited_check(),
-            ..context.environment.clone()
-        },
+        environment: context.environment.clone(),
         limits: Limits::default(),
         cache: context.cache.as_deref(),
         known: None,

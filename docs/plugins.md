@@ -139,17 +139,14 @@ run:
 `board check` says nothing about an enabled plugin that is not installed.
 `board plugin list` lists it as `board::plugin::not_installed`.
 
-`board check` runs the code built into Board for a built-in plugin, never
-the board's copy at `/plugins/<name>/`, also in a `board call` that the
-check makes. When it runs that code, or uses the findings it kept from it,
-it warns with `board::plugin::customised`, which does not change the exit
-code. It does not warn when a stale copy of one of the plugin's schemas
-stops the plugin's code from running, or when the call is refused because
-another installed plugin has the plugin's name or lists it as a former name.
-Each plugin that a check calls gets `BOARD_CHECK=1`. Board reads that
-variable only in a Board that a plugin call started, as `BOARD_CALL_DEPTH`
-shows, and only the value `1`. Set in a person's own shell, it changes
-nothing.
+`board check` runs the code built into Board for a built-in plugin, as
+every call does, and never the board's copy at `/plugins/<name>/`
+(docs/plugins/starlark.md). When the board holds a copy and the check runs
+the plugin's code, or uses the findings it kept from it, it warns with
+`board::plugin::customised`, which does not change the exit code. It does
+not warn when a stale copy of one of the plugin's schemas stops the plugin's
+code from running, or when the call is refused because another installed
+plugin has the plugin's name or lists it as a former name.
 
 `board check` and the checks built into Board write nothing to the board.
 An installed plugin's check is a program, and Board does not stop it from
@@ -260,8 +257,7 @@ Then Board:
    plugin's when Board runs inside one) and `BOARD_BIN`, the Board nested
    calls run; `PATH`, `HOME`, `LANG`, `TZ`,
    `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `BOARD_TIMINGS`,
-   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; `BOARD_CHECK`, set
-   to `1`, in a call that `board check` makes (Checks, above); and those its
+   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; and those its
    capability's `env` names;
 4. writes one request to the plugin's stdin:
 

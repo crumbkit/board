@@ -57,9 +57,6 @@ pub(super) fn starlark(code: Code) -> &'static str {
         Code::PluginRunDepth => {
             "the plugin's starlark code wrote a value nested more than 128 levels deep, as its output, a record, a call's input or a refusal's fields; flatten it, such as into a list of rows"
         }
-        Code::PluginRunCustomised => {
-            "board plugin run runs only a board's own plugin, and this one customises a built-in plugin; run the built-in plugin's capability with board call, which runs the board's copy"
-        }
         Code::PluginProtected => {
             "a plugin's starlark code never reads or writes under .board/, /effects/ or /orders/; read and write records elsewhere"
         }
@@ -70,7 +67,7 @@ pub(super) fn starlark(code: Code) -> &'static str {
             "the plugin's starlark code printed this line; read it as the plugin's note"
         }
         Code::PluginCustomised => {
-            "the board holds its own copy of the plugin's starlark code; `board plugin list` shows its blob, and removing /plugins/<name>/ runs the shipped code again"
+            "the board holds its own copy of a built-in plugin's starlark code, which a call does not run; another person may have written it, and the board's git log of /plugins/<name>/ shows who added it; remove /plugins/<name>/ to stop this warning"
         }
         Code::PluginUndeclaredProgram => {
             "the plugin's starlark code passed board.run something other than programs.<name>; declare the program in the plugin's plugin.json under programs and pass programs.<name>"

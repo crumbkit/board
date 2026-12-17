@@ -73,6 +73,7 @@ fn setup() -> Setup {
             name: "schedules".to_owned(),
             writes: vec!["schedules/schedule/v1".to_owned()],
             mounts: Vec::new(),
+            customises: None,
         },
         clock: json!({"now": "2026-12-02T10:00:00Z", "utc_offset": 0, "day_start": null, "today": "2026-12-02"}),
     }

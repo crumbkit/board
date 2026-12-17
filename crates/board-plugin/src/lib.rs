@@ -13,8 +13,8 @@ mod protocol;
 pub mod shape;
 
 pub use crate::call::{
-    CHECK_VARIABLE, CallError, CallReport, Context, Environment, Inherited, MAX_DEPTH,
-    PLUGIN_VARIABLE, Target, TargetError, input, invoke, output, passed, passed_as,
+    CallError, CallReport, Context, Environment, Inherited, MAX_DEPTH, PLUGIN_VARIABLE, Target,
+    TargetError, input, invoke, output, passed, passed_as,
 };
 pub use crate::choose::{Chosen, choose};
 pub use crate::installed::{

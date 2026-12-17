@@ -935,6 +935,7 @@ fn uncommitted() -> Scenario {
 mod artifacts;
 mod autosync;
 mod boundary;
+mod copies;
 mod evals;
 mod handoff;
 mod init;

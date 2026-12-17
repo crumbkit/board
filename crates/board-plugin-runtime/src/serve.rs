@@ -233,7 +233,7 @@ impl Bridge {
         self.end(Ended::Run(RunError::Reach {
             code: error.code(),
             message: error.to_string(),
-            hint: error.hint().to_owned(),
+            hint: error.hint(),
             line: None,
         }))
     }

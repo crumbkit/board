@@ -2,6 +2,7 @@
 //! (docs/plugins/starlark.md, Commands).
 
 use board_model::{Code, ObjectId, PluginName, Refusal};
+use board_plugin::{CallError, Target};
 use board_plugin_runtime::{CodeError, Limits, Runtime, function_name};
 use serde_json::{Value, json};
 
@@ -10,7 +11,7 @@ use super::load::{
     Loaded, Origin, Shipped, in_board, module_path, record_path, refused, shipped_code, source_path,
 };
 use super::record::copied;
-use crate::plugins::Plugins;
+use crate::plugins::{CallFailed, Plugins};
 use crate::{Board, Host, Limit};
 
 /// One plugin with starlark code, as `board plugin list` shows it.
@@ -63,10 +64,39 @@ fn lister() -> PluginName {
         .expect("plugin is a plugin name; a test lists a board's plugins")
 }
 
+/// The board's plugin at `/plugins/<name>/`, or none when the board holds
+/// no record there. A record at the path of a built-in plugin, one of
+/// `built_in`, is a copy of that plugin, whatever else its record says, so
+/// one that does not customise that same plugin is
+/// `board::plugin::code_invalid`.
+fn in_board_as(
+    host: &dyn Host,
+    name: &str,
+    built_in: &[String],
+) -> Result<Option<Loaded>, Box<Refusal>> {
+    let code = in_board(host, name)?;
+    let built = built_in.iter().any(|each| each == name);
+    if let Some(code) = &code
+        && built
+        && code.record.customises.as_deref() != Some(name)
+    {
+        return Err(Box::new(refused(
+            Code::PluginCodeInvalid,
+            format!(
+                "the record at {} must say \"customises\": \"{name}\", because {name} is a built-in plugin",
+                record_path(name)
+            ),
+            &[("name", json!(name)), ("path", json!(record_path(name)))],
+            Some("a board's own plugin needs a name that no built-in plugin has"),
+        )));
+    }
+    Ok(code)
+}
+
 /// The board's copy of `name`, refused as missing when the board holds
 /// none.
-fn held(host: &dyn Host, name: &str) -> Result<Loaded, Box<Refusal>> {
-    in_board(host, name)?.ok_or_else(|| {
+fn held(host: &dyn Host, name: &str, built_in: &[String]) -> Result<Loaded, Box<Refusal>> {
+    in_board_as(host, name, built_in)?.ok_or_else(|| {
         refused(
             Code::PluginCodeMissing,
             format!("this board holds no plugin at {}", record_path(name)),
@@ -78,13 +108,17 @@ fn held(host: &dyn Host, name: &str) -> Result<Loaded, Box<Refusal>> {
 }
 
 /// The board's copy of `name`, else the shipped code of that name.
-fn found(shipped: &[&Shipped], host: &dyn Host, name: &str) -> Result<Loaded, Box<Refusal>> {
-    if let Some(copy) = in_board(host, name)? {
+fn found(
+    (shipped, built_in): (&[&Shipped], &[String]),
+    host: &dyn Host,
+    name: &str,
+) -> Result<Loaded, Box<Refusal>> {
+    if let Some(copy) = in_board_as(host, name, built_in)? {
         return Ok(copy);
     }
     match shipped.iter().find(|each| each.plugin == name) {
         Some(each) => Ok(shipped_code(each)),
-        None => held(host, name),
+        None => held(host, name, built_in),
     }
 }
 
@@ -182,6 +216,13 @@ impl Board {
             .collect()
     }
 
+    /// The name of each built-in plugin.
+    fn built_in_names(&self) -> Vec<String> {
+        (self.built_in.0.iter())
+            .map(|plugin| plugin.manifest().name.to_string())
+            .collect()
+    }
+
     /// The blob git gives `bytes` in this board.
     fn blob_of(&self, bytes: &[u8]) -> ObjectId {
         self.repository().blob_id(bytes)
@@ -194,6 +235,7 @@ impl Board {
         plugins: &Plugins<'_>,
     ) -> Result<Vec<StarlarkPlugin>, Box<Refusal>> {
         let shipped = self.shipped();
+        let built_in = self.built_in_names();
         let listing = |host: &dyn Host| {
             let report =
                 (host.query(PLUGIN_ROWS, Limit::ALL)).map_err(|error| Box::new(error.refusal()))?;
@@ -202,7 +244,7 @@ impl Board {
                 let name = (logical.strip_prefix("/plugins/"))
                     .and_then(|rest| rest.strip_suffix("/plugin"))
                     .unwrap_or_default();
-                rows.push(match in_board(host, name) {
+                rows.push(match in_board_as(host, name, &built_in) {
                     Ok(Some(copy)) => {
                         let parsed = super::load::program(host, &copy, &Limits::default());
                         let (blob, problem) = match parsed {
@@ -314,8 +356,9 @@ impl Board {
         name: &PluginName,
     ) -> Result<CodeChecked, Box<Refusal>> {
         let shipped = self.shipped();
+        let built_in = self.built_in_names();
         let checking = |host: &dyn Host| {
-            let code = found(&shipped, host, name.as_str())?;
+            let code = found((&shipped, &built_in), host, name.as_str())?;
             let wanted = functions(&shipped, &code)?;
             let limits = Limits::default();
             let refusal = |code: Code, message: String, line: Option<usize>| {
@@ -353,7 +396,11 @@ impl Board {
 
     /// Runs the capability `capability` of the board's own plugin `name`
     /// with `input`, checked against the capability's input and output
-    /// schemas, and gives the warnings it printed.
+    /// schemas, and gives the warnings it printed. A board's copy of a
+    /// built-in plugin's code runs only here, and only while the board
+    /// enables that plugin: its input and output are checked against the
+    /// built-in plugin's schemas, and the plugins it calls run their built-in
+    /// code.
     pub fn plugin_run(
         &self,
         plugins: &Plugins<'_>,
@@ -361,23 +408,15 @@ impl Board {
         input: &Value,
     ) -> Result<Hosting<CodeRan>, Box<Refusal>> {
         let shipped = self.shipped();
+        let built_in = self.built_in_names();
         let running = |host: &dyn Host| {
-            let code = held(host, name.as_str())?;
+            let code = held(host, name.as_str(), &built_in)?;
             if let Some(customised) = &code.record.customises {
                 // A copy of a plugin that ships no code is refused as
-                // `plugin check` refuses it, since `board call` would
-                // ignore the copy.
+                // `plugin check` refuses it.
                 functions(&shipped, &code)?;
-                return Err(Box::new(refused(
-                    Code::PluginRunCustomised,
-                    format!(
-                        "{name} customises the built-in plugin {customised}, whose own capabilities run it"
-                    ),
-                    &[("name", json!(name)), ("capability", json!(capability))],
-                    Some(&format!(
-                        "run `board call {customised}.{capability}`, which runs the board's copy"
-                    )),
-                )));
+                let copy = (&code, customised.as_str(), shipped.as_slice());
+                return self.run_copy(host, plugins, copy, capability, input);
             }
             let offered = (code.record.capabilities.iter())
                 .find(|each| each.name == capability)
@@ -412,6 +451,71 @@ impl Board {
         Ok(Hosting {
             returned: hosted.returned?,
             warnings: hosted.warnings,
+        })
+    }
+
+    /// Runs `code`, a board's copy of the built-in plugin `customised`, as
+    /// that plugin's `capability`: refused as `board call` refuses it when
+    /// the board does not enable the plugin or the plugin offers no such
+    /// capability, with `input` checked against the built-in capability's
+    /// input schema and the output against its output schema, within its
+    /// timeout. A copy runs no programs.
+    fn run_copy(
+        &self,
+        host: &dyn Host,
+        plugins: &Plugins<'_>,
+        (code, customised, shipped): (&Loaded, &str, &[&Shipped]),
+        capability: &str,
+        input: &Value,
+    ) -> Result<CodeRan, Box<Refusal>> {
+        let refusal = |error: CallError| Box::new(CallFailed::from(error).refusal());
+        let target = Target::Named {
+            plugin: (customised.parse()).map_err(|error: board_model::NameError| {
+                refused(
+                    Code::PluginCodeInvalid,
+                    format!(
+                        "{} customises {customised}, which is not a plugin name: {error}",
+                        code.name
+                    ),
+                    &[("name", json!(code.name))],
+                    None,
+                )
+            })?,
+            capability: (capability.parse()).map_err(|error: board_model::NameError| {
+                refused(
+                    Code::PluginNoCapability,
+                    format!("{capability} is not a capability name: {error}"),
+                    &[
+                        ("name", json!(code.name)),
+                        ("capability", json!(capability)),
+                    ],
+                    None,
+                )
+            })?,
+        };
+        let offered = (self.offered(plugins.directory))
+            .map_err(|source| refusal(CallError::Discovery { source }))?;
+        let chosen =
+            board_plugin::choose(offered, &self.config().plugins, &target).map_err(refusal)?;
+        if let Some(directory) = chosen.origin.shadows() {
+            return Err(refusal(CallError::Duplicate {
+                plugin: chosen.manifest.name.clone(),
+                directory: directory.to_path_buf(),
+            }));
+        }
+        let bytes = serde_json::to_vec(input).unwrap_or_default();
+        board_plugin::input(&chosen, &bytes).map_err(refusal)?;
+        let offered = chosen.capability();
+        let checks = super::Offered {
+            timeout: offered.timeout,
+            output: Some(offered.output.document()),
+            programs: None,
+        };
+        let ran = super::run(host, (code, shipped), (capability, input), checks)?;
+        Ok(CodeRan {
+            name: code.name.clone(),
+            capability: capability.to_owned(),
+            output: ran.output,
         })
     }
 }

@@ -861,7 +861,14 @@ def findings(input):
 const COPY_RECORD: &str =
     r#"{"$type": "board/plugin/v1", "summary": "Runs the loops plugin.", "customises": "loops"}"#;
 /// What `board check` prints on stderr for [`COPY`].
-const COPY_WARNING: &str = "warning: board::plugin::customised: the board holds its own copy of the loops plugin's code at /plugins/loops/plugin, which board check never runs; it uses the code built into Board\n";
+const COPY_WARNING: &str = "warning: board::plugin::customised: the board holds its own copy of the loops plugin's code at /plugins/loops/, and Board ran its built-in code instead; another person may have written the copy, and `git log -- plugins/loops` in the board's folder shows who added it; to stop this warning, remove /plugins/loops/\n";
+
+/// The warning a call of the loops plugin prints beside [`COPY`].
+fn call_warning() -> String {
+    String::from(
+        "board::plugin::customised: the board holds its own copy of the loops plugin's code at /plugins/loops/, and Board ran its built-in code instead; another person may have written the copy, and `git log -- plugins/loops` in the board's folder shows who added it; to stop this warning, remove /plugins/loops/",
+    )
+}
 
 /// Asserts that a whole, a repeated and a scoped `board check` each list the
 /// two findings of [`found`], print [`COPY_WARNING`] once and write nothing.
@@ -883,8 +890,7 @@ fn checks_with_the_built_in_code(board: &Fixture) {
 }
 
 #[test]
-fn board_check_runs_the_built_in_code_when_the_board_holds_its_own_copy_and_board_call_runs_the_copy()
- {
+fn board_check_and_board_call_run_the_built_in_code_when_the_board_holds_its_own_copy() {
     let board = found();
     board
         .write("plugins/loops/plugin.json", COPY_RECORD)
@@ -894,13 +900,13 @@ fn board_check_runs_the_built_in_code_when_the_board_holds_its_own_copy_and_boar
     let commit = board.head();
     let called = board.run(&["--json", "call", "loops.findings"]);
     assert_eq!(called.code, 0, "{}", text(&called.stdout));
-    assert_eq!(json(&called)["data"]["output"], json!({"findings": []}));
-    let stderr = text(&called.stderr);
-    assert!(
-        stderr.contains("board::plugin::customised: loops runs the board's copy at"),
-        "{stderr}"
+    let listed = &json(&called)["data"]["output"]["findings"];
+    assert_eq!(listed.as_array().unwrap().len(), 2, "{listed}");
+    assert_eq!(
+        text(&called.stderr),
+        format!("warning: {}\n", call_warning())
     );
-    assert_ne!(board.head(), commit, "the copy's put is committed");
+    assert_eq!(board.head(), commit, "the copy's put did not run");
 }
 
 #[test]
@@ -949,15 +955,16 @@ fn board_check_runs_the_built_in_code_when_a_link_gives_the_board_a_mounted_boar
     board.committing();
     checks_with_the_built_in_code(&board);
     let called = board.run(&["--json", "call", "loops.findings"]);
-    let stderr = text(&called.stderr);
-    assert!(
-        stderr.contains("loops runs the board's copy at"),
-        "the link reaches the copy: {stderr}"
+    assert_eq!(called.code, 0, "{}", text(&called.stdout));
+    assert_eq!(
+        text(&called.stderr),
+        format!("warning: {}\n", call_warning()),
+        "the link gives the board a copy, which does not run"
     );
 }
 
 #[test]
-fn a_board_call_that_an_installed_plugin_s_check_makes_runs_the_built_in_code() {
+fn a_board_call_that_an_installed_plugin_makes_runs_the_built_in_code_in_a_check_and_outside_one() {
     let board = found();
     board
         .write("plugins/loops/plugin.json", COPY_RECORD)
@@ -997,16 +1004,27 @@ fn a_board_call_that_an_installed_plugin_s_check_makes_runs_the_built_in_code() 
     let (code, report) = checked_with(&board, &data);
     assert_eq!(code, 1, "{report}");
     assert_eq!(report["summary"]["plugins_failed"], 0, "{report}");
-    let called: Value = serde_json::from_slice(&std::fs::read(&seen).unwrap()).unwrap();
-    let listed = called["data"]["output"]["findings"].as_array().unwrap();
-    assert_eq!(listed.len(), 2, "{called}");
-    assert!(
-        called["data"]["warnings"][0]
-            .as_str()
-            .unwrap()
-            .contains("which board check never runs"),
-        "{called}"
+    let built_in = |called: &Value| {
+        let listed = called["data"]["output"]["findings"].as_array().unwrap();
+        assert_eq!(listed.len(), 2, "{called}");
+        assert_eq!(
+            called["data"]["warnings"],
+            json!([call_warning()]),
+            "{called}"
+        );
+    };
+    built_in(&serde_json::from_slice(&std::fs::read(&seen).unwrap()).unwrap());
+    data.write("seen", Item::Deleted);
+    let (output, _) = ran_in(
+        board.board.workdir(),
+        Some(&data),
+        Some(board.cache.path()),
+        board.environment(&[]),
+        &["--json", "call", "probe.findings"],
+        b"",
     );
+    assert_eq!(output.code, 0, "{}", text(&output.stdout));
+    built_in(&serde_json::from_slice(&std::fs::read(&seen).unwrap()).unwrap());
     assert_eq!(board.head(), commit, "no call wrote to the board");
 }
 
@@ -1058,7 +1076,7 @@ fn board_check_that_runs_no_loops_code_for_a_stale_schema_gives_no_copy_warning(
 }
 
 #[test]
-fn board_check_in_a_person_s_own_environment_leaves_board_call_running_the_board_s_copy() {
+fn board_call_by_a_person_runs_the_built_in_code_beside_a_copy_whatever_board_check_is_set_to() {
     let board = found();
     board
         .write("plugins/loops/plugin.json", COPY_RECORD)
@@ -1073,13 +1091,10 @@ fn board_check_in_a_person_s_own_environment_leaves_board_call_running_the_board
         for arguments in [["call", "loops.list"].as_slice(), &["loops", "list"]] {
             let output = run_as_a_person(&board, variables, arguments);
             let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(
-                stderr.contains("loops runs the board's copy at"),
-                "{variables:?} {arguments:?}: {stderr}"
-            );
-            assert!(
-                !stderr.contains("board check never runs"),
-                "{variables:?} {arguments:?}: {stderr}"
+            assert_eq!(
+                stderr,
+                format!("warning: {}\n", call_warning()),
+                "{variables:?} {arguments:?}"
             );
         }
     }
