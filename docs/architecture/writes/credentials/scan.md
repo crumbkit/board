@@ -90,7 +90,9 @@ opened in a test that names no gitleaks checks nothing.
   offset, so every input also ends with a line holding a check token
   (`board_ops::gitleaks::Checked`): a token in the shape of gitleaks's
   `github-pat` rule, made for that scan from a fixed prefix and 36 random
-  characters. A report that does not hold a finding on the token's line
+  letters and digits. The token holds no letter l, in either case, so a scan
+  of an input that gitleaks read is never reported as skipped because of the
+  token. A report that does not hold a finding on the token's line
   means gitleaks skipped the input, and the write is refused with
   `board::put::unscanned`, so any input gitleaks skips, for a reason known
   today or one a later release adds, fails closed. Board drops the token's
@@ -196,10 +198,10 @@ newline. `git log` would print a message re-encoded from the commit's own
 cuts a message at a NUL, which a commit object written directly can hold,
 so neither is what the scan reads. That input also starts with the `board`
 line, goes in the same windows with its blank lines sent as backtick
-lines, and ends with a check token, and a report without the token stops
-the push, so a message whose bytes make gitleaks skip the input cannot
-carry a token to the remote. A finding there
-names its commit, `commit message` or `file name` and its line, holds
+lines, and ends with a check token drawn from the same letters and digits,
+and a report without the token stops the push, so a message whose bytes
+make gitleaks skip the input cannot carry a token to the remote. A finding
+there names its commit, `commit message` or `file name` and its line, holds
 neither text, and has no fingerprint, so no line in the fingerprints file
 lets it through. Both scans pass `--ignore-gitleaks-allow`, so a
 `gitleaks:allow` comment in a file or a message hides nothing. Both of its

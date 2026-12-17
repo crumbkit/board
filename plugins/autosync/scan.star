@@ -155,7 +155,9 @@ def listed(text):
     return commits
 
 def token():
-    """A fresh random 36-character token, or None."""
+    """A fresh random 36-character token, or None. It holds no letter l, in
+    either case, so a scan of an input that gitleaks read is never reported
+    as skipped because of the token."""
     out, err = board.run(programs.token)
     made = out["stdout"].strip() if err == None and out["exit"] == 0 else ""
     return made if len(made) == 36 else None

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The example pre-push hook refuses a push over a target branch tip that the
+  checkout does not have, and says to fetch first. It used to read every
+  commit the target's other branches did not cover, which on a long-lived
+  branch made the input to `boundary.check` larger than Board's 16 MiB stdin
+  limit, so the push failed with `board::plugin::bad_input`.
+- The check token that Board and autosync end a credential scan's input with
+  holds no letter l, so a scan of an input that gitleaks read is never
+  reported as skipped because of the token.
 - A put at `/.board/board` refuses with `board::config::invalid` unless the
   record is a configuration Board reads, whatever its `$type`. Board 0.2.0
   let a record of a user type that its schema admits replace
