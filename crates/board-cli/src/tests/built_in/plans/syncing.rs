@@ -140,47 +140,49 @@ fn a_question_withdrawn_in_one_clone_and_answered_in_another_is_answered_and_its
     }
 }
 
-/// A sweep withdraws the question because its work is done, or because an
-/// older question asked the same and was answered. The older answer is the
-/// first by path and the newer one is returned.
-#[test]
-fn a_question_swept_in_one_clone_and_answered_in_another_is_answered_and_its_unanswered_twin_is_withdrawn()
- {
-    let refs = json!({"refs": ["/projects/a.md"]});
-    let done = ended(&refs);
-    let mut repeated = done.clone();
-    repeated.as_object_mut().unwrap().remove("blocks");
-    let older = json!({"$type": "plans/answer/v2", "question": "/questions/older", "choice": "a",
-        "words": "Go.", "answered": "2026-10-02T09:00:00Z"});
-    let cases = [
-        ("done", vec![(Q, done)]),
-        (
-            "answered",
-            vec![
-                (Q, repeated.clone()),
-                ("/questions/older", repeated),
-                ("/answers/older", older),
-            ],
-        ),
-    ];
-    for (kind, records) in cases {
-        for answered in [true, false] {
-            let sweep = ("plans.sweep", &["--apply", "true"][..]);
-            for board in joined(&records, sweep, answered) {
-                if answered {
-                    assert_answered(&board);
-                    continue;
-                }
+/// Sweeps [`Q`] in one of two clones of a board that holds `records`.
+/// Answered in the other it is answered, and unanswered it is withdrawn and
+/// `repeated` checks what asking it again returns.
+fn assert_swept(records: &[(&str, Value)], repeated: impl Fn(&Value)) {
+    for answered in [true, false] {
+        let sweep = ("plans.sweep", &["--apply", "true"][..]);
+        for board in joined(records, sweep, answered) {
+            if answered {
+                assert_answered(&board);
+            } else {
                 assert_withdrawn(&board);
-                let again = board.call("plans.ask", &REPEAT);
-                if kind == "done" {
-                    assert_eq!(again["outcome"], "filed", "{again}");
-                } else {
-                    assert_eq!(again["answer"]["path"], "/answers/older", "{again}");
-                }
+                repeated(&board.call("plans.ask", &REPEAT));
             }
         }
     }
+}
+
+#[test]
+fn a_question_swept_as_done_in_one_clone_is_answered_when_another_answered_it_and_else_withdrawn() {
+    let done = ended(&json!({"refs": ["/projects/a.md"]}));
+    assert_swept(&[(Q, done)], |again| {
+        assert_eq!(again["outcome"], "filed", "{again}");
+    });
+}
+
+/// The sweep withdraws the question because an older one asked the same and
+/// was answered. The older answer is the first by path and the newer one is
+/// returned.
+#[test]
+fn a_question_swept_as_a_repeat_in_one_clone_is_answered_when_another_answered_it_and_else_withdrawn()
+ {
+    let mut repeated = ended(&json!({"refs": ["/projects/a.md"]}));
+    repeated.as_object_mut().unwrap().remove("blocks");
+    let older = json!({"$type": "plans/answer/v2", "question": "/questions/older", "choice": "a",
+        "words": "Go.", "answered": "2026-10-02T09:00:00Z"});
+    let records = [
+        (Q, repeated.clone()),
+        ("/questions/older", repeated),
+        ("/answers/older", older),
+    ];
+    assert_swept(&records, |again| {
+        assert_eq!(again["answer"]["path"], "/answers/older", "{again}");
+    });
 }
 
 /// One clone answers a question about project `a`. In the other, an agent

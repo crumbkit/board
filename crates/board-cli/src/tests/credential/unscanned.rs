@@ -209,26 +209,37 @@ fn with_the_real_gitleaks_a_refused_run_prints_a_plain_value_as_main_does() {
     assert!(!scenario.workdir().join("tasks/a.json").exists());
 }
 
-/// A gitleaks that answers `version` and then sleeps past Board's 30 s
-/// deadline.
+/// A gitleaks that answers `version` and sleeps past Board's 30 s deadline
+/// on every scan, or, when a file `fail-first` is beside it, fails the first
+/// scan at once and sleeps through the later ones.
 const SLOW: &str = concat!(
     "#!/bin/sh\n",
     "case \"$1\" in version) echo 8.30.1; exit 0 ;; esac\n",
+    "rm \"${0%/*}/fail-first\" 2>/dev/null && exit 1\n",
     "sleep 40\n",
 );
 
+/// A refused batch is scanned twice: what its refusal quotes, then what the
+/// run prints. Each batch run has a gitleaks of its own whose first scan
+/// fails at once, so only the output scan waits out the deadline. Two scans
+/// that both run past it take the minute the mutants profile gives a test,
+/// and no test covers that.
 #[test]
 fn a_refused_run_whose_output_scan_runs_past_its_deadline_says_so_and_prints_no_shape() {
+    const PAST: &str = "gitleaks ran past its deadline of 30 s after Board sent it ";
     let scenario = uncommitted();
-    let fake = Scenario::new();
-    fake.write("gitleaks", Item::Executable(SLOW));
-    let program = fake.workdir().join("gitleaks").into_os_string();
     let values = values();
     std::thread::scope(|scope| {
         let runs: Vec<_> = (refused_runs(&values).into_iter())
             .map(|(line, stdin)| {
-                let (directory, program) = (scenario.workdir(), program.clone());
+                let directory = scenario.workdir();
                 scope.spawn(move || {
+                    let fake = Scenario::new();
+                    fake.write("gitleaks", Item::Executable(SLOW));
+                    if line.iter().any(|word| word == "--batch") {
+                        fake.write("fail-first", Item::File(""));
+                    }
+                    let program = fake.workdir().join("gitleaks").into_os_string();
                     let output = ran(directory, program, None, &line, &stdin);
                     (line, output)
                 })
@@ -237,8 +248,10 @@ fn a_refused_run_whose_output_scan_runs_past_its_deadline_says_so_and_prints_no_
         for run in runs {
             let (line, output) = run.join().unwrap();
             assert_unshown("slow", &values, &line, &output, &|why| {
-                why.starts_with("gitleaks ran past its deadline of 30 s after Board sent it ")
+                why.starts_with(PAST)
             });
+            let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
+            assert!(shown.contains(PAST), "{line:?}: {shown}");
         }
     });
 }

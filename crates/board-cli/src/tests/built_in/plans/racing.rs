@@ -402,58 +402,77 @@ fn a_question_that_changes_before_a_merge_or_a_withdrawal_is_refused_and_its_unc
     }
 }
 
-/// The owner's answer lands after the call read the question as open. The
-/// call writes nothing, and run again it finds the answer. `ask` returns it
-/// to an asker about project `a`, which it is about. One about `a` and `b`
-/// files a question about both.
-#[test]
-fn an_answer_that_lands_before_a_merge_or_a_withdrawal_refuses_it_and_is_found_when_it_runs_again()
-{
-    for (folder, early) in FOLDERS
-        .iter()
-        .flat_map(|folder| [(folder, false), (folder, true)])
-    {
-        EARLY.set(early);
-        let (q, a) = (
-            format!("{folder}/questions/q"),
-            format!("{folder}/answers/q"),
-        );
-        let about_a = [&REPEAT[..4], &REPEAT[6..]].concat();
-        let about_a = about_a.into_iter().map(str::to_owned).collect();
-        for (target, flags) in (writers(&q).into_iter()).chain([("plans.ask", about_a)]) {
-            let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
-            let asked = ended(&json!({"refs": ["/projects/a.md"]}));
-            let board = holding(&[(&q, asked.clone())]);
-            let before = board.head();
-            let output = raced(&board, target, &flags, Some(answering(&board, &q, "b")));
-            assert_run_again(&output);
-            assert_eq!(stored(&board, &q), Some(asked.clone()), "{target}");
-            assert_eq!(stored(&board, &a).unwrap()["choice"], "b");
-            let parents = board.board.head().unwrap().parents;
-            assert_eq!(parents, [before], "{target}: only the answer was committed");
+/// The owner's answer to a question in `folder` lands after the call read the
+/// question as open, at the moment `early` gives [`EARLY`]. The call writes
+/// nothing, and run again it finds the answer. `ask` returns it to an asker
+/// about project `a`, which it is about. One about `a` and `b` files a
+/// question about both. Each folder and moment has a test of its own, so
+/// that each stays well inside the minute the mutants profile gives a test.
+fn assert_refused_then_found(folder: &str, early: bool) {
+    EARLY.set(early);
+    let (q, a) = (
+        format!("{folder}/questions/q"),
+        format!("{folder}/answers/q"),
+    );
+    let about_a = [&REPEAT[..4], &REPEAT[6..]].concat();
+    let about_a = about_a.into_iter().map(str::to_owned).collect();
+    for (target, flags) in (writers(&q).into_iter()).chain([("plans.ask", about_a)]) {
+        let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
+        let asked = ended(&json!({"refs": ["/projects/a.md"]}));
+        let board = holding(&[(&q, asked.clone())]);
+        let before = board.head();
+        let output = raced(&board, target, &flags, Some(answering(&board, &q, "b")));
+        assert_run_again(&output);
+        assert_eq!(stored(&board, &q), Some(asked.clone()), "{target}");
+        assert_eq!(stored(&board, &a).unwrap()["choice"], "b");
+        let parents = board.board.head().unwrap().parents;
+        assert_eq!(parents, [before], "{target}: only the answer was committed");
 
-            match target {
-                "plans.withdraw" => {
-                    let refused = board.refusal(target, &flags);
-                    assert_eq!(refused["code"], "plans::withdraw::already_answered");
-                }
-                "plans.sweep" => assert_eq!(board.call(target, &flags)["total"], 0),
-                _ if flags.contains(&"/projects/b") => {
-                    let filed = board.call(target, &flags);
-                    assert_eq!(filed["outcome"], "filed", "{filed}");
-                    let record = stored(&board, filed["path"].as_str().unwrap()).unwrap();
-                    assert_eq!(record["refs"], json!(["/projects/a.md", "/projects/b.md"]));
-                }
-                _ => {
-                    let found = board.call(target, &flags);
-                    assert_eq!(found["outcome"], "answered", "{found}");
-                    assert_eq!(found["answer"]["path"], a);
-                    assert_eq!(found["answer"]["choice"], "b");
-                }
+        match target {
+            "plans.withdraw" => {
+                let refused = board.refusal(target, &flags);
+                assert_eq!(refused["code"], "plans::withdraw::already_answered");
             }
-            assert_eq!(stored(&board, &q), Some(asked), "{target} run again");
+            "plans.sweep" => assert_eq!(board.call(target, &flags)["total"], 0),
+            _ if flags.contains(&"/projects/b") => {
+                let filed = board.call(target, &flags);
+                assert_eq!(filed["outcome"], "filed", "{filed}");
+                let record = stored(&board, filed["path"].as_str().unwrap()).unwrap();
+                assert_eq!(record["refs"], json!(["/projects/a.md", "/projects/b.md"]));
+            }
+            _ => {
+                let found = board.call(target, &flags);
+                assert_eq!(found["outcome"], "answered", "{found}");
+                assert_eq!(found["answer"]["path"], a);
+                assert_eq!(found["answer"]["choice"], "b");
+            }
         }
+        assert_eq!(stored(&board, &q), Some(asked), "{target} run again");
     }
+}
+
+#[test]
+fn an_answer_to_a_board_question_before_the_put_refuses_the_call_and_is_found_again() {
+    let [folder, _] = FOLDERS;
+    assert_refused_then_found(folder, false);
+}
+
+#[test]
+fn an_answer_to_a_board_question_before_its_path_is_read_refuses_the_call_and_is_found_again() {
+    let [folder, _] = FOLDERS;
+    assert_refused_then_found(folder, true);
+}
+
+#[test]
+fn an_answer_to_a_project_question_before_the_put_refuses_the_call_and_is_found_again() {
+    let [_, folder] = FOLDERS;
+    assert_refused_then_found(folder, false);
+}
+
+#[test]
+fn an_answer_to_a_project_question_before_its_path_is_read_refuses_the_call_and_is_found_again() {
+    let [_, folder] = FOLDERS;
+    assert_refused_then_found(folder, true);
 }
 
 /// One put holds every question of a sweep, so one answer that lands
