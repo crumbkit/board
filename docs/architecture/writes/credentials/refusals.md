@@ -194,10 +194,10 @@ newline. `git log` would print a message re-encoded from the commit's own
 cuts a message at a NUL, which a commit object written directly can hold,
 so neither is what the scan reads. That input also starts with the `board`
 line, goes in the same windows with its blank lines sent as backtick
-lines, and ends with a check token, and a report without the token stops
-the push, so a message whose bytes make gitleaks skip the input cannot
-carry a token to the remote. A finding there
-names its commit, `commit message` or `file name` and its line, holds
+lines, and ends with a check token drawn from the same letters and digits,
+and a report without the token stops the push, so a message whose bytes
+make gitleaks skip the input cannot carry a token to the remote. A finding
+there names its commit, `commit message` or `file name` and its line, holds
 neither text, and has no fingerprint, so no line in the fingerprints file
 lets it through. Both scans pass `--ignore-gitleaks-allow`, so a
 `gitleaks:allow` comment in a file or a message hides nothing. Both of its

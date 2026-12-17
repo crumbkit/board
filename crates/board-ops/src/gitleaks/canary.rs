@@ -19,8 +19,15 @@ use super::{LEAD, Reported};
 /// machine about six times that.
 pub const PER_MIB: Duration = Duration::from_secs(4);
 
-/// The characters of the token's random part.
-const ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+/// The characters of the token's random part. The letter l is left out, in
+/// both cases, so a scan of an input that gitleaks read is never reported
+/// as skipped because of the token.
+pub(super) const ALPHABET: &[u8; 60] =
+    b"ABCDEFGHIJKMNOPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz0123456789";
+
+/// The largest multiple of the alphabet's length that a byte's 256 values
+/// hold. A byte below it stands for each character equally often.
+pub(super) const EVEN: usize = 256 - 256 % ALPHABET.len();
 
 /// How many random characters follow the token's prefix, as gitleaks's
 /// `github-pat` rule needs.
@@ -30,16 +37,18 @@ const RANDOM: usize = 36;
 /// prefix from two pieces, so no source line holds one, and 36 random
 /// characters, so no input can know it. `None` when the system gives no
 /// random bytes.
-fn fresh() -> Option<String> {
+pub(super) fn fresh() -> Option<String> {
     let mut token = ["gh", "p_"].concat();
     let mut drawn = [0_u8; 64];
     while token.len() < 4 + RANDOM {
         getrandom::fill(&mut drawn).ok()?;
-        // 248 is the largest multiple of 62 a byte holds, so every
-        // character is as likely as every other.
-        for byte in drawn.into_iter().filter(|byte| *byte < 248) {
+        for byte in drawn
+            .into_iter()
+            .map(usize::from)
+            .filter(|byte| *byte < EVEN)
+        {
             if token.len() < 4 + RANDOM {
-                token.push(char::from(ALPHABET[usize::from(byte) % ALPHABET.len()]));
+                token.push(char::from(ALPHABET[byte % ALPHABET.len()]));
             }
         }
     }

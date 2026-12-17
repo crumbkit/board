@@ -90,7 +90,9 @@ opened in a test that names no gitleaks checks nothing.
   offset, so every input also ends with a line holding a check token
   (`board_ops::gitleaks::Checked`): a token in the shape of gitleaks's
   `github-pat` rule, made for that scan from a fixed prefix and 36 random
-  characters. A report that does not hold a finding on the token's line
+  letters and digits. The token holds no letter l, in either case, so a scan
+  of an input that gitleaks read is never reported as skipped because of the
+  token. A report that does not hold a finding on the token's line
   means gitleaks skipped the input, and the write is refused with
   `board::put::unscanned`, so any input gitleaks skips, for a reason known
   today or one a later release adds, fails closed. Board drops the token's
