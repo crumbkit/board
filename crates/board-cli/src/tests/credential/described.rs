@@ -142,3 +142,33 @@ fn a_description_whose_key_ends_with_a_full_stop_prints_no_part_of_it() {
         "{stderr}"
     );
 }
+
+#[test]
+fn check_says_why_a_record_is_degraded_without_the_description_of_a_missing_property() {
+    // `board check` runs no credential scan, so the reason it keeps for a
+    // degraded record names a missing property without its description,
+    // as Board 0.2.0 did, whatever the description holds.
+    let key = stripe();
+    let tail = &key["sk_live_".len()..];
+    for described in [format!("A key, such as {key}."), "A plain line.".to_owned()] {
+        let (scenario, data) = described_board(&described);
+        let plugins = data.workdir().join("plugins");
+        let record = json!({"$type": "lr/described/v1", "size": 1}).to_string();
+        scenario.write("c/a.json", Item::File(&record));
+        for arguments in [
+            &["check", "/c", "--all"][..],
+            &["--json", "check", "/c", "--all"],
+        ] {
+            let (code, stdout, stderr) = swept_run(&scenario, &plugins, arguments, "");
+            let shown = format!("{stdout}{stderr}");
+            assert_eq!(code, 1, "{arguments:?}: {shown}");
+            shows_no_part(&shown, tail, &format!("{arguments:?}"));
+            assert!(
+                shown.contains(r#"at its root: add "title""#)
+                    || shown.contains(r#"at its root: add \"title\""#),
+                "{arguments:?}: {shown}"
+            );
+            assert!(!shown.contains("A plain line"), "{arguments:?}: {shown}");
+        }
+    }
+}

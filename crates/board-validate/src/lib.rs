@@ -207,9 +207,15 @@ const MAX_REASON: usize = 200;
 
 impl RecordError {
     /// The first fault on one line, cut to 200 characters, as the index
-    /// records why a record is degraded.
+    /// records why a record is degraded. No credential scan reads it, so
+    /// it names a property without the description a refusal adds.
     pub fn reason(&self) -> String {
-        faults::cut(&self.first().0, MAX_REASON)
+        let first = match self {
+            Self::Invalid { faults, .. } => (faults.listed.first())
+                .map(|first| format!("fails its schema {}", first.undescribed_line())),
+            Self::MalformedReference { .. } => None,
+        };
+        faults::cut(&first.unwrap_or_else(|| self.first().0), MAX_REASON)
     }
 
     /// The first fault on one line, whole, and how many more the record

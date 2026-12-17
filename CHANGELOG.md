@@ -163,7 +163,11 @@
   its property's name, prints in no warning, report or task. A fault or a
   smallest input's placeholder whose text holds a key that gitleaks
   reports only when each punctuation mark is read as a blank, such as a
-  description ending `such as sk_live_….`, prints `*` in its place. A
+  description ending `such as sk_live_….`, prints `*` in its place, and so
+  do a fault's pointer and a property name of the smallest input that hold
+  such a key, so the record's other faults still print whole. `board check`
+  names a missing property or a value of the wrong type without the
+  property's description, as before, because it runs no credential scan. A
   warned put runs gitleaks 3 times, or 4 when a fault holds a key, and once
   more when the scan changes the record's path or the command, and a batch runs it 2 times for each
   warned line, or 3, and once for its writes.

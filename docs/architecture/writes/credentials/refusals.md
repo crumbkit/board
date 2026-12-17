@@ -66,6 +66,18 @@ and generic-api-key need; and a key that the cut parts has a printed part
 gitleaks no longer flags. Read alone, each still counts. When the scan
 changes a part, the placeholder prints as `<*>`, with no prefix, and the
 part keeps its changed text.
+Each of these texts, and each property name of the smallest input, is
+also read as a copy with every ASCII punctuation mark other than `_`,
+`-`, `+`, `/` and `=` written as a blank, because a rule that needs a
+blank, a quote or a line end after a key, such as Stripe's, reports
+none in `such as sk_live_….` as written (`board_validate::faults`,
+`spaced`). The copies go in the same gitleaks run. When only the copy
+of a text shows a key, the fault prints without its description or as
+`*`, the pointer and the property name print as `*`, and the placeholder
+prints as `<*>`, so a later scan of the refusal finds nothing more and
+the other faults print whole. `board check` runs no scan, so the reason
+the index keeps for a degraded record names a property without its
+description (`RecordError::reason`).
 This first scan runs one round, because the refusal's own scan reads the
 same texts again and checks what was cut. A placeholder part that the
 first scan masked reads the same the second time, so the second scan

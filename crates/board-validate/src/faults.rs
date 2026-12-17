@@ -68,6 +68,14 @@ impl Fault {
     pub fn line(&self) -> String {
         format!("at {}: {}", place(&self.pointer), self.shown)
     }
+
+    /// [`Fault::line`] without the property description the fix ends
+    /// with, for a reason no credential scan reads, such as the one the
+    /// index keeps for `board check`.
+    pub fn undescribed_line(&self) -> String {
+        let shown = (self.undescribed.as_ref()).map_or(&self.shown, |said| &said.shown);
+        format!("at {}: {}", place(&self.pointer), shown)
+    }
 }
 
 /// A fault's sentence, or a part of one, twice: as the record and the
@@ -236,13 +244,21 @@ impl Faults {
     /// input, without its angle brackets and before any cut, and when
     /// `each` changed a part, the placeholder prints as `<*>` and the part
     /// keeps its changed text, so a later scan finds nothing more in it.
+    /// A pointer, and a property name of the smallest input, whose key
+    /// only the copy with blanks for punctuation shows prints as `*`.
     pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
         for fault in &mut self.listed {
             let written = format!("at {}: {}", fault.pointer, fault.fix);
             let changed = changes(&written, each);
             let undescribed = (fault.undescribed.as_ref())
                 .map(|said| !changes(&format!("at {}: {}", fault.pointer, said.raw), each));
+            let pointer = fault.pointer.clone();
             each(&mut fault.pointer);
+            // A pointer whose key only the copy with blanks for punctuation
+            // shows becomes `*`, so a later scan finds nothing more in it.
+            if spaced(&pointer, each) && fault.pointer == pointer {
+                REDACTED.clone_into(&mut fault.pointer);
+            }
             if !changed {
                 continue;
             }
@@ -265,6 +281,29 @@ impl Faults {
                 placeholder.mask(smallest);
             }
         }
+        if let Some(smallest) = smallest {
+            names(smallest, each);
+        }
+    }
+}
+
+/// Renames to `*` each property name of `value` whose key only the copy
+/// with blanks for punctuation shows; the printed refusal's own scan finds
+/// a key the name holds as written.
+fn names(value: &mut Value, each: &mut dyn FnMut(&mut String)) {
+    match value {
+        Value::Object(members) => {
+            let keys: Vec<String> = members.keys().cloned().collect();
+            for key in keys {
+                let flagged = spaced(&key, each);
+                if let Some(mut member) = members.remove(&key) {
+                    names(&mut member, each);
+                    members.insert(if flagged { REDACTED.to_owned() } else { key }, member);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| names(item, each)),
+        _ => {}
     }
 }
 
