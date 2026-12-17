@@ -1576,3 +1576,43 @@ fn a_note_saved_to_a_mounted_boards_task_while_a_batch_through_the_mount_writes_
 fn save(file: &std::path::Path, text: &str) {
     std::fs::write(file, text).unwrap();
 }
+
+/// A warned put through a mount of a record with two faults gives the
+/// command that lists them with the record's path in the caller's board,
+/// in the warning and in the task the mounted board files.
+#[test]
+fn a_warned_put_through_a_mount_names_the_record_in_its_listing_command_as_the_caller_reads_it() {
+    let two = Made::Record(r#"{"$type": "lr/task/v1", "title": 1, "see": 2}"#);
+    let plain = Set {
+        strict: false,
+        bulk: None,
+    };
+    let (library, commit) = tasked_library(None);
+    let scenario = mounting_with(&library, commit, None);
+    let mut board = open(&scenario);
+    let report = made(&mut board, plain, "/vendor", two).unwrap();
+    let warning = &report.writes[0].warnings[0];
+    let command = "board get /vendor/notes/a | board put /vendor/notes/a --strict --json";
+    assert!(
+        warning.message.ends_with(&format!(
+            "(1 more fault; to list up to 8 in total, run \"{command}\")"
+        )),
+        "{}",
+        warning.message
+    );
+    let task = warning.task.as_ref().unwrap();
+    let held = String::from_utf8(board.get(&path(task)).unwrap().bytes).unwrap();
+    assert!(
+        held.contains("- `/notes/a`: the record for /notes/a fails"),
+        "{held}"
+    );
+    assert!(held.contains(&format!("run \"{command}\")")), "{held}");
+    assert!(
+        held.contains(&format!("run `{command}`, which saves nothing")),
+        "{held}"
+    );
+    // Its twin with one fault gives no command.
+    let one = Made::Record(r#"{"$type": "lr/task/v1", "title": 1}"#);
+    let report = made(&mut open(&scenario), plain, "/vendor", one).unwrap();
+    assert!(!report.writes[0].warnings[0].message.contains("board get"));
+}

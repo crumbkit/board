@@ -3,15 +3,17 @@
 //! board are untrusted: patterns run on a linear-time engine and no `$ref`
 //! is ever fetched.
 
+mod faults;
 mod references;
 mod unexpected;
 
-use board_model::{Code, DISPLAY_NAME, Fields, RecordType};
+use board_model::{Code, DISPLAY_NAME, Fields, RecordType, SchemaFault};
 use jsonschema::{
     Draft, PatternOptions, Retrieve, Uri, ValidationError, Validator, error::ValidationErrorKind,
 };
 use serde_json::Value;
 
+pub use crate::faults::{Fault, Faults, MAX_FAULTS, MAX_REFUSAL, place};
 pub use crate::references::Reference;
 pub use crate::unexpected::Unexpected;
 
@@ -108,8 +110,35 @@ impl Schema {
             _ => Err(RecordError::Invalid {
                 pointer,
                 source: Box::new(error.to_owned()),
+                faults: None,
             }),
         }
+    }
+
+    /// Checks `record` as [`Schema::validate`] does, and when it fails,
+    /// lists up to [`MAX_FAULTS`] of its faults in instance-location
+    /// order, each with the sentence that says how to fix it, for a refusal
+    /// of a record or an input the caller wrote. A malformed reference at
+    /// the first location is its own refusal, as `validate` makes it. A
+    /// record that passes costs no more than `validate`.
+    pub fn listed(&self, record: &Value) -> Result<(), RecordError> {
+        let Some((first, faults)) = self.faults(self.validator.iter_errors(record)) else {
+            return Ok(());
+        };
+        let pointer = first.instance_path().to_string();
+        if let ValidationErrorKind::Format { format } = first.kind()
+            && format == REFERENCE_FORMAT
+        {
+            return Err(RecordError::MalformedReference {
+                pointer,
+                value: first.instance().clone().into_owned(),
+            });
+        }
+        Err(RecordError::Invalid {
+            pointer,
+            source: Box::new(first.to_owned()),
+            faults: Some(Box::new(faults)),
+        })
     }
 
     /// How many failures `record` has, of which `validate` reports one.
@@ -174,14 +203,22 @@ impl SchemaError {
 
 /// A record its schema refuses. The message is a predicate without a
 /// subject: each caller names what failed, such as "the record for /a" or
-/// "the input to capability due", and writes the message after it.
+/// "the input to capability due", and writes the message after it. It is
+/// one line; [`RecordError::lines`] gives the lines text prints.
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
-    #[error("fails its schema at {}: {source}", if pointer.is_empty() { "its root".to_owned() } else { format!("{pointer:?}") })]
+    #[error("{}", match faults {
+        Some(faults) => faults.said(),
+        None => format!("fails its schema at {}: {source}", place(pointer)),
+    })]
     Invalid {
+        /// The pointer of the first fault.
         pointer: String,
+        /// The validator's error at the first fault.
         #[source]
         source: Box<ValidationError<'static>>,
+        /// Every fault, when [`Schema::listed`] made the refusal.
+        faults: Option<Box<Faults>>,
     },
     #[error("holds a reference at {pointer:?}: {value} is not a logical path")]
     MalformedReference { pointer: String, value: Value },
@@ -202,6 +239,36 @@ impl RecordError {
         cut
     }
 
+    /// The first fault on one line, and how many more the record has.
+    pub fn first(&self) -> (String, usize) {
+        match self {
+            Self::Invalid {
+                faults: Some(faults),
+                ..
+            } => match faults.listed.first() {
+                Some(first) => (
+                    format!("fails its schema {}", first.line()),
+                    faults.total - 1,
+                ),
+                None => (self.to_string(), 0),
+            },
+            _ => (self.to_string(), 0),
+        }
+    }
+
+    /// The message as a first line and the lines that follow it, as text
+    /// prints a refusal: each listed fault on a line of its own, or the
+    /// message alone.
+    pub fn lines(&self) -> (String, Vec<String>) {
+        match self {
+            Self::Invalid {
+                faults: Some(faults),
+                ..
+            } => faults.lines(),
+            _ => (self.to_string(), Vec::new()),
+        }
+    }
+
     pub fn code(&self) -> Code {
         match self {
             Self::Invalid { .. } => Code::RecordInvalid,
@@ -209,11 +276,24 @@ impl RecordError {
         }
     }
 
-    /// The JSON pointer that failed.
+    /// The JSON pointer that failed first, and each fault listed.
     pub fn fields(&self) -> Fields {
         let (Self::Invalid { pointer, .. } | Self::MalformedReference { pointer, .. }) = self;
+        let faults = match self {
+            Self::Invalid {
+                faults: Some(faults),
+                ..
+            } => (faults.listed.iter())
+                .map(|fault| SchemaFault {
+                    pointer: fault.pointer.clone(),
+                    fix: fault.fix.clone(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         Fields {
             pointer: Some(pointer.clone()),
+            faults,
             ..Fields::default()
         }
     }

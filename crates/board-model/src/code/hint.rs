@@ -27,6 +27,21 @@ impl Code {
     }
 }
 
+/// The hint in the task a warned put files for a stored record with
+/// several schema faults, where nothing lists them: `listing` is the
+/// command that does, as a Markdown code span, or `None` when the record's
+/// path is not plain enough to print in a command, and the hint says in
+/// words what to run.
+pub fn several_faults(listing: Option<&str>) -> String {
+    let how = listing.map_or_else(
+        || "pass what `board get` prints for the record to `board put` at the same path with `--strict --json`".to_owned(),
+        |listing| format!("run {listing}"),
+    );
+    format!(
+        "change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, {how}, which saves nothing while a fault remains"
+    )
+}
+
 /// The hint for a path that names nothing: the entries nearest it in its
 /// deepest ancestor that resolves, when any is near, else that ancestor's
 /// listing.
@@ -93,6 +108,9 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
             Some(kind) => format!(
                 "fix the value the message names; {kind} is Board's own type, checked with no schema in `.board/types/`, and docs/architecture.md lists its fields"
             ),
+            None if fields.faults.len() > 1 => {
+                "change each value the message lists so the record satisfies its schema in `.board/types/`".to_owned()
+            }
             None => format!(
                 "change the value at `{}` so the record satisfies its schema in `.board/types/`",
                 pointer?

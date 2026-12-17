@@ -626,3 +626,301 @@ fn a_key_a_pattern_matches_only_under_rust_rules_is_no_reference_and_its_ascii_t
         assert_eq!(checked, marked, "{key}");
     }
 }
+
+/// A listed refusal as text prints it: its first line, then each line
+/// after it two spaces in.
+fn printed(error: &RecordError) -> String {
+    let (first, rest) = error.lines();
+    rest.iter()
+        .fold(first, |text, line| format!("{text}\n  {line}"))
+}
+
+/// A task schema whose fields say what they hold, as a plugin's do.
+fn described_task() -> Schema {
+    Schema::compile(json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["$type", "title", "status"],
+        "properties": {
+            "$type": {"const": "tasks/task/v3"},
+            "title": {"type": "string", "description": "What the task is, in a line."},
+            "status": {"enum": ["open", "done", "dropped"]},
+            "refs": {"type": "array", "items": {"type": "string"}}
+        }
+    }))
+    .unwrap()
+}
+
+/// The faults `schema` lists for `record`, by pointer and fix.
+fn fixes(schema: Value, record: &Value) -> Vec<(String, String)> {
+    let error = Schema::compile(schema).unwrap().listed(record).unwrap_err();
+    let RecordError::Invalid {
+        faults: Some(faults),
+        ..
+    } = error
+    else {
+        panic!("{error}");
+    };
+    (faults.listed.into_iter())
+        .map(|fault| (fault.pointer, fault.fix))
+        .collect()
+}
+
+#[test]
+fn three_faults_are_listed_in_path_order_each_with_how_to_fix_it() {
+    let schema = described_task();
+    let record = json!({"$type": "tasks/task/v3", "title": 42, "status": "doing", "priority": 1});
+    let error = schema.listed(&record).unwrap_err();
+    assert_eq!(error.code(), Code::RecordInvalid);
+    assert_eq!(
+        printed(&error),
+        "fails its schema in 3 places:\n  \
+         at its root: drop \"priority\"; tasks/task/v3 takes \"$type\", \"refs\", \"status\", \"title\"\n  \
+         at \"/status\": \"doing\" is not allowed; use one of \"open\", \"done\", \"dropped\"\n  \
+         at \"/title\": 42 is an integer; give a string: What the task is, in a line."
+    );
+    // JSON keeps the first fault's pointer and adds each fault.
+    let fields = error.fields();
+    assert_eq!(fields.pointer.as_deref(), Some(""));
+    let pointers: Vec<&str> = (fields.faults.iter())
+        .map(|fault| fault.pointer.as_str())
+        .collect();
+    assert_eq!(pointers, ["", "/status", "/title"]);
+    assert_eq!(error.first().1, 2);
+    // `validate`, which `board check` and the index read, says what main says.
+    let checked = schema.validate(&record).unwrap_err();
+    assert!(
+        checked
+            .to_string()
+            .starts_with("fails its schema at its root: Additional properties are not allowed"),
+        "{checked}"
+    );
+    assert_eq!(checked.fields().faults, []);
+    // Its admitted twin.
+    let fixed = json!({"$type": "tasks/task/v3", "title": "42", "status": "open"});
+    assert!(schema.listed(&fixed).is_ok());
+}
+
+#[test]
+fn one_fault_is_said_on_its_first_line() {
+    let error = described_task()
+        .listed(&json!({"$type": "tasks/task/v3", "title": "t", "status": "doing"}))
+        .unwrap_err();
+    assert_eq!(
+        error.lines(),
+        (
+            "fails its schema at \"/status\": \"doing\" is not allowed; use one of \"open\", \"done\", \"dropped\"".to_owned(),
+            Vec::new()
+        )
+    );
+    assert_eq!(error.to_string(), error.lines().0);
+}
+
+#[test]
+fn ten_faults_list_eight_and_count_ten() {
+    let names: Vec<String> = (0..10).map(|n| format!("f{n}")).collect();
+    let properties: serde_json::Map<String, Value> = (names.iter())
+        .map(|name| (name.clone(), json!({"type": "string"})))
+        .collect();
+    let schema = Schema::compile(json!({"type": "object", "properties": properties})).unwrap();
+    let record: serde_json::Map<String, Value> =
+        names.iter().map(|name| (name.clone(), json!(1))).collect();
+    let error = schema.listed(&Value::Object(record)).unwrap_err();
+    let message = printed(&error);
+    assert!(
+        message.starts_with("fails its schema in 10 places:\n"),
+        "{message}"
+    );
+    assert!(message.ends_with("\n  and 2 more"), "{message}");
+    assert_eq!(error.fields().faults.len(), MAX_FAULTS);
+    assert_eq!(
+        error.to_string().matches("; at ").count() + 1,
+        MAX_FAULTS,
+        "{error}"
+    );
+}
+
+#[test]
+fn faults_that_would_pass_1500_characters_are_counted_and_not_listed() {
+    let long = "d".repeat(400);
+    let properties: serde_json::Map<String, Value> = (0..6)
+        .map(|n| {
+            (
+                format!("f{n}"),
+                json!({"type": "string", "description": long}),
+            )
+        })
+        .collect();
+    let schema = Schema::compile(json!({"type": "object", "properties": properties})).unwrap();
+    let record: serde_json::Map<String, Value> =
+        (0..6).map(|n| (format!("f{n}"), json!(1))).collect();
+    let error = schema.listed(&Value::Object(record)).unwrap_err();
+    let (first, rest) = error.lines();
+    let length = first.chars().count()
+        + rest
+            .iter()
+            .map(|line| 3 + line.chars().count())
+            .sum::<usize>();
+    assert!(length <= MAX_REFUSAL, "{length}");
+    assert_eq!(rest.len(), 4, "{rest:?}");
+    assert_eq!(rest.last().map(String::as_str), Some("and 3 more"));
+}
+
+#[test]
+fn errors_that_many_subschemas_report_alike_are_one_fault_and_a_refusal_stays_quick() {
+    // 250 identical branches under a recursive `$ref` make the validator
+    // report the leaf string about 25,000 times.
+    let branches = vec![json!({"type": "array"}); 250];
+    let schema = Schema::compile(json!({
+        "$ref": "#/$defs/n",
+        "$defs": {"n": {"allOf": branches, "properties": {"a": {"$ref": "#/$defs/n"}}}}
+    }))
+    .unwrap();
+    let mut record = json!("x".repeat(100_000));
+    for _ in 0..100 {
+        record = json!({"a": record});
+    }
+    let started = std::time::Instant::now();
+    let error = schema.listed(&record).unwrap_err();
+    let took = started.elapsed();
+    let RecordError::Invalid {
+        faults: Some(faults),
+        ..
+    } = &error
+    else {
+        panic!("{error}");
+    };
+    // One fault at each of the 101 places: the root and each `a`.
+    assert_eq!((faults.listed.len(), faults.total), (MAX_FAULTS, 101));
+    assert!(error.to_string().len() <= MAX_REFUSAL + 100, "{error}");
+    assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+}
+
+#[test]
+fn a_fault_past_the_first_under_a_long_key_is_counted_and_not_listed() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "additionalProperties": {"type": "object", "additionalProperties": {"type": "string"}}
+    }))
+    .unwrap();
+    let long = "K".repeat(MAX_REFUSAL + 1);
+    let inner = json!({"a": 1, "b": 1, "c": 1});
+    let found = |record: &Value| {
+        let RecordError::Invalid {
+            faults: Some(faults),
+            ..
+        } = schema.listed(record).unwrap_err()
+        else {
+            panic!("not invalid");
+        };
+        let pointers: Vec<String> = faults
+            .listed
+            .into_iter()
+            .map(|fault| fault.pointer)
+            .collect();
+        (pointers, faults.total)
+    };
+    let (pointers, total) = found(&json!({ long.clone(): inner, "short": {"a": 1} }));
+    assert_eq!(pointers, [format!("/{long}/a"), "/short/a".to_owned()]);
+    assert_eq!(total, 4);
+    // Its twin with a short key lists every fault.
+    let (pointers, total) = found(&json!({"k": inner, "short": {"a": 1}}));
+    assert_eq!((pointers.len(), total), (4, 4));
+}
+
+#[test]
+fn two_patterns_at_one_pointer_are_two_faults() {
+    let found = fixes(
+        json!({"allOf": [{"pattern": "^a"}, {"pattern": "b$"}]}),
+        &json!("x"),
+    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found[0].1.contains("^a") && found[1].1.contains("b$"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_property_name_prints_quoted_and_escaped_on_one_line() {
+    let schema = json!({
+        "type": "object",
+        "properties": {"o": {"type": "object", "properties": {"k": {}}, "additionalProperties": false}}
+    });
+    for (name, shown) in [
+        ("a\nhelp: run x", r#""a\nhelp: run x""#),
+        ("`; at \"/b\": fine`", r#""`; at \"/b\": fine`""#),
+        ("a\u{202e}b", r#""a\u{202e}b""#),
+    ] {
+        let found = fixes(schema.clone(), &json!({"o": {name: 1}}));
+        assert_eq!(
+            found,
+            [("/o".to_owned(), format!("drop {shown}; it takes \"k\""))]
+        );
+    }
+    // A description's line break is escaped too.
+    let found = fixes(
+        json!({"properties": {"q": {"type": "string", "description": "one\ntwo"}}}),
+        &json!({"q": 1}),
+    );
+    assert_eq!(found[0].1, r"1 is an integer; give a string: one\ntwo");
+}
+
+#[test]
+fn a_nested_object_is_never_named_by_its_own_type() {
+    let found = fixes(
+        json!({
+            "type": "object",
+            "properties": {
+                "$type": {"const": "t/n/v1"},
+                "inner": {"type": "object", "additionalProperties": false, "properties": {"a": {}}}
+            }
+        }),
+        &json!({"$type": "t/n/v1", "inner": {"$type": "tasks/task/v3", "a": 1, "title": "y"}}),
+    );
+    assert_eq!(
+        found,
+        [(
+            "/inner".to_owned(),
+            r#"drop "$type", "title"; it takes "a""#.to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_unevaluated_property_fault_lists_the_properties_of_each_all_of_branch() {
+    let found = fixes(
+        json!({
+            "type": "object",
+            "allOf": [{"properties": {"a": {}}}, {"$ref": "#/$defs/d"}],
+            "$defs": {"d": {"properties": {"d": {}}}},
+            "properties": {"$type": {"const": "lr/u/v1"}, "b": {}},
+            "unevaluatedProperties": false
+        }),
+        &json!({"$type": "lr/u/v1", "c": 1}),
+    );
+    assert_eq!(
+        found[0].1,
+        r#"drop "c"; lr/u/v1 takes "$type", "a", "b", "d""#
+    );
+}
+
+#[test]
+fn a_one_of_fault_names_the_properties_that_tell_its_branches_apart_or_says_none() {
+    let found = fixes(
+        json!({"oneOf": [
+            {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"const": "file"}}},
+            {"type": "object", "required": ["kind", "url"], "properties": {"kind": {"const": "link"}}}
+        ]}),
+        &json!({"kind": "other"}),
+    );
+    assert_eq!(
+        found[0].1,
+        r#"matches none of the forms its schema allows; they differ in "kind", "path", "url""#
+    );
+    let found = fixes(
+        json!({"oneOf": [{"type": "string"}, {"maxLength": 5}]}),
+        &json!("abc"),
+    );
+    assert_eq!(found[0].1, "matches more than one form its schema allows");
+}

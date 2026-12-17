@@ -223,7 +223,7 @@ pub fn input(chosen: &Chosen, bytes: &[u8]) -> Result<Value, CallError> {
         capability: capability.name.clone(),
         source,
     })?;
-    (capability.input.validate(&input)).map_err(|source| CallError::Input {
+    (capability.input.listed(&input)).map_err(|source| CallError::Input {
         plugin: chosen.manifest.name.clone(),
         capability: capability.name.clone(),
         source,
@@ -633,6 +633,7 @@ impl CallError {
     pub fn refusal(&self) -> Refusal {
         let stderr = self.stderr();
         let (mut extra, mut first, mut at) = (Map::new(), None, None);
+        let (mut faults, mut lines) = (Vec::new(), None);
         if let Some(stderr) = stderr {
             extra.insert("stderr".to_owned(), json!(String::from_utf8_lossy(stderr)));
         }
@@ -646,7 +647,7 @@ impl CallError {
                 let (code, message) = (failure.code.clone(), failure.message.clone());
                 return Refusal {
                     hint: failure.hint.clone(),
-                    stderr: stderr.cloned(),
+                    stderr: stderr.map(|stderr| stderr.as_slice().into()),
                     ..Refusal::plugin(code, message, fields)
                 };
             }
@@ -692,11 +693,15 @@ impl CallError {
             Self::Input {
                 plugin,
                 capability,
-                source:
-                    RecordError::Invalid { pointer, .. }
-                    | RecordError::MalformedReference { pointer, .. },
+                source,
             } => {
+                let (RecordError::Invalid { pointer, .. }
+                | RecordError::MalformedReference { pointer, .. }) = source;
                 at = Some(pointer.clone());
+                faults = source.fields().faults;
+                // Text prints each fault the schema lists on its own line.
+                let (said, rest) = source.lines();
+                lines = Some((format!("the input to capability {capability} {said}"), rest));
                 (Code::PluginBadInput, Some(plugin), Some(capability))
             }
             Self::Failed { plugin, .. } => (Code::PluginFailed, Some(plugin), None),
@@ -709,6 +714,7 @@ impl CallError {
             plugin: plugin.cloned(),
             capability: capability.cloned(),
             pointer: at,
+            faults,
             ..Fields::default()
         };
         let mut json = fields.json();
@@ -718,10 +724,14 @@ impl CallError {
             plugin: first.cloned().or(fields.plugin),
             ..fields
         };
-        Refusal {
+        let refusal = Refusal {
             fields: json,
-            stderr: stderr.cloned(),
+            stderr: stderr.map(|stderr| stderr.as_slice().into()),
             ..Refusal::new(code, self, &hinted)
+        };
+        match lines {
+            Some((said, rest)) => refusal.with_lines(said, rest),
+            None => refusal,
         }
     }
 }

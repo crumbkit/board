@@ -82,7 +82,7 @@ pub(crate) fn put(
     };
     match written {
         Ok(report) => render::put(printer, &report, None),
-        Err(error) => render::refused(printer, error.refusal()),
+        Err(error) => render::refused(printer, error.listed_refusal()),
     }
 }
 

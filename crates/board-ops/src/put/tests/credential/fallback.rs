@@ -159,8 +159,8 @@ fn a_refusal_that_quotes_every_shape_is_refused_as_unscanned_when_the_scan_fails
 }
 
 /// What `echoless` shows for the probe refused for its `kind` of
-/// `plain7value`: main's refusal, byte for byte.
-const PLAIN_REFUSAL: &str = "the record for /notes/p fails its schema at \"/kind\": \"plain7value\" is not one of \"a\" or \"b\" change the value at `/kind` so the record satisfies its schema in `.board/types/` {\"path\":\"/notes/p\",\"pointer\":\"/kind\"}";
+/// `plain7value`: main's refusal, with the fault said as a fix.
+const PLAIN_REFUSAL: &str = "the record for /notes/p fails its schema at \"/kind\": \"plain7value\" is not allowed; use one of \"a\", \"b\" change the value at `/kind` so the record satisfies its schema in `.board/types/` {\"path\":\"/notes/p\",\"pointer\":\"/kind\"}";
 
 #[test]
 fn with_the_real_gitleaks_a_refusal_keeps_its_code_and_shows_a_plain_value_as_main_does() {

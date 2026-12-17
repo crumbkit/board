@@ -332,10 +332,32 @@ fn generated_key() -> String {
 }
 
 /// What a refusal shows: its message, its hint and its fields.
+/// The list of faults is left out: it repeats the caller's own input, and
+/// the command line's scan of a failed run's whole output reads it as it
+/// reads every other line it prints.
 fn shown(error: &PutError) -> String {
     let refusal = error.refusal();
-    let fields = serde_json::Value::Object(refusal.fields.clone());
+    let mut fields = serde_json::Value::Object(refusal.fields.clone());
+    unlisted(&mut fields);
     format!("{error} {} {fields}", refusal.hint.unwrap_or_default())
+}
+
+/// `fields` without the `faults` that a schema refusal lists, here and in
+/// each refused line of a batch.
+fn unlisted(fields: &mut serde_json::Value) {
+    if let Some(object) = fields.as_object_mut() {
+        object.remove("faults");
+    }
+    for line in (fields
+        .get_mut("refusals")
+        .and_then(serde_json::Value::as_array_mut))
+    .into_iter()
+    .flatten()
+    {
+        if let Some(fields) = line.get_mut("fields") {
+            unlisted(fields);
+        }
+    }
 }
 
 /// Whether the real gitleaks finds a credential in `text`, so a test can
