@@ -143,7 +143,10 @@ run:
 holds at `/plugins/<name>/`, and neither does a `board call` that a check
 makes. It runs the code built into Board instead. When it runs that code, or
 uses the findings it kept from it, it warns with `board::plugin::customised`,
-which does not change the exit code. Board gives each plugin it calls in a
+which does not change the exit code. It does not warn when it runs no code of
+the plugin because the board's copy of one of the plugin's schemas is stale,
+or because another installed plugin has the plugin's name or lists it as a
+former name, which refuses the call. Board gives each plugin it calls in a
 check `BOARD_CHECK` set to `1`. A Board reads that variable only when a
 plugin call started it, which `BOARD_CALL_DEPTH` shows, and only the value
 `1`. Set in a person's own shell, it changes nothing.

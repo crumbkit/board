@@ -164,7 +164,6 @@ impl fmt::Debug for Inherited {
 }
 
 impl Environment {
-    /// How deeply this call is nested; unset is 0.
     /// `check` as a Board reads it from the environment it started with:
     /// `1` when a plugin call started this Board, so that `BOARD_CALL_DEPTH`
     /// is set, and none otherwise. A value in a person's own environment,
@@ -173,6 +172,7 @@ impl Environment {
         (self.check.clone()).filter(|value| value == "1" && self.depth.is_some())
     }
 
+    /// How deeply this call is nested; unset is 0.
     pub fn depth(&self) -> Result<u32, CallError> {
         let Some(text) = &self.depth else {
             return Ok(0);

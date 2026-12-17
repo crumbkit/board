@@ -158,9 +158,11 @@ impl Board {
             let held = match &origin {
                 Origin::BuiltIn { .. } => {
                     let held = self.held_current(&manifest, &schemas);
-                    // A check that a stale schema copy stops runs no code
-                    // of the plugin, so there is no code to warn about.
-                    if held.is_ok() {
+                    // A check that a stale schema copy stops, or whose
+                    // call another install's claim on the name refuses,
+                    // runs no code of the plugin and uses no findings kept
+                    // from it, so there is no code to warn about.
+                    if held.is_ok() && !contested {
                         (report.warnings).extend(self.copy_warning(&manifest.name));
                     }
                     held

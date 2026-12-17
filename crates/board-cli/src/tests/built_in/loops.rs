@@ -1080,6 +1080,54 @@ fn board_check_fails_on_an_installed_copy_of_loops_even_when_it_keeps_the_built_
     assert_eq!(findings(&report), [failed]);
 }
 
+/// `board --json check` on `board`, which holds [`COPY`] at
+/// `/plugins/loops/`, with `manifest` installed in `data` as `installed`:
+/// the exit code, the failed item's code and what it printed on stderr.
+fn checked_beside_a_copy(installed: &str, manifest: &Value) -> (u8, Vec<String>, String) {
+    let board = found();
+    board
+        .write("plugins/loops/plugin.json", COPY_RECORD)
+        .write("plugins/loops/main.star", COPY);
+    board.committing();
+    let data = Scenario::new();
+    let path = format!("plugins/{installed}/plugin.json");
+    data.write(&path, Item::File(&manifest.to_string()));
+    let (output, _) = ran_in(
+        board.board.workdir(),
+        Some(&data),
+        Some(board.cache.path()),
+        board.environment(&[]),
+        &["--json", "check"],
+        b"",
+    );
+    let report = json(&output);
+    let failed: Vec<String> = (findings(&report).into_iter())
+        .filter(|(plugin, ..)| plugin == "loops")
+        .map(|(_, code, _)| code)
+        .collect();
+    (output.code, failed, text(&output.stderr))
+}
+
+#[test]
+fn board_check_that_refuses_a_duplicated_loops_gives_no_copy_warning() {
+    let manifest: Value = serde_json::from_str(&TASKS.replace(r#""tasks""#, r#""loops""#)).unwrap();
+    let (code, failed, stderr) = checked_beside_a_copy("loops", &manifest);
+    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(failed, ["board::plugin::duplicate"]);
+    assert_eq!(stderr, "", "no loops code ran");
+}
+
+#[test]
+fn board_check_that_refuses_an_ambiguous_loops_gives_no_copy_warning() {
+    let mut manifest: Value = serde_json::from_str(TASKS).unwrap();
+    manifest["name"] = json!("other");
+    manifest["former_names"] = json!(["loops"]);
+    let (code, failed, stderr) = checked_beside_a_copy("other", &manifest);
+    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(failed, ["board::plugin::ambiguous"]);
+    assert_eq!(stderr, "", "no loops code ran");
+}
+
 #[test]
 fn board_check_fails_on_an_installed_copy_that_may_have_a_check_the_built_in_plugin_lacks() {
     let board = Fixture::enabling(&["tasks"]);
