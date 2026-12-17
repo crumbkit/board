@@ -21,7 +21,8 @@ whichever it is.
   the plugin, `/plugins/<name>/main.star` and each module beside it. Calls
   of that plugin then
   run the copy, warning with `board::plugin::customised` and its code
-  blob (Writes, below).
+  blob (Writes, below). `board check` never runs the copy
+  (docs/plugins.md, Checks).
   Removing `/plugins/<name>/` restores the shipped code.
 - **A board's own plugin.** A record that lists `capabilities` instead,
   each with its `input` and `output` schemas and `read_only`, runs through

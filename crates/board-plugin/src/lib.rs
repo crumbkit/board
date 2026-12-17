@@ -13,15 +13,15 @@ mod protocol;
 pub mod shape;
 
 pub use crate::call::{
-    CallError, CallReport, Context, Environment, Inherited, MAX_DEPTH, PLUGIN_VARIABLE, Target,
-    TargetError, input, invoke, output, passed, passed_as,
+    CHECK_VARIABLE, CallError, CallReport, Context, Environment, Inherited, MAX_DEPTH,
+    PLUGIN_VARIABLE, Target, TargetError, input, invoke, output, passed, passed_as,
 };
 pub use crate::choose::{Chosen, choose};
 pub use crate::installed::{
     DiscoveryError, Installed, MANIFEST_FILE, Origin, built_in, installed, shipped_schema_path,
 };
 pub use crate::manifest::{
-    Alias, AliasError, Annotations, Capability, Declaration, Filled, InputError, Kind,
+    Alias, AliasError, Annotations, Capability, Check, Declaration, Filled, InputError, Kind,
     MANIFEST_TYPE, Manifest, ManifestError, MetaFilter, MetaFilterError, ProgramName, Programs,
     Runs, Side, VariableName, VariableNameError, Version, VersionError, WRITES,
 };

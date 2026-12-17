@@ -455,7 +455,13 @@ fn a_variable_name_that_is_not_a_shell_name_is_refused_and_one_that_is_admitted(
 
 #[test]
 fn a_variable_board_sets_is_refused_in_env_and_one_it_does_not_admitted() {
-    for name in ["BOARD_DAY_START", "BOARD_PLUGIN", "PATH", "XDG_CONFIG_HOME"] {
+    for name in [
+        "BOARD_DAY_START",
+        "BOARD_PLUGIN",
+        "BOARD_CHECK",
+        "PATH",
+        "XDG_CONFIG_HOME",
+    ] {
         let error = refused(&capability_with("env", json!([name])));
         assert_eq!(error.code().as_str(), "board::plugin::bad_manifest");
         assert!(
@@ -559,4 +565,101 @@ fn writes_naming_a_type_the_plugin_does_not_ship_is_refused() {
         matches!(&error, ManifestError::WritesUnshipped { record_type, .. } if record_type.as_str() == "tasks/task/v2"),
         "{error:?}"
     );
+}
+
+/// The manifest with a read-only `due` capability and `check` set to `check`.
+fn checking(check: Value) -> Value {
+    let mut value = manifest();
+    value["capabilities"][0]["annotations"] = json!({"readOnlyHint": true});
+    value["check"] = check;
+    value
+}
+
+fn check_of(codes: &Value) -> Value {
+    json!({"capability": "due", "codes": codes, "types": ["tasks/task/v1"]})
+}
+
+#[test]
+fn a_check_names_a_read_only_capability_its_codes_and_the_types_it_reads() {
+    let admitted = parse(&checking(check_of(&json!({
+        "tasks::task::late": "A task is past its due date."
+    }))))
+    .unwrap();
+    let check = admitted.check.unwrap();
+    assert_eq!(check.capability.as_str(), "due");
+    assert_eq!(
+        check.codes.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["tasks::task::late"]
+    );
+    assert_eq!(check.types[0].as_str(), "tasks/task/v1");
+    assert!(parse(&manifest()).unwrap().check.is_none());
+}
+
+#[test]
+fn a_check_naming_a_capability_the_plugin_lacks_is_refused() {
+    let mut check = check_of(&json!({"tasks::task::late": "Late."}));
+    check["capability"] = json!("overdue");
+    let error = refused(&checking(check));
+    assert!(matches!(error, ManifestError::CheckCapability { .. }));
+    assert!(error.to_string().contains("overdue"), "{error}");
+}
+
+#[test]
+fn a_check_naming_a_capability_that_is_not_read_only_is_refused() {
+    let check = check_of(&json!({"tasks::task::late": "Late."}));
+    let mut writing = checking(check.clone());
+    writing["capabilities"][0]["annotations"] = json!({"readOnlyHint": false});
+    assert!(matches!(
+        refused(&writing),
+        ManifestError::CheckWrites { .. }
+    ));
+    let mut unhinted = checking(check);
+    unhinted["capabilities"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("annotations");
+    assert!(matches!(
+        refused(&unhinted),
+        ManifestError::CheckWrites { .. }
+    ));
+}
+
+#[test]
+fn a_check_code_outside_the_plugin_or_not_in_three_parts_is_refused() {
+    for code in [
+        "lint::task::late",
+        "tasks::late",
+        "tasks::task::late::again",
+        "tasks::Task::late",
+        "tasks::task::",
+        "board::task::late",
+    ] {
+        let error = refused(&checking(check_of(&json!({code: "Late."}))));
+        assert!(
+            matches!(&error, ManifestError::CheckCode { code: refused, .. } if refused == code),
+            "{code}: {error}"
+        );
+    }
+    let admitted = check_of(&json!({"tasks::task_due::late_2": "Late."}));
+    assert!(parse(&checking(admitted)).is_ok());
+}
+
+#[test]
+fn a_check_without_types_or_with_an_unknown_field_is_refused() {
+    let mut untyped = check_of(&json!({"tasks::task::late": "Late."}));
+    untyped.as_object_mut().unwrap().remove("types");
+    assert!(matches!(
+        refused(&checking(untyped)),
+        ManifestError::Shape { .. }
+    ));
+    let mut extra = check_of(&json!({"tasks::task::late": "Late."}));
+    extra["severity"] = json!("high");
+    assert!(matches!(
+        refused(&checking(extra)),
+        ManifestError::Shape { .. }
+    ));
+    let empty = check_of(&json!({}));
+    let mut empty = checking(empty);
+    empty["check"]["types"] = json!([]);
+    assert!(parse(&empty).is_ok());
 }

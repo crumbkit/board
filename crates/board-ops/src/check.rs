@@ -265,14 +265,39 @@ pub struct CheckReport {
     /// The work the check did; `hashed` counts files hashed to resolve
     /// references and pointers too.
     pub work: Refreshed,
+    /// Each enabled plugin's findings, and why each check that failed gave
+    /// none, by plugin name.
+    pub findings: Vec<Finding>,
+    /// Each plugin whose check returned more than [`MAX_FINDINGS`], and how
+    /// many it returned past them.
+    pub dropped: Vec<(String, usize)>,
+    /// One warning for each schema that an enabled installed plugin with a
+    /// check ships and the board lacks or holds a different copy of, and one
+    /// for each enabled built-in plugin with a check whose code the board
+    /// holds its own copy of.
+    pub warnings: Vec<String>,
 }
 
 impl CheckReport {
-    /// Whether any entry is degraded, which makes `check` fail.
+    /// Whether any entry is degraded.
     pub fn degraded(&self) -> bool {
         self.entries
             .iter()
             .any(|entry| matches!(entry.status, Status::Degraded(_)))
+    }
+
+    /// How many plugins' checks failed.
+    pub fn plugins_failed(&self) -> usize {
+        self.findings
+            .iter()
+            .filter(|finding| finding.failed)
+            .count()
+    }
+
+    /// Whether any entry is degraded or any finding is listed, which makes
+    /// `check` fail.
+    pub fn problems(&self) -> bool {
+        self.degraded() || !self.findings.is_empty()
     }
 }
 
@@ -334,6 +359,9 @@ impl CheckError {
         Refusal::new(self.code(), self, &fields)
     }
 }
+
+mod plugins;
+pub use plugins::{Finding, MAX_FINDINGS};
 
 #[cfg(test)]
 mod tests;

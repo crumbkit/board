@@ -192,6 +192,11 @@ pub trait Host {
     /// or its refusal.
     /// A host with nowhere to print it drops it.
     fn warn(&self, _refusal: &Refusal) {}
+    /// Whether the call is part of `board check`, which runs no code a
+    /// board holds (docs/plugins.md, Checks). By default it is not.
+    fn in_check(&self) -> bool {
+        false
+    }
     /// The checkout of a mounted repository the run started in, when Board
     /// found the board through that mount and reads it at its pin, as
     /// [`crate::Board::started_in`] gives it. A host with no such checkout, such
@@ -293,6 +298,13 @@ pub enum Elsewhere {
     Directory(PathBuf),
 }
 
+/// `refusal` as the one line a warning prints: its code, what it says and
+/// its hint.
+pub(crate) fn warning_line(refusal: &Refusal) -> String {
+    let hint = refusal.hint.as_deref().unwrap_or("no next step is known");
+    format!("{}: {}; {hint}", refusal.code.as_str(), refusal.message)
+}
+
 impl Host for Hosted<'_> {
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {
         (self.memo).query(&self.board, self.plugins.cache, sql, limit.0)
@@ -380,12 +392,7 @@ impl Host for Hosted<'_> {
     }
 
     fn warn(&self, refusal: &Refusal) {
-        let hint = refusal.hint.as_deref().unwrap_or("no next step is known");
-        self.add_warning(format!(
-            "{}: {}; {hint}",
-            refusal.code.as_str(),
-            refusal.message
-        ));
+        self.add_warning(warning_line(refusal));
     }
 
     /// The canonical working-tree roots above each are the same one.
@@ -479,6 +486,10 @@ impl Host for Hosted<'_> {
     fn gitleaks(&self) -> Option<String> {
         let program = self.plugins.environment.gitleaks.as_ref()?;
         Some(program.to_string_lossy().into_owned())
+    }
+
+    fn in_check(&self) -> bool {
+        self.plugins.environment.check.is_some()
     }
 
     fn started_in(&self) -> Option<crate::StartedIn> {

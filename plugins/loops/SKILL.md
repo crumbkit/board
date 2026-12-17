@@ -45,7 +45,9 @@ due, and whether the loop is stale and should be reviewed.
 
 ## Check
 
-`board loops check` reports a loop whose path names another cadence than
-its frontmatter, and a run whose `loop_blob` is no version of its loop.
-`board check` reports a run whose `loop`, `created` or `changed` path
-reaches nothing. The plugin's README describes each field.
+`board check` reports a loop whose path names another cadence than its
+frontmatter, a run whose `loop_blob` is no version of its loop, and a run
+whose `loop`, `created` or `changed` path reaches nothing, and exits 1.
+`board loops check` lists the first two alone and refuses with
+`loops::check::found` when it finds one. The plugin's README describes
+each field.

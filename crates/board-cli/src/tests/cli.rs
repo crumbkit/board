@@ -494,7 +494,7 @@ fn a_misspelt_command_in_json_suggests_the_right_one_and_the_right_one_runs() {
     assert_eq!(refused["recovery"]["call"], "board -h");
     let admitted = board_in(scenario.workdir(), &["--json", "check"]);
     assert_eq!(admitted.code, 0);
-    assert_eq!(json(&admitted)["schema"], "board/check-report/v2");
+    assert_eq!(json(&admitted)["schema"], "board/check-report/v3");
 }
 
 /// A refused command line, the start of its message, clap's usage line when
@@ -656,7 +656,10 @@ fn a_limited_check_lists_degraded_entries_and_counts_every_entry_checked() {
         scenario.workdir(),
         &["check", "--limit", "1", "--json"],
     ));
-    assert_eq!(report["summary"], json!({"checked": 9, "degraded": 2}));
+    assert_eq!(
+        report["summary"],
+        json!({"checked": 9, "degraded": 2, "findings": 0, "plugins_failed": 0})
+    );
     assert_eq!(report["total"], 2);
     assert_eq!(report["data"].as_array().unwrap().len(), 1);
     assert_eq!(report["data"][0]["path"], "zz/bad.json");

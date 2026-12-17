@@ -96,6 +96,22 @@ impl SchemaProblem {
         )
     }
 
+    /// The warning `check` prints for an installed `plugin`, whose check
+    /// runs beside a missing or different copy; `None` for any other
+    /// problem.
+    pub(crate) fn check_warning(&self, plugin: &PluginName) -> Option<String> {
+        let (code, record_type) = (self.code.as_str(), &self.record_type);
+        match self.code {
+            Code::PluginSchemaMissing => Some(format!(
+                "{code}: the board has no {record_type} schema, so its records are checked without one. Run `board plugin enable {plugin}` to write the schema"
+            )),
+            Code::PluginSchemaDiffers => Some(format!(
+                "{code}: the board's {record_type} schema differs from the plugin's; records are checked against the board's copy. Run `board plugin enable {plugin}` to write the plugin's schema"
+            )),
+            _ => None,
+        }
+    }
+
     /// The warning a call that runs anyway prints, for `plugin`.
     pub(crate) fn warning(&self, plugin: &PluginName) -> String {
         let (code, record_type, path) = (self.code.as_str(), &self.record_type, &self.path);

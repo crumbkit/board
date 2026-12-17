@@ -133,7 +133,7 @@ fn a_refused_directory_is_an_error_document_with_json_and_an_admitted_one_is_a_r
     assert_eq!(error["recovery"]["text"], HINT);
     let admitted = board_in(scenario.workdir(), &["-C", "projects", "--json", "check"]);
     assert_eq!(admitted.code, 0);
-    assert_eq!(json(&admitted)["schema"], "board/check-report/v2");
+    assert_eq!(json(&admitted)["schema"], "board/check-report/v3");
 }
 
 #[test]

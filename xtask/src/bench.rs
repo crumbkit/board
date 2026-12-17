@@ -33,6 +33,11 @@ const TASKS: usize = 100;
 const TASK_SCHEMA: &str = include_str!("../../plugins/tasks/types/tasks/task/v2.schema.json");
 const TASK_SCHEMA_V3: &str = include_str!("../../plugins/tasks/types/tasks/task/v3.schema.json");
 const NOTES_REPO_SCHEMA: &str = include_str!("../../plugins/tasks/types/notes/repo/v1.schema.json");
+/// The schemas the loops plugin ships, whose check the warm check row runs.
+const LOOP_SCHEMA: &str = include_str!("../../plugins/loops/types/loops/loop/v1.schema.json");
+const RUN_SCHEMA: &str = include_str!("../../plugins/loops/types/loops/run/v1.schema.json");
+/// The loops in a generated board, each at the path of its cadence.
+const LOOPS: usize = 10;
 
 /// The operation that times a call to the built-in tasks plugin.
 pub(crate) const CALL: &str = "`board call tasks.available --repo /`, warm";
@@ -229,7 +234,7 @@ pub(crate) fn run(
                         .map(drop)
                         .map_err(|e| failed(&e)),
                     "`board check`, warm, nothing changed" => board
-                        .check(None, Some(warm.path()))
+                        .check_with(None, &checking(warm.path()))
                         .map(drop)
                         .map_err(|e| failed(&e)),
                     "simple `board query`, warm" => count(&board, warm.path()),
@@ -257,8 +262,8 @@ pub(crate) fn run(
         .collect()
 }
 
-/// The board at `root`, checked once into a new cache directory, and what
-/// the check found.
+/// The board at `root`, checked once into a new cache directory with its
+/// plugins' checks, and what the check found.
 pub(crate) fn warmed(root: &Path) -> Result<(Board, tempfile::TempDir, CheckReport), BenchError> {
     let mut board = Board::open(root, None).map_err(|error| failed(&error))?;
     // One name serves every build, as each bench's cache is a new temporary
@@ -267,9 +272,18 @@ pub(crate) fn warmed(root: &Path) -> Result<(Board, tempfile::TempDir, CheckRepo
     board.build_in(board_plugins::BUILT_IN.0);
     let warm = tempfile::tempdir().map_err(|error| failed(&error))?;
     let checked = board
-        .check(None, Some(warm.path()))
+        .check_with(None, &checking(warm.path()))
         .map_err(|error| failed(&error))?;
     Ok((board, warm, checked))
+}
+
+/// What a check's plugin calls get: the index in `warm`, so the findings
+/// of each plugin's check are kept there as `board check` keeps them.
+fn checking(warm: &Path) -> Plugins<'_> {
+    Plugins {
+        cache: Some(warm),
+        ..Plugins::default()
+    }
 }
 
 /// The first valid record `checked` found, which `get` reads, and its
@@ -335,7 +349,9 @@ fn failed(error: &dyn std::fmt::Display) -> BenchError {
 /// directory so that `root` is a repository's working tree, and an identity
 /// so that a put can commit, and commits it with `extra`. The board
 /// enables the tasks plugin and holds `TASKS` of its open tasks; one in five
-/// waits on the first, so `tasks.available` asks Board what blocks it.
+/// waits on the first, so `tasks.available` asks Board what blocks it. It
+/// enables the loops plugin too, and holds `LOOPS` loops, so the warm check
+/// row runs the loops check.
 /// With `mounts`, each task refers to a project of the board mounted at
 /// `/repos/r<n>` instead.
 #[expect(
@@ -370,7 +386,7 @@ pub(crate) fn generate(
     )?;
     write(
         ".board/board.json",
-        r#"{"$type": "board/config/v1", "plugins": ["tasks"]}"#,
+        r#"{"$type": "board/config/v1", "plugins": ["loops", "tasks"]}"#,
     )?;
     write(
         ".board/types/bench/task/v1.schema.json",
@@ -383,6 +399,21 @@ pub(crate) fn generate(
     write(".board/types/tasks/task/v2.schema.json", TASK_SCHEMA)?;
     write(".board/types/tasks/task/v3.schema.json", TASK_SCHEMA_V3)?;
     write(".board/types/notes/repo/v1.schema.json", NOTES_REPO_SCHEMA)?;
+    write(".board/types/loops/loop/v1.schema.json", LOOP_SCHEMA)?;
+    write(".board/types/loops/run/v1.schema.json", RUN_SCHEMA)?;
+    for (at, cadence) in ["daily", "weekly", "monthly"]
+        .iter()
+        .cycle()
+        .take(LOOPS)
+        .enumerate()
+    {
+        write(
+            &format!("loops/l{at}/{cadence}.md"),
+            &format!(
+                "---\n$type: loops/loop/v1\ncadence: {cadence}\nowner: agent\nruns_by: bench\nstatus: active\nreviewed: \"2026-12-15\"\n---\n\n# Loop {at}\n"
+            ),
+        )?;
+    }
     for task in 0..TASKS {
         let after = if task % 5 == 4 {
             "after: [\"/todo/tasks/t0.md\"]\n"

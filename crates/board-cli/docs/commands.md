@@ -9,7 +9,7 @@ Board: a fast, validated view of a git tree.
 ### Commands
 
 - [`board init`](#board-init): Make this git repository a board
-- [`board check`](#board-check): Check every entry, or those under a path; fail on degraded ones
+- [`board check`](#board-check): Check every entry, or the entries under a path, and exit 1 on a degraded entry or a plugin finding
 - [`board get`](#board-get): Print the file at each path, following pointers
 - [`board ls`](#board-ls): List the directory at each path
 - [`board log`](#board-log): List the commits that changed what a path names
@@ -60,12 +60,12 @@ Effects: additive, idempotent, closed-world.
 
 ## `board check`
 
-Check every entry, or those under a path; fail on degraded ones
+Check every entry, or the entries under a path, and exit 1 on a degraded entry or a plugin finding
 
 ### Arguments
 
 - `<PATH>`: Check only the entries at or beneath this logical path, such as /projects, or . for the current directory
-- `--healthy`: List the healthy entries too, after the degraded ones
+- `--healthy`: List the healthy entries too, after the degraded entries and findings
 - `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
 - `--all`: Print every row
 

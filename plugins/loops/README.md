@@ -32,7 +32,7 @@ reviewed: "2026-12-15"
 
 - `cadence` is `daily`, `weekly` or `monthly`. A loop at
   `/loops/<name>/<cadence>.md` names the same cadence in its path, and
-  `board loops check` reports one that does not with
+  `board check` and `board loops check` report one that does not with
   `loops::loop::cadence_mismatch`.
 - `owner` is who the loop belongs to, a person's name or `agent`.
 - `runs_by` says what starts a run.
@@ -68,8 +68,10 @@ or `changed` path that reaches nothing, as `board::ref::dangling`, and a
 | `board loops list` | each loop in this board and the boards it mounts, with its cadence, owner, status, reviewed date and latest run; `due` when an active loop has no run that started within a day, 7 days or 30 days, by cadence; `stale` when `reviewed` is more than 14 days ago for a daily loop or 45 for a weekly or monthly one |
 | `board loops show --loop <path>` | the loop's fields, its whole text, its `blob` and its latest run |
 | `board loops check` | each loop whose path names another cadence, `loops::loop::cadence_mismatch`, and each run whose `loop_blob` is no version of its loop's path, `loops::run::unknown_revision`; refused with `loops::check::found` when it finds one |
+| `board loops findings` | lists the problems `board loops check` refuses on, with a hint for each, and exits 0 even when it lists some; `board check` calls it, lists them and exits 1 when there are any |
 
-A run's latest is the one with the latest `started`. `check` reads a loop's
+A run's latest is the one with the latest `started`. `check` and
+`findings` find the same problems with the same code. `check` reads a loop's
 past versions with `board log`, so a version that was never committed is
 known only while it is the current file. When `board log` stops before the
 start of a loop's history, at its bound of 100,000 commits or at a shallow
@@ -77,9 +79,14 @@ commit, `check` cannot tell whether a blob it did not find is an older
 version, and refuses with `loops::check::history_cut_short`, naming the loop
 and the run.
 
-`check` may run for up to 300 seconds, where `list` and `show` have 30. Its
-time limit covers every `board log` it runs, one for each loop with a run,
-and one such log takes several seconds on a board with a long history.
+`check` and `findings` may run for up to 300 seconds, where `list` and
+`show` have 30. The time limit covers every `board log` it runs, one for each loop with a run
+that names an older blob, and one such log takes several seconds on a
+board with a long history.
 
-`board check` cannot report a plugin's own codes, so the two loops
-findings come only from `board loops check`.
+The manifest's `check` names `findings`, so on a board that enables loops
+`board check` calls it and lists the loops plugin's two codes beside
+Board's own. Board keeps the findings until a loop or a run changes or the
+board's current commit changes, so after a history rewrite the next
+`board check` finds them again. For a run that names its loop's current
+blob, the check does not need to read the loop's history with `board log`.

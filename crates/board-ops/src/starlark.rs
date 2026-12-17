@@ -19,6 +19,7 @@ pub use folder::Folder;
 pub use hosting::Hosting;
 pub use listed::Starlark;
 pub(crate) use listed::shipped_codes;
+pub(crate) use load::unrun_copy;
 pub use load::{
     Loaded, Origin as CodeOrigin, Shipped, in_board, record_path, shipped_code, source_path, writes,
 };

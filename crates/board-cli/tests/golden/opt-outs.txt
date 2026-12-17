@@ -91,7 +91,7 @@ suite/skip: Check::HelpGoldens
   Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
 
 suite/skip: Check::SchemaGoldens
-  Reason: no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v2`
+  Reason: no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v3`
   Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
 
 suite/skip: Check::Examples
@@ -178,7 +178,7 @@ document-name: board init
   Declares: The command prints board/init-report/v2, where its path gives the name init.
 
 document-name: board check
-  Declares: The command prints board/check-report/v2, where its path gives the name check.
+  Declares: The command prints board/check-report/v3, where its path gives the name check.
 
 text-line: board check
   Declares: The text prints each row as the line <ENTRY> in place of a table row.

@@ -1053,3 +1053,77 @@ fn plugin_find_outside_any_board_finds_a_built_in_capability_with_its_plugin_dis
     );
     assert_eq!(text(&output.stderr), UNOPENED);
 }
+
+/// tasks, whose `due` is its read-only check, reporting `tasks::task::late`.
+fn checking() -> String {
+    let mut manifest: serde_json::Value = serde_json::from_str(TASKS).unwrap();
+    manifest["capabilities"][0]["annotations"] = serde_json::json!({"readOnlyHint": true});
+    manifest["check"] = serde_json::json!({
+        "capability": "due",
+        "codes": {"tasks::task::late": "A task is late."},
+        "types": [],
+    });
+    manifest.to_string()
+}
+
+#[test]
+fn check_prints_a_plugin_s_finding_and_hint_escaped_and_exits_1() {
+    let (board, data) = installed();
+    data.write("plugins/tasks/plugin.json", Item::File(&checking()));
+    // What the plugin says tries to clear the line and forge a line of its own.
+    let result = serde_json::json!({
+        "$type": "board/call-result/v1",
+        "output": {"findings": [{
+            "path": "/tasks/a",
+            "code": "tasks::task::late",
+            "says": "late\u{1b}[2K\nok /tasks/a",
+            "hint": "close it\u{202e}",
+        }]},
+    });
+    install(&data, "tasks", &answering(&result.to_string(), 0));
+    data.write("plugins/tasks/plugin.json", Item::File(&checking()));
+    let output = call(&board, &data, &["check"], "");
+    assert_eq!(output.code, 1, "{}", text(&output.stderr));
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.contains("\nfinding tasks::task::late /tasks/a late\\u{1b}[2K\\nok /tasks/a\n"),
+        "{stdout}"
+    );
+    assert!(stdout.contains(", 0 degraded, 1 finding"), "{stdout}");
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("hint: /tasks/a: close it\\u{202e}\n"),
+        "{stderr}"
+    );
+    let report = json(&call(&board, &data, &["--json", "check"], ""));
+    assert_eq!(
+        report["data"][0],
+        serde_json::json!({
+            "kind": "finding",
+            "plugin": "tasks",
+            "code": "tasks::task::late",
+            "path": "/tasks/a",
+            "says": "late\u{1b}[2K\nok /tasks/a",
+            "hint": "close it\u{202e}",
+        })
+    );
+    assert_eq!(report["summary"]["findings"], 1);
+}
+
+#[test]
+fn check_lists_a_plugin_check_that_failed_with_its_code_and_manifest_and_exits_1() {
+    let (board, data) = installed();
+    install(&data, "tasks", "#!/bin/sh\nexit 3\n");
+    data.write("plugins/tasks/plugin.json", Item::File(&checking()));
+    let report = json(&call(&board, &data, &["--json", "check"], ""));
+    let manifest = data.workdir().join("plugins/tasks/plugin.json");
+    assert_eq!(report["data"][0]["kind"], "finding", "{report}");
+    assert_eq!(
+        report["data"][0]["code"], "board::plugin::failed",
+        "{report}"
+    );
+    assert_eq!(report["data"][0]["path"], manifest.display().to_string());
+    assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");
+    let output = call(&board, &data, &["check"], "");
+    assert_eq!(output.code, 1);
+}

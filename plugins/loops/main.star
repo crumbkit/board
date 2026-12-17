@@ -169,6 +169,13 @@ def show(input):
         latest = _latest(_runs(), path),
     )
 
+def _findings(held):
+    """Every finding of the loops check, which `check` and `findings` both
+    report: a loop's cadence mismatch, then a run's unknown revision. Each
+    has `says` and `hint` for `findings` and `message`, the text `check`
+    prints."""
+    return _cadence_mismatches(held) + _unknown_revisions(held)
+
 def _cadence_mismatches(held):
     """A finding for each loop at /loops/<name>/<cadence>.md whose path
     names another cadence than its frontmatter."""
@@ -185,7 +192,9 @@ def _cadence_mismatches(held):
             found.append({
                 "path": path,
                 "code": "loops::loop::cadence_mismatch",
+                "says": "%s names the cadence %s, but its frontmatter sets the cadence %s" % (path, named, loop["cadence"]),
                 "message": "%s names the cadence %s in its path, but its cadence is %s" % (path, named, loop["cadence"]),
+                "hint": "move the loop to /loops/<name>/%s.md, or set its cadence to %s" % (loop["cadence"], named),
             })
     return found
 
@@ -232,6 +241,9 @@ def _unknown_revisions(held):
         blob = run["body"].get("loop_blob")
         if loop not in held or type(blob) != "string":
             continue
+        # The loop's current blob is a version of it, with no log to read.
+        if blob == held[loop]["row"]["blob"]:
+            continue
         if loop not in known:
             known[loop] = _versions(loop, held[loop]["row"]["blob"])
         versions, complete = known[loop]
@@ -247,15 +259,30 @@ def _unknown_revisions(held):
         found.append({
             "path": run["path"],
             "code": "loops::run::unknown_revision",
+            "says": "%s names the loop blob %s, which is not any version of %s" % (run["path"], blob, loop),
             "message": "%s names the loop blob %s, which is no version of %s" % (run["path"], blob, loop),
+            "hint": "set the run's loop_blob to the blob that `board loops show %s` gives" % loop,
         })
     return found
+
+def findings(input):
+    """Each loop whose path names another cadence, and each run that names
+    a revision its loop never had, each with a hint. `board check` calls
+    it."""
+    held, _ = _loops()
+    return {"findings": [
+        {"path": found["path"], "code": found["code"], "says": found["says"], "hint": found["hint"]}
+        for found in _findings(held)
+    ]}
 
 def check(input):
     """Each loop whose path names another cadence, and each run that names
     a revision its loop never had."""
     held, _ = _loops()
-    findings = _cadence_mismatches(held) + _unknown_revisions(held)
+    findings = [
+        {"path": found["path"], "code": found["code"], "message": found["message"]}
+        for found in _findings(held)
+    ]
     if not findings:
         return {"clean": True, "findings": []}
     counts = {}

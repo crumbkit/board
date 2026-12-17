@@ -215,13 +215,7 @@ pub(crate) fn call(
         Ok(known) => known,
         Err(refusal) => return render::refused(printer, *refusal),
     };
-    let mut plugins = plugins(context);
-    plugins.environment.day_start = known.day_start().map(OsString::from);
-    if let Some(agent) = known.agent() {
-        let argv = Value::from(agent.to_vec()).to_string();
-        (plugins.environment.inherited).or_insert(AGENT_VARIABLE, OsString::from(argv));
-    }
-    plugins.known = Some(&known);
+    let plugins = plugin_context(context, &known);
     let output = match board.call(target, &input, &plugins) {
         Ok(report) => render::call(printer, &report),
         Err(error) => {
@@ -252,6 +246,22 @@ pub(crate) fn call(
         Some(note) => output.noted(&note),
         None => output,
     }
+}
+
+/// What a plugin a command calls gets from `context` and the `known`
+/// boards: the day's start, the agent's command line and the known boards.
+pub(crate) fn plugin_context<'a>(
+    context: &'a Context,
+    known: &'a KnownBoards,
+) -> board_ops::Plugins<'a> {
+    let mut plugins = plugins(context);
+    plugins.environment.day_start = known.day_start().map(OsString::from);
+    if let Some(agent) = known.agent() {
+        let argv = Value::from(agent.to_vec()).to_string();
+        (plugins.environment.inherited).or_insert(AGENT_VARIABLE, OsString::from(argv));
+    }
+    plugins.known = Some(known);
+    plugins
 }
 
 /// `flags` as the JSON input they give, or nothing when there are none.

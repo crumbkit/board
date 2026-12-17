@@ -23,8 +23,8 @@ slow lane, on Linux nightly and on macOS on Monday nights; a release does not ru
 private export locally with `--board`. The work-count tests are the hard gate.
 
 The plugin call row calls the built-in tasks plugin in process, as the other
-rows run. The generated board enables tasks and holds 100 open tasks; one in
-five waits on another. The row calls `tasks.available` with `--repo /`.
+rows run. The generated board enables tasks and loops, holds ten loops, and
+holds 100 open tasks; one in five waits on another. The row calls `tasks.available` with `--repo /`.
 `tasks.sync`, the one tasks call that syncs notes repos, waits on git and
 their remotes, and has no budget. The row times the snapshot, the start of the
 plugin's Starlark code and the records it reads. The first call is discarded. Bench skips
@@ -130,7 +130,16 @@ them:
 | `board call plans.open --limit 20`, warm, on the owner's board | 50 ms |
 
 A warm `board check` reads the decisions the index keeps
-(performance/warm/decisions.md).
+(performance/warm/decisions.md). An enabled plugin's check, such as the
+loops plugin's, which runs `board log` for each loop a run names, does not
+fit 100 ms, so the index keeps its findings under the commit `HEAD` names
+and a digest of the entries of the types it reads (docs/plugins.md,
+Checks), and a warm check with none of them changed makes no call. Filling
+the views, reading those entries and `HEAD`, and comparing the board's
+copies of the plugin's schemas is the only cost left: on the generated
+board, which enables loops, the warm check row took 36 ms in a release
+build where the same row without plugin checks took 22 ms. The cold row times the index alone, with no
+plugin's check.
 
 ## Command budgets
 
