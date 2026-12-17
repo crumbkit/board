@@ -391,14 +391,20 @@ pub struct Placeholder {
 pub const MASKED: &str = "<*>";
 
 impl Placeholder {
-    /// Calls `each` on each part, keeping what `each` leaves in it, and
-    /// says whether `each` changed any. A part changed once keeps its
+    /// Calls `each` on each part, keeping what `each` leaves in it, and on
+    /// its copy with each ASCII punctuation mark other than `_`, `-`, `+`,
+    /// `/` and `=` written as a blank, and says whether `each` changed any. A part changed once keeps its
     /// changed text, so a later scan of it finds nothing more.
     pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) -> bool {
         let mut changed = false;
         for part in &mut self.parts {
             let read = part.clone();
             each(part);
+            // A part whose key only that copy shows becomes `*`, so a
+            // later scan of it finds nothing more.
+            if crate::faults::spaced(&read, each) && *part == read {
+                "*".clone_into(part);
+            }
             changed |= *part != read;
         }
         changed

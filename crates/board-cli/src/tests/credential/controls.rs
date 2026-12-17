@@ -12,19 +12,23 @@ use super::{scanned_run, swept_run, uncommitted};
 use board_scenario::{Item, Scenario};
 
 /// Text that clears the screen with ESC, sets the terminal's title with an
-/// OSC sequence ended by BEL, and reverses what follows with U+202E.
-const CONTROLS: &str = "v\u{1b}[2J\u{1b}]0;title\u{7}\u{202e}evil";
+/// OSC sequence ended by BEL, reverses what follows with U+202E, and holds
+/// the line and paragraph separators U+2028 and U+2029.
+const CONTROLS: &str = "v\u{1b}[2J\u{1b}]0;title\u{7}\u{202e}evil\u{2028}x\u{2029}y";
 
 /// [`CONTROLS`] as Board prints it, each control and format character
 /// escaped.
-const ESCAPED: &str = r"v\u{1b}[2J\u{1b}]0;title\u{7}\u{202e}evil";
+const ESCAPED: &str = r"v\u{1b}[2J\u{1b}]0;title\u{7}\u{202e}evil\u{2028}x\u{2029}y";
+
+/// [`ESCAPED`] up to U+2028, a blank, which ends the word after `such as`.
+const SUCH_ESCAPED: &str = r"v\u{1b}[2J\u{1b}]0;title\u{7}\u{202e}evil";
 
 /// [`CONTROLS`] as the piped example gives it, a JSON string with each
 /// control and format character as a `\u` escape.
-const JSON_ESCAPED: &str = r"v\u001b[2J\u001b]0;title\u0007\u202eevil";
+const JSON_ESCAPED: &str = r"v\u001b[2J\u001b]0;title\u0007\u202eevil\u2028x\u2029y";
 
 /// The raw characters of [`CONTROLS`] that must never print.
-const RAW: [char; 3] = ['\u{1b}', '\u{7}', '\u{202e}'];
+const RAW: [char; 5] = ['\u{1b}', '\u{7}', '\u{202e}', '\u{2028}', '\u{2029}'];
 
 /// The input schema of each capability of the plugin `ctl`, whose example
 /// quotes `text`: the first `examples` value, the first `enum` value, the
@@ -113,10 +117,10 @@ fn a_control_or_format_character_in_a_plugin_example_prints_escaped_in_help() {
             }
             let lines = example_lines(&page, name);
             assert!(!lines.is_empty(), "{arguments:?}: no example in {page:?}");
-            let escaped = if name == "fixed" {
-                JSON_ESCAPED
-            } else {
-                ESCAPED
+            let escaped = match name {
+                "fixed" => JSON_ESCAPED,
+                "such" => SUCH_ESCAPED,
+                _ => ESCAPED,
             };
             for line in lines {
                 assert!(!line.contains(RAW), "{arguments:?}: {line:?}");
@@ -149,9 +153,14 @@ fn a_control_or_format_character_in_a_plugin_example_prints_escaped_in_commands_
             .filter(|words| words.contains(&command) && words.contains("--key"))
             .collect();
         assert!(!given.is_empty(), "{name}: {examples:?}");
+        let escaped = if name == "such" {
+            SUCH_ESCAPED
+        } else {
+            ESCAPED
+        };
         for words in given {
             assert!(!words.contains(RAW), "{name}: {words:?}");
-            assert!(words.contains(ESCAPED), "{name}: {words:?}");
+            assert!(words.contains(escaped), "{name}: {words:?}");
         }
     }
 }
@@ -240,5 +249,38 @@ fn a_control_or_format_character_from_a_record_or_its_schema_prints_escaped_in_a
             failure["message"].as_str().unwrap().to_owned()
         };
         assert_eq!(said.matches(r"\u{202e}evil").count(), 3, "{said}");
+    }
+}
+
+#[test]
+fn every_faults_pointer_prints_escaped_in_json_in_a_refusal_and_a_warning() {
+    let scenario = uncommitted();
+    let names = json!({"type": "object", "additionalProperties": {"type": "string"}});
+    let schema = json!({"type": "object", "properties": {"a": names, "b": names}});
+    scenario.write(
+        ".board/types/lr/ptr/v1.schema.json",
+        Item::File(&schema.to_string()),
+    );
+    let mut inner = serde_json::Map::new();
+    inner.insert(CONTROLS.to_owned(), json!(1));
+    let record = json!({"$type": "lr/ptr/v1", "a": inner, "b": inner}).to_string();
+    for arguments in [
+        &["--json", "put", "--strict", "/n/a"][..],
+        &["--json", "put", "/n/b"][..],
+    ] {
+        let (_, stdout, stderr) = scanned_run(&scenario, arguments, &record);
+        assert!(!stderr.contains(RAW), "{arguments:?}: {stderr:?}");
+        let document: Value =
+            serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+        let mut found = Vec::new();
+        strings(&document, &mut found);
+        for text in &found {
+            assert!(!text.contains(RAW), "{arguments:?}: {text:?} in {stdout}");
+        }
+        let escaped = format!("/b/{ESCAPED}");
+        assert!(
+            found.contains(&escaped),
+            "{arguments:?}: no {escaped:?} in {stdout}"
+        );
     }
 }

@@ -41,7 +41,8 @@
   character they print from the record or its schema, so none starts a
   line of its own, and each Unicode format character, such as U+202E,
   which reverses the text after it, as `\u{202e}`, the way the `error:`
-  line escapes one. Its pointer is
+  line escapes one, and the line and paragraph separators U+2028 and
+  U+2029 the same way. Its pointer is
   always printed quoted and escaped, as 0.2.0 printed it, such as
   `at "/status":`, so a property whose name looks like a fault line or a
   `key=value` pair reads as a name. Each property name a fault lists, in
@@ -49,7 +50,7 @@
   tell a `oneOf`'s forms apart, is quoted and escaped the same way, such
   as `drop "priority"; tasks/task/v3 takes "$type", "title"`, so a name
   that holds a backtick, a quote, a line break or U+202E reads as one
-  name and forges no fault, `help:` or `code:` line. `$type` and
+  name and adds no fault, `help:` or `code:` line. `$type` and
   descriptions in its sentence escape each control and format character,
   and values print as JSON. When `board
   put` drops fields before a check that the board's `refuse` list keeps a
@@ -146,17 +147,25 @@
   counts them, gives the command that lists up to 8 of them, and never
   prints a smallest input. The task's advice gives the same command. The
   command is printed only for a path of ASCII letters and digits, `.`, `_`,
-  `-` and `/`, with no `-` first, and only when the credential scan leaves
-  the path unchanged. For any other path the warning and the task say in
+  `-` and `/`, with no `-` first, and only when the credential scan changes
+  neither the path nor the command. For any other path, and in a task
+  filed through a mount, whose path names the record only inside the
+  mounted board, the warning and the task say in
   words what to run: pass what `board get` prints for the record to
   `board put` at the same path with `--strict --json`. In `board --json put` a
   warning gains `faults`, each with its `pointer` and `fix`, up to 8 in
-  pointer order, and its `fields` lists the pointer of each. Each fault is
+  pointer order, and its `fields` lists the pointer of each. A schema
+  fault's pointer in `--json`, in a refusal's `fields.pointer` and
+  `fields.faults` and in a warning's `pointer`, `faults` and `fields`,
+  escapes its control and format characters as the text output does. Each fault is
   masked as the record holds it before the warning is written, so a key
   after a NUL in a property name, or one that gitleaks finds only after
-  its property's name, prints in no warning, report or task. A warned put
-  runs gitleaks 3 times, or 4 when a fault holds a key, and once more when
-  the scan changes the record's path, and a batch runs it 2 times for each
+  its property's name, prints in no warning, report or task. A fault or a
+  smallest input's placeholder whose text holds a key that gitleaks
+  reports only when each punctuation mark is read as a blank, such as a
+  description ending `such as sk_live_….`, prints `*` in its place. A
+  warned put runs gitleaks 3 times, or 4 when a fault holds a key, and once
+  more when the scan changes the record's path or the command, and a batch runs it 2 times for each
   warned line, or 3, and once for its writes.
 - The same warning on stderr and in the report of `board call` or
   `board plugin run` ends with a hint. For a record with several faults that

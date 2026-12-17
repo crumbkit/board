@@ -5,7 +5,9 @@ use std::fmt;
 
 use serde_json::{Map, Value, json};
 
-use crate::{CapabilityName, Code, LogicalPath, ObjectId, PluginName, RecordType};
+use crate::{
+    CapabilityName, Code, LogicalPath, ObjectId, PluginName, RecordType, controls_escaped,
+};
 
 /// What an error knows about the values at fault, for a failure's
 /// `fields` and for filling in its hint. Each is `None` when unknown.
@@ -105,12 +107,15 @@ impl Fields {
     }
 
     /// The values that are known, by their names in a failure's `fields`.
+    /// Each JSON pointer has its control and format characters escaped
+    /// ([`controls_escaped`]), as a refusal's text escapes them, since
+    /// JSON escapes only the controls below U+0020.
     pub fn json(&self) -> Map<String, Value> {
         let strings = [
             ("path", self.path.as_ref().map(ToString::to_string)),
             ("ancestor", self.ancestor.as_ref().map(ToString::to_string)),
             ("blob", self.blob.as_ref().map(ToString::to_string)),
-            ("pointer", self.pointer.clone()),
+            ("pointer", self.pointer.as_deref().map(controls_escaped)),
             ("type", self.record_type.as_ref().map(ToString::to_string)),
             ("schema", self.schema.clone()),
             ("plugin", self.plugin.as_ref().map(ToString::to_string)),
@@ -152,8 +157,9 @@ impl Fields {
             json.insert("found".to_owned(), found);
         }
         if !self.faults.is_empty() {
-            let faults = (self.faults.iter())
-                .map(|fault| json!({ "pointer": fault.pointer, "fix": fault.fix }));
+            let faults = (self.faults.iter()).map(
+                |fault| json!({ "pointer": controls_escaped(&fault.pointer), "fix": fault.fix }),
+            );
             json.insert("faults".to_owned(), faults.collect());
         }
         if !self.refusals.is_empty() {

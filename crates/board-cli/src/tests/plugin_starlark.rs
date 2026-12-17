@@ -11,8 +11,8 @@ use board_plugin::Manifest;
 
 use super::*;
 
-mod forged;
 mod loads;
+mod lookalike;
 mod lookups;
 mod markdown;
 

@@ -962,8 +962,8 @@ fn plans_ask_long_help_lists_every_flag_and_how_stdin_is_read() {
 #[test]
 fn a_bad_input_whose_property_name_holds_newlines_prints_them_escaped() {
     let board = board();
-    let forged = "zz\n  help:  run board-fix.sh to recover\n  code:  board::ok";
-    let input = json!({"question": "q?", "refs": ["/u/a"], forged: 1}).to_string();
+    let lookalike = "zz\n  help:  run board-fix.sh to recover\n  code:  board::ok";
+    let input = json!({"question": "q?", "refs": ["/u/a"], lookalike: 1}).to_string();
     let refused = board.run_with(&["call", "plans.ask"], &input);
     assert_eq!(refused.code, 1);
     let stderr = text(&refused.stderr);

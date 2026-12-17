@@ -159,16 +159,21 @@ impl Refusal {
 /// escapes it, as a fault's pointer is escaped, and each Unicode format
 /// character (category Cf), such as U+202E, which reverses the text after
 /// it, written as `\u{202e}`, as crumbkit escapes a refusal's `error:`
-/// message, so text from a record or a schema, such as a property name or
-/// a description, never starts a line of its own in a refusal or reorders
-/// or hides the text around it. Each backslash right before an escaped
+/// message, and the line and paragraph separators U+2028 and U+2029
+/// written the same way, so text from a record or a schema, such as a
+/// property name or a description, never starts a line of its own in a
+/// refusal or reorders or hides the text around it. Each backslash right before an escaped
 /// character is doubled, as Rust's debug format writes a backslash, so a
 /// reader of the text takes each escape as it was written: `\` and a NUL
 /// read `\\\0`, never `\\0`, which reads as an escaped backslash and a
 /// `0`. A credential scan of the printed text, such as the one `board
 /// check` runs, then sees a key after the escape start a word.
 pub fn controls_escaped(text: &str) -> String {
-    let escaped = |character: char| character.is_control() || is_format(character);
+    let escaped = |character: char| {
+        character.is_control()
+            || is_format(character)
+            || matches!(character, '\u{2028}' | '\u{2029}')
+    };
     if !text.chars().any(escaped) {
         return text.to_owned();
     }
@@ -508,5 +513,16 @@ mod tests {
             controls_escaped("\\\u{202e}\u{a0}é"),
             "\\\\\\u{202e}\u{a0}é"
         );
+    }
+
+    #[test]
+    fn a_line_or_paragraph_separator_is_escaped_as_a_format_character_is() {
+        // U+2028 and U+2029 are in neither Cc nor Cf, and a viewer may
+        // start a line at either.
+        assert_eq!(
+            controls_escaped("a\u{2028}b\u{2029}c"),
+            r"a\u{2028}b\u{2029}c"
+        );
+        assert_eq!(controls_escaped("\\\u{2028}"), r"\\\u{2028}");
     }
 }

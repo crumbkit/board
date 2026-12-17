@@ -1576,3 +1576,46 @@ fn a_note_saved_to_a_mounted_boards_task_while_a_batch_through_the_mount_writes_
 fn save(file: &std::path::Path, text: &str) {
     std::fs::write(file, text).unwrap();
 }
+
+#[test]
+fn a_task_filed_through_a_mount_says_in_words_how_to_list_a_records_faults() {
+    let (library, _) = library();
+    let commit = commit_in(
+        &library,
+        &[
+            (".board/types/tasks/task/v3.schema.json", TASK_V3),
+            (
+                ".board/types/lr/two/v1.schema.json",
+                r#"{"type": "object", "required": ["a", "b"]}"#,
+            ),
+        ],
+    );
+    let scenario = mounting(&library, commit);
+    let report = put(
+        &scenario,
+        "/vendor/notes/a",
+        Expect::Any,
+        r#"{"$type": "lr/two/v1"}"#,
+    )
+    .unwrap();
+    // The caller's warning names the record from the caller's root, where
+    // its command runs.
+    let warning = &report.writes[0].warnings[0];
+    let given = "board get /vendor/notes/a | board put /vendor/notes/a --strict --json";
+    assert!(warning.message.contains(given), "{}", warning.message);
+    // The task lists the record by its path in the mounted board, which
+    // names another record from the board that mounts it, so it gives no
+    // command.
+    let task = "tasks/board-record-invalid-lr-two-v1.md";
+    let text = String::from_utf8(library.head().unwrap().files[task].clone()).unwrap();
+    assert!(text.contains("- `/notes/a`: "), "{text}");
+    assert!(!text.contains("board get /"), "{text}");
+    assert!(
+        text.contains(r#"pass what "board get" prints for the record to "board put" at the same path with --strict --json"#),
+        "{text}"
+    );
+    assert!(
+        text.contains("pass what `board get` prints for the record to `board put` at the same path with `--strict --json`"),
+        "{text}"
+    );
+}

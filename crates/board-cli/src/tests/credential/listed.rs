@@ -1,7 +1,7 @@
 //! The property names a fault lists, in what it says to drop, add or
 //! give and what the record's type takes, print quoted and escaped as the
 //! pointer prints, so a name that a synced record or a mount carries can
-//! forge no fault, `help:` or `code:` line. A fault whose line the
+//! add no fault, `help:` or `code:` line. A fault whose line the
 //! credential scan changed prints its fix as `*`, so a key gitleaks finds
 //! where it cannot place it, such as one written as `\u` escapes, never
 //! prints whole.
@@ -16,10 +16,10 @@ use board_scenario::credentials::stripe as stripe_key;
 
 /// Names that would read as another fault, a `help:` or `code:` line, or
 /// hide the text after them, printed raw.
-fn forging_names() -> [&'static str; 5] {
+fn line_like_names() -> [&'static str; 5] {
     [
         "x`; at \"/title\": 42 is a number; give a string; `y",
-        "a\n  help:  forged\n  code:  board::forged",
+        "a\n  help:  lookalike\n  code:  board::other",
         "a\u{1b}[2Kb",
         "a\u{202e}b",
         "a`b",
@@ -27,11 +27,11 @@ fn forging_names() -> [&'static str; 5] {
 }
 
 /// Asserts that `shown`, a run's stdout and stderr, prints the fault for
-/// `name` quoted and escaped, and no line it could forge.
-fn forges_nothing(shown: &str, name: &str, at: &str) {
+/// `name` quoted and escaped, and no line it could add.
+fn adds_no_line(shown: &str, name: &str, at: &str) {
     assert!(!shown.contains("at \"/title\""), "{at}: {shown}");
     assert!(
-        !(shown.lines()).any(|line| line.contains("help:  forged") && !line.contains("drop ")),
+        !(shown.lines()).any(|line| line.contains("help:  lookalike") && !line.contains("drop ")),
         "{at}: {shown}"
     );
     assert!(!shown.contains('\u{1b}'), "{at}: {shown}");
@@ -47,10 +47,10 @@ fn forges_nothing(shown: &str, name: &str, at: &str) {
 }
 
 #[test]
-fn a_listed_name_prints_quoted_and_escaped_and_forges_no_fault_help_or_code_line() {
+fn a_listed_name_prints_quoted_and_escaped_and_adds_no_fault_help_or_code_line() {
     let (scenario, data) = swept_board();
     let plugins = data.workdir().join("plugins");
-    for (at, name) in forging_names().iter().enumerate() {
+    for (at, name) in line_like_names().iter().enumerate() {
         let record = serde_json::json!({"$type": "lr/named/v1", "o": {*name: 1}}).to_string();
         for json in [false, true] {
             let mut arguments = vec!["put", "--strict", "/n/a"];
@@ -60,7 +60,7 @@ fn a_listed_name_prints_quoted_and_escaped_and_forges_no_fault_help_or_code_line
             let (code, stdout, stderr) = swept_run(&scenario, &plugins, &arguments, &record);
             assert_eq!(code, 1, "{stdout}{stderr}");
             let shown = format!("{stdout}{stderr}");
-            forges_nothing(&shown, name, &format!("put {name:?}, json {json}"));
+            adds_no_line(&shown, name, &format!("put {name:?}, json {json}"));
             if json {
                 let document: Value = serde_json::from_str(stdout.trim()).unwrap();
                 let fix = document["fields"]["faults"][0]["fix"].as_str().unwrap();
@@ -86,8 +86,8 @@ fn a_listed_name_prints_quoted_and_escaped_and_forges_no_fault_help_or_code_line
         let (code, stdout, stderr) = swept_run(&scenario, &plugins, arguments, "");
         let shown = format!("{stdout}{stderr}");
         assert_eq!(code, 1, "{arguments:?}: {shown}");
-        for name in forging_names() {
-            forges_nothing(&shown, name, &format!("{arguments:?} {name:?}"));
+        for name in line_like_names() {
+            adds_no_line(&shown, name, &format!("{arguments:?} {name:?}"));
         }
     }
 }

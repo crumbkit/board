@@ -253,7 +253,10 @@ impl Board {
             None => task.to_string(),
         });
         let said = Said::of(error);
-        let listed = through.map_or_else(|| Said::of(error), |(_, listed)| listed);
+        // A task filed through a mount lists the record by its path in the
+        // mounted board, which names another record, or none, from the
+        // board that mounts it, so its task says in words what to run.
+        let listed = through.map_or_else(|| Said::of(error), |(_, listed)| listed.worded());
         let mut warning = Warning {
             code: error.code(),
             message: said.with.clone(),
@@ -563,6 +566,15 @@ impl Said {
         }
     }
 
+    /// The same advice in words alone, with no command.
+    fn worded(self) -> Self {
+        Self {
+            with: self.without.clone(),
+            without: self.without,
+            given: None,
+        }
+    }
+
     /// Whether `shown`, [`Said::with`] as the mask shows it, gives a
     /// command and lacks a character of it or of the record's path, so
     /// that the command could name another record or end early.
@@ -630,9 +642,11 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
         text.push_str(&entries(listed, &BTreeSet::new(), "\n"));
         let mut fields = first.fields.clone();
         fields.path = None;
+        // The task gives the command only where its entry for the record
+        // does, so never through a mount ([`Said::worded`]).
         let hint = if fields.faults.len() > 1 {
             several_faults(
-                refused::listing(path)
+                (refused::listing(path).filter(|listing| first.listed.contains(listing)))
                     .map(|listing| code_span(&listing))
                     .as_deref(),
             )

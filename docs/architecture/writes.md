@@ -162,8 +162,10 @@ the refusal of `put --strict` counts them when the put dropped no field, and
 gives the command that lists up to 8 of them, which reads the stored record
 and writes nothing while a fault remains. The warning and its task print
 that command only for a path of plain characters: ASCII letters and digits,
-`.`, `_`, `-` and `/`, with no `-` first, which the credential scan leaves
-unchanged. For any other path they say in words what to run: pass what
+`.`, `_`, `-` and `/`, with no `-` first, and only when the credential scan
+changes neither the path nor the command in the text. For any other path,
+and in a task filed through a mount, whose path names the record only
+inside the mounted board, they say in words what to run: pass what
 `board get` prints for the record to `board put` at the same path with
 `--strict --json`. The warning of `board call` and
 `board plugin run` adds a hint: the general one of `board::record::invalid`

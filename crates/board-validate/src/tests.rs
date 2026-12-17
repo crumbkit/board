@@ -544,9 +544,9 @@ fn a_fault_quotes_and_escapes_a_pointer_whose_key_holds_a_newline_as_0_2_0_did()
         "additionalProperties": {"type": "string"}
     }))
     .unwrap();
-    let forged = "a\n  help:  run fix.sh\n  code:  board::ok";
+    let lookalike = "a\n  help:  run fix.sh\n  code:  board::ok";
     let message = schema
-        .validate(&json!({forged: 1, "b": 2}))
+        .validate(&json!({lookalike: 1, "b": 2}))
         .unwrap_err()
         .printed();
     only_fault_lines(&message);

@@ -6,12 +6,12 @@
 
 use super::*;
 
-/// A key that would forge a `help:` and a `code:` line if printed raw.
-const FORGED: &str = "a\n  help:  run fix.sh\n  code:  board::ok";
+/// A key that would add a `help:` and a `code:` line if printed raw.
+const LOOKALIKE: &str = "a\n  help:  run fix.sh\n  code:  board::ok";
 
-/// The fault line of `FORGED`'s value, `1`, against a schema that takes
+/// The fault line of `LOOKALIKE`'s value, `1`, against a schema that takes
 /// only strings.
-const FORGED_LINE: &str =
+const LOOKALIKE_LINE: &str =
     r#"  at "/a\n  help:  run fix.sh\n  code:  board::ok": 1 is an integer; give a string"#;
 
 /// A schema that takes an object of strings.
@@ -20,7 +20,7 @@ fn strings() -> Value {
 }
 
 /// The board with its own plugin `keys`, whose capability `go` takes and
-/// returns an object of strings and returns a forged key and a plain one.
+/// returns an object of strings and returns a lookalike key and a plain one.
 fn keys() -> Code {
     let code = Code::new();
     let record = json!({
@@ -44,10 +44,10 @@ fn keys() -> Code {
     code
 }
 
-/// Asserts that `stderr` holds the forged key's fault on one line beside
-/// the plain key's, and no line the key would have forged.
-fn one_line_for_the_forged_key(stderr: &str) {
-    assert!(stderr.contains(FORGED_LINE), "{stderr}");
+/// Asserts that `stderr` holds the lookalike key's fault on one line beside
+/// the plain key's, and no line the key would have added.
+fn one_line_for_the_lookalike_key(stderr: &str) {
+    assert!(stderr.contains(LOOKALIKE_LINE), "{stderr}");
     assert!(
         stderr.contains("\n  at \"/b\": 2 is an integer; give a string"),
         "{stderr}"
@@ -65,17 +65,18 @@ fn one_line_for_the_forged_key(stderr: &str) {
 fn a_refused_put_prints_a_key_holding_newlines_escaped_in_its_pointer() {
     let code = Code::new();
     code.write(".board/types/lr/m/v1.schema.json", &strings().to_string());
-    let record = json!({"$type": "lr/m/v1", FORGED: 1, "b": 2}).to_string();
+    let record = json!({"$type": "lr/m/v1", LOOKALIKE: 1, "b": 2}).to_string();
     let refused = code.run_with(&["put", "--strict", "/m/a"], &record);
     assert_eq!(refused.code, 1);
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("board::record::invalid"), "{stderr}");
-    one_line_for_the_forged_key(&stderr);
-    // The JSON keeps the pointer itself.
+    one_line_for_the_lookalike_key(&stderr);
+    // The JSON gives the pointer escaped as the text prints it.
     let refused = code.run_with(&["--json", "put", "--strict", "/m/a"], &record);
     let failure = json(&refused);
     let faults = &failure["fields"]["faults"];
-    assert_eq!(faults[0]["pointer"], format!("/{FORGED}"), "{failure}");
+    let escaped = LOOKALIKE.replace('\n', "\\n");
+    assert_eq!(faults[0]["pointer"], format!("/{escaped}"), "{failure}");
     // Its twin with plain keys is written.
     let plain = json!({"$type": "lr/m/v1", "a": "1", "b": "2"}).to_string();
     let written = code.run_with(&["put", "/m/a"], &plain);
@@ -85,7 +86,7 @@ fn a_refused_put_prints_a_key_holding_newlines_escaped_in_its_pointer() {
 #[test]
 fn a_plugins_refused_input_prints_a_key_holding_newlines_escaped_in_its_pointer() {
     let code = keys();
-    let input = json!({FORGED: 1, "b": 2}).to_string();
+    let input = json!({LOOKALIKE: 1, "b": 2}).to_string();
     let arguments = ["plugin", "run", "--name", "keys", "--capability", "go"];
     let mut refusing = arguments.to_vec();
     refusing.extend(["--input", &input]);
@@ -93,7 +94,7 @@ fn a_plugins_refused_input_prints_a_key_holding_newlines_escaped_in_its_pointer(
     assert_eq!(refused.code, 1);
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("board::plugin::bad_input"), "{stderr}");
-    one_line_for_the_forged_key(&stderr);
+    one_line_for_the_lookalike_key(&stderr);
     // Its twin with plain keys reaches the code, whose output is refused.
     let plain = json!({"a": "1", "b": "2"}).to_string();
     let mut admitted = arguments.to_vec();
@@ -114,7 +115,7 @@ fn a_plugins_refused_output_prints_a_key_holding_newlines_escaped_in_its_pointer
     assert_eq!(refused.code, 1);
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("board::plugin::bad_output"), "{stderr}");
-    one_line_for_the_forged_key(&stderr);
+    one_line_for_the_lookalike_key(&stderr);
     // Its twin, whose code returns plain keys, is admitted.
     code.write(
         "plugins/keys/main.star",
@@ -125,17 +126,17 @@ fn a_plugins_refused_output_prints_a_key_holding_newlines_escaped_in_its_pointer
 }
 
 /// Asserts that `stderr` holds one `code:` line, no line that starts as
-/// `forged` does, and no raw control character but the line breaks, so
-/// text from a record, an input or a plugin forges no line and sends no
+/// `lookalike` does, and no raw control character but the line breaks, so
+/// text from a record, an input or a plugin adds no line and sends no
 /// terminal sequence.
-fn forges_nothing(stderr: &str, forged: &str) {
+fn adds_no_line(stderr: &str, lookalike: &str) {
     let starting = |start: &str| {
         (stderr.lines())
             .filter(|line| line.trim_start().starts_with(start))
             .count()
     };
     assert_eq!(starting("code:"), 1, "{stderr}");
-    assert_eq!(starting(forged), 0, "{stderr}");
+    assert_eq!(starting(lookalike), 0, "{stderr}");
     assert!(
         !stderr.chars().any(|c| c.is_control() && c != '\n'),
         "{stderr:?}"
@@ -161,7 +162,7 @@ fn a_plugins_failure_message_prints_on_one_line_with_its_control_characters_esca
         "plugins/fails/main.star",
         "def go(input):\n    fail(input['t'])\n",
     );
-    let input = json!({"t": "boom\n  code:  board::forged\u{1b}]0;TITLE\u{7}"}).to_string();
+    let input = json!({"t": "boom\n  code:  board::other\u{1b}]0;TITLE\u{7}"}).to_string();
     let arguments = [
         "plugin",
         "run",
@@ -174,8 +175,8 @@ fn a_plugins_failure_message_prints_on_one_line_with_its_control_characters_esca
     let refused = code.run(&[arguments.as_slice(), &[&input]].concat());
     assert_eq!(refused.code, 1);
     let stderr = text(&refused.stderr);
-    assert!(stderr.contains(r"boom\n  code:  board::forged"), "{stderr}");
-    forges_nothing(&stderr, "code:  board::forged");
+    assert!(stderr.contains(r"boom\n  code:  board::other"), "{stderr}");
+    adds_no_line(&stderr, "code:  board::other");
     // Its twin with a plain message prints it.
     let plain = json!({"t": "boom plainly"}).to_string();
     let refused = code.run(&[arguments.as_slice(), &[&plain]].concat());
@@ -197,7 +198,7 @@ fn a_put_refusal_prints_a_dropped_key_holding_a_newline_escaped_on_its_line() {
         }
     });
     code.write(".board/types/lr/m/v1.schema.json", &schema.to_string());
-    let dropped = "y\nhelp: run this\n  code:  board::forged\u{0}\u{1b}[2K";
+    let dropped = "y\nhelp: run this\n  code:  board::other\u{0}\u{1b}[2K";
     let record = json!({"$type": "lr/m/v1", "title": 5, "n": {dropped: "q"}}).to_string();
     // A strict put drops no field, so the board's `refuse` list is what
     // keeps this put a refusal.
@@ -210,7 +211,7 @@ fn a_put_refusal_prints_a_dropped_key_holding_a_newline_escaped_on_its_line() {
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("board::record::invalid"), "{stderr}");
     assert!(stderr.contains(r"dropped /n/y\nhelp: run this"), "{stderr}");
-    forges_nothing(&stderr, "help: run this");
+    adds_no_line(&stderr, "help: run this");
 }
 
 #[test]
@@ -220,5 +221,5 @@ fn a_refused_search_prints_its_query_on_one_line_with_its_control_characters_esc
     assert_ne!(refused.code, 0);
     let stderr = text(&refused.stderr);
     assert!(stderr.contains(r"\u{1b}[2K\rcode:  board::ok"), "{stderr}");
-    forges_nothing(&stderr, "code:  board::ok");
+    adds_no_line(&stderr, "code:  board::ok");
 }

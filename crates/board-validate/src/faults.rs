@@ -239,16 +239,11 @@ impl Faults {
     pub fn texts(&mut self, each: &mut dyn FnMut(&mut String)) {
         for fault in &mut self.listed {
             let written = format!("at {}: {}", fault.pointer, fault.fix);
-            let mut line = written.clone();
-            each(&mut line);
-            let undescribed = (fault.undescribed.as_ref()).map(|said| {
-                let written = format!("at {}: {}", fault.pointer, said.raw);
-                let mut line = written.clone();
-                each(&mut line);
-                line == written
-            });
+            let changed = changes(&written, each);
+            let undescribed = (fault.undescribed.as_ref())
+                .map(|said| !changes(&format!("at {}: {}", fault.pointer, said.raw), each));
             each(&mut fault.pointer);
-            if line == written {
+            if !changed {
                 continue;
             }
             if let (Some(said), Some(true)) = (fault.undescribed.take(), undescribed) {
@@ -275,6 +270,34 @@ impl Faults {
 
 /// What a fault whose line the credential scan changed prints as its fix.
 const REDACTED: &str = "*";
+
+/// Whether `each` changes `text`, or the copy of it that [`spaced`]
+/// reads. It calls `each` the same number of times whatever `each` does,
+/// so a scan that collects the texts and then gives each its masked text
+/// meets them in the same order.
+fn changes(text: &str, each: &mut dyn FnMut(&mut String)) -> bool {
+    let mut read = text.to_owned();
+    each(&mut read);
+    let changed = read != text;
+    spaced(text, each) || changed
+}
+
+/// Whether `each` changes the copy of `text` with each ASCII punctuation
+/// mark other than `_`, `-`, `+`, `/` and `=` written as a blank; `false`
+/// with no call when `text` holds none. A gitleaks rule that needs a
+/// blank, a quote or a line end after a key, such as the one for Stripe
+/// keys, reports none in a description that says `such as sk_live_….`,
+/// and reports the key in the copy.
+pub(crate) fn spaced(text: &str, each: &mut dyn FnMut(&mut String)) -> bool {
+    let blank = |c: char| c.is_ascii_punctuation() && !"_-+/=".contains(c);
+    if !text.contains(blank) {
+        return false;
+    }
+    let spaced = text.replace(blank, " ");
+    let mut read = spaced.clone();
+    each(&mut read);
+    read != spaced
+}
 
 /// `text` cut to `most` characters, ending in `…` when cut.
 pub(crate) fn cut(text: &str, most: usize) -> String {

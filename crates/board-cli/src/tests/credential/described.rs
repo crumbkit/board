@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::straddled::{installed, shows_no_part};
 use super::{aws_key, swept_run, uncommitted};
+use board_scenario::credentials::stripe;
 use board_scenario::{Item, Scenario};
 
 /// A schema that requires `title` and `size`, each described as
@@ -92,6 +93,43 @@ fn a_fault_whose_description_holds_a_key_still_names_the_property_in_put_and_cal
             fixes,
             [r#"add "title""#, r#""big" is a string; give an integer"#],
             "{json:?}: {stdout}"
+        );
+    }
+    // Its twin with a plain description prints it.
+    let (scenario, data) = described_board("A plain line.");
+    let plugins = data.workdir().join("plugins");
+    let (code, _, stderr) = swept_run(&scenario, &plugins, &["put", "--strict", "/n/a"], &record);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains(r#"at its root: add "title": A plain line."#),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_description_whose_key_ends_with_a_full_stop_prints_no_part_of_it() {
+    // gitleaks's stripe rule needs a quote, a blank or a line end after the
+    // key, so it reports none in `such as <key>.` as written.
+    let key = stripe();
+    let (scenario, data) = described_board(&format!("A key, such as {key}."));
+    let plugins = data.workdir().join("plugins");
+    let record = json!({"$type": "lr/described/v1", "size": "big"}).to_string();
+    let input = json!({"size": "big"}).to_string();
+    let tail = &key["sk_live_".len()..];
+    for (arguments, stdin) in [
+        (&["put", "--strict", "/n/a"][..], &record),
+        (&["--json", "put", "--strict", "/n/a"][..], &record),
+        (&["call", "said.go"][..], &input),
+        (&["--json", "call", "said.go"][..], &input),
+    ] {
+        let (code, stdout, stderr) = swept_run(&scenario, &plugins, arguments, stdin);
+        assert_eq!(code, 1, "{arguments:?}: {stdout}{stderr}");
+        let shown = format!("{stdout}{stderr}");
+        shows_no_part(&shown, tail, &format!("{arguments:?}"));
+        // The fault still names the property.
+        assert!(
+            shown.contains(r#"add \"title\""#) || shown.contains(r#"add "title""#),
+            "{arguments:?}: {shown}"
         );
     }
     // Its twin with a plain description prints it.

@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use board_model::{Code, Mount};
+use board_model::{Code, Mount, controls_escaped};
 use board_ops::{MAX_LISTED, PutReport};
 use serde_json::json;
 
@@ -123,13 +123,18 @@ pub(super) fn put_text(report: &PutReport) -> String {
 
 /// The pointer of each field `fields` says failed, once each: each fault's,
 /// which are in pointer order, or the one pointer of a refusal that lists
-/// no faults.
+/// no faults, each escaped as a refusal's `fields` escapes it.
 fn failed(fields: &board_model::Fields) -> Vec<String> {
     if fields.faults.is_empty() {
-        return fields.pointer.iter().cloned().collect();
+        return fields
+            .pointer
+            .as_deref()
+            .map(controls_escaped)
+            .into_iter()
+            .collect();
     }
     let mut failed: Vec<String> = (fields.faults.iter())
-        .map(|fault| fault.pointer.clone())
+        .map(|fault| controls_escaped(&fault.pointer))
         .collect();
     failed.dedup();
     failed
@@ -149,12 +154,12 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
                 faults: (warning.fields.faults.iter())
                     .map(|fault| board_types::Fault {
                         fix: fault.fix.clone(),
-                        pointer: fault.pointer.clone(),
+                        pointer: controls_escaped(&fault.pointer),
                     })
                     .collect(),
                 fields: failed(&warning.fields),
                 message: warning.message.clone(),
-                pointer: warning.fields.pointer.clone(),
+                pointer: warning.fields.pointer.as_deref().map(controls_escaped),
                 task: warning.task.as_ref().map(ToString::to_string),
             })
             .chain(
