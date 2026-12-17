@@ -8,6 +8,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode};
 use serde_json::Value;
 
+use crate::findings::FINDINGS_TABLE;
 use crate::open::{IndexError, hex};
 use crate::schema::PRUNES;
 use crate::store::View;
@@ -187,7 +188,8 @@ fn compile(connection: &mut Connection, sql: &str, time: Duration) -> Result<(),
     compiled
 }
 
-/// Refuses ATTACH, DETACH and the PRAGMA statement. When the file or name in
+/// Refuses ATTACH, DETACH, the PRAGMA statement, and any read of the
+/// findings plugins' checks returned, which only `board check` shows. When the file or name in
 /// an ATTACH or DETACH is an expression, `SQLite` passes no argument and
 /// rusqlite reports an action it cannot name, so that is refused too.
 fn authorize(context: AuthContext<'_>) -> Authorization {
@@ -196,6 +198,7 @@ fn authorize(context: AuthContext<'_>) -> Authorization {
         | AuthAction::Detach { .. }
         | AuthAction::Pragma { .. }
         | AuthAction::Unknown { .. } => Authorization::Deny,
+        AuthAction::Read { table_name, .. } if table_name == FINDINGS_TABLE => Authorization::Deny,
         _ => Authorization::Allow,
     }
 }

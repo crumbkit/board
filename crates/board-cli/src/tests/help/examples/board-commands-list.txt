@@ -1,7 +1,7 @@
 PATH                 ABOUT
 board                Board: a fast, validated view of a git tree.
 board init           Make this git repository a board
-board check          Check every entry, or those under a path; fail on degraded ones
+board check          Check every entry, or the entries under a path, and exit 1 on a degraded entry or a plugin finding
 board get            Print the file at each path, following pointers
 board ls             List the directory at each path
 board log            List the commits that changed what a path names

@@ -311,8 +311,78 @@
       },
       "_meta": {},
       "timeout": 300
+    },
+    {
+      "name": "findings",
+      "description": "List each loop whose path names a different cadence from its frontmatter, and each run whose loop_blob is not a version of its loop, with a hint for each. It changes nothing. `board check` calls it and exits 1 when it lists any.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "No input."
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "findings"
+        ],
+        "description": "Each finding, empty on a clean board.",
+        "properties": {
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "code",
+                "says"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "loops::loop::cadence_mismatch",
+                    "loops::run::unknown_revision"
+                  ]
+                },
+                "says": {
+                  "type": "string"
+                },
+                "hint": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 300
     }
   ],
+  "check": {
+    "capability": "findings",
+    "codes": {
+      "loops::loop::cadence_mismatch": "The cadence in a loop's path differs from its frontmatter cadence.",
+      "loops::run::unknown_revision": "A run's loop_blob is no version of its loop."
+    },
+    "types": [
+      "loops/loop/v1",
+      "loops/run/v1"
+    ]
+  },
   "programs": {
     "log": {
       "program": "board",

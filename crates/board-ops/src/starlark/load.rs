@@ -241,6 +241,17 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
     }))
 }
 
+/// The warning that the board holds its own copy of the built-in plugin
+/// `name`'s code, which a check does not run.
+pub(crate) fn unrun_copy(name: &str) -> Refusal {
+    let message = format!(
+        "the board holds its own copy of the {name} plugin's code at {}, which board check never runs",
+        record_path(name)
+    );
+    let hint = "it uses the code built into Board";
+    Refusal::new(Code::PluginCustomised, message, &Fields::default()).with_hint(hint)
+}
+
 /// `shipped` as starlark code to run.
 pub fn shipped_code(shipped: &Shipped) -> Loaded {
     let raw = copied(shipped.summary, shipped.plugin);

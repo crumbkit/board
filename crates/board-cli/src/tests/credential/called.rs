@@ -104,6 +104,45 @@ fn a_plugin_calls_schema_warnings_show_a_credential_in_the_plugins_name_as_board
 }
 
 #[test]
+fn a_check_s_schema_warning_shows_a_credential_in_the_plugins_name_as_a_star() {
+    let name = gitlab_trigger();
+    let (board, data) = enabling(&name);
+    let at = format!("plugins/{name}/plugin.json");
+    let read = std::fs::read(data.workdir().join(&at)).unwrap();
+    let mut manifest: serde_json::Value = serde_json::from_slice(&read).unwrap();
+    manifest["capabilities"][0]["annotations"] = serde_json::json!({"readOnlyHint": true});
+    manifest["check"] = serde_json::json!({"capability": "hi", "codes": {}, "types": []});
+    data.write(&at, Item::File(&manifest.to_string())).write(
+        &format!("plugins/{name}/run"),
+        Item::File(
+            "#!/bin/sh\ncat > /dev/null\nprintf '%s' '{\"$type\": \"board/call-result/v1\", \"output\": {\"findings\": []}}'\n",
+        ),
+    );
+    for arguments in [&["check"][..], &["--json", "check"][..]] {
+        let environment = board_plugin::Environment {
+            gitleaks: Some(gitleaks()),
+            path: Some(OsString::from("/usr/bin:/bin")),
+            ..board_plugin::Environment::default()
+        };
+        let ran = board_environment(
+            board.workdir(),
+            Some(&board.workdir().join("../cache")),
+            Some(&data.workdir().join("plugins")),
+            environment,
+            arguments,
+            b"",
+        );
+        let stderr = text(&ran.stderr);
+        assert_eq!(ran.code, 0, "{}{stderr}", text(&ran.stdout));
+        assert!(
+            stderr.contains("warning: board::plugin::schema_missing: the board has no *")
+                && !stderr.contains(&name),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn a_needs_missing_warning_of_plugin_list_shows_a_credential_in_the_needed_plugins_name_as_a_star()
 {
     let name = gitlab_trigger();

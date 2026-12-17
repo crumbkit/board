@@ -84,7 +84,7 @@ fn suite() -> Suite<'static> {
         .skip(Check::Help, "board check and board refs print rows that the help rules' column and Bytes-field checks do not match, and the call example in the help is not adopted")
         .skip(Check::PathWeights, "no per-path help weight budget is declared; every_help_page_fits_its_size_budget checks each page against BUDGETS in help.rs")
         .skip(Check::HelpGoldens, "the text of a -h page is not pinned by a golden file; the size budgets limit only its bytes and docs/commands.md is rendered from `commands list`")
-        .skip(Check::SchemaGoldens, "no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v2`")
+        .skip(Check::SchemaGoldens, "no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v3`")
         .skip(Check::OutputBudget, "not adopted: at half its printed bytes, `board check --json` and `board plugin find --meta category=tasks --json` still print their whole result and exit 0")
         .skip(Check::Examples, "the examples test in help.rs runs the examples on a fixture board that it builds and removes")
         .skip(Check::CommandReference, "the command reference test in describe.rs runs it with the binary on a scratch board")

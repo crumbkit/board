@@ -204,7 +204,7 @@
     {
       "rule": "suite/skip",
       "applies_to": "Check::SchemaGoldens",
-      "reason": "no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v2`",
+      "reason": "no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v3`",
       "costs": [
         "No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention."
       ],
@@ -413,7 +413,7 @@
     {
       "declaration": "document-name",
       "applies_to": "board check",
-      "declares": "The command prints board/check-report/v2, where its path gives the name check."
+      "declares": "The command prints board/check-report/v3, where its path gives the name check."
     },
     {
       "declaration": "text-line",

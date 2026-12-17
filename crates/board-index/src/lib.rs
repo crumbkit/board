@@ -6,6 +6,7 @@
 
 mod decisions;
 mod directories;
+mod findings;
 mod mark;
 mod open;
 mod query;

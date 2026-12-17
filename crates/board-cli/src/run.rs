@@ -28,7 +28,10 @@ mod uri;
 pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
     Plugins {
         directory: context.plugins.as_deref(),
-        environment: context.environment.clone(),
+        environment: board_plugin::Environment {
+            check: context.environment.inherited_check(),
+            ..context.environment.clone()
+        },
         limits: Limits::default(),
         cache: context.cache.as_deref(),
         known: None,
@@ -144,11 +147,12 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those under a path; fail on degraded ones.
+    /// Check every entry, or the entries under a path, and exit 1 on a degraded entry or a plugin finding.
     #[command(after_help = "\
-By default it lists only the degraded entries, and its summary counts the
-entries checked. --healthy lists the healthy entries too, after the
-degraded ones. --limit and --all page whichever entries it lists.
+By default it lists the degraded entries, then each enabled plugin's
+findings as `finding <CODE> <PATH> <SAYS>`; the summary counts the
+entries checked. --healthy adds the healthy entries last. --limit and
+--all page the rows.
 
 Examples:
   board check
@@ -157,7 +161,7 @@ Examples:
     Check {
         /// Check only the entries at or beneath this logical path, such as /projects, or . for the current directory.
         path: Option<Given>,
-        /// List the healthy entries too, after the degraded ones.
+        /// List the healthy entries too, after the degraded entries and findings.
         #[arg(long)]
         healthy: bool,
         #[command(flatten)]
@@ -588,7 +592,13 @@ fn command(
             page,
         } => {
             let path = or_refuse!(path.map(|path| read(prefix, &path, "check")).transpose());
-            match board.check(path.as_ref(), cache) {
+            // A known boards file that cannot be read stops no check; the
+            // plugins it calls then run without what it names.
+            let known = context.known().unwrap_or_default();
+            match board.check_with(
+                path.as_ref(),
+                &crate::stdin::plugin_context(context, &known),
+            ) {
                 Ok(report) => render::check(printer, &report, healthy, &page),
                 Err(error) => render::refused(printer, behind(error.refusal())),
             }

@@ -73,3 +73,16 @@ at fault: the entry's own, the reference that dangles, the link or mount a
 pointer fails at, or the schema. When that file is in a mounted board, which
 Board cannot write, the hint says to fix it in that board's repository. Text
 prints each hint on stderr as `hint: <path>: <hint>`.
+
+## Plugin findings
+
+`board/check-report/v3` lists each finding of an enabled plugin's check
+(docs/plugins.md, Checks) after the degraded entries and before any
+healthy one, as `{"kind": "finding", "plugin", "code", "path", "says",
+"hint"}`, where `hint` is null when the plugin gave none. A check that
+failed is one such item whose `code` is the call's, whose `path` is the
+plugin's manifest and whose `says` is why. Text prints each as `finding
+<code> <path> <says>`, with what the plugin wrote escaped, and its hint on
+stderr as a degraded entry's prints. `summary` counts `findings` and
+`plugins_failed` beside `checked` and `degraded`, and text adds the number
+of findings when there are any. A finding makes `check` exit 1.

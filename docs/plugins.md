@@ -86,8 +86,101 @@ unknown fields. An installed plugin's `name` equals its directory's name, and
 ships each type's schema; `check` and `put` check only the content.
 `version` is `MAJOR.MINOR.PATCH` in digits. The optional `alias` is one
 word of lowercase ASCII letters, described under Plugin commands, as are the
-optional `former_names` of a renamed plugin. The schemas compile under a mounted
-board's rules. Breaking any of these is `board::plugin::bad_manifest`.
+optional `former_names` of a renamed plugin. The optional `check` names
+the capability `board check` calls, described under Checks. The schemas
+compile under a mounted board's rules. Breaking any of these is
+`board::plugin::bad_manifest`.
+
+## Checks
+
+A plugin reports findings that a schema cannot state, such as a loop
+whose path names another cadence, through `board check`. Its manifest's
+`check` names one capability whose `readOnlyHint` is true, lists each code
+it reports with what it means, and lists the record types it reads:
+
+```json
+"check": {
+  "capability": "findings",
+  "codes": {
+    "loops::loop::cadence_mismatch": "The cadence in a loop's path differs from its frontmatter cadence."
+  },
+  "types": ["loops/loop/v1", "loops/run/v1"]
+}
+```
+
+Each code is `<plugin>::<area>::<reason>`. A capability the manifest lacks,
+one whose `readOnlyHint` is not true, or a code outside the plugin is
+`board::plugin::bad_manifest`. A plugin has one check and no severities.
+
+`board check` calls the check of each plugin the root board enables, with
+`{}`, after deciding its own entries. A mounted board's plugins are never
+called. The capability returns `{"findings": [{"path", "code", "says",
+"hint"}]}`, with `hint` optional. A finding makes `check` exit 1; with a
+path, `check` keeps only findings at or beneath it. A call that is refused,
+times out or returns more than 16 MiB, a finding whose code the manifest
+does not list, or one without a board path, gives one failed item for the
+plugin, coded as the call failed (`board::plugin::bad_output` for a
+finding Board refuses), and the other checks still run. Board keeps the
+first 1,000 findings of a check and notes how many it dropped. With a path,
+the limit counts only the findings at or beneath that path.
+
+`board check` reports one failed item for an enabled plugin that it cannot
+run:
+
+- `board::plugin::bad_manifest`: the plugin is not built into Board, and
+  Board refuses its manifest, so it cannot tell whether the plugin has a
+  check.
+- `board::plugin::duplicate`: the plugin is built into Board and also
+  installed, and at least one of the two copies has a check, or Board refuses
+  the installed copy's manifest.
+- `board::plugin::ambiguous`: the plugin has a check, and another plugin
+  lists its name as a former name.
+
+`board check` says nothing about an enabled plugin that is not installed.
+`board plugin list` lists it as `board::plugin::not_installed`.
+
+`board check` runs the code built into Board for a built-in plugin, never
+the board's copy at `/plugins/<name>/`, also in a `board call` that the
+check makes. When it runs that code, or uses the findings it kept from it,
+it warns with `board::plugin::customised`, which does not change the exit
+code. It does not warn when a stale copy of one of the plugin's schemas
+stops the plugin's code from running, or when the call is refused because
+another installed plugin has the plugin's name or lists it as a former name.
+Each plugin that a check calls gets `BOARD_CHECK=1`. Board reads that
+variable only in a Board that a plugin call started, as `BOARD_CALL_DEPTH`
+shows, and only the value `1`. Set in a person's own shell, it changes
+nothing.
+
+`board check` and the checks built into Board write nothing to the board.
+An installed plugin's check is a program, and Board does not stop it from
+writing. A call to a built-in plugin
+replaces the board's stale copies of the plugin's schemas with a commit, so
+while the board holds a stale or absent copy, `check` does not call that
+plugin's check. It gives one failed item for the plugin instead, coded
+`board::plugin::schema_differs` or `board::plugin::schema_missing`, whose
+hint says to run `board call <plugin>.<capability>`, which replaces the
+copies.
+
+If the board lacks an installed plugin's schema, or its copy differs
+from the plugin's schema, `board check` still runs that plugin's check.
+It prints a warning to standard error that names the schema and the
+command to write the plugin's schema into the board. The warning does
+not change the exit code. If the board's `refuse` list includes the
+warning's code, `board check` reports the plugin as failed and does not
+run its check. `board check` gives no warning for a schema that a newer
+Board wrote, or for a plugin that has no check.
+
+The index keeps each check's findings under the plugin's name and version,
+its code, the commit `HEAD` names, and a digest of the path and blob of
+every entry of its `types`; an unchanged key means no call. `HEAD` is in the key
+because a check may read history, as the loops check reads `board log`,
+and a rewritten commit changes that history while every entry stays the
+same. Any new commit therefore calls each check once more. A check with no
+`types`, a scoped check, and a check that failed are called every time. A
+check of one path does not update the findings that the index keeps. In the
+key, a built-in plugin's code is the code it ships and the Board build, and
+an installed plugin's is its directory and its manifest. An installed plugin
+whose program changes while both stay the same keeps its findings.
 
 ## Finding plugins
 
@@ -157,7 +250,8 @@ Then Board:
    plugin's when Board runs inside one) and `BOARD_BIN`, the Board nested
    calls run; `PATH`, `HOME`, `LANG`, `TZ`,
    `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `BOARD_TIMINGS`,
-   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; and those its
+   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; `BOARD_CHECK`, set
+   to `1`, in a call that `board check` makes (Checks, above); and those its
    capability's `env` names;
 4. writes one request to the plugin's stdin:
 
