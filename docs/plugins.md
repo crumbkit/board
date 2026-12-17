@@ -139,17 +139,17 @@ run:
 `board check` says nothing about an enabled plugin that is not installed.
 `board plugin list` lists it as `board::plugin::not_installed`.
 
-`board check` never runs the copy of a built-in plugin's code that a board
-holds at `/plugins/<name>/`, and neither does a `board call` that a check
-makes. It runs the code built into Board instead. When it runs that code, or
-uses the findings it kept from it, it warns with `board::plugin::customised`,
-which does not change the exit code. It does not warn when it runs no code of
-the plugin because the board's copy of one of the plugin's schemas is stale,
-or because another installed plugin has the plugin's name or lists it as a
-former name, which refuses the call. Board gives each plugin it calls in a
-check `BOARD_CHECK` set to `1`. A Board reads that variable only when a
-plugin call started it, which `BOARD_CALL_DEPTH` shows, and only the value
-`1`. Set in a person's own shell, it changes nothing.
+`board check` runs the code built into Board for a built-in plugin, never
+the board's copy at `/plugins/<name>/`, also in a `board call` that the
+check makes. When it runs that code, or uses the findings it kept from it,
+it warns with `board::plugin::customised`, which does not change the exit
+code. It does not warn when a stale copy of one of the plugin's schemas
+stops the plugin's code from running, or when the call is refused because
+another installed plugin has the plugin's name or lists it as a former name.
+Each plugin that a check calls gets `BOARD_CHECK=1`. Board reads that
+variable only in a Board that a plugin call started, as `BOARD_CALL_DEPTH`
+shows, and only the value `1`. Set in a person's own shell, it changes
+nothing.
 
 `board check` and the checks built into Board write nothing to the board.
 An installed plugin's check is a program, and Board does not stop it from

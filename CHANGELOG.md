@@ -139,16 +139,16 @@
   `plugins_failed`. The loops plugin's two codes now appear in
   `board check` through its new `board loops findings`, which lists them
   with a hint for each. `board loops check` still refuses with
-  `loops::check::found`. `board check` itself writes nothing to the board:
-  when the board holds a stale copy of a built-in plugin's schema, it lists
-  that as a failed check whose hint names the call that replaces the copy.
-  When the board holds its own copy of a built-in plugin's code,
+  `loops::check::found`. `board check` itself writes nothing to the board.
+  If the board holds a stale copy of a built-in plugin's schema,
+  `board check` lists the stale copy as a failed check and gives a hint that
+  names the call that replaces it. When the board holds its own copy of a built-in plugin's code,
   `board check` runs the code built into Board and warns with
   `board::plugin::customised`. `board check` also warns on standard error
   when the board lacks a schema of an installed plugin that has a check, or
-  when the board's copy of that schema differs from the plugin's. The
-  findings a check last returned are kept until an entry of a type it reads
-  changes, the plugin's manifest changes or `HEAD` moves.
+  when the board's copy of that schema differs from the plugin's. A check
+  keeps its last findings until an entry of a type it reads changes, the
+  plugin's manifest changes or `HEAD` moves.
 
 ## 0.2.0 (2026-12-10)
 
