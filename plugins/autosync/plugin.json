@@ -76,7 +76,7 @@
     },
     {
       "name": "run",
-      "description": "Sync every board with a record, one at a time: check its checkout and origins, fetch and merge through `board sync --guarded --no-push`, scan exactly the commits to push with gitleaks, ignoring gitleaks:allow, and push the scanned commit only after a clean scan, under a lease that the remote branch is still the commit the scan started from. A failing board gets one open task in this board, closed once it syncs cleanly. With --dry-run it scans what a push would send and changes nothing.",
+      "description": "Sync every board with a record, one at a time: check its checkout and origins, fetch and merge through `board sync --guarded --no-push`, scan exactly the commits to push with gitleaks, ignoring gitleaks:allow, and push the scanned commit only after a clean scan, under a lease that the remote branch is still the commit the scan started from. A failing board gets one open task in this board, closed once it syncs cleanly. While this board or a board it syncs holds its own copy of a built-in plugin's code, this board has one task about it. With --dry-run it scans what a push would send and changes nothing.",
       "inputSchema": {
         "type": "object",
         "description": "What `run` takes.",
@@ -471,6 +471,17 @@
       ],
       "directory": "board",
       "timeout": 300
+    },
+    "plugins": {
+      "program": "board",
+      "args": [
+        "ls",
+        "--json",
+        "--all",
+        "/plugins"
+      ],
+      "directory": "board",
+      "timeout": 30
     },
     "head": {
       "program": "git",

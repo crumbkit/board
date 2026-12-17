@@ -133,6 +133,8 @@
   that code on its row, unless it says `"customises": "plans"`.
 - The warning `board::plugin::customised` now says that the board holds a
   copy and that Board did not run it.
+- The autosync job opens one task when the personal board or a board it
+  syncs holds such a copy, and closes it when every copy is gone.
 - If you changed a plugin on purpose, run your copy with `board plugin run`.
   Hooks, timers, Claude Code mods and other plugins use the built-in code.
   Run `board ls /plugins` to see whether your board holds a copy.

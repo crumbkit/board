@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
+mod copies;
 mod scan;
 mod tasks;
 

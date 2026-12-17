@@ -5,6 +5,7 @@
 
 load("agent.star", _install = "install", _uninstall = "uninstall")
 load("boards.star", "BOARDS", "TYPE", "directory", "home", "records")
+load("copies.star", copies = "report")
 load("report.star", "failed", "open_task", "outcome_of", "task")
 load("round.star", "one_board")
 load("scan.star", "budget")
@@ -33,13 +34,20 @@ def run(input):
     # Every board's scan shares the call's heap, so one budget counts them
     # all.
     left = budget()
-    for name, record in records():
+    listed = records()
+    for name, record in listed:
         made = one_board(name, record, found, dry_run, left)
         boards.append(made)
         if not dry_run:
             warning = task(made, named)
             if warning != None:
                 warnings.append(warning)
+    # The task about boards that hold their own copy of a built-in
+    # plugin's code goes beside the first board's record.
+    if listed and not dry_run:
+        warning = copies(boards, BOARDS + listed[0][0], named)
+        if warning != None:
+            warnings.append(warning)
     stopped = [made["name"] for made in boards if failed(made["outcome"])]
     if stopped:
         refuse(

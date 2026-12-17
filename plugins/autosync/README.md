@@ -116,9 +116,31 @@ in every commit.
   same machine. Its last line, `Outcome: <outcome>`, is what `status` reads.
 - A notification shows each time a board's task is opened, rewritten or
   closed.
+- After each round, autosync runs `board ls --json --all /plugins` in the
+  personal board and in each board it could check, and looks for a folder
+  named after a built-in plugin with starlark code: a board's own copy of
+  that plugin's code, which Board runs only through `board plugin run`.
+  While one is found, the personal board has one task about it, titled
+  `The personal board holds its own plugin code, seen on <machine>` when
+  every copy is in the personal board, and `One of the boards this Mac
+  syncs holds its own plugin code, seen on <machine>` when one is in
+  another board, which the task does not name. The task lists the plugins
+  and names the first record under `/autosync/boards/` as its context. It
+  is opened with `tasks.add`, rewritten with `tasks.edit` when the list
+  changes, each time with a notification, and closed with `tasks.done` once
+  the copies are gone, after its text is rewritten so that a copy that
+  comes back opens a new task. When the copies that are left call for the
+  other title, the first task is closed the same way, with a text that
+  names the task that now lists them. A task the owner closed stays closed
+  until the list changes. A dry run writes no such task. A failed task
+  write is one of the run's warnings, and the next round tries again.
 - No task, notification or report holds a secret's text.
 
 ## Limits
+
+- autosync looks for copies only in the personal board and in the boards
+  under `/autosync/boards/`. Each `board call` in another board still
+  warns of a copy there with `board::plugin::customised`.
 
 - A secret no gitleaks rule matches is pushed.
 - Every board in a run shares one 64 MiB Starlark heap, whose overflow
