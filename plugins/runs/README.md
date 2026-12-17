@@ -162,7 +162,8 @@ labels or flags. Such a run counts in `unreadable`.
 
 `claude-code/` holds a Claude Code mod that records each subagent and task a
 session delegates as a run, and each pull request it opens as a decision
-stub. docs/plugins/claude-code.md says what it writes and how to load it. Outside the
+stub on the board that mounts the pull request's repository.
+docs/plugins/claude-code.md says what it writes and how to load it. Outside the
 desktop app the session's own id names no `local_` session, so a decision
 stub's `by` keeps that id as its `agent`.
 
