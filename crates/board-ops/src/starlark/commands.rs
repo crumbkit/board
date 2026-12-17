@@ -117,9 +117,8 @@ fn functions(shipped: &[&Shipped], code: &Loaded) -> Result<Vec<String>, Box<Ref
 /// The first of `paths` the board holds a file or a record at.
 fn held_any(host: &dyn Host, paths: &[&str]) -> Result<Option<String>, Box<Refusal>> {
     let logical = (paths.iter())
-        .map(|path| super::load::path(path).map_err(|refusal| *refusal))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(Box::new)?;
+        .map(|path| super::load::path(path))
+        .collect::<Result<Vec<_>, _>>()?;
     let read = (host.get_each(&logical)).map_err(|error| Box::new(error.refusal("get")))?;
     for (path, each) in paths.iter().zip(read) {
         match each {
@@ -141,21 +140,37 @@ fn unparsed(name: &str, error: &CodeError) -> Refusal {
     refused(code, error.to_string(), &fields, None)
 }
 
-/// `value` checked against `schema`, or refused with `code`.
+/// `value` checked against `schema`, or refused with `code`. A refused
+/// input, which the caller wrote, lists each of its faults, in text on
+/// lines of their own and in JSON under `faults`; a plugin's refused
+/// output names its first.
 pub(super) fn admitted(
     schema: &Value,
     value: &Value,
     code: Code,
     what: &str,
 ) -> Result<(), Box<Refusal>> {
-    let fail = |why: String| -> Box<Refusal> {
-        refused(code, format!("the {what} {why}"), &[], None).into()
+    let fail = |why: String, fields: &[(&str, Value)]| -> Refusal {
+        refused(code, format!("the {what} {why}"), fields, None)
     };
     let compiled = board_validate::Schema::compile(schema.clone())
-        .map_err(|error| fail(format!("schema does not compile: {error}")))?;
-    compiled
-        .validate(value)
-        .map_err(|error| fail(format!("is refused by its schema: {error}")))
+        .map_err(|error| Box::new(fail(format!("schema does not compile: {error}"), &[])))?;
+    if code != Code::PluginBadInput {
+        return (compiled.validate(value))
+            .map_err(|error| Box::new(fail(format!("is refused by its schema: {error}"), &[])));
+    }
+    compiled.listed(value).map_err(|error| {
+        let fields = error.fields().json();
+        let named: Vec<(&str, Value)> = (fields.iter())
+            .map(|(name, value)| (name.as_str(), value.clone()))
+            .collect();
+        let (first, rest) = error.lines();
+        let refusal = fail(format!("is refused by its schema: {error}"), &named);
+        Box::new(refusal.with_lines(
+            format!("the {what} is refused by its schema: {first}"),
+            rest,
+        ))
+    })
 }
 
 impl Board {

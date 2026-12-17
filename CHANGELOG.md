@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- A schema refusal of a record or an input the caller wrote lists every
+  fault, up to 8 in pointer order, each on its own line with the sentence
+  that says how to fix it: the property to drop and the ones the type
+  takes, the property to add with its description, the values an `enum`
+  allows, the type to give, or the properties that tell `oneOf` branches
+  apart. More faults print `and <n> more`, and the lines stay within 1,500
+  characters. This covers `board put --strict`, a refused input of `board
+  call` and `board plugin run`. The JSON failure keeps `pointer` as the
+  first fault's and adds `faults`, each with its `pointer` and `fix`.
+  `board check` and the index's reason are unchanged. Board adds no masking
+  for these lines: the scan of a failed run's output reads them as it reads
+  every other line, so a key in the caller's own input prints as it did
+  before.
+- A warned put of a record with several schema faults states the first and
+  ends with `(2 more faults; to list up to 8 in total, run "board get
+  <path> | board put <path> --strict --json")`. The command prints only for
+  a path of ASCII letters and digits, `.`, `_`, `-` and `/` that does not
+  start with `-`, and only when the credential scan changes neither the
+  path nor the command; otherwise the warning says in words what to run.
+  The filed task's hint says the same, and through a mount the command
+  names the record by its path in the caller's board.
+
 - The example pre-push hook refuses a push over a target branch tip that the
   checkout does not have, and says to fetch first. It used to read every
   commit the target's other branches did not cover, which on a long-lived

@@ -379,20 +379,43 @@ fn input_that_fails_the_schema_is_refused_naming_where() {
         input_refusal(&schema, "[]"),
         (
             Board(Code::PluginBadInput),
-            r#"the input to capability due fails its schema at its root: [] is not of type "object""#
+            r"the input to capability due fails its schema at its root: [] is an array; give an object"
                 .to_owned(),
-            json!({"plugin": "tasks", "capability": "due", "pointer": ""}),
+            json!({"plugin": "tasks", "capability": "due", "pointer": "",
+                "faults": [{"pointer": "", "fix": "[] is an array; give an object"}]}),
         )
     );
     assert_eq!(
         input_refusal(&schema, r#"{"before": 5}"#),
         (
             Board(Code::PluginBadInput),
-            r#"the input to capability due fails its schema at "/before": 5 is not of type "string""#
+            r#"the input to capability due fails its schema at "/before": 5 is an integer; give a string"#
                 .to_owned(),
-            json!({"plugin": "tasks", "capability": "due", "pointer": "/before"}),
+            json!({"plugin": "tasks", "capability": "due", "pointer": "/before",
+                "faults": [{"pointer": "/before", "fix": "5 is an integer; give a string"}]}),
         )
     );
+    // Two faults print on lines of their own in text.
+    let two = choose(
+        vec![plugin("tasks", &["due"], &schema)],
+        &names(&["tasks"]),
+        &"tasks.due".parse().unwrap(),
+    )
+    .unwrap();
+    let refusal = super::input(&two, br#"{"before": 5, "task": 6}"#)
+        .unwrap_err()
+        .refusal();
+    assert_eq!(
+        refusal.lines.as_deref(),
+        Some(&board_model::Lines {
+            first: "the input to capability due fails its schema in 2 places:".to_owned(),
+            rest: vec![
+                r#"at "/before": 5 is an integer; give a string"#.to_owned(),
+                r#"at "/task": 6 is an integer; give a string"#.to_owned(),
+            ],
+        })
+    );
+    assert_eq!(refusal.fields["faults"].as_array().map(Vec::len), Some(2));
     assert_eq!(
         input_refusal(&schema, r#"{"task": "/a//b"}"#),
         (
@@ -439,7 +462,8 @@ fn assert_refused(error: &CallError, code: Code, fields: &Value, stderr: &[u8]) 
             hint: Some(code.hint(&hinted)),
             fields: fields.as_object().unwrap().clone(),
             // A refusal names `stderr` in its fields exactly when a process ran.
-            stderr: fields.get("stderr").map(|_| stderr.to_vec()),
+            stderr: fields.get("stderr").map(|_| stderr.into()),
+            lines: None,
         },
         "{error}"
     );
@@ -619,7 +643,7 @@ fn a_plugins_own_refusal_keeps_its_code_and_fields_with_its_stderr_and_no_hint_f
         .refusal()
     };
     let expected = |stderr: &str| Refusal {
-        stderr: Some(stderr.as_bytes().to_vec()),
+        stderr: Some(stderr.as_bytes().into()),
         ..Refusal::plugin(
             PluginCode::parse(&tasks, "tasks::date::bad".to_owned()).unwrap(),
             "no such date".to_owned(),

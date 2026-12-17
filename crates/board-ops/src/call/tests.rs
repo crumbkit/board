@@ -347,13 +347,13 @@ fn input_the_schema_refuses_is_reported_at_its_pointer() {
     assert_eq!(error.refusal().code, Board(Code::PluginBadInput));
     assert_eq!(
         error.to_string(),
-        r#"the input to capability due fails its schema at "/n": "one" is not of type "integer""#
+        r#"the input to capability due fails its schema at "/n": "one" is a string; give an integer"#
     );
     assert_eq!(error.refusal().fields["pointer"], "/n");
     let error = fixture.call("tasks.due", "{}").unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"the input to capability due fails its schema at its root: "n" is a required property"#
+        r#"the input to capability due fails its schema at its root: add "n""#
     );
     assert!(fixture.call("tasks.due", r#"{"n": 1}"#).is_ok());
 }

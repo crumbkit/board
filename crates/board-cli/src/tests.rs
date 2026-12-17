@@ -1486,7 +1486,7 @@ fn put_batch_writes_every_line_or_strictly_lists_the_refused_ones() {
          \x20 help:  fix each line listed, then send the whole batch again; nothing was written\n\
          \x20 code:  board::put::invalid\n\
          \x20 line 2: board::record::invalid: the record for /tasks/b \
-         fails its schema at its root: \"title\" is a required property\n"
+         fails its schema at its root: add \"title\"\n"
     );
     let document = json(&board_with(
         scenario.workdir(),

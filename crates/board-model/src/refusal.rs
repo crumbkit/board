@@ -36,7 +36,21 @@ pub struct Refusal {
     /// The end of the stderr of a plugin call or a git transport that ran,
     /// or `None` when none ran. A batch's refused lines are in `fields`
     /// under `refusals`.
-    pub stderr: Option<Vec<u8>>,
+    pub stderr: Option<Box<[u8]>>,
+    /// The refusal as text prints it when it runs over several lines,
+    /// such as a schema refusal that lists each fault, or `None` when text
+    /// prints the message alone. A JSON failure prints the message.
+    pub lines: Option<Box<Lines>>,
+}
+
+/// A refusal as text prints it over several lines: the first line, which
+/// text prints in place of the message, then each line that follows it
+/// before the help. Text escapes each line as it prints it
+/// ([`crate::escaped`]), so none starts a line of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lines {
+    pub first: String,
+    pub rest: Vec<String>,
 }
 
 impl Refusal {
@@ -49,6 +63,7 @@ impl Refusal {
             hint: Some(code.hint(fields)),
             fields: fields.json(),
             stderr: None,
+            lines: None,
         }
     }
 
@@ -62,6 +77,19 @@ impl Refusal {
         }
     }
 
+    /// This refusal printed in text as `first` and then `rest`, each on a
+    /// line of its own, when `rest` holds any line.
+    #[must_use]
+    pub fn with_lines(self, first: String, rest: Vec<String>) -> Self {
+        if rest.is_empty() {
+            return self;
+        }
+        Self {
+            lines: Some(Box::new(Lines { first, rest })),
+            ..self
+        }
+    }
+
     /// A plugin's refusal with its own `code` and `fields`, and no hint.
     pub fn plugin(code: PluginCode, message: String, fields: Map<String, Value>) -> Self {
         Self {
@@ -70,6 +98,7 @@ impl Refusal {
             hint: None,
             fields,
             stderr: None,
+            lines: None,
         }
     }
 }

@@ -173,7 +173,8 @@ pub(crate) struct Admitted {
 }
 
 /// Judges a classified record by its bytes, then a record of a user's type
-/// against the schema `find` gives for its type. Board's own types that
+/// against the schema `find` gives for its type, listing each fault of a
+/// refused one ([`Schema::listed`]). Board's own types that
 /// pass `judge` need no schema.
 pub(crate) fn record<'s>(
     classified: Classified,
@@ -197,7 +198,9 @@ pub(crate) fn record<'s>(
     };
     let unadmitted = admitted(value, false);
     let schema = find(&record_type).map_err(|found| Fault::NoSchema { record_type, found })?;
-    let references = against(schema, &unadmitted.value)?;
+    // A refusal of a record the caller wrote lists each of its faults.
+    schema.listed(&unadmitted.value)?;
+    let references = schema.references(&unadmitted.value);
     Ok(Admitted {
         references,
         ..unadmitted

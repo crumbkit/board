@@ -161,6 +161,19 @@ as a refusal does. On stderr a warning writes each control character in its
 text as its escape, such as `\n` for a line feed, as a refusal does, so a
 key quoted from a record stays on the warning's one line.
 
+A warning of a record with several schema faults states the first and ends
+with how many more there are and the command that lists up to 8 in total,
+such as `(2 more faults; to list up to 8 in total, run "board get /jobs/a |
+board put /jobs/a --strict --json")`. The command prints only when the
+record's path holds nothing but ASCII letters and digits, `.`, `_`, `-` and
+`/`, and does not start with `-`, and only when the credential scan leaves
+the path and the command unchanged; otherwise the warning says in words to
+pass what `board get` prints for the record to `board put` at the same path
+with `--strict --json`. Through a mount, the command names the record by
+its path in the caller's board. The task the put files ends with the same
+advice. The command reads the stored record and saves nothing while a fault
+remains.
+
 A plugin call beside a missing or different copy of a schema the plugin
 ships runs and warns (`board::plugin::schema_missing`,
 `board::plugin::schema_differs`).

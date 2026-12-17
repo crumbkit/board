@@ -1165,7 +1165,7 @@ fn a_call_that_is_refused_keeps_its_warnings_and_one_that_answers_reports_them()
     let stderr = (refused.unwrap_err().refusal().stderr)
         .expect("a refused built-in call carries the stderr Board printed for it");
     assert!(
-        String::from_utf8(stderr)
+        String::from_utf8(stderr.into_vec())
             .unwrap()
             .contains("warning: board::mount::repo_missing")
     );

@@ -230,7 +230,7 @@ fn a_strict_put_refuses_a_task_with_a_field_it_does_not_name_naming_the_field_an
     assert_eq!(code, 1, "{document}");
     assert_eq!(document["code"], "board::record::invalid", "{document}");
     let message = document["message"].as_str().unwrap();
-    assert!(message.contains("'programme_id'"), "{message}");
+    assert!(message.contains(r#"drop "programme_id""#), "{message}");
     let (code, document) = put("/tasks/foreign.md", &open("Foreign", json!({})));
     assert_eq!(code, 0, "{document}");
 }

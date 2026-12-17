@@ -16,7 +16,7 @@ const TASK_V3: &str = include_str!("../../../../plugins/tasks/types/tasks/task/v
 fn planned(name: &str) -> String {
     format!(
         "warning: board::record::invalid: the record for /notes/{name} fails its schema at its \
-         root: \"title\" is a required property (task /tasks/board-record-invalid-demo-note-v1.md)\n"
+         root: add \"title\" (task /tasks/board-record-invalid-demo-note-v1.md)\n"
     )
 }
 
@@ -98,7 +98,7 @@ fn a_single_put_and_a_batch_put_warn_in_the_plans_words_and_no_warning_says_refu
     assert!(
         task.contains(
             "- `/notes/flour`: the record for /notes/flour fails its schema at its root: \
-             \"title\" is a required property"
+             add \"title\""
         ),
         "{task}"
     );
@@ -112,8 +112,7 @@ fn a_strict_put_keeps_the_refusals_words() {
     assert_eq!(refused.code, 1);
     assert!(
         text(&refused.stderr).starts_with(
-            "error: the record for /notes/flour fails its schema at its root: \"title\" is a \
-             required property\n"
+            "error: the record for /notes/flour fails its schema at its root: add \"title\"\n"
         ),
         "{}",
         text(&refused.stderr)
@@ -217,7 +216,8 @@ fn a_warning_shows_a_keys_control_characters_escaped_on_one_line_through_put_and
                     .as_str()
                     .unwrap_or_default()
                     .to_owned();
-                assert!(message.contains(key), "{document}");
+                // The fault quotes the key as Rust's debug format writes it.
+                assert!(message.contains(&format!("{key:?}")), "{document}");
             }
         }
     }

@@ -7,11 +7,12 @@ use std::fmt::Write as _;
 
 use board_model::{
     Code, Fields, LogicalPath, RecordType, escaped, frontmatter, frontmatter_prose,
-    render_frontmatter,
+    render_frontmatter, several_faults,
 };
 use board_tree::{Judged, Lock, Resolver, Working};
 use serde_json::{Map, Value, json};
 
+use super::refused::Said;
 use super::{Expect, Prepared, PutError, Refused, Removal, Schemas, credential};
 use crate::board::Board;
 use crate::put::Bulk;
@@ -51,6 +52,10 @@ pub struct Warning {
     /// the record by its path in the board that files the task, which
     /// differs from the caller's through a mount.
     pub(crate) listed: String,
+    /// How many schema faults the record has.
+    pub(crate) faults: usize,
+    /// The command [`Warning::listed`] gives to list them, if any.
+    pub(crate) listing: Option<String>,
 }
 
 impl Warning {
@@ -120,18 +125,6 @@ impl Refused {
 }
 
 impl PutError {
-    /// What a warning in place of this refusal says: the fault, with no
-    /// word that says the record was refused or cannot be written.
-    fn warning_text(&self) -> String {
-        match self {
-            Self::Record { path, refused } => {
-                format!("the record for {path}{}", super::refused::stated(refused))
-            }
-            Self::Nul { path, offset } => format!("{path} holds NUL at byte offset {offset}"),
-            _ => self.to_string(),
-        }
-    }
-
     /// Whether the class of this refusal warns (docs/architecture/errors.md).
     pub(crate) fn warns(&self) -> bool {
         match self {
@@ -219,34 +212,42 @@ impl Board {
         let Some(through) = &self.writing.through else {
             return Ok(self.warning(&error, record_type, None));
         };
-        let listed = error.warning_text();
+        // The task's command names the record as the caller's board reads it.
+        let listed = Said::of(&error, |path| through.mount.beneath(path).ok());
         Ok(self.warning(&through.shown(error), record_type, Some((through, listed))))
     }
 
     /// The warning in place of `error`, a refusal whose class warns, with
     /// each span gitleaks finds a credential in shown as `*`. A put through
-    /// a mount gives `through`, and the message its task lists.
+    /// a mount gives `through`, and the message its task lists. A command
+    /// the mask changes is said in words.
     fn warning(
         &self,
         error: &PutError,
         record_type: Option<RecordType>,
-        through: Option<(&ShownThrough, String)>,
+        through: Option<(&ShownThrough, Said)>,
     ) -> Warning {
         let task = task_path(error.code(), record_type.as_ref());
         let mut shown_task = task.map(|task| match &through {
             Some((through, _)) => through.beneath(&task),
             None => task.to_string(),
         });
-        let listed = through.map(|(_, listed)| listed);
+        let said = Said::of(error, |_| None);
+        let listed = through.map_or_else(|| Said::of(error, |_| None), |(_, listed)| listed);
+        let mut fields = error.fields();
+        // A warning states one fault, so its hint lists none.
+        fields.faults.clear();
         let mut warning = Warning {
             code: error.code(),
-            message: error.warning_text(),
+            message: said.with.clone(),
             refusal: error.to_string(),
-            fields: error.fields(),
+            fields,
             record_type,
             task: None,
             shown_task: None,
-            listed: listed.unwrap_or_else(|| error.warning_text()),
+            listed: listed.with.clone(),
+            faults: said.faults,
+            listing: listed.given.as_ref().map(|[_, listing]| listing.clone()),
         };
         // The task's path is named after the record's type, which may hold
         // a credential, so it is shown as every other text is.
@@ -259,6 +260,14 @@ impl Board {
                 each(task);
             }
         });
+        if said.hidden(&warning.message) || listed.hidden(&warning.listed) {
+            (warning.message, warning.listed) = (said.without, listed.without);
+            warning.listing = None;
+            self.redacting(&mut |each| {
+                each(&mut warning.message);
+                each(&mut warning.listed);
+            });
+        }
         warning.shown_task = shown_task;
         warning
     }
@@ -561,10 +570,14 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
         let mut text = render_frontmatter(&new_task(first), "");
         let _ = write!(text, "\n{LIST_START} `{}`.\n\n", first.code);
         text.push_str(&entries(listed, &BTreeSet::new(), "\n"));
-        let hint = first.code.hint(&Fields {
-            path: None,
-            ..first.fields.clone()
-        });
+        let hint = if first.faults > 1 {
+            several_faults(first.listing.as_deref().map(code_span).as_deref())
+        } else {
+            first.code.hint(&Fields {
+                path: None,
+                ..first.fields.clone()
+            })
+        };
         let _ = writeln!(text, "\n{LIST_FIX}{}. {LIST_CLOSE}", escaped(&hint));
         return Some(text);
     };

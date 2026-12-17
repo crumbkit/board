@@ -300,16 +300,30 @@ impl Printer {
         self.print(document, Ok(value))
     }
 
-    fn finish<T: Rows>(self, document: Document<T>, result: Result<T, Refused>) -> Output {
+    fn finish<T: Rows>(self, document: Document<T>, mut result: Result<T, Refused>) -> Output {
         let error = match &result {
             Ok(value) => first_code(value),
             Err(refused) => Some(refused.0.code.as_str().to_owned()),
         };
-        let after = match &result {
-            Err(refused) if !self.json() => text_only(&refused.0),
+        let mut lines = Vec::new();
+        let after = match &mut result {
+            Err(refused) if !self.json() => {
+                // Text prints a refusal of several lines as its first line,
+                // which crumbkit escapes as it escapes any message, then
+                // each line after it before the help.
+                if let Some(text) = refused.0.lines.take() {
+                    refused.0.message = text.first;
+                    lines = text.rest;
+                }
+                text_only(&refused.0)
+            }
             _ => Vec::new(),
         };
-        self.emit(document, result, error, after)
+        let mut output = self.emit(document, result, error, after);
+        if !lines.is_empty() {
+            output.stderr = with_lines(&output.stderr, &lines);
+        }
+        output
     }
 
     /// `result` of one of crumbkit's own commands, such as `commands list`,
@@ -350,6 +364,33 @@ impl Printer {
             error,
         }
     }
+}
+
+/// `stderr`, crumbkit's text of a refusal, with each of `lines` on a line
+/// of its own after its `error:` line, two spaces in, each escaped as
+/// [`board_model::escaped`] escapes a path, so no line holds a line break,
+/// a terminal control sequence or a format character.
+fn with_lines(stderr: &[u8], lines: &[String]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(stderr);
+    // The `error:` line starts the text or follows a line break; a warning
+    // before it is one line.
+    let start = if text.starts_with("error:") {
+        Some(0)
+    } else {
+        text.find("\nerror:").map(|at| at + 1)
+    };
+    let end = start
+        .and_then(|at| text[at..].find('\n').map(|end| at + end + 1))
+        .unwrap_or(text.len());
+    let mut out = text[..end].to_owned();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    for line in lines {
+        let _ = writeln!(out, "  {}", board_model::escaped(line));
+    }
+    out.push_str(&text[end..]);
+    out.into_bytes()
 }
 
 /// What a refusal's text adds after crumbkit's: each refused line of a

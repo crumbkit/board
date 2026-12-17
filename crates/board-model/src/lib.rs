@@ -24,11 +24,11 @@ mod typing;
 
 pub use crate::app::{BINARY_NAME, DISPLAY_NAME};
 pub use crate::attachment::{ATTACHMENT_TYPE, Attachment, Digest, media_type};
-pub use crate::code::Code;
+pub use crate::code::{Code, several_faults};
 pub use crate::conflict::{
     CONFLICT_TYPE, CONFLICTS_DIRECTORY, Conflict, ConflictKind, Side, Version,
 };
-pub use crate::fields::{Fields, Found, Known, Lined};
+pub use crate::fields::{Fields, Found, Known, Lined, SchemaFault};
 pub use crate::foreign::{
     BoardUri, FOREIGN, FOREIGN_TYPE, ForeignError, ForeignRecord, UriError, foreign_path,
     foreign_schema, slug,
@@ -55,7 +55,7 @@ pub use crate::record::{
     RESERVED_NAMESPACES, RecordType, RecordTypeError, Role, TYPES_DIRECTORY, classify,
     is_config_type, is_json_file,
 };
-pub use crate::refusal::{Refusal, RefusalCode};
+pub use crate::refusal::{Lines, Refusal, RefusalCode};
 pub use crate::repo::{
     IdentityError, MAX_REMOTE_SEGMENT_BYTES, REPO_TYPE, REPOSITORIES, REPOSITORY_TYPE, Remote,
     Repo, RepositoryError, RepositoryRecord, URI_SCHEME, github_remote, origin_identity,
