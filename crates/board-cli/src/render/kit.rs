@@ -7,7 +7,7 @@ use board_model::{Refusal, RefusalCode};
 use crumbkit::help::Help;
 use crumbkit::tool::{Failures, Output as Printing, RefusalContext};
 use crumbkit::{
-    Batch, Call, Code, Document, Failure, Field, FieldValue, Line, Listing, Problem, Prose,
+    Batch, Call, Code, Document, Failure, Field, FieldValue, Line, Lines, Listing, Problem, Prose,
     Recovery, Row, Rows, Sink, Spelling, Tool, codes,
 };
 use schemars::JsonSchema;
@@ -194,24 +194,24 @@ pub(crate) fn warning_line(text: &str) -> String {
 
 /// A result that carries crumbkit's note.
 pub(crate) trait Noted: Rows {
-    fn noted(self, text: String) -> Self;
+    fn noted(self, lines: Lines) -> Self;
 }
 
 impl<R: Row> Noted for Listing<R, Said> {
-    fn noted(self, text: String) -> Self {
-        self.note(text)
+    fn noted(self, lines: Lines) -> Self {
+        self.note(lines)
     }
 }
 
 impl Noted for Prose<Said, Refused> {
-    fn noted(self, text: String) -> Self {
-        self.note(text)
+    fn noted(self, lines: Lines) -> Self {
+        self.note(lines)
     }
 }
 
 impl<R: Row> Noted for Batch<R, Refused> {
-    fn noted(self, text: String) -> Self {
-        self.note(text)
+    fn noted(self, lines: Lines) -> Self {
+        self.note(lines)
     }
 }
 
@@ -295,7 +295,7 @@ impl Printer {
         let value = if lines.is_empty() {
             value
         } else {
-            value.noted(lines.join("\n"))
+            value.noted(Lines::new(lines))
         };
         self.print(document, Ok(value))
     }
