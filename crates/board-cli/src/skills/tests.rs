@@ -387,9 +387,20 @@ fn a_failed_move_names_the_backup_it_could_not_move_back_and_one_moved_back_name
 
 #[test]
 fn a_hint_quotes_a_directory_a_shell_would_split() {
-    assert_eq!(quote(Path::new("skills")), "skills");
-    assert_eq!(quote(Path::new("my skills")), "'my skills'");
-    assert_eq!(quote(Path::new("it's")), r"'it'\''s'");
+    let hint = |dir: &str| {
+        let error = SkillsError::NotBoard {
+            folders: vec!["a".to_owned()],
+        };
+        error.refusal(Path::new(dir)).hint.unwrap()
+    };
+    assert!(hint("skills").contains("`board skills install --dir=skills --force`"));
+    assert!(hint("my skills").contains("`board skills install --dir='my skills' --force`"));
+    assert!(hint("it's").contains(r"`board skills install --dir='it'\''s' --force`"));
+    let unshown = hint("a\nb");
+    assert!(
+        !unshown.contains("--dir=") && unshown.contains("the same `--dir`"),
+        "{unshown}"
+    );
 }
 
 /// Board folders for `one`, of plugin `a`, and `three`, of plugin `b`,

@@ -3,6 +3,10 @@
 //! `programs` struct each run sets beside them. Each one
 //! reaches the run's [`Bridge`]; a builtin that the reach check refuses ends
 //! the run before it asks the host or queues anything.
+#![expect(
+    clippy::unnecessary_wraps,
+    reason = "starlark_module needs each builtin to return a Result, and `board.quote` cannot fail"
+)]
 
 use serde_json::{Value as Json, json};
 use starlark::collections::SmallMap;
@@ -286,6 +290,20 @@ fn board(builder: &mut GlobalsBuilder) {
         let pair = answered(bridge, bridge.ask(ask)?)?;
         let (out, error) = (frozen(eval, &pair[0]), frozen(eval, &pair[1]));
         Ok(eval.heap().alloc((out, error)))
+    }
+
+    /// `text` as sh, bash, zsh and fish each read it back as one word, to
+    /// put in a command that a hint or a brief prints, or `None` when `text`
+    /// holds a control or format character, which Board prints as its
+    /// escape, so a command that held it would not run as printed, or a
+    /// backtick, which would end the code span around the command. A quoted
+    /// part joins the text beside it into one word, as in
+    /// `'/changes/a b'/plan.md`.
+    fn quote(#[starlark(require = pos)] text: &str) -> starlark::Result<NoneOr<String>> {
+        Ok(match board_model::command::word(text) {
+            Some(word) => NoneOr::Other(word.into_owned()),
+            None => NoneOr::None,
+        })
     }
 
     /// The clock pinned when the call started: `now`, `utc_offset`,

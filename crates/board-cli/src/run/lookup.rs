@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use board_model::command::word;
 use board_model::{Code, LogicalPath, Refusal};
 use board_ops::{Absent, At, Board, GetReport, MAX_LIMIT, ReadError};
 
@@ -92,9 +93,11 @@ fn folder(
     };
     let total = report.listed.len();
     let cut = (page.limit().filter(|&shown| shown < total)).map_or_default(|shown| {
-        format!(
-            "; it shows {shown} of its {total} entries, and `board ls {path} --all` lists every one"
-        )
+        let all = word(path.as_str()).map_or_else(
+            || "`board ls --all` of the folder".to_owned(),
+            |path| format!("`board ls {path} --all`"),
+        );
+        format!("; it shows {shown} of its {total} entries, and {all} lists every one")
     });
     let note = format!("note: {path} is a folder, so get lists it as ls does{cut}\n");
     let mut output = render::ls(printer, &report, &page);

@@ -770,15 +770,20 @@ pub(crate) fn file_path(
         return read(prefix, given, name);
     };
     let message = format!("{name}'s path {} ends in /, which names a folder", given.0);
-    let hint = if name == "rm" {
-        format!(
+    let named = if name == "rm" { folder } else { &given.0 };
+    let hint = match (name, board_model::command::word(named)) {
+        ("rm", Some(folder)) => format!(
             "leave out the slash to remove a file, or run `board rm -r {folder}` to remove a folder"
-        )
-    } else {
-        format!(
-            "use `--new {}` to add a record in it, or leave out the slash to write a file",
-            given.0
-        )
+        ),
+        ("rm", None) => {
+            "leave out the slash to remove a file, or run board rm with -r and the folder to remove it".to_owned()
+        }
+        (_, Some(given)) => {
+            format!("use `--new {given}` to add a record in it, or leave out the slash to write a file")
+        }
+        (_, None) => {
+            "give the folder to --new to add a record in it, or leave out the slash to write a file".to_owned()
+        }
     };
     Err(Box::new(plain(Code::CliUsage, &message).with_hint(hint)))
 }

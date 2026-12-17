@@ -1,12 +1,14 @@
 //! The commands that read stdin: `put` and `call`.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::Path;
 
+use board_model::command::word;
 use board_model::{Code, LogicalPath, MAX_RECORD_BYTES, PluginName, Refusal, Role};
 use board_ops::agent::AGENT_VARIABLE;
-use board_ops::{Board, CallFailed, Expect, KnownBoards, quoted};
+use board_ops::{Board, CallFailed, Expect, KnownBoards};
 use board_plugin::{CallError, Target};
 use serde_json::{Map, Value};
 
@@ -306,9 +308,11 @@ fn elsewhere(
     };
     let (home, cache) = (context.home.as_deref(), context.cache.as_deref());
     let roots = board_ops::enabling(known, opened, start, plugin, home, cache);
+    // A directory that cannot print as one word leaves out the hint.
     let named: Vec<String> = (roots.iter())
-        .map(|root| quoted(&root.display().to_string()))
-        .collect();
+        .map(|root| word(&root.display().to_string()).map(Cow::into_owned))
+        .collect::<Option<_>>()?;
+    let opened_word = word(&opened.display().to_string())?.into_owned();
     let commands: Vec<String> = (named.iter())
         .map(|root| format!("`board --board {root} call {plugin}.{capability}`"))
         .collect();
@@ -326,7 +330,7 @@ fn elsewhere(
     );
     Some(format!(
         "the board at {}, whose own tree holds this directory, does not enable {plugin}, but {boards} mount{s} this repository and enable{s} it; run {run} with {input}",
-        quoted(&opened.display().to_string()),
+        opened_word,
         s = if roots.len() == 1 { "s" } else { "" },
     ))
 }

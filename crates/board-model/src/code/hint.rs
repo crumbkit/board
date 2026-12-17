@@ -1,6 +1,7 @@
 //! What to try next after each code (STANDARDS.md 25). The generic match
 //! has no wildcard, so a new code does not compile until it has a hint.
 
+use crate::command::word;
 use crate::{Code, Fields, Found, Known, LogicalPath, MAX_SYMLINKS};
 
 mod mounted;
@@ -47,20 +48,22 @@ pub fn several_faults(listing: Option<&str>) -> String {
 /// listing.
 fn not_found(fields: &Fields) -> Option<String> {
     let ancestor = fields.ancestor.as_ref()?;
+    let ls = word(ancestor.as_str())?;
     Some(if fields.nearest.is_empty() {
-        format!("run `board ls {ancestor}` to see what is there; paths leave out `.json`")
+        format!("run `board ls {ls}` to see what is there; paths leave out `.json`")
     } else {
         format!(
-            "nearest entries in {ancestor}: {}; run `board ls {ancestor}` for all",
+            "nearest entries in {ancestor}: {}; run `board ls {ls}` for all",
             fields.nearest.join(", ")
         )
     })
 }
 
-/// The hint for a mount at `path` that `board mount update` can mend.
-fn updating(code: Code, path: &LogicalPath) -> String {
-    let update = format!("`board mount update {path}`");
-    match code {
+/// The hint for a mount at `path` that `board mount update` can mend, or
+/// `None` when the path cannot print as one word.
+fn updating(code: Code, path: &LogicalPath) -> Option<String> {
+    let update = format!("`board mount update {}`", word(path.as_str())?);
+    Some(match code {
         Code::MountCommitMissing => {
             format!("fetch the commit into the mounted repository, or run {update}")
         }
@@ -73,7 +76,7 @@ fn updating(code: Code, path: &LogicalPath) -> String {
         _ => format!(
             "write in the mounted repository and run {update}; a put writes through one mount whose board commits its puts and whose HEAD is on the branch the mount follows"
         ),
-    }
+    })
 }
 
 /// The hint for `code` with the values in `fields`, when it names one and
@@ -83,6 +86,9 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         return Some(hint);
     }
     let path = fields.path.as_ref();
+    // The path as one word of a command, which fails the hint over to the
+    // generic one when it cannot be.
+    let quoted = || word(path?.as_str());
     let pointer = fields
         .pointer
         .as_ref()
@@ -90,7 +96,7 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
     Some(match code {
         Code::JsonMergeConflict => format!(
             "resolve the git merge conflict in the file, then run `board check {}`",
-            path?
+            quoted()?
         ),
         Code::RecordUnknownType => format!(
             "add the type's schema at `{}`, or fix `$type`",
@@ -116,23 +122,26 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
                 pointer?
             ),
         },
-        Code::RmDirectory | Code::RmReferenced => removing(code, path?),
+        Code::RmDirectory | Code::RmReferenced => removing(code, path?)?,
         Code::RecordNotARecord => format!(
             "only a record is put without `--file`, and nothing is put beneath a file; `board ls {}` shows what is there",
-            path?
+            quoted()?
         ),
         Code::PutNotAFolder => format!(
             "add the trailing slash: `board put --new {}/`",
-            path?.as_str().trim_end_matches('/')
+            word(path?.as_str().trim_end_matches('/'))?
         ),
         Code::PutNameTaken => format!(
             "run the put again, which draws new names; `board ls {}` lists the names taken",
-            path?
+            quoted()?
         ),
-        Code::PutFolderUnfilled => format!("add `--var {}=<value>`", fields.var.as_ref()?),
+        Code::PutFolderUnfilled => format!(
+            "add `--var={}=<value>`",
+            word(fields.var.as_ref()?)?
+        ),
         Code::PutVarUnused => format!(
-            "drop `--var {}`; the message names the folder's placeholders",
-            fields.var.as_ref()?
+            "drop `--var={}`; the message names the folder's placeholders",
+            word(fields.var.as_ref()?)?
         ),
         Code::RefMalformed => format!(
             "change the reference at `{}` to a logical path that starts with `/`, such as `/projects/p`",
@@ -150,24 +159,18 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         Code::PathNotFound => not_found(fields)?,
         Code::RefDangling => dangling(fields)?,
         Code::RefUnreadable => format!(
-            "the record is not known to be broken; Board could not read {}, which it references; run `board check {0}`, whose hint says how to make it readable, then check the record again; do not delete the record",
-            path?
+            "the record is not known to be broken; Board could not read {}, which it references; run `board check {}`, whose hint says how to make it readable, then check the record again; do not delete the record",
+            path?,
+            quoted()?
         ),
         Code::SymlinkOutside | Code::SymlinkLoop | Code::SymlinkDangling => symlink(code, fields)?,
         Code::MountCommitMissing
         | Code::PutThroughMount
         | Code::MountNotAncestor
-        | Code::MountStale => updating(code, path?),
+        | Code::MountStale => updating(code, path?)?,
         Code::PutInvalid | Code::PutStale if !fields.refusals.is_empty() => BATCH.to_owned(),
-        Code::PutStale => match (path?, fields.found?) {
-            (path, Found::Blob(blob)) => format!(
-                "read the record again with `board get {path}`, reapply your change, and put it with `board put {path} --expect {blob}`"
-            ),
-            (path, Found::Nothing) => format!(
-                "nothing is at {path}; put it as a new file with `board put {path} --expect none`"
-            ),
-        },
-        Code::AttachmentMissing | Code::AttachmentMismatch => reattach(path?),
+        Code::PutStale => stale(path?, fields.found?)?,
+        Code::AttachmentMissing | Code::AttachmentMismatch => reattach(&quoted()?),
         Code::PluginNotEnabled
         | Code::PluginSchemaDiffers
         | Code::PluginSchemaNewer
@@ -177,6 +180,20 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         | Code::PluginBadInput => plugin(code, fields)?,
         Code::QueryInvalid => query(fields.known.as_ref()?),
         _ => return at_offset(code, fields),
+    })
+}
+
+/// What to do about a put of `path` that found `found` where it expected
+/// another blob, or `None` when the path cannot print as one word.
+fn stale(path: &LogicalPath, found: Found) -> Option<String> {
+    let quoted = word(path.as_str())?;
+    Some(match found {
+        Found::Blob(blob) => format!(
+            "read the record again with `board get {quoted}`, reapply your change, and put it with `board put {quoted} --expect {blob}`"
+        ),
+        Found::Nothing => format!(
+            "nothing is at {path}; put it as a new file with `board put {quoted} --expect none`"
+        ),
     })
 }
 
@@ -193,7 +210,7 @@ fn at_offset(code: Code, fields: &Fields) -> Option<String> {
 
 /// What to do about an attachment at `path` whose bytes the store has lost
 /// or altered.
-fn reattach(path: &LogicalPath) -> String {
+fn reattach(path: &str) -> String {
     format!(
         "put the file again with `board put {path} --file`, which uploads it under its digest and rewrites the record"
     )
@@ -203,17 +220,18 @@ fn reattach(path: &LogicalPath) -> String {
 /// leads nowhere, or, without a pointer, a link at `path` that does.
 fn dangling(fields: &Fields) -> Option<String> {
     let path = fields.path.as_ref()?;
+    let quoted = word(path.as_str())?;
     let pointer = fields
         .pointer
         .as_ref()
         .filter(|pointer| !pointer.is_empty());
     Some(match pointer {
         Some(pointer) => format!(
-            "create what the reference at `{pointer}` names, or change the reference; `board refs {path}` lists its references"
+            "create what the reference at `{pointer}` names, or change the reference; `board refs {quoted}` lists its references"
         ),
         None => format!(
             "create the file the link at {path} names, or change the link's `path`; `board ls {}` shows the link",
-            path.parent()
+            word(path.parent().as_str())?
         ),
     })
 }

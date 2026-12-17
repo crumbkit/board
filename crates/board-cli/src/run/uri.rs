@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use board_model::command::word;
 use board_model::{Code, Refusal, URI_SCHEME};
 
 use super::history::Logging;
@@ -98,10 +99,14 @@ pub(super) fn behind(refusal: Refusal, clone: Option<&Path>) -> Refusal {
         return refusal;
     };
     let hint = refusal.hint.clone().unwrap_or_default();
+    let shown = clone.display().to_string();
+    let sync = word(&shown).map_or_else(
+        || "`board sync --no-push` in the clone".to_owned(),
+        |clone| format!("`board -C {clone} sync --no-push`"),
+    );
     let hint = format!(
-        "{hint}; the clone at {} may be behind its remote, so run `board -C {} sync --no-push` and try again",
-        clone.display(),
-        clone.display()
+        "{hint}; the clone at {} may be behind its remote, so run {sync} and try again",
+        board_model::escaped(&shown)
     );
     refusal.with_hint(hint)
 }

@@ -243,9 +243,13 @@ fn resolve(
         );
         let next = capability
             .filter(|word| !word.starts_with('-'))
+            .and_then(|capability| {
+                board_model::command::word(&format!("{plugin}.{capability}"))
+                    .map(std::borrow::Cow::into_owned)
+            })
             .map_or_else(
                 || "`board plugin list` lists the plugins".to_owned(),
-                |capability| format!("run `board call {plugin}.{capability}`"),
+                |call| format!("run `board call {call}`"),
             );
         let hint = format!("{next}; change or remove `alias` in one plugin's plugin.json");
         let fields = Fields {

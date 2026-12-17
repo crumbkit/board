@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { crossing, resumeLine } from '../hooks/register'
+import { crossing, resumeLine, shellWord } from '../hooks/register'
+import { quoted as words } from './words'
 
 // These prove when a session is told to hand off, what the other sessions on
 // the account are told, and which resume lines are shown. The disk is stood
@@ -279,6 +280,22 @@ test('a trigger with no reset time stops telling sessions five hours after it wa
 test('a directory with a space is quoted in the resume line', () => {
   expect(resumeLine('s1', "/work/it's here")).toBe("cd '/work/it'\\''s here' && claude --resume s1")
   expect(resumeLine('s1', '/work/a')).toBe('cd /work/a && claude --resume s1')
+})
+
+// words.ts is shared with Board's Rust tests, which check each quoted word
+// against Board's own quoting and read it back through sh, bash, zsh and fish.
+test('each directory in the resume line is quoted as one word as Board quotes it', () => {
+  for (const [text, quoted] of words) {
+    expect(shellWord(text)).toBe(quoted)
+    expect(resumeLine('s1', text)).toBe(`cd ${quoted} && claude --resume s1`)
+  }
+})
+
+test('a directory with a line feed, a format character or a backtick leaves out the cd and says where to run the line', () => {
+  for (const text of ['/work/a\nb', '/work/a\u202eb', '/work/a\u2028b', '/work/a`b']) {
+    expect(shellWord(text)).toBe(undefined)
+    expect(resumeLine('s1', text)).toBe("claude --resume s1  # in the session's directory")
+  }
 })
 
 test('a session is told again for a later window after it handed off, and its new line replaces the old one', async ($, on) => {

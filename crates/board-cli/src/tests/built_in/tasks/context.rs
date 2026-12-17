@@ -176,7 +176,7 @@ fn a_projects_folder_without_its_record_is_refused_with_the_command_that_writes_
     tasks.write("projects/shed/notes/roof.md", "The roof leaks.\n");
     own(&tasks, "Dig", GARDEN);
     let before = git(&clone, &["rev-parse", "HEAD"]);
-    let new = "board projects new --name shed --title '<title>'";
+    let new = "board projects new --name=shed --title '<title>'";
     for context in ["/projects/shed", "/projects/shed.md"] {
         let own_tree = ["--repo", "/", "--reason", "a test"];
         for place in [&own_tree[..], &[]] {

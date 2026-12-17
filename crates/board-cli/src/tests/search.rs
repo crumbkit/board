@@ -171,7 +171,7 @@ fn a_page_cut_at_its_limit_names_the_next_cursor_and_after_it_the_rest_follow() 
         &["search", "budget", "--limit", "2"],
     );
     let shown = text(&text_page.stdout);
-    let wanted = format!("next page: board search 'budget' --after {next} --limit 2\n");
+    let wanted = format!("next page: board search budget --after {next} --limit 2\n");
     assert!(shown.ends_with(&wanted), "{shown}");
 }
 
@@ -188,7 +188,7 @@ fn the_next_page_command_leaves_out_the_default_limit() {
     let shown = text(&output.stdout);
     let last = shown.lines().last().unwrap();
     assert!(
-        last.starts_with("next page: board search 'budget' --after "),
+        last.starts_with("next page: board search budget --after "),
         "{shown}"
     );
     assert!(!last.contains("--limit"), "{last}");

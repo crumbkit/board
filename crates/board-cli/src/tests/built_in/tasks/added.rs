@@ -508,3 +508,27 @@ fn a_task_added_to_a_mount_writes_nothing_in_the_calling_board_and_stands_for_is
     assert!(!work.join("tasks/stand-in.md").exists());
     assert!(!tasks.board.workdir().join("tasks/stand-in.md").exists());
 }
+
+/// Each title and context the hint's commands hold reaches `board` as one
+/// word in sh, bash, zsh and fish.
+#[cfg(unix)]
+#[test]
+fn each_title_in_a_hints_command_reads_back_as_one_word_in_every_shell() {
+    use crate::tests::shells::{PLAIN, VALUES, assert_one_word};
+    let tasks = Tasks::new();
+    tasks.mounted();
+    let outside = tasks.outside.path();
+    let hinted = |title: &str| {
+        let stdin = json!({"title": title, "context": [GARDEN], "repo": "/"}).to_string();
+        let refused = tasks.call_with("add", &[], 0, outside, &stdin).unwrap_err();
+        assert_eq!(refused["code"], "tasks::repo::reason_needed");
+        printed(&refused)
+    };
+    let twins = hinted(PLAIN);
+    assert_eq!(twins.len(), 2, "{twins:?}");
+    for value in VALUES {
+        for (command, twin) in hinted(value).iter().zip(&twins) {
+            assert_one_word(command, twin, value);
+        }
+    }
+}

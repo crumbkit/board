@@ -90,9 +90,14 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.partition == 1 }}
       # boundary.check runs ripgrep, and its tests need it on PATH.
       - run: bin/install-rg
+      # The tests that read a printed command back through sh, bash, zsh and
+      # fish run in whichever shard the hash puts them, so each shard installs
+      # zsh and fish, and BOARD_EVERY_SHELL fails a test whose shell is missing.
+      - run: sudo apt-get install --yes --no-install-recommends zsh fish
       - run: bin/test rust --partition "hash:${PARTITION}/6"
         env:
           PARTITION: ${{ matrix.partition }}
+          BOARD_EVERY_SHELL: "1"
 
   # The repository's ruleset requires the checks test (1/3) to test (3/3), so
   # these three gates keep those names whatever the shard count. Each reports

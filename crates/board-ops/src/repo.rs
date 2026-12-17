@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use board_model::command::word;
 use board_model::{
     Code, Fields, IdentityError, LogicalPath, Refusal, Remote, RepositoryRecord, canonical_json,
     origin_identity, repo_identity,
@@ -147,10 +148,15 @@ impl RepoError {
 
     pub fn refusal(&self) -> Refusal {
         match self {
-            Self::Occupied { path, .. } => Refusal::new(self.code(), self, &Fields::default())
-                .with_hint(format!(
-                    "look at the file with `board get {path}`; if it is not needed, remove it with `board rm {path}` and run repo add again"
-                )),
+            Self::Occupied { path, .. } => {
+                let refusal = Refusal::new(self.code(), self, &Fields::default());
+                match word(path.as_str()) {
+                    Some(path) => refusal.with_hint(format!(
+                        "look at the file with `board get {path}`; if it is not needed, remove it with `board rm {path}` and run repo add again"
+                    )),
+                    None => refusal,
+                }
+            }
             Self::Read(error) => error.refusal("repo add"),
             Self::Put(error) => error.refusal(),
             Self::Outside { .. } => Refusal::new(self.code(), self, &Fields::default()).with_hint(

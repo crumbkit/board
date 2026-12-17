@@ -10,24 +10,17 @@ load("write.star", "in_repo", "joined", "local_ref", "parented", "written")
 # How many names a new task tries, `<slug>.md`, then `<slug>-2.md` and on.
 NAMES = 10
 
-SAFE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@%+=:,./-_"
-
-def quote(text):
-    """`text` quoted for a POSIX shell."""
-    if text != "" and all([c in SAFE for c in text.elems()]):
-        return text
-    return "'%s'" % text.replace("'", "'\"'\"'")
-
 def command(input, repo):
     """The command that adds the task to `repo` from any directory. The
     title is given with `=`, so one that starts with `-` is no flag."""
     root = board.context()["root"]
-    context = "".join([" --context " + quote(each) for each in input.get("context") or ["<record>"]])
+    contexts = input.get("context")
+    context = "".join([" --context " + (board.quote(each) or "<record>") for each in contexts]) if contexts else " --context <record>"
     return "`%s tasks add --title=%s%s --repo %s%s`" % (
-        "board -C %s" % quote(root) if root != None else "board",
-        quote(input["title"]),
+        "board -C %s" % (board.quote(root) or "<dir>") if root != None else "board",
+        board.quote(input["title"]) or "<title>",
         context,
-        repo,
+        board.quote(repo) or "<repo>",
         " --reason '<why it belongs with this board>'" if repo == "/" else "",
     )
 
@@ -120,7 +113,7 @@ def about(input, path, root, remote):
     """One sentence that says which repo holds the new task, and why."""
     reason = (input.get("reason") or "").strip().rstrip(".")
     if root != "/":
-        return "Wrote %s to %s. `board tasks sync --repo %s` pushes it." % (path, root, root)
+        return "Wrote %s to %s. `board tasks sync --repo %s` pushes it." % (path, root, board.quote(root) or "<repo>")
     why = ""
     if input.get("repo") == None:
         why = ", because %s and the board lists no personal notes repo" % (

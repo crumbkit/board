@@ -97,6 +97,9 @@
   first, whose fix the second could refuse. Two faults whose fix sentences
   print alike, such as long lists that differ only in values the sentence
   leaves out, are still counted once.
+
+- Suggested commands quote each value, so a path with a space or a quote
+  pastes as one word. Plugins quote with the new `board.quote`.
 - A schema refusal of a record or an input the caller wrote lists every
   fault, up to 8 in pointer order, each on its own line with the sentence
   that says how to fix it: the property to drop and the ones the type

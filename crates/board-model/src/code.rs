@@ -321,7 +321,7 @@ mod tests {
         };
         assert_eq!(
             Code::PutFolderUnfilled.hint(&fields),
-            "add `--var suite=<value>`"
+            "add `--var=suite=<value>`"
         );
     }
 

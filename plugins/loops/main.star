@@ -158,7 +158,7 @@ def show(input):
         refuse(
             "loops::show::unreadable",
             "the loop at %s cannot be read: %s" % (path, record["degraded"] or "a field is not text"),
-            "`board check %s` says what is wrong with it" % path,
+            "`board check %s` says what is wrong with it" % (board.quote(path) or "<path>"),
             fields = {"path": path, "code": record["degraded"]},
         )
     return dict(
@@ -207,7 +207,7 @@ def _versions(path, current):
         refuse(
             "loops::check::history_unread",
             "the history of %s could not be read: %s" % (path, err["message"]),
-            "run `board log %s` to see why" % path,
+            "run `board log %s` to see why" % (board.quote(path) or "<path>"),
             fields = {"path": path, "code": err["code"]},
         )
     report = json.decode(out["stdout"], default = None)
@@ -219,7 +219,7 @@ def _versions(path, current):
         refuse(
             "loops::check::history_unread",
             "the history of %s could not be read: %s" % (path, report.get("message") or out["stderr"]),
-            "run `board log %s` to see why" % path,
+            "run `board log %s` to see why" % (board.quote(path) or "<path>"),
             fields = {"path": path, "code": report.get("code")},
         )
     for row in report.get("data") or []:
@@ -253,7 +253,7 @@ def _unknown_revisions(held):
             refuse(
                 "loops::check::history_cut_short",
                 "board log stopped before the start of the history of %s, so the loops check cannot tell whether the loop blob %s that %s names is a version of it" % (loop, blob, run["path"]),
-                "run `board log %s` to see where its walk stopped" % loop,
+                "run `board log %s` to see where its walk stopped" % (board.quote(loop) or "<loop>"),
                 fields = {"loop": loop, "run": run["path"], "loop_blob": blob},
             )
         found.append({
@@ -261,7 +261,7 @@ def _unknown_revisions(held):
             "code": "loops::run::unknown_revision",
             "says": "%s names the loop blob %s, which is not any version of %s" % (run["path"], blob, loop),
             "message": "%s names the loop blob %s, which is no version of %s" % (run["path"], blob, loop),
-            "hint": "set the run's loop_blob to the blob that `board loops show %s` gives" % loop,
+            "hint": "set the run's loop_blob to the blob that `board loops show %s` gives" % (board.quote(loop) or "<loop>"),
         })
     return found
 

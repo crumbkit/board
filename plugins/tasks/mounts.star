@@ -81,15 +81,16 @@ def single(found, lost):
 def help(at, each):
     """The command that makes the mount `at` readable."""
     inside = each["board"] not in ("/", None)
+    quoted = board.quote(at) or "<mount>"
     where = " in the board mounted at %s" % each["board"] if inside else ""
     if each["body"] != None:
-        return "run `board tasks sync%s`%s, which fetches the commit that the mount names" % ("" if inside else " --repo " + at, where)
+        return "run `board tasks sync%s`%s, which fetches the commit that the mount names" % ("" if inside else " --repo " + quoted, where)
     if each["clone"] != None:
         return "run `board sync` in its clone %s, which fetches the commit that the mount names" % each["clone"]
     if each["code"] == GONE:
         mount = at[len(each["board"]):] if inside else at
-        return "clone its repository to %s and run `board tasks sync`%s, or remove the mount with `board rm %s`%s" % (each["repo"], where, mount, where)
-    return "run `board check %s` to see what is wrong" % at
+        return "clone its repository to %s and run `board tasks sync`%s, or remove the mount with `board rm %s`%s" % (each["repo"], where, board.quote(mount) or "<mount>", where)
+    return "run `board check %s` to see what is wrong" % quoted
 
 def suits(repo, remote):
     """Whether a listing for the caller's `remote` reads `repo`: every repo

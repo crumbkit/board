@@ -87,7 +87,7 @@ def located(path):
     refuse(
         "tasks::path::not_located",
         "Board cannot say which repository holds %s: %s" % (path, err["message"] if err != None else out["stderr"]),
-        "run `board get %s` to see why" % path,
+        "run `board get %s` to see why" % (board.quote(path) or "<path>"),
         fields = {"path": path, "code": err["code"] if err != None else None},
     )
 
@@ -197,6 +197,6 @@ def refuse_invalid(at, code):
     refuse(
         "tasks::repo::invalid_record",
         "%s is not a valid %s record (%s), so no call can route by remote" % (path, REPO, code),
-        "run `board -C <%s> plugin enable tasks` so it holds the schema, fix the record, then `board mount update %s`" % (clone, at),
+        "run `board -C <%s> plugin enable tasks` so it holds the schema, fix the record, then `board mount update %s`" % (clone, board.quote(at) or "<mount>"),
         fields = {"path": path, "code": code},
     )

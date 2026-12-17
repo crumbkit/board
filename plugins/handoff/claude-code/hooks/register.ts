@@ -47,10 +47,25 @@ export function crossings(reading: Reading, limits: Limits): Crossing[] {
 /** The first crossing of a measurement, if any. */
 export const crossing = (reading: Reading, limits: Limits): Crossing | undefined => crossings(reading, limits)[0]
 
-/** The line that resumes a session: its directory and id, then its own handoff line when it wrote one. */
+/**
+ * `text` as sh, bash, zsh and fish each read it back as one word, or undefined when it holds a control or format
+ * character or U+2028 or U+2029, which a terminal would not show as typed, or a backtick, which would end a Markdown
+ * code span around the line early. It quotes as Board's `command::word`
+ * does: bare when it holds only ASCII letters, digits and `-_./:,=+@%` and starts with neither `=` nor `%`, else
+ * between single quotes with each `'` and `\` outside them as `\'` and `\\`.
+ */
+export function shellWord(text: string): string | undefined {
+  if (/[\p{Cc}\p{Cf}\u2028\u2029`]/u.test(text)) return undefined
+  if (text === '') return "''"
+  if (/^[\w@%+=:,./-]+$/.test(text) && !/^[=%]/.test(text)) return text
+  return text.split(/(['\\])/).map(part => (part === "'" || part === '\\' ? `\\${part}` : part === '' ? '' : `'${part}'`)).join('')
+}
+
+/** The line that resumes a session: its directory and id, then its own handoff line when it wrote one. A directory that cannot print as one word leaves out the `cd`, and the comment says where to run it. */
 export function resumeLine(id: string, cwd: string, handoff?: string): string {
-  const dir = /^[\w@%+=:,./-]+$/.test(cwd) ? cwd : `'${cwd.replace(/'/g, "'\\''")}'`
-  return `cd ${dir} && claude --resume ${id}${handoff === undefined ? '' : `  # ${handoff}`}`
+  const dir = shellWord(cwd)
+  const resume = dir === undefined ? `claude --resume ${id}  # in the session's directory` : `cd ${dir} && claude --resume ${id}`
+  return `${resume}${handoff === undefined ? '' : `  # ${handoff}`}`
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')

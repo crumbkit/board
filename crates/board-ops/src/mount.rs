@@ -5,8 +5,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use board_model::command::{operand, word};
 use board_model::{
-    BINARY_NAME, Code, Fields, Found, LogicalPath, Mount, ObjectId, Pointer, Refusal,
+    BINARY_NAME, Code, Fields, Found, LogicalPath, Mount, ObjectId, POINTER_TYPE, Pointer, Refusal,
 };
 use board_tree::{LOCK_WAIT, Lock, Pin, PinError, Target, WriteError, lexical};
 
@@ -211,17 +212,6 @@ fn pointing(pointer: &Pointer) -> String {
     }
 }
 
-/// `word` as a shell reads it back: as it is when it holds only characters
-/// a shell leaves alone, else in single quotes, so `~/` stays unexpanded.
-pub fn quoted(word: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+,:@=".contains(c);
-    if word.chars().all(plain) {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', r"'\''"))
-    }
-}
-
 /// A mount update that wrote nothing, or, for a put's `head_moved`, wrote
 /// but did not commit.
 #[derive(Debug, thiserror::Error)]
@@ -284,6 +274,12 @@ impl MountError {
             },
         };
         let refusal = Refusal::new(self.code(), self, &fields);
+        // A hint below names its command only when each value prints as one
+        // word; otherwise the refusal keeps its code's hint.
+        let hinted = |hint: Option<String>| match hint {
+            Some(hint) => refusal.clone().with_hint(hint),
+            None => refusal.clone(),
+        };
         match self {
             Self::Put(error) if error.code() == Code::PutCredential => refusal.with_hint(
                 "remove the credential from the mount's path or the repository's directory, and run mount add again",
@@ -295,13 +291,16 @@ impl MountError {
                 PutError::Stale {
                     path,
                     found: Some(blob),
-                } => refusal.with_hint(format!(
+                } => hinted(word(path.as_str()).map(|path| format!(
                     "mount at another path, or move the record aside and run mount add again: copy it and, once the copy succeeds, remove it with `board get {path} | board put <new path> --expect none && board rm {path} --expect {blob}`"
-                )),
-                PutError::Write(WriteError::Degraded { path, .. }) => refusal.with_hint(format!(
-                    "mount at another path, or clear {path} and run mount add again: `board ls {}` shows what already has its name, and `board rm -r {path}` removes a directory, since no command moves one",
-                    path.parent()
-                )),
+                ))),
+                PutError::Write(WriteError::Degraded { path, .. }) => {
+                    hinted(word(path.as_str()).zip(word(path.parent().as_str())).map(
+                        |(quoted, parent)| format!(
+                            "mount at another path, or clear {path} and run mount add again: `board ls {parent}` shows what already has its name, and `board rm -r {quoted}` removes a directory, since no command moves one"
+                        ),
+                    ))
+                }
                 _ => refusal,
             },
             Self::Pointed {
@@ -309,23 +308,41 @@ impl MountError {
                 blob,
                 pointer,
                 follow,
-            } => refusal.with_hint(match &**pointer {
-                Pointer::Link(to) => format!(
-                    r#"mount at another path, or move the link aside and run mount add again: `board rm {path} --expect {blob}` removes the link and leaves {to}, then `echo '{{"$type": "board/mount/v1", "path": "{to}"}}' | board put <new path> --expect none` links {to} there"#
-                ),
-                Pointer::Mount(mount) => {
-                    let follow = follow.as_ref().map_or_else(String::new, |follow| {
-                        format!(" --follow {}", quoted(follow))
-                    });
-                    format!(
-                        "mount at another path, or move the mount aside and run mount add again: `board rm {path} --expect {blob}` removes it and leaves its clone, then `board mount add <new path> {}{follow}` mounts the clone there",
-                        quoted(&mount.repo)
-                    )
-                }
-            }),
+            } => hinted(moved(path, *blob, pointer, follow.as_deref())),
             _ => refusal,
         }
     }
+}
+
+/// The hint for a mount add at `path`, where the pointer at blob `blob`
+/// already is, that says how to move the pointer aside, or `None` when a
+/// value the commands hold cannot print as one word.
+fn moved(
+    path: &LogicalPath,
+    blob: ObjectId,
+    pointer: &Pointer,
+    follow: Option<&str>,
+) -> Option<String> {
+    let quoted = word(path.as_str())?;
+    Some(match pointer {
+        Pointer::Link(to) => {
+            let link = serde_json::json!({"$type": POINTER_TYPE, "path": to.as_str()});
+            let link = word(&link.to_string())?.into_owned();
+            format!(
+                "mount at another path, or move the link aside and run mount add again: `board rm {quoted} --expect {blob}` removes the link and leaves {to}, then `echo {link} | board put <new path> --expect none` links {to} there"
+            )
+        }
+        Pointer::Mount(mount) => {
+            let follow = match follow {
+                Some(follow) => format!(" --follow={}", word(follow)?),
+                None => String::new(),
+            };
+            format!(
+                "mount at another path, or move the mount aside and run mount add again: `board rm {quoted} --expect {blob}` removes it and leaves its clone, then `board mount add <new path> {}{follow}` mounts the clone there",
+                operand(&mount.repo)?
+            )
+        }
+    })
 }
 
 #[cfg(test)]

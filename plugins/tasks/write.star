@@ -42,7 +42,7 @@ def held(path):
         refuse(
             "tasks::task::not_task",
             "%s is not a valid task: %s" % (path, ", ".join(errors)),
-            "run `board check %s` to see what it holds" % path,
+            "run `board check %s` to see what it holds" % (board.quote(path) or "<path>"),
             fields = {"path": path},
         )
     return {"root": root, "path": path, "body": record["body"], "text": record["text"], "blob": record["blob"]}

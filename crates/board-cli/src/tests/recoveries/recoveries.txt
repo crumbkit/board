@@ -853,7 +853,7 @@ board sync
 
 board skills install --dir skills
   fails with board::skills::not_board
-  run board skills install --dir skills --force
+  run board skills install --dir=skills --force
     exits 0
 
 board skills install --dir file

@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use board_model::command::word;
 use board_model::{Code, Refusal, RefusalCode};
 use board_ops::{Board, Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, compile};
 use board_search::fields::{self, FIELDS, Reading, TYPES};
@@ -266,11 +267,21 @@ fn printed(printer: Printer, query: &Query, limit: usize, report: &SearchReport)
         text.push_str("no record matches\n");
     }
     if let Some(next) = &next {
-        let quoted = canonical.replace('\'', r"'\''");
-        let _ = write!(text, "next page: board search '{quoted}' --after {next}");
-        if limit != SEARCH_LIMIT {
-            let _ = write!(text, " --limit {limit}");
-        }
+        let limit = if limit == SEARCH_LIMIT {
+            String::new()
+        } else {
+            format!(" --limit {limit}")
+        };
+        let _ = match word(&canonical) {
+            Some(quoted) => write!(
+                text,
+                "next page: board search {quoted} --after {next}{limit}"
+            ),
+            None => write!(
+                text,
+                "next page: run the same search with --after {next}{limit}; the query is in --json's `query`"
+            ),
+        };
         text.push('\n');
     }
     let memory = report.memory;
