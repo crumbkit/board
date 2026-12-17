@@ -974,6 +974,81 @@ fn a_board_call_that_an_installed_plugin_s_check_makes_runs_the_built_in_code() 
     assert_eq!(board.head(), commit, "no call wrote to the board");
 }
 
+/// The built `board`, run as a person runs it in `board`'s root with only
+/// `variables` beside a scratch home and `PATH`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "only a child process reads Board's own environment"
+)]
+fn run_as_a_person(
+    board: &Fixture,
+    variables: &[(&str, &str)],
+    arguments: &[&str],
+) -> std::process::Output {
+    let home = board.cache.path().join("person");
+    std::process::Command::new(super::super::help::binary())
+        .args(arguments)
+        .current_dir(board.board.workdir())
+        .env_clear()
+        .env("PATH", &board.path)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &home)
+        .env("XDG_CACHE_HOME", &home)
+        .env("XDG_DATA_HOME", &home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .envs(variables.iter().copied())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn board_check_that_runs_no_loops_code_for_a_stale_schema_gives_no_copy_warning() {
+    let board = board();
+    let copy = ".board/types/loops/loop/v1.schema.json";
+    let (shipped, _) = board.unstamped(copy);
+    let mut old = shipped.clone();
+    old["description"] = json!("An older loop schema.");
+    board
+        .write(copy, &old.to_string())
+        .write("loops/a.md", &looped("weekly", "2026-12-15", &json!({})))
+        .write("plugins/loops/plugin.json", COPY_RECORD)
+        .write("plugins/loops/main.star", COPY);
+    board.committing();
+    let output = board.run(&["--json", "check"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    let report = json(&output);
+    assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");
+    assert_eq!(text(&output.stderr), "", "no loops code ran");
+}
+
+#[test]
+fn board_check_in_a_person_s_own_environment_leaves_board_call_running_the_board_s_copy() {
+    let board = found();
+    board
+        .write("plugins/loops/plugin.json", COPY_RECORD)
+        .write("plugins/loops/main.star", COPY);
+    board.committing();
+    for variables in [
+        [].as_slice(),
+        &[("BOARD_CHECK", "1")],
+        &[("BOARD_CHECK", "0")],
+        &[("BOARD_CHECK", "")],
+    ] {
+        for arguments in [["call", "loops.list"].as_slice(), &["loops", "list"]] {
+            let output = run_as_a_person(&board, variables, arguments);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("loops runs the board's copy at"),
+                "{variables:?} {arguments:?}: {stderr}"
+            );
+            assert!(
+                !stderr.contains("board check never runs"),
+                "{variables:?} {arguments:?}: {stderr}"
+            );
+        }
+    }
+}
+
 /// `board --json check` on `board` with the plugins in `data`.
 fn checked_with(board: &Fixture, data: &Scenario) -> (u8, Value) {
     let (output, _) = ran_in(

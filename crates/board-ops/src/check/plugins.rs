@@ -157,8 +157,13 @@ impl Board {
             };
             let held = match &origin {
                 Origin::BuiltIn { .. } => {
-                    (report.warnings).extend(self.copy_warning(&manifest.name));
-                    self.held_current(&manifest, &schemas)
+                    let held = self.held_current(&manifest, &schemas);
+                    // A check that a stale schema copy stops runs no code
+                    // of the plugin, so there is no code to warn about.
+                    if held.is_ok() {
+                        (report.warnings).extend(self.copy_warning(&manifest.name));
+                    }
+                    held
                 }
                 Origin::Directory(_) => {
                     (report.warnings).extend(self.schema_warnings(&manifest, &schemas));
@@ -194,7 +199,8 @@ impl Board {
     /// The warning that the board holds its own copy of the code of the
     /// built-in plugin `name`, which this check does not run. It is read
     /// from the board, not from the call, so a check whose findings the
-    /// index keeps gives it too.
+    /// index keeps gives it too; a check that runs no code of the plugin
+    /// does not ask for it.
     fn copy_warning(&self, name: &PluginName) -> Option<String> {
         let at = [record_path(name.as_str()).parse().ok()?];
         let read = self.get_each(&at).ok()?.next()?;

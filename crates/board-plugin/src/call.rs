@@ -100,9 +100,10 @@ pub struct Environment {
     /// runs the same build whatever `PATH` finds. It is the inherited
     /// `BOARD_BIN` when set, else this Board's own executable.
     pub binary: Option<OsString>,
-    /// `BOARD_CHECK`, set for every call `board check` makes and for each
-    /// Board a plugin starts during one, so that none runs a board's own
-    /// copy of a built-in plugin's code.
+    /// `BOARD_CHECK`, set to `1` for every call `board check` makes and for
+    /// each Board a plugin starts during one, so that none runs a board's
+    /// own copy of a built-in plugin's code. A Board takes it from its own
+    /// environment only through [`Environment::inherited_check`].
     pub check: Option<OsString>,
     /// Every variable Board inherited, which a capability's `env` may name.
     pub inherited: Inherited,
@@ -164,6 +165,14 @@ impl fmt::Debug for Inherited {
 
 impl Environment {
     /// How deeply this call is nested; unset is 0.
+    /// `check` as a Board reads it from the environment it started with:
+    /// `1` when a plugin call started this Board, so that `BOARD_CALL_DEPTH`
+    /// is set, and none otherwise. A value in a person's own environment,
+    /// or any value but `1`, changes nothing.
+    pub fn inherited_check(&self) -> Option<OsString> {
+        (self.check.clone()).filter(|value| value == "1" && self.depth.is_some())
+    }
+
     pub fn depth(&self) -> Result<u32, CallError> {
         let Some(text) = &self.depth else {
             return Ok(0);

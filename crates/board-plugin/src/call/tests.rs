@@ -125,6 +125,31 @@ fn a_plugin_called_in_a_check_sees_board_check_at_every_depth_and_any_other_does
 }
 
 #[test]
+fn a_board_reads_board_check_only_as_1_from_the_plugin_call_that_started_it() {
+    let read = |depth: Option<&str>, check: Option<&str>| {
+        Environment {
+            depth: depth.map(OsString::from),
+            check: check.map(OsString::from),
+            ..Environment::default()
+        }
+        .inherited_check()
+    };
+    assert_eq!(read(Some("1"), Some("1")), Some(OsString::from("1")));
+    // A person's own environment has no call depth, and only 1 counts.
+    for (depth, check) in [
+        (None, Some("1")),
+        (None, Some("0")),
+        (None, Some("")),
+        (Some("1"), Some("0")),
+        (Some("1"), Some("")),
+        (Some("1"), Some("yes")),
+        (Some("1"), None),
+    ] {
+        assert_eq!(read(depth, check), None, "{depth:?} {check:?}");
+    }
+}
+
+#[test]
 fn a_plugin_sees_its_name_in_board_plugin_and_inherits_xdg_config_home_only_when_set() {
     let set = Environment {
         config: Some(OsString::from("/config")),

@@ -141,8 +141,12 @@ run:
 
 `board check` never runs the copy of a built-in plugin's code that a board
 holds at `/plugins/<name>/`, and neither does a `board call` that a check
-makes. It runs the code built into Board and warns with
-`board::plugin::customised`, which does not change the exit code.
+makes. It runs the code built into Board instead. When it runs that code, or
+uses the findings it kept from it, it warns with `board::plugin::customised`,
+which does not change the exit code. Board gives each plugin it calls in a
+check `BOARD_CHECK` set to `1`. A Board reads that variable only when a
+plugin call started it, which `BOARD_CALL_DEPTH` shows, and only the value
+`1`. Set in a person's own shell, it changes nothing.
 
 `board check` and the checks built into Board write nothing to the board.
 An installed plugin's check is a program, and Board does not stop it from
@@ -243,8 +247,8 @@ Then Board:
    plugin's when Board runs inside one) and `BOARD_BIN`, the Board nested
    calls run; `PATH`, `HOME`, `LANG`, `TZ`,
    `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `BOARD_TIMINGS`,
-   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; `BOARD_CHECK` in a
-   call that `board check` makes (Checks, above); and those its
+   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; `BOARD_CHECK`, set
+   to `1`, in a call that `board check` makes (Checks, above); and those its
    capability's `env` names;
 4. writes one request to the plugin's stdin:
 
