@@ -18,6 +18,9 @@ use crate::put::Bulk;
 use crate::put::Written;
 use crate::verdict::{Fault, SchemaFound};
 
+mod lines;
+use lines::{entry, task_lines};
+
 /// The type of the task a warned write files.
 pub const TASK_TYPE: &str = "tasks/task/v3";
 
@@ -122,10 +125,16 @@ impl Refused {
 impl PutError {
     /// What a warning in place of this refusal says: the fault, with no
     /// word that says the record was refused or cannot be written.
-    fn warning_text(&self) -> String {
+    /// With several schema faults it says how to list them: by the
+    /// command when `command` is true and the path is plain
+    /// ([`refused::listing`]), else in words.
+    fn warning_text(&self, command: bool) -> String {
         match self {
             Self::Record { path, refused } => {
-                format!("the record for {path}{}", refused::stated(refused, path))
+                format!(
+                    "the record for {path}{}",
+                    refused::stated(refused, path, command)
+                )
             }
             Self::Nul { path, offset } => format!("{path} holds NUL at byte offset {offset}"),
             _ => self.to_string(),
@@ -222,35 +231,38 @@ impl Board {
         let Some(through) = &self.writing.through else {
             return Ok(self.warning(&error, record_type, None));
         };
-        let listed = error.warning_text();
+        let listed = Said::of(&error);
         Ok(self.warning(&through.shown(error), record_type, Some((through, listed))))
     }
 
     /// The warning in place of `error`, a refusal whose class warns and
     /// whose schema faults [`Board::shown_faults`] has read, with
     /// each span gitleaks finds a credential in shown as `*`. A put through
-    /// a mount gives `through`, and the message its task lists.
-    fn warning(
+    /// a mount gives `through`, and the message its task lists. A message
+    /// whose record path the mask changes gives no command: it says in
+    /// words how to list the record's faults.
+    pub(super) fn warning(
         &self,
         error: &PutError,
         record_type: Option<RecordType>,
-        through: Option<(&ShownThrough, String)>,
+        through: Option<(&ShownThrough, Said)>,
     ) -> Warning {
         let task = task_path(error.code(), record_type.as_ref());
         let mut shown_task = task.map(|task| match &through {
             Some((through, _)) => through.beneath(&task),
             None => task.to_string(),
         });
-        let listed = through.map(|(_, listed)| listed);
+        let said = Said::of(error);
+        let listed = through.map_or_else(|| Said::of(error), |(_, listed)| listed);
         let mut warning = Warning {
             code: error.code(),
-            message: error.warning_text(),
+            message: said.with.clone(),
             refusal: error.to_string(),
             fields: error.fields(),
             record_type,
             task: None,
             shown_task: None,
-            listed: listed.unwrap_or_else(|| error.warning_text()),
+            listed: listed.with.clone(),
         };
         // The task's path is named after the record's type, which may hold
         // a credential, so it is shown as every other text is.
@@ -269,6 +281,13 @@ impl Board {
                 each(task);
             }
         });
+        if said.hidden(&warning.message) || listed.hidden(&warning.listed) {
+            (warning.message, warning.listed) = (said.without, listed.without);
+            self.redacting(&mut |each| {
+                each(&mut warning.message);
+                each(&mut warning.listed);
+            });
+        }
         warning.shown_task = shown_task;
         warning
     }
@@ -519,6 +538,44 @@ fn not_updated(warning: &mut Warning) {
     }
 }
 
+/// What a warning's message, or its task's entry, says of one refusal:
+/// with the command that lists the record's faults, and with the same
+/// advice in words, and the record's path and the command, when it gives
+/// one.
+pub(super) struct Said {
+    with: String,
+    without: String,
+    given: Option<[String; 2]>,
+}
+
+impl Said {
+    fn of(error: &PutError) -> Self {
+        let given = match error {
+            PutError::Record { path, .. } => {
+                refused::listing(path).map(|listing| [path.to_string(), listing])
+            }
+            _ => None,
+        };
+        Self {
+            with: error.warning_text(true),
+            without: error.warning_text(false),
+            given,
+        }
+    }
+
+    /// Whether `shown`, [`Said::with`] as the mask shows it, gives a
+    /// command and lacks a character of it or of the record's path, so
+    /// that the command could name another record or end early.
+    fn hidden(&self, shown: &str) -> bool {
+        let Some(given) = &self.given else {
+            return false;
+        };
+        let count = |text: &str, part: &str| text.matches(part).count();
+        self.with != self.without
+            && (given.iter()).any(|part| count(&self.with, part) != count(shown, part))
+    }
+}
+
 /// Why a put filed no task for a warning.
 enum Unfiled {
     /// The task's file holds edits no commit holds, so the put leaves it
@@ -574,7 +631,11 @@ fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<S
         let mut fields = first.fields.clone();
         fields.path = None;
         let hint = if fields.faults.len() > 1 {
-            several_faults(&code_span(&refused::listing(path)))
+            several_faults(
+                refused::listing(path)
+                    .map(|listing| code_span(&listing))
+                    .as_deref(),
+            )
         } else {
             first.code.hint(&fields)
         };
@@ -653,84 +714,6 @@ fn appended(prose: &str, listed: &[(LogicalPath, &Warning)], newline: &str) -> O
     text.push_str(&added);
     text.push_str(&prose[at..]);
     Some(text)
-}
-
-/// A line of a task's prose: its text with no line ending, and whether it
-/// opens, closes or lies inside a code fence.
-struct TaskLine<'t> {
-    text: &'t str,
-    fenced: bool,
-}
-
-/// The lines of `prose`, each marked when it belongs to a fenced code
-/// block: from a line of three or more backticks or tildes, indented by
-/// at most three spaces, through the line that closes it with at least as
-/// many of the same character, or to the end of `prose`; and where the
-/// line that opens a fence `prose` leaves open starts.
-fn task_lines(prose: &str) -> (Vec<TaskLine<'_>>, Option<usize>) {
-    let mut lines = Vec::new();
-    let mut open: Option<(char, usize, usize)> = None;
-    let mut end = 0;
-    for line in prose.split_inclusive('\n') {
-        let start = end;
-        end += line.len();
-        let text = line.trim_end_matches('\n').trim_end_matches('\r');
-        let fence = fence(text);
-        let fenced = match (open, fence) {
-            (Some((mark, length, _)), Some((closing, run, rest)))
-                if closing == mark && run >= length && rest.trim().is_empty() =>
-            {
-                open = None;
-                true
-            }
-            (Some(_), _) => true,
-            (None, Some((mark, run, rest))) if mark == '~' || !rest.contains('`') => {
-                open = Some((mark, run, start));
-                true
-            }
-            (None, _) => false,
-        };
-        lines.push(TaskLine { text, fenced });
-    }
-    (lines, open.map(|(_, _, start)| start))
-}
-
-/// The fence `line` starts with, when it starts with one: its character,
-/// how many of it, and the rest of the line.
-fn fence(line: &str) -> Option<(char, usize, &str)> {
-    let indent = line.len() - line.trim_start_matches(' ').len();
-    if indent > 3 {
-        return None;
-    }
-    let rest = &line[indent..];
-    let mark = rest
-        .chars()
-        .next()
-        .filter(|mark| matches!(mark, '`' | '~'))?;
-    let run = rest.len() - rest.trim_start_matches(mark).len();
-    (run >= 3).then(|| (mark, run, &rest[run..]))
-}
-
-/// The entry `line` holds, `` - <path as a code span>: <message> ``: the
-/// path's code span as written, and the message.
-fn entry(line: &str) -> Option<(String, &str)> {
-    let rest = line.strip_prefix("- ")?;
-    let fence = rest.len() - rest.trim_start_matches('`').len();
-    if fence == 0 {
-        return None;
-    }
-    // The span closes at the next run of exactly as many backticks.
-    let mut at = fence;
-    loop {
-        let start = at + rest[at..].find('`')?;
-        let run = rest[start..].len() - rest[start..].trim_start_matches('`').len();
-        at = start + run;
-        if run == fence {
-            break;
-        }
-    }
-    let message = rest[at..].strip_prefix(": ")?;
-    Some((rest[..at].to_owned(), message))
 }
 
 /// `path` as a Markdown code span that reads back as `path` whatever

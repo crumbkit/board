@@ -531,6 +531,51 @@ fn a_plugin_input_refusal_whose_token_straddles_its_budget_prints_no_part_of_it_
     }
 }
 
+#[test]
+fn a_plugin_output_refusal_shows_a_fault_whose_value_holds_a_key_as_a_star() {
+    let (scenario, token) = (uncommitted(), secret());
+    let plugin = serde_json::json!({
+        "$type": "board/plugin/v1",
+        "summary": "Return wide output.",
+        "capabilities": [{
+            "name": "wide",
+            "description": "Return wide output.",
+            "input": {"type": "object"},
+            "output": wide_schema(),
+            "read_only": true,
+        }],
+        "writes": [],
+    });
+    scenario
+        .write("plugins/wide/plugin.json", Item::File(&plugin.to_string()))
+        .write(
+            "plugins/wide/main.star",
+            Item::File("def wide(input):\n    return input\n"),
+        );
+    let input = wide_record(10, &token).to_string();
+    for json in [false, true] {
+        let mut arguments = vec!["plugin", "run", "--name", "wide", "--capability", "wide"];
+        arguments.extend(["--input", &input]);
+        if json {
+            arguments.insert(0, "--json");
+        }
+        let ran = scanned(scenario.workdir(), gitleaks(), None, &arguments, b"");
+        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+        let shown = format!("{stdout}{stderr}");
+        assert_ne!(ran.code, 0, "{shown}");
+        assert!(shown.contains("board::plugin::bad_output"), "{shown}");
+        holds_no_part(stdout.trim(), &token, "output");
+        if json {
+            let document: Value = serde_json::from_str(&stdout).unwrap();
+            let faults = document["fields"]["faults"].as_array().unwrap();
+            let last = faults.iter().find(|fault| fault["pointer"] == "/a7");
+            assert_eq!(last.unwrap()["fix"], "*", "{stdout}");
+        } else {
+            assert!(stderr.contains("\n  at \"/a7\": *\n"), "{stderr}");
+        }
+    }
+}
+
 /// A value that gitleaks's generic-api-key rule flags after a word such
 /// as `api_key`, and not alone, made for this run.
 fn api_key() -> String {

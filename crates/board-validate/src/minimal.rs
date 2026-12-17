@@ -422,10 +422,10 @@ impl Placeholder {
 /// from.
 fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> Placeholder {
     let said = (node.get("description").and_then(Value::as_str))
-        .map(|description| prefix(description, MAX_SAID))
+        .map(read)
         .map(|description| description.split("\n\n").next().unwrap_or(description))
         .map(|description| description.split("; ").next().unwrap_or(description))
-        .or_else(|| name.map(|name| prefix(name, MAX_SAID)))
+        .or_else(|| name.map(read))
         .unwrap_or("text");
     let whole = said.split_whitespace().collect::<Vec<_>>().join(" ");
     let said = crate::faults::cut(&whole, MAX_PLACEHOLDER);
@@ -445,6 +445,20 @@ fn placeholder(node: &Map<String, Value>, name: Option<&str>) -> Placeholder {
         .chain((!prefix.is_empty()).then_some(prefix))
         .collect();
     Placeholder { shown, parts }
+}
+
+/// What a placeholder reads of `text`: its first [`MAX_SAID`] characters,
+/// without the last word when the limit cuts `text` after a space, so no
+/// part of a word the limit cuts, such as a key, prints. Before that
+/// limit a long run of spaces joins into one, so the cut can fall inside
+/// a word that the placeholder's 80 characters would quote.
+fn read(text: &str) -> &str {
+    let read = prefix(text, MAX_SAID);
+    if read.len() == text.len() {
+        return read;
+    }
+    read.rfind(char::is_whitespace)
+        .map_or(read, |end| &read[..end])
 }
 
 /// The first `most` characters of `text`, found without reading past them.

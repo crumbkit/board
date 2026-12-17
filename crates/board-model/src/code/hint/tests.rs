@@ -198,7 +198,11 @@ fn the_hint_for_several_faults_gives_the_command_that_lists_them_and_the_generic
         "change the record to satisfy its schema in `.board/types/`"
     );
     assert_eq!(
-        several_faults("`board check /n/a`"),
+        several_faults(Some("`board check /n/a`")),
         "change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, run `board check /n/a`, which saves nothing while a fault remains"
+    );
+    assert_eq!(
+        several_faults(None),
+        "change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, pass what `board get` prints for the record to `board put` at the same path with `--strict --json`, which saves nothing while a fault remains"
     );
 }

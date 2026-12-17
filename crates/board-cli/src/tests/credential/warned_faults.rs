@@ -298,9 +298,9 @@ fn a_warning_shows_no_credential_from_its_records_path() {
                 .unwrap();
             shows_no_part(warning, &key, "the warning");
             assert!(warning.contains("the record for /notes/*"), "{warning}");
-            // The mask takes the space after the key with it.
-            let listing = "; to list up to 8 in total, run \"board get /notes/*";
-            assert_eq!(warning.contains(listing), more > 0, "{warning}");
+            // A path that the mask changes gets no command.
+            assert_eq!(commands_in(warning), Vec::<String>::new(), "{warning}");
+            assert_eq!(warning.contains(&told(more)), more > 0, "{warning}");
             if arguments[0] == "--json" {
                 let document: Value = serde_json::from_str(&stdout).unwrap();
                 let warnings = document["data"]["writes"][0]["warnings"].to_string();
@@ -411,52 +411,206 @@ fn the_command_a_warning_and_its_task_give_lists_up_to_eight_faults_and_writes_n
     }
 }
 
+/// What a warning says in place of the command that lists the faults of
+/// a record whose path is not of plain characters, for a record with
+/// `more` faults than it states.
+fn told(more: usize) -> String {
+    let faults = if more == 1 {
+        "1 more fault".to_owned()
+    } else {
+        format!("{more} more faults")
+    };
+    format!(
+        " ({faults}; to list up to 8 in total, pass what \"board get\" prints for the record to \"board put\" at the same path with --strict --json)"
+    )
+}
+
+/// What a task says in place of the command, in its "To fix each" line.
+const TOLD_IN_TASK: &str = "to list up to 8 of its faults, pass what `board get` prints for the record to `board put` at the same path with `--strict --json`, which saves nothing while a fault remains. ";
+
+/// Each command in `text` that starts `board get ` and ends at the next
+/// `--strict --json`.
+fn commands_in(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("board get ") {
+        let Some(end) = rest[at..].find("--strict --json") else {
+            break;
+        };
+        let end = at + end + "--strict --json".len();
+        found.push(rest[at..end].to_owned());
+        rest = &rest[end..];
+    }
+    found
+}
+
+/// Each of sh, bash, zsh and fish that this machine has, by its path,
+/// with the flags that run one line and read no startup file.
+fn shells() -> Vec<(&'static str, &'static [&'static str])> {
+    let candidates: [(&[&str], &[&str]); 4] = [
+        (&["/bin/sh"], &["-c"]),
+        (
+            &["/bin/bash", "/usr/bin/bash"],
+            &["--noprofile", "--norc", "-c"],
+        ),
+        (&["/bin/zsh", "/usr/bin/zsh"], &["-f", "-c"]),
+        (
+            &[
+                "/opt/homebrew/bin/fish",
+                "/usr/local/bin/fish",
+                "/usr/bin/fish",
+            ],
+            &["--no-config", "-c"],
+        ),
+    ];
+    let found: Vec<_> = (candidates.iter())
+        .filter_map(|(paths, flags)| {
+            let path = paths
+                .iter()
+                .find(|path| std::path::Path::new(path).exists())?;
+            Some((*path, *flags))
+        })
+        .collect();
+    assert!(found.len() >= 2, "no sh or no bash");
+    found
+}
+
+/// Runs `line`, a command that a warning or a task printed, in each shell
+/// of [`shells`] with a `board` that keeps its arguments, and asserts that
+/// the line runs `board get <path>` and `board put <path> --strict
+/// --json`, and that the folder it runs in stays empty.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test writes a stand-in board and runs a printed line in each shell"
+)]
+fn runs_as_printed(line: &str, path: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = scratch.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let board = bin.join("board");
+    std::fs::write(
+        &board,
+        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\0' \"$@\" > \"$(mktemp \"$CALLS/call.XXXXXX\")\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&board, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut expected = vec![
+        vec!["get".to_owned(), path.to_owned()],
+        vec![
+            "put".to_owned(),
+            path.to_owned(),
+            "--strict".to_owned(),
+            "--json".to_owned(),
+        ],
+    ];
+    expected.sort();
+    for (at, (shell, flags)) in shells().into_iter().enumerate() {
+        let [work, calls, home] =
+            ["work", "calls", "home"].map(|name| scratch.path().join(format!("{name}{at}")));
+        for folder in [&work, &calls, &home] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let ran = std::process::Command::new(shell)
+            .args(flags)
+            .arg(line)
+            .current_dir(&work)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("HOME", &home)
+            .env("CALLS", &calls)
+            .output()
+            .unwrap();
+        let mut made: Vec<Vec<String>> = (std::fs::read_dir(&calls).unwrap())
+            .map(|entry| {
+                let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+                let text = String::from_utf8(bytes).unwrap();
+                let mut words: Vec<String> = text.split('\0').map(str::to_owned).collect();
+                words.pop();
+                words
+            })
+            .collect();
+        made.sort();
+        assert_eq!(made, expected, "{shell}: {line}: {ran:?}");
+        let left = std::fs::read_dir(&work).unwrap().count();
+        assert_eq!(left, 0, "{shell}: {line}");
+    }
+}
+
+/// Paths of plain characters, for which a warning and its task print the
+/// command that lists a record's faults.
+const PLAIN: [&str; 2] = ["/notes/b", "/notes/A-9_z.d/e"];
+
+/// Paths that hold another character, for which they say in words what
+/// to run.
+const OTHER: [&str; 7] = [
+    r"/notes/a\",
+    r"/notes/x\'; touch made; #",
+    r"/notes/(touch made)\",
+    r"/notes/a;touch made #\",
+    "/notes/b c",
+    "/notes/it's",
+    "/notes/$(x)`y",
+];
+
 #[test]
-fn the_command_a_warning_and_its_task_give_quotes_a_path_a_shell_would_split_or_expand() {
+fn a_warning_and_its_task_give_a_command_only_for_a_path_of_plain_characters() {
     let input = record(&[("a", "y"), ("m", "y")]).to_string();
-    for (path, word, fence) in [
-        ("/notes/b c", "'/notes/b c'", "`"),
-        ("/notes/it's", r"'/notes/it'\''s'", "`"),
-        ("/notes/$(x)`y", "'/notes/$(x)`y'", "``"),
-    ] {
+    for path in OTHER.into_iter().chain(PLAIN) {
         let scenario = holding(&[]);
         let (code, _, warned) = scanned_run(&scenario, &["put", path], &input);
         assert_eq!(code, 0, "{warned}");
-        assert!(
-            warned.contains(&format!("{} (task /", counted(1, word))),
-            "{warned}"
-        );
         let task = std::fs::read_to_string(scenario.workdir().join(TASK)).unwrap();
-        let command = format!("{fence}board get {word} | board put {word} --strict --json{fence}");
-        assert!(task.contains(&format!("run {command}, which")), "{task}");
+        let printed = [commands_in(&warned), commands_in(&task)].concat();
+        for line in &printed {
+            runs_as_printed(line, path);
+        }
+        if PLAIN.contains(&path) {
+            let given = format!("board get {path} | board put {path} --strict --json");
+            assert!(warned.contains(&counted(1, path)), "{warned}");
+            assert!(task.contains(&format!("run `{given}`, which")), "{task}");
+        } else {
+            assert_eq!(printed, Vec::<String>::new(), "{path}");
+            assert!(warned.contains(&format!("{} (task /", told(1))), "{warned}");
+            assert!(task.contains(TOLD_IN_TASK), "{task}");
+        }
     }
 }
 
 #[test]
-fn a_warning_shows_no_credential_from_a_path_it_quotes_for_a_shell() {
-    for key in [aws_key(), api_key()] {
-        let path = format!("/notes/it's api_key={key}");
-        let record = record(&[("a", "x"), ("m", "x")]);
-        let scenario = holding(&[(path[1..].to_owned(), record.clone())]);
-        // With no task schema that compiles the batch files no task, so it
-        // is written.
-        scenario.write(
-            ".board/types/tasks/task/v3.schema.json",
-            Item::File(r#"{"type": 1}"#),
-        );
-        for arguments in [&["put", "--batch"][..], &["--json", "put", "--batch"][..]] {
-            let batch = line(&path, &record, false);
-            let (code, stdout, stderr) = scanned_run(&scenario, arguments, &batch);
-            assert_eq!(code, 0, "{stdout}{stderr}");
-            let warning = (stderr.lines())
-                .find(|line| line.starts_with("warning: "))
-                .unwrap();
-            assert!(warning.contains("(1 more fault; to list"), "{warning}");
-            shows_no_part(warning, &key, "the warning");
-            if arguments[0] == "--json" {
-                let document: Value = serde_json::from_str(&stdout).unwrap();
-                let warnings = document["data"]["writes"][0]["warnings"].to_string();
-                shows_no_part(&warnings, &key, "the JSON warning");
+fn a_warning_gives_no_command_for_a_path_that_shows_a_credential_as_a_star() {
+    // gitleaks flags a generic key only after a name such as `api_key=`.
+    for (key, named) in [(aws_key(), ""), (api_key(), "api_key=")] {
+        for path in [
+            format!("/notes/{named}{key}"),
+            format!("/notes/a; touch made; #{named}{key}"),
+            format!("/notes/it's {named}{key}"),
+        ] {
+            let record = record(&[("a", "x"), ("m", "x")]);
+            let scenario = holding(&[(path[1..].to_owned(), record.clone())]);
+            // With no task schema that compiles the batch files no task, so
+            // it is written.
+            scenario.write(
+                ".board/types/tasks/task/v3.schema.json",
+                Item::File(r#"{"type": 1}"#),
+            );
+            for arguments in [&["put", "--batch"][..], &["--json", "put", "--batch"][..]] {
+                let batch = line(&path, &record, false);
+                let (code, stdout, stderr) = scanned_run(&scenario, arguments, &batch);
+                assert_eq!(code, 0, "{stdout}{stderr}");
+                let warning = (stderr.lines())
+                    .find(|line| line.starts_with("warning: "))
+                    .unwrap();
+                for line in commands_in(&format!("{stdout}{stderr}")) {
+                    runs_as_printed(&line, &path);
+                }
+                shows_no_part(warning, &key, "the warning");
+                assert!(warning.contains(&told(1)), "{warning}");
+                if arguments[0] == "--json" {
+                    let document: Value = serde_json::from_str(&stdout).unwrap();
+                    let warnings = document["data"]["writes"][0]["warnings"].to_string();
+                    shows_no_part(&warnings, &key, "the JSON warning");
+                    assert_eq!(commands_in(&warnings), Vec::<String>::new());
+                }
             }
         }
     }

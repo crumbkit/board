@@ -12,7 +12,8 @@ use board_tree::LOCK_WAIT;
 use serde_json::{Value, json};
 
 use super::{CONFIG, board, path, scanned};
-use crate::put::{Expect, Vars, Warning};
+use crate::put::{Expect, PutError, Refused, Vars, Warning};
+use crate::verdict::Fault;
 
 mod endings;
 mod moved;
@@ -100,6 +101,29 @@ fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
             masked(&value, &report.writes[0].warnings[0]),
             "{shape}: {report:?}"
         );
+    }
+}
+
+#[test]
+fn the_text_a_task_lists_a_warning_with_shows_each_credential_shape_as_its_message_does() {
+    // `warned` masks each fault before it builds a warning's texts, so
+    // this calls `warning` with faults that nothing has masked yet.
+    let schema = board_validate::Schema::compile(json!({
+        "type": "object",
+        "properties": {"n": {"type": "integer"}}
+    }))
+    .unwrap();
+    let scenario = board();
+    let board = scanned(&scenario);
+    for (shape, value) in shapes() {
+        let fault = schema.validate(&json!({"n": value})).unwrap_err();
+        let error = PutError::Record {
+            path: path("/notes/a"),
+            refused: Refused::Fault(Fault::Record(fault)),
+        };
+        let warning = board.warning(&error, None, None);
+        assert!(!warning.message.contains(&value), "{shape}: {warning:?}");
+        assert_eq!(warning.listed, warning.message, "{shape}");
     }
 }
 

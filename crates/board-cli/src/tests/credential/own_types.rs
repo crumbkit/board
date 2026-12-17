@@ -224,3 +224,86 @@ fn what_the_reader_quotes_of_a_record_shows_no_credential_and_stays_on_one_line(
         }
     }
 }
+
+/// Characters that a property name or a value can hold right before a
+/// key: an escaped character after a backslash, a line break, and
+/// characters that JSON output does not escape.
+const GLUES: [&str; 8] = [
+    "\\\n", "\\\t", "\\\r", "\n", "\u{202e}", "\u{7f}", "\u{85}", "\u{1b}",
+];
+
+/// Characters that no output shows raw, in text or in JSON.
+const RAW: [char; 6] = ['\u{202e}', '\u{7f}', '\u{85}', '\u{1b}', '\r', '\t'];
+
+#[test]
+fn what_the_reader_quotes_after_an_escaped_character_shows_no_credential_and_no_raw_character() {
+    for (path, record) in readable() {
+        // One board holds a record for each character, as a field's name
+        // and as a value, at its own path.
+        let scenario = uncommitted();
+        let mut keys = Vec::new();
+        let mut batch = String::new();
+        for (at, (glue, quoted)) in GLUES
+            .iter()
+            .flat_map(|glue| [(glue, false), (glue, true)])
+            .enumerate()
+        {
+            let key = aws_key();
+            let name = format!("n{glue}{key}");
+            let faulty = if quoted {
+                let mut faulty = record.clone();
+                let mut fields = record.as_object().unwrap().keys();
+                let last = fields.rfind(|field| *field != "$type");
+                faulty[last.unwrap()] = json!(name);
+                faulty
+            } else {
+                with_field(&record, &name)
+            };
+            let held = format!("{path}{at}");
+            scenario.write(
+                &format!("{}.json", &held[1..]),
+                Item::File(&faulty.to_string()),
+            );
+            batch.push_str(&line(&held, &faulty, false));
+            keys.push(key);
+        }
+        // The second check reads what the first one kept.
+        let runs: [(&[&str], &str); 5] = [
+            (&["check"], ""),
+            (&["check"], ""),
+            (&["--json", "check"], ""),
+            (&["put", "--batch"], &batch),
+            (&["--json", "put", "--batch"], &batch),
+        ];
+        for (arguments, input) in runs {
+            let (code, stdout, stderr) = scanned_run(&scenario, arguments, input);
+            let shown = format!("{stdout}{stderr}");
+            assert_eq!(code, 1, "{arguments:?}: {shown}");
+            for key in &keys {
+                shows_no_part(&shown, key, &format!("{path} {arguments:?}"));
+            }
+            assert!(!shown.contains(RAW), "{path} {arguments:?}: {shown:?}");
+        }
+    }
+}
+
+#[test]
+fn a_refused_batch_line_of_a_repository_record_prints_its_readers_words_escaped_on_one_line() {
+    let scenario = uncommitted();
+    let mut record = json!({"$type": "board/repo/v2", "remote": "crumbkit/board"});
+    record["x\nnext\u{202e}"] = json!(1);
+    let batch = json!({"path": "/repos/r", "record": record, "strict": true}).to_string() + "\n";
+    let (code, stdout, stderr) = scanned_run(&scenario, &["put", "--batch"], &batch);
+    let shown = format!("{stdout}{stderr}");
+    assert_eq!(code, 1, "{shown}");
+    let refused = (shown.lines()).find(|line| line.contains("/repos/r"));
+    assert!(
+        refused.is_some_and(|line| line.contains(r"x\nnext\u{202e}")),
+        "{shown}"
+    );
+    assert!(
+        !shown.lines().any(|line| line.starts_with("next")),
+        "{shown}"
+    );
+    assert!(!shown.contains('\u{202e}'), "{shown:?}");
+}

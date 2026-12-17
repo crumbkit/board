@@ -3,7 +3,6 @@
 use board_model::{Code, Fields, FrontmatterError, JsonError, LogicalPath};
 use board_validate::RecordError;
 
-use crate::mount::quoted;
 use crate::verdict::Fault;
 
 /// Why a record is refused, with what failed when Board knows more than the
@@ -101,42 +100,55 @@ pub(super) fn said_lines(refused: &Refused) -> Option<(String, Vec<String>)> {
 /// What is wrong with the record at `path`, which Board writes with a
 /// warning, after "the record" or its path, on one line, with no word that
 /// says the record was refused: the fault as [`said`] states it, or of
-/// several faults the first, how many more there are and the command that
-/// lists them.
-pub(super) fn stated(refused: &Refused, path: &LogicalPath) -> String {
+/// several faults the first, how many more there are and how to list
+/// them, with the command when `command` is true and [`listing`] gives
+/// one, else in words.
+pub(super) fn stated(refused: &Refused, path: &LogicalPath, command: bool) -> String {
     match refused {
         Refused::Fault(Fault::Record(error)) => {
             let (first, more) = error.first();
-            format!(" {first}{}", counted(more, path))
+            format!(" {first}{}", counted(more, path, command))
         }
         Refused::Fault(Fault::Code(Code::RecordBadType)) => {
             ": its $type is not of the form <namespace>/<kind>/v<n>".to_owned()
         }
         Refused::Fault(Fault::Code(code)) => format!(": it fails `{code}`"),
-        Refused::AfterDrops { refused, notes } => lost(stated(refused, path), notes),
+        Refused::AfterDrops { refused, notes } => lost(stated(refused, path, command), notes),
         _ => format!(": {refused}"),
     }
 }
 
 /// What a warning says after the fault it states when the record at `path`
-/// has `more` faults, and which command lists them; empty when it has none.
-fn counted(more: usize, path: &LogicalPath) -> String {
+/// has `more` faults, and how to list them: by the command, when `command`
+/// is true and [`listing`] gives one, else in words; empty when it has
+/// none.
+fn counted(more: usize, path: &LogicalPath, command: bool) -> String {
     let faults = match more {
         0 => return String::new(),
         1 => "1 more fault".to_owned(),
         _ => format!("{more} more faults"),
     };
-    format!(
-        " ({faults}; to list up to 8 in total, run \"{}\")",
-        listing(path)
-    )
+    match listing(path).filter(|_| command) {
+        Some(listing) => format!(" ({faults}; to list up to 8 in total, run \"{listing}\")"),
+        None => format!(
+            " ({faults}; to list up to 8 in total, pass what \"board get\" prints for the record to \"board put\" at the same path with --strict --json)"
+        ),
+    }
 }
 
 /// The command that lists up to 8 faults of the stored record at `path`
-/// and writes nothing while the record has one.
-pub(super) fn listing(path: &LogicalPath) -> String {
-    let path = quoted(path.as_str());
-    format!("board get {path} | board put {path} --strict --json")
+/// and writes nothing while the record has one, when the path holds only
+/// characters that every shell reads as they are ([`plain`]); `None`
+/// otherwise, and a warning then says in words what to run.
+pub(super) fn listing(path: &LogicalPath) -> Option<String> {
+    plain(path.as_str()).then(|| format!("board get {path} | board put {path} --strict --json"))
+}
+
+/// Whether `path` holds only ASCII letters and digits, `.`, `_`, `-` and
+/// `/`, and does not start with `-`.
+fn plain(path: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || "._-/".contains(c);
+    !path.starts_with('-') && path.chars().all(allowed)
 }
 
 /// `said`, what a refused record is, then what it lost or kept before its

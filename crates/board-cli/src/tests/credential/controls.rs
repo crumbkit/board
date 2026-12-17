@@ -8,7 +8,7 @@
 use serde_json::{Value, json};
 
 use super::straddled::installed;
-use super::{swept_run, uncommitted};
+use super::{scanned_run, swept_run, uncommitted};
 use board_scenario::{Item, Scenario};
 
 /// Text that clears the screen with ESC, sets the terminal's title with an
@@ -208,4 +208,37 @@ fn a_plain_plugin_example_prints_as_before() {
         page.contains(r#"echo '{"k":"plainword","o":{}}' | board call ctl.fixed"#),
         "{page}"
     );
+}
+
+#[test]
+fn a_control_or_format_character_from_a_record_or_its_schema_prints_escaped_in_a_refusal() {
+    let scenario = uncommitted();
+    let schema = json!({
+        "type": "object",
+        "required": ["k"],
+        "properties": {
+            "n": {"type": "integer", "description": format!("A count {CONTROLS}")},
+            "e": {"enum": [CONTROLS]},
+            "k": {"type": "string"}
+        }
+    });
+    scenario.write(
+        ".board/types/lr/ctl/v1.schema.json",
+        Item::File(&schema.to_string()),
+    );
+    let record = json!({"$type": "lr/ctl/v1", "n": CONTROLS, "e": "x"}).to_string();
+    for format in [&[][..], &["--json"][..]] {
+        let arguments = [format, &["put", "--strict", "/n/a"]].concat();
+        let (code, stdout, stderr) = scanned_run(&scenario, &arguments, &record);
+        let shown = format!("{stdout}{stderr}");
+        assert_eq!(code, 1, "{shown}");
+        assert!(!shown.contains(RAW), "{arguments:?}: {shown:?}");
+        let said = if format.is_empty() {
+            stderr
+        } else {
+            let failure: Value = serde_json::from_str(&stdout).unwrap();
+            failure["message"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(said.matches(r"\u{202e}evil").count(), 3, "{said}");
+    }
 }

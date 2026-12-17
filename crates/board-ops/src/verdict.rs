@@ -30,7 +30,10 @@ pub enum Fault {
     #[error(transparent)]
     Repository(#[from] RepositoryError),
     /// A record of another of Board's own types that does not read as that
-    /// type, with what its reader says.
+    /// type, with what its reader says, each control and format character
+    /// of it escaped ([`board_model::controls_escaped`]), so every copy of
+    /// it, the index's included, is one line that a credential scan of
+    /// the printed text reads as it reads any other refusal.
     #[error("{reader}")]
     Own {
         record_type: RecordType,
@@ -133,7 +136,7 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
     }
     let own = |record_type: &RecordType, reader: String| Fault::Own {
         record_type: record_type.clone(),
-        reader,
+        reader: board_model::controls_escaped(&reader),
     };
     match &classified.content {
         Content::Schema { value } => Ok(Some(Schema::compile(value.clone())?)),

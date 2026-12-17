@@ -24,6 +24,7 @@
   prints no example. Every piece of schema text a refusal or a smallest
   input reads has a cap, so no step costs more for a larger
   schema: a placeholder reads the first 320 characters of a description,
+  or of a name, and leaves out a word that this limit cuts,
   a fault leaves out a description, name, `const` or pattern longer than
   1,500 bytes and lists `enum` values and property names only as far as
   1,500 bytes, then `and <n> more`, and an example value longer than 200
@@ -143,21 +144,28 @@
   one line, as is the entry copied from it into the task: it states the
   first fault and counts the others, as the refusal of `put --strict`
   counts them, gives the command that lists up to 8 of them, and never
-  prints a smallest input. The task's advice gives the same command. In `board --json put` a
+  prints a smallest input. The task's advice gives the same command. The
+  command is printed only for a path of ASCII letters and digits, `.`, `_`,
+  `-` and `/`, with no `-` first, and only when the credential scan leaves
+  the path unchanged. For any other path the warning and the task say in
+  words what to run: pass what `board get` prints for the record to
+  `board put` at the same path with `--strict --json`. In `board --json put` a
   warning gains `faults`, each with its `pointer` and `fix`, up to 8 in
   pointer order, and its `fields` lists the pointer of each. Each fault is
   masked as the record holds it before the warning is written, so a key
   after a NUL in a property name, or one that gitleaks finds only after
   its property's name, prints in no warning, report or task. A warned put
-  runs gitleaks 3 times, or 4 when a fault holds a key, and a batch runs
-  it 2 times for each warned line, or 3, and once for its writes.
+  runs gitleaks 3 times, or 4 when a fault holds a key, and once more when
+  the scan changes the record's path, and a batch runs it 2 times for each
+  warned line, or 3, and once for its writes.
 - The same warning on stderr and in the report of `board call` or
   `board plugin run` ends with a hint. For a record with several faults that
   hint is "change the record to satisfy its schema in `.board/types/`".
 - A refused put, a refused batch line and `board check` of a
   `board/attachment/v1`, `board/conflict/v1` or `board/foreign/v1` record that
   does not read now say what is wrong, such as `unknown field`, with the
-  field's name. The hint of the put and of `board check` says that the type
+  field's name, with each control and format character escaped, in text and
+  in `--json`. The hint of the put and of `board check` says that the type
   is Board's own and has no schema in `.board/types/`. The index format moves
   to 38, so the first run after the upgrade builds a new index.
 - A put at `/.board/board` refuses with `board::config::invalid` unless the

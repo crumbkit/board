@@ -181,6 +181,20 @@ fn a_description_whose_cut_falls_inside_a_key_prints_no_part_of_it() {
     }
 }
 
+#[test]
+fn a_key_that_ends_where_a_placeholder_stops_reading_prints_no_part_of_it() {
+    // A placeholder reads 320 characters of a description or a name. With
+    // the blanks before it, the key's last character is the 321st.
+    let key = github_token();
+    let blanks = " ".repeat(320 - (key.chars().count() - 1));
+    for place in [Place::Described, Place::Named] {
+        let text = format!("{blanks}{key} more words");
+        for (at, line) in printed_smallest(&schema(place, &text), &key) {
+            assert!(!line.contains(&key[..8]), "{place:?} {at}: {line}");
+        }
+    }
+}
+
 /// A type that requires the object `o`, whose free string `inner` is
 /// described by `described`, and the string `title`.
 fn past_cut(described: &str) -> Value {
