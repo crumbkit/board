@@ -387,6 +387,16 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     input=/dev/null
     # A deletion sends nothing.
     [ "$local_sha" = "$zero" ] && continue
+    # The target's branch can point at a commit this checkout lacks, as
+    # when another machine pushed since the last fetch. git then refuses
+    # the push unless it is forced, and a forced push sends every commit
+    # that the target's refs this checkout holds do not cover, which can
+    # be the whole history. So the hook refuses it unread and says to
+    # fetch.
+    if [ "$remote_sha" != "$zero" ] && ! plain cat-file -e "$remote_sha" 2> /dev/null; then
+      echo "pre-push: the target holds $remote_ref at $remote_sha, which this checkout does not have, so the push to $to was not checked and is refused; fetch, merge or rebase onto it, and push again" >&2
+      exit 1
+    fi
     printf 'branch: %s\n' "${remote_ref#refs/heads/}" >> "$text"
     # A tag may point at another tag, and the push sends every tag in the
     # chain, so each is read, up to a depth past which the push is refused.
@@ -410,8 +420,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       ' < "$text.tag" >> "$text" || exit 1
       object=$(LC_ALL=C sed -n '1s/^object //p' "$text.tag")
     done
-    # A push of a new branch, or over a remote commit this checkout lacks,
-    # sends the commits that the target's branches and tags do not hold.
+    # A push of a new branch sends the commits that the target's branches
+    # and tags do not hold.
     # A push of an existing branch sends the commits that the target's
     # branch does not hold, less those its other branches and tags hold.
     # The remotes' tracking refs only decide whether to ask the target:
