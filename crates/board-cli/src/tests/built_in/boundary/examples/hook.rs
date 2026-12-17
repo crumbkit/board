@@ -329,6 +329,52 @@ fn a_new_branch_the_target_cannot_confirm_is_checked_whole_or_refused_and_the_ta
     assert_eq!(clean.listed(), 1);
 }
 
+/// The target's main moved on, as when another machine pushed, to a commit
+/// the checkout does not hold. git hands the hook that commit, and would
+/// send all history the target's other refs do not cover on a forced push,
+/// so the hook refuses at once, before it reads any history or asks the
+/// target, and says to fetch. Once the checkout holds that commit, the
+/// push is checked as a fast-forward.
+#[test]
+fn a_push_over_a_target_tip_the_checkout_lacks_is_refused_unread_and_one_after_a_fetch_passes() {
+    let machine = Machine::new();
+    let base = machine.base();
+    let target = machine.bare("target.git", &[(&base, "refs/heads/main")]);
+    let tree = format!("{base}^{{tree}}");
+    let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+    let theirs = machine.git(
+        &[
+            &["--git-dir", &target][..],
+            &who[..],
+            &["commit-tree", &tree, "-p", &base, "-m", "Add theirs"],
+        ]
+        .concat(),
+    );
+    machine.git(&[
+        "--git-dir",
+        &target,
+        "update-ref",
+        "refs/heads/main",
+        &theirs,
+    ]);
+    let head = machine.commit("a.txt", "fine\n", "Add mine", "a@example.com");
+    let refused = machine.push(GITHUB, &head, &theirs);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(
+        said.contains(&format!("refs/heads/main at {theirs}")),
+        "{said}"
+    );
+    assert!(said.contains("fetch"), "{said}");
+    assert!(!said.contains("boundary::"), "{said}");
+    assert_eq!(machine.listed(), 0);
+    machine.git(&["fetch", "-q", &target, "main:refs/remotes/origin/main"]);
+    machine.git(&[&who[..], &["merge", "-q", "--no-edit", &theirs]].concat());
+    let merged = machine.git(&["rev-parse", "HEAD"]);
+    let passed = machine.push(GITHUB, &merged, &theirs);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
 #[test]
 fn a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is_checked() {
     let machine = Machine::new();
@@ -1857,6 +1903,7 @@ shaped_twins!(
     a_new_branch_on_a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_target_has_passes,
     a_new_branch_on_a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on_main_passes,
     a_new_branch_the_target_cannot_confirm_is_checked_whole_or_refused_and_the_target_is_asked_once_per_push,
+    a_push_over_a_target_tip_the_checkout_lacks_is_refused_unread_and_one_after_a_fetch_passes,
     a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is_checked,
     a_replaced_commit_is_checked_as_the_commit_the_push_sends,
     only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target,

@@ -86,6 +86,9 @@ cannot resolve or whose path is not `owner/repo`.
   A new branch sends its history less what the target's branches and
   tags hold. An existing branch sends what the
   target's branch lacks, less what the target's branches and tags hold.
+  When the target's branch points at a commit the checkout does not have,
+  as when another machine pushed since the last fetch, the hook refuses
+  the push before it reads anything and says to fetch first.
   The hook reads those with `git ls-remote`, once per push, only when the
   tracking refs of the remotes of the same repository would leave commits
   out; otherwise it checks the whole range. A remote counts only when its
