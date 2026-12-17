@@ -70,10 +70,10 @@ fn reported(tokens: &[String]) -> std::collections::BTreeSet<u64> {
     found.into_iter().map(|finding| finding.line).collect()
 }
 
-/// Made-up tokens of the check token's shape. Its prefix keeps "true" from
-/// its start, the only place where gitleaks ignores that word.
+/// Made-up tokens of the check token's shape, each marked with whether the
+/// pinned gitleaks reports it.
 #[test]
-fn gitleaks_ignores_a_check_token_that_spells_false_or_ends_in_null_and_reports_its_twins() {
+fn the_pinned_gitleaks_reports_the_expected_made_up_check_tokens() {
     let start = "Q7wE9rT2yU4iO6p";
     let end = "A8sD1fG3hJ5kZ0zX";
     let tokens = [
