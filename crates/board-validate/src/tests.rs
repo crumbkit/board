@@ -1398,8 +1398,9 @@ fn a_fault_holds_the_records_text_as_written_and_its_line_escapes_it() {
         faults.listed[0].line(),
         r#"at "/o": drop "\\\0AKIAEXAMPLE"; it takes "k""#
     );
-    // A scan reads the line and the pointer as the record holds them, and
-    // a fault whose line it changed prints its fix as `*`.
+    // A scan reads the line, the line with blanks for its punctuation and
+    // the pointer as the record holds them, and a fault whose line it
+    // changed prints its fix as `*`.
     let mut read = Vec::new();
     refused.texts(&mut |text| {
         read.push(text.clone());
@@ -1407,7 +1408,11 @@ fn a_fault_holds_the_records_text_as_written_and_its_line_escapes_it() {
     });
     assert_eq!(
         read,
-        [format!("at /o: drop `{name}`; it takes k"), "/o".to_owned()]
+        [
+            format!("at /o: drop `{name}`; it takes k"),
+            "at /o  drop   \0AKIAEXAMPLE   it takes k".to_owned(),
+            "/o".to_owned()
+        ]
     );
     assert_eq!(
         refused.to_string(),
