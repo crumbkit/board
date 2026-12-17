@@ -135,8 +135,10 @@
   nothing and says so. It used to write every stub on the session's board. A
   command that only mentions `gh pr create`, and a pull request opened before
   the command ran, no longer make a stub. The message that asks for the `why`
-  names the board in its commands. New runs no longer say what the subagent or
-  the task did, and old runs keep their summaries.
+  names the board in its commands. Each `git`, `board` and `gh` call of the
+  board lookup has 5 seconds; a call that runs out of time writes no stub. New
+  runs no longer say what the subagent or the task did, and old runs keep
+  their summaries.
 
 ## 0.2.0 (2026-12-10)
 

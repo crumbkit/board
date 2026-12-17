@@ -19,9 +19,26 @@ export function repository(remote: string): string | undefined {
   return `${known}/${path.toLowerCase().replace(/^\/+|\/+$/g, '').replace(/\.git$/, '')}`
 }
 
+// The Bash call that opened the pull request answers the agent only after the
+// lookup, so a slow or hung git, board or gh holds it no longer than this.
+const LIMIT_MS = 5000
+
+/**
+ * Runs a command of the lookup within the time limit. A command that runs out
+ * of time or cannot start ends the lookup: the error names only the program,
+ * as the command's arguments can name the repository.
+ */
+export async function run($: EngineInterface, argv: string[]) {
+  try {
+    return await $.process.run(argv, { timeoutMs: LIMIT_MS })
+  } catch {
+    throw new Error(`${argv[0]} did not answer within ${LIMIT_MS / 1000} s`)
+  }
+}
+
 /** What a command prints, or undefined when it fails. */
 async function output($: EngineInterface, argv: string[]): Promise<string | undefined> {
-  const ran = await $.process.run(argv)
+  const ran = await run($, argv)
   return ran.exitCode === 0 ? ran.stdout.trim() : undefined
 }
 
@@ -57,7 +74,8 @@ async function clones($: EngineInterface, board: string, home: string): Promise<
  * The roots of the boards that mount `wanted`, and how many boards were read:
  * the one holding `start`, those Board's configuration lists, and each board
  * one of these mounts. The one holding `start` is the only answer when it
- * mounts `wanted`. Throws when a board's mounts cannot be read.
+ * mounts `wanted`. Throws when a board's mounts cannot be read, and when a
+ * command does not answer in time.
  */
 export async function boardsMounting($: EngineInterface, start: string, wanted: string | undefined): Promise<{ roots: string[]; read: number }> {
   const home = (await $.env.get('HOME')) ?? ''

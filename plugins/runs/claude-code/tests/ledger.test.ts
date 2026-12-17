@@ -30,6 +30,8 @@ type World = {
   broken?: string
   /** When `gh` says the pull request was created. */
   created: string
+  /** A `git`, `board query` or `gh` call that never answers until its time limit kills it. */
+  hangs?: (argv: readonly string[]) => boolean
 }
 
 const WORLD: World = {
@@ -56,8 +58,16 @@ function host(
   /** The board or clone holding `dir`, as git finds it. */
   const top = (dir: string) =>
     [...Object.keys(world.boards), ...Object.keys(world.origins)].filter(root => `${dir}/`.startsWith(`${root}/`)).sort((a, b) => b.length - a.length)[0]
+  const limits: (number | undefined)[] = []
   on('process.run', (_, e) => {
     const { argv } = e
+    if (argv[0] !== 'board' || argv.includes('query')) limits.push(e.init?.timeoutMs)
+    if (world.hangs?.(argv)) {
+      // The engine kills a call at its limit and rejects; with none it waits.
+      const limit = e.init?.timeoutMs
+      if (limit === undefined) return new Promise<never>(() => {})
+      throw new Error(`${argv.join(' ')} timed out after ${limit} ms`)
+    }
     if (argv[0] === 'gh') return printed(JSON.stringify({ title: 'Widgets ship in blue', createdAt: world.created }))
     if (argv[0] === 'git') return printed(argv[3] === 'remote' ? world.origins[argv[2]!] : top(argv[2]!))
     if (argv.includes('query')) {
@@ -92,9 +102,9 @@ function host(
   /** Starts over on a machine that differs in `next`, with nothing written or logged. */
   const move = (next: Partial<World>) => {
     Object.assign(world, next)
-    puts.length = logs.length = 0
+    puts.length = logs.length = limits.length = 0
   }
-  return { puts, logs, statuses, appended, move }
+  return { puts, logs, statuses, appended, move, limits }
 }
 
 /** What a Bash call that printed `stdout` answers. */
@@ -373,6 +383,28 @@ test('a lookup that fails writes nothing and says why; with no board at all only
   await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
   expect(puts).toEqual([])
   expect(logs).toEqual([{ text: NO_BOARD, to: 'debug' }])
+})
+
+test('a git, board query or gh that never answers ends the lookup within 5 seconds, and nothing is written', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  bash(on, `${URL}\n`)
+  // /work mounts widgets, but the lookup must still end when another board cannot be read.
+  const boards = { '/work': { 'repos/widgets.json': '/src/widgets' }, '/hung': {} }
+  const { puts, logs, appended, limits, move } = host(on, undefined, undefined, { cwd: '/tmp', boards, known: JSON.stringify({ boards: ['/work', '/hung'] }) })
+  const hangs = {
+    git: (argv: readonly string[]) => argv[0] === 'git' && argv.includes('remote'),
+    'board query': (argv: readonly string[]) => argv[0] === 'board' && argv[2] === '/hung' && argv.includes('query'),
+    gh: (argv: readonly string[]) => argv[0] === 'gh',
+  }
+  for (const [program, hang] of Object.entries(hangs)) {
+    move({ hangs: hang })
+    await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+    expect(puts).toEqual([])
+    expect(appended()).toEqual([])
+    expect(logs).toEqual([{ text: `board: no decision stub: Error: ${program.split(" ")[0]} did not answer within 5 s`, to: 'transcript' }])
+    expect(limits.length).toBeGreaterThan(0)
+    expect(limits.filter(limit => limit === undefined || limit > 5000)).toEqual([])
+  }
 })
 
 test('a command that only mentions gh pr create writes nothing, and nor does a URL older than the command', async ($, on) => {

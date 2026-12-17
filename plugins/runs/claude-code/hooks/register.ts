@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { Started } from '../types'
-import { boardsMounting, repository } from './boards'
+import { boardsMounting, repository, run } from './boards'
 import { opensPullRequest } from './shell'
 
 // Each hook writes one record through `board put` and reports it. A hook
@@ -142,7 +142,7 @@ async function stub($: EngineInterface, { board, decisionsTemplate }: Config, st
   try {
     const pr = pullRequest(stdout)
     if (pr === undefined) return none('gh pr create printed no single pull request URL on a line of its own', 'debug')
-    const view = await $.process.run(['gh', 'pr', 'view', pr.url, '--json', 'title,createdAt'])
+    const view = await run($, ['gh', 'pr', 'view', pr.url, '--json', 'title,createdAt'])
     const { title = '', createdAt = '' } = view.exitCode === 0 ? (JSON.parse(view.stdout) as { title?: string; createdAt?: string }) : {}
     if (title === '') return none('gh pr view gave no title for the pull request', 'transcript')
     // GitHub gives whole seconds. Another command may have printed an older URL.

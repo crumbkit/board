@@ -100,6 +100,12 @@ stubs of its own mounts. A clone of a fork does not stand for the original.
 When no board or several mount the repository, or a board's mounts cannot be
 read, the mod writes nothing and the transcript says so.
 
+The agent's Bash call waits for this lookup, so each `git`, `board` and `gh`
+call in it may run for 5 seconds. A call that runs out of time ends the
+lookup, and the mod writes nothing, even when another board has already been
+found to mount the repository. The transcript line names only the program
+that did not answer.
+
 Text in quotes, comments and heredocs is no command, so a command that only
 mentions `gh pr create` writes nothing. Nor does a call whose output names
 several pull requests, or one opened before the call began. The mod does not
