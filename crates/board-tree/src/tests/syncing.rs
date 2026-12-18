@@ -704,3 +704,71 @@ fn a_partial_clone_skipped_within_the_window_is_refused_as_shallow_once_marked_p
         .unwrap_err();
     assert_eq!(error.code(), Code::SyncShallow, "{error}");
 }
+
+/// A remote holding a.json and b.json at "0", and a clone of it whose
+/// index holds `staged` at `path` while the file on disk holds HEAD's "0",
+/// as `git add` followed by putting the file back leaves it.
+fn staged_at(path: &str, staged: &str) -> (Scenario, Scenario) {
+    let remote = Scenario::new();
+    remote.identified().accepting_pushes();
+    remote.commit(&[("a.json", "0"), ("b.json", "0")]);
+    let clone = Scenario::clone_of(&remote);
+    clone.identified();
+    let head = clone.head().unwrap().id;
+    let mut files = vec![("a.json", "0"), ("b.json", "0")];
+    files.retain(|(at, _)| *at != path);
+    files.push((path, staged));
+    clone.track(clone.commit(&files));
+    clone.write(".git/refs/heads/main", Item::File(&format!("{head}\n")));
+    (remote, clone)
+}
+
+fn plain_sync(clone: &Scenario) -> Result<Synced, crate::SyncError> {
+    clone
+        .open()
+        .sync(false, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+}
+
+#[test]
+fn a_plain_sync_refuses_a_staged_change_at_a_path_the_remote_changed_and_keeps_the_index() {
+    let (remote, clone) = staged_at("a.json", "9");
+    let head = clone.head().unwrap().id;
+    remote.commit(&[("a.json", "1"), ("b.json", "0")]);
+    let index = clone.index();
+    assert_eq!(index["a.json"], clone.blob("9"));
+    let error = plain_sync(&clone).unwrap_err();
+    assert_eq!(error.code(), Code::SyncEdited, "{error}");
+    assert_eq!(
+        error.to_string(),
+        "a.json has a change staged in git's index here and changed on the remote"
+    );
+    assert_eq!(clone.head().unwrap().id, head);
+    assert_eq!(clone.index(), index);
+    assert_eq!(
+        std::fs::read_to_string(clone.workdir().join("a.json")).unwrap(),
+        "0"
+    );
+}
+
+#[test]
+fn a_plain_sync_keeps_a_staged_change_at_a_path_the_remote_did_not_change() {
+    let (remote, clone) = staged_at("b.json", "9");
+    let tip = remote.commit(&[("a.json", "1"), ("b.json", "0")]);
+    plain_sync(&clone).unwrap();
+    assert_eq!(clone.head().unwrap().id, tip);
+    assert_eq!(clone.index()["b.json"], clone.blob("9"));
+    assert_eq!(clone.index()["a.json"], clone.blob("1"));
+}
+
+#[test]
+fn a_plain_sync_admits_a_staged_blob_that_is_the_remotes_new_one() {
+    let (remote, clone) = staged_at("a.json", "1");
+    let tip = remote.commit(&[("a.json", "1"), ("b.json", "0")]);
+    plain_sync(&clone).unwrap();
+    assert_eq!(clone.head().unwrap().id, tip);
+    assert_eq!(clone.index()["a.json"], clone.blob("1"));
+    assert_eq!(
+        std::fs::read_to_string(clone.workdir().join("a.json")).unwrap(),
+        "1"
+    );
+}

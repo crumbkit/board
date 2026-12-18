@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- A plain `board sync` refuses with `board::sync::edited` when a path the
+  remote changed has a change staged in git's index that the file on disk
+  does not hold, as after `git add` followed by putting the file back. It
+  used to replace the staged change with the remote's version and say
+  nothing. The message reads "<path> has a change staged in git's index here
+  and changed on the remote", and HEAD, the index and the file stay as they
+  were. `tasks.sync` runs this plain sync, so it now refuses at such a path
+  where it used to overwrite the staged change: it goes on to the next clone
+  and reports `tasks::sync::failed` with the code. To go on, run
+  `git commit` in that clone to keep the change, or
+  `git restore --staged --worktree -- <file>` to discard it, then sync
+  again. The hint of `board::sync::edited` now names that command, which
+  resets the index and the file to HEAD, and removes both when HEAD has no
+  file at the path; `git checkout -- <file>` restored the file from the
+  index and so kept a staged change. A change staged at a path the
+  remote did not change still never stops a sync. The guarded sync already
+  refused any staged change, so autosync is unchanged.
+
 - The example pre-push hook tries each rg on `PATH` with `rg --version` in
   an empty directory, where `boundary.check` runs rg. It used to try it in
   the checkout being pushed, so a version manager's shim that runs only

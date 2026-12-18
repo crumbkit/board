@@ -87,7 +87,10 @@ admits one sync per clone: a second exits at once with `board::sync::busy`.
    commit's [executable bit](writes/sync/checkout.md#the-executable-bit), the files
    first, then the index, then HEAD. A file whose
    working-tree bytes are neither its old blob nor its new one is an edit;
-   the sync stops before it writes, with `board::sync::edited`. A
+   the sync stops before it writes, with `board::sync::edited`. So does
+   an index entry at a path the sync writes that is conflicted or holds
+   any other blob, such as a change staged with `git add`; the sync checks
+   it under git's index lock, which it holds until the index is written. A
    symlink on disk at or above a file stops it the same way, with
    `board::put::symlink`. Each file is compared again just before its
    write; one edited since keeps its edit and is listed in `kept` with
