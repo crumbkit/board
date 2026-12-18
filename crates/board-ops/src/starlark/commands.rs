@@ -142,8 +142,8 @@ fn unparsed(name: &str, error: &CodeError) -> Refusal {
 
 /// `value` checked against `schema`, or refused with `code`. A refused
 /// input, which the caller wrote, lists each of its faults, in text on
-/// lines of their own and in JSON under `faults`; a plugin's refused
-/// output names its first.
+/// lines of their own and in JSON under `faults`, then the smallest
+/// input its schema admits; a plugin's refused output names its first.
 pub(super) fn admitted(
     schema: &Value,
     value: &Value,
@@ -160,6 +160,7 @@ pub(super) fn admitted(
             .map_err(|error| Box::new(fail(format!("is refused by its schema: {error}"), &[])));
     }
     compiled.listed(value).map_err(|error| {
+        let error = error.with_smallest(&compiled);
         let fields = error.fields().json();
         let named: Vec<(&str, Value)> = (fields.iter())
             .map(|(name, value)| (name.as_str(), value.clone()))

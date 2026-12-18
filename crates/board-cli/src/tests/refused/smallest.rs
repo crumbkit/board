@@ -1,6 +1,6 @@
-//! A refusal of a record or an input the caller wrote prints, after its
-//! fault lines, the smallest input its schema admits; a refusal of a
-//! plugin's output prints none.
+//! A refusal of a record or an input the caller wrote, to a put or a
+//! `board plugin run`, prints, after its fault lines, the smallest input
+//! its schema admits; a refusal of a plugin's output prints none.
 
 use board_scenario::Item;
 use serde_json::{Value, json};
@@ -65,6 +65,55 @@ fn a_put_refused_after_its_drops_prints_the_dropped_note_on_its_own_line_before_
         )),
         "{message}"
     );
+}
+
+/// The smallest input of the `jobs` plugin's `go` capability, as a
+/// refusal of its input prints it.
+const SMALLEST_GO: &str =
+    r#"  smallest input: {"status":"open","title":"<What the job is, in a line.>"}"#;
+
+#[test]
+fn a_plugin_runs_refused_input_prints_the_smallest_input_after_its_fault_lines() {
+    let scenario = jobs();
+    let input = r#"{"title": 42, "status": "doing", "priority": 1}"#;
+    let arguments = |input: &str| {
+        [
+            "plugin",
+            "run",
+            "--name",
+            "jobs",
+            "--capability",
+            "go",
+            "--input",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .chain([input.to_owned()])
+        .collect::<Vec<String>>()
+    };
+    let refused = arguments(input);
+    let refused: Vec<&str> = refused.iter().map(String::as_str).collect();
+    let (code, _, stderr) = run(&scenario, &refused, "");
+    assert_eq!(code, 1, "{stderr}");
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines[4], SMALLEST_GO, "{stderr}");
+    // The one-line message of JSON ends with the smallest input.
+    let mut json = vec!["--json"];
+    json.extend(&refused);
+    let (_, stdout, _) = run(&scenario, &json, "");
+    let document: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let message = document["message"].as_str().unwrap();
+    assert!(
+        message.ends_with(&format!("; {}", SMALLEST_GO.trim_start())),
+        "{message}"
+    );
+    // The printed input, with its placeholder filled in, is admitted.
+    let mut filled: Value = serde_json::from_str(&lines[4]["  smallest input: ".len()..]).unwrap();
+    filled["title"] = json!("Ship it");
+    let admitted = arguments(&filled.to_string());
+    let admitted: Vec<&str> = admitted.iter().map(String::as_str).collect();
+    let (code, _, stderr) = run(&scenario, &admitted, "");
+    assert_eq!(code, 0, "{stderr}");
 }
 
 #[test]
