@@ -197,6 +197,10 @@ pub struct CallReport {
     /// What a built-in plugin's walks passed over, one line each. A process
     /// plugin has no way to give any.
     pub warnings: Vec<String>,
+    /// The lines of `warnings` that the call's puts gave, in the same order.
+    /// Each was given once for each warning of a write, also when two read
+    /// the same. A process plugin's report holds none.
+    pub written: Vec<String>,
 }
 
 /// Where a call runs: the board's root and what the child inherits, and
@@ -277,6 +281,7 @@ pub fn invoke(
         capability: capability.name.clone(),
         output,
         warnings: Vec::new(),
+        written: Vec::new(),
     })
 }
 

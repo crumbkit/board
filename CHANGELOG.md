@@ -6,8 +6,16 @@
   warning that the put of a plugin's writes gave, as `board put` does. When
   the scan that masks warnings could not finish, two warnings of the same
   code both read `*` and used to print as one line, so the second warning
-  was not shown. Lines a plugin prints itself, and the lines of a nested
-  `board call`, still print once each.
+  was not shown. Lines a plugin prints itself still print once each.
+
+- A plugin that calls another plugin through `board call` also prints one
+  line for each warning that the put of the called plugin's writes gave,
+  also when two of them read the same, as when the scan that masks them
+  could not finish. Each other warning of the called plugin, such as one
+  for a mount that cannot be opened, still prints once. A new public field,
+  `CallReport.written`, holds the lines of a call's warnings that its puts
+  gave; a crate that builds a `CallReport` with a struct literal must set
+  it.
 
 - A put of a file where HEAD holds a link, a submodule or a folder that is
   missing from the disk, or below a file that is missing from the disk,

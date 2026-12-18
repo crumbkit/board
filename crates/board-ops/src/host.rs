@@ -402,7 +402,7 @@ impl Host for Hosted<'_> {
     }
 
     fn warn_written(&self, refusal: &Refusal) {
-        self.warnings.borrow_mut().push(warning_line(refusal));
+        self.add_written(warning_line(refusal));
     }
 
     /// The canonical working-tree roots above each are the same one.
@@ -437,6 +437,7 @@ impl Host for Hosted<'_> {
             plugins: self.plugins.clone(),
             root: self.root,
             warnings: self.warnings,
+            written: self.written,
             memo,
         }))
     }

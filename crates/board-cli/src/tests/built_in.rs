@@ -71,7 +71,7 @@ fn running_board(environment: board_plugin::Environment, home: &Path) -> board_p
 }
 
 /// [`cached_with`] with the whole `environment` Board runs with.
-fn ran_in(
+pub(super) fn ran_in(
     directory: &Path,
     data: Option<&Scenario>,
     cache: Option<&Path>,

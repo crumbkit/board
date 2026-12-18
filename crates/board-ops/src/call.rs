@@ -149,8 +149,19 @@ impl Board {
         (report.warnings).splice(0..0, (chosen.warnings.into_iter()).chain(newer));
         // A call that runs prints its warnings unmasked by the command line,
         // and a schema warning names the plugin, its type and its path.
-        self.shown_warnings(&mut report.warnings);
+        self.shown_call(&mut report);
         Ok(report)
+    }
+
+    /// `report`'s warnings, and the copies of those its puts gave, masked
+    /// as [`Board::shown_warnings`] masks them, with one scan.
+    fn shown_call(&self, report: &mut CallReport) {
+        let mut lines = std::mem::take(&mut report.warnings);
+        let shown = lines.len();
+        lines.append(&mut report.written);
+        self.shown_warnings(&mut lines);
+        report.written = lines.split_off(shown);
+        report.warnings = lines;
     }
 
     /// The warning for each schema `chosen` ships that the board lacks,
@@ -194,7 +205,7 @@ impl Board {
     ) -> Result<CallReport, CallError> {
         let environment = &plugins.environment;
         let root = self.repository().path();
-        let warnings = RefCell::default();
+        let (warnings, written) = (RefCell::default(), RefCell::default());
         let host = Hosted {
             board: HostBoard::Called(self),
             settings: Settings {
@@ -226,6 +237,7 @@ impl Board {
             },
             root,
             warnings: &warnings,
+            written: &written,
             memo,
         };
         let plugin = &chosen.manifest.name;
@@ -261,6 +273,7 @@ impl Board {
             capability: capability.clone(),
             output,
             warnings: warnings.into_inner(),
+            written: written.into_inner(),
         })
     }
 }
