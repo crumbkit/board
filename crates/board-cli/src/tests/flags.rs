@@ -302,7 +302,7 @@ fn a_target_that_names_nothing_installed_keeps_boards_refusal() {
 #[test]
 fn help_lists_the_flags_of_an_installed_capability_and_refuses_a_target_like_a_run() {
     let (board, data) = flagged();
-    let help = call(&board, &data, &["call", "tasks.due", "-h"], "");
+    let help = call(&board, &data, &["call", "tasks.due", "--help"], "");
     assert_eq!(help.code, 0);
     let text = String::from_utf8(help.stdout).unwrap();
     for flag in ["--before", "--limit", "--ratio", "--open"] {
@@ -399,7 +399,7 @@ fn a_bare_string_flag_is_still_a_refused_command_line() {
 #[test]
 fn help_shows_a_boolean_flags_value_as_optional_and_says_bare_means_true() {
     let (board, data) = flagged();
-    let help = call(&board, &data, &["call", "tasks.due", "-h"], "");
+    let help = call(&board, &data, &["call", "tasks.due", "--help"], "");
     assert_eq!(help.code, 0);
     let text = String::from_utf8(help.stdout).unwrap();
     assert!(text.contains("--open [<true|false>]"), "{text}");
@@ -522,7 +522,7 @@ fn a_property_whose_name_is_no_flag_name_goes_on_stdin() {
         .replace(r#""limit""#, r#""-x""#)
         .replace(r#""before""#, r#""by_2-a""#);
     data.write("plugins/tasks/plugin.json", Item::File(&manifest));
-    let help = call(&board, &data, &["call", "tasks.due", "-h"], "");
+    let help = call(&board, &data, &["call", "tasks.due", "--help"], "");
     let text = String::from_utf8(help.stdout).unwrap();
     assert!(!text.contains("---x"), "{text}");
     assert!(text.contains("--by_2-a"), "{text}");
@@ -667,7 +667,7 @@ fn the_target_is_the_first_word_after_call_that_names_one() {
 #[test]
 fn a_flag_without_a_description_has_its_type_as_help_and_call_help_names_flags() {
     let (board, data) = flagged();
-    let help = call(&board, &data, &["call", "tasks.due", "-h"], "");
+    let help = call(&board, &data, &["call", "tasks.due", "--help"], "");
     let text = String::from_utf8(help.stdout).unwrap();
     assert!(text.contains("integer"), "{text}");
     let group = call(&board, &data, &["call", "-h"], "");
@@ -729,7 +729,7 @@ fn help_with(input: &Value) -> String {
         "plugins/tasks/plugin.json",
         Item::File(&manifest.to_string()),
     );
-    let help = call(&board, &data, &["call", "tasks.due", "-h"], "");
+    let help = call(&board, &data, &["call", "tasks.due", "--help"], "");
     assert_eq!(help.code, 0, "{}", text(&help.stderr));
     text(&help.stdout)
 }
@@ -1023,7 +1023,7 @@ fn a_comma_in_a_path_array_flag_is_refused_with_a_hint_to_repeat_the_flag() {
 #[test]
 fn an_array_of_objects_stays_on_stdin_and_help_says_how_to_give_a_string_array() {
     let (board, data) = ordered();
-    let help = call(&board, &data, &["call", "tasks.add", "-h"], "");
+    let help = call(&board, &data, &["call", "tasks.add", "--help"], "");
     assert_eq!(help.code, 0, "{}", text(&help.stderr));
     let text = String::from_utf8(help.stdout).unwrap();
     assert!(
@@ -1072,7 +1072,7 @@ fn a_closed_schema_with_a_list_flag_still_reads_its_input_on_stdin_without_a_fla
     let piped = call(&board, &data, &["call", "tasks.add"], &stdin);
     assert_eq!(piped.code, 0, "{}", text(&piped.stderr));
     assert_eq!(sent(&data), json!({"title": "t", "after": ["/tasks/a.md"]}));
-    let help = text(&call(&board, &data, &["call", "tasks.add", "-h"], "").stdout);
+    let help = text(&call(&board, &data, &["call", "tasks.add", "--help"], "").stdout);
     assert!(
         help.contains("Without a flag, Board reads the input as JSON on stdin"),
         "{help}"

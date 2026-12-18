@@ -37,6 +37,29 @@ the text flag has no value and clap refuses the line as
 given as `--title=--json` is sent as given. A number flag takes a negative
 number, and a boolean flag takes only `true` or `false`.
 
+## Short and long help
+
+`board call <command> -h` prints a short page: a usage line that names the
+flags the input schema requires, those flags under `Required:`, one example
+and the line "`board call <command> --help` lists every flag." The example
+gives each required flag a value: the property's first `examples` value,
+`true` for a boolean, the first `enum` value, or the word after "such as"
+in its description. A number gets the least value its lower bounds allow;
+with no lower bound it gets 1, or the greatest whole value its upper bound
+allows when 1 is too large. The value meets every `minimum`,
+`exclusiveMinimum`, `maximum`, `exclusiveMaximum` and `multipleOf` the
+schema states, and when none of those values does, the number prints as
+its placeholder. An integer's bounds are compared exactly. A number whose
+bound is a whole number that a 64-bit float cannot hold exactly, such as
+9007199254740993, also prints as its placeholder. A value that is not plain, meaning ASCII letters, digits and `._-/:@,=+` that do not start with
+`-` or `=`, up to 200 bytes, prints as its placeholder, such as `<title>`.
+When a required property has no flag, the example pipes the smallest input
+the schema admits: `printf '%s' '<json>' | board call <command>`, with the
+JSON itself in place of `<json>` when it holds no quote, backslash or
+control character. Board builds the short page only after clap has said
+that the command line asked for `-h`. `--help` prints every flag, as it
+did before.
+
 ## Flags and stdin
 
 With no flag, Board reads the whole input as JSON on stdin when the schema

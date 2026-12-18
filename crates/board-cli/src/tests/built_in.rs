@@ -280,7 +280,7 @@ fn call_plans_open_answers_from_a_warm_index_as_from_a_cold_one_after_the_mount_
 #[test]
 fn call_plans_open_help_lists_its_input_as_flags() {
     let board = questions();
-    let (output, _) = built_in(board.workdir(), None, &["call", "plans.open", "-h"]);
+    let (output, _) = built_in(board.workdir(), None, &["call", "plans.open", "--help"]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let help = text(&output.stdout);
     for flag in [
@@ -295,7 +295,7 @@ fn call_plans_open_help_lists_its_input_as_flags() {
 #[test]
 fn call_plans_answer_help_lists_its_input_as_flags() {
     let board = questions();
-    let (output, _) = built_in(board.workdir(), None, &["call", "plans.answer", "-h"]);
+    let (output, _) = built_in(board.workdir(), None, &["call", "plans.answer", "--help"]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let help = text(&output.stdout);
     for flag in [
@@ -368,7 +368,7 @@ fn call_evals_about_and_open_answer_from_a_warm_index_as_from_a_cold_one_after_e
 #[test]
 fn call_evals_about_help_lists_its_input_as_flags() {
     let board = evals();
-    let (output, _) = built_in(board.workdir(), None, &["call", "evals.about", "-h"]);
+    let (output, _) = built_in(board.workdir(), None, &["call", "evals.about", "--help"]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let help = text(&output.stdout);
     for flag in ["--limit", "--mount", "--subject", "whatever their status"] {

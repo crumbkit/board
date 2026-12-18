@@ -11,6 +11,8 @@ use super::cli::{examples, words};
 use super::*;
 use crate::run::Cli;
 
+mod short;
+
 /// The `board` binary cargo built for this test binary's profile, found in
 /// the nearest directory above the test binary that holds one. Before Cargo
 /// 1.100 the test binary sat at `target/debug/deps/board-<hash>`, and from

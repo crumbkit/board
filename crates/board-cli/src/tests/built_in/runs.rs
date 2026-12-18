@@ -445,7 +445,7 @@ fn board_lists_runs_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
 #[test]
 fn call_help_prints_each_flag_of_trend_with_its_sentence() {
     let board = board();
-    let help = board.run(&["call", "runs.trend", "-h"]);
+    let help = board.run(&["call", "runs.trend", "--help"]);
     assert_eq!(help.code, 0, "{}", text(&help.stderr));
     let help = text(&help.stdout);
     for flag in [

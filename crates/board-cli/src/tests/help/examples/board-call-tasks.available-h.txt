@@ -2,22 +2,10 @@ List the open tasks that can be started now, then those due within 7 days, the s
 
 Usage: board call tasks.available [OPTIONS]
 
-Options:
-      --agent <agent>      The name of the agent that holds the task, such as inbox foundation builder.
-      --context <context>  Only tasks that belong to this record, such as /projects/garden.md: those whose context names it or a project under it, and those stored under its folder; a path without a leading / is read from the current directory.
-      --person <person>    The person who holds the task, such as ana.
-      --program <program>  The program that holds the task, such as claude-code.
-      --remote <remote>    A git remote, or owner/name, to choose the repos by in place of the origin of the directory board was started in.
-      --repo <repo>        One repo's tasks: / for the board's own tree, or a notes repo's mount path such as /repos/notes-personal; the caller's git remote chooses the repos when left out; a path without a leading / is read from the current directory.
-      --session <session>  With program, person and agent, the owner: only tasks it holds or nobody holds, and in held the ones it holds that are not available. The owner's session, by its local_ id.
-      --tag <tag>          Only tasks with this tag of where they can be done, such as errands.
-      --stdin              Read a JSON object on stdin, to its end, and set each flag over it; a lone - does the same.
-  -h, --help               Print help (see more with '--help')
-
-Every input property is a flag. Board reads stdin only when --stdin or - is given, and then each flag replaces the field of the same name in the JSON object on stdin.
-
-Examples:
+Example:
   board call tasks.available
+
+`board call tasks.available --help` lists every flag.
 
 Effects: read-only, closed-world.
 Global flags: --json, --no-input. `board call tasks.available --help` describes them.

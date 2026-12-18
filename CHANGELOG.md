@@ -13,6 +13,12 @@
   says the same when rg ran but did not answer as ripgrep does. An
   installed copy of the hook keeps the old test until it is copied again.
 
+- `board call <command> -h` of a plugin's command prints a short page: the
+  usage with the required flags, those flags under `Required:`, one example
+  and a line that says `--help` lists every flag. An example value that is
+  not plain prints as its placeholder, such as `<title>`. A command whose
+  required input goes on stdin shows `printf '%s' '<json>' | board call
+  <command>` with its smallest input. `--help` is unchanged.
 - A refused `board put` and a refused input of `board call` or
   `board plugin run` end with `smallest input: <json>`: the smallest value the schema admits, with
   each `<placeholder>` to fill in. A put's smallest input names the
