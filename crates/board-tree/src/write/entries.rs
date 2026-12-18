@@ -8,7 +8,9 @@ use super::Executable;
 
 /// Points the index entry for `path` at `blob`, adding it when new, with
 /// the mode `executable` gives it. Its stat is cleared, so git hashes the
-/// file again before trusting it.
+/// file again before trusting it. An entry there that is no regular file,
+/// such as a link or a submodule, takes that mode too, and the entries at the
+/// folders above `path` and below it go, as they went from the commit.
 pub(super) fn stage_entry(
     index: &mut gix::index::File,
     path: &str,
@@ -22,10 +24,12 @@ pub(super) fn stage_entry(
         Mode::FILE
     };
     index.remove_tree();
+    unstage_around(index, path);
     if let Ok(at) = index.entry_index_by_path(path.as_bytes().as_bstr()) {
         let entry = &mut index.entries_mut()[at];
         entry.id = blob;
-        if executable.replaces {
+        let regular = matches!(entry.mode, Mode::FILE | Mode::FILE_EXECUTABLE);
+        if executable.replaces || !regular {
             entry.mode = mode;
         }
         entry.stat = gix::index::entry::Stat::default();
@@ -39,6 +43,26 @@ pub(super) fn stage_entry(
         );
         index.sort_entries();
     }
+}
+
+/// Removes the entries at each folder above `path` and every entry below it.
+/// Each lookup is a binary search, and the pass that removes entries runs
+/// only when one of them finds an entry.
+fn unstage_around(index: &mut gix::index::File, path: &str) {
+    use gix::bstr::ByteSlice;
+    let below = index.prefixed_entries_range(format!("{path}/").as_bytes().as_bstr());
+    let above: Vec<usize> = (path.match_indices('/'))
+        .filter_map(|(end, _)| {
+            index
+                .entry_index_by_path(path.as_bytes()[..end].as_bstr())
+                .ok()
+        })
+        .collect();
+    if below.is_none() && above.is_empty() {
+        return;
+    }
+    let below = below.unwrap_or_default();
+    index.remove_entries(|at, _, _| below.contains(&at) || above.contains(&at));
 }
 
 /// Removes the index entry for `path`.

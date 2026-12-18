@@ -9,6 +9,14 @@
   was not shown. Lines a plugin prints itself, and the lines of a nested
   `board call`, still print once each.
 
+- A put of a file where HEAD holds a link, a submodule or a folder that is
+  missing from the disk, or below a file that is missing from the disk,
+  leaves git's index equal to HEAD. It used to keep the link's or the
+  submodule's mode in the index, or the entries above or below the path, so
+  git showed a staged change nobody made and every `board sync --guarded`
+  refused with `board::sync::staged`. A person's staged `chmod` of a file
+  still stays.
+
 - A plain `board sync` refuses with `board::sync::edited` when a path the
   remote changed has a change staged in git's index that the file on disk
   does not hold, as after `git add` followed by putting the file back. It
