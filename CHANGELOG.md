@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `board plugin run` and `board call` print one warning line for each
+  warning that the put of a plugin's writes gave, as `board put` does. When
+  the scan that masks warnings could not finish, two warnings of the same
+  code both read `*` and used to print as one line, so the second warning
+  was not shown. Lines a plugin prints itself, and the lines of a nested
+  `board call`, still print once each.
+
 - A plain `board sync` refuses with `board::sync::edited` when a path the
   remote changed has a change staged in git's index that the file on disk
   does not hold, as after `git add` followed by putting the file back. It

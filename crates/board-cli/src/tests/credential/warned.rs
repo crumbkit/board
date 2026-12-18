@@ -414,3 +414,55 @@ fn a_warned_put_with_gitleaks_missing_or_no_scratch_folder_is_refused_as_unscann
         }
     }
 }
+
+/// What a plugin run prints on stderr when its code puts two records that
+/// each fail their schema and the scan that masks the warnings cannot
+/// finish: one line for each warning of the put, as `board put` prints.
+const STARRED_TWICE: &str = "warning: board::record::invalid: *; change the value at `*` so the record satisfies its schema in `.board/types/`
+warning: board::record::invalid: *; change the value at `*` so the record satisfies its schema in `.board/types/`
+";
+
+#[test]
+fn a_plugin_run_whose_put_warns_twice_and_whose_scan_exits_wrongly_shows_both_warnings_as_stars() {
+    let fake = Scenario::new();
+    let program = failing_warning_scan(&fake, "exit 9");
+    let (first, second) = ("plain7value", "other7value");
+    let plugin = json!({
+        "$type": "board/plugin/v1",
+        "summary": "Count the board.",
+        "capabilities": [{
+            "name": "count",
+            "description": "Count.",
+            "input": {"type": "object"},
+            "output": {"type": "object"},
+            "read_only": false,
+        }],
+        "writes": ["lr/count/v1"],
+    })
+    .to_string();
+    let source = format!(
+        "def count(input):\n    board.put('/notes/a', {{'$type': 'lr/count/v1', 'n': '{first}'}})\n    board.put('/notes/b', {{'$type': 'lr/count/v1', 'n': '{second}'}})\n    return {{}}\n"
+    );
+    let scenario = Scenario::board();
+    let files = [
+        (".board/types/lr/count/v1.schema.json", COUNTED),
+        ("plugins/count/plugin.json", plugin.as_str()),
+        ("plugins/count/main.star", source.as_str()),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    scenario.identified();
+    let arguments = ["plugin", "run", "--name", "count", "--capability", "count"];
+    let ran = scanned(scenario.workdir(), program, None, &arguments, b"");
+    let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+    assert_eq!(ran.code, 0, "{stdout}{stderr}");
+    for value in [first, second] {
+        assert!(
+            !stdout.contains(value) && !stderr.contains(value),
+            "{stdout}{stderr}"
+        );
+    }
+    assert_eq!(stderr, STARRED_TWICE, "{stdout}");
+}
