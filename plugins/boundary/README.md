@@ -54,6 +54,14 @@ with the text on stdin, in an empty directory with no shell.
 | rg is not on `PATH`, the pattern file is missing, a pattern does not compile, or the program answers in any other way | `boundary::check::cannot_run`, naming the boundary in `fields.boundary` and rg's error in `fields.error` |
 | the call passes its 30-second ceiling | `run_deadline` |
 
+When rg ran but did not answer as ripgrep does, the `cannot_run` hint
+says that Board runs rg in an empty directory, so a version manager's shim
+needs a ripgrep version set for every directory (for mise, a global
+ripgrep version) or ripgrep's own folder ahead of it on `PATH`. The
+example pre-push hook tries each rg on `PATH` with `rg --version` in an
+empty directory for the same reason, and gives board the first that
+answers.
+
 Every failure refuses, so a check that cannot run never lets text through.
 The message quotes the matched text and never the pattern.
 

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The example pre-push hook tries each rg on `PATH` with `rg --version` in
+  an empty directory, where `boundary.check` runs rg. It used to try it in
+  the checkout being pushed, so a version manager's shim that runs only
+  where that checkout's configuration sets a ripgrep version passed the
+  hook's test and then failed as `boundary::check::cannot_run`. When no rg
+  answers, the hook's refusal now says that a shim needs a ripgrep version
+  set for every directory (for mise, a global ripgrep version) or
+  ripgrep's own folder ahead of it on `PATH`, and the `cannot_run` hint
+  says the same when rg ran but did not answer as ripgrep does. An
+  installed copy of the hook keeps the old test until it is copied again.
+
 - A refused `board put` and a refused input of `board call` end with
   `smallest input: <json>`: the smallest value the schema admits, with
   each `<placeholder>` to fill in. A put's smallest input names the

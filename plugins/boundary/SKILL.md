@@ -21,7 +21,11 @@ reword each match and check again. When a pattern misreads the text, tell
 the owner which boundary matched; only the owner edits a pattern file.
 
 `boundary::check::cannot_run` means rg is not on `PATH`, the pattern file is
-missing, or a pattern does not compile. `boundary::boundary::invalid` means
+missing, or a pattern does not compile. It also means the rg on `PATH` is
+a version manager's shim with no ripgrep version set for the empty
+directory Board runs rg in; then set a version for every directory (for
+mise, a global ripgrep version) or put ripgrep's own folder ahead of the
+shim on `PATH`. `boundary::boundary::invalid` means
 an entry under `/boundaries/` is not a valid `boundary/boundary/v2`. Both
 refuse the text: a check that cannot run never passes. Ask the owner to fix
 the record or file. A destination no boundary covers passes with a `note`.
@@ -108,6 +112,12 @@ cannot resolve or whose path is not `owner/repo`.
   `-o BatchMode=yes`. Other refs, such as GitHub's `refs/pull/*`, do not
   count, because a push does not see them. A ref deletion sends nothing.
   It then runs the checkout's own `.git/hooks/pre-push`.
+  The hook gives board the first rg on `PATH` that answers `rg --version`
+  in an empty directory, because board runs rg in a new empty directory.
+  A version manager's shim answers there only when a ripgrep version is
+  set for every directory (for mise, a global ripgrep version). When no
+  rg answers, the hook refuses the push and says to set one or to put
+  ripgrep's own folder ahead of the shim on `PATH`.
 - `gh` sits ahead of gh on `PATH`. A short list of reads runs unchecked
   when its command and subcommand are the first two arguments: `pr view`,
   `list`, `diff`, `checks` and `status`; `issue view`, `list` and

@@ -41,11 +41,18 @@ def _boundaries():
         )
     return valid
 
-def _cannot_run(path, why):
+def _cannot_run(path, why, ran = False):
+    """Refuses as cannot_run. `ran` says rg started but did not answer as
+    ripgrep does, which a version manager's shim with no version set for
+    the empty directory Board runs rg in also does."""
+    if ran:
+        next = "Next: Board runs rg in an empty directory, so when the rg on PATH is a version manager's shim, set a ripgrep version for every directory (for mise, a global ripgrep version) or put ripgrep's own folder ahead of the shim on PATH; otherwise fix the pattern file %s names so each line is a regular expression rg compiles; then check again." % path
+    else:
+        next = "Next: put ripgrep (rg) on PATH, or fix the pattern file %s names so each line is a regular expression rg compiles; then check again." % path
     refuse(
         "boundary::check::cannot_run",
         "the check of %s could not run, so the text does not pass: %s" % (path, why.strip()),
-        "Next: put ripgrep (rg) on PATH, or fix the pattern file %s names so each line is a regular expression rg compiles; then check again." % path,
+        next,
         fields = {"boundary": path, "error": why},
     )
 
@@ -60,7 +67,7 @@ def _findings(path, out):
     summary = None
     for line in out["stdout"].splitlines():
         if not line.startswith("{"):
-            _cannot_run(path, "rg printed a line that is not ripgrep's JSON: " + line[:200])
+            _cannot_run(path, "rg printed a line that is not ripgrep's JSON: " + line[:200], ran = True)
         event = json.decode(line)
         if event.get("type") == "summary":
             summary = event["data"]["stats"]
@@ -77,7 +84,7 @@ def _findings(path, out):
         return found
     if out["exit"] == 1 and not found and summary != None and summary.get("matches") == 0:
         return found
-    _cannot_run(path, out["stderr"] or "rg exited %d without ripgrep's answer" % out["exit"])
+    _cannot_run(path, out["stderr"] or "rg exited %d without ripgrep's answer" % out["exit"], ran = True)
     return found
 
 def check(input):
