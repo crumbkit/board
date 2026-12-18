@@ -50,8 +50,9 @@ allows when 1 is too large. The value meets every `minimum`,
 `exclusiveMinimum`, `maximum`, `exclusiveMaximum` and `multipleOf` the
 schema states, and when none of those values does, the number prints as
 its placeholder. An integer's bounds are compared exactly. A number whose
-bound is a whole number that a 64-bit float cannot hold exactly, such as
-9007199254740993, also prints as its placeholder. A value that is not plain, meaning ASCII letters, digits and `._-/:@,=+` that do not start with
+bound, `multipleOf` or chosen value has magnitude 2^53 (9007199254740992)
+or more also prints as its placeholder, because a 64-bit float holds
+every whole number below 2^53 exactly and not every one above it. A value that is not plain, meaning ASCII letters, digits and `._-/:@,=+` that do not start with
 `-` or `=`, up to 200 bytes, prints as its placeholder, such as `<title>`.
 When a required property has no flag, the example pipes the smallest input
 the schema admits: `printf '%s' '<json>' | board call <command>`, with the

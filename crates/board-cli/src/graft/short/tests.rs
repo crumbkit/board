@@ -176,6 +176,11 @@ fn a_number_example_meets_every_bound_the_schema_states() {
             json!({"type": "number", "minimum": 0.5, "maximum": 0.5}),
             "0.5",
         ),
+        // Below 2^53 a number bound is exact as an f64.
+        (
+            json!({"type": "number", "minimum": 9_007_199_254_740_991_u64}),
+            "9007199254740991",
+        ),
         // Above 2^53 an integer bound is compared exactly.
         (
             json!({"type": "integer", "minimum": 9_007_199_254_740_993_u64}),
@@ -206,8 +211,13 @@ fn a_number_example_that_no_simple_value_meets_prints_as_its_placeholder() {
         // A negative value starts with `-`, so it is not plain.
         json!({"type": "integer", "maximum": -5}),
         json!({"type": "number", "exclusiveMaximum": 0}),
-        // A number bound that f64 cannot hold exactly.
+        // A number bound or example of magnitude 2^53 or more.
         json!({"type": "number", "minimum": 9_007_199_254_740_993_u64}),
+        json!({"type": "number", "minimum": 1_152_921_504_606_847_000_u64}),
+        json!({"type": "number", "minimum": 1_152_921_504_606_846_976_u64}),
+        json!({"type": "number", "maximum": -1_152_921_504_606_846_976_i64}),
+        json!({"type": "number", "exclusiveMinimum": 9_007_199_254_740_991_u64}),
+        json!({"type": "number", "multipleOf": 9_007_199_254_740_992_u64}),
         // An integer bound past the range of an integer flag.
         json!({"type": "integer", "minimum": u64::MAX}),
     ] {
