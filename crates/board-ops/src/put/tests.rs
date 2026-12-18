@@ -296,12 +296,12 @@ fn a_record_its_schema_refuses_is_named_once_as_the_subject_and_its_twin_is_admi
         (
             r#"{"$type": "lr/task/v1", "title": 5}"#.to_owned(),
             Code::RecordInvalid,
-            r#"the record for /tasks/a fails its schema at "/title": 5 is an integer; give a string"#,
+            r#"the record for /tasks/a fails its schema at "/title": 5 is an integer; give a string; smallest input: {"$type":"lr/task/v1","title":"<title>"}"#,
         ),
         (
             r#"{"$type": "lr/task/v1"}"#.to_owned(),
             Code::RecordInvalid,
-            r#"the record for /tasks/a fails its schema at its root: add "title""#,
+            r#"the record for /tasks/a fails its schema at its root: add "title"; smallest input: {"$type":"lr/task/v1","title":"<title>"}"#,
         ),
         (
             task(r#", "see": "a//b""#),

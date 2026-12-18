@@ -23,7 +23,7 @@ pub enum Refused {
     NoType,
     /// A record still refused after a command-line put dropped the fields
     /// its type does not name, or kept one.
-    #[error("{refused}{}", lost(notes))]
+    #[error("{}", noted(refused, notes))]
     AfterDrops {
         refused: Box<Self>,
         /// What the put dropped or kept, each a clause after "; ".
@@ -63,7 +63,10 @@ pub(super) fn said(refused: &Refused) -> String {
     match refused {
         Refused::Fault(Fault::Code(_)) => "is refused".to_owned(),
         Refused::Fault(Fault::Record(error)) => error.to_string(),
-        Refused::AfterDrops { refused, notes } => said(refused) + &lost(notes),
+        Refused::AfterDrops { refused, notes } => match &**refused {
+            Refused::Fault(Fault::Record(error)) => error.said_with(notes),
+            refused => said(refused) + &lost(notes),
+        },
         _ => format!("is refused: {refused}"),
     }
 }
@@ -71,17 +74,20 @@ pub(super) fn said(refused: &Refused) -> String {
 /// What a refused record is, after "the record" or its path, as a first
 /// line and the lines text prints after it, when it runs over several: a
 /// schema's refusal of several faults, then each note of what the put
-/// dropped or kept on a line of its own.
+/// dropped or kept on a line of its own, before the smallest input.
 fn said_lines(refused: &Refused) -> Option<(String, Vec<String>)> {
     match refused {
         Refused::Fault(Fault::Record(error)) => {
             let (first, rest) = error.lines();
             (!rest.is_empty()).then_some((first, rest))
         }
+        // A single fault with no other line keeps its notes on its line.
         Refused::AfterDrops { refused, notes } => {
-            let (first, mut rest) = said_lines(refused)?;
-            rest.extend(notes.iter().cloned());
-            Some((first, rest))
+            let Refused::Fault(Fault::Record(error)) = &**refused else {
+                return None;
+            };
+            let (first, rest) = error.lines_with(notes);
+            (rest.len() > notes.len()).then_some((first, rest))
         }
         _ => None,
     }
@@ -162,6 +168,15 @@ pub(super) fn listing(path: &LogicalPath) -> Option<String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "._-/".contains(c);
     (!path.starts_with('-') && path.chars().all(plain))
         .then(|| format!("board get {path} | board put {path} --strict --json"))
+}
+
+/// `refused` with what the put lost or kept before its check, each note
+/// after "; ", and after a schema's faults before its smallest input.
+fn noted(refused: &Refused, notes: &[String]) -> String {
+    match refused {
+        Refused::Fault(Fault::Record(error)) => error.said_with(notes),
+        refused => refused.to_string() + &lost(notes),
+    }
 }
 
 /// What a refused record lost or kept before its check, each note after

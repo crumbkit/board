@@ -147,3 +147,4 @@ fn a_batch_refusal_prints_every_refused_line_in_order_as_text_and_as_json() {
 }
 
 mod listed;
+mod smallest;

@@ -91,7 +91,19 @@ impl Board {
         }
         let newer = self.schemas_held(&chosen)?;
         let _timed = self.timed("plugin.call");
-        let input = board_plugin::input(&chosen, input);
+        // A refused input names the smallest input its schema admits.
+        let input = board_plugin::input(&chosen, input).map_err(|error| match error {
+            CallError::Input {
+                plugin,
+                capability,
+                source,
+            } => CallError::Input {
+                plugin,
+                capability,
+                source: source.with_smallest(&chosen.capability().input),
+            },
+            error => error,
+        });
         let mut report = match &chosen.origin {
             Origin::Directory(_) if self.repositories().checkout().is_some() => {
                 return Err(CallFailed::AtCheckout {

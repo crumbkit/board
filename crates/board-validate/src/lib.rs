@@ -4,6 +4,7 @@
 //! is ever fetched.
 
 mod faults;
+mod minimal;
 mod references;
 mod unexpected;
 
@@ -11,7 +12,8 @@ use board_model::{Code, DISPLAY_NAME, Fields, RecordType, SchemaFault};
 use jsonschema::{
     Draft, PatternOptions, Retrieve, Uri, ValidationError, Validator, error::ValidationErrorKind,
 };
-use serde_json::Value;
+use serde_json::{Map, Value};
+use std::sync::OnceLock;
 
 pub use crate::faults::{Fault, Faults, MAX_FAULTS, MAX_REFUSAL, place};
 pub use crate::references::Reference;
@@ -38,6 +40,9 @@ fn check_draft(document: &Value) -> Result<(), SchemaError> {
 pub struct Schema {
     document: Value,
     validator: Validator,
+    /// The smallest input, built on the first call of
+    /// [`Schema::smallest`], which only a refusal makes.
+    smallest: OnceLock<Option<Value>>,
 }
 
 impl Schema {
@@ -80,6 +85,7 @@ impl Schema {
         Ok(Self {
             document,
             validator,
+            smallest: OnceLock::new(),
         })
     }
 
@@ -239,6 +245,58 @@ impl RecordError {
         cut
     }
 
+    /// The refusal of a record or an input the caller wrote, which names
+    /// the smallest input `schema`, the schema that refused it, admits
+    /// after its faults when Board can build one. A refusal of a
+    /// plugin's output never takes one: the output is the plugin's to fix.
+    #[must_use]
+    pub fn with_smallest(mut self, schema: &Schema) -> Self {
+        if let Self::Invalid {
+            faults: Some(faults),
+            ..
+        } = &mut self
+        {
+            faults.smallest = schema.smallest().cloned();
+        }
+        self
+    }
+
+    /// The refusal of a record put as `record_type`, as
+    /// [`RecordError::with_smallest`] gives it, whose smallest input names
+    /// `record_type` in `$type` when the schema leaves `$type` out, since
+    /// a put refuses a record without one.
+    #[must_use]
+    pub fn with_smallest_record(self, schema: &Schema, record_type: &str) -> Self {
+        let mut named = self.with_smallest(schema);
+        if let Self::Invalid {
+            faults: Some(faults),
+            ..
+        } = &mut named
+            && let Some(Value::Object(smallest)) = &mut faults.smallest
+            && !smallest.contains_key("$type")
+        {
+            let mut typed = Map::from_iter([("$type".to_owned(), Value::from(record_type))]);
+            typed.append(smallest);
+            *smallest = typed;
+        }
+        named
+    }
+
+    /// The message with `notes` after its faults and before the smallest
+    /// input, each after "; ", as [`RecordError::lines_with`] gives them
+    /// on one line.
+    pub fn said_with(&self, notes: &[String]) -> String {
+        match self {
+            Self::Invalid {
+                faults: Some(faults),
+                ..
+            } => faults.said_with(notes),
+            _ => notes
+                .iter()
+                .fold(self.to_string(), |said, note| said + "; " + note),
+        }
+    }
+
     /// The first fault on one line, and how many more the record has.
     pub fn first(&self) -> (String, usize) {
         match self {
@@ -257,15 +315,21 @@ impl RecordError {
     }
 
     /// The message as a first line and the lines that follow it, as text
-    /// prints a refusal: each listed fault on a line of its own, or the
-    /// message alone.
+    /// prints a refusal: each listed fault on a line of its own, then the
+    /// smallest input, or the message alone.
     pub fn lines(&self) -> (String, Vec<String>) {
+        self.lines_with(&[])
+    }
+
+    /// [`RecordError::lines`] with `notes`, each on a line of its own,
+    /// after the faults and before the smallest input.
+    pub fn lines_with(&self, notes: &[String]) -> (String, Vec<String>) {
         match self {
             Self::Invalid {
                 faults: Some(faults),
                 ..
-            } => faults.lines(),
-            _ => (self.to_string(), Vec::new()),
+            } => faults.lines_with(notes),
+            _ => (self.to_string(), notes.to_vec()),
         }
     }
 

@@ -61,21 +61,51 @@ impl Fault {
 }
 
 /// Every fault of a refused record: the first [`MAX_FAULTS`] in pointer
-/// order, and how many there are in all.
+/// order, how many there are in all, and the smallest input its schema
+/// admits, which only a refusal of what the caller wrote names
+/// ([`crate::RecordError::with_smallest`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Faults {
     pub listed: Vec<Fault>,
     pub total: usize,
+    pub smallest: Option<Value>,
 }
 
 impl Faults {
     /// What a refusal prints after its subject, as a first line and the
     /// lines after it: the one fault on the first line, or a count on the
     /// first line, each fault on its own line, and `and <n> more` for the
-    /// faults not listed, in at most [`MAX_REFUSAL`] characters. When they
-    /// would not fit, whole fault lines go from the end and are counted in
+    /// faults not listed, then the smallest input, in at most
+    /// [`MAX_REFUSAL`] characters. When they would not fit, the smallest
+    /// input goes first, then whole fault lines from the end, counted in
     /// `and <n> more`; the first fault is always printed.
     pub fn lines(&self) -> (String, Vec<String>) {
+        self.lines_with(&[])
+    }
+
+    /// The fault lines of [`Faults::lines`], then `notes`, each on a line
+    /// of its own, then `smallest input: <json>` when the smallest input is
+    /// known and every line fits in [`MAX_REFUSAL`] characters with it.
+    /// The smallest input is the line dropped first: it goes before any
+    /// fault line does, and a note is never dropped.
+    pub fn lines_with(&self, notes: &[String]) -> (String, Vec<String>) {
+        let (head, mut lines) = self.faulted();
+        lines.extend(notes.iter().cloned());
+        if let Some(smallest) = &self.smallest {
+            lines.push(format!(
+                "smallest input: {}",
+                escaped(&smallest.to_string())
+            ));
+            if length(&head, &lines) > MAX_REFUSAL {
+                lines.pop();
+            }
+        }
+        (head, lines)
+    }
+
+    /// The fault lines alone, as [`Faults::lines`] describes them, in at
+    /// most [`MAX_REFUSAL`] characters.
+    fn faulted(&self) -> (String, Vec<String>) {
         if let [one] = self.listed.as_slice()
             && self.total == 1
         {
@@ -83,19 +113,13 @@ impl Faults {
         }
         let head = format!("fails its schema in {} places:", self.total);
         let listed: Vec<String> = self.listed.iter().map(Fault::line).collect();
-        let length = |lines: &[String]| {
-            head.chars().count()
-                + (lines.iter())
-                    .map(|line| 3 + line.chars().count())
-                    .sum::<usize>()
-        };
         let mut kept = listed.len();
         loop {
             let mut lines = listed[..kept].to_vec();
             if self.total > kept {
                 lines.push(format!("and {} more", self.total - kept));
             }
-            if kept <= 1 || length(&lines) <= MAX_REFUSAL {
+            if kept <= 1 || length(&head, &lines) <= MAX_REFUSAL {
                 return (head, lines);
             }
             kept -= 1;
@@ -106,14 +130,30 @@ impl Faults {
     /// `; `, as a JSON failure's message and a refused line of a batch
     /// print it.
     pub fn said(&self) -> String {
-        let (head, lines) = self.lines();
+        self.said_with(&[])
+    }
+
+    /// [`Faults::lines_with`] on one line: a count's first fault after a
+    /// space, and each other line after `; `.
+    pub fn said_with(&self, notes: &[String]) -> String {
+        let (head, lines) = self.lines_with(notes);
+        let counted = !matches!(self.listed.as_slice(), [_] if self.total == 1);
         let mut said = head;
         for (at, line) in lines.iter().enumerate() {
-            said.push_str(if at == 0 { " " } else { "; " });
+            said.push_str(if at == 0 && counted { " " } else { "; " });
             said.push_str(line);
         }
         said
     }
+}
+
+/// The characters `head` and `lines` take, each line after a line break
+/// and two spaces.
+fn length(head: &str, lines: &[String]) -> usize {
+    head.chars().count()
+        + (lines.iter())
+            .map(|line| 3 + line.chars().count())
+            .sum::<usize>()
 }
 
 /// How a refusal names the place at `pointer`: `its root`, or the pointer
@@ -177,7 +217,14 @@ impl Schema {
             .collect();
         let (_, first) = kept.swap_remove(0);
         let total = seen.len();
-        Some((first, Faults { listed, total }))
+        Some((
+            first,
+            Faults {
+                listed,
+                total,
+                smallest: None,
+            },
+        ))
     }
 
     /// What to do about `error`, by its kind.
