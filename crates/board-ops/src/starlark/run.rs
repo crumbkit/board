@@ -240,7 +240,7 @@ fn run_parsed(
         let report = (host.put_traced(&finished.writes, &name, &parsed.blob))
             .map_err(|error| Box::new(writes_refused(error.refusal())))?;
         for warning in report.writes.iter().flat_map(|written| &written.warnings) {
-            host.warn(&Refusal::new(
+            host.warn_written(&Refusal::new(
                 warning.code,
                 warning.message.clone(),
                 &warning.fields,

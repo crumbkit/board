@@ -1151,6 +1151,18 @@ fn a_warning_given_twice_is_reported_once_and_two_different_ones_each_once() {
     assert_eq!(twice.unwrap().warnings.len(), 2);
 }
 
+/// A put's report holds each warning of each write, and those that mask
+/// to the same text are still two warnings.
+#[test]
+fn a_put_warning_given_twice_is_reported_twice() {
+    let written = warned(Box::new(|host| {
+        host.warn_written(&warning());
+        host.warn_written(&warning());
+        Ok(json!({"count": 0}))
+    }));
+    assert_eq!(written.unwrap().warnings.len(), 2);
+}
+
 #[test]
 fn a_call_that_is_refused_keeps_its_warnings_and_one_that_answers_reports_them() {
     let refused = warned(Box::new(|host| {

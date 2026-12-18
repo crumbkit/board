@@ -192,6 +192,12 @@ pub trait Host {
     /// or its refusal.
     /// A host with nowhere to print it drops it.
     fn warn(&self, _refusal: &Refusal) {}
+    /// Says what a write of the call's put warned of. Each warning of the
+    /// put's report is printed, also when two print the same line, as
+    /// `board put` prints them.
+    fn warn_written(&self, refusal: &Refusal) {
+        self.warn(refusal);
+    }
     /// Whether the call is part of `board check`, which runs no code a
     /// board holds (docs/plugins.md, Checks). By default it is not.
     fn in_check(&self) -> bool {
@@ -393,6 +399,10 @@ impl Host for Hosted<'_> {
 
     fn warn(&self, refusal: &Refusal) {
         self.add_warning(warning_line(refusal));
+    }
+
+    fn warn_written(&self, refusal: &Refusal) {
+        self.warnings.borrow_mut().push(warning_line(refusal));
     }
 
     /// The canonical working-tree roots above each are the same one.
