@@ -28,6 +28,18 @@ fn job_schema() -> Value {
     })
 }
 
+/// The schema of `lr/pick/v1`, whose `size` must be one of two lists at
+/// once.
+fn pick_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "$type": {"const": "lr/pick/v1"},
+            "size": {"allOf": [{"enum": ["s", "m"]}, {"enum": ["m", "l"]}]}
+        }
+    })
+}
+
 /// The schema Board files warned writes' tasks with, as the tasks plugin
 /// ships it.
 const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
@@ -59,6 +71,10 @@ fn jobs() -> Scenario {
         .write(
             ".board/types/tasks/task/v3.schema.json",
             Item::File(TASK_V3),
+        )
+        .write(
+            ".board/types/lr/pick/v1.schema.json",
+            Item::File(&pick_schema().to_string()),
         )
         .write("plugins/jobs/plugin.json", Item::File(&plugin.to_string()))
         .write(
@@ -139,6 +155,37 @@ fn a_strict_put_lists_each_fault_on_its_own_line_and_json_keeps_the_first_pointe
     // Its admitted twin.
     let fixed = r#"{"$type": "lr/job/v1", "title": "42", "status": "open"}"#;
     let (code, _, stderr) = run(&scenario, &["put", "--strict", "/jobs/a"], fixed);
+    assert_eq!(code, 0, "{stderr}");
+}
+
+#[test]
+fn a_strict_put_lists_two_enum_faults_at_one_pointer_when_their_values_differ() {
+    let scenario = jobs();
+    let record = r#"{"$type": "lr/pick/v1", "size": "xl"}"#;
+    let (code, _, stderr) = run(&scenario, &["put", "--strict", "/picks/a"], record);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.starts_with(
+            "error: the record for /picks/a fails its schema in 2 places:\n  \
+             at \"/size\": \"xl\" is not allowed; use one of \"s\", \"m\"\n  \
+             at \"/size\": \"xl\" is not allowed; use one of \"m\", \"l\"\n  help:"
+        ),
+        "{stderr}"
+    );
+    let (code, stdout, _) = run(
+        &scenario,
+        &["--json", "put", "--strict", "/picks/a"],
+        record,
+    );
+    assert_eq!(code, 1);
+    let document: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let pointers: Vec<&str> = (document["fields"]["faults"].as_array().unwrap().iter())
+        .map(|fault| fault["pointer"].as_str().unwrap())
+        .collect();
+    assert_eq!(pointers, ["/size", "/size"]);
+    // Its admitted twin, with the value both lists allow.
+    let fixed = r#"{"$type": "lr/pick/v1", "size": "m"}"#;
+    let (code, _, stderr) = run(&scenario, &["put", "--strict", "/picks/a"], fixed);
     assert_eq!(code, 0, "{stderr}");
 }
 

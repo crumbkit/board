@@ -842,6 +842,117 @@ fn two_patterns_at_one_pointer_are_two_faults() {
 }
 
 #[test]
+fn two_enums_at_one_pointer_are_two_faults() {
+    let found = fixes(
+        json!({"allOf": [{"enum": ["a", "b"]}, {"enum": ["b", "c"]}]}),
+        &json!("d"),
+    );
+    assert_eq!(
+        found,
+        [
+            (
+                String::new(),
+                r#""d" is not allowed; use one of "a", "b""#.to_owned()
+            ),
+            (
+                String::new(),
+                r#""d" is not allowed; use one of "b", "c""#.to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn two_consts_at_one_pointer_are_two_faults() {
+    let found = fixes(
+        json!({"allOf": [{"const": "a"}, {"const": "b"}]}),
+        &json!("x"),
+    );
+    assert_eq!(
+        found,
+        [
+            (String::new(), r#""x" is not allowed; use "a""#.to_owned()),
+            (String::new(), r#""x" is not allowed; use "b""#.to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn two_equal_enums_or_consts_at_one_pointer_are_one_fault() {
+    let found = fixes(
+        json!({"allOf": [{"enum": ["a", "b"]}, {"enum": ["a", "b"]}]}),
+        &json!("d"),
+    );
+    assert_eq!(
+        found,
+        [(
+            String::new(),
+            r#""d" is not allowed; use one of "a", "b""#.to_owned()
+        )]
+    );
+    let found = fixes(
+        json!({"allOf": [{"const": "a"}, {"const": "a"}]}),
+        &json!("x"),
+    );
+    assert_eq!(
+        found,
+        [(String::new(), r#""x" is not allowed; use "a""#.to_owned())]
+    );
+}
+
+#[test]
+fn two_long_enums_that_differ_past_the_listed_options_are_one_fault_and_a_refusal_stays_quick() {
+    let options = |tail: &str| -> Vec<Value> {
+        (0..10_000)
+            .map(|at| {
+                // The first 64 options, more than a fault's fix sentence
+                // prints, are alike.
+                let differs = if at < 64 { "" } else { tail };
+                json!(format!("{at:05}{differs}{}", "o".repeat(200)))
+            })
+            .collect()
+    };
+    let schema = Schema::compile(json!({
+        "allOf": [{"enum": options("x")}, {"enum": options("y")}]
+    }))
+    .unwrap();
+    let started = std::time::Instant::now();
+    let error = schema.listed(&json!("d")).unwrap_err();
+    let took = started.elapsed();
+    let RecordError::Invalid {
+        faults: Some(faults),
+        ..
+    } = &error
+    else {
+        panic!("{error}");
+    };
+    assert_eq!((faults.listed.len(), faults.total), (1, 1), "{error}");
+    assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+}
+
+#[test]
+fn two_enums_whose_lists_differ_only_in_an_option_left_unprinted_are_one_fault() {
+    let long = json!("l".repeat(1_400));
+    let schema = json!({"allOf": [
+        {"enum": [long.clone(), format!("a{}", "o".repeat(200))]},
+        {"enum": [long, format!("b{}", "o".repeat(200))]},
+    ]});
+    let found = fixes(schema, &json!("d"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.ends_with(" and 1 more"), "{found:?}");
+}
+
+#[test]
+fn two_consts_too_long_to_print_are_one_fault_whatever_their_sizes() {
+    let schema = json!({"allOf": [
+        {"const": "a".repeat(2_000)},
+        {"const": "b".repeat(2_001)},
+    ]});
+    let found = fixes(schema, &json!("x"));
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
 fn a_property_name_prints_quoted_and_escaped_on_one_line() {
     let schema = json!({
         "type": "object",

@@ -142,8 +142,10 @@ impl Schema {
     /// keyword and what the keyword names, so a value that many subschemas
     /// refuse alike is counted once. A fault past the first whose pointer
     /// is longer than [`MAX_SCHEMA_TEXT`] bytes is counted and not listed.
-    /// Sentences are written only for the faults kept, so the cost is
-    /// bounded by the faults listed, whatever the number of errors.
+    /// Sentences are written only for the faults kept. The one exception is
+    /// the text of the allowed values of an `enum` or `const` fault, which
+    /// the identity check writes for every error; that text is capped, so
+    /// the cost of each error stays bounded whatever the number of errors.
     pub(crate) fn faults<'r>(
         &self,
         errors: impl Iterator<Item = ValidationError<'r>>,
@@ -193,26 +195,10 @@ impl Schema {
             }
             ValidationErrorKind::Required { property } => self.required_fix(keyword, property),
             ValidationErrorKind::Enum { options } => {
-                let options = options.as_array().map_or(&[][..], Vec::as_slice);
-                match listing(options.iter(), options.len(), |option, left| {
-                    value_within(option, left).map(|value| escaped(&value))
-                }) {
-                    Some(listed) => format!("{instance} is not allowed; use one of {listed}"),
-                    None => format!(
-                        "{instance} is not allowed; use one of the {} values its schema lists, \
-                         which are too long to print",
-                        options.len()
-                    ),
-                }
+                format!("{instance} is not allowed; {}", allowed(options))
             }
             ValidationErrorKind::Constant { expected_value } => {
-                match value_within(expected_value, MAX_SCHEMA_TEXT) {
-                    Some(fixed) => format!("{instance} is not allowed; use {}", escaped(&fixed)),
-                    None => format!(
-                        "{instance} is not allowed; use the value its schema fixes, \
-                         which is longer than {MAX_SCHEMA_TEXT} bytes"
-                    ),
-                }
+                format!("{instance} is not allowed; {}", fixed(expected_value))
             }
             ValidationErrorKind::Type { kind } => self.type_fix(keyword, value, kind),
             ValidationErrorKind::Format { format } if format == REFERENCE_FORMAT => {
@@ -456,6 +442,32 @@ fn listing<T>(
     })
 }
 
+/// What an `enum` fault's fix sentence says to use: the `options` that fit
+/// in [`MAX_SCHEMA_TEXT`] bytes and how many more there are.
+fn allowed(options: &Value) -> String {
+    let options = options.as_array().map_or(&[][..], Vec::as_slice);
+    match listing(options.iter(), options.len(), |option, left| {
+        value_within(option, left).map(|value| escaped(&value))
+    }) {
+        Some(listed) => format!("use one of {listed}"),
+        None => format!(
+            "use one of the {} values its schema lists, which are too long to print",
+            options.len()
+        ),
+    }
+}
+
+/// What a `const` fault's fix sentence says to use: `expected`, or that it
+/// is longer than [`MAX_SCHEMA_TEXT`] bytes.
+fn fixed(expected: &Value) -> String {
+    match value_within(expected, MAX_SCHEMA_TEXT) {
+        Some(value) => format!("use {}", escaped(&value)),
+        None => {
+            format!("use the value its schema fixes, which is longer than {MAX_SCHEMA_TEXT} bytes")
+        }
+    }
+}
+
 /// `value` as JSON when it fits in `left` bytes, measured before it is
 /// written.
 fn value_within(value: &Value, left: usize) -> Option<String> {
@@ -519,8 +531,11 @@ pub(crate) fn printed_len(value: &Value, most: usize) -> usize {
 }
 
 /// What makes two errors at `pointer` one fault: the keyword, and what it
-/// names that its sentence depends on, such as the missing property or
-/// the pattern, read only up to [`MAX_SCHEMA_TEXT`] bytes of a name.
+/// names that its sentence depends on, such as the missing property, the
+/// pattern, or the values an `enum` or a `const` allows. It reads a name
+/// only up to [`MAX_SCHEMA_TEXT`] bytes and the first [`MAX_LISTING`]
+/// names of a list, and an `enum` or a `const` as its fix sentence prints
+/// it, so two faults whose sentences print alike are one fault.
 fn identity(pointer: &str, kind: &ValidationErrorKind) -> u64 {
     let mut hasher = DefaultHasher::new();
     pointer.hash(&mut hasher);
@@ -546,6 +561,10 @@ fn identity(pointer: &str, kind: &ValidationErrorKind) -> u64 {
         ValidationErrorKind::Type { kind } => format!("{kind:?}").hash(&mut hasher),
         ValidationErrorKind::Format { format } => named(format, &mut hasher),
         ValidationErrorKind::Pattern { pattern } => named(pattern, &mut hasher),
+        ValidationErrorKind::Enum { options } => allowed(options).hash(&mut hasher),
+        ValidationErrorKind::Constant { expected_value } => {
+            fixed(expected_value).hash(&mut hasher);
+        }
         _ => {}
     }
     hasher.finish()
