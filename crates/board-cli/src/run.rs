@@ -39,7 +39,7 @@ pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
     }
 }
 use clap::{CommandFactory, Parser, Subcommand};
-use crumbkit::{Sink, Unparsed};
+use crumbkit::{Printed, Sink, Unparsed};
 
 use crate::config::Context;
 use crate::graft;
@@ -408,6 +408,54 @@ fn unshown(output: &Output, why: &board_ops::gitleaks::Unscanned) -> Output {
     }
 }
 
+/// The parse of `arguments`, with `found` grafted below `call` in Board's
+/// command tree `root`, printing what it prints, such as help, to `stdout`
+/// and `stderr`.
+fn parse(
+    stdout: &mut Vec<u8>,
+    stderr: &mut Vec<u8>,
+    found: Option<&graft::Grafted>,
+    root: clap::Command,
+    arguments: &mut Vec<OsString>,
+) -> Parse {
+    let command = graft::joined(found, root, arguments);
+    crumbkit::try_parse_to::<graft::Parsed>(
+        &mut Sink::new(stdout, stderr),
+        command,
+        &graft::tool(found.map_or(&[], std::slice::from_ref)),
+        arguments.clone(),
+    )
+}
+
+/// What [`parse`] gives for `arguments` and `found`, with what it printed
+/// to stdout and stderr. When clap printed help for `-h` of a plugin's
+/// command, Board finds that command again with its short help and parses
+/// once more, so a call that runs never builds the short help.
+fn parsed(
+    context: &Context,
+    mut found: Option<graft::Grafted>,
+    root: clap::Command,
+    arguments: &mut Vec<OsString>,
+) -> (Option<graft::Grafted>, Vec<u8>, Vec<u8>, Parse) {
+    let again = (graft::short_only(arguments)
+        && found.as_ref().is_some_and(graft::Grafted::is_offered))
+    .then(|| (arguments.clone(), root.clone()));
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let mut parsed = parse(&mut stdout, &mut stderr, found.as_ref(), root, arguments);
+    if let Some((typed, root)) = again
+        && matches!(&parsed, Err(Unparsed::Stopped(stop)) if stop.printed() == Printed::Help)
+    {
+        found = graft::find_short(&typed, context.built_in, context.plugins.as_deref());
+        (stdout, stderr, *arguments) = (Vec::new(), Vec::new(), typed);
+        parsed = parse(&mut stdout, &mut stderr, found.as_ref(), root, arguments);
+    }
+    (found, stdout, stderr, parsed)
+}
+
+/// What the parse of a command line gives: the command and how it prints,
+/// or what ended the run before it.
+type Parse = Result<(graft::Parsed, crumbkit::Run), Unparsed>;
+
 fn run_command(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
@@ -419,14 +467,8 @@ fn run_command(
     let mut arguments: Vec<OsString> = arguments.into_iter().collect();
     let root = crate::alias::before(&mut arguments, context, Cli::command());
     let found = graft::find(&arguments, context.built_in, context.plugins.as_deref());
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let (found, mut stdout, mut stderr, parsed) = parsed(context, found, root, &mut arguments);
     let sink = &mut Sink::new(&mut stdout, &mut stderr);
-    let parsed = crumbkit::try_parse_to::<graft::Parsed>(
-        sink,
-        graft::joined(found.as_ref(), root, &mut arguments),
-        &graft::tool(found.as_slice()),
-        arguments.clone(),
-    );
     let (graft::Parsed { mut cli, grafted }, view) = match parsed {
         Ok(parsed) => parsed,
         Err(unparsed) => {
@@ -436,6 +478,7 @@ fn run_command(
                 return output;
             }
             let code = unparsed.print_to(sink).exit();
+            graft::one_example(found.as_ref(), &mut stdout);
             let error = (code == 2).then(|| Code::CliUsage.as_str().to_owned());
             return Output {
                 stdout,

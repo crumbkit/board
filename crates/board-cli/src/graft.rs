@@ -20,7 +20,15 @@ use crate::render::{CALL_REPORT, TOOL};
 use crate::run::{Cli, Prefix};
 use crate::stdin::Input;
 
+mod page;
+mod short;
 mod stdin;
+
+pub(crate) use page::one_example;
+#[cfg(test)]
+pub(crate) use short::BUILT;
+pub(crate) use short::short_only;
+use short::{Short, short};
 
 /// The target a command line names after `call`, and the description, the
 /// flags and the help on stdin of the capability an installed plugin offers
@@ -30,6 +38,8 @@ pub(crate) struct Grafted {
     offered: Option<(String, Vec<Flag>, String, Effects)>,
     /// Whether an input property can go only on stdin.
     stdin: bool,
+    /// What `-h` prints, built only for a command line that asked for it.
+    short: Option<Short>,
 }
 
 /// The long flags that a grafted command takes for itself, which no input
@@ -241,6 +251,25 @@ pub(crate) fn find(
     built_in: BuiltIn,
     plugins: Option<&Path>,
 ) -> Option<Grafted> {
+    found(arguments, built_in, plugins, false)
+}
+
+/// The command [`find`] finds, with the short help that `-h` prints.
+pub(crate) fn find_short(
+    arguments: &[OsString],
+    built_in: BuiltIn,
+    plugins: Option<&Path>,
+) -> Option<Grafted> {
+    found(arguments, built_in, plugins, true)
+}
+
+/// The command [`find`] finds, with its short help when `short`.
+fn found(
+    arguments: &[OsString],
+    built_in: BuiltIn,
+    plugins: Option<&Path>,
+    short: bool,
+) -> Option<Grafted> {
     let mut words = arguments.iter().filter_map(|word| word.to_str());
     words.position(|word| word == "call")?;
     let (name, plugin, capability) = words.find_map(|word| match word.parse() {
@@ -265,8 +294,15 @@ pub(crate) fn find(
             name: name.to_owned(),
             offered: None,
             stdin: false,
+            short: None,
         },
-        |offered| graft(name, offered),
+        |offered| {
+            let mut grafted = graft(name, offered);
+            if short && let Some((_, flags, ..)) = &grafted.offered {
+                grafted.short = Some(self::short(name, offered, flags));
+            }
+            grafted
+        },
     ))
 }
 
@@ -349,6 +385,7 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
         name: name.to_owned(),
         offered: Some((offered.description.clone(), flags, help, effects)),
         stdin: open || listed || !rest.is_empty(),
+        short: None,
     }
 }
 
@@ -690,18 +727,23 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                     };
                     leaf.arg(arg)
                 });
-                leaf.arg(
-                    Arg::new(STDIN_FLAG)
-                        .long(STDIN_FLAG)
-                        .action(ArgAction::SetTrue)
-                        .help(STDIN_HELP),
-                )
-                .arg(
-                    Arg::new(STDIN_DASH)
-                        .value_parser([STDIN_DASH])
-                        .value_name(STDIN_DASH)
-                        .hide(true),
-                )
+                let leaf = leaf
+                    .arg(
+                        Arg::new(STDIN_FLAG)
+                            .long(STDIN_FLAG)
+                            .action(ArgAction::SetTrue)
+                            .help(STDIN_HELP),
+                    )
+                    .arg(
+                        Arg::new(STDIN_DASH)
+                            .value_parser([STDIN_DASH])
+                            .value_name(STDIN_DASH)
+                            .hide(true),
+                    );
+                match &grafted.short {
+                    Some(short) => short.page(leaf, stdin),
+                    None => leaf,
+                }
             }
             // Its words are values; Board refuses the target whatever they are.
             None => leaf.disable_help_flag(true).arg(
