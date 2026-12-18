@@ -513,3 +513,174 @@ fn done_twice_in_the_boards_own_tree_leaves_the_file_as_the_first_call_wrote_it(
     );
     assert_eq!(tasks.read("tasks/call.md"), written);
 }
+
+/// An installed plugin's check that runs `board call tasks.available`
+/// beside a changed copy of a tasks schema gets the call refused, and
+/// `board check` makes no commit and writes no file.
+#[test]
+fn a_board_call_that_an_installed_plugin_s_check_makes_refuses_a_stale_tasks_schema_and_commits_nothing()
+ {
+    let mut board = Fixture::enabling(&["tasks"]);
+    board.runs_board = true;
+    let copy = ".board/types/tasks/task/v3.schema.json";
+    let (mut old, _) = board.unstamped(copy);
+    old["description"] = json!("An older task schema.");
+    let mut config: Value = serde_json::from_str(&board.read(".board/board.json")).unwrap();
+    config["plugins"] = json!(["probe", "tasks"]);
+    board
+        .write(".board/board.json", &config.to_string())
+        .write(copy, &old.to_string());
+    board.committing();
+    let data = Scenario::new();
+    let manifest = json!({
+        "$type": "board/plugin-manifest/v1",
+        "name": "probe",
+        "version": "0.1.0",
+        "description": "",
+        "run": ["sh", "./run"],
+        "capabilities": [{
+            "name": "findings",
+            "description": "",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object"},
+            "annotations": {"readOnlyHint": true},
+        }],
+        "check": {"capability": "findings", "codes": {}, "types": []},
+    });
+    let root = board.board.workdir().display().to_string();
+    let seen = data.workdir().join("seen");
+    let script = format!(
+        "#!/bin/sh\ncat > /dev/null\n(cd '{root}' && \"$BOARD_BIN\" --json call tasks.available) > '{}'\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{\"findings\": []}}}}'\n",
+        seen.display()
+    );
+    data.write(
+        "plugins/probe/plugin.json",
+        Item::File(&manifest.to_string()),
+    )
+    .write("plugins/probe/run", Item::File(&script));
+    let (commit, status, held) = (board.head(), board.status(), board.read(copy));
+    let (output, _) = ran_in(
+        board.board.workdir(),
+        Some(&data),
+        Some(board.cache.path()),
+        board.environment(&[]),
+        &["--json", "check"],
+        b"",
+    );
+    let report = json(&output);
+    assert_eq!(board.head(), commit, "board check made no commit: {report}");
+    assert_eq!(board.status(), status, "{report}");
+    assert_eq!(board.read(copy), held, "the copy is the board's own");
+    let called: Value = serde_json::from_slice(&std::fs::read(&seen).unwrap()).unwrap();
+    assert_eq!(called["code"], "board::plugin::schema_differs", "{called}");
+    assert_eq!(
+        called["recovery"],
+        json!({"kind": "hint", "text": "run `board call tasks.available` outside `board check` to replace the board's copies of the tasks plugin's schemas, then run `board check` again"}),
+        "{called}"
+    );
+}
+
+/// `board check` itself reports a changed copy of a schema of a built-in
+/// plugin that declares no check, once, with the hint that names a call
+/// of that plugin that reads and takes no input, and writes nothing.
+#[test]
+fn board_check_reports_a_stale_tasks_schema_once_and_writes_nothing() {
+    let board = Fixture::enabling(&["tasks"]);
+    let copy = ".board/types/tasks/task/v3.schema.json";
+    let (mut old, _) = board.unstamped(copy);
+    old["description"] = json!("An older task schema.");
+    board.write(copy, &old.to_string());
+    board.committing();
+    let (commit, status) = (board.head(), board.status());
+    let output = board.run(&["--json", "check"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    let report = json(&output);
+    let found: Vec<&Value> = (report["data"].as_array().unwrap().iter())
+        .filter(|item| item["kind"] == "finding")
+        .collect();
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["plugin"], "tasks", "{report}");
+    assert_eq!(
+        found[0]["code"], "board::plugin::schema_differs",
+        "{report}"
+    );
+    assert_eq!(found[0]["path"], copy, "{report}");
+    assert_eq!(
+        found[0]["hint"],
+        "run `board call tasks.available` outside `board check` to replace the board's copies of the tasks plugin's schemas, then run `board check` again",
+        "{report}"
+    );
+    assert_eq!(report["summary"]["plugins_failed"], 0, "{report}");
+    assert_eq!(board.head(), commit, "check made no commit");
+    assert_eq!(board.status(), status, "check changed no file");
+    assert_eq!(board.read(copy), old.to_string());
+}
+
+/// `board check` reports an absent copy of a schema of a built-in plugin
+/// that declares no check, once, with the same hint, and writes nothing.
+#[test]
+fn board_check_reports_an_absent_tasks_schema_once_and_writes_nothing() {
+    let board = Fixture::enabling(&["tasks"]);
+    let copy = ".board/types/tasks/task/v3.schema.json";
+    board.delete(copy);
+    board.committing();
+    let (commit, status) = (board.head(), board.status());
+    let output = board.run(&["--json", "check"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    let report = json(&output);
+    let found: Vec<&Value> = (report["data"].as_array().unwrap().iter())
+        .filter(|item| item["kind"] == "finding")
+        .collect();
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["plugin"], "tasks", "{report}");
+    assert_eq!(
+        found[0]["code"], "board::plugin::schema_missing",
+        "{report}"
+    );
+    assert_eq!(found[0]["path"], copy, "{report}");
+    assert_eq!(
+        found[0]["says"],
+        format!(
+            "the board holds no copy of the tasks/task/v3 schema at {copy} that the built-in tasks plugin ships"
+        ),
+        "{report}"
+    );
+    assert_eq!(
+        found[0]["hint"],
+        "run `board call tasks.available` outside `board check` to replace the board's copies of the tasks plugin's schemas, then run `board check` again",
+        "{report}"
+    );
+    assert_eq!(board.head(), commit, "check made no commit");
+    assert_eq!(board.status(), status, "check changed no file");
+    assert!(!board.board.workdir().join(copy).exists(), "{report}");
+}
+
+/// A scoped `board check` reports a stale copy of a built-in plugin's
+/// schema only when the copy lies at or beneath its scope, so a check of
+/// a healthy record beside it finds nothing and exits 0.
+#[test]
+fn a_scoped_board_check_reports_a_stale_schema_copy_only_within_its_scope() {
+    let board = Fixture::enabling(&["tasks"]);
+    let copy = ".board/types/tasks/task/v3.schema.json";
+    let (mut old, _) = board.unstamped(copy);
+    old["description"] = json!("An older task schema.");
+    board.write(copy, &old.to_string());
+    board.write("notes/a.md", "# A\n\nA healthy note.\n");
+    board.committing();
+    let findings = |scope: &str| {
+        let output = board.run(&["--json", "check", scope]);
+        let report = json(&output);
+        let found: Vec<Value> = (report["data"].as_array().unwrap().iter())
+            .filter(|item| item["kind"] == "finding")
+            .cloned()
+            .collect();
+        (output.code, found, report)
+    };
+    let (code, found, report) = findings("/notes/a.md");
+    assert_eq!((code, found.len()), (0, 0), "{report}");
+    for scope in ["/", "/.board", "/.board/types/tasks/task/v3.schema"] {
+        let (code, found, report) = findings(scope);
+        assert_eq!((code, found.len()), (1, 1), "{scope}: {report}");
+        assert_eq!(found[0]["path"], copy, "{scope}: {report}");
+    }
+}

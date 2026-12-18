@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use crate::check::{CheckError, CheckReport};
 use crate::host::warning_line;
+use crate::plugins::refresh_hint;
 use crate::snapshot::Need;
 use crate::starlark::{record_path, unrun_copy};
 use crate::{Board, Plugins};
@@ -128,7 +129,9 @@ impl Board {
             });
             crate::plugins::offered(self.built_in, None)
         });
-        let checking = self.checking(offered.unwrap_or_default());
+        let offered = offered.unwrap_or_default();
+        let stale = self.stale_copies(&offered, scope, &mut report.findings);
+        let checking = self.checking(offered);
         if checking.is_empty() {
             return Ok(report);
         }
@@ -155,26 +158,23 @@ impl Board {
                     continue;
                 }
             };
-            let held = match &origin {
-                Origin::BuiltIn { .. } => {
-                    let held = self.held_current(&manifest, &schemas);
-                    // A check that a stale schema copy stops, or whose
-                    // call another install's claim on the name refuses,
-                    // runs no code of the plugin and uses no findings kept
-                    // from it, so there is no code to warn about.
-                    if held.is_ok() && !contested {
-                        (report.warnings).extend(self.copy_warning(&manifest.name));
-                    }
-                    held
+            match &origin {
+                // A stale schema copy stops a built-in plugin's check, and
+                // `stale_copies` has reported it.
+                Origin::BuiltIn { .. } if stale.contains(&manifest.name) => continue,
+                // A check whose call another install's claim on the name
+                // refuses runs no code of the plugin and uses no findings
+                // kept from it, so there is no code to warn about.
+                Origin::BuiltIn { .. } if !contested => {
+                    (report.warnings).extend(self.copy_warning(&manifest.name));
                 }
+                Origin::BuiltIn { .. } => {}
                 Origin::Directory(_) => {
                     (report.warnings).extend(self.schema_warnings(&manifest, &schemas));
-                    Ok(())
                 }
-            };
+            }
             let view = view.as_ref().filter(|_| !contested);
-            let called =
-                held.and_then(|()| self.plugin_findings(&manifest, &origin, scope, view, &plugins));
+            let called = self.plugin_findings(&manifest, &origin, scope, view, &plugins);
             match called {
                 Ok(Kept { findings, dropped }) => {
                     let plugin = manifest.name.to_string();
@@ -302,37 +302,66 @@ impl Board {
             .collect()
     }
 
-    /// Whether the board holds current copies of the schemas `schemas`
-    /// that the built-in plugin `manifest` ships. A call would replace a
-    /// stale copy with a commit, which `check` must not make, so a stale
-    /// one is the failed check's code, what it says and a hint naming the
-    /// call that replaces it.
-    fn held_current(
+    /// One finding for each schema that an enabled built-in plugin in
+    /// `offered` ships and the board lacks or holds a stale copy of, which
+    /// a call would replace with a commit that `check` must not make, and
+    /// the names of those plugins, whose checks `check` does not call. The
+    /// first finding of a plugin that declares a check is its failed check,
+    /// which is kept whatever the `scope`; with a `scope`, another finding
+    /// is kept only when its copy lies at or beneath it.
+    fn stale_copies(
         &self,
-        manifest: &Manifest,
-        schemas: &[(RecordType, Value)],
-    ) -> Result<(), Failed> {
+        offered: &[Installed],
+        scope: Option<&LogicalPath>,
+        findings: &mut Vec<Finding>,
+    ) -> Vec<PluginName> {
         let reader = &mut self.repository().reader();
-        let stale = (self.problems(reader, schemas).into_iter()).find(|problem| {
-            matches!(
-                problem.code,
-                Code::PluginSchemaMissing | Code::PluginSchemaDiffers
-            )
-        });
-        let Some(problem) = stale else {
-            return Ok(());
-        };
-        let plugin = &manifest.name;
-        let check = manifest.check.as_ref().expect("checking keeps only checks");
-        let says = format!(
-            "the board's copy of the {} schema at {} differs from the one the built-in {plugin} plugin ships, so board check did not run that plugin's check",
-            problem.record_type, problem.path
-        );
-        let hint = format!(
-            "run `board call {plugin}.{}` to replace the board's copies of the {plugin} plugin's schemas, then run `board check` again",
-            check.capability
-        );
-        Err((problem.code.as_str().to_owned(), says, Some(hint)))
+        let mut stale = Vec::new();
+        for installed in offered {
+            let (Origin::BuiltIn { .. }, Ok(manifest)) = (&installed.origin, &installed.manifest)
+            else {
+                continue;
+            };
+            if manifest.enabling(&self.config().plugins).is_none() {
+                continue;
+            }
+            let problems = self.stale_problems(reader, &installed.schemas);
+            for (at, problem) in problems.iter().enumerate() {
+                let (plugin, record_type, path) =
+                    (&manifest.name, &problem.record_type, &problem.path);
+                let mut says = match problem.code {
+                    Code::PluginSchemaMissing => format!(
+                        "the board holds no copy of the {record_type} schema at {path} that the built-in {plugin} plugin ships"
+                    ),
+                    _ => format!(
+                        "the board's copy of the {record_type} schema at {path} differs from the one the built-in {plugin} plugin ships"
+                    ),
+                };
+                if manifest.check.is_some() {
+                    says.push_str(", so board check did not run that plugin's check");
+                }
+                let failed = at == 0 && manifest.check.is_some();
+                let within = || {
+                    let copy = LogicalPath::of_physical(path);
+                    scope.is_none_or(|scope| copy.is_ok_and(|copy| beneath(&copy, scope)))
+                };
+                if !failed && !within() {
+                    continue;
+                }
+                findings.push(Finding {
+                    plugin: plugin.to_string(),
+                    code: problem.code.as_str().to_owned(),
+                    path: path.clone(),
+                    says,
+                    hint: Some(refresh_hint(manifest)),
+                    failed,
+                });
+            }
+            if !problems.is_empty() {
+                stale.push(manifest.name.clone());
+            }
+        }
+        stale
     }
 
     /// The findings of `manifest`'s check: those the index keeps under its

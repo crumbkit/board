@@ -8,7 +8,7 @@ use board_plugin::{
     installed,
 };
 use board_tree::Reader;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::types::Held;
 
@@ -249,6 +249,26 @@ fn found(
     PluginFindReport { plugins: found }
 }
 
+/// The hint for a stale or absent copy of a schema that the built-in
+/// plugin `manifest` ships, which `check` must not replace. It names the
+/// first capability that reads and takes no input, whose call outside a
+/// check replaces the copies; a plugin with none gets any valid call.
+pub(crate) fn refresh_hint(manifest: &Manifest) -> String {
+    let plugin = &manifest.name;
+    let reads = (manifest.capabilities.iter()).find(|capability| {
+        let hints = capability.annotations.as_ref();
+        hints.and_then(|hints| hints.read_only_hint) == Some(true)
+            && capability.input.validate(&json!({})).is_ok()
+    });
+    let call = match reads {
+        Some(capability) => format!("`board call {plugin}.{}`", capability.name),
+        None => format!("any `board call` of the {plugin} plugin with valid input"),
+    };
+    format!(
+        "run {call} outside `board check` to replace the board's copies of the {plugin} plugin's schemas, then run `board check` again"
+    )
+}
+
 impl Board {
     /// The plugins built into this board's Board, then those in `plugins`,
     /// in name order, as the free function `offered` lists them.
@@ -310,6 +330,24 @@ impl Board {
     ) -> Vec<SchemaProblem> {
         (schemas.iter())
             .filter_map(|(record_type, shipped)| self.problem(reader, record_type, shipped))
+            .collect()
+    }
+
+    /// The problems among `schemas`, those a built-in plugin ships, that a
+    /// call of the plugin outside a check replaces with a commit: a copy the
+    /// board lacks, or one that differs and no newer Board stamped.
+    pub(crate) fn stale_problems(
+        &self,
+        reader: &mut Reader<'_>,
+        schemas: &[(RecordType, Value)],
+    ) -> Vec<SchemaProblem> {
+        (self.problems(reader, schemas).into_iter())
+            .filter(|problem| {
+                matches!(
+                    problem.code,
+                    Code::PluginSchemaMissing | Code::PluginSchemaDiffers
+                )
+            })
             .collect()
     }
 
