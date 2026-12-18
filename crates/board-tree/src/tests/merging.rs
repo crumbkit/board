@@ -9,8 +9,8 @@ use board_model::{Conflict, ConflictKind, ObjectId, Side};
 use super::*;
 use crate::{Deadline, GIT_DEADLINE, PinBasis, Synced};
 
-/// Commits `files` in `clone` and writes them to its working tree, as a put
-/// would have.
+/// Commits `files` in `clone`, writes them to its working tree and stages
+/// them, as a put would have.
 fn commit_here(clone: &Scenario, files: &[(&str, &str)]) -> ObjectId {
     let before: Vec<String> = clone.head().unwrap().files.into_keys().collect();
     let id = clone.commit(files);
@@ -22,6 +22,7 @@ fn commit_here(clone: &Scenario, files: &[(&str, &str)]) -> ObjectId {
     for (path, text) in files {
         clone.write(path, Item::File(text));
     }
+    clone.track(id);
     id
 }
 

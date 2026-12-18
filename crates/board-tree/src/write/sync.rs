@@ -18,7 +18,7 @@ use crate::git::{GitError, Repository, model_id};
 use crate::transport::{self, Deadline, Pushed, Ssh, Upstream};
 
 mod change;
-use change::{Change, File};
+use change::{Change, File, IndexEntry};
 mod checkout;
 use checkout::{Recorded, Started};
 mod fresh;
@@ -476,7 +476,10 @@ impl Repository {
                 written,
             };
             if change.is_edited(self.working_held(&change.path)?) {
-                return Err(SyncError::Edited { path: change.path });
+                return Err(SyncError::Edited {
+                    path: change.path,
+                    staged: false,
+                });
             }
             changes.push(change);
         }
@@ -485,7 +488,10 @@ impl Repository {
 
     /// Moves HEAD from `old` to `new` and makes the working tree and index
     /// follow: each changed file is written or removed, then HEAD moves,
-    /// then the index is written, as a put finishes. Returns each file
+    /// then the index is written, as a put finishes. Before it writes
+    /// anything it refuses a change a person staged in git's index at a
+    /// path it would write; the index stays locked from that check until it
+    /// is written, so nothing can be staged in between. Returns each file
     /// edited since `changes` compared it, which it leaves as edited.
     fn check_out(
         &self,
@@ -496,6 +502,14 @@ impl Repository {
         mut recorded: Vec<Recorded>,
     ) -> Result<Vec<Fields>, SyncError> {
         let (index_lock, index, owner) = self.lock_index(lock)?;
+        if let Some(change) = (changes.iter())
+            .find(|change| change.is_staged_edit(IndexEntry::at(&index, &change.path)))
+        {
+            return Err(SyncError::Edited {
+                path: change.path.clone(),
+                staged: true,
+            });
+        }
         let mut staged = Staged {
             commit: new,
             parent: old,
@@ -624,8 +638,15 @@ pub enum SyncError {
         left: Duration,
         deadline: Duration,
     },
-    #[error("{path} is edited here and changed on the remote")]
-    Edited { path: String },
+    #[error(
+        "{path} {} here and changed on the remote",
+        if *staged { "has a change staged in git's index" } else { "is edited" }
+    )]
+    Edited {
+        path: String,
+        /// Whether the edit is in git's index, not in the file on disk.
+        staged: bool,
+    },
     #[error("{path} cannot be written: {symlink} is a symlink")]
     Symlink { path: String, symlink: String },
     #[error("another sync of this clone is running; {} is held", lock.display())]
@@ -750,7 +771,7 @@ impl SyncError {
     /// The logical path of the file at fault, when it has one.
     pub fn fields(&self) -> Fields {
         match self {
-            Self::Edited { path } | Self::Symlink { path, .. } => fields_at(path),
+            Self::Edited { path, .. } | Self::Symlink { path, .. } => fields_at(path),
             Self::Write(error) => error.fields(),
             _ => Fields::default(),
         }

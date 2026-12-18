@@ -45,6 +45,18 @@ clone's mount with the code, such as `board::sync::merging`.
 A call that only reads, such as `tasks.available`, reads the clone at the
 commit the mount pins, whatever state the clone is in.
 
+`board::sync::edited` fires when a path the remote changed holds a person's
+edit, in the file on disk or in git's index. The index counts when its entry
+there is conflicted or holds a blob that is none of the old one, the new one
+or one a recorded checkout wrote, as after `git add` followed by putting the
+file back. The sync refuses before it writes, so HEAD, the index and the file
+stay as they were. Commit the change, or discard it with
+`git restore --staged --worktree -- <file>`, which resets the index and the
+file to HEAD, and removes both when HEAD has no file at the path, then sync
+again. A change staged at a path the remote did not change never
+refuses, and a staged removal is not compared. `tasks.sync` runs this plain
+sync, so it refuses at such a path too.
+
 `board::sync::edited` does not fire for a file that a killed sync wrote: the
 checkout record lets the next sync tell it from a person's edit
 ([checkout.md](checkout.md)).

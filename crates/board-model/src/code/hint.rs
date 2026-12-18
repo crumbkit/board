@@ -489,7 +489,7 @@ fn generic(code: Code) -> &'static str {
             "git's stderr follows this error; `git remote -v` shows the remote. Board lets neither git nor ssh ask for a passphrase, host key or password, so load the key into ssh-agent with `ssh-add`, or run `git fetch` by hand once to answer, then sync again"
         }
         Code::SyncEdited => {
-            "the file was edited after its last commit and the remote changed it too; commit the edit with git or discard it with `git checkout -- <file>`, then sync again"
+            "the file was edited after its last commit and the remote changed it too; commit the edit with git or discard it with `git restore --staged --worktree -- <file>`, then sync again"
         }
         Code::SyncKept => {
             "the file was edited here during the sync, so it holds that edit without the remote's change. If `git status` shows it modified, `git diff -- <file>` shows the edit against HEAD, undoing the remote's change, so merge that change into it before you commit, or discard the edit with `git checkout -- <file>`. If it shows it untracked, the remote removed it: delete the file, or `git add` it to keep it"
