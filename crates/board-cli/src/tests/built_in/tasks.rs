@@ -514,64 +514,99 @@ fn done_twice_in_the_boards_own_tree_leaves_the_file_as_the_first_call_wrote_it(
     assert_eq!(tasks.read("tasks/call.md"), written);
 }
 
+/// The copy of the tasks v3 schema that the stale-probe tests change.
+const STALE_COPY: &str = ".board/types/tasks/task/v3.schema.json";
+
+/// A board that enables tasks and a probe plugin, beside a changed copy of
+/// the tasks v3 schema. The probe's check runs `board call tasks.available`
+/// and records what that call printed.
+struct StaleProbe {
+    board: Fixture,
+    data: Scenario,
+    old: Value,
+    seen: PathBuf,
+}
+
+impl StaleProbe {
+    fn new() -> Self {
+        let mut board = Fixture::enabling(&["tasks"]);
+        board.runs_board = true;
+        let (mut old, _) = board.unstamped(STALE_COPY);
+        old["description"] = json!("An older task schema.");
+        let mut config: Value = serde_json::from_str(&board.read(".board/board.json")).unwrap();
+        config["plugins"] = json!(["probe", "tasks"]);
+        board
+            .write(".board/board.json", &config.to_string())
+            .write(STALE_COPY, &old.to_string());
+        board.committing();
+        let data = Scenario::new();
+        let manifest = json!({
+            "$type": "board/plugin-manifest/v1",
+            "name": "probe",
+            "version": "0.1.0",
+            "description": "",
+            "run": ["sh", "./run"],
+            "capabilities": [{
+                "name": "findings",
+                "description": "",
+                "inputSchema": {"type": "object"},
+                "outputSchema": {"type": "object"},
+                "annotations": {"readOnlyHint": true},
+            }],
+            "check": {"capability": "findings", "codes": {}, "types": []},
+        });
+        let root = board.board.workdir().display().to_string();
+        let seen = data.workdir().join("seen");
+        let script = format!(
+            "#!/bin/sh\ncat > /dev/null\n(cd '{root}' && \"$BOARD_BIN\" --json call tasks.available) > '{}'\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{\"findings\": []}}}}'\n",
+            seen.display()
+        );
+        data.write(
+            "plugins/probe/plugin.json",
+            Item::File(&manifest.to_string()),
+        )
+        .write("plugins/probe/run", Item::File(&script));
+        Self {
+            board,
+            data,
+            old,
+            seen,
+        }
+    }
+
+    /// Runs `board --json check` in the board with the probe plugin installed.
+    fn check(&self) -> Output {
+        let (output, _) = ran_in(
+            self.board.board.workdir(),
+            Some(&self.data),
+            Some(self.board.cache.path()),
+            self.board.environment(&[]),
+            &["--json", "check"],
+            b"",
+        );
+        output
+    }
+
+    /// What the probe's call of `board call tasks.available` printed.
+    fn called(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(&self.seen).unwrap()).unwrap()
+    }
+}
+
 /// An installed plugin's check that runs `board call tasks.available`
 /// beside a changed copy of a tasks schema gets the call refused, and
 /// `board check` makes no commit and writes no file.
 #[test]
 fn a_board_call_that_an_installed_plugin_s_check_makes_refuses_a_stale_tasks_schema_and_commits_nothing()
  {
-    let mut board = Fixture::enabling(&["tasks"]);
-    board.runs_board = true;
-    let copy = ".board/types/tasks/task/v3.schema.json";
-    let (mut old, _) = board.unstamped(copy);
-    old["description"] = json!("An older task schema.");
-    let mut config: Value = serde_json::from_str(&board.read(".board/board.json")).unwrap();
-    config["plugins"] = json!(["probe", "tasks"]);
-    board
-        .write(".board/board.json", &config.to_string())
-        .write(copy, &old.to_string());
-    board.committing();
-    let data = Scenario::new();
-    let manifest = json!({
-        "$type": "board/plugin-manifest/v1",
-        "name": "probe",
-        "version": "0.1.0",
-        "description": "",
-        "run": ["sh", "./run"],
-        "capabilities": [{
-            "name": "findings",
-            "description": "",
-            "inputSchema": {"type": "object"},
-            "outputSchema": {"type": "object"},
-            "annotations": {"readOnlyHint": true},
-        }],
-        "check": {"capability": "findings", "codes": {}, "types": []},
-    });
-    let root = board.board.workdir().display().to_string();
-    let seen = data.workdir().join("seen");
-    let script = format!(
-        "#!/bin/sh\ncat > /dev/null\n(cd '{root}' && \"$BOARD_BIN\" --json call tasks.available) > '{}'\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{\"findings\": []}}}}'\n",
-        seen.display()
-    );
-    data.write(
-        "plugins/probe/plugin.json",
-        Item::File(&manifest.to_string()),
-    )
-    .write("plugins/probe/run", Item::File(&script));
+    let probe = StaleProbe::new();
+    let (board, copy) = (&probe.board, STALE_COPY);
     let (commit, status, held) = (board.head(), board.status(), board.read(copy));
-    let (output, _) = ran_in(
-        board.board.workdir(),
-        Some(&data),
-        Some(board.cache.path()),
-        board.environment(&[]),
-        &["--json", "check"],
-        b"",
-    );
-    let report = json(&output);
+    let report = json(&probe.check());
     assert_eq!(board.head(), commit, "board check made no commit: {report}");
     assert_eq!(board.status(), status, "{report}");
     assert_eq!(board.read(copy), held, "the copy is the board's own");
-    let called: Value = serde_json::from_slice(&std::fs::read(&seen).unwrap()).unwrap();
+    let called = probe.called();
     assert_eq!(called["code"], "board::plugin::schema_differs", "{called}");
     assert_eq!(
         called["recovery"],
@@ -683,4 +718,50 @@ fn a_scoped_board_check_reports_a_stale_schema_copy_only_within_its_scope() {
         assert_eq!((code, found.len()), (1, 1), "{scope}: {report}");
         assert_eq!(found[0]["path"], copy, "{scope}: {report}");
     }
+}
+
+/// The command that the hint of a call refused during `board check` names
+/// works when run outside the check: it exits 0, makes exactly one commit,
+/// "Refresh the tasks plugin's schemas", and the next `board check`
+/// reports no stale copy.
+#[test]
+fn the_command_a_refused_call_s_hint_names_refreshes_the_tasks_schemas_with_one_commit() {
+    let probe = StaleProbe::new();
+    let (board, copy, old) = (&probe.board, STALE_COPY, &probe.old);
+    let report = json(&probe.check());
+    let called = probe.called();
+    assert_eq!(called["code"], "board::plugin::schema_differs", "{called}");
+    let hint = called["recovery"]["text"].as_str().unwrap();
+    let command: Vec<&str> = hint.split('`').nth(1).unwrap().split_whitespace().collect();
+    assert_eq!(command.first(), Some(&"board"), "{hint}");
+    let before = board.head().to_string();
+    let workdir = board.board.workdir();
+    let ran = board.run(&command[1..]);
+    assert_eq!(
+        ran.code,
+        0,
+        "{hint}: {}{}",
+        text(&ran.stdout),
+        text(&ran.stderr)
+    );
+    assert_eq!(
+        git(
+            workdir,
+            &["rev-list", "--count", &format!("{before}..HEAD")]
+        ),
+        "1",
+        "{report}"
+    );
+    assert_eq!(git(workdir, &["rev-parse", "HEAD^"]), before);
+    assert_eq!(board.subjects(1), ["Refresh the tasks plugin's schemas"]);
+    let after = probe.check();
+    let report = json(&after);
+    let stale: Vec<&Value> = (report["data"].as_array().unwrap().iter())
+        .filter(|item| item["kind"] == "finding" && item["path"] == copy)
+        .collect();
+    assert!(stale.is_empty(), "{report}");
+    assert_eq!(after.code, 0, "{report}");
+    let (refreshed, stamped) = board.unstamped(copy);
+    assert!(stamped, "{report}");
+    assert_ne!(&refreshed, old, "{report}");
 }
