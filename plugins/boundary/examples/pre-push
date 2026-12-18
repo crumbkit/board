@@ -98,6 +98,7 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
   trap 'command rm -rf "$work"' EXIT
   trap 'exit 1' HUP INT QUIT PIPE TERM
   command cat > "$work/refs" || exit 1
+  command mkdir "$work/empty" || exit 1
   remote=$1
   url=$2
   set --
@@ -106,7 +107,10 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
   done
   # Each program, as the comment at the top says: git first, whose folder
   # is on every PATH of the inner run, then rg, whose folder is on
-  # board's. Nothing when none of that name runs.
+  # board's. Nothing when none of that name runs. rg is tried in an empty
+  # directory, as board runs it: a version manager's shim that runs only
+  # where a directory's configuration sets a version, such as this
+  # checkout's, would pass here and fail when board runs it.
   for program in git rg board jq ssh; do
     flag=--version
     [ "$program" = ssh ] && flag=-V
@@ -123,7 +127,9 @@ if [ -z "${BOARD_HOOK_WORK-}" ]; then
         board) runs=$(folder "$git_at")$(folder "$rg_at")/usr/bin:/bin ;;
         *) runs=/usr/bin:/bin${git_at:+:${git_at%/*}} ;;
       esac
-      if command env -i "$@" LC_ALL=C PATH="$runs" "$dir/$program" "$flag" < /dev/null > /dev/null 2>&1; then
+      where=.
+      [ "$program" = rg ] && where=$work/empty
+      if (cd "$where" && command env -i "$@" LC_ALL=C PATH="$runs" "$dir/$program" "$flag") < /dev/null > /dev/null 2>&1; then
         at=$dir/$program
         break
       fi
@@ -281,6 +287,9 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     eval "at=\$${program}_at"
     if [ -z "$at" ]; then
       echo "pre-push: $program is not on PATH or does not run, so the push to $to was not checked and is refused" >&2
+      if [ "$program" = rg ]; then
+        echo "pre-push: the hook ran \`rg --version\` with each rg on PATH in an empty directory, where board runs rg. A version manager's shim runs there only when a ripgrep version is set for every directory (for mise, a global ripgrep version); set one, or put ripgrep's own folder ahead of the shim on PATH" >&2
+      fi
       exit 1
     fi
   done

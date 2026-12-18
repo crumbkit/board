@@ -294,6 +294,11 @@ fn a_program_named_rg_that_exits_1_without_ripgreps_answer_refuses_and_ripgrep_p
     assert_eq!(code, 1, "{refused}");
     assert_eq!(refused["code"], "boundary::check::cannot_run");
     assert_eq!(refused["fields"]["error"], "no version is set\n");
+    let next = refused["recovery"]["text"].as_str().unwrap_or_default();
+    assert!(
+        next.contains("Board runs rg in an empty directory, so when the rg on PATH is a version manager's shim, set a ripgrep version for every directory (for mise, a global ripgrep version) or put ripgrep's own folder ahead of the shim on PATH"),
+        "{refused}"
+    );
     checked.board.path = with_rg();
     let (code, passed) = checked.check("github:octo/board", "clean text");
     assert_eq!(code, 0, "{passed}");

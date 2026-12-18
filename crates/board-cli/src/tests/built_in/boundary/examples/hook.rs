@@ -1791,6 +1791,19 @@ echo "shim ERROR No version is set for shim: $name" >&2
 exit 1
 "#;
 
+/// A version manager's shim that runs the real rg, `REAL`, only in a
+/// folder that holds `.shim-version` or below one, as a shim does where a
+/// directory's own configuration sets a version and nowhere else.
+const DIRECTORY_SHIM: &str = r#"#!/bin/sh
+dir=$(pwd -P)
+while [ -n "$dir" ]; do
+  [ -f "$dir/.shim-version" ] && exec 'REAL' "$@"
+  dir=${dir%/*}
+done
+echo "shim ERROR No version is set for shim: rg" >&2
+exit 1
+"#;
+
 /// A folder that holds `script` as `name`, to go on `PATH`.
 fn shim_folder(name: &str, script: &str) -> Scenario {
     let folder = Scenario::new();
@@ -1827,6 +1840,22 @@ fn a_shim_that_does_not_run_ahead_of_rg_or_board_is_passed_over_for_the_real_one
 }
 
 #[test]
+fn a_shim_that_runs_only_in_the_pushed_checkout_is_passed_over_for_an_rg_that_runs_anywhere() {
+    let machine = Machine::new();
+    let real = super::super::rg().display().to_string();
+    let shims = shim_folder("rg", &DIRECTORY_SHIM.replace("REAL", &real));
+    let path = format!("{}:{}", shims.workdir().display(), machine.path());
+    let base = machine.base();
+    let clean = machine.commit(".shim-version", "1\n", "Set the version", "a@example.com");
+    let passed = push_with_path(&machine, &clean, &base, &path);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    let refused = machine.commit("b.txt", "fine\n", "Mention acme-246", "a@example.com");
+    let ran = push_with_path(&machine, &refused, &clean, &path);
+    assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+    assert!(text(&ran.stderr).contains("acme-246"), "{ran:?}");
+}
+
+#[test]
 fn a_push_with_no_rg_or_board_that_runs_is_refused_and_names_the_program() {
     for name in ["rg", "board"] {
         let machine = Machine::new();
@@ -1858,6 +1887,12 @@ fn a_push_with_no_rg_or_board_that_runs_is_refused_and_names_the_program() {
             "pre-push: {name} is not on PATH or does not run, so the push to github:octo/widgets was not checked and is refused"
         );
         assert!(text(&refused.stderr).contains(&said), "{name}: {refused:?}");
+        let hint = "pre-push: the hook ran `rg --version` with each rg on PATH in an empty directory, where board runs rg. A version manager's shim runs there only when a ripgrep version is set for every directory (for mise, a global ripgrep version); set one, or put ripgrep's own folder ahead of the shim on PATH";
+        assert_eq!(
+            text(&refused.stderr).contains(hint),
+            name == "rg",
+            "{name}: {refused:?}"
+        );
     }
 }
 
