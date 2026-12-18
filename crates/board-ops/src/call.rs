@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::Board;
 use crate::host::{HostBoard, Hosted, Memo, PluginError, Settings, Variables};
-use crate::plugins::Plugins;
+use crate::plugins::{Plugins, refresh_hint};
 use crate::refresh::Refreshed;
 
 pub use failed::CallFailed;
@@ -80,8 +80,20 @@ impl Board {
             .into());
         }
         // A built-in plugin's stale schemas are replaced before the board's
-        // copies are checked; a commit moves HEAD past the snapshots.
-        if let Origin::BuiltIn { .. } = chosen.origin {
+        // copies are checked; a commit moves HEAD past the snapshots. A call
+        // made during a check, which must not commit, refuses one instead.
+        if built_in && plugins.environment.check.is_some() {
+            let reader = &mut self.repository().reader();
+            if let Some(problem) = (self.stale_problems(reader, &chosen.schemas).into_iter()).next()
+            {
+                return Err(CallFailed::Schema {
+                    hint: Some(refresh_hint(&chosen.manifest)),
+                    plugin: chosen.manifest.name.clone(),
+                    shipped: None,
+                    problem: Box::new(problem),
+                });
+            }
+        } else if built_in {
             let refreshed = self.refresh_schemas(&chosen.manifest.name, &chosen.schemas);
             match refreshed.map_err(|failed| CallFailed::Refresh(Box::new(failed)))? {
                 Refreshed::Current => {}
@@ -162,6 +174,7 @@ impl Board {
                     Origin::BuiltIn { .. } => None,
                 },
                 problem: Box::new(problem),
+                hint: None,
             });
         }
         Ok((newer.iter())

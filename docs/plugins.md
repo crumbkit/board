@@ -155,11 +155,21 @@ nothing.
 An installed plugin's check is a program, and Board does not stop it from
 writing. A call to a built-in plugin
 replaces the board's stale copies of the plugin's schemas with a commit, so
-while the board holds a stale or absent copy, `check` does not call that
-plugin's check. It gives one failed item for the plugin instead, coded
-`board::plugin::schema_differs` or `board::plugin::schema_missing`, whose
-hint says to run `board call <plugin>.<capability>`, which replaces the
-copies.
+`check` reports each stale or absent copy of a schema of an enabled
+built-in plugin as one finding instead, coded
+`board::plugin::schema_differs` or `board::plugin::schema_missing`, and
+does not call that plugin's check. The finding's hint names a call that
+replaces the copies: a capability of the plugin that only reads and takes
+no input, such as `board call tasks.available`, or, for a plugin with no
+such capability, any `board call` of the plugin with valid input. A
+check scoped to a path reports only the copies at or beneath it, apart
+from the failed check of a plugin whose check it did not call. A copy's
+own path is the one `board ls` lists, such as
+`/.board/types/tasks/task/v3.schema`. A call
+to a built-in plugin made during a check, such as a
+`board call tasks.available` that an installed plugin's check runs, never
+replaces a copy. While the board holds a stale or absent copy of one of
+that plugin's schemas, the call is refused with the same code and hint.
 
 If the board lacks an installed plugin's schema, or its copy differs
 from the plugin's schema, `board check` still runs that plugin's check.

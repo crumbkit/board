@@ -26,6 +26,28 @@
   index and so kept a staged change. A change staged at a path the
   remote did not change still never stops a sync. The guarded sync already
   refused any staged change, so autosync is unchanged.
+- A `board call` of a built-in plugin made during `board check`, such as
+  one that an installed plugin's check runs, no longer replaces the
+  board's stale or absent copies of that plugin's schemas with a commit.
+  It is refused with `board::plugin::schema_differs` or
+  `board::plugin::schema_missing`. An installed check that calls a
+  built-in plugin used to pass beside a stale copy because the call
+  refreshed it; after an upgrade it now gets this refusal until a call
+  outside a check replaces the copies.
+- `board check` reports each stale or absent copy of a schema of an
+  enabled built-in plugin as one finding, whatever an installed plugin's
+  check does with a refused call. It used to report one only for a
+  built-in plugin with a check of its own. The finding's hint, and the
+  refused call's, names a call that replaces the copies: a capability of
+  the plugin that only reads and takes no input, such as
+  `board call tasks.available`, or any `board call` of the plugin with
+  valid input for boundary, rules, runs and review, which have none. For
+  loops the hint used to name `loops.findings` and now names `loops.list`.
+  A check scoped to a path reports only the copies at or beneath it,
+  including a scope that names a copy as `board ls` lists it, such as
+  `/.board/types/tasks/task/v3.schema`, so `board check <path>` of a
+  healthy record beside a stale copy finds nothing and exits 0; a stale copy that stops loops' check is still
+  reported as its failed check whatever the scope.
 
 - The example pre-push hook tries each rg on `PATH` with `rg --version` in
   an empty directory, where `boundary.check` runs rg. It used to try it in

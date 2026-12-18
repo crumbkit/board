@@ -8,6 +8,7 @@ use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
 use crate::host::{Host, Plugin, PluginError};
+use crate::plugins::refresh_hint;
 use crate::put::{Expect, PutError, PutReport};
 use crate::tests::open;
 use crate::{Board, CallFailed, Plugins};
@@ -161,6 +162,70 @@ fn a_call_whose_copy_is_missing_writes_it_and_runs() {
     let head = scenario.head().unwrap();
     assert_eq!(head.files.keys().collect::<Vec<_>>(), [NOTE_COPY]);
     assert_eq!(unstamped(read(&scenario, NOTE_COPY)), shipped(ADDS_DUE));
+}
+
+#[test]
+fn a_call_made_during_a_check_refuses_a_stale_or_missing_copy_and_writes_nothing() {
+    let mut plugins = Plugins::default();
+    plugins.environment.check = Some("1".into());
+    let target: Target = "notes.c".parse().unwrap();
+    for (files, code) in [
+        (&[(NOTE_COPY, OLD)][..], Code::PluginSchemaDiffers),
+        (&[][..], Code::PluginSchemaMissing),
+    ] {
+        let scenario = enabling(files);
+        let failed = (built(&scenario, &SHIPS_DUE).call(&target, b"{}", &plugins)).unwrap_err();
+        assert!(matches!(failed, CallFailed::Schema { .. }), "{failed:?}");
+        let refusal = failed.refusal();
+        assert_eq!(refusal.code, RefusalCode::Board(code));
+        assert_eq!(refusal.fields["schema"], json!(NOTE_COPY));
+        assert_eq!(
+            refusal.hint.as_deref(),
+            Some(
+                "run any `board call` of the notes plugin with valid input outside `board check` \
+                 to replace the board's copies of the notes plugin's schemas, then run `board \
+                 check` again"
+            )
+        );
+        assert!(
+            scenario.head().is_none(),
+            "{code:?}: the call made no commit"
+        );
+        let held = std::fs::read_to_string(scenario.workdir().join(NOTE_COPY)).ok();
+        assert_eq!(held.as_deref(), files.first().map(|(_, text)| *text));
+    }
+}
+
+/// The hint names the first capability that reads and takes no input,
+/// passing over one that needs input and one that may write.
+#[test]
+fn the_refresh_hint_names_a_capability_that_reads_and_takes_no_input() {
+    let capability = |name: &str, read_only: bool, input: Value| {
+        json!({
+            "name": name,
+            "description": "",
+            "inputSchema": input,
+            "outputSchema": {"type": "object"},
+            "annotations": {"readOnlyHint": read_only},
+        })
+    };
+    let manifest = Manifest::built_in(json!({
+        "$type": "board/plugin-manifest/v1",
+        "name": "notes",
+        "version": "0.1.0",
+        "description": "",
+        "capabilities": [
+            capability("show", true, json!({"type": "object", "required": ["path"]})),
+            capability("add", false, json!({"type": "object"})),
+            capability("list", true, json!({"type": "object"})),
+        ],
+    }))
+    .unwrap();
+    assert_eq!(
+        refresh_hint(&manifest),
+        "run `board call notes.list` outside `board check` to replace the board's copies of the \
+         notes plugin's schemas, then run `board check` again"
+    );
 }
 
 #[test]

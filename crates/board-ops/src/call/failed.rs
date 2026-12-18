@@ -21,6 +21,9 @@ pub enum CallFailed {
         plugin: PluginName,
         shipped: Option<PathBuf>,
         problem: Box<SchemaProblem>,
+        /// The hint of a built-in plugin's call made during a check, which
+        /// refuses a stale copy where any other call would replace it.
+        hint: Option<String>,
     },
     /// A built-in plugin's schemas were not refreshed, because records in
     /// the board's own tree need the board's older copies.
@@ -52,17 +55,26 @@ impl CallFailed {
     pub fn refusal(&self) -> Refusal {
         match self {
             Self::Schema {
-                plugin, problem, ..
-            } => Refusal::new(
-                problem.code,
-                self,
-                &Fields {
-                    plugin: Some(plugin.clone()),
-                    record_type: Some(problem.record_type.clone()),
-                    schema: Some(problem.path.clone()),
-                    ..Fields::default()
-                },
-            ),
+                plugin,
+                problem,
+                hint,
+                ..
+            } => {
+                let refusal = Refusal::new(
+                    problem.code,
+                    self,
+                    &Fields {
+                        plugin: Some(plugin.clone()),
+                        record_type: Some(problem.record_type.clone()),
+                        schema: Some(problem.path.clone()),
+                        ..Fields::default()
+                    },
+                );
+                match hint {
+                    Some(hint) => refusal.with_hint(hint.clone()),
+                    None => refusal,
+                }
+            }
             Self::Needed(needed) => needed.refusal(&self.to_string()),
             Self::Refresh(failed) => failed.refusal(),
             Self::AtCheckout { plugin } => {

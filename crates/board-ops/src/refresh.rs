@@ -182,13 +182,7 @@ impl Board {
     /// differs and was not stamped by a newer Board, as a call finds them.
     pub(crate) fn stale(&self, schemas: &[(RecordType, Value)]) -> Vec<RecordType> {
         let reader = &mut self.repository().reader();
-        (self.problems(reader, schemas).into_iter())
-            .filter(|problem| {
-                matches!(
-                    problem.code,
-                    Code::PluginSchemaMissing | Code::PluginSchemaDiffers
-                )
-            })
+        (self.stale_problems(reader, schemas).into_iter())
             .map(|problem| problem.record_type)
             .collect()
     }

@@ -773,7 +773,7 @@ fn board_check_reports_a_stale_loops_schema_and_writes_nothing() {
     );
     assert_eq!(
         failed[0]["hint"],
-        "run `board call loops.findings` to replace the board's copies of the loops plugin's schemas, then run `board check` again",
+        "run `board call loops.list` outside `board check` to replace the board's copies of the loops plugin's schemas, then run `board check` again",
         "{report}"
     );
     assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");
@@ -782,10 +782,46 @@ fn board_check_reports_a_stale_loops_schema_and_writes_nothing() {
     assert_eq!(board.read(copy), old.to_string());
     // The call the hint names replaces the copy, and check then runs the
     // plugin's check.
-    board.call("loops.findings", &[]);
+    board.call("loops.list", &[]);
     assert_ne!(board.head(), commit);
     let clean = board.run(&["check"]);
     assert_eq!(clean.code, 0, "{}", text(&clean.stdout));
+}
+
+/// A scoped `board check` still reports the failed check of the loops
+/// plugin that a stale copy stops, whatever the scope, and leaves out a
+/// stale copy that lies outside the scope.
+#[test]
+fn a_scoped_board_check_reports_the_loops_check_a_stale_copy_stops() {
+    let board = board();
+    let (loop_copy, run_copy) = (
+        ".board/types/loops/loop/v1.schema.json",
+        ".board/types/loops/run/v1.schema.json",
+    );
+    for copy in [loop_copy, run_copy] {
+        let (mut old, _) = board.unstamped(copy);
+        old["description"] = json!("An older schema.");
+        board.write(copy, &old.to_string());
+    }
+    board.write("notes/a.md", "# A\n\nA healthy note.\n");
+    board.committing();
+    let commit = board.head();
+    let output = board.run(&["--json", "check", "/notes/a.md"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stdout));
+    let report = json(&output);
+    let found: Vec<&Value> = (report["data"].as_array().unwrap().iter())
+        .filter(|item| item["kind"] == "finding")
+        .collect();
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["plugin"], "loops", "{report}");
+    assert_eq!(found[0]["path"], loop_copy, "{report}");
+    let says = found[0]["says"].as_str().unwrap();
+    assert!(
+        says.ends_with(", so board check did not run that plugin's check"),
+        "{report}"
+    );
+    assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");
+    assert_eq!(board.head(), commit, "check made no commit");
 }
 
 #[test]
