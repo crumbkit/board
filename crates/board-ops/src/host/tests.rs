@@ -1163,6 +1163,102 @@ fn a_put_warning_given_twice_is_reported_twice() {
     assert_eq!(written.unwrap().warnings.len(), 2);
 }
 
+/// A call that calls `inner` twice, each call giving the same walk
+/// warning and the same put warning, reports the walk warning once and the
+/// put warning once for each call, as each was given.
+#[test]
+fn a_walk_warning_two_nested_calls_give_is_reported_once_and_their_put_warnings_each_once() {
+    let outer = answering(
+        "outer",
+        Box::new(|host| {
+            for _ in 0..2 {
+                host.call(&target("inner.due"), &json!({"n": 1})).unwrap();
+            }
+            Ok(json!({"count": 0}))
+        }),
+    );
+    let inner = answering(
+        "inner",
+        Box::new(|host| {
+            host.warn(&warning());
+            host.warn_written(&Refusal::new(Code::RecordInvalid, "*", &Fields::default()));
+            Ok(json!({"count": 0}))
+        }),
+    );
+    let names = ["outer", "inner"];
+    let scenario = board(&[("outer", true), ("inner", true)], &names, Holds::Same);
+    let mut board = open(&scenario);
+    board.build_in(built(vec![outer, inner]));
+    let report = board.call(&target("outer.due"), br#"{"n": 1}"#, &Plugins::default());
+    let warnings = report.unwrap().warnings;
+    let given = |code: &str| {
+        (warnings.iter())
+            .filter(|line| line.starts_with(code))
+            .count()
+    };
+    assert_eq!(
+        (
+            given("board::mount::repo_missing"),
+            given("board::record::invalid")
+        ),
+        (1, 2),
+        "{warnings:?}"
+    );
+}
+
+/// `top` calls `middle` once, and `middle` calls `leaf` twice, each call
+/// of `leaf` giving the same walk warning and the same put warning. The
+/// walk warning is reported once. The put warning is reported twice, once
+/// for each of the two puts, so `middle` must pass both on to `top` as put
+/// warnings and not as walk warnings, which `top` would merge into one.
+#[test]
+fn a_call_nested_two_levels_deep_reports_its_walk_warning_once_and_each_put_warning() {
+    let top = answering(
+        "top",
+        Box::new(|host| {
+            host.call(&target("middle.due"), &json!({"n": 1})).unwrap();
+            Ok(json!({"count": 0}))
+        }),
+    );
+    let middle = answering(
+        "middle",
+        Box::new(|host| {
+            for _ in 0..2 {
+                host.call(&target("leaf.due"), &json!({"n": 1})).unwrap();
+            }
+            Ok(json!({"count": 0}))
+        }),
+    );
+    let leaf = answering(
+        "leaf",
+        Box::new(|host| {
+            host.warn(&warning());
+            host.warn_written(&Refusal::new(Code::RecordInvalid, "*", &Fields::default()));
+            Ok(json!({"count": 0}))
+        }),
+    );
+    let names = ["top", "middle", "leaf"];
+    let plugins = [("top", true), ("middle", true), ("leaf", true)];
+    let scenario = board(&plugins, &names, Holds::Same);
+    let mut board = open(&scenario);
+    board.build_in(built(vec![top, middle, leaf]));
+    let report = board.call(&target("top.due"), br#"{"n": 1}"#, &Plugins::default());
+    let warnings = report.unwrap().warnings;
+    let given = |code: &str| {
+        (warnings.iter())
+            .filter(|line| line.starts_with(code))
+            .count()
+    };
+    assert_eq!(
+        (
+            given("board::mount::repo_missing"),
+            given("board::record::invalid")
+        ),
+        (1, 2),
+        "{warnings:?}"
+    );
+}
+
 #[test]
 fn a_call_that_is_refused_keeps_its_warnings_and_one_that_answers_reports_them() {
     let refused = warned(Box::new(|host| {

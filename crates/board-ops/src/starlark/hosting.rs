@@ -45,6 +45,7 @@ impl Board {
             .collect();
         let refused = |error: CallError| Box::new(CallFailed::from(error).refusal());
         let warnings = RefCell::default();
+        let written = RefCell::default();
         let host = Hosted {
             board: HostBoard::Called(self),
             settings: Settings {
@@ -67,6 +68,7 @@ impl Board {
             },
             root,
             warnings: &warnings,
+            written: &written,
             memo: Rc::default(),
         };
         let returned = run(&host);

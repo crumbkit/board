@@ -10,6 +10,7 @@ use board_scenario::credentials::{ESCAPED_AGAIN, gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
+use super::super::built_in::ran_in;
 use super::{gitleaks, scanned, text};
 
 /// A type whose `n` is an integer.
@@ -465,4 +466,108 @@ fn a_plugin_run_whose_put_warns_twice_and_whose_scan_exits_wrongly_shows_both_wa
         );
     }
     assert_eq!(stderr, STARRED_TWICE, "{stdout}");
+}
+
+/// A board's own copy of the loops plugin's code. Its `findings` puts two
+/// records of `lr/count/v1` that fail their schema, and its `show` puts one
+/// at the loop it is given.
+const NESTED_COPY: &str = r#"VALUES = {"/notes/a": "plain7value", "/notes/b": "other7value"}
+def list(input): return {"loops": [], "unreadable": []}
+def check(input): return {"clean": True, "findings": []}
+def findings(input):
+    board.put("/notes/a", {"$type": "lr/count/v1", "n": VALUES["/notes/a"]})
+    board.put("/notes/b", {"$type": "lr/count/v1", "n": VALUES["/notes/b"]})
+    return {"findings": []}
+def show(input):
+    board.put(input["loop"], {"$type": "lr/count/v1", "n": VALUES[input["loop"]]})
+    return {"path": input["loop"], "blob": "", "cadence": "", "owner": "", "runs_by": "", "status": "", "reviewed": "", "text": "", "latest": None}
+"#;
+
+/// Runs `count`, a board-held plugin whose code is `source`, beside the
+/// board's copy of the loops plugin, [`NESTED_COPY`], with the scan that
+/// masks a put's warnings failing, as text and as `--json`. Asserts that
+/// neither value of the copy's records shows on stdout or stderr, and that
+/// each run prints the copy's put warning twice on stderr.
+fn nested_put_warns_twice(source: &str) {
+    let fake = Scenario::new();
+    let program = failing_warning_scan(&fake, "exit 9");
+    let plugin = json!({
+        "$type": "board/plugin/v1",
+        "summary": "Count the board.",
+        "capabilities": [{
+            "name": "count",
+            "description": "Count.",
+            "input": {"type": "object"},
+            "output": {"type": "object"},
+            "read_only": false,
+        }],
+        "writes": ["lr/count/v1"],
+    })
+    .to_string();
+    let copy = r#"{"$type": "board/plugin/v1", "summary": "Runs the loops plugin.", "customises": "loops", "writes": ["lr/count/v1"]}"#;
+    let scenario = Scenario::board();
+    let files = [
+        (".board/types/lr/count/v1.schema.json", COUNTED),
+        ("plugins/count/plugin.json", plugin.as_str()),
+        ("plugins/count/main.star", source),
+        ("plugins/loops/plugin.json", copy),
+        ("plugins/loops/main.star", NESTED_COPY),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    scenario.identified();
+    let cache = scenario.workdir().join("../cache");
+    // As `scanned` runs Board, with the plugins built into it.
+    let run_with = |program: std::ffi::OsString, arguments: &[&str]| {
+        let environment = board_plugin::Environment {
+            gitleaks: Some(program),
+            ..board_plugin::Environment::default()
+        };
+        let (ran, _) = ran_in(
+            scenario.workdir(),
+            None,
+            Some(&cache),
+            environment,
+            arguments,
+            b"",
+        );
+        ran
+    };
+    let enabled = run_with(gitleaks(), &["plugin", "enable", "loops"]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    let run = ["plugin", "run", "--name", "count", "--capability", "count"];
+    for json in [false, true] {
+        let arguments = [&["--json"][..usize::from(json)], &run[..]].concat();
+        let ran = run_with(program.clone(), &arguments);
+        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+        assert_eq!(ran.code, 0, "{arguments:?}: {stdout}{stderr}");
+        for value in ["plain7value", "other7value"] {
+            assert!(
+                !stdout.contains(value) && !stderr.contains(value),
+                "{arguments:?}: {stdout}{stderr}"
+            );
+        }
+        let invalid = stderr.matches("board::record::invalid").count();
+        assert!(
+            invalid == 2 && stderr.contains(STARRED_TWICE),
+            "{arguments:?}: {stdout}{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_nested_call_whose_put_warns_twice_and_whose_scan_exits_wrongly_shows_both_warnings_as_stars() {
+    nested_put_warns_twice(
+        "def count(input):\n    board.call('loops.findings', {})\n    return {}\n",
+    );
+}
+
+#[test]
+fn two_nested_calls_whose_puts_each_warn_once_and_whose_scan_exits_wrongly_show_both_warnings_as_stars()
+ {
+    nested_put_warns_twice(
+        "def count(input):\n    board.call('loops.show', {'loop': '/notes/a'})\n    board.call('loops.show', {'loop': '/notes/b'})\n    return {}\n",
+    );
 }

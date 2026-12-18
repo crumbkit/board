@@ -35,6 +35,10 @@ pub(crate) struct Hosted<'a> {
     /// What [`crate::Host::warn`] was told, one line each, without repeats. A host
     /// [`crate::Host::board`] opens adds to the same list.
     pub(crate) warnings: &'a RefCell<Vec<String>>,
+    /// The lines of `warnings` a put gave, each added without the check for
+    /// repeats, so a caller adds each of them again. A host
+    /// [`crate::Host::board`] opens adds to the same list.
+    pub(crate) written: &'a RefCell<Vec<String>>,
     /// The snapshots this call's reads share: with its caller when its capability
     /// is read-only, and with the host that opened it on the same board.
     pub(crate) memo: Rc<Memo>,
@@ -63,6 +67,12 @@ impl Hosted<'_> {
         if !warnings.contains(&line) {
             warnings.push(line);
         }
+    }
+
+    /// Adds `line`, which a put gave, also when the list holds it already.
+    pub(super) fn add_written(&self, line: String) {
+        self.written.borrow_mut().push(line.clone());
+        self.warnings.borrow_mut().push(line);
     }
 
     /// The board opened again, with the same built-in plugins and build,
@@ -138,10 +148,16 @@ impl Hosted<'_> {
         // this call's trace.
         self.board.trace.borrow_mut().fold(board.take_trace());
         let report = called.map_err(|error| Box::new(error.refusal()))?;
-        report
-            .warnings
-            .iter()
-            .for_each(|line| self.add_warning(line.clone()));
+        // A line a put of the call gave is added again for each time it was
+        // given; any other is added once.
+        let mut written = report.written.iter().peekable();
+        for line in &report.warnings {
+            if written.next_if(|next| *next == line).is_some() {
+                self.add_written(line.clone());
+            } else {
+                self.add_warning(line.clone());
+            }
+        }
         Ok(report)
     }
 
