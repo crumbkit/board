@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A schema refusal lists two `enum` or two `const` faults at one pointer as
+  two faults when their allowed values differ; it used to print only the
+  first, whose fix the second could refuse. Two faults whose fix sentences
+  print alike, such as long lists that differ only in values the sentence
+  leaves out, are still counted once.
 - A schema refusal of a record or an input the caller wrote lists every
   fault, up to 8 in pointer order, each on its own line with the sentence
   that says how to fix it: the property to drop and the ones the type
