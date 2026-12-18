@@ -425,3 +425,37 @@ fn a_put_staged_again_on_a_moved_head_commits_the_new_heads_mode() {
         .unwrap();
     assert_eq!(committed(&clone), "100755");
 }
+
+/// HEAD holds `missing`, which is not on the disk, and a put writes a file
+/// at `path`. The index then equals HEAD, so git shows no change and the next
+/// guarded sync runs.
+fn assert_put_leaves_the_index_at_head(missing: File<'_>, path: &str) {
+    let (_remote, clone) = cloned(&tree(None));
+    let id = commit(&clone, &[&tree(None)[..], &[missing]].concat());
+    clone.track(id);
+    assert!(!clone.workdir().join(RUN).exists());
+    put(&clone, &[(path, Some(b"1"))]);
+    assert_eq!(clone.head().unwrap().files[path], b"1");
+    assert_eq!(status(&clone), "", "git status");
+    guarded(&clone).unwrap_or_else(|error| panic!("the next guarded sync: {error}"));
+}
+
+#[test]
+fn a_put_over_a_symlink_missing_on_disk_leaves_the_index_at_head() {
+    assert_put_leaves_the_index_at_head((RUN, Item::Symlink("../a.json")), RUN);
+}
+
+#[test]
+fn a_put_over_a_submodule_missing_on_disk_leaves_the_index_at_head() {
+    assert_put_leaves_the_index_at_head((RUN, Item::Submodule), RUN);
+}
+
+#[test]
+fn a_put_over_a_folder_missing_on_disk_leaves_the_index_at_head() {
+    assert_put_leaves_the_index_at_head(("bin/run/x.sh", Item::Executable("0")), RUN);
+}
+
+#[test]
+fn a_put_below_a_file_missing_on_disk_leaves_the_index_at_head() {
+    assert_put_leaves_the_index_at_head((RUN, Item::File("0")), "bin/run/inner.sh");
+}
