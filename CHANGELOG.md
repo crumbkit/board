@@ -13,16 +13,16 @@
   says the same when rg ran but did not answer as ripgrep does. An
   installed copy of the hook keeps the old test until it is copied again.
 
-- A refused `board put` and a refused input of `board call` end with
-  `smallest input: <json>`: the smallest value the schema admits, with
+- A refused `board put` and a refused input of `board call` or
+  `board plugin run` end with `smallest input: <json>`: the smallest value the schema admits, with
   each `<placeholder>` to fill in. A put's smallest input names the
   record's `$type` even when its schema does not require one. A
   placeholder is cut to fit its string's `maxLength`. There is no such
   line when a placeholder would fail a `type` or `not` rule, or when no
   placeholder fits the string's length rules. A put's note of the fields
   it dropped comes before it. The line is dropped first when the refusal
-  would pass 1,500 characters. A refused plugin output, `board plugin run`
-  input, `board check` and a put's warning print none.
+  would pass 1,500 characters. A refused plugin output, `board check` and
+  a put's warning print none.
 - A schema refusal lists two `enum` or two `const` faults at one pointer as
   two faults when their allowed values differ; it used to print only the
   first, whose fix the second could refuse. Two faults whose fix sentences
