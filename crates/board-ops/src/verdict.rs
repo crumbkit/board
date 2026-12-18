@@ -197,9 +197,14 @@ pub(crate) fn record<'s>(
         }
     };
     let unadmitted = admitted(value, false);
-    let schema = find(&record_type).map_err(|found| Fault::NoSchema { record_type, found })?;
-    // A refusal of a record the caller wrote lists each of its faults.
-    schema.listed(&unadmitted.value)?;
+    let schema = match find(&record_type) {
+        Ok(schema) => schema,
+        Err(found) => return Err(Fault::NoSchema { record_type, found }),
+    };
+    // A refusal of a record the caller wrote lists each of its faults and
+    // the smallest record its schema admits, with the record's `$type`.
+    (schema.listed(&unadmitted.value))
+        .map_err(|error| error.with_smallest_record(schema, record_type.as_str()))?;
     let references = schema.references(&unadmitted.value);
     Ok(Admitted {
         references,

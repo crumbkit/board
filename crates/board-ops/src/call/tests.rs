@@ -347,14 +347,17 @@ fn input_the_schema_refuses_is_reported_at_its_pointer() {
     assert_eq!(error.refusal().code, Board(Code::PluginBadInput));
     assert_eq!(
         error.to_string(),
-        r#"the input to capability due fails its schema at "/n": "one" is a string; give an integer"#
+        r#"the input to capability due fails its schema at "/n": "one" is a string; give an integer; smallest input: {"n":0}"#
     );
     assert_eq!(error.refusal().fields["pointer"], "/n");
     let error = fixture.call("tasks.due", "{}").unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"the input to capability due fails its schema at its root: add "n""#
+        r#"the input to capability due fails its schema at its root: add "n"; smallest input: {"n":0}"#
     );
+    // Text prints the smallest input on a line of its own.
+    let lines = error.refusal().lines.unwrap();
+    assert_eq!(lines.rest, [r#"smallest input: {"n":0}"#]);
     assert!(fixture.call("tasks.due", r#"{"n": 1}"#).is_ok());
 }
 
@@ -749,6 +752,14 @@ fn board_keeps_the_stderr_of_a_plugin_whose_output_fails_the_output_schema() {
         .unwrap_err()
         .refusal();
     assert_eq!(refused.code, Board(Code::PluginBadOutput));
+    // A plugin's output is the plugin's to fix, so its refusal names no
+    // smallest input.
+    assert!(
+        !refused.message.contains("smallest input"),
+        "{}",
+        refused.message
+    );
+    assert!(refused.lines.is_none());
     assert_eq!(refused.stderr.as_deref(), Some(&b"a log line"[..]));
     assert_eq!(refused.fields["stderr"], "a log line");
     let admitted = Fixture::tasks(&logging(r#"{"count": 2}"#)).call("tasks.due", r#"{"n": 1}"#);

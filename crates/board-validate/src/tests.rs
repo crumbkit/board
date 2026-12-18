@@ -1035,3 +1035,72 @@ fn a_one_of_fault_names_the_properties_that_tell_its_branches_apart_or_says_none
     );
     assert_eq!(found[0].1, "matches more than one form its schema allows");
 }
+
+#[test]
+fn the_smallest_input_is_the_line_a_refusal_drops_first_past_its_budget() {
+    let fault = |pointer: &str, fix: String| Fault {
+        pointer: pointer.to_owned(),
+        fix,
+    };
+    let mut faults = Faults {
+        listed: vec![fault("/a", "x".repeat(720)), fault("/b", "y".repeat(720))],
+        total: 2,
+        smallest: Some(json!({"a": "<a>"})),
+    };
+    // Both fault lines fit in 1,500 characters; with the smallest input
+    // they would not, so it goes and they stay.
+    let (_, lines) = faults.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[1].starts_with("at \"/b\": y"), "{lines:?}");
+    // Its twin with a short second fault keeps it as its last line.
+    faults.listed[1].fix = "y".to_owned();
+    let (_, lines) = faults.lines();
+    assert_eq!(lines[2], r#"smallest input: {"a":"<a>"}"#);
+    // A note goes before it on its own line, and on one line after "; ".
+    let notes = ["dropped /c".to_owned()];
+    assert_eq!(
+        faults.lines_with(&notes).1[2..],
+        ["dropped /c", lines[2].as_str()]
+    );
+    assert!((faults.said_with(&notes)).ends_with(r#"; dropped /c; smallest input: {"a":"<a>"}"#));
+}
+
+#[test]
+fn a_record_refused_by_validate_or_listed_names_no_smallest_input_until_asked() {
+    let schema = task_schema();
+    let refused = schema.listed(&json!({"title": 1})).unwrap_err();
+    assert_eq!(refused.lines().1, Vec::<String>::new());
+    let named = refused.with_smallest(&schema);
+    assert_eq!(named.lines().1, [r#"smallest input: {"title":"<title>"}"#]);
+    let checked = schema.validate(&json!({"title": 1})).unwrap_err();
+    assert!(
+        !checked
+            .with_smallest(&schema)
+            .to_string()
+            .contains("smallest")
+    );
+}
+
+#[test]
+fn a_put_s_smallest_input_names_the_record_s_type_when_its_schema_leaves_it_out() {
+    let schema = task_schema();
+    let refused = schema.listed(&json!({"title": 1})).unwrap_err();
+    let named = refused.with_smallest_record(&schema, "lr/task/v1");
+    assert_eq!(
+        named.lines().1,
+        [r#"smallest input: {"$type":"lr/task/v1","title":"<title>"}"#]
+    );
+    // A schema that fixes `$type` keeps its own value.
+    let typed = Schema::compile(json!({
+        "type": "object",
+        "required": ["$type"],
+        "properties": {"$type": {"const": "lr/job/v1"}}
+    }))
+    .unwrap();
+    let refused = typed.listed(&json!({"$type": 1})).unwrap_err();
+    let named = refused.with_smallest_record(&typed, "lr/job/v1");
+    assert_eq!(
+        named.lines().1,
+        [r#"smallest input: {"$type":"lr/job/v1"}"#]
+    );
+}

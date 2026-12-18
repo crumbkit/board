@@ -46,7 +46,7 @@ const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/tas
 
 /// A board that commits its puts, with `lr/job/v1`, the task schema, and
 /// the Starlark plugin `jobs`, whose `go` takes a job's fields as input.
-fn jobs() -> Scenario {
+pub(super) fn jobs() -> Scenario {
     let scenario = Scenario::board();
     let mut input = job_schema();
     input["properties"].as_object_mut().unwrap().remove("$type");
@@ -109,13 +109,14 @@ fn run_with(
     (ran.code, text(&ran.stdout), text(&ran.stderr))
 }
 
-fn run(scenario: &Scenario, arguments: &[&str], stdin: &str) -> (u8, String, String) {
+pub(super) fn run(scenario: &Scenario, arguments: &[&str], stdin: &str) -> (u8, String, String) {
     run_with(scenario.workdir(), gitleaks(), arguments, stdin)
 }
 
 /// A job with three faults: a number for its title, a status its schema
 /// does not list, and a property it does not name.
-const THREE: &str = r#"{"$type": "lr/job/v1", "title": 42, "status": "doing", "priority": 1}"#;
+pub(super) const THREE: &str =
+    r#"{"$type": "lr/job/v1", "title": 42, "status": "doing", "priority": 1}"#;
 
 /// A job with three faults that a put without `--strict` keeps, since it
 /// names no property its type lacks: a status its schema does not list, a
@@ -136,6 +137,7 @@ fn a_strict_put_lists_each_fault_on_its_own_line_and_json_keeps_the_first_pointe
         stderr,
         format!(
             "error: the record for /jobs/a fails its schema in 3 places:\n{THREE_LINES}  \
+             smallest input: {{\"$type\":\"lr/job/v1\",\"status\":\"open\",\"title\":\"<What the job is, in a line.>\"}}\n  \
              help:  change each value the message lists so the record satisfies its schema in `.board/types/`\n  \
              code:  board::record::invalid\n"
         )
@@ -168,7 +170,8 @@ fn a_strict_put_lists_two_enum_faults_at_one_pointer_when_their_values_differ() 
         stderr.starts_with(
             "error: the record for /picks/a fails its schema in 2 places:\n  \
              at \"/size\": \"xl\" is not allowed; use one of \"s\", \"m\"\n  \
-             at \"/size\": \"xl\" is not allowed; use one of \"m\", \"l\"\n  help:"
+             at \"/size\": \"xl\" is not allowed; use one of \"m\", \"l\"\n  \
+             smallest input: {\"$type\":\"lr/pick/v1\"}\n  help:"
         ),
         "{stderr}"
     );
@@ -183,6 +186,13 @@ fn a_strict_put_lists_two_enum_faults_at_one_pointer_when_their_values_differ() 
         .map(|fault| fault["pointer"].as_str().unwrap())
         .collect();
     assert_eq!(pointers, ["/size", "/size"]);
+    // The smallest input it prints is admitted as it stands.
+    let (code, _, stderr) = run(
+        &scenario,
+        &["put", "--strict", "/picks/b"],
+        r#"{"$type":"lr/pick/v1"}"#,
+    );
+    assert_eq!(code, 0, "{stderr}");
     // Its admitted twin, with the value both lists allow.
     let fixed = r#"{"$type": "lr/pick/v1", "size": "m"}"#;
     let (code, _, stderr) = run(&scenario, &["put", "--strict", "/picks/a"], fixed);
@@ -206,7 +216,7 @@ fn a_property_name_holding_a_line_feed_a_backtick_or_a_format_character_prints_e
         );
         assert_eq!(code, 1, "{stderr}");
         let lines: Vec<&str> = stderr.lines().collect();
-        assert_eq!(lines.len(), 5, "{name:?}: {stderr}");
+        assert_eq!(lines.len(), 6, "{name:?}: {stderr}");
         assert!(lines[1].starts_with("  at its root: drop \""), "{stderr}");
         assert!(lines[2].starts_with("  at \"/title\": "), "{stderr}");
         assert!(!stderr.contains(['\u{202e}', '\u{1b}']), "{stderr}");
