@@ -5,12 +5,14 @@
 //! each of the warning's texts shows as `*` and the put still writes; when
 //! gitleaks cannot scan at all, the put is refused as unscanned.
 
-use board_model::{canonical_json, parse_json};
+use board_model::{CapabilityName, RecordType, canonical_json, parse_json};
+use board_ops::{BuiltIn, Host, Offered, Plugin, PluginError, Shipped, run_shipped};
+use board_plugin::Manifest;
 use board_scenario::credentials::{ESCAPED_AGAIN, gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::super::built_in::ran_in;
+use super::super::built_in::ran_in_built;
 use super::{gitleaks, scanned, text};
 
 /// A type whose `n` is an integer.
@@ -468,26 +470,90 @@ fn a_plugin_run_whose_put_warns_twice_and_whose_scan_exits_wrongly_shows_both_wa
     assert_eq!(stderr, STARRED_TWICE, "{stdout}");
 }
 
-/// A board's own copy of the loops plugin's code. Its `findings` puts two
-/// records of `lr/count/v1` that fail their schema, and its `show` puts one
-/// at the loop it is given.
-const NESTED_COPY: &str = r#"VALUES = {"/notes/a": "plain7value", "/notes/b": "other7value"}
-def list(input): return {"loops": [], "unreadable": []}
-def check(input): return {"clean": True, "findings": []}
+/// The code of [`Tally`], a built-in plugin that only these tests build
+/// in. Its `findings` puts two records of `tally/count/v1` that fail their
+/// schema, and its `show` puts one at the loop it is given.
+const TALLY_SOURCE: &str = r#"VALUES = {"/notes/a": "plain7value", "/notes/b": "other7value"}
 def findings(input):
-    board.put("/notes/a", {"$type": "lr/count/v1", "n": VALUES["/notes/a"]})
-    board.put("/notes/b", {"$type": "lr/count/v1", "n": VALUES["/notes/b"]})
-    return {"findings": []}
+    board.put("/notes/a", {"$type": "tally/count/v1", "n": VALUES["/notes/a"]})
+    board.put("/notes/b", {"$type": "tally/count/v1", "n": VALUES["/notes/b"]})
+    return {}
 def show(input):
-    board.put(input["loop"], {"$type": "lr/count/v1", "n": VALUES[input["loop"]]})
-    return {"path": input["loop"], "blob": "", "cadence": "", "owner": "", "runs_by": "", "status": "", "reviewed": "", "text": "", "latest": None}
+    board.put(input["loop"], {"$type": "tally/count/v1", "n": VALUES[input["loop"]]})
+    return {}
 "#;
 
-/// Runs `count`, a board-held plugin whose code is `source`, beside the
-/// board's copy of the loops plugin, [`NESTED_COPY`], with the scan that
-/// masks a put's warnings failing, as text and as `--json`. Asserts that
-/// neither value of the copy's records shows on stdout or stderr, and that
-/// each run prints the copy's put warning twice on stderr.
+static TALLY_CODE: Shipped = Shipped {
+    plugin: "tally",
+    source: TALLY_SOURCE,
+    modules: &[],
+    summary: "Tally, as shipped",
+    capabilities: &["findings", "show"],
+    types: &["tally/count/v1"],
+    programs: &[],
+};
+
+/// A built-in plugin whose `findings` and `show` run [`TALLY_SOURCE`] and
+/// whose own type is `tally/count/v1`. A plugin's `board.call` runs built-in
+/// code and never a board's copy, so the nested call needs a plugin that
+/// is built in.
+struct Tally;
+
+impl Plugin for Tally {
+    fn manifest(&self) -> Manifest {
+        let capability = |name: &str| {
+            json!({
+                "name": name,
+                "description": format!("{name} the board."),
+                "inputSchema": {"type": "object"},
+                "outputSchema": {"type": "object"},
+                "annotations": {"readOnlyHint": false},
+            })
+        };
+        Manifest::built_in(json!({
+            "$type": "board/plugin-manifest/v1",
+            "name": "tally",
+            "version": "0.1.0",
+            "description": "Tallies the board.",
+            "types": ["tally/count/v1"],
+            "capabilities": [capability("findings"), capability("show")],
+        }))
+        .unwrap()
+    }
+
+    fn schemas(&self) -> Vec<(RecordType, Value)> {
+        vec![(
+            "tally/count/v1".parse().unwrap(),
+            serde_json::from_str(COUNTED).unwrap(),
+        )]
+    }
+
+    fn call(
+        &self,
+        host: &dyn Host,
+        capability: &CapabilityName,
+        input: Value,
+    ) -> Result<Value, PluginError> {
+        let offered = Offered {
+            timeout: None,
+            output: None,
+            programs: None,
+        };
+        run_shipped(host, &TALLY_CODE, (capability.as_str(), &input), offered)
+    }
+
+    fn starlark(&self) -> Option<&'static Shipped> {
+        Some(&TALLY_CODE)
+    }
+}
+
+static TALLIED: &[&dyn Plugin] = &[&Tally];
+
+/// Runs `count`, a board's own plugin whose code is `source` and which
+/// calls the built-in [`Tally`], with the scan that masks a put's warnings
+/// failing, as text and as `--json`. Asserts that neither value of the
+/// records tally puts shows on stdout or stderr, and that each run prints
+/// tally's put warning twice on stderr.
 fn nested_put_warns_twice(source: &str) {
     let fake = Scenario::new();
     let program = failing_warning_scan(&fake, "exit 9");
@@ -501,17 +567,13 @@ fn nested_put_warns_twice(source: &str) {
             "output": {"type": "object"},
             "read_only": false,
         }],
-        "writes": ["lr/count/v1"],
     })
     .to_string();
-    let copy = r#"{"$type": "board/plugin/v1", "summary": "Runs the loops plugin.", "customises": "loops", "writes": ["lr/count/v1"]}"#;
     let scenario = Scenario::board();
     let files = [
-        (".board/types/lr/count/v1.schema.json", COUNTED),
+        (".board/types/tally/count/v1.schema.json", COUNTED),
         ("plugins/count/plugin.json", plugin.as_str()),
         ("plugins/count/main.star", source),
-        ("plugins/loops/plugin.json", copy),
-        ("plugins/loops/main.star", NESTED_COPY),
     ];
     for (at, text) in files {
         scenario.write(at, Item::File(text));
@@ -525,17 +587,18 @@ fn nested_put_warns_twice(source: &str) {
             gitleaks: Some(program),
             ..board_plugin::Environment::default()
         };
-        let (ran, _) = ran_in(
+        let (ran, _) = ran_in_built(
             scenario.workdir(),
             None,
             Some(&cache),
             environment,
             arguments,
             b"",
+            BuiltIn(TALLIED),
         );
         ran
     };
-    let enabled = run_with(gitleaks(), &["plugin", "enable", "loops"]);
+    let enabled = run_with(gitleaks(), &["plugin", "enable", "tally"]);
     assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
     let run = ["plugin", "run", "--name", "count", "--capability", "count"];
     for json in [false, true] {
@@ -560,7 +623,7 @@ fn nested_put_warns_twice(source: &str) {
 #[test]
 fn a_nested_call_whose_put_warns_twice_and_whose_scan_exits_wrongly_shows_both_warnings_as_stars() {
     nested_put_warns_twice(
-        "def count(input):\n    board.call('loops.findings', {})\n    return {}\n",
+        "def count(input):\n    board.call('tally.findings', {})\n    return {}\n",
     );
 }
 
@@ -568,6 +631,6 @@ fn a_nested_call_whose_put_warns_twice_and_whose_scan_exits_wrongly_shows_both_w
 fn two_nested_calls_whose_puts_each_warn_once_and_whose_scan_exits_wrongly_show_both_warnings_as_stars()
  {
     nested_put_warns_twice(
-        "def count(input):\n    board.call('loops.show', {'loop': '/notes/a'})\n    board.call('loops.show', {'loop': '/notes/b'})\n    return {}\n",
+        "def count(input):\n    board.call('tally.show', {'loop': '/notes/a'})\n    board.call('tally.show', {'loop': '/notes/b'})\n    return {}\n",
     );
 }

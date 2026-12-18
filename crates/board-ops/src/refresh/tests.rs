@@ -1,6 +1,8 @@
 //! Board refreshes a built-in plugin's schemas in a board when no stored
 //! record needs the older copy.
 
+use std::sync::Mutex;
+
 use board_model::{CapabilityName, Code, LogicalPath, RecordType, RefusalCode};
 use board_plugin::{CallReport, Manifest, Target};
 use board_scenario::seed::mount_of;
@@ -194,6 +196,79 @@ fn a_call_made_during_a_check_refuses_a_stale_or_missing_copy_and_writes_nothing
         let held = std::fs::read_to_string(scenario.workdir().join(NOTE_COPY)).ok();
         assert_eq!(held.as_deref(), files.first().map(|(_, text)| *text));
     }
+}
+
+/// A built-in plugin `probe` whose check calls `notes.c` through its host
+/// and records whether Board refused the call and with which code.
+struct Probe(&'static Mutex<Vec<Result<(), RefusalCode>>>);
+
+impl Plugin for Probe {
+    fn manifest(&self) -> Manifest {
+        Manifest::built_in(json!({
+            "$type": "board/plugin-manifest/v1",
+            "name": "probe",
+            "version": "0.1.0",
+            "description": "",
+            "capabilities": [{
+                "name": "findings",
+                "description": "",
+                "inputSchema": {"type": "object"},
+                "outputSchema": {"type": "object"},
+                "annotations": {"readOnlyHint": true},
+            }],
+            "check": {"capability": "findings", "codes": {}, "types": []},
+        }))
+        .unwrap()
+    }
+
+    fn schemas(&self) -> Vec<(RecordType, Value)> {
+        Vec::new()
+    }
+
+    fn call(&self, host: &dyn Host, _: &CapabilityName, _: Value) -> Result<Value, PluginError> {
+        let target: Target = "notes.c".parse().unwrap();
+        let called = host.call(&target, &json!({}));
+        self.0
+            .lock()
+            .unwrap()
+            .push(called.map(|_| ()).map_err(|refusal| refusal.code));
+        Ok(json!({"findings": []}))
+    }
+}
+
+static PROBED: Mutex<Vec<Result<(), RefusalCode>>> = Mutex::new(Vec::new());
+static PROBE: Probe = Probe(&PROBED);
+static PROBES_NOTES: [&dyn Plugin; 2] = [&Notes(&[(NOTE, ADDS_DUE)]), &PROBE];
+
+/// `board check` itself tells the calls it makes that they run during a
+/// check: a built-in plugin's check that calls another built-in plugin
+/// gets that call refused beside its stale copy, and nothing is written.
+/// The same call made outside a check replaces the copy. This test alone
+/// uses [`PROBED`].
+#[test]
+fn a_call_that_a_built_in_plugin_s_check_makes_refuses_a_stale_copy_and_one_outside_a_check_refreshes_it()
+ {
+    let scenario = Scenario::board();
+    let config = r#"{"$type": "board/config/v1", "plugins": ["notes", "probe"]}"#;
+    scenario
+        .write(".board/board.json", Item::File(config))
+        .write(NOTE_COPY, Item::File(OLD))
+        .identified();
+    let board = built(&scenario, &PROBES_NOTES);
+    board.check_with(None, &Plugins::default()).unwrap();
+    assert_eq!(
+        std::mem::take(&mut *PROBED.lock().unwrap()),
+        [Err(RefusalCode::Board(Code::PluginSchemaDiffers))]
+    );
+    assert!(scenario.head().is_none(), "the check made no commit");
+    assert_eq!(
+        std::fs::read_to_string(scenario.workdir().join(NOTE_COPY)).unwrap(),
+        OLD
+    );
+    let target: Target = "probe.findings".parse().unwrap();
+    board.call(&target, b"{}", &Plugins::default()).unwrap();
+    assert_eq!(std::mem::take(&mut *PROBED.lock().unwrap()), [Ok(())]);
+    assert_eq!(unstamped(read(&scenario, NOTE_COPY)), shipped(ADDS_DUE));
 }
 
 /// The hint names the first capability that reads and takes no input,

@@ -167,6 +167,10 @@ to a built-in plugin made during a check, such as a
 `board call tasks.available` that an installed plugin's check runs, never
 replaces a copy. While the board holds a stale or absent copy of one of
 that plugin's schemas, the call is refused with the same code and hint.
+Board tells such a call apart by `BOARD_CHECK=1`, which each plugin that
+a check calls gets. Board reads that variable only in a Board that a
+plugin call started, as `BOARD_CALL_DEPTH` shows, and only the value
+`1`. Set in a person's own shell, it changes nothing.
 
 If the board lacks an installed plugin's schema, or its copy differs
 from the plugin's schema, `board check` still runs that plugin's check.
@@ -257,7 +261,8 @@ Then Board:
    plugin's when Board runs inside one) and `BOARD_BIN`, the Board nested
    calls run; `PATH`, `HOME`, `LANG`, `TZ`,
    `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `BOARD_TIMINGS`,
-   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; and those its
+   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; `BOARD_CHECK`, set
+   to `1`, in a call that `board check` makes (Checks, above); and those its
    capability's `env` names;
 4. writes one request to the plugin's stdin:
 

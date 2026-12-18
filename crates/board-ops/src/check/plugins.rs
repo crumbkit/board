@@ -136,6 +136,11 @@ impl Board {
             return Ok(report);
         }
         let _timed = self.timed("check.plugins");
+        // Every call from here on, and each that a called plugin makes,
+        // refuses a built-in plugin's stale schema copies, since a check
+        // must not commit.
+        let mut plugins = plugins.clone();
+        plugins.environment.check = Some("1".into());
         // A scoped check decides only the entries in its scope, so only an
         // unscoped one can key the findings it keeps.
         let view = (scope.is_none())
@@ -170,7 +175,7 @@ impl Board {
                 }
             }
             let view = view.as_ref().filter(|_| !contested);
-            let called = self.plugin_findings(&manifest, &origin, scope, view, plugins);
+            let called = self.plugin_findings(&manifest, &origin, scope, view, &plugins);
             match called {
                 Ok(Kept { findings, dropped }) => {
                     let plugin = manifest.name.to_string();

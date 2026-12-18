@@ -129,9 +129,9 @@ in every commit.
   is opened with `tasks.add`, rewritten with `tasks.edit` when the list
   changes, each time with a notification, and closed with `tasks.done` once
   the copies are gone, after its text is rewritten so that a copy that
-  comes back opens a new task. When the copies that are left call for the
-  other title, the first task is closed the same way, with a text that
-  names the task that now lists them. A task the owner closed stays closed
+  comes back opens a new task. When copies move to a board that calls for
+  the other task, autosync closes the first task with a text naming the
+  task that now lists the copies. A task the owner closed stays closed
   until the list changes. A dry run writes no such task. A failed task
   write is one of the run's warnings, and the next round tries again.
 - No task, notification or report holds a secret's text.

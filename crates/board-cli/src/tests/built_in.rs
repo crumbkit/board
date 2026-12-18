@@ -79,6 +79,28 @@ pub(super) fn ran_in(
     arguments: &[&str],
     stdin: &[u8],
 ) -> (Output, Ran) {
+    let built_in = board_plugins::BUILT_IN;
+    ran_in_built(
+        directory,
+        data,
+        cache,
+        environment,
+        arguments,
+        stdin,
+        built_in,
+    )
+}
+
+/// [`ran_in`] with `built_in` as the plugins built into Board.
+pub(super) fn ran_in_built(
+    directory: &Path,
+    data: Option<&Scenario>,
+    cache: Option<&Path>,
+    environment: board_plugin::Environment,
+    arguments: &[&str],
+    stdin: &[u8],
+    built_in: board_ops::BuiltIn,
+) -> (Output, Ran) {
     let context = Context {
         start: directory.to_path_buf(),
         home: None,
@@ -87,7 +109,7 @@ pub(super) fn ran_in(
         boards: None,
         environment,
         terminal: false,
-        built_in: board_plugins::BUILT_IN,
+        built_in,
     };
     let arguments = std::iter::once(BINARY_NAME)
         .chain(arguments.iter().copied())

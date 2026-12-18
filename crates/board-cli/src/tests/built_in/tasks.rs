@@ -765,3 +765,140 @@ fn the_command_a_refused_call_s_hint_names_refreshes_the_tasks_schemas_with_one_
     assert!(stamped, "{report}");
     assert_ne!(&refreshed, old, "{report}");
 }
+
+/// A board that enables tasks and two installed plugins beside a changed
+/// copy of the tasks v3 schema. The check of `probe` runs
+/// `board call relay.go`, and `relay.go` runs `board call tasks.available`
+/// and records what that call printed, so the tasks call is two plugin
+/// calls deep.
+struct Relayed {
+    board: Fixture,
+    data: Scenario,
+    seen: PathBuf,
+}
+
+impl Relayed {
+    fn new() -> Self {
+        let mut board = Fixture::enabling(&["tasks"]);
+        board.runs_board = true;
+        let (mut old, _) = board.unstamped(STALE_COPY);
+        old["description"] = json!("An older task schema.");
+        let mut config: Value = serde_json::from_str(&board.read(".board/board.json")).unwrap();
+        config["plugins"] = json!(["probe", "relay", "tasks"]);
+        board
+            .write(".board/board.json", &config.to_string())
+            .write(STALE_COPY, &old.to_string());
+        board.committing();
+        let data = Scenario::new();
+        let manifest = |name: &str, capability: &str, check: bool| {
+            let mut manifest = json!({
+                "$type": "board/plugin-manifest/v1",
+                "name": name,
+                "version": "0.1.0",
+                "description": "",
+                "run": ["sh", "./run"],
+                "capabilities": [{
+                    "name": capability,
+                    "description": "",
+                    "inputSchema": {"type": "object"},
+                    "outputSchema": {"type": "object"},
+                    "annotations": {"readOnlyHint": true},
+                }],
+            });
+            if check {
+                manifest["check"] = json!({"capability": capability, "codes": {}, "types": []});
+            }
+            manifest.to_string()
+        };
+        let root = board.board.workdir().display().to_string();
+        let seen = data.workdir().join("seen");
+        let probe = format!(
+            "#!/bin/sh\ncat > /dev/null\n(cd '{root}' && \"$BOARD_BIN\" --json call relay.go) > /dev/null\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{\"findings\": []}}}}'\n"
+        );
+        let relay = format!(
+            "#!/bin/sh\ncat > /dev/null\n(cd '{root}' && \"$BOARD_BIN\" --json call tasks.available) > '{}'\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{}}}}'\n",
+            seen.display()
+        );
+        // The Board that `board check` runs reads its plugins from `plugins/`;
+        // a Board a plugin starts reads them from `$XDG_DATA_HOME`.
+        for folder in ["plugins", "xdg/board/plugins"] {
+            data.write(
+                &format!("{folder}/probe/plugin.json"),
+                Item::File(&manifest("probe", "findings", true)),
+            )
+            .write(&format!("{folder}/probe/run"), Item::File(&probe))
+            .write(
+                &format!("{folder}/relay/plugin.json"),
+                Item::File(&manifest("relay", "go", false)),
+            )
+            .write(&format!("{folder}/relay/run"), Item::File(&relay));
+        }
+        Self { board, data, seen }
+    }
+
+    /// Runs `board` in the board with both plugins installed, with
+    /// `check` as the `BOARD_CHECK` Board read from its own environment.
+    fn run(&self, check: Option<&str>, arguments: &[&str]) -> Output {
+        let environment = board_plugin::Environment {
+            check: check.map(Into::into),
+            data: Some(self.data.workdir().join("xdg").into()),
+            ..self.board.environment(&[])
+        };
+        let (output, _) = ran_in(
+            self.board.board.workdir(),
+            Some(&self.data),
+            Some(self.board.cache.path()),
+            environment,
+            arguments,
+            b"",
+        );
+        output
+    }
+
+    /// What relay's call of `board call tasks.available` printed.
+    fn called(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(&self.seen).unwrap()).unwrap()
+    }
+}
+
+/// A call of tasks that a plugin makes inside a plugin that `board check`
+/// called still knows it runs during the check, so it refuses the stale
+/// copy and `board check` makes no commit.
+#[test]
+fn a_tasks_call_two_plugin_calls_deep_in_board_check_refuses_a_stale_schema_and_commits_nothing() {
+    let relayed = Relayed::new();
+    let board = &relayed.board;
+    let (commit, status, held) = (board.head(), board.status(), board.read(STALE_COPY));
+    let checked = relayed.run(None, &["--json", "check"]);
+    let report = json(&checked);
+    assert_eq!(board.head(), commit, "board check made no commit: {report}");
+    assert_eq!(board.status(), status, "{report}");
+    assert_eq!(board.read(STALE_COPY), held, "the copy is the board's own");
+    let called = relayed.called();
+    assert_eq!(called["code"], "board::plugin::schema_differs", "{called}");
+}
+
+/// `BOARD_CHECK` in a person's own environment does not make a call
+/// outside `board check` behave as one inside it: the same two-deep call
+/// of tasks replaces the stale copy with one commit and runs.
+#[test]
+fn board_check_set_in_a_person_s_own_environment_leaves_a_nested_tasks_call_refreshing_the_schema()
+{
+    for check in ["1", "0", ""] {
+        let relayed = Relayed::new();
+        let board = &relayed.board;
+        let commit = board.head();
+        let ran = relayed.run(Some(check), &["--json", "call", "relay.go"]);
+        assert_eq!(ran.code, 0, "{check:?}: {}", text(&ran.stdout));
+        let called = relayed.called();
+        assert!(called.get("code").is_none(), "{check:?}: {called}");
+        assert_ne!(
+            board.head(),
+            commit,
+            "{check:?}: the call refreshed the copy"
+        );
+        assert_eq!(board.subjects(1), ["Refresh the tasks plugin's schemas"]);
+        let (_, stamped) = board.unstamped(STALE_COPY);
+        assert!(stamped, "{check:?}");
+    }
+}
