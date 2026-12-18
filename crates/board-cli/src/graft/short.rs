@@ -225,15 +225,18 @@ impl<T> Bounds<T> {
 /// first multiple of a whole `multipleOf` from there, then the greatest
 /// whole value its upper bounds admit; `None`, which prints as the name in
 /// angle brackets, when none of them meets every rule, a rule is not a
-/// number, or a rule of a `number` is a whole number that f64 cannot hold
-/// exactly.
+/// number, or a rule or the value of a `number` has magnitude 2^53 or
+/// more, where an f64 and its printed digits may differ from the exact
+/// value the validator compares.
 fn number(schema: &Value) -> Option<String> {
     if schema.get("type").and_then(Value::as_str) == Some("integer") {
         return whole(schema).map(|value| value.to_string());
     }
-    let bounds = Bounds::read(schema, exact_f64)?;
+    let bounds = Bounds::read(schema, |rule| {
+        rule.as_f64().filter(|value| value.abs() < MAX_WHOLE)
+    })?;
     let meets = |value: f64| {
-        value.is_finite()
+        value.abs() < MAX_WHOLE
             && bounds.minimum.is_none_or(|least| value >= least)
             && bounds.above.is_none_or(|least| value > least)
             && bounds.maximum.is_none_or(|most| value <= most)
@@ -263,20 +266,11 @@ fn number(schema: &Value) -> Option<String> {
         .into_iter()
         .flatten()
         .find(|value| meets(*value))?;
-    if value.fract() == 0.0 && value.abs() <= MAX_WHOLE {
+    if value.fract() == 0.0 {
         // A whole f64 prints without a fraction; adding 0 turns -0 into 0.
         return Some((value + 0.0).to_string());
     }
     serde_json::Number::from_f64(value).map(|number| number.to_string())
-}
-
-/// `number` as an f64, or `None` when it is a whole number that f64 cannot
-/// hold exactly, which the validator compares exactly.
-fn exact_f64(number: &serde_json::Number) -> Option<f64> {
-    let value = number.as_f64()?;
-    let whole = (number.as_i64().map(i128::from)).or(number.as_u64().map(i128::from));
-    let exact = whole.is_none_or(|whole| exact_whole(value) == Some(whole));
-    exact.then_some(value)
 }
 
 /// `value` as a whole number, exactly, or `None` when it has a fraction or
