@@ -312,6 +312,22 @@ fn a_reused_index_does_not_tidy_when_root_is_newer() {
 }
 
 #[test]
+fn a_reused_index_that_tidies_keeps_the_cache_of_a_board_whose_root_is_gone() {
+    let cache = tempfile::tempdir().unwrap();
+    let file = location(cache.path(), Path::new(ROOT));
+    drop(Index::open(Some(cache.path()), Path::new(ROOT)).unwrap());
+    let other = cache.path().join("board/other");
+    put(&other.join(format!("index-{INDEX_VERSION}.sqlite")), b"");
+    put(&other.join("root"), b"/no/such/board");
+    age(&file.parent().unwrap().join("root"), 25);
+    drop(Index::open(Some(cache.path()), Path::new(ROOT)).unwrap());
+    assert_eq!(
+        names(&other),
+        [format!("index-{INDEX_VERSION}.sqlite"), "root".to_owned()]
+    );
+}
+
+#[test]
 fn databases_are_deleted_before_the_journals() {
     let paths = ["a.sqlite-wal", "a.sqlite", "b.sqlite-shm", "b.sqlite"].map(PathBuf::from);
     assert_eq!(

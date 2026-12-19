@@ -14,7 +14,9 @@
   checks when it creates an index file, and at most once a day for each
   board when it reuses one. A Board of an older format whose file was
   deleted rebuilds its index on its next run. Board never deletes a file of
-  its own or a newer format.
+  its own or a newer format while tidying these older files. Board deletes
+  the whole cache directory of another board whose recorded root no longer
+  exists only when it creates an index file, as before.
 
 ## 0.3.0 (2026-12-19)
 

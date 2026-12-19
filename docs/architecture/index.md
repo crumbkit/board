@@ -14,9 +14,10 @@ old, so at most once a day for each board. Tidying records the board root in
 `root`. In every board's cache directory, it deletes the files of each older
 format when none of them was written in the last 7 days; a build that uses an
 older file writes to it whenever its board changes. A build creating an index
-file also deletes the files beside it more than one format older. Tidying
-deletes the cache directory of each other board whose recorded root it can see
-is gone. It never deletes a file of the current or a newer format.
+file also deletes the files beside it more than one format older, and the
+whole cache directory of each other board whose recorded root it can see is
+gone; a build that reuses an index never deletes that directory. Apart from
+that directory, tidying never deletes a file of the current or a newer format.
 
 | Table | Holds | Keyed by |
 | --- | --- | --- |

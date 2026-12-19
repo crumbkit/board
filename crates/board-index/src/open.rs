@@ -228,9 +228,9 @@ fn older(time: SystemTime, age: Duration) -> bool {
 /// deletes the files of each older index format when none of them was
 /// written for [`IDLE`], in every board's cache directory. When the index
 /// was `created`, it also deletes the files of the board at `root` more than
-/// one format older. It deletes the cache of each other board whose recorded
-/// root is known to be gone. A root that cannot be looked at may still
-/// exist, so it is kept.
+/// one format older, and the cache of each other board whose recorded root
+/// is known to be gone. A root that cannot be looked at may still exist, so
+/// its cache is kept.
 #[expect(
     clippy::disallowed_methods,
     reason = "board-index owns the cache's files"
@@ -263,12 +263,13 @@ fn tidy(cache: &Path, root: &Path, created: bool) -> io::Result<()> {
         if board == directory || !is_directory {
             continue;
         }
-        let gone = std::fs::read(board.join("root")).is_ok_and(|recorded| {
-            matches!(
-                Path::new(OsStr::from_bytes(&recorded)).try_exists(),
-                Ok(false)
-            )
-        });
+        let gone = created
+            && std::fs::read(board.join("root")).is_ok_and(|recorded| {
+                matches!(
+                    Path::new(OsStr::from_bytes(&recorded)).try_exists(),
+                    Ok(false)
+                )
+            });
         if gone {
             std::fs::remove_dir_all(&board)?;
         } else {
