@@ -71,7 +71,7 @@ fn chmod(clone: &Scenario, path: &str, mode: u32) {
     fs::set_permissions(clone.workdir().join(path), Permissions::from_mode(mode)).unwrap();
 }
 
-fn git(clone: &Scenario, args: &[&str]) {
+pub(super) fn git(clone: &Scenario, args: &[&str]) {
     let run = Command::new("git")
         .args(args)
         .current_dir(clone.workdir())

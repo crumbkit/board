@@ -99,6 +99,9 @@ impl Board {
     }
 }
 
+/// What to do after a sync refused a path that names git's directory.
+const IN_GIT: &str = "remove the path from the remote's branch with git and push that commit, then sync again; a clone whose HEAD already holds the path then drops it from git's index and leaves its file as it is";
+
 /// A sync that stopped before it moved HEAD.
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
@@ -110,9 +113,14 @@ impl SyncError {
     }
 
     /// This failure as Board reports it, with the end of git's stderr
-    /// when git refused a fetch or push.
+    /// when git refused a fetch or push. A path that names git's directory
+    /// gets the sync's own recovery, since its code's hint is about how a
+    /// put spells a path.
     pub fn refusal(&self) -> Refusal {
         let mut refusal = Refusal::new(self.code(), self, &self.0.fields());
+        if let board_tree::SyncError::InGit { .. } = self.0 {
+            refusal = refusal.with_hint(IN_GIT);
+        }
         let stderr = self.0.stderr();
         if !stderr.is_empty() {
             let text = String::from_utf8_lossy(stderr);

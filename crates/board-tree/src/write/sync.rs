@@ -430,7 +430,8 @@ impl Repository {
     /// blob a recorded checkout wrote there is edited, and stops
     /// the sync, as does a file that is, or lies beneath a directory that
     /// is, a symlink on disk, which a write would follow; a path that is not
-    /// a plain file in `new` is removed.
+    /// a plain file in `new` is removed. A path that names git's directory
+    /// is checked before all that, by [`Change::in_git`].
     fn changes(
         &self,
         old: &Files,
@@ -453,9 +454,13 @@ impl Repository {
             if was == now && written.iter().all(|entry| *entry == was) {
                 continue;
             }
-            let (was, now) = (File::of(was), File::of(now));
+            let (in_new, was, now) = (now.is_some(), File::of(was), File::of(now));
             let written: Vec<_> = written.into_iter().map(File::of).collect();
             let path = path.to_string();
+            if let Some(in_git) = Change::in_git(&path, in_new, was, &written) {
+                changes.push(in_git?);
+                continue;
+            }
             // A prefix that is still a file here, which the remote turned
             // into a directory, holds no symlink; check_out removes it first.
             let symlink = match self.symlink_on_way(&path) {
@@ -525,7 +530,7 @@ impl Repository {
         });
         self.record_checkout(lock, &recorded)?;
         stop::at(Stop::Record);
-        for (position, change) in changes.into_iter().enumerate() {
+        for (position, change) in change::unstage_in_git(&mut staged.index, changes).enumerate() {
             let held = self.working_held(&change.path)?;
             if change.is_edited(held) {
                 kept.push(fields_at(&change.path));
@@ -649,6 +654,11 @@ pub enum SyncError {
     },
     #[error("{path} cannot be written: {symlink} is a symlink")]
     Symlink { path: String, symlink: String },
+    /// `path` is the physical path from the board's root.
+    #[error(
+        "{path} names git's own directory or leaves the working tree, so the sync did not move HEAD, the index or the working tree"
+    )]
+    InGit { path: String },
     #[error("another sync of this clone is running; {} is held", lock.display())]
     Busy { lock: std::path::PathBuf },
     #[error("a git {operation} is in progress in this clone{}", unrestored_note(*unrestored))]
@@ -751,6 +761,7 @@ impl SyncError {
             Self::NotStarted { .. } | Self::Failed { .. } => Code::SyncFailed,
             Self::Edited { .. } => Code::SyncEdited,
             Self::Symlink { .. } => Code::PutSymlink,
+            Self::InGit { .. } => Code::PathMalformed,
             Self::Busy { .. } => Code::SyncBusy,
             Self::GaveUp { .. } => Code::SyncGaveUp,
             Self::Merging { .. } => Code::SyncMerging,
@@ -771,7 +782,9 @@ impl SyncError {
     /// The logical path of the file at fault, when it has one.
     pub fn fields(&self) -> Fields {
         match self {
-            Self::Edited { path, .. } | Self::Symlink { path, .. } => fields_at(path),
+            Self::Edited { path, .. } | Self::Symlink { path, .. } | Self::InGit { path } => {
+                fields_at(path)
+            }
             Self::Write(error) => error.fields(),
             _ => Fields::default(),
         }

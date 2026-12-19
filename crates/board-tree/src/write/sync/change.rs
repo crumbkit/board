@@ -5,7 +5,9 @@
 use board_model::ObjectId;
 use gix::object::tree::EntryKind;
 
-use super::super::Executable;
+use super::super::entries::unstage_entry;
+use super::super::{Executable, names_git};
+use super::SyncError;
 use crate::git::model_id;
 
 /// What a commit holds at a path that is a plain file there.
@@ -66,6 +68,33 @@ pub(super) struct Change {
 }
 
 impl Change {
+    /// For a path that names git's directory, or has a `.` or `..`
+    /// segment: a refusal when the new commit holds anything there, since a
+    /// sync never writes such a path, as a put never does; else a change
+    /// that [`unstage_in_git`] removes from the index only, leaving any file
+    /// there alone, so a clone that an older Board synced to a commit
+    /// holding the path follows the remote's removal of it. `None` for
+    /// every other path.
+    pub(super) fn in_git(
+        path: &str,
+        in_new: bool,
+        was: Option<File>,
+        written: &[Option<File>],
+    ) -> Option<Result<Self, SyncError>> {
+        names_git(path).then(|| {
+            let path = path.to_owned();
+            if in_new {
+                return Err(SyncError::InGit { path });
+            }
+            Ok(Self {
+                path,
+                was,
+                now: None,
+                written: written.to_vec(),
+            })
+        })
+    }
+
     /// Whether a file holding `held` was edited by a person: its bytes are
     /// neither of the blobs in the two commits nor one an earlier checkout
     /// wrote.
@@ -100,6 +129,22 @@ impl Change {
                 || self.written.iter().flatten().any(wrote),
         }
     }
+}
+
+/// Removes from `index` each of `changes` at a path that names git's
+/// directory, which [`Change::in_git`] let through, and gives the others.
+pub(super) fn unstage_in_git(
+    index: &mut gix::index::File,
+    mut changes: Vec<Change>,
+) -> std::vec::IntoIter<Change> {
+    changes.retain(|change| {
+        let in_git = names_git(&change.path);
+        if in_git {
+            unstage_entry(index, &change.path);
+        }
+        !in_git
+    });
+    changes.into_iter()
 }
 
 #[cfg(test)]
