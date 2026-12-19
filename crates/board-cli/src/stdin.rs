@@ -295,7 +295,8 @@ fn not_enabled(error: &CallFailed) -> Option<&PluginName> {
 /// `start` and enables it. Or
 /// `None` when the opened board's own tree does not hold `start` or no
 /// such board is known. `given` is the input a plugin word's flags gave,
-/// which `board call` reads as JSON on stdin.
+/// which `board call` reads as JSON on stdin; with it, the steps are one
+/// hint that names each call beside that input.
 fn elsewhere(
     board: &Board,
     context: &Context,
@@ -323,20 +324,32 @@ fn elsewhere(
         [one] => format!("the known board {one}"),
         _ => format!("the known boards {}", named.join(", ")),
     };
-    let input = given.map_or_else(
-        || "the same input".to_owned(),
-        |json| format!("`{json}` as JSON on stdin"),
-    );
+    let s = if roots.len() == 1 { "s" } else { "" };
     let why = format!(
-        "the board at {}, whose own tree holds this directory, does not enable {plugin}, but {boards} mount{s} this repository and enable{s} it; run the call there with {input}",
-        opened_word,
-        s = if roots.len() == 1 { "s" } else { "" },
+        "the board at {opened_word}, whose own tree holds this directory, does not enable {plugin}, but {boards} mount{s} this repository and enable{s} it"
     );
+    let target = format!("{plugin}.{capability}");
+    // A typed call carries no input, so input a plugin word's flags gave
+    // keeps each call inside the hint beside that input.
+    if let Some(json) = given {
+        let run = (named.iter())
+            .map(|root| format!("`board --board {root} call {target}`"))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        return Some(vec![Next::Hint(format!(
+            "{why}; run {run} with `{json}` as JSON on stdin"
+        ))]);
+    }
     let calls = roots.iter().map(|root| {
         let root = root.display().to_string();
-        let target = format!("{plugin}.{capability}");
-        Next::Run(vec!["--board".to_owned(), root, "call".to_owned(), target])
+        Next::Run(vec![
+            "--board".to_owned(),
+            root,
+            "call".to_owned(),
+            target.clone(),
+        ])
     });
+    let why = format!("{why}; run the call there with the same input");
     Some(std::iter::once(Next::Hint(why)).chain(calls).collect())
 }
 

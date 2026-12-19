@@ -269,3 +269,24 @@ fn a_plugin_word_given_flags_says_its_input_goes_as_json_on_stdin() {
     let bare = hint(&worktree.run(&["plans", "open"]), "plans");
     assert!(bare.contains("with the same input"), "{bare}");
 }
+
+#[test]
+fn a_plugin_word_given_flags_offers_no_typed_call_that_leaves_its_input_out() {
+    let worktree = Worktree::new();
+    let mounts = worktree.mounting(&["plans"]);
+    worktree.list(&[&mounts]);
+    let refused = worktree.run(&["plans", "open", "--limit", "5"]);
+    let failure = not_enabled(&refused, "plans");
+    let alternatives = failure["alternatives"].as_array().into_iter().flatten();
+    let runs: Vec<&Value> = std::iter::once(&failure["recovery"])
+        .chain(alternatives)
+        .filter(|step| step["kind"] == "run")
+        .collect();
+    assert!(runs.is_empty(), "{failure}");
+    // The one hint names the call and its input together.
+    let through = format!(
+        r#"run `board --board {} call plans.open` with `{{"limit":5}}` as JSON on stdin"#,
+        mounts.path()
+    );
+    assert!(steps_text(&failure).contains(&through), "{failure}");
+}
