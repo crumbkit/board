@@ -1274,3 +1274,188 @@ fn every_schema_board_shipped_before_ships_byte_for_byte_unchanged() {
         );
     }
 }
+
+/// A workflow whose first step's brief names a command with a link value.
+const COMMANDING: &str = r#"{"$type": "workflow/workflow/v1", "title": "Commanding", "steps": [
+    {"name": "build", "actor": "agent", "brief": "Run `board put {change}/plan.md --repo={repo}` for {task}."}
+]}"#;
+
+/// Each value a brief puts in a command, a link's here, reaches `board` as
+/// one word in sh, bash, zsh and fish, and a quoted part joins the path after
+/// it into one word.
+#[cfg(unix)]
+#[test]
+fn a_brief_puts_each_link_value_into_its_command_as_one_word() {
+    use crate::tests::shells::{PLAIN, VALUES, assert_one_word, commands};
+    let brief = |value: &str| {
+        let board = board();
+        board.write("workflows/commanding.json", COMMANDING);
+        board.call(
+            "workflow.start",
+            &[
+                "--task",
+                "/tasks/fix-the-sync.md",
+                "--workflow",
+                "/workflows/commanding",
+                "--link",
+                &format!("repo={value}"),
+            ],
+        );
+        let output = board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
+        output["brief"].as_str().unwrap().to_owned()
+    };
+    let twin = brief(PLAIN);
+    let twin = commands(&twin)[0];
+    assert_eq!(
+        twin,
+        "board put /changes/fix-the-sync/plan.md --repo=plainvalue"
+    );
+    // A value that starts with `-` leaves its placeholder instead; see
+    // a_brief_leaves_a_link_value_that_starts_with_a_dash_as_its_placeholder.
+    for value in VALUES.iter().filter(|value| !value.starts_with('-')) {
+        let text = brief(value);
+        assert_one_word(commands(&text)[0], twin, value);
+    }
+}
+
+/// A link value with a format character, or with a backtick that would end
+/// the code span around the command, leaves its placeholder in the brief,
+/// and the Links list beside it names the value.
+#[test]
+fn a_brief_leaves_a_link_value_that_cannot_be_one_word_as_its_placeholder() {
+    for value in ["a\u{202e}b", "a`b"] {
+        let board = board();
+        board.write("workflows/commanding.json", COMMANDING);
+        board.call(
+            "workflow.start",
+            &[
+                "--task",
+                "/tasks/fix-the-sync.md",
+                "--workflow",
+                "/workflows/commanding",
+                "--link",
+                &format!("repo={value}"),
+            ],
+        );
+        let output = board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
+        let text = output["brief"].as_str().unwrap();
+        assert!(
+            text.contains("`board put /changes/fix-the-sync/plan.md --repo=<repo>`"),
+            "{value:?}: {text}"
+        );
+        assert!(
+            text.contains(&format!("- repo: {value}")),
+            "{value:?}: {text}"
+        );
+        assert!(text.contains(&left_out("repo")), "{value:?}: {text}");
+    }
+}
+
+/// The sentence a brief adds when it leaves the placeholder `<key>` in its
+/// commands.
+fn left_out(key: &str) -> String {
+    format!(
+        "\n\nThe value of <{key}> was left out of the commands above and must not be put in by hand.\n"
+    )
+}
+
+/// A workflow whose brief names two link placeholders in one command.
+const NAMING: &str = r#"{"$type": "workflow/workflow/v1", "title": "Naming", "steps": [
+    {"name": "build", "actor": "agent", "brief": "Run `board put {change}/plan.md --repo={repo} --zz={zz}`."}
+]}"#;
+
+/// A brief fills its placeholders in one pass, so a link value that names
+/// another placeholder stays as written, and the value of that other link
+/// still reaches `board` as one word in sh, bash, zsh and fish.
+#[cfg(unix)]
+#[test]
+fn a_brief_fills_no_placeholder_inside_a_value_it_has_put_in() {
+    use crate::tests::shells::{PLAIN, VALUES, assert_one_word, commands};
+    let brief = |value: &str| {
+        let board = board();
+        board.write("workflows/naming.json", NAMING);
+        board.call(
+            "workflow.start",
+            &[
+                "--task",
+                "/tasks/fix-the-sync.md",
+                "--workflow",
+                "/workflows/naming",
+                "--link",
+                "repo={zz}",
+                "--link",
+                &format!("zz={value}"),
+            ],
+        );
+        let output = board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
+        output["brief"].as_str().unwrap().to_owned()
+    };
+    let twin = brief(PLAIN);
+    let twin = commands(&twin)[0];
+    assert_eq!(
+        twin,
+        "board put /changes/fix-the-sync/plan.md --repo='{zz}' --zz=plainvalue"
+    );
+    // A value that starts with `-` leaves its placeholder instead; see
+    // a_brief_leaves_a_link_value_that_starts_with_a_dash_as_its_placeholder.
+    for value in VALUES.iter().filter(|value| !value.starts_with('-')) {
+        let text = brief(value);
+        assert_one_word(commands(&text)[0], twin, value);
+    }
+}
+
+/// A workflow whose brief puts a link value where a command takes an
+/// operand.
+const OPERAND: &str = r#"{"$type": "workflow/workflow/v1", "title": "Operand", "steps": [
+    {"name": "read", "actor": "agent", "brief": "Run `board get {target} --json`."}
+]}"#;
+
+/// The brief of a change made from [`OPERAND`] with the link
+/// `target=<value>`.
+fn operand_brief(value: &str) -> String {
+    let board = board();
+    board.write("workflows/operand.json", OPERAND);
+    board.call(
+        "workflow.start",
+        &[
+            "--task",
+            "/tasks/fix-the-sync.md",
+            "--workflow",
+            "/workflows/operand",
+            "--link",
+            &format!("target={value}"),
+        ],
+    );
+    let output = board.call("workflow.brief", &["--change", "/changes/fix-the-sync"]);
+    output["brief"].as_str().unwrap().to_owned()
+}
+
+/// A link value that starts with `-` leaves its placeholder in the brief's
+/// command, so no shell hands it to the program as an option, and the Links
+/// list names the value. A value without a leading `-` still fills it.
+#[cfg(unix)]
+#[test]
+fn a_brief_leaves_a_link_value_that_starts_with_a_dash_as_its_placeholder() {
+    use crate::tests::shells::{commands, read_back};
+    let twin = operand_brief("/tasks/a");
+    assert_eq!(commands(&twin)[0], "board get /tasks/a --json");
+    assert!(!twin.contains("was left out"), "{twin}");
+    for (shell, reading) in read_back(commands(&twin)[0]) {
+        let runs = reading.unwrap_or_else(|fault| panic!("{shell}: {fault}"));
+        assert_eq!(runs, [["get", "/tasks/a", "--json"]], "{shell}");
+    }
+    for value in ["-x", "--all", "-"] {
+        let text = operand_brief(value);
+        let command = commands(&text)[0];
+        assert_eq!(command, "board get <target> --json", "{value}: {text}");
+        assert!(text.contains(&format!("\n- target: {value}\n")), "{text}");
+        assert!(text.contains(&left_out("target")), "{text}");
+        for (shell, reading) in read_back(command) {
+            let Ok(runs) = reading else { continue };
+            assert!(
+                runs.iter().flatten().all(|word| word != value),
+                "{shell} handed {value} to board: {runs:?}"
+            );
+        }
+    }
+}

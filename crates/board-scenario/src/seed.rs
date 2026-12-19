@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 36] = [
+pub const NOT_REPRODUCED: [(Code, &str); 35] = [
     (
         Code::SchemaDiffers,
         "only a line of `put --batch` gives it, and the batch then refuses as a whole with \
@@ -73,12 +73,6 @@ pub const NOT_REPRODUCED: [(Code, &str); 36] = [
         Code::PluginCodeExists,
         "Board must ship starlark code for a built-in plugin, and no built-in plugin does; \
          board-cli/src/tests/plugin_starlark.rs registers one and copies it twice",
-    ),
-    (
-        Code::PluginRunCustomised,
-        "the board's copy must customise a built-in plugin that ships starlark code, and no \
-         built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one, copies it \
-         and runs the copy",
     ),
     (
         Code::PutCredential,
@@ -152,7 +146,8 @@ pub const NOT_REPRODUCED: [(Code, &str); 36] = [
     (
         Code::PluginCustomised,
         "a call of a built-in plugin prints it as a warning and refuses nothing; \
-         board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy",
+         board-cli/src/tests/plugin_starlark.rs ships a fixture's code and calls it beside a \
+         remixed copy",
     ),
     (
         Code::PluginPrinted,
@@ -216,7 +211,7 @@ const URI: &str = "a command given a board:// URI gives it; an entry is named by
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 111] = [
+pub const NOT_CHECKED: [(Code, &str); 110] = [
     (Code::ConfigBoardIdChanged, PUT),
     (
         Code::RepoLocalRemote,
@@ -391,7 +386,6 @@ pub const NOT_CHECKED: [(Code, &str); 111] = [
     (Code::PluginRunHostData, STARLARK),
     (Code::PluginRunWrites, STARLARK),
     (Code::PluginRunDepth, STARLARK),
-    (Code::PluginRunCustomised, STARLARK),
     (Code::PluginProtected, STARLARK),
     (Code::PluginUndeclaredWrite, STARLARK),
     (Code::PluginPrinted, STARLARK),

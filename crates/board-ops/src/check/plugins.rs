@@ -137,7 +137,8 @@ impl Board {
         }
         let _timed = self.timed("check.plugins");
         // Every call from here on, and each that a called plugin makes,
-        // runs the code built into Board and never a board's copy of it.
+        // refuses a built-in plugin's stale schema copies, since a check
+        // must not commit.
         let mut plugins = plugins.clone();
         plugins.environment.check = Some("1".into());
         // A scoped check decides only the entries in its scope, so only an

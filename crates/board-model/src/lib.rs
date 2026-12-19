@@ -3,6 +3,7 @@
 mod app;
 mod attachment;
 mod code;
+pub mod command;
 mod conflict;
 mod fields;
 mod foreign;

@@ -1,8 +1,9 @@
 //! What every plugin's code may reach (docs/plugins/starlark.md, Reach).
 //! A plugin never reads or writes under a `.board/` folder, `/effects/`
 //! or `/orders/`, and writes only the record types the plugin may write
-//! (its plugin's own types and those its record declares in `writes`),
-//! plus anything under its own `/plugins/<name>/data/`. Both checks catch a
+//! (its plugin's own types and those its record declares in `writes`, or,
+//! for a copy of a built-in plugin, that plugin's types alone), plus
+//! anything under its own `/plugins/<name>/data/`. Both checks catch a
 //! plugin writing what it never meant to; neither is a security boundary.
 
 /// Why the reach check refused a read or a write.
@@ -21,29 +22,60 @@ pub enum ReachError {
         record_type: String,
         declared: String,
     },
+    /// A copy of the built-in plugin `customised` wrote a type that plugin
+    /// does not write.
+    #[error(
+        "{name} is a copy of the built-in {customised} plugin, so it writes only that plugin's record types ({declared}) and its own /plugins/{name}/data/; {path} would hold a {record_type}"
+    )]
+    CopyType {
+        name: String,
+        customised: String,
+        path: String,
+        record_type: String,
+        declared: String,
+    },
     /// Markdown text whose frontmatter claims no `$type`, which only the
     /// plugin's own data folder holds.
     #[error(
         "{name} writes Markdown that claims no $type only under its own /plugins/{name}/data/; {path} is outside it"
     )]
-    Untyped { name: String, path: String },
+    Untyped {
+        name: String,
+        path: String,
+        /// The built-in plugin the code customises, when it is a copy.
+        customised: Option<String>,
+    },
 }
 
 impl ReachError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Path { .. } => "board::plugin::protected",
-            Self::Type { .. } | Self::Untyped { .. } => "board::plugin::undeclared_write",
+            Self::Type { .. } | Self::CopyType { .. } | Self::Untyped { .. } => {
+                "board::plugin::undeclared_write"
+            }
         }
     }
 
     /// The next step the refusal names.
-    pub fn hint(&self) -> &'static str {
+    pub fn hint(&self) -> String {
         match self {
-            Self::Path { .. } => "read and write records outside .board/, /effects/ and /orders/",
-            Self::Type { .. } => "declare the type in the writes of the plugin's record",
-            Self::Untyped { .. } => {
-                "give the frontmatter a $type the plugin writes, or write under the plugin's /plugins/<name>/data/"
+            Self::Path { .. } => {
+                "read and write records outside .board/, /effects/ and /orders/".to_owned()
+            }
+            Self::Type { .. } => "declare the type in the writes of the plugin's record".to_owned(),
+            Self::CopyType { name, .. }
+            | Self::Untyped {
+                name,
+                customised: Some(_),
+                ..
+            } => format!(
+                "write under /plugins/{name}/data/, or move the code to a board's own plugin, whose name no built-in plugin has"
+            ),
+            Self::Untyped {
+                customised: None, ..
+            } => {
+                "give the frontmatter a $type the plugin writes, or write under the plugin's /plugins/<name>/data/".to_owned()
             }
         }
     }
@@ -84,11 +116,14 @@ pub fn protected(path: &str, mounts: &[String]) -> bool {
 }
 
 /// The reach of one run of the plugin `name`, which may write the
-/// types `writes`: its plugin's own types and those its record declares.
+/// types `writes`: its plugin's own types and those its record declares,
+/// or, for a copy, the types of the built-in plugin it `customises`.
 #[derive(Clone, Debug)]
 pub struct Reach {
     pub name: String,
     pub writes: Vec<String>,
+    /// The built-in plugin the code customises, when it is a copy.
+    pub customises: Option<String>,
     /// The logical path of each board or repository mounted in this one,
     /// whose own `effects` and `orders` folders a plugin never reaches either.
     pub mounts: Vec<String>,
@@ -111,14 +146,26 @@ impl Reach {
         if self.own(path) || self.writes.iter().any(|t| t == record_type) {
             return Ok(());
         }
-        Err(ReachError::Type {
-            name: self.name.clone(),
-            path: path.to_owned(),
-            record_type: record_type.to_owned(),
-            declared: if self.writes.is_empty() {
-                "none".to_owned()
-            } else {
-                self.writes.join(", ")
+        let declared = if self.writes.is_empty() {
+            "none".to_owned()
+        } else {
+            self.writes.join(", ")
+        };
+        let (name, path, record_type) =
+            (self.name.clone(), path.to_owned(), record_type.to_owned());
+        Err(match &self.customises {
+            None => ReachError::Type {
+                name,
+                path,
+                record_type,
+                declared,
+            },
+            Some(customised) => ReachError::CopyType {
+                name,
+                customised: customised.clone(),
+                path,
+                record_type,
+                declared,
             },
         })
     }
@@ -133,6 +180,7 @@ impl Reach {
         Err(ReachError::Untyped {
             name: self.name.clone(),
             path: path.to_owned(),
+            customised: self.customises.clone(),
         })
     }
 

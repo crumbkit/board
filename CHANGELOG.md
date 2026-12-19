@@ -97,6 +97,9 @@
   first, whose fix the second could refuse. Two faults whose fix sentences
   print alike, such as long lists that differ only in values the sentence
   leaves out, are still counted once.
+
+- Suggested commands quote each value, so a path with a space or a quote
+  pastes as one word. Plugins quote with the new `board.quote`.
 - A schema refusal of a record or an input the caller wrote lists every
   fault, up to 8 in pointer order, each on its own line with the sentence
   that says how to fix it: the property to drop and the ones the type
@@ -118,6 +121,23 @@
   path nor the command; otherwise the warning says in words what to run.
   The filed task's hint says the same, and through a mount the command
   names the record by its path in the caller's board.
+- `board call`, and the short form such as `board plans open`, always runs
+  the code built into Board.
+- `board plugin run --name <name> --capability <capability>` now runs a
+  board's copy of a built-in plugin. It takes the input as JSON in
+  `--input`. It no longer refuses with `board::plugin::run_customised`.
+  A copy writes only the record types that the built-in plugin writes.
+  A record at a built-in plugin's path, such as `/plugins/plans/plugin`,
+  is always a copy of that plugin: `board plugin run` and `plugin check`
+  refuse it with `board::plugin::code_invalid`, and `plugin list` shows
+  that code on its row, unless it says `"customises": "plans"`.
+- The warning `board::plugin::customised` now says that the board holds a
+  copy and that Board did not run it.
+- The autosync job opens one task when the personal board or a board it
+  syncs holds such a copy, and closes it when every copy is gone.
+- If you changed a plugin on purpose, run your copy with `board plugin run`.
+  Hooks, timers, Claude Code mods and other plugins use the built-in code.
+  Run `board ls /plugins` to see whether your board holds a copy.
 
 - The example pre-push hook refuses a push over a target branch tip that the
   checkout does not have, and says to fetch first. It used to read every

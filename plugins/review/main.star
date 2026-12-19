@@ -60,7 +60,7 @@ def _own(path, record_type):
 def _not_found(area, path, record_type):
     refuse(
         "review::%s::not_found" % area,
-        "no valid %s is in the board's own tree at %s; `board get %s` and `board check` show what is there, and README.md says what the record holds" % (record_type, path, path),
+        "no valid %s is in the board's own tree at %s; `board get %s` and `board check` show what is there, and README.md says what the record holds" % (record_type, path, board.quote(path) or "<path>"),
         fields = {"path": path},
     )
 
@@ -244,7 +244,7 @@ def _subject(subject):
     if found == None or found["blob"] == None or (found.get("text") == None and found["body"] == None):
         refuse(
             "review::subject::not_found",
-            "no record Board reads is at the subject %s; `board get %s` shows what is there, so fix the brief's subject" % (record, record),
+            "no record Board reads is at the subject %s; `board get %s` shows what is there, so fix the brief's subject" % (record, board.quote(record) or "<record>"),
             fields = {"record": record},
         )
     current = found["blob"]
@@ -383,7 +383,7 @@ def post(input):
 
     # The put commits after this function returns; when it is refused, this
     # warning is what still names the comment.
-    print("posted the comment %s; if setting the report's source is refused, set it with `board put %s`" % (url, path))
+    print("posted the comment %s; if setting the report's source is refused, set it with `board put %s`" % (url, board.quote(path) or "<path>"))
     posted = dict(report)
     posted["source"] = url
     board.put(path, posted, expect = row["blob"])

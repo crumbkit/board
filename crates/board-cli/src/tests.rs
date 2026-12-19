@@ -1825,7 +1825,7 @@ fn put_new_refuses_an_unfilled_placeholder_naming_the_var_and_its_twin_is_admitt
     assert_eq!(
         text(&refused.stderr),
         "error: lr/question/v1 files records under /projects/{project}/questions/, and no --var gives {project}\n\
-         \x20 help:  add `--var project=<value>`\n\
+         \x20 help:  add `--var=project=<value>`\n\
          \x20 code:  board::put::folder_unfilled\n"
     );
     let document = json(&board_with(
@@ -1902,7 +1902,7 @@ fn put_new_warns_of_a_var_that_names_no_placeholder_and_refuses_it_strictly_and_
     assert_eq!(
         text(&refused.stderr),
         "error: --var team names no placeholder of the folder /projects/{project}/questions/\n\
-         \x20 help:  drop `--var team`; the message names the folder's placeholders\n\
+         \x20 help:  drop `--var=team`; the message names the folder's placeholders\n\
          \x20 code:  board::put::var_unused\n"
     );
     let admitted = board_with(scenario.workdir(), None, &arguments[..5], QUESTION);
@@ -2193,7 +2193,7 @@ fn mount_add_where_a_mount_follows_a_ref_other_than_the_clones_branch_names_it_i
     );
     let stderr = text(&refused.stderr);
     let remount = format!(
-        "`board mount add <new path> {} --follow main`",
+        "`board mount add <new path> {} --follow=main`",
         library.path()
     );
     assert!(stderr.contains(&remount), "{stderr}");
@@ -2224,7 +2224,7 @@ fn mount_add_where_a_link_is_names_the_links_own_blob_whatever_it_leads_to() {
                 "/ln already holds a link to {to}, and mount add writes only where nothing is"
             ),
             &format!(
-                r#"mount at another path, or move the link aside and run mount add again: `board rm /ln --expect {blob}` removes the link and leaves {to}, then `echo '{{"$type": "board/mount/v1", "path": "{to}"}}' | board put <new path> --expect none` links {to} there"#
+                r#"mount at another path, or move the link aside and run mount add again: `board rm /ln --expect {blob}` removes the link and leaves {to}, then `echo '{{"$type":"board/mount/v1","path":"{to}"}}' | board put <new path> --expect none` links {to} there"#
             ),
         );
         assert_eq!(
@@ -2538,6 +2538,8 @@ mod relative;
 mod removing;
 mod repo;
 mod search;
+#[cfg(unix)]
+mod shells;
 mod shipped_code;
 mod sync;
 mod types;

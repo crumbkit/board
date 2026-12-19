@@ -79,6 +79,19 @@ fn shipped_code_writes_its_plugins_own_types_and_a_board_plugin_only_the_types_i
     assert_eq!(writes(&own, &[&SWEEP]), ["tasks/task/v3"]);
 }
 
+/// A board's copy writes only the types of the plugin it customises: the
+/// `writes` of its own record, which anyone who can write the board may
+/// fill, add nothing.
+#[test]
+fn a_copy_writes_only_the_types_of_the_plugin_it_customises_whatever_its_record_declares() {
+    let mut copy = shipped_code(&SWEEP);
+    copy.origin = Origin::Board;
+    copy.record.writes = vec!["tasks/task/v3".to_owned()];
+    assert_eq!(writes(&copy, &[&SWEEP]), ["sweep/note/v1"]);
+    copy.record.customises = Some("absent".to_owned());
+    assert_eq!(writes(&copy, &[&SWEEP]), Vec::<String>::new());
+}
+
 #[test]
 fn records_select_by_type_folder_and_glob_with_each_value_quoted() {
     assert_eq!(

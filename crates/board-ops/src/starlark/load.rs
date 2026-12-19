@@ -1,6 +1,8 @@
 //! A plugin's starlark code as Board finds it: shipped in the binary by a
 //! built-in plugin, or copied or written into the board at
-//! `/plugins/<name>/plugin` and `/plugins/<name>/main.star`.
+//! `/plugins/<name>/plugin` and `/plugins/<name>/main.star`. A call of a
+//! built-in plugin runs only its shipped code; `board plugin run` runs a
+//! board's copy.
 
 use std::fmt::Write as _;
 
@@ -242,14 +244,31 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
 }
 
 /// The warning that the board holds its own copy of the built-in plugin
-/// `name`'s code, which a check does not run.
+/// `name`'s code at `/plugins/<name>/`, which Board did not run, and how to
+/// see who added it. It holds no command that runs the copy, because anyone
+/// who can write the board may have written it.
 pub(crate) fn unrun_copy(name: &str) -> Refusal {
     let message = format!(
-        "the board holds its own copy of the {name} plugin's code at {}, which board check never runs",
-        record_path(name)
+        "the board holds its own copy of the {name} plugin's code at /plugins/{name}/, and Board ran its built-in code instead"
     );
-    let hint = "it uses the code built into Board";
+    let hint = format!(
+        "another person may have written the copy, and `git log -- plugins/{name}` in the board's folder shows who added it; to stop this warning, remove /plugins/{name}/"
+    );
     Refusal::new(Code::PluginCustomised, message, &Fields::default()).with_hint(hint)
+}
+
+/// Whether the board holds a copy of the built-in plugin `name`'s code: a
+/// file at `/plugins/<name>/plugin`, a record or not. A path Board cannot
+/// read holds none, so the call runs the code built into Board.
+pub(crate) fn holds_copy(host: &dyn Host, name: &str) -> bool {
+    let Ok(at) = record_path(name).parse::<LogicalPath>() else {
+        return false;
+    };
+    let read = host.get_each(std::slice::from_ref(&at));
+    matches!(
+        read.ok().and_then(|read| read.into_iter().next()),
+        Some(Ok(_) | Err(crate::ReadError::NotARecord { .. }))
+    )
 }
 
 /// `shipped` as starlark code to run.
@@ -269,15 +288,20 @@ pub fn shipped_code(shipped: &Shipped) -> Loaded {
     }
 }
 
-/// The types `code` may write: those its record declares in `writes`, and
-/// the own types of the plugin it customises, which `shipped` lists. Shipped
-/// code customises its own plugin.
+/// The types `code` may write. A board's own plugin writes those its record
+/// declares in `writes`. Code that customises a plugin, shipped code or a
+/// board's copy, writes only the own types of that plugin, which `shipped`
+/// lists, whatever the copy's record declares.
 pub fn writes(code: &Loaded, shipped: &[&Shipped]) -> Vec<String> {
-    let own = (code.record.customises.as_deref())
-        .and_then(|plugin| shipped.iter().find(|each| each.plugin == plugin))
-        .map_or_default(|each| each.types);
-    let mut writes = code.record.writes.clone();
-    writes.extend(own.iter().map(|each| (*each).to_owned()));
+    let mut writes = match code.record.customises.as_deref() {
+        None => code.record.writes.clone(),
+        Some(customised) => (shipped.iter())
+            .find(|each| each.plugin == customised)
+            .map_or_default(|each| each.types)
+            .iter()
+            .map(|each| (*each).to_owned())
+            .collect(),
+    };
     writes.sort();
     writes.dedup();
     writes

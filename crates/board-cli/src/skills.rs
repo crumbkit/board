@@ -189,10 +189,14 @@ impl SkillsError {
                     folders.join(", "),
                     if folders.len() == 1 { "it" } else { "them" },
                 );
-                let hint = format!(
-                    "move each folder out of {dir}, or move them aside to a backup with `board skills install --dir {} --force`",
-                    quote(shown)
-                );
+                let hint = match board_model::command::word(&shown.display().to_string()) {
+                    Some(shown) => format!(
+                        "move each folder out of {dir}, or move them aside to a backup with `board skills install --dir={shown} --force`"
+                    ),
+                    None => format!(
+                        "move each folder out of {dir}, or move them aside to a backup with `board skills install --force` and the same `--dir`"
+                    ),
+                };
                 let refusal = Refusal::new(Code::SkillsNotBoard, message, &Fields::default());
                 let mut refusal = refusal.with_hint(hint);
                 refusal.fields.insert("folders".to_owned(), json!(folders));
@@ -250,18 +254,6 @@ fn failed(path: &Path, act: Act) -> impl FnOnce(io::Error) -> SkillsError + '_ {
         source,
         stranded: None,
     }
-}
-
-/// `path` as one POSIX shell word: as it is when no character needs
-/// quoting, else in single quotes.
-fn quote(path: &Path) -> String {
-    let text = path.display().to_string();
-    let safe =
-        |character: char| character.is_ascii_alphanumeric() || "@%+=:,./-_~".contains(character);
-    if !text.is_empty() && text.chars().all(safe) {
-        return text;
-    }
-    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// `board skills <command>`.

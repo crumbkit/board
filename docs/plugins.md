@@ -139,17 +139,14 @@ run:
 `board check` says nothing about an enabled plugin that is not installed.
 `board plugin list` lists it as `board::plugin::not_installed`.
 
-`board check` runs the code built into Board for a built-in plugin, never
-the board's copy at `/plugins/<name>/`, also in a `board call` that the
-check makes. When it runs that code, or uses the findings it kept from it,
-it warns with `board::plugin::customised`, which does not change the exit
-code. It does not warn when a stale copy of one of the plugin's schemas
-stops the plugin's code from running, or when the call is refused because
-another installed plugin has the plugin's name or lists it as a former name.
-Each plugin that a check calls gets `BOARD_CHECK=1`. Board reads that
-variable only in a Board that a plugin call started, as `BOARD_CALL_DEPTH`
-shows, and only the value `1`. Set in a person's own shell, it changes
-nothing.
+`board check` runs the code built into Board for a built-in plugin, as
+every call does, and never the board's copy at `/plugins/<name>/`
+(docs/plugins/starlark.md). When the board holds a copy and the check runs
+the plugin's code, or uses the findings it kept from it, it warns with
+`board::plugin::customised`, which does not change the exit code. It does
+not warn when a stale copy of one of the plugin's schemas stops the plugin's
+code from running, or when the call is refused because another installed
+plugin has the plugin's name or lists it as a former name.
 
 `board check` and the checks built into Board write nothing to the board.
 An installed plugin's check is a program, and Board does not stop it from
@@ -170,6 +167,10 @@ to a built-in plugin made during a check, such as a
 `board call tasks.available` that an installed plugin's check runs, never
 replaces a copy. While the board holds a stale or absent copy of one of
 that plugin's schemas, the call is refused with the same code and hint.
+Board tells such a call apart by `BOARD_CHECK=1`, which each plugin that
+a check calls gets. Board reads that variable only in a Board that a
+plugin call started, as `BOARD_CALL_DEPTH` shows, and only the value
+`1`. Set in a person's own shell, it changes nothing.
 
 If the board lacks an installed plugin's schema, or its copy differs
 from the plugin's schema, `board check` still runs that plugin's check.

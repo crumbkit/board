@@ -432,7 +432,7 @@ fn show_names_the_invalid_current_handoff_when_no_good_one_matches_and_prints_th
         message.contains("the roles lead hold one") && message.ends_with(names),
         "{message}"
     );
-    assert!(hint.contains("--role lead"), "{hint}");
+    assert!(hint.contains("`--role=lead`"), "{hint}");
     let good = shown_role(&board, "lead");
     assert_eq!(
         (&good["title"], &good["unreadable"]),

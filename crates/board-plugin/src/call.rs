@@ -101,8 +101,9 @@ pub struct Environment {
     /// `BOARD_BIN` when set, else this Board's own executable.
     pub binary: Option<OsString>,
     /// `BOARD_CHECK`, set to `1` for every call `board check` makes and for
-    /// each Board a plugin starts during one, so that none runs a board's
-    /// own copy of a built-in plugin's code. A Board takes it from its own
+    /// each Board a plugin starts during one, so that a call of a built-in
+    /// plugin refuses the board's stale copies of its schemas where any
+    /// other call would replace them with a commit. A Board takes it from its own
     /// environment only through [`Environment::inherited_check`].
     pub check: Option<OsString>,
     /// Every variable Board inherited, which a capability's `env` may name.

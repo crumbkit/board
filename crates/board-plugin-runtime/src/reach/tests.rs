@@ -5,6 +5,7 @@ fn reach() -> Reach {
         name: "schedules".to_owned(),
         writes: vec!["schedules/schedule/v1".to_owned()],
         mounts: vec!["/repos/team".to_owned()],
+        customises: None,
     }
 }
 

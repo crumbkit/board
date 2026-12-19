@@ -24,7 +24,7 @@ def free(name):
         refuse(
             "projects::name::taken",
             "the project name %s is taken: %s is already there" % (name, path),
-            "choose another name, or look at it with `board get %s`" % path,
+            "choose another name, or look at it with `board get %s`" % (board.quote(path) or "<path>"),
             fields = {"name": name, "path": path},
         )
 

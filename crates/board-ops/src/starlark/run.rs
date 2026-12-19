@@ -4,12 +4,10 @@
 
 use board_model::{Code, Fields, ObjectId, PluginCode, PluginName, Refusal, RefusalCode};
 use board_plugin::Programs;
-use board_plugin_runtime::{Ended, Limits, Reach, Runtime, Setup, function_name};
+use board_plugin_runtime::{Ended, Limits, Reach, RunError, Runtime, Setup, function_name};
 use serde_json::{Map, Value, json};
 
-use super::load::{
-    Loaded, Origin, Parsed, Shipped, in_board, path, record_path, refused, shipped_code, unrun_copy,
-};
+use super::load::{Loaded, Parsed, Shipped, holds_copy, refused, shipped_code, unrun_copy};
 use super::served::Served;
 use crate::{Host, PluginError};
 
@@ -127,8 +125,16 @@ fn ended(code: &Loaded, blob: Option<&ObjectId>, ended: &Ended) -> Refusal {
             .insert("plugin".to_owned(), json!(plugin.as_str()));
     }
     // A reach refusal takes its code's hint, which names the plugin; a
-    // Board refusal inside the code keeps the hint Board gave it.
-    if let (Ended::Refused(_), Some(hint)) = (ended, ended.hint()) {
+    // Board refusal inside the code keeps the hint Board gave it, and so
+    // does a copy's undeclared write, since a copy cannot declare a type.
+    let keeps = match ended {
+        Ended::Refused(_) => true,
+        Ended::Run(RunError::Reach { code: reach, .. }) => {
+            code.record.customises.is_some() && *reach == Code::PluginUndeclaredWrite.as_str()
+        }
+        Ended::Run(_) => false,
+    };
+    if keeps && let Some(hint) = ended.hint() {
         refusal = refusal.with_hint(hint);
     }
     refusal
@@ -198,6 +204,7 @@ fn run_parsed(
         reach: Reach {
             name: code.name.clone(),
             writes: super::writes(code, shipped),
+            customises: code.record.customises.clone(),
             mounts: mounts(host)?,
         },
         clock: clock(host),
@@ -296,13 +303,13 @@ fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
     }
 }
 
-/// Runs `shipped`'s capability `capability` with `input`: from the board's
-/// copy when the board holds one, warning that it does and naming the blob
-/// of its code manifest, else from the shipped source. In a check it always
-/// runs the shipped source, warning of a copy it did not run. A built-in plugin
-/// whose [`crate::Plugin::starlark`] gives `shipped` calls this from
-/// its `call`, with the capability's `timeout` and output schema from its
-/// manifest in `offered`.
+/// Runs `shipped`'s capability `capability` with `input` from the shipped
+/// source. When the board holds its own copy of the plugin's code at
+/// `/plugins/<name>/`, it warns that the copy did not run and how to see
+/// who added it; nothing a board holds runs here, whoever
+/// started the call. A built-in plugin whose [`crate::Plugin::starlark`]
+/// gives `shipped` calls this from its `call`, with the capability's
+/// `timeout` and output schema from its manifest in `offered`.
 pub fn run_shipped(
     host: &dyn Host,
     shipped: &Shipped,
@@ -310,28 +317,13 @@ pub fn run_shipped(
     offered: Offered<'_>,
 ) -> Result<Value, PluginError> {
     let plugin = shipped.plugin;
+    if holds_copy(host, plugin) {
+        host.warn(&unrun_copy(plugin));
+    }
     let ran = (|| {
-        let copy = if host.in_check() {
-            let at = [path(&record_path(plugin))?];
-            let read = (host.get_each(&at)).map_err(|error| Box::new(error.refusal("get")))?;
-            if matches!(read.first(), Some(Ok(_))) {
-                host.warn(&unrun_copy(plugin));
-            }
-            None
-        } else {
-            in_board(host, plugin)?
-        };
-        let code = copy.unwrap_or_else(|| shipped_code(shipped));
+        let code = shipped_code(shipped);
         let limits = limits(&offered);
         let parsed = parse(host, &code, &limits)?;
-        if code.origin == Origin::Board {
-            let message = format!(
-                "{plugin} runs the board's copy at {} (blob {})",
-                record_path(plugin),
-                parsed.blob,
-            );
-            warn(host, Code::PluginCustomised, message);
-        }
         let call = (capability, input);
         run_parsed(host, (&code, &parsed, &[shipped]), call, offered, &limits)
     })();

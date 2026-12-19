@@ -27,8 +27,9 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `
     its source, the summary `board plugin copy` writes, the function for
     each capability, the plugin's own types and the attribute of each
     program it declares. A plugin that gives one calls
-    `board_ops::run_shipped` from `call`, which runs the board's copy when
-    the board holds one, else the shipped code (docs/plugins/starlark.md).
+    `board_ops::run_shipped` from `call`, which runs the shipped code and
+    warns when the board holds its own copy, which only `board plugin run`
+    runs (docs/plugins/starlark.md).
     A shipped folder gives one when it has `main.star`.
 - `Host`, what Board offers during a call:
   - `query(sql, limit)` runs SQL as `board query` does, with the caller's

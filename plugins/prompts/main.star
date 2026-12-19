@@ -223,7 +223,7 @@ def _not_prompt(path, at, kind, code):
             PROMPT,
             kind or "none",
             code or "none",
-            at,
+            board.quote(at) or "<path>",
         ),
         fields = {"path": path, "code": code},
     )

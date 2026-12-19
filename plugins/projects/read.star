@@ -124,7 +124,7 @@ def find(found, path):
             refuse(
                 "projects::project::invalid",
                 "%s is a project that Board cannot read: %s" % (broken["path"], broken["code"]),
-                "run `board check %s` to see what is wrong" % broken["path"],
+                "run `board check %s` to see what is wrong" % (board.quote(broken["path"]) or "<path>"),
                 fields = {"path": broken["path"], "code": broken["code"]},
             )
     refuse(

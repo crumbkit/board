@@ -28,8 +28,8 @@ def record(target):
     refuse(
         "tasks::context::no_record",
         "%s is a folder, and no project record is at %s; nothing was written" % (folder, names[1]),
-        "write the project's record with `board projects new --name %s --title '<title>'`%s, then run the command again" % (
-            name,
+        "write the project's record with `board projects new --name=%s --title '<title>'`%s, then run the command again" % (
+            board.quote(name) or "<name>",
             " in the board mounted at %s" % mount if mount else "",
         ),
         fields = {"context": target, "record": names[1]},

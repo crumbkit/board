@@ -198,11 +198,6 @@ pub trait Host {
     fn warn_written(&self, refusal: &Refusal) {
         self.warn(refusal);
     }
-    /// Whether the call is part of `board check`, which runs no code a
-    /// board holds (docs/plugins.md, Checks). By default it is not.
-    fn in_check(&self) -> bool {
-        false
-    }
     /// The checkout of a mounted repository the run started in, when Board
     /// found the board through that mount and reads it at its pin, as
     /// [`crate::Board::started_in`] gives it. A host with no such checkout, such
@@ -497,10 +492,6 @@ impl Host for Hosted<'_> {
     fn gitleaks(&self) -> Option<String> {
         let program = self.plugins.environment.gitleaks.as_ref()?;
         Some(program.to_string_lossy().into_owned())
-    }
-
-    fn in_check(&self) -> bool {
-        self.plugins.environment.check.is_some()
     }
 
     fn started_in(&self) -> Option<crate::StartedIn> {

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use board_model::command::word;
 use board_model::{
     BoardUri, Code, Fields, ForeignRecord, LogicalPath, Object, ObjectId, PathError, Refusal,
     UriError, canonical_json, foreign_path,
@@ -300,22 +301,36 @@ impl ForeignError {
 
     pub fn refusal(&self) -> Refusal {
         let plain = || Refusal::new(self.code(), self, &Fields::default());
+        // A hint that names a command needs its path as one word; without one
+        // the refusal keeps its code's hint.
+        let hinted = |path: &LogicalPath, hint: &dyn Fn(&str) -> String| match word(path.as_str()) {
+            Some(path) => plain().with_hint(hint(&path)),
+            None => plain(),
+        };
         match self {
             Self::NotFound {
                 hint: Some(hint), ..
             } => plain().with_hint(hint.clone()),
-            Self::Taken { path, .. } => plain().with_hint(format!(
-                "look at the record with `board get {path}`; if it is not needed, remove it with `board rm {path}` and run foreign add again"
-            )),
-            Self::Folder { target } => plain().with_hint(format!(
-                "name a record or a file inside the folder, whose blob a foreign ref keeps; `board ls {target}` lists it"
-            )),
-            Self::NotForeign { path } => plain().with_hint(format!(
-                "name a foreign ref, such as one `board foreign list` lists; `board get {path}` shows what is there"
-            )),
-            Self::Unread { path, .. } => plain().with_hint(format!(
-                "fix the target, or add a foreign ref to where it is now with `board foreign add`, then mark the others seen again; `board get {path}` shows the ref"
-            )),
+            Self::Taken { path, .. } => hinted(path, &|path| {
+                format!(
+                    "look at the record with `board get {path}`; if it is not needed, remove it with `board rm {path}` and run foreign add again"
+                )
+            }),
+            Self::Folder { target } => hinted(target, &|target| {
+                format!(
+                    "name a record or a file inside the folder, whose blob a foreign ref keeps; `board ls {target}` lists it"
+                )
+            }),
+            Self::NotForeign { path } => hinted(path, &|path| {
+                format!(
+                    "name a foreign ref, such as one `board foreign list` lists; `board get {path}` shows what is there"
+                )
+            }),
+            Self::Unread { path, .. } => hinted(path, &|path| {
+                format!(
+                    "fix the target, or add a foreign ref to where it is now with `board foreign add`, then mark the others seen again; `board get {path}` shows the ref"
+                )
+            }),
             Self::Read(error) => error.refusal("foreign"),
             Self::Put(error) => error.refusal(),
             Self::Query(error) => error.refusal(),

@@ -2,9 +2,11 @@
 //! its board's id, and its path, and the board a URI names
 //! (docs/architecture/paths/uris.md).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use board_model::command::word;
 use board_model::{BoardId, Code, Fields, LogicalPath, Refusal, URI_SCHEME, github_remote};
 
 use super::{KnownBoards, against, shown};
@@ -204,13 +206,14 @@ impl KnownBoards {
                     "{uri} names a remote that more than one board has as its origin: {}{passed}",
                     roots.join(", ")
                 );
+                let choose = choosing(tail);
                 let hint = if second {
                     format!(
-                        "run the command inside the clone you mean, or choose one with `board -C <dir> get {tail}`"
+                        "run the command inside the clone you mean, or choose one with {choose}"
                     )
                 } else {
                     format!(
-                        "leave one clone of that remote among the boards in `{}`, or choose one with `board -C <dir> get {tail}`",
+                        "leave one clone of that remote among the boards in `{}`, or choose one with {choose}",
                         shown(file),
                     )
                 };
@@ -246,10 +249,13 @@ impl KnownBoards {
         let message = format!("no board read has the remote {uri} names; {read}{passed}");
         let parts: Vec<&str> = rest.splitn(3, '/').collect();
         let owner_name = parts[..2].join("/");
-        let (remote, read) = match (github_remote(&owner_name), parts.get(2)) {
+        let path = parts
+            .get(2)
+            .and_then(|path| word(&format!("/{path}")).map(Cow::into_owned));
+        let (remote, read) = match (github_remote(&owner_name), path) {
             (Some(_), Some(path)) => (
                 format!("`{owner_name}`"),
-                format!("`board -C <dir> get /{path}` with the clone as <dir>"),
+                format!("`board -C <dir> get {path}` with the clone as <dir>"),
             ),
             _ => (
                 format!("the part of `{uri}` before the record's path"),
@@ -261,6 +267,15 @@ impl KnownBoards {
         );
         let refusal = Refusal::new(Code::UriNotFound, message, &Fields::default());
         refusal.with_hint(hint)
+    }
+}
+
+/// The command that reads the record at `tail` from a clone the caller
+/// chooses, or words that say so when `tail` cannot print as one word.
+fn choosing(tail: &str) -> String {
+    match word(tail) {
+        Some(tail) => format!("`board -C <dir> get {tail}`"),
+        None => "`board -C <dir> get` and the record's path".to_owned(),
     }
 }
 

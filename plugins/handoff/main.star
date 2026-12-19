@@ -313,27 +313,28 @@ def show(input):
     scanned = scan()
     current = chosen(scanned, {"subject": subject, "kind": kind}, True)
     found = [row for row in current if row["role"] == role]
-    kind_flag = "" if kind == "handoff" else " --kind " + kind
+    kind_flag = "" if kind == "handoff" else " --kind=" + (board.quote(kind) or "<kind>")
+    shown = board.quote(subject) or "<subject>"
     if not found:
         invalid = [claim for claim in scanned.claims if base(claim.subject) == base(subject) and claim.kind in [None, kind]]
         but = ""
         check = ""
         if invalid:
             but = "; Board cannot read %s, which names it" % " or ".join(["%s (%s)" % (claim.path, claim.code) for claim in invalid])
-            check = "%s to see what to fix, or " % " and ".join(["`board check %s`" % claim.path for claim in invalid])
+            check = "%s to see what to fix, or " % " and ".join(["`board check %s`" % (board.quote(claim.path) or "<path>") for claim in invalid])
         roles = sorted({row["role"]: True for row in current if row["role"] != None}.keys())
         if role == None and roles:
             refuse(
                 "handoff::show::none",
                 "no current %s record for %s has no role; the roles %s hold one%s" % (kind, subject, ", ".join(roles), but),
-                "run `board call handoff.show --subject %s%s` again with %s" % (subject, kind_flag, " or ".join(["--role " + r for r in roles])),
+                "run `board call handoff.show --subject %s%s` again with %s" % (shown, kind_flag, " or ".join(["`--role=%s`" % (board.quote(r) or "<role>") for r in roles])),
                 fields = {"subject": subject, "kind": kind, "roles": roles, "unreadable": scanned.unreadable},
             )
-        role_flag = "" if role == None else " --role " + role
+        role_flag = "" if role == None else " --role=" + (board.quote(role) or "<role>")
         refuse(
             "handoff::show::none",
             "no current %s record has the subject %s%s%s" % (kind, subject, "" if role == None else " and the role " + role, but),
-            "run %s`board call handoff.list --subject %s%s%s --all` to see every record" % (check, subject, kind_flag, role_flag),
+            "run %s`board call handoff.list --subject %s%s%s --all` to see every record" % (check, shown, kind_flag, role_flag),
             fields = {"subject": subject, "kind": kind, "unreadable": scanned.unreadable},
         )
     newest = found[0]

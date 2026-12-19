@@ -2,12 +2,25 @@
 //! Board cannot write, so the fix goes to that board's repository.
 
 use super::symlink;
+use crate::command::word;
 use crate::{Code, Fields, LogicalPath};
 
 /// The hint for `code` with the values in `fields` when the file at fault
 /// is in the board mounted at `mount`, if it differs from the root board's.
 pub(super) fn mounted(code: Code, fields: &Fields, mount: &LogicalPath) -> Option<String> {
     let repository = format!("in the repository of the board mounted at {mount}");
+    // A mount path that cannot print as one word is named in words, since
+    // the root board's hint would send the fix to the wrong repository.
+    let (update, types) = match word(mount.as_str()) {
+        Some(mount) => (
+            format!("run `board mount update {mount}`"),
+            format!("`board check {mount}/.board/types`"),
+        ),
+        None => (
+            "run `board mount update` with the mount's path".to_owned(),
+            "`board check` of the mount's `.board/types`".to_owned(),
+        ),
+    };
     let schema = fields.schema.as_ref();
     Some(match code {
         Code::MountCommitMissing => format!(
@@ -25,11 +38,11 @@ pub(super) fn mounted(code: Code, fields: &Fields, mount: &LogicalPath) -> Optio
             schema?
         ),
         Code::SchemaInvalid => format!(
-            "fix the schema at `{}` {repository}; `board check {mount}/.board/types` says what failed",
+            "fix the schema at `{}` {repository}; {types} says what failed",
             schema?
         ),
         Code::RefDangling => format!(
-            "{} is {repository}, which Board cannot write; there, {}, then run `board mount update {mount}`",
+            "{} is {repository}, which Board cannot write; there, {}, then {update}",
             fields.path.as_ref()?,
             match fields.pointer.as_ref() {
                 Some(pointer) => format!(
@@ -45,11 +58,11 @@ pub(super) fn mounted(code: Code, fields: &Fields, mount: &LogicalPath) -> Optio
         | Code::JsonLossyNumber
         | Code::FrontmatterParse
         | Code::FrontmatterUnsupported => format!(
-            "{} is {repository}, which Board cannot write; fix the file there as the message says, then run `board mount update {mount}`",
+            "{} is {repository}, which Board cannot write; fix the file there as the message says, then {update}",
             fields.path.as_ref()?
         ),
         Code::SymlinkOutside | Code::SymlinkLoop | Code::SymlinkDangling => format!(
-            "{} is {repository}, which Board cannot write; there, {}, then run `board mount update {mount}`",
+            "{} is {repository}, which Board cannot write; there, {}, then {update}",
             fields.path.as_ref()?,
             symlink(code, fields)?
         ),

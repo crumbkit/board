@@ -853,7 +853,7 @@ board sync
 
 board skills install --dir skills
   fails with board::skills::not_board
-  run board skills install --dir skills --force
+  run board skills install --dir=skills --force
     exits 0
 
 board skills install --dir file
@@ -955,7 +955,6 @@ codes that no start provokes:
   board::plugin::schema_newer: the board's schema must be stamped with a release newer than the running Board, and the fixture's Board runs as the release the seed was built at; board-ops/src/call/tests.rs and board-ops/src/enable/tests.rs stamp a newer release
   board::put::head_moved: HEAD must move in the middle of a put; board-tree/src/tests/commits.rs moves it between staging and commit
   board::plugin::code_exists: Board must ship starlark code for a built-in plugin, and no built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one and copies it twice
-  board::plugin::run_customised: the board's copy must customise a built-in plugin that ships starlark code, and no built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one, copies it and runs the copy
   board::put::credential: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks
   board::put::unscanned: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing
   board::run::unshown: the checks run board with no cache directory, so no failed run's output is scanned for credentials; board-cli/src/tests/credential/unscanned.rs runs refused commands with gitleaks missing
@@ -973,7 +972,7 @@ codes that no start provokes:
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
   board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names
   board::plugin::run_host_data: a run must be handed more than 32 MiB of records, too large a board for these checks; board-plugin-runtime/src/serve/tests.rs lowers the limit and hands in data over it and within it
-  board::plugin::customised: a call of a built-in plugin prints it as a warning and refuses nothing; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy
+  board::plugin::customised: a call of a built-in plugin prints it as a warning and refuses nothing; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and calls it beside a remixed copy
   board::plugin::printed: a run prints it as a warning beside its output and refuses nothing; board-cli/src/tests/plugin_starlark.rs runs code that prints
   board::plugin::undeclared_program: only a shipped plugin's starlark code calling board.run gives it, and the binary ships no plugin that declares programs; board-plugin-runtime/src/serve/tests/programs.rs passes a value that is no declared program beside one that is
   board::plugin::program_input: only a shipped plugin's starlark code calling board.run gives it, and the binary ships no plugin that declares programs; board-cli/src/tests/plugin_starlark.rs fills a fixture folder's placeholder with a value its pattern refuses beside one it admits

@@ -128,6 +128,40 @@ def start(input):
     board.put(path, record, expect = "none")
     return {"change": path, "step": names[0], "actor": _actor(workflow, _step(workflow, names[0]))}
 
+def _fill(template, values):
+    """`template` with each `{key}` that names a key of `values` replaced by
+    that value as one shell word, since agents run the commands a brief
+    names, and the keys whose value it left out, in the order they first
+    appear. A value that cannot be one word, or that starts with `-`, which
+    the program would read as an option where the template puts it as an
+    operand, leaves `<key>`, which the brief's Links list names. The fill
+    reads the template once, left to right, and never searches text it has
+    put in, so a value that holds another `{key}` stays as written."""
+    parts = []
+    left = []
+    rest = template
+    for _ in range(len(template)):
+        start = rest.find("{")
+        if start < 0:
+            break
+        end = rest.find("}", start + 1)
+        if end < 0:
+            break
+        key = rest[start + 1:end]
+        if key in values:
+            parts.append(rest[:start])
+            value = values[key]
+            word = None if value.startswith("-") else board.quote(value)
+            parts.append(word or "<" + key + ">")
+            if not word and key not in left:
+                left.append(key)
+            rest = rest[end + 1:]
+        else:
+            parts.append(rest[:start + 1])
+            rest = rest[start + 1:]
+    parts.append(rest)
+    return "".join(parts), left
+
 def brief(input):
     path = input["change"]
     found = _read_change(path, "brief")
@@ -139,22 +173,22 @@ def brief(input):
     step = _step(workflow, name)
     if step == None:
         names = _step_names(workflow)
-        _refuse("brief", "no_step", "%s has no step %s; its steps are %s" % (workflow["path"], name, _named(names)), "move the change to one with `board workflow next --change %s --to <step>`" % path, fields = {"change": path, "step": name})
+        _refuse("brief", "no_step", "%s has no step %s; its steps are %s" % (workflow["path"], name, _named(names)), "move the change to one with `board workflow next --change %s --to <step>`" % (board.quote(path) or "<change>"), fields = {"change": path, "step": name})
     links = change.get("links", {})
     task = _here(found, change["task"])
     values = {"task": task, "change": path, "step": name}
     values.update(links)
-    text = step["brief"]
-    for key, value in values.items():
-        text = text.replace("{" + key + "}", value)
+    text, left = _fill(step["brief"], values)
     line = "board-brief: " + path
     parts = [line, text, "Task: %s, %s" % (task, change["title"])]
     if links:
         parts.append("Links:\n" + "\n".join(["- %s: %s" % (key, links[key]) for key in sorted(links)]))
+    for key in left:
+        parts.append("The value of <%s> was left out of the commands above and must not be put in by hand." % key)
     notes = [note for note in change.get("notes", []) if note["step"] == name]
     if notes:
         parts.append(("Notes at %s:\n" % name) + "\n".join(["- %s %s" % (note["at"], note["text"]) for note in notes]))
-    parts.append("When the step is done, run: board workflow next --change " + path)
+    parts.append("When the step is done, run: board workflow next --change " + (board.quote(path) or "<change>"))
     return {
         "brief_line": line,
         "change": path,
@@ -181,7 +215,7 @@ def _move(found, input):
         to = here
     elif to == None:
         if here not in names:
-            _refuse("next", "no_step", "%s has no step %s, so it has no next step; its steps are %s" % (workflow["path"], here, _named(names)), "move the change with `board workflow next --change %s --to <step>`" % path, fields = {"change": path, "step": here})
+            _refuse("next", "no_step", "%s has no step %s, so it has no next step; its steps are %s" % (workflow["path"], here, _named(names)), "move the change with `board workflow next --change %s --to <step>`" % (board.quote(path) or "<change>"), fields = {"change": path, "step": here})
         at = names.index(here)
         to = names[at + 1] if at + 1 < len(names) else "done"
     elif to not in names and to not in FINISHED:
@@ -261,7 +295,7 @@ def _warnings(records):
     """A warning for each of `records`, which their schemas refuse."""
     return [{
         "path": each["path"],
-        "message": "Board cannot read it as a %s (%s), so it is left out; `board check %s` says why" % (each["type"], each["degraded"], each["path"]),
+        "message": "Board cannot read it as a %s (%s), so it is left out; `board check %s` says why" % (each["type"], each["degraded"], board.quote(each["path"]) or "<path>"),
     } for each in records]
 
 def _changes(context):

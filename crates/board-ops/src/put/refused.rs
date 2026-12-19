@@ -1,5 +1,6 @@
 //! Why `board put` refuses a record, and how its message says so.
 
+use board_model::command::plain;
 use board_model::{Code, Fields, FrontmatterError, JsonError, LogicalPath, Refusal};
 
 use super::PutError;
@@ -160,14 +161,11 @@ fn counted(more: usize, listing: Option<&str>) -> String {
 }
 
 /// The command that lists up to 8 faults of the stored record at `path`
-/// and writes nothing while the record has one, when the path holds only
-/// ASCII letters and digits, `.`, `_`, `-` and `/`, and does not start
-/// with `-`, which every shell reads as written; `None` otherwise.
+/// and writes nothing while the record has one, when the path is
+/// [`plain`], which every shell reads as written; `None` otherwise.
 pub(super) fn listing(path: &LogicalPath) -> Option<String> {
     let path = path.as_str();
-    let plain = |c: char| c.is_ascii_alphanumeric() || "._-/".contains(c);
-    (!path.starts_with('-') && path.chars().all(plain))
-        .then(|| format!("board get {path} | board put {path} --strict --json"))
+    plain(path).then(|| format!("board get {path} | board put {path} --strict --json"))
 }
 
 /// `refused` with what the put lost or kept before its check, each note

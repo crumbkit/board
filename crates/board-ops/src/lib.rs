@@ -63,7 +63,7 @@ pub use crate::known::{
 pub use crate::machine::{
     MACHINE_FILE, MACHINE_VARIABLE, machine, machine_in, machine_label, printed_by,
 };
-pub use crate::mount::{MountError, MountUpdateReport, quoted};
+pub use crate::mount::{MountError, MountUpdateReport};
 pub use crate::plugins::{
     CallFailed, Found, PluginEntry, PluginFindReport, PluginListReport, PluginState, Plugins,
     SchemaProblem,

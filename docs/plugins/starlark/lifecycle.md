@@ -13,7 +13,7 @@ One run is one capability call that a plugin's starlark code serves.
 
 | State | Meaning | Owner | Enters on | Leaves on |
 | --- | --- | --- | --- | --- |
-| chosen | Board picked the board's copy at `/plugins/<name>/plugin` or the shipped source | board-ops `starlark` | a call of the capability | load |
+| chosen | Board picked the shipped source for a call, or the board's plugin or copy at `/plugins/<name>/plugin` for `board plugin run` | board-ops `starlark` | a call of the capability | load |
 | loaded | The source (at most 256 KiB) is parsed on the caller's thread and the globals frozen; the thread's heap budget and deadline clock are reset, and the call's 30 s ceiling is set, or the caller's ceiling when it is earlier | board-plugin-runtime | parse succeeds | evaluation starts, or `board::plugin::code_invalid` |
 | evaluating | The function runs; builtins read through the call's snapshot and queue writes after the reach check (protected paths, declared writes); the 2 s deadline clock pauses while the host answers, and the 30 s ceiling counts the whole call; `budget::measure` counts a value's levels as Board converts it | board-plugin-runtime | evaluation starts | return, error, memory refusal, deadline, ceiling or a value deeper than 128 levels |
 | refused | A Starlark error, a cap (the ceiling as `run_deadline`, a deep value as `run_depth`), a reach refusal or the code's own `refuse` | board-plugin-runtime | any failure while evaluating | the queued writes and the heap are dropped and the call reports the code |

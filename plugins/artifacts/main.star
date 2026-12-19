@@ -57,7 +57,7 @@ def get(path):
         refuse(
             "artifacts::board::refused",
             "`board get` refused with %s: %s holds no record Board can read" % (row["degraded"], path),
-            "run `board check %s` to see what is wrong" % path,
+            "run `board check %s` to see what is wrong" % (board.quote(path) or "<path>"),
             fields = {"code": row["degraded"], "path": path},
         )
     return row

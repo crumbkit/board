@@ -49,7 +49,7 @@ def _names(asked):
         return _spelled(found["missing"] or found["location"], found["missing"] == None)
     for failure in report.get("failures", []):
         if failure["code"] != "board::path::not_found":
-            refuse("rules::path::not_resolved", failure["message"], "run `board refs --missing %s` for how to repair it" % asked, fields = {"path": asked, "code": failure["code"]})
+            refuse("rules::path::not_resolved", failure["message"], "run `board refs --missing %s` for how to repair it" % (board.quote(asked) or "<path>"), fields = {"path": asked, "code": failure["code"]})
     return _spelled({"display": asked, "path": asked}, False)
 
 def _root(row):
@@ -105,7 +105,7 @@ def for_path(input):
                     "summary": rule.get("summary"),
                     "kind": rule.get("kind", "standing"),
                     "owed_by": _root(row) + owed_by if owed and owed_by != None else None,
-                    "close": CLOSE % row["path"] if owed else None,
+                    "close": CLOSE % (board.quote(row["path"]) or "<path>") if owed else None,
                 })
     return {
         "rules": sorted(rules, key = lambda each: each["rule"]),

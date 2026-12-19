@@ -1,6 +1,6 @@
 //! A plugin's sibling modules through the binary: shipped code that loads a
-//! sibling runs, `board plugin copy` writes every module and the copy runs
-//! from the board, a module already in the board refuses the copy beside
+//! sibling runs, `board plugin copy` writes every module and `board plugin
+//! run` runs the copy from the board, a module already in the board refuses the copy beside
 //! its admitted twin, a board's own plugin loads its siblings and is
 //! refused when one is missing, a refusal after a sibling-only edit names
 //! the code blob a successful call then traces, and a board's plugin whose
@@ -23,7 +23,14 @@ fn copy_writes_every_module_and_the_copy_loads_its_sibling_from_the_board() {
         "plugins/sweep/tally.star",
         "def tally(rows):\n    return 40 + len(rows)\n",
     );
-    let copied = code.json(&["call", "sweep.sweep"]).unwrap();
+    let called = code.json(&["call", "sweep.sweep"]).unwrap();
+    assert_eq!(
+        called["output"]["count"], counted,
+        "a call runs the shipped code"
+    );
+    let copied = code
+        .json(&["plugin", "run", "--name", "sweep", "--capability", "sweep"])
+        .unwrap();
     assert_eq!(
         copied["output"]["count"],
         json!(40 + counted.as_i64().unwrap()),
@@ -79,38 +86,50 @@ fn traced(code: &Code) -> String {
     blob.trim().to_owned()
 }
 
-/// Calls `sweep.stamp` on a board without its stamp, so the call commits,
-/// and gives what it warned.
-fn stamp(code: &Code) -> String {
+/// Runs `sweep`'s `stamp` on a board without its stamp, so the run
+/// commits: the board's copy through `board plugin run` when `copy` is
+/// true, else the shipped code through `board call`.
+fn stamp(code: &Code, copy: bool) {
     if code.exists("plugins/sweep/data/stamp.json") {
         let removed = code.run(&["rm", "/plugins/sweep/data/stamp", "-m", "unstamp"]);
         assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
     }
-    let stamped = code.run(&["--json", "call", "sweep.stamp"]);
+    let stamped = if copy {
+        code.run(&[
+            "--json",
+            "plugin",
+            "run",
+            "--name",
+            "sweep",
+            "--capability",
+            "stamp",
+        ])
+    } else {
+        code.run(&["--json", "call", "sweep.stamp"])
+    };
     assert_eq!(stamped.code, 0, "{}", text(&stamped.stderr));
-    text(&stamped.stderr)
 }
 
 #[test]
 fn editing_only_a_sibling_changes_the_traced_blob_and_an_unchanged_copy_keeps_the_shipped_one() {
     let code = Code::new();
-    stamp(&code);
+    stamp(&code, false);
     let shipped = code.code_blob(&[("main.star", SWEEP_SOURCE), ("tally.star", SWEEP_TALLY)]);
     assert_eq!(traced(&code), shipped);
     assert_eq!(code.listed("sweep"), json!(shipped));
     code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
-    let warned = stamp(&code);
+    stamp(&code, true);
     assert_eq!(traced(&code), shipped);
-    assert!(warned.contains(&format!("(blob {shipped})")), "{warned}");
     assert_eq!(code.listed("sweep"), json!(shipped));
     let tally = "def tally(rows):\n    return 1 + len(rows)\n";
     code.write("plugins/sweep/tally.star", tally);
-    let warned = stamp(&code);
+    stamp(&code, true);
     let edited = code.code_blob(&[("main.star", SWEEP_SOURCE), ("tally.star", tally)]);
     assert_ne!(edited, shipped);
     assert_eq!(traced(&code), edited);
-    assert!(warned.contains(&format!("(blob {edited})")), "{warned}");
     assert_eq!(code.listed("sweep"), json!(edited));
+    stamp(&code, false);
+    assert_eq!(traced(&code), shipped, "a call runs the shipped code");
 }
 
 #[test]
@@ -120,9 +139,11 @@ fn a_refusal_after_editing_only_a_sibling_names_the_code_blob_and_a_call_that_su
     let tally = "def tally(rows):\n    fail('tally broke')\n";
     code.write("plugins/sweep/tally.star", tally);
     let edited = code.code_blob(&[("main.star", SWEEP_SOURCE), ("tally.star", tally)]);
-    let refused = code.json(&["call", "sweep.sweep"]).unwrap_err();
+    let refused = code
+        .json(&["plugin", "run", "--name", "sweep", "--capability", "sweep"])
+        .unwrap_err();
     assert_eq!(refused["fields"]["blob"], json!(edited), "{refused}");
-    stamp(&code);
+    stamp(&code, true);
     assert_eq!(traced(&code), edited);
 }
 

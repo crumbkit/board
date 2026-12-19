@@ -733,8 +733,8 @@ fn show_without_a_role_refuses_when_no_role_less_record_is_current_and_names_the
     let refused = board.refusal("handoff.show", &["--subject", "/projects/lead.md"]);
     assert_eq!(refused["code"], json!("handoff::show::none"));
     let hint = refused["recovery"]["text"].as_str().unwrap();
-    assert!(hint.contains("--role lead"), "{hint}");
-    assert!(hint.contains("--role worker"), "{hint}");
+    assert!(hint.contains("`--role=lead`"), "{hint}");
+    assert!(hint.contains("`--role=worker`"), "{hint}");
     assert_eq!(shown_role(&board, "lead")["title"], json!("Lead"));
 }
 
@@ -744,7 +744,7 @@ fn show_refuses_when_no_handoff_matches_at_all_with_the_list_command_and_prints_
     let board_handoff = board.handoff(&flags(&about("/projects/board.md", "Other", "o\n")));
     for (more, named, flag) in [
         (vec![], "", ""),
-        (vec!["--role", "lead"], " and the role lead", " --role lead"),
+        (vec!["--role", "lead"], " and the role lead", " --role=lead"),
     ] {
         let asked = [&["--subject", "/projects/lead.md"], more.as_slice()].concat();
         let refused = board.refusal("handoff.show", &asked);
@@ -806,7 +806,7 @@ fn show_of_a_role_state_hints_a_command_that_names_the_kind_and_list_all_adds_th
     let hint = refused["recovery"]["text"].as_str().unwrap();
     assert!(
         hint.contains(
-            "board call handoff.show --subject /projects/lead.md --kind role-state` again with --role orchestrator"
+            "board call handoff.show --subject /projects/lead.md --kind=role-state` again with `--role=orchestrator`"
         ),
         "{hint}"
     );

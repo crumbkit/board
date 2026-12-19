@@ -18,6 +18,7 @@ these.
 | `board.absent(path)` | queues a check that nothing is at `path` when the queued writes commit (below) |
 | `board.call(target, input)` | `(output, None)`, or `(None, error)` with the refusal's `code`, `message` and `hint`; a capability that writes commits at once (see below) |
 | `board.run(program, stdin = None, **placeholders)` | runs `program`, a `programs.<name>` its manifest declares, filling each placeholder by keyword, and gives `(out, None)` with `exit`, `stdout` and `stderr`, or `(None, error)` when it could not start or passed its timeout; docs/plugins/starlark.md, Programs, says the rest |
+| `board.quote(text)` | `text` as sh, bash, zsh and fish each read it back as one word, to put in a command that a hint or a brief prints, or None when `text` holds a control character, a format character or U+2028 or U+2029, which Board prints as an escape, or a backtick, which would end the code span around the command; a quoted part joins the text beside it into one word, as in `'/changes/a b'/plan.md` |
 | `board.clock()` | `now`, `utc_offset`, `day_start` and `today`, pinned when the call started |
 | `board.context()` | `machine`, `session` (a valid `local_` id from `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`), `remote` (the caller's `origin`), `root` (the board's repository path, as `board -C` takes it, or None when the host has none) and `name`; the machine is found only when the code asks |
 | `json.encode(x)` | `x` as compact JSON, as starlark's own `json.encode` gives it |
