@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use board_model::command::word;
-use board_model::{Code, Refusal, RefusalCode};
+use board_model::{Code, Next, Refusal, RefusalCode};
 use board_ops::{Board, Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, compile};
 use board_search::fields::{self, FIELDS, Reading, TYPES};
 use board_search::{Query, QueryError, parse};
@@ -83,8 +83,9 @@ pub(crate) fn refused(query: &str, errors: &[QueryError]) -> Refusal {
             error.message, error.span.start, error.span.end
         );
     }
-    let hint = "fix the query at the characters each error names; `board search --filters` lists the filters and the type names";
-    let mut refusal = plain(Code::CliUsage, &message).with_hint(hint);
+    let hint = "fix the query at the characters each error names";
+    let mut refusal = plain(Code::CliUsage, &message)
+        .with_steps(vec![Next::Hint(hint.to_owned()), listing_filters()]);
     let listed: Vec<Value> = (errors.iter())
         .map(|error| {
             json!({
@@ -210,15 +211,21 @@ pub(crate) fn search(
     }
 }
 
-/// What to try when a search reads for longer than the index allows.
-pub(crate) const TIMEOUT_HINT: &str = "add a filter such as type:task or from:erin, or use a longer or less common word, so fewer records match; `board search --filters` lists the filters";
+/// What to try when a search reads for longer than the index allows,
+/// besides reading the filters.
+pub(crate) const TIMEOUT_HINT: &str = "add a filter such as type:task or from:erin, or use a longer or less common word, so fewer records match";
+
+/// The step that lists the filters a search can use.
+fn listing_filters() -> Next {
+    Next::Run(vec!["search".to_owned(), "--filters".to_owned()])
+}
 
 /// `refusal` with a search's recovery in place of `board query`'s when the
 /// search ran longer than the index allows, which a person fixes by
 /// narrowing the search rather than its SQL.
 pub(crate) fn unanswered(refusal: Refusal) -> Refusal {
     if refusal.code == RefusalCode::Board(Code::QueryTimeout) {
-        refusal.with_hint(TIMEOUT_HINT)
+        refusal.with_steps(vec![Next::Hint(TIMEOUT_HINT.to_owned()), listing_filters()])
     } else {
         refusal
     }

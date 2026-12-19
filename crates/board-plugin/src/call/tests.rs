@@ -501,6 +501,7 @@ fn assert_refused(error: &CallError, code: Code, fields: &Value, stderr: &[u8]) 
             code: RefusalCode::Board(code),
             message: error.to_string(),
             hint: Some(code.hint(&hinted)),
+            steps: Vec::new(),
             fields: fields.as_object().unwrap().clone(),
             // A refusal names `stderr` in its fields exactly when a process ran.
             stderr: fields.get("stderr").map(|_| stderr.into()),

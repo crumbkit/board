@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use board_model::{BINARY_NAME, Code, Fields, Refusal};
+use board_model::{BINARY_NAME, Code, Fields, Next, Refusal};
 use clap::Subcommand;
 use crumbkit::help::Leaf;
 use crumbkit::{Document, Listing, Row};
@@ -189,16 +189,23 @@ impl SkillsError {
                     folders.join(", "),
                     if folders.len() == 1 { "it" } else { "them" },
                 );
-                let hint = match board_model::command::word(&shown.display().to_string()) {
-                    Some(shown) => format!(
-                        "move each folder out of {dir}, or move them aside to a backup with `board skills install --dir={shown} --force`"
-                    ),
-                    None => format!(
-                        "move each folder out of {dir}, or move them aside to a backup with `board skills install --force` and the same `--dir`"
-                    ),
-                };
                 let refusal = Refusal::new(Code::SkillsNotBoard, message, &Fields::default());
-                let mut refusal = refusal.with_hint(hint);
+                let mut refusal = match board_model::command::word(&dir) {
+                    Some(_) => refusal.with_steps(vec![
+                        Next::Hint(format!(
+                            "move each folder out of {dir}, or move them aside to a backup"
+                        )),
+                        Next::Run(vec![
+                            "skills".to_owned(),
+                            "install".to_owned(),
+                            format!("--dir={dir}"),
+                            "--force".to_owned(),
+                        ]),
+                    ]),
+                    None => refusal.with_hint(format!(
+                        "move each folder out of {dir}, or move them aside to a backup with `board skills install --force` and the same `--dir`"
+                    )),
+                };
                 refusal.fields.insert("folders".to_owned(), json!(folders));
                 refusal
             }
@@ -295,7 +302,7 @@ pub(crate) fn skills(
         .transpose()
     {
         Ok(only) => only,
-        Err(refusal) => return render::refused(printer, refusal),
+        Err(refusal) => return render::refused(printer, *refusal),
     };
     let only = only.as_ref();
     let dir = context.start.join(&shown);
@@ -330,7 +337,7 @@ pub(crate) fn skills(
 /// `known` and there is at least one; else a `board::cli::usage` refusal
 /// that names the others and lists the known plugins. A known plugin that
 /// ships no skill selects none.
-fn chosen(names: &[String], known: &BTreeSet<String>) -> Result<BTreeSet<String>, Refusal> {
+fn chosen(names: &[String], known: &BTreeSet<String>) -> Result<BTreeSet<String>, Box<Refusal>> {
     let names: BTreeSet<String> = (names.iter().map(|name| name.trim()))
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
@@ -339,7 +346,7 @@ fn chosen(names: &[String], known: &BTreeSet<String>) -> Result<BTreeSet<String>
     let hint = format!("name some of {} in --plugins", plugins.join(", "));
     if names.is_empty() {
         let refusal = plain(Code::CliUsage, &"--plugins names no plugin");
-        return Err(refusal.with_hint(hint));
+        return Err(Box::new(refusal.with_hint(hint)));
     }
     let unknown: Vec<&str> = (names.iter())
         .filter(|name| !known.contains(*name))
@@ -347,7 +354,7 @@ fn chosen(names: &[String], known: &BTreeSet<String>) -> Result<BTreeSet<String>
         .collect();
     if !unknown.is_empty() {
         let message = format!("this binary has no plugin {}", unknown.join(", "));
-        return Err(plain(Code::CliUsage, &message).with_hint(hint));
+        return Err(Box::new(plain(Code::CliUsage, &message).with_hint(hint)));
     }
     Ok(names)
 }

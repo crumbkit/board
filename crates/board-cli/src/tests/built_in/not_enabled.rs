@@ -115,11 +115,7 @@ fn not_enabled(output: &Output, plugin: &str) -> Value {
 
 /// The hint of a `not_enabled` refusal of `plugin`.
 fn hint(output: &Output, plugin: &str) -> String {
-    let failure = not_enabled(output, plugin);
-    failure["recovery"]["text"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned()
+    steps_text(&not_enabled(output, plugin))
 }
 
 /// Today's hint for a plugin that is not enabled.
@@ -145,7 +141,13 @@ fn a_call_refused_in_a_linked_worktree_names_the_known_board_that_mounts_it_and_
         let main = json(&today);
         assert_eq!(failure["message"], main["message"], "{failure}");
         assert_eq!(failure["fields"], main["fields"], "{failure}");
-        let hint = failure["recovery"]["text"].as_str().unwrap();
+        assert_eq!(
+            failure["alternatives"],
+            json!([{"kind": "run", "call": format!("board --board {} call plans.open", mounts.path())}]),
+            "{failure}"
+        );
+        assert_eq!(failure["recovery"]["kind"], "hint", "{failure}");
+        let hint = steps_text(&failure);
         assert!(hint.contains(&through), "{hint}");
         assert!(hint.contains("same input"), "{hint}");
         assert!(!hint.contains("plugin enable"), "{hint}");
@@ -266,4 +268,25 @@ fn a_plugin_word_given_flags_says_its_input_goes_as_json_on_stdin() {
     );
     let bare = hint(&worktree.run(&["plans", "open"]), "plans");
     assert!(bare.contains("with the same input"), "{bare}");
+}
+
+#[test]
+fn a_plugin_word_given_flags_offers_no_typed_call_that_leaves_its_input_out() {
+    let worktree = Worktree::new();
+    let mounts = worktree.mounting(&["plans"]);
+    worktree.list(&[&mounts]);
+    let refused = worktree.run(&["plans", "open", "--limit", "5"]);
+    let failure = not_enabled(&refused, "plans");
+    let alternatives = failure["alternatives"].as_array().into_iter().flatten();
+    let runs: Vec<&Value> = std::iter::once(&failure["recovery"])
+        .chain(alternatives)
+        .filter(|step| step["kind"] == "run")
+        .collect();
+    assert!(runs.is_empty(), "{failure}");
+    // The one hint names the call and its input together.
+    let through = format!(
+        r#"run `board --board {} call plans.open` with `{{"limit":5}}` as JSON on stdin"#,
+        mounts.path()
+    );
+    assert!(steps_text(&failure).contains(&through), "{failure}");
 }

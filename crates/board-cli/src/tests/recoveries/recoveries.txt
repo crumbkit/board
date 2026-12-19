@@ -748,6 +748,7 @@ board tk due
   fails with board::plugin::alias_conflict
   run board call chores.due
     exits 0
+  hint
 
 board call journal.due
   fails with board::plugin::schema_differs
@@ -853,6 +854,7 @@ board sync
 
 board skills install --dir skills
   fails with board::skills::not_board
+  hint
   run board skills install --dir=skills --force
     exits 0
 

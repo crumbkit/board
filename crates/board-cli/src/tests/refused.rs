@@ -1,6 +1,6 @@
 //! How a refusal is printed, from a hand-built value.
 
-use board_model::{Code, Fields, Lined, PluginCode, Refusal};
+use board_model::{Code, Fields, Lined, Next, PluginCode, Refusal};
 use serde_json::{Map, Value, json};
 
 use crate::render::{self, Printer};
@@ -15,6 +15,61 @@ fn text(bytes: &[u8]) -> &str {
 
 fn refused(json: bool, refusal: &Refusal) -> crate::report::Output {
     render::refused(Printer::of(json, 1 << 20, &[]), refusal.clone())
+}
+
+/// A refusal given steps prints its first step as its recovery and each
+/// other step as an alternative, each on a `help:` line of its own, and a
+/// command as a call.
+#[test]
+fn a_refusal_given_steps_prints_the_first_as_its_recovery_and_the_rest_as_alternatives() {
+    let refusal = Refusal::new(
+        Code::CliUsage,
+        "rm's path /tasks/ ends in /, which names a folder",
+        &Fields::default(),
+    )
+    .with_steps(vec![
+        Next::Hint("leave out the slash to remove a file".to_owned()),
+        Next::Run(vec!["rm".to_owned(), "-r".to_owned(), "/tasks".to_owned()]),
+        Next::Help(vec!["rm".to_owned()]),
+    ]);
+    let plain = refused(false, &refusal);
+    assert_eq!(plain.code, 2);
+    assert_eq!(
+        text(&plain.stderr),
+        "error: rm's path /tasks/ ends in /, which names a folder\n\
+         \x20 help:  leave out the slash to remove a file\n\
+         \x20 help:  run `board rm -r /tasks`\n\
+         \x20 help:  run `board rm -h`\n\
+         \x20 code:  board::cli::usage\n"
+    );
+    let document = refused(true, &refusal);
+    assert_eq!(document.code, 2);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&document.stdout).unwrap(),
+        json!({
+            "schema": "board/failure/v1",
+            "code": "board::cli::usage",
+            "message": "rm's path /tasks/ ends in /, which names a folder",
+            "recovery": {"kind": "hint", "text": "leave out the slash to remove a file"},
+            "alternatives": [
+                {"kind": "run", "call": "board rm -r /tasks"},
+                {"kind": "run", "call": "board rm -h"},
+            ],
+        })
+    );
+}
+
+/// A refusal with a hint and no steps prints the hint alone, as before.
+#[test]
+fn a_refusal_without_steps_prints_its_hint_as_its_one_recovery() {
+    let refusal = Refusal::new(Code::CliUsage, "no", &Fields::default()).with_hint("say yes");
+    let document = refused(true, &refusal);
+    let failure = serde_json::from_slice::<Value>(&document.stdout).unwrap();
+    assert_eq!(
+        failure["recovery"],
+        json!({"kind": "hint", "text": "say yes"})
+    );
+    assert!(failure.get("alternatives").is_none(), "{failure}");
 }
 
 #[test]

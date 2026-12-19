@@ -265,6 +265,11 @@ fn a_relative_path_that_climbs_above_the_root_is_refused_and_one_that_stays_is_a
         "error: path \"..\", read from /, is refused: it has a . or .. segment, \
          which Board does not support\n  help:  run `board ls -h`\n  code:  board::cli::usage\n"
     );
+    let refused = relative(root, &fixture, None, &["ls", "..", "--json"], "");
+    assert_eq!(
+        json(&refused)["recovery"],
+        json!({"kind": "run", "call": "board ls -h"})
+    );
     assert_eq!(relative(root, &fixture, None, &["ls", "."], "").code, 0);
 }
 

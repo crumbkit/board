@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::Path;
 
 use board_model::command::word;
-use board_model::{Code, LogicalPath, MAX_RECORD_BYTES, PluginName, Refusal, Role};
+use board_model::{Code, LogicalPath, MAX_RECORD_BYTES, Next, PluginName, Refusal, Role};
 use board_ops::agent::AGENT_VARIABLE;
 use board_ops::{Board, CallFailed, Expect, KnownBoards};
 use board_plugin::{CallError, Target};
@@ -105,20 +105,24 @@ pub(crate) enum Input<'a> {
 /// end, or `None` when stdin is a terminal or holds only whitespace. JSON
 /// that does not parse, or that is not an object, is refused, since the
 /// caller meant it as the input.
-fn beside(context: &Context, stdin: &mut dyn Read) -> Result<Option<Map<String, Value>>, Refusal> {
+fn beside(
+    context: &Context,
+    stdin: &mut dyn Read,
+) -> Result<Option<Map<String, Value>>, Box<Refusal>> {
     if context.terminal {
         return Ok(None);
     }
-    let bytes = bounded(stdin).map_err(|error| unreadable(Code::PluginBadInput, &error))?;
+    let bytes =
+        bounded(stdin).map_err(|error| Box::new(unreadable(Code::PluginBadInput, &error)))?;
     let trimmed = bytes.trim_ascii();
     if trimmed.is_empty() {
         return Ok(None);
     }
     let refused = |why: String| {
-        plain(
+        Box::new(plain(
             Code::PluginBadInput,
             &format!("the stdin that --stdin asked Board to read {why}"),
-        )
+        ))
     };
     match board_model::parse_json(trimmed) {
         Ok(Value::Object(object)) => Ok(Some(object)),
@@ -199,7 +203,7 @@ pub(crate) fn call(
                 (Ok(Value::Object(object).to_string().into_bytes()), None)
             }
             Ok(None) => (Ok(flagged(flags)), None),
-            Err(refusal) => return render::refused(printer, refusal),
+            Err(refusal) => return render::refused(printer, *refusal),
         },
         Input::Flags(why) => (Ok(flagged(flags)), why.take()),
         Input::Stdin(_) => (Ok(flagged(flags)), None),
@@ -230,7 +234,7 @@ pub(crate) fn call(
                 });
             }
             if let (Some(start), Some(plugin)) = (unchosen, not_enabled(&error))
-                && let Some(hint) = elsewhere(
+                && let Some(steps) = elsewhere(
                     board,
                     context,
                     &known,
@@ -239,7 +243,7 @@ pub(crate) fn call(
                     given.as_deref(),
                 )
             {
-                refusal.hint = Some(hint);
+                refusal = refusal.with_steps(steps);
             }
             render::refused(printer, refusal)
         }
@@ -285,12 +289,14 @@ fn not_enabled(error: &CallFailed) -> Option<&PluginName> {
     }
 }
 
-/// The hint for a call of `target` refused because the board whose own
-/// tree holds `start` does not enable `plugin`, naming each other known
-/// board that mounts the repository holding `start` and enables it, or
+/// The steps for a call of `target` refused because the board whose own
+/// tree holds `start` does not enable `plugin`: why, and then the call
+/// through each other known board that mounts the repository holding
+/// `start` and enables it. Or
 /// `None` when the opened board's own tree does not hold `start` or no
 /// such board is known. `given` is the input a plugin word's flags gave,
-/// which `board call` reads as JSON on stdin.
+/// which `board call` reads as JSON on stdin; with it, the steps are one
+/// hint that names each call beside that input.
 fn elsewhere(
     board: &Board,
     context: &Context,
@@ -298,7 +304,7 @@ fn elsewhere(
     start: &Path,
     (target, plugin): (&Target, &PluginName),
     given: Option<&str>,
-) -> Option<String> {
+) -> Option<Vec<Next>> {
     let opened = board.repository().path();
     if board_tree::discover(start).as_deref() != Some(opened) {
         return None;
@@ -313,26 +319,38 @@ fn elsewhere(
         .map(|root| word(&root.display().to_string()).map(Cow::into_owned))
         .collect::<Option<_>>()?;
     let opened_word = word(&opened.display().to_string())?.into_owned();
-    let commands: Vec<String> = (named.iter())
-        .map(|root| format!("`board --board {root} call {plugin}.{capability}`"))
-        .collect();
-    let (boards, run) = match named.as_slice() {
+    let boards = match named.as_slice() {
         [] => return None,
-        [one] => (format!("the known board {one}"), commands.join("")),
-        _ => (
-            format!("the known boards {}", named.join(", ")),
-            commands.join(" or "),
-        ),
+        [one] => format!("the known board {one}"),
+        _ => format!("the known boards {}", named.join(", ")),
     };
-    let input = given.map_or_else(
-        || "the same input".to_owned(),
-        |json| format!("`{json}` as JSON on stdin"),
+    let s = if roots.len() == 1 { "s" } else { "" };
+    let why = format!(
+        "the board at {opened_word}, whose own tree holds this directory, does not enable {plugin}, but {boards} mount{s} this repository and enable{s} it"
     );
-    Some(format!(
-        "the board at {}, whose own tree holds this directory, does not enable {plugin}, but {boards} mount{s} this repository and enable{s} it; run {run} with {input}",
-        opened_word,
-        s = if roots.len() == 1 { "s" } else { "" },
-    ))
+    let target = format!("{plugin}.{capability}");
+    // A typed call carries no input, so input a plugin word's flags gave
+    // keeps each call inside the hint beside that input.
+    if let Some(json) = given {
+        let run = (named.iter())
+            .map(|root| format!("`board --board {root} call {target}`"))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        return Some(vec![Next::Hint(format!(
+            "{why}; run {run} with `{json}` as JSON on stdin"
+        ))]);
+    }
+    let calls = roots.iter().map(|root| {
+        let root = root.display().to_string();
+        Next::Run(vec![
+            "--board".to_owned(),
+            root,
+            "call".to_owned(),
+            target.clone(),
+        ])
+    });
+    let why = format!("{why}; run the call there with the same input");
+    Some(std::iter::once(Next::Hint(why)).chain(calls).collect())
 }
 
 /// stdin, read one byte past the record bound so a parse sees input that is

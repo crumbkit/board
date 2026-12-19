@@ -4,6 +4,7 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
+use crate::command::word;
 use crate::{Code, Fields, PluginCode};
 
 /// The code a refusal carries: one of Board's, or a plugin's own.
@@ -29,8 +30,12 @@ pub struct Refusal {
     pub code: RefusalCode,
     /// What was wrong, naming the value at fault.
     pub message: String,
-    /// What to try next. A plugin's own code has none from Board.
+    /// What to try next, as text. A plugin's own code has none from Board.
+    /// When `steps` holds any step, it is the steps written as text.
     pub hint: Option<String>,
+    /// What to try next, as steps, the first one first, or none when the
+    /// hint is the only advice.
+    pub steps: Vec<Next>,
     /// The values at fault, by their names in a failure's `fields`.
     pub fields: Map<String, Value>,
     /// The end of the stderr of a plugin call or a git transport that ran,
@@ -41,6 +46,76 @@ pub struct Refusal {
     /// such as a schema refusal that lists each fault, or `None` when text
     /// prints the message alone. A JSON failure prints the message.
     pub lines: Option<Box<Lines>>,
+}
+
+/// A step that a refusal offers next. A command is held as its words after
+/// `board`, which the command line quotes as it prints them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Run this command of Board's, such as `["rm", "-r", "/tasks"]`.
+    Run(Vec<String>),
+    /// Read the help of this command of Board's, such as `["get"]`.
+    Help(Vec<String>),
+    /// Run another program, such as `git` with `["fsck"]`. The program is
+    /// one word that Board's code names.
+    Program {
+        program: &'static str,
+        args: Vec<String>,
+    },
+    /// Make `repair`, then take the step `then`.
+    After { repair: String, then: Then },
+    /// Run the same command again.
+    Retry,
+    /// Follow this advice.
+    Hint(String),
+}
+
+/// The step that follows the repair of a [`Next::After`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Then {
+    /// Run this command of Board's, as [`Next::Run`] runs it.
+    Run(Vec<String>),
+    /// Run the same command again.
+    Retry,
+}
+
+impl Next {
+    /// The step as a hint writes it, such as ``run `board rm -r /tasks` ``.
+    #[must_use]
+    pub fn text(&self) -> String {
+        match self {
+            Self::Run(words) => format!("run {}", command("board", words)),
+            Self::Help(path) => format!(
+                "run {}",
+                command("board", &[path.as_slice(), &["-h".to_owned()]].concat())
+            ),
+            Self::Program { program, args } => format!("run {}", command(program, args)),
+            Self::After {
+                repair,
+                then: Then::Run(words),
+            } => {
+                format!("{repair}, then run {}", command("board", words))
+            }
+            Self::After {
+                repair,
+                then: Then::Retry,
+            } => {
+                format!("{repair}, then run the command again")
+            }
+            Self::Retry => "run the command again".to_owned(),
+            Self::Hint(advice) => advice.clone(),
+        }
+    }
+}
+
+/// `program` and `words` as one command in backticks, each word quoted as
+/// [`word`] quotes it, or written as it is when it cannot be one word.
+fn command(program: &str, words: &[String]) -> String {
+    let words = words
+        .iter()
+        .map(|text| word(text).map_or_else(|| text.clone(), Into::into));
+    let line: Vec<String> = std::iter::once(program.to_owned()).chain(words).collect();
+    format!("`{}`", line.join(" "))
 }
 
 /// A refusal as text prints it over several lines: the first line, which
@@ -61,18 +136,36 @@ impl Refusal {
             code: RefusalCode::Board(code),
             message: message.to_string(),
             hint: Some(code.hint(fields)),
+            steps: Vec::new(),
             fields: fields.json(),
             stderr: None,
             lines: None,
         }
     }
 
-    /// This refusal with `hint` in place of its code's hint, for a caller
-    /// that knows more than the code.
+    /// This refusal with `hint` in place of its code's hint and steps, for
+    /// a caller that knows more than the code.
     #[must_use]
     pub fn with_hint(self, hint: impl Into<String>) -> Self {
         Self {
             hint: Some(hint.into()),
+            steps: Vec::new(),
+            ..self
+        }
+    }
+
+    /// This refusal with `steps` in place of its code's hint and steps, for
+    /// a caller that knows the commands to run next. Its hint is the steps
+    /// written as text, for a caller that reads only text, such as a
+    /// plugin's code.
+    #[must_use]
+    pub fn with_steps(self, steps: Vec<Next>) -> Self {
+        let hint = (steps.iter().map(Next::text))
+            .collect::<Vec<_>>()
+            .join("; ");
+        Self {
+            hint: Some(hint),
+            steps,
             ..self
         }
     }
@@ -96,6 +189,7 @@ impl Refusal {
             code: RefusalCode::Plugin(code),
             message,
             hint: None,
+            steps: Vec::new(),
             fields,
             stderr: None,
             lines: None,
@@ -321,6 +415,80 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_given_steps_carries_them_and_writes_them_as_its_hint() {
+        let refusal = Refusal::new(
+            Code::CliUsage,
+            "rm's path /tasks/ ends in /",
+            &Fields::default(),
+        );
+        let steps = vec![
+            Next::Hint("leave out the slash to remove a file".to_owned()),
+            Next::Run(words(&["rm", "-r", "/tasks"])),
+        ];
+        let stepped = refusal.clone().with_steps(steps.clone());
+        assert_eq!(stepped.steps, steps);
+        assert_eq!(
+            stepped.hint.as_deref(),
+            Some("leave out the slash to remove a file; run `board rm -r /tasks`")
+        );
+        assert_eq!(
+            Refusal {
+                hint: refusal.hint.clone(),
+                steps: Vec::new(),
+                ..stepped.clone()
+            },
+            refusal
+        );
+        let hinted = stepped.with_hint("try `board ls /`");
+        assert_eq!(hinted.steps, Vec::new());
+        assert_eq!(hinted.hint.as_deref(), Some("try `board ls /`"));
+    }
+
+    #[test]
+    fn each_step_writes_as_the_advice_or_the_command_it_names() {
+        let texts = [
+            (
+                Next::Run(words(&["rm", "-r", "/a b"])),
+                "run `board rm -r '/a b'`",
+            ),
+            (
+                Next::Help(words(&["foreign", "add"])),
+                "run `board foreign add -h`",
+            ),
+            (
+                Next::Program {
+                    program: "git",
+                    args: words(&["fsck"]),
+                },
+                "run `git fsck`",
+            ),
+            (
+                Next::After {
+                    repair: "resolve the conflict".to_owned(),
+                    then: Then::Run(words(&["check", "/tasks/t"])),
+                },
+                "resolve the conflict, then run `board check /tasks/t`",
+            ),
+            (
+                Next::After {
+                    repair: "free some disk".to_owned(),
+                    then: Then::Retry,
+                },
+                "free some disk, then run the command again",
+            ),
+            (Next::Retry, "run the command again"),
+            (Next::Hint("check the path".to_owned()), "check the path"),
+        ];
+        for (next, text) in texts {
+            assert_eq!(next.text(), text);
+        }
+    }
+
+    fn words(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    #[test]
     fn a_refusal_with_a_plugin_code_has_no_hint_and_keeps_the_plugins_code_and_fields() {
         let fields = Map::from_iter([
             ("due".to_owned(), json!("2026-10-06")),
@@ -334,6 +502,7 @@ mod tests {
         );
         assert_eq!(refusal.code.as_str(), "tasks::due::past");
         assert_eq!(refusal.hint, None);
+        assert_eq!(refusal.steps, Vec::new());
         assert_eq!(refusal.fields, fields);
         assert_eq!(refusal.stderr, None);
     }

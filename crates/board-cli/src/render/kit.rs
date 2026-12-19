@@ -3,12 +3,12 @@
 use std::fmt;
 use std::fmt::Write as _;
 
-use board_model::{Refusal, RefusalCode};
+use board_model::{Next, Refusal, RefusalCode, Then};
 use crumbkit::help::Help;
 use crumbkit::tool::{Failures, Output as Printing, RefusalContext};
 use crumbkit::{
-    Batch, Call, Code, Document, Failure, Field, FieldValue, Line, Lines, Listing, Problem, Prose,
-    Recovery, Row, Rows, Sink, Spelling, Tool, codes,
+    Batch, Call, Code, Document, Failure, Field, FieldValue, Line, Lines, Listing, Problem,
+    Program, Prose, Recovery, Row, Rows, Sink, Spelling, Tool, codes,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -83,8 +83,11 @@ impl Failure for Refused {
         Code::runtime(code).unwrap_or(UNHELD)
     }
 
-    /// A refusal keeps its hint as text.
+    /// A refusal's first step, or its hint as text when it has no steps.
     fn recovery(&self) -> Recovery {
+        if let Some(step) = self.0.steps.first() {
+            return recovery(step);
+        }
         self.0.hint.clone().map_or_else(
             || Recovery::None {
                 reason: "the plugin gave no hint".to_owned(),
@@ -93,10 +96,33 @@ impl Failure for Refused {
         )
     }
 
+    /// Each step of a refusal after its first.
+    fn alternatives(&self) -> Vec<Recovery> {
+        self.0.steps.iter().skip(1).map(recovery).collect()
+    }
+
     fn fields(&self) -> Vec<Field<'_>> {
         (self.0.fields.iter())
             .filter_map(|(name, value)| Some(Field::new(name, FieldValue::from_json(value)?)))
             .collect()
+    }
+}
+
+/// A refusal's `step` as crumbkit's recovery.
+fn recovery(step: &Next) -> Recovery {
+    match step {
+        Next::Run(words) => Recovery::Run(Call::typed(words.clone())),
+        Next::Help(path) => Recovery::Run(Call::help(path.clone())),
+        Next::Program { program, args } => Recovery::program(Program::new(program), args.clone()),
+        Next::After { repair, then } => Recovery::after(
+            repair.clone(),
+            match then {
+                Then::Run(words) => crumbkit::Then::Run(Call::typed(words.clone())),
+                Then::Retry => crumbkit::Then::Retry,
+            },
+        ),
+        Next::Retry => Recovery::Retry,
+        Next::Hint(advice) => Recovery::Hint(advice.clone()),
     }
 }
 

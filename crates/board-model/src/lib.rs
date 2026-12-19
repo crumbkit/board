@@ -56,7 +56,7 @@ pub use crate::record::{
     RESERVED_NAMESPACES, RecordType, RecordTypeError, Role, TYPES_DIRECTORY, classify,
     is_config_type, is_json_file,
 };
-pub use crate::refusal::{Lines, Refusal, RefusalCode};
+pub use crate::refusal::{Lines, Next, Refusal, RefusalCode, Then};
 pub use crate::repo::{
     IdentityError, MAX_REMOTE_SEGMENT_BYTES, REPO_TYPE, REPOSITORIES, REPOSITORY_TYPE, Remote,
     Repo, RepositoryError, RepositoryRecord, URI_SCHEME, github_remote, origin_identity,
