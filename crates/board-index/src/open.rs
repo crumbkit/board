@@ -8,7 +8,7 @@ use std::io;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use board_model::{Code, LogicalPath};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
@@ -22,9 +22,17 @@ const MMAP_BYTES: i64 = 1 << 30;
 /// How long to wait for another process's write before working in memory.
 pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
 
+/// How long the files of an older format go unwritten before tidying deletes
+/// them. A build of that format writes its file whenever its board changes.
+const IDLE: Duration = Duration::from_hours(7 * 24);
+
+/// How old a board's `root` file is before reusing its index tidies again.
+const TIDY_EVERY: Duration = Duration::from_hours(24);
+
 /// The index file for the board at the canonical path `root`, under the
 /// cache directory `cache`. Its name carries the format, so builds of
-/// different formats keep separate files and never delete each other's.
+/// different formats keep separate files. Tidying deletes the files of an
+/// older format once none of them was written for 7 days.
 pub fn location(cache: &Path, root: &Path) -> PathBuf {
     board(cache, root).join(format!("index-{INDEX_VERSION}.sqlite"))
 }
@@ -132,9 +140,9 @@ impl Index {
         if mode != "wal" {
             return Err(Failure::Unusable);
         }
-        if created {
+        if created || due(&board(cache, root).join("root")) {
             // The cache is disposable, so tidying it may fail.
-            let _ = tidy(cache, root);
+            let _ = tidy(cache, root, created);
         }
         Ok(Self {
             connection,
@@ -200,15 +208,34 @@ fn directory(file: &Path, reset: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Records `root` in the cache of the board at `root`, under `cache`,
-/// deletes the index files there more than one format older, and deletes the
-/// cache of each other board whose recorded root is known to be gone. A root
-/// that cannot be looked at may still exist, so it is kept.
+/// Whether the `root` file at `path` is missing or older than
+/// [`TIDY_EVERY`], so reusing the index tidies the cache.
+fn due(path: &Path) -> bool {
+    match std::fs::metadata(path) {
+        Ok(metadata) => metadata
+            .modified()
+            .is_ok_and(|time| older(time, TIDY_EVERY)),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// Whether `time` is more than `age` ago. A time in the future is not.
+fn older(time: SystemTime, age: Duration) -> bool {
+    time.elapsed().is_ok_and(|elapsed| elapsed > age)
+}
+
+/// Records `root` in the cache of the board at `root`, under `cache`, and
+/// deletes the files of each older index format when none of them was
+/// written for [`IDLE`], in every board's cache directory. When the index
+/// was `created`, it also deletes the files of the board at `root` more than
+/// one format older, and the cache of each other board whose recorded root
+/// is known to be gone. A root that cannot be looked at may still exist, so
+/// its cache is kept.
 #[expect(
     clippy::disallowed_methods,
     reason = "board-index owns the cache's files"
 )]
-fn tidy(cache: &Path, root: &Path) -> io::Result<()> {
+fn tidy(cache: &Path, root: &Path, created: bool) -> io::Result<()> {
     let directory = board(cache, root);
     // Written atomically, so another build never reads it half written.
     crate::state::write_durably(
@@ -216,33 +243,71 @@ fn tidy(cache: &Path, root: &Path) -> io::Result<()> {
         root.as_os_str().as_bytes(),
         crumbkit_durable::Mode::Private,
     )?;
-    let mut older = Vec::new();
-    for entry in std::fs::read_dir(&directory)? {
-        let path = entry?.path();
-        let format = path.file_name().and_then(OsStr::to_str).and_then(format);
-        if format.is_some_and(|format| format + 1 < INDEX_VERSION) {
-            older.push(path);
+    // Deletes the paths, databases first. A file another run deleted first
+    // is gone already.
+    let remove = |paths| {
+        for path in databases_first(paths) {
+            match std::fs::remove_file(path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
         }
-    }
-    for path in databases_first(older) {
-        std::fs::remove_file(path)?;
-    }
+        Ok(())
+    };
+    remove(older_files(&directory, created)?)?;
     for board in std::fs::read_dir(cache.join("board"))? {
-        let board = board?.path();
-        if board == directory {
+        let board = board?;
+        // A link is not followed, so tidying stays inside the cache.
+        let is_directory = board.file_type()?.is_dir();
+        let board = board.path();
+        if board == directory || !is_directory {
             continue;
         }
-        let Ok(recorded) = std::fs::read(board.join("root")) else {
-            continue;
-        };
-        if matches!(
-            Path::new(OsStr::from_bytes(&recorded)).try_exists(),
-            Ok(false)
-        ) {
+        let gone = created
+            && std::fs::read(board.join("root")).is_ok_and(|recorded| {
+                matches!(
+                    Path::new(OsStr::from_bytes(&recorded)).try_exists(),
+                    Ok(false)
+                )
+            });
+        if gone {
             std::fs::remove_dir_all(&board)?;
+        } else {
+            remove(older_files(&board, false)?)?;
         }
     }
     Ok(())
+}
+
+/// The index files in `directory` of each older format when none of them
+/// was written for [`IDLE`], and, when `created`, those more than one
+/// format older. A file that cannot be looked at counts as written.
+fn older_files(directory: &Path, created: bool) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut written = Vec::new();
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        let Some(format) = path.file_name().and_then(OsStr::to_str).and_then(format) else {
+            continue;
+        };
+        if format >= INDEX_VERSION {
+            continue;
+        }
+        let idle = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|time| older(time, IDLE));
+        if !idle {
+            written.push(format);
+        }
+        files.push((format, path));
+    }
+    Ok(files
+        .into_iter()
+        .filter(|(format, _)| (created && format + 1 < INDEX_VERSION) || !written.contains(format))
+        .map(|(_, path)| path)
+        .collect())
 }
 
 /// The format of the index file or journal named `name`.

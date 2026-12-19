@@ -8,6 +8,16 @@
   the table again for every `board.refs` call. The answers are the same. The
   trace counts each table built as `refs.lookup`.
 
+- Board deletes the index files of an older format, `index-<N>.sqlite` and
+  its `-wal` and `-shm` files in `$XDG_CACHE_HOME/board/<root-hash>/`, once
+  none of them was written for 7 days, in every board's cache directory. It
+  checks when it creates an index file, and at most once a day for each
+  board when it reuses one. A Board of an older format whose file was
+  deleted rebuilds its index on its next run. Board never deletes a file of
+  its own or a newer format while tidying these older files. Board deletes
+  the whole cache directory of another board whose recorded root no longer
+  exists only when it creates an index file, as before.
+
 ## 0.3.0 (2026-12-19)
 
 - `board plugin run` and `board call` print one warning line for each
