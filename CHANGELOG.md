@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 (2026-12-19)
+
 - `board plugin run` and `board call` print one warning line for each
   warning that the put of a plugin's writes gave, as `board put` does. When
   the scan that masks warnings could not finish, two warnings of the same
