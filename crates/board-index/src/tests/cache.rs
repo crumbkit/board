@@ -169,9 +169,146 @@ fn creating_an_index_deletes_files_older_than_the_previous_format() {
     );
 }
 
+/// Sets the modification time of `path` to `hours` hours ago.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test ages files where the cache keeps them"
+)]
+fn age(path: &Path, hours: u64) {
+    let time = std::time::SystemTime::now() - Duration::from_hours(hours);
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+}
+
+/// Puts the database and journals of index format `format` in `directory`,
+/// each last written `days` days ago.
+fn put_format(directory: &Path, format: u32, days: u64) {
+    for suffix in ["", "-wal", "-shm"] {
+        let path = directory.join(format!("index-{format}.sqlite{suffix}"));
+        put(&path, b"");
+        age(&path, days * 24);
+    }
+}
+
+/// The index files of `format` left in `directory`.
+fn files_of(directory: &Path, format: u32) -> Vec<String> {
+    let prefix = format!("index-{format}.");
+    names(directory)
+        .into_iter()
+        .filter(|name| name.starts_with(&prefix))
+        .collect()
+}
+
+/// Puts the files of the previous format, last written `days` days ago,
+/// beside the index for `ROOT`, then creates that index. Returns the files
+/// of the previous format left.
+fn previous_left_at_creation(days: u64) -> Vec<String> {
+    let cache = tempfile::tempdir().unwrap();
+    let file = location(cache.path(), Path::new(ROOT));
+    let directory = file.parent().unwrap();
+    put_format(directory, INDEX_VERSION - 1, days);
+    drop(Index::open(Some(cache.path()), Path::new(ROOT)).unwrap());
+    files_of(directory, INDEX_VERSION - 1)
+}
+
 #[test]
-fn reusing_an_index_keeps_the_files_of_every_format() {
-    assert_eq!(formats_left(true).len(), 4);
+fn opening_deletes_a_previous_format_file_idle_for_7_days() {
+    assert_eq!(previous_left_at_creation(8), Vec::<String>::new());
+}
+
+#[test]
+fn opening_keeps_a_previous_format_file_written_within_7_days() {
+    assert_eq!(previous_left_at_creation(6).len(), 3);
+}
+
+#[test]
+fn opening_keeps_every_file_of_a_previous_format_when_one_was_written_within_7_days() {
+    let cache = tempfile::tempdir().unwrap();
+    let file = location(cache.path(), Path::new(ROOT));
+    let directory = file.parent().unwrap();
+    let previous = INDEX_VERSION - 1;
+    put_format(directory, previous, 8);
+    age(&directory.join(format!("index-{previous}.sqlite-wal")), 24);
+    drop(Index::open(Some(cache.path()), Path::new(ROOT)).unwrap());
+    assert_eq!(files_of(directory, previous).len(), 3);
+}
+
+#[test]
+fn opening_never_deletes_a_newer_format_file() {
+    let cache = tempfile::tempdir().unwrap();
+    let file = location(cache.path(), Path::new(ROOT));
+    let directory = file.parent().unwrap();
+    put_format(directory, INDEX_VERSION + 1, 30);
+    drop(Index::open(Some(cache.path()), Path::new(ROOT)).unwrap());
+    assert_eq!(files_of(directory, INDEX_VERSION + 1).len(), 3);
+}
+
+#[test]
+fn tidy_deletes_an_idle_older_file_in_another_boards_directory() {
+    let cache = tempfile::tempdir().unwrap();
+    let other_root = tempfile::tempdir().unwrap();
+    let other = location(cache.path(), other_root.path());
+    let directory = other.parent().unwrap();
+    put(
+        &directory.join("root"),
+        other_root.path().as_os_str().as_encoded_bytes(),
+    );
+    put(&other, b"");
+    put_format(directory, INDEX_VERSION - 1, 8);
+    put_format(directory, INDEX_VERSION - 2, 1);
+    drop(Index::open(Some(cache.path()), Path::new(ROOT)).unwrap());
+    assert_eq!(
+        names(directory),
+        [
+            format!("index-{}.sqlite", INDEX_VERSION - 2),
+            format!("index-{}.sqlite-shm", INDEX_VERSION - 2),
+            format!("index-{}.sqlite-wal", INDEX_VERSION - 2),
+            format!("index-{INDEX_VERSION}.sqlite"),
+            "root".to_owned(),
+        ]
+    );
+}
+
+/// Creates the index for `ROOT`, puts idle files of the previous format and
+/// newer files of the format before it beside it, makes its `root` file
+/// `hours` hours old, then opens the index again. Returns the index files
+/// left that are not of the current format.
+fn older_left_on_reuse(hours: u64) -> Vec<String> {
+    let cache = tempfile::tempdir().unwrap();
+    let file = location(cache.path(), Path::new(ROOT));
+    let directory = file.parent().unwrap();
+    drop(Index::open(Some(cache.path()), Path::new(ROOT)).unwrap());
+    put_format(directory, INDEX_VERSION - 1, 8);
+    put_format(directory, INDEX_VERSION - 2, 1);
+    age(&directory.join("root"), hours);
+    drop(Index::open(Some(cache.path()), Path::new(ROOT)).unwrap());
+    let current = format!("index-{INDEX_VERSION}.");
+    names(directory)
+        .into_iter()
+        .filter(|name| name.starts_with("index") && !name.starts_with(&current))
+        .collect()
+}
+
+#[test]
+fn a_reused_index_tidies_when_root_is_a_day_old() {
+    let older = INDEX_VERSION - 2;
+    assert_eq!(
+        older_left_on_reuse(25),
+        [
+            format!("index-{older}.sqlite"),
+            format!("index-{older}.sqlite-shm"),
+            format!("index-{older}.sqlite-wal"),
+        ]
+    );
+}
+
+#[test]
+fn a_reused_index_does_not_tidy_when_root_is_newer() {
+    assert_eq!(older_left_on_reuse(23).len(), 6);
 }
 
 #[test]

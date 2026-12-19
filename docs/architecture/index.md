@@ -8,10 +8,15 @@ The index is SQLite under `$XDG_CACHE_HOME/board/<root-hash>/` (by default
 `~/.cache/board/<root-hash>/`), where `<root-hash>` is the SHA-256 of the board
 root's canonical path. Opening it marks `board/` as a cache. The file is `index-<format>.sqlite`, so each format
 keeps its own file. A corrupt file, or one whose contents report another
-format, is deleted and rebuilt. A build creating an index file records the
-board root beside it in `root`. It deletes index files there more than one
-format older, and the cache directory of each other board whose recorded root
-it can see is gone.
+format, is deleted and rebuilt. A build tidies the cache when it creates an
+index file, and when it reuses one whose `root` file is more than 24 hours
+old, so at most once a day for each board. Tidying records the board root in
+`root`. In every board's cache directory, it deletes the files of each older
+format when none of them was written in the last 7 days; a build that uses an
+older file writes to it whenever its board changes. A build creating an index
+file also deletes the files beside it more than one format older. Tidying
+deletes the cache directory of each other board whose recorded root it can see
+is gone. It never deletes a file of the current or a newer format.
 
 | Table | Holds | Keyed by |
 | --- | --- | --- |
