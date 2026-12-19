@@ -115,11 +115,7 @@ fn not_enabled(output: &Output, plugin: &str) -> Value {
 
 /// The hint of a `not_enabled` refusal of `plugin`.
 fn hint(output: &Output, plugin: &str) -> String {
-    let failure = not_enabled(output, plugin);
-    failure["recovery"]["text"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned()
+    steps_text(&not_enabled(output, plugin))
 }
 
 /// Today's hint for a plugin that is not enabled.
@@ -145,7 +141,13 @@ fn a_call_refused_in_a_linked_worktree_names_the_known_board_that_mounts_it_and_
         let main = json(&today);
         assert_eq!(failure["message"], main["message"], "{failure}");
         assert_eq!(failure["fields"], main["fields"], "{failure}");
-        let hint = failure["recovery"]["text"].as_str().unwrap();
+        assert_eq!(
+            failure["alternatives"],
+            json!([{"kind": "run", "call": format!("board --board {} call plans.open", mounts.path())}]),
+            "{failure}"
+        );
+        assert_eq!(failure["recovery"]["kind"], "hint", "{failure}");
+        let hint = steps_text(&failure);
         assert!(hint.contains(&through), "{hint}");
         assert!(hint.contains("same input"), "{hint}");
         assert!(!hint.contains("plugin enable"), "{hint}");

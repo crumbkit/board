@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use board_model::{Code, Fields, Refusal};
+use board_model::{Code, Fields, Next, Refusal};
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
@@ -203,8 +203,14 @@ fn a_search_past_the_time_limit_says_to_narrow_the_search_and_not_its_sql() {
     );
     assert!(timed_out.hint.as_deref().unwrap().contains("WHERE"));
     let refusal = unanswered(timed_out);
+    assert_eq!(
+        refusal.steps,
+        [
+            Next::Hint(TIMEOUT_HINT.to_owned()),
+            Next::Run(vec!["search".to_owned(), "--filters".to_owned()])
+        ]
+    );
     let hint = refusal.hint.as_deref().unwrap();
-    assert_eq!(hint, TIMEOUT_HINT);
     assert!(hint.contains("type:task"), "{hint}");
     assert!(!hint.contains("WHERE"), "{hint}");
     assert_eq!(refusal.message, "the query ran longer than 1s");
@@ -250,6 +256,19 @@ fn every_invalid_case_of_the_shared_file_is_refused_with_its_codes_and_spans_and
             .map(|error| json!({"code": error["code"], "span": error["span"]}))
             .collect();
         assert_eq!(&Value::Array(found), errors, "{input}");
+        let failure = if failure["failures"].is_array() {
+            &failure["failures"][0]
+        } else {
+            &failure
+        };
+        assert_eq!(
+            (&failure["recovery"], &failure["alternatives"]),
+            (
+                &json!({"kind": "hint", "text": "fix the query at the characters each error names"}),
+                &json!([{"kind": "run", "call": "board search --filters"}])
+            ),
+            "{input}"
+        );
         checked += 1;
     }
     assert!(checked >= 15, "{checked}");

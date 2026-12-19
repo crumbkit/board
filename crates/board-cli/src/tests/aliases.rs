@@ -182,11 +182,14 @@ fn an_alias_two_enabled_plugins_share_is_refused_and_one_alone_runs() {
             json(&output)["message"],
             "the alias tk is declared by both the tasks and todo plugins, which the board enables"
         );
-        let hint = json(&output)["recovery"]["text"].clone();
-        let hint = hint
-            .as_str()
-            .map_or_else(|| json(&output)["hint"].to_string(), str::to_owned);
-        assert!(hint.contains("run `board call tasks.due`"), "{hint}");
+        let failure = json(&output);
+        assert_eq!(
+            (&failure["recovery"], &failure["alternatives"]),
+            (
+                &json!({"kind": "run", "call": "board call tasks.due"}),
+                &json!([{"kind": "hint", "text": "change or remove `alias` in one plugin's plugin.json"}])
+            )
+        );
         assert_eq!(taken(&data), None);
         let call = run_in(&board, &data, &["--json", "call", "tasks.due"]);
         assert_eq!(
@@ -206,6 +209,11 @@ fn a_flag_before_the_capability_is_refused_saying_where_the_capability_goes_and_
     assert_eq!(
         json(&output)["message"],
         "board tk takes the capability right after tk, as in board tk <capability> [flags], and was given --json in its place"
+    );
+    let refused = run_in(&board, &data, &["tk", "--json"]);
+    assert_eq!(
+        json(&refused)["recovery"],
+        json!({"kind": "run", "call": "board tk -h"})
     );
     assert_eq!(taken(&data), None);
     let twin = run_in(&board, &data, &["tk", "due", "--json"]);

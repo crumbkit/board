@@ -4,8 +4,8 @@ use std::ffi::OsString;
 use std::io::Read;
 
 use board_model::{
-    BINARY_NAME, CapabilityName, Code, DISPLAY_NAME, Fields, LogicalPath, Malformation, PathError,
-    Refusal,
+    BINARY_NAME, CapabilityName, Code, DISPLAY_NAME, Fields, LogicalPath, Malformation, Next,
+    PathError, Refusal,
 };
 pub(crate) use board_ops::entered;
 use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
@@ -716,11 +716,11 @@ pub(crate) fn read(
             let message =
                 format!("path {text:?}, read from {from}, is refused: {reason}{unsupported}");
             let meant = dots.then(|| climbed(&from, text)).flatten();
-            let hint = meant.map_or_else(
-                || format!("run `board {name} -h`"),
-                |meant| format!("use {meant} for {text}"),
+            let step = meant.map_or_else(
+                || Next::Help(name.split(' ').map(str::to_owned).collect()),
+                |meant| Next::Hint(format!("use {meant} for {text}")),
             );
-            Box::new(plain(Code::CliUsage, &message).with_hint(hint))
+            Box::new(plain(Code::CliUsage, &message).with_steps(vec![step]))
         })
 }
 
@@ -771,19 +771,21 @@ pub(crate) fn file_path(
     };
     let message = format!("{name}'s path {} ends in /, which names a folder", given.0);
     let named = if name == "rm" { folder } else { &given.0 };
-    let hint = match (name, board_model::command::word(named)) {
-        ("rm", Some(folder)) => format!(
-            "leave out the slash to remove a file, or run `board rm -r {folder}` to remove a folder"
+    let refusal = plain(Code::CliUsage, &message);
+    let refusal = match (name, board_model::command::word(named)) {
+        ("rm", Some(_)) => refusal.with_steps(vec![
+            Next::Hint("leave out the slash to remove a file".to_owned()),
+            Next::Run(vec!["rm".to_owned(), "-r".to_owned(), folder.to_owned()]),
+        ]),
+        ("rm", None) => refusal.with_hint(
+            "leave out the slash to remove a file, or run board rm with -r and the folder to remove it",
         ),
-        ("rm", None) => {
-            "leave out the slash to remove a file, or run board rm with -r and the folder to remove it".to_owned()
-        }
-        (_, Some(given)) => {
-            format!("use `--new {given}` to add a record in it, or leave out the slash to write a file")
-        }
-        (_, None) => {
-            "give the folder to --new to add a record in it, or leave out the slash to write a file".to_owned()
-        }
+        (_, Some(given)) => refusal.with_hint(format!(
+            "use `--new {given}` to add a record in it, or leave out the slash to write a file"
+        )),
+        (_, None) => refusal.with_hint(
+            "give the folder to --new to add a record in it, or leave out the slash to write a file",
+        ),
     };
-    Err(Box::new(plain(Code::CliUsage, &message).with_hint(hint)))
+    Err(Box::new(refusal))
 }

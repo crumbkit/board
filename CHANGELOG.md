@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Some command-line refusals give the commands they name as typed steps:
+  a refused path, `rm` of a path that ends in `/`, a search that cannot run
+  or that runs too long, a plugin alias that two plugins declare or that
+  is given no capability, `skills install` over folders that are not
+  Board's, and a call that names a plugin the board does not enable but
+  another known board does. A JSON failure's `recovery` has kind `run`
+  where the refusal named one command. When a refusal offers more than one
+  repair, the first is the `recovery`, each other one is in
+  `alternatives`, and text prints each on its own `help:` line. Codes,
+  messages and exit codes stay the same.
+
 - Board uses gix 0.90, which fixes GHSA-q54r-jf2p-rfr2: before 0.90 a
   repository that another user owns could turn off gix's checks for
   `.git` spelled as HFS+ or NTFS open it, such as `.g\u{200c}it` or

@@ -204,7 +204,13 @@ fn a_folder_that_is_not_boards_is_refused_before_any_write_and_moved_aside_with_
         serde_json::json!(["workflow"])
     );
     assert_eq!(refused["fields"]["dir"], "skills");
-    assert!(refused["recovery"].to_string().contains("--force"));
+    assert_eq!(
+        (&refused["recovery"], &refused["alternatives"]),
+        (
+            &serde_json::json!({"kind": "hint", "text": "move each folder out of skills, or move them aside to a backup"}),
+            &serde_json::json!([{"kind": "run", "call": "board skills install --dir=skills --force"}])
+        )
+    );
     assert!(!path(&home, "skills/evals").exists());
     assert!(!path(&home, "skills/workflow/SKILL.md").exists());
 

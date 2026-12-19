@@ -160,6 +160,21 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+/// The steps of a JSON failure, its recovery and then each alternative,
+/// written as text: a hint as its advice and a run as ``run `<call>` ``,
+/// joined with `; `.
+fn steps_text(failure: &Value) -> String {
+    let alternatives = failure["alternatives"].as_array().into_iter().flatten();
+    let steps = std::iter::once(&failure["recovery"]).chain(alternatives);
+    let texts: Vec<String> = steps
+        .filter_map(|step| match step["kind"].as_str()? {
+            "run" => Some(format!("run `{}`", step["call"].as_str()?)),
+            _ => step["text"].as_str().map(str::to_owned),
+        })
+        .collect();
+    texts.join("; ")
+}
+
 /// The hint line of a text error.
 fn hint_of(output: &Output) -> String {
     let stderr = text(&output.stderr);

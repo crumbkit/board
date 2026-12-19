@@ -386,17 +386,29 @@ fn a_failed_move_names_the_backup_it_could_not_move_back_and_one_moved_back_name
 }
 
 #[test]
-fn a_hint_quotes_a_directory_a_shell_would_split() {
-    let hint = |dir: &str| {
+fn a_refusal_runs_install_with_the_directory_as_given_and_a_directory_no_word_holds_is_a_hint() {
+    let refused = |dir: &str| {
         let error = SkillsError::NotBoard {
             folders: vec!["a".to_owned()],
         };
-        error.refusal(Path::new(dir)).hint.unwrap()
+        error.refusal(Path::new(dir))
     };
-    assert!(hint("skills").contains("`board skills install --dir=skills --force`"));
-    assert!(hint("my skills").contains("`board skills install --dir='my skills' --force`"));
-    assert!(hint("it's").contains(r"`board skills install --dir='it'\''s' --force`"));
-    let unshown = hint("a\nb");
+    for dir in ["skills", "my skills", "it's"] {
+        let install = ["skills", "install", &format!("--dir={dir}"), "--force"];
+        assert_eq!(
+            refused(dir).steps[1],
+            Next::Run(install.iter().map(|word| (*word).to_owned()).collect())
+        );
+    }
+    assert!(
+        refused("my skills")
+            .hint
+            .unwrap()
+            .contains("`board skills install '--dir=my skills' --force`")
+    );
+    let unshown = refused("a\nb");
+    assert_eq!(unshown.steps, Vec::new());
+    let unshown = unshown.hint.unwrap();
     assert!(
         !unshown.contains("--dir=") && unshown.contains("the same `--dir`"),
         "{unshown}"

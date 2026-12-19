@@ -10,7 +10,7 @@
 
 use std::ffi::OsString;
 
-use board_model::{Code, Fields, Refusal, RefusalCode};
+use board_model::{Code, Fields, Next, Refusal, RefusalCode};
 use board_ops::MountsAt;
 use board_plugin::Manifest;
 use clap::error::ErrorKind;
@@ -243,20 +243,19 @@ fn resolve(
         );
         let next = capability
             .filter(|word| !word.starts_with('-'))
-            .and_then(|capability| {
-                board_model::command::word(&format!("{plugin}.{capability}"))
-                    .map(std::borrow::Cow::into_owned)
-            })
+            .map(|capability| format!("{plugin}.{capability}"))
+            .filter(|target| board_model::command::word(target).is_some())
             .map_or_else(
-                || "`board plugin list` lists the plugins".to_owned(),
-                |call| format!("run `board call {call}`"),
+                || vec!["plugin".to_owned(), "list".to_owned()],
+                |target| vec!["call".to_owned(), target],
             );
-        let hint = format!("{next}; change or remove `alias` in one plugin's plugin.json");
+        let fix = "change or remove `alias` in one plugin's plugin.json";
         let fields = Fields {
             plugin: Some(plugin.clone()),
             ..Fields::default()
         };
-        let refusal = Refusal::new(Code::PluginAliasConflict, message, &fields).with_hint(hint);
+        let refusal = Refusal::new(Code::PluginAliasConflict, message, &fields)
+            .with_steps(vec![Next::Run(next), Next::Hint(fix.to_owned())]);
         return Some(Err(Box::new(refusal)));
     }
     match capability {
@@ -281,8 +280,9 @@ fn resolve(
             let message = format!(
                 "board {alias} takes the capability right after {alias}, as in board {alias} <capability> [flags], and was given {given}"
             );
-            let hint = format!("`board {alias} -h` lists the {plugin} plugin's capabilities");
-            let refusal = Refusal::new(Code::CliUsage, message, &Fields::default()).with_hint(hint);
+            let help = Next::Help(vec![alias.to_owned()]);
+            let refusal =
+                Refusal::new(Code::CliUsage, message, &Fields::default()).with_steps(vec![help]);
             Some(Err(Box::new(refusal)))
         }
     }

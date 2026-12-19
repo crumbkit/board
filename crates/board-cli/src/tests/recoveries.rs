@@ -22,9 +22,11 @@ mod outcomes;
 mod starlark;
 
 /// Board's failures as crumbkit reads them: each error document, refused
-/// answer and entry with a code, with its string fields, and as steps the
-/// `board` commands its hint names in backticks. It records each `board
-/// check` a hint says to run after a step Board cannot take ("then run").
+/// answer and entry with a code, with its string fields, and with its steps:
+/// its typed recovery and alternatives, and the `board` commands that the
+/// text of a hint step, or an entry's hint, names in backticks. It records
+/// each `board check` a step says to run after a step Board cannot take
+/// ("then run").
 #[derive(Default)]
 struct BoardReader {
     then_run: RefCell<BTreeSet<String>>,
@@ -59,10 +61,55 @@ impl BoardReader {
                 Some((name.clone(), FieldValue::from_json(value)?.into_owned()))
             })
             .collect();
-        let recovery = &value["recovery"];
-        let call = recovery["call"].as_str().map(|call| format!("`{call}`"));
-        let hint = (recovery["text"].as_str().or(value["hint"].as_str())).or(call.as_deref());
-        let parts: Vec<&str> = hint.unwrap_or_default().split('`').collect();
+        let alternatives = value["alternatives"].as_array().into_iter().flatten();
+        let typed: Vec<&Value> = std::iter::once(&value["recovery"])
+            .chain(alternatives)
+            .filter(|step| step.is_object())
+            .collect();
+        let steps = if typed.is_empty() {
+            let hint = value["hint"].as_str();
+            self.then_run(hint.unwrap_or_default());
+            steps(hint)
+        } else {
+            typed.into_iter().flat_map(|step| self.step(step)).collect()
+        };
+        Some(ReadFailure::new(code.to_owned(), steps).with_fields(fields))
+    }
+
+    /// The steps of one typed step of a failure: a `run` as the command it
+    /// names, a hint as the commands its text names, and a repair before
+    /// its step.
+    fn step(&self, step: &Value) -> Vec<RecoveryStep> {
+        let text = |name: &str| step[name].as_str().unwrap_or_default().to_owned();
+        match step["kind"].as_str().unwrap_or_default() {
+            "run" => steps(Some(&format!("`{}`", text("call")))),
+            "retry" => vec![RecoveryStep::Retry],
+            "after" => {
+                let then = match step["then"]["kind"].as_str() {
+                    Some("run") => {
+                        let call = step["then"]["call"].as_str().unwrap_or_default();
+                        self.then_run(&format!("then run `{call}`"));
+                        RecoveryStep::Run(call.to_owned())
+                    }
+                    _ => RecoveryStep::Retry,
+                };
+                let repair = text("repair");
+                vec![RecoveryStep::After {
+                    repair,
+                    then: Box::new(then),
+                }]
+            }
+            _ => {
+                let hint = text("text");
+                self.then_run(&hint);
+                steps(Some(&hint))
+            }
+        }
+    }
+
+    /// Records each `board check` that `hint` says to run after a fix.
+    fn then_run(&self, hint: &str) {
+        let parts: Vec<&str> = hint.split('`').collect();
         // `board plugin check` is the check of a plugin's starlark code, as
         // `board check` is of a file.
         let then_run = (1..parts.len()).step_by(2).filter(|&at| {
@@ -73,7 +120,6 @@ impl BoardReader {
         });
         let then_run = then_run.map(|at| parts[at].to_owned());
         self.then_run.borrow_mut().extend(then_run);
-        Some(ReadFailure::new(code.to_owned(), steps(hint)).with_fields(fields))
     }
 }
 

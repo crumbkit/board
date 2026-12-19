@@ -1479,8 +1479,17 @@ fn put_and_rm_refuse_a_path_ending_in_a_slash_and_admit_it_without_the_slash() {
     assert_eq!(
         text(&refused.stderr),
         "error: rm's path /newdir/ ends in /, which names a folder\n\
-         \x20 help:  leave out the slash to remove a file, or run `board rm -r /newdir` to remove a folder\n\
+         \x20 help:  leave out the slash to remove a file\n\
+         \x20 help:  run `board rm -r /newdir`\n\
          \x20 code:  board::cli::usage\n"
+    );
+    let refused = json(&board_in(scenario.workdir(), &["rm", "/newdir/", "--json"]));
+    assert_eq!(
+        (&refused["recovery"], &refused["alternatives"]),
+        (
+            &json!({"kind": "hint", "text": "leave out the slash to remove a file"}),
+            &json!([{"kind": "run", "call": "board rm -r /newdir"}])
+        )
     );
     let admitted = board_in(scenario.workdir(), &["rm", "/newdir"]);
     assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
