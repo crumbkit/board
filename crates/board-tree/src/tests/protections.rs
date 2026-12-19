@@ -75,24 +75,45 @@ fn a_sync_refuses_a_write_into_git() {
         remote.commit(&[("a.json", "{}")]);
         let clone = Scenario::clone_of(&remote);
         let before = clone.head().unwrap().id;
-        let hook = format!("{name}/hooks/x");
-        plant_files(
-            &remote,
-            &[(&hook, EntryKind::BlobExecutable, b"#!/bin/sh\n")],
-        );
+        plant(&remote, name);
         git(&clone, &["fetch", "--quiet", "origin"]);
-        match sync(&clone) {
-            Err(SyncError::InGit { path }) => assert_eq!(path, hook),
+        let refused = sync(&clone).unwrap_err();
+        assert_eq!(refused.code(), Code::PathMalformed, "{name}");
+        match refused {
+            SyncError::InGit { path } => assert_eq!(path, format!("{name}/x")),
             other => panic!("{name}: expected a refusal, got {other:?}"),
         }
         assert_eq!(clone.head().unwrap().id, before, "{name}");
-        assert!(!clone.workdir().join(".git/hooks/x").exists(), "{name}");
-        assert!(!clone.workdir().join(&hook).exists(), "{name}");
+        assert!(!clone.workdir().join(".git/x").exists(), "{name}");
+        assert!(!clone.workdir().join(name).join("x").exists(), "{name}");
     }
 }
 
 #[test]
-fn a_sync_refuses_a_removal_from_git() {
+fn a_sync_refuses_a_path_with_a_dot_dot_segment() {
+    let remote = Scenario::new();
+    remote.commit(&[("a.json", "{}")]);
+    let clone = Scenario::clone_of(&remote);
+    let before = clone.head().unwrap().id;
+    plant_files(&remote, &[("d/../x", EntryKind::Blob, b"planted\n")]);
+    git(&clone, &["fetch", "--quiet", "origin"]);
+    let refused = sync(&clone).unwrap_err();
+    assert_eq!(refused.code(), Code::PathMalformed);
+    match refused {
+        SyncError::InGit { path } => assert_eq!(path, "d/../x"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(clone.head().unwrap().id, before);
+    assert!(!clone.workdir().join("x").exists());
+    assert!(!clone.workdir().join("d").exists());
+}
+
+/// A clone that an older Board synced to a commit holding `.GIT/config`
+/// holds it in HEAD, the index and the working tree. When the remote
+/// removes it, a sync moves HEAD and drops it from the index, and leaves
+/// the file and `.git/config` alone.
+#[test]
+fn a_clone_already_synced_to_a_path_in_git_follows_its_removal() {
     let remote = Scenario::new();
     remote.commit(&[("a.json", "{}")]);
     let clone = Scenario::clone_of(&remote);
@@ -103,16 +124,18 @@ fn a_sync_refuses_a_removal_from_git() {
         &clone,
         &["update-ref", "refs/heads/main", "refs/remotes/origin/main"],
     );
-    let before = clone.head().unwrap().id;
-    remote.commit(&[("a.json", "{}")]);
+    stage_unchecked(&clone, ".GIT/config", &config);
+    clone.write(".GIT/config", Item::File(str::from_utf8(&config).unwrap()));
+    assert!(clone.index().contains_key(".GIT/config"));
+    let removed = remote.commit(&[("a.json", "{}")]);
     git(&clone, &["fetch", "--quiet", "origin"]);
-    match sync(&clone) {
-        Err(SyncError::InGit { path }) => assert_eq!(path, ".GIT/config"),
-        other => panic!("expected a refusal, got {other:?}"),
-    }
-    assert_eq!(clone.head().unwrap().id, before);
+    let synced = sync(&clone).unwrap();
+    assert_eq!(synced.new, removed);
+    assert_eq!(clone.head().unwrap().id, removed);
+    assert!(!clone.index().contains_key(".GIT/config"));
     let after = std::fs::read(clone.workdir().join(".git/config")).unwrap();
     assert_eq!(after, config);
+    assert!(clone.workdir().join(".GIT/config").exists());
 }
 
 #[test]
@@ -120,12 +143,31 @@ fn a_sync_of_ordinary_paths_still_moves_head() {
     let remote = Scenario::new();
     remote.commit(&[("a.json", "{}")]);
     let clone = Scenario::clone_of(&remote);
-    let fetched = remote.commit(&[("a.json", "{}"), ("b.json", "{}")]);
+    plant(&remote, "d");
+    let fetched = remote.head().unwrap().id;
     git(&clone, &["fetch", "--quiet", "origin"]);
     let synced = sync(&clone).unwrap();
     assert_eq!(synced.new, fetched);
     assert_eq!(clone.head().unwrap().id, fetched);
-    assert!(clone.workdir().join("b.json").exists());
+    assert!(clone.workdir().join("d/x").exists());
+}
+
+/// Adds `bytes` at `path` to `clone`'s index, as an older Board's sync
+/// did, without the path checks of git and gix's tree-to-index code.
+fn stage_unchecked(clone: &Scenario, path: &str, bytes: &[u8]) {
+    use gix::index::entry::{Flags, Mode, Stat};
+    let git = gix::open(clone.workdir()).unwrap();
+    let blob = git.write_blob(bytes).unwrap().detach();
+    let mut index = git.open_index().unwrap();
+    index.dangerously_push_entry(
+        Stat::default(),
+        blob,
+        Flags::empty(),
+        Mode::FILE,
+        path.into(),
+    );
+    index.sort_entries();
+    index.write(gix::index::write::Options::default()).unwrap();
 }
 
 fn sync(clone: &Scenario) -> Result<crate::Synced, SyncError> {

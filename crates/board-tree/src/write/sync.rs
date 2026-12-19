@@ -431,7 +431,7 @@ impl Repository {
     /// the sync, as does a file that is, or lies beneath a directory that
     /// is, a symlink on disk, which a write would follow; a path that is not
     /// a plain file in `new` is removed. A path that names git's directory
-    /// stops the sync before any of these checks.
+    /// is checked before all that, by [`Change::in_git`].
     fn changes(
         &self,
         old: &Files,
@@ -454,12 +454,12 @@ impl Repository {
             if was == now && written.iter().all(|entry| *entry == was) {
                 continue;
             }
-            let (was, now) = (File::of(was), File::of(now));
+            let (in_new, was, now) = (now.is_some(), File::of(was), File::of(now));
             let written: Vec<_> = written.into_iter().map(File::of).collect();
             let path = path.to_string();
-            // A sync refuses a path that names git's directory, as a put does.
-            if super::names_git(&path) {
-                return Err(SyncError::InGit { path });
+            if let Some(in_git) = Change::in_git(&path, in_new, was, &written) {
+                changes.push(in_git?);
+                continue;
             }
             // A prefix that is still a file here, which the remote turned
             // into a directory, holds no symlink; check_out removes it first.
@@ -530,7 +530,7 @@ impl Repository {
         });
         self.record_checkout(lock, &recorded)?;
         stop::at(Stop::Record);
-        for (position, change) in changes.into_iter().enumerate() {
+        for (position, change) in change::unstage_in_git(&mut staged.index, changes).enumerate() {
             let held = self.working_held(&change.path)?;
             if change.is_edited(held) {
                 kept.push(fields_at(&change.path));
@@ -656,7 +656,7 @@ pub enum SyncError {
     Symlink { path: String, symlink: String },
     /// `path` is the physical path from the board's root.
     #[error(
-        "{path} would be in git's own directory, so the sync did not move HEAD, the index or the working tree"
+        "{path} names git's own directory or leaves the working tree, so the sync did not move HEAD, the index or the working tree"
     )]
     InGit { path: String },
     #[error("another sync of this clone is running; {} is held", lock.display())]

@@ -872,3 +872,17 @@ fn a_file_the_remote_removes_that_is_edited_inside_the_integrate_step_is_kept_un
     let hint = Code::SyncKept.hint(&synced.kept[0]);
     assert!(hint.contains("untracked, the remote removed it"), "{hint}");
 }
+
+#[test]
+fn a_path_in_git_is_refused_with_the_syncs_own_recovery() {
+    let refused = SyncError::from(board_tree::SyncError::InGit {
+        path: ".GIT/x".to_owned(),
+    });
+    assert_eq!(refused.code(), Code::PathMalformed);
+    let hint = refused.refusal().hint.unwrap();
+    assert!(
+        hint.starts_with("remove the path from the remote's branch with git"),
+        "{hint}"
+    );
+    assert_ne!(hint, Code::PathMalformed.hint(&Fields::default()));
+}

@@ -13,7 +13,7 @@
   `alternatives`, and text prints each on its own `help:` line. Codes,
   messages and exit codes stay the same.
 
-- A sync refuses with `board::path::malformed` when a path it would write or remove names git's directory, such as `.GIT` or `GIT~1`, as a put does. It changes no file, the index or HEAD.
+- A sync refuses with `board::path::malformed` when a path it would write names git's directory, such as `.GIT` or `GIT~1`, or leaves the working tree, as a put does. It changes no file, the index or HEAD, and its hint says to remove the path on the remote with git, then sync again. When the remote removes such a path, a sync removes it from git's index only and leaves the file as it is.
 
 - Board uses gix 0.90, which fixes GHSA-q54r-jf2p-rfr2: before 0.90 a
   repository that another user owns could turn off gix's checks for
