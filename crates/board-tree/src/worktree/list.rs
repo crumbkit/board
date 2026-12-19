@@ -1,28 +1,33 @@
 //! Listing the directories of a walk on several threads, ahead of the
 //! thread that walks them.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::panic;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use board_model::Stat;
+use board_model::{LogicalPath, Stat};
 use gix::bstr::ByteSlice;
 
+use crate::address;
 use crate::git::GitError;
-use crate::tree::Visit;
-use crate::worktree::{WorkingTree, stat};
+use crate::tree::{Addressing, Folded, RawEntry, Visit};
+use crate::worktree::{Listing, WorkingTree, stat};
 
 /// One item of a directory as the file system lists it: its name as git
 /// spells it, and what it is.
 pub(crate) struct Raw {
     pub(crate) name: Vec<u8>,
     pub(crate) kind: RawKind,
+    /// Its logical path, when the listing thread was given its directory's.
+    pub(crate) logical: Option<LogicalPath>,
 }
 
 pub(crate) enum RawKind {
@@ -168,20 +173,40 @@ pub(super) fn raw(absolute: &Path, item: Item) -> Raw {
     Raw {
         name: item.name,
         kind,
+        logical: None,
     }
 }
 
+/// The logical path of `raw` inside the directory at `parent`, guessing its
+/// segment from how it was listed: a directory's is its whole name, and
+/// anything else's drops `.json`, as [`address::segment`] gives once the
+/// walk has classified it.
+fn logical(parent: &LogicalPath, raw: &Raw) -> Option<LogicalPath> {
+    let name = std::str::from_utf8(&raw.name).ok()?;
+    let segment = match raw.kind {
+        RawKind::Directory { .. } => name,
+        _ => name.strip_suffix(".json").unwrap_or(name),
+    };
+    address::child(parent, segment)
+}
+
 /// Lists `directory` beneath `root` as [`items`] does, with each item's
-/// metadata, and how it was listed.
+/// metadata, its logical path when `parent` is the directory's, and how it
+/// was listed.
 pub(super) fn read(
     (root, directory): (&Path, &Path),
     listings: &AtomicUsize,
     earlier: (&Directories, i64),
+    parent: Option<&LogicalPath>,
 ) -> io::Result<(Vec<Raw>, Option<DirectoryListing>)> {
     let absolute = root.join(directory);
     let (items, listed) = items((root, directory), listings, earlier)?;
-    let raw = items.into_iter().map(|item| raw(&absolute, item)).collect();
-    Ok((raw, listed))
+    let raw = items.into_iter().map(|item| {
+        let mut raw = raw(&absolute, item);
+        raw.logical = parent.and_then(|parent| logical(parent, &raw));
+        raw
+    });
+    Ok((raw.collect(), listed))
 }
 
 /// A directory to list, with the payload the walk gave it, which comes
@@ -201,7 +226,7 @@ type Reply<P> = (
 /// directory already sent has been listed. Only one thread waits on the
 /// receiver; the others wait for the lock. Every directory received gets
 /// one reply: a panic while listing it is caught and sent as the reply.
-fn list_from<P>(
+fn list_from<P: Addressing>(
     (root, listings, earlier): (&Path, &AtomicUsize, (&Directories, i64)),
     take: &Mutex<Receiver<ToList<P>>>,
     send: &Sender<Reply<P>>,
@@ -211,7 +236,9 @@ fn list_from<P>(
         let Ok((directory, payload)) = received else {
             return;
         };
-        let listed = panic::catch_unwind(|| read((root, &directory), listings, earlier));
+        let parent = payload.logical().cloned();
+        let listed =
+            panic::catch_unwind(|| read((root, &directory), listings, earlier, parent.as_ref()));
         if send.send((directory, payload, listed)).is_err() {
             return;
         }
@@ -229,7 +256,7 @@ impl<T: Send> WorkingTree<'_, '_, T> {
     /// were here: the thread catches it and sends it back as the
     /// directory's listing, and this thread raises it. `read` makes no
     /// call that panics today.
-    pub(crate) fn visit_ahead<P: Send>(
+    pub(crate) fn visit_ahead<P: Send + Addressing>(
         &mut self,
         start: (PathBuf, P),
         visit: Visit<'_, Self, P>,
@@ -257,11 +284,42 @@ impl<T: Send> WorkingTree<'_, '_, T> {
         })
     }
 
+    /// The entries of `directory`, listed as `raw`, as git sees them, kept
+    /// as its listing so that a later lookup there reads nothing again, and
+    /// the logical path each was listed with.
+    fn classify(
+        &mut self,
+        directory: &Path,
+        raw: Vec<Raw>,
+    ) -> (Rc<[RawEntry<PathBuf>]>, Vec<Option<LogicalPath>>) {
+        let (mut items, mut seen, mut given) = (Vec::new(), Vec::new(), Vec::new());
+        for mut raw in raw {
+            // An item already classified is not read again, so its type
+            // is not needed.
+            let (name, file_type) = (raw.name.clone(), None);
+            items.push(Item { name, file_type });
+            let logical = raw.logical.take();
+            let entry = self.seen(directory, raw);
+            if entry.is_some() {
+                given.push(logical);
+            }
+            seen.push(OnceCell::from(entry));
+        }
+        let listed = seen.iter().filter_map(|seen| seen.get()?.clone()).collect();
+        let listing = Listing {
+            items,
+            seen,
+            folded: Folded::default(),
+        };
+        self.listed.insert(directory.to_path_buf(), listing);
+        (listed, given)
+    }
+
     /// Visits each directory as its listing arrives from `listed`, sending
     /// the directories `visit` returns to `to_list`, until every directory
     /// sent has been visited. A listing that is a panic's payload is raised
     /// here.
-    pub(crate) fn visit_received<P>(
+    pub(crate) fn visit_received<P: Addressing>(
         &mut self,
         start: (PathBuf, P),
         visit: Visit<'_, Self, P>,
@@ -294,7 +352,10 @@ impl<T: Send> WorkingTree<'_, '_, T> {
                     if let Some(listed) = listed {
                         self.directories.insert(directory.clone(), listed);
                     }
-                    self.classify(&directory, raw)
+                    let (entries, given) = self.classify(&directory, raw);
+                    self.given = (payload.logical().cloned())
+                        .map(|parent| (directory.clone(), parent, given));
+                    entries
                 })
                 .map_err(|source| GitError::File {
                     path: root.join(&directory),

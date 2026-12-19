@@ -9,7 +9,7 @@ use board_model::{Code, LogicalPath, ObjectId, Source, Stat};
 use crate::address::{self, Pointers};
 use crate::git::{GitError, Repository};
 use crate::symlink::{Chains, End, Node, ROOT};
-use crate::tree::{Kind, RawEntry, Tree, Unhashed};
+use crate::tree::{Addressing, Kind, RawEntry, Tree, Unhashed};
 use crate::worktree::{Directories, Known, Listings, Prepare};
 
 /// One file in a tree. Directories are not entries.
@@ -63,6 +63,12 @@ struct Pending<D> {
     path: String,
     logical: Option<LogicalPath>,
     inherited: Option<Code>,
+}
+
+impl<D> Addressing for (Pending<D>, Node) {
+    fn logical(&self) -> Option<&LogicalPath> {
+        self.0.logical.as_ref()
+    }
 }
 
 impl Repository {

@@ -173,8 +173,26 @@ impl<'p> Pointers<'p> {
 pub(crate) fn directory<D, E>(
     parent: &LogicalPath,
     entries: &[RawEntry<D>],
+    shadows: impl FnMut(&RawEntry<D>) -> Result<bool, E>,
+) -> Vec<(Option<LogicalPath>, Option<Code>)> {
+    given(parent, entries, Vec::new(), shadows)
+}
+
+/// As [`directory`], taking each entry's logical path from `given`, in the
+/// order of `entries`, where a listing thread already computed it. A given
+/// path is used only when its last segment is the entry's segment, since
+/// the thread guessed the segment from how the entry was listed; any other
+/// entry's path is computed here, and `given` of another length is ignored.
+pub(crate) fn given<D, E>(
+    parent: &LogicalPath,
+    entries: &[RawEntry<D>],
+    given: Vec<Option<LogicalPath>>,
     mut shadows: impl FnMut(&RawEntry<D>) -> Result<bool, E>,
 ) -> Vec<(Option<LogicalPath>, Option<Code>)> {
+    let mut given = given.into_iter();
+    if given.len() != entries.len() {
+        given = Vec::new().into_iter();
+    }
     let mut segments: HashMap<&str, Vec<&RawEntry<D>>> = HashMap::new();
     let mut folded: HashMap<Vec<u8>, usize> = HashMap::new();
     for entry in entries {
@@ -199,9 +217,13 @@ pub(crate) fn directory<D, E>(
     entries
         .iter()
         .map(|entry| {
-            let Some((segment, path)) = segment(entry)
-                .and_then(|segment| child(parent, segment).map(|path| (segment, path)))
-            else {
+            let known = given.next().flatten();
+            let Some((segment, path)) = segment(entry).and_then(|segment| {
+                let known = known.filter(|path| path.as_str().rsplit('/').next() == Some(segment));
+                known
+                    .or_else(|| child(parent, segment))
+                    .map(|path| (segment, path))
+            }) else {
                 return (None, Some(Code::PathMalformed));
             };
             let code = if let Some(code) = grouped.get(segment) {

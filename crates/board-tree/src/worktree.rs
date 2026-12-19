@@ -27,7 +27,7 @@ use gix::worktree::stack::state::ignore;
 
 use crate::address::{self, Named, Pointers};
 use crate::git::{Contents, GitError, Repository};
-use crate::tree::{Folded, Kind, RawEntry, Settled, Tree, Unhashed, Visit, is_alike};
+use crate::tree::{Addressing, Folded, Kind, RawEntry, Settled, Tree, Unhashed, Visit, is_alike};
 use crate::worktree::list::{Raw, RawKind};
 use crate::worktree::settle::hash_stream;
 
@@ -91,6 +91,10 @@ pub(crate) struct WorkingTree<'r, 'k, T = ()> {
     directories: Directories,
     /// Where each lookup and listing is recorded, when they are.
     reads: Option<crate::reads::Reads>,
+    /// The directory the walk is visiting, its logical path, and the logical
+    /// path a listing thread computed for each of its entries, for
+    /// [`Tree::address`] to take.
+    given: Option<(PathBuf, LogicalPath, Vec<Option<LogicalPath>>)>,
 }
 
 /// What one snapshot of the working tree listed and hashed, so that a later
@@ -231,6 +235,7 @@ impl Repository {
             started_ns: now_ns(),
             directories: HashMap::new(),
             reads: None,
+            given: None,
         })
     }
 }
@@ -277,6 +282,7 @@ impl<'r, 'k> WorkingTree<'r, 'k> {
             started_ns: self.started_ns,
             directories: self.directories,
             reads: self.reads,
+            given: self.given,
         }
     }
 }
@@ -426,27 +432,6 @@ impl<'k, T: Send> WorkingTree<'_, 'k, T> {
         })
     }
 
-    /// The entries of `directory`, listed as `raw`, as git sees them, kept
-    /// as its listing so that a later lookup there reads nothing again.
-    fn classify(&mut self, directory: &Path, raw: Vec<Raw>) -> Rc<[RawEntry<PathBuf>]> {
-        let (mut items, mut seen) = (Vec::new(), Vec::new());
-        for raw in raw {
-            // An item already classified is not read again, so its type
-            // is not needed.
-            let (name, file_type) = (raw.name.clone(), None);
-            items.push(Item { name, file_type });
-            seen.push(OnceCell::from(self.seen(directory, raw)));
-        }
-        let listed = seen.iter().filter_map(|seen| seen.get()?.clone()).collect();
-        let listing = Listing {
-            items,
-            seen,
-            folded: Folded::default(),
-        };
-        self.listed.insert(directory.to_path_buf(), listing);
-        listed
-    }
-
     /// The blob of the file at `path` with `stat`, if already known.
     fn known(&mut self, path: &str, stat: &Stat) -> Option<ObjectId> {
         self.known.as_mut().and_then(|known| known(path, stat))
@@ -566,15 +551,20 @@ impl<T: Send> Tree for WorkingTree<'_, '_, T> {
 
     /// Hashes an `Unhashed` record beside its directory first, so the blob
     /// checked against the plain blobs is the file's current one, and reads
-    /// it only when that blob is not among them.
+    /// it only when that blob is not among them. Takes the logical paths a
+    /// listing thread computed for the directory being visited.
     fn address(
         &mut self,
         directory: &PathBuf,
         parent: &LogicalPath,
         entries: &[RawEntry<PathBuf>],
     ) -> Vec<(Option<LogicalPath>, Option<Code>)> {
+        let given = match self.given.take() {
+            Some((at, from, given)) if at == *directory && from == *parent => given,
+            _ => Vec::new(),
+        };
         let mut pointers = Pointers::default().knowing(self.plain);
-        address::directory(parent, entries, |record| {
+        address::given(parent, entries, given, |record| {
             let record = self.settle(directory, record);
             pointers.shadows(&record, || self.read(directory, &record))
         })
@@ -607,7 +597,7 @@ impl<T: Send> Tree for WorkingTree<'_, '_, T> {
     }
 
     /// Lists ahead on the repository's threads.
-    fn visit_all<P: Send>(
+    fn visit_all<P: Send + Addressing>(
         &mut self,
         start: (PathBuf, P),
         visit: Visit<'_, Self, P>,

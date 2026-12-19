@@ -107,7 +107,7 @@ pub(crate) trait Tree {
     /// returns, each with the payload it was returned with, in any order.
     /// A commit's tree lists one directory at a time; the working tree
     /// lists ahead of `visit` on the repository's threads.
-    fn visit_all<P: Send>(
+    fn visit_all<P: Send + Addressing>(
         &mut self,
         start: (Self::Directory, P),
         visit: Visit<'_, Self, P>,
@@ -158,6 +158,19 @@ pub(crate) fn segment_of(name: &[u8], directory: bool) -> Option<String> {
         name.strip_suffix(".json").unwrap_or(name)
     };
     address::child(&LogicalPath::root(), segment).map(|_| segment.to_owned())
+}
+
+/// What a walk sends with each directory to list: the directory's logical
+/// path, when it has one, so that a tree listing on other threads can
+/// compute its entries' logical paths there.
+pub(crate) trait Addressing {
+    fn logical(&self) -> Option<&LogicalPath>;
+}
+
+impl Addressing for () {
+    fn logical(&self) -> Option<&LogicalPath> {
+        None
+    }
 }
 
 /// The listing of a directory, or why it could not be listed.
