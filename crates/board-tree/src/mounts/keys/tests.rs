@@ -44,6 +44,7 @@ fn a_source_holding_a_pointer_that_could_not_be_read_has_no_key_and_its_twin_has
             },
             scopes: HashMap::new(),
             cycles: HashMap::new(),
+            listed: None,
         };
         let closure = reached.closure(commit, &mut HashMap::new());
         assert_eq!(closure.is_some(), keyed, "unread: {unread}");
@@ -96,6 +97,7 @@ fn a_source_whose_mount_is_a_cycle_has_a_key_of_its_own_and_one_for_each_board_i
             unread: Vec::new(),
             scopes: HashMap::new(),
             cycles,
+            listed: None,
         };
         reached.closure(commit, &mut HashMap::new()).unwrap()
     };

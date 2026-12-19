@@ -132,7 +132,8 @@ fn a_source_whose_pointer_cannot_be_read_keeps_no_pointer_list_and_no_key_and_it
         cache.pointing.insert("p.json".to_owned());
         let reached = walk_mounts(&board, &mut cache, false);
         assert_eq!(reached.sources[0].key.is_some(), kept, "lost: {lost}");
-        assert_eq!(!cache.pointers.is_empty(), kept, "lost: {lost}");
+        let listed = cache.pointers.contains_key(&reached.sources[0].scan);
+        assert_eq!(listed, kept, "lost: {lost}");
     }
 }
 
@@ -461,8 +462,8 @@ fn walk_twice_mounted(board: &Scenario, cache: &mut Memory) -> (Reached<Facts>, 
     let entries = board.open().walk(&Source::WorkingTree).unwrap();
     let facts = Facts::from(["m.json".to_owned(), "n.json".to_owned()]);
     let repositories = board.repositories();
-    let reached = (repositories.walk_mounts(&entries, &facts, cache, ("test", true), None))
-        .unwrap();
+    let reached =
+        (repositories.walk_mounts(&entries, &facts, cache, ("test", true), None)).unwrap();
     (reached, repositories.stamped(), repositories.opened())
 }
 

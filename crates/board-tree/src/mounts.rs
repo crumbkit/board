@@ -156,6 +156,9 @@ pub struct Reached<F> {
     /// is one a board above it on its route is in, with that board's route.
     /// It is degraded with `board::mount::cycle` and not walked.
     pub cycles: HashMap<(Source, String), LogicalPath>,
+    /// The key of the working tree's pointer list, which the cache keeps
+    /// and a prune must keep, or `None` when it keeps none.
+    pub listed: Option<Digest>,
 }
 
 /// A mount found but not yet walked.
@@ -198,19 +201,22 @@ impl Repositories {
             unread: Vec::new(),
             scopes: HashMap::new(),
             cycles: HashMap::new(),
+            listed: None,
         };
         let keeping = !build.is_empty();
         let mut candidates = Vec::new();
         let root = self.root();
-        let shared = keeping.then(|| probes::shared(root)).flatten();
+        let mut stamps = keeping.then(|| probes::Stamps::of(root)).flatten();
         let is_pointer = |path: &str| C::is_pointer(facts, path);
-        let found = pointers(root, &Source::WorkingTree, entries, &is_pointer);
+        let held = held(entries, &is_pointer);
+        let (held, listed) = self.worktree_listing(cache, (build, keeping), held)?;
+        reached.listed = listed;
         let from = root.path();
         let route = LogicalPath::root();
         let chain = vec![(root.identity(), route.clone())];
         let at = (&Source::WorkingTree, &route, chain.as_slice());
-        let probing = (&mut *cache, shared.as_deref());
-        reached.add((self, probing), from, at, found, &mut candidates)?;
+        let probing = (&mut *cache, stamps.as_mut());
+        reached.add((self, probing), from, at, mounts(&held), &mut candidates)?;
         let mut seen: HashSet<ObjectId> = HashSet::new();
         while let Some(at) = first(&candidates) {
             let candidate = candidates.swap_remove(at);
@@ -235,7 +241,7 @@ impl Repositories {
             if unread {
                 reached.unread.push(source.clone());
             }
-            let probing = (&mut *cache, shared.as_deref());
+            let probing = (&mut *cache, stamps.as_mut());
             reached.add(
                 (self, probing),
                 &repository,
@@ -721,7 +727,7 @@ fn mounts_in(
     held: &[Held],
 ) -> (Vec<(LogicalPath, String, Mount)>, bool) {
     let mut held = held.to_vec();
-    let unread = read_mounts(repository, source, &mut held);
+    let (unread, _) = read_mounts(repository, source, &mut held);
     (mounts(&held), unread)
 }
 
@@ -733,15 +739,18 @@ fn mounts(held: &[Held]) -> Vec<(LogicalPath, String, Mount)> {
 }
 
 /// Reads the mount each of `held`, pointers in `source`, holds, and says
-/// whether the blob of one could not be read.
-fn read_mounts(repository: &Repository, source: &Source, held: &mut [Held]) -> bool {
+/// whether the blob of one could not be read, and whether one was
+/// rewritten since the walk.
+fn read_mounts(repository: &Repository, source: &Source, held: &mut [Held]) -> (bool, bool) {
     let reader = &mut repository.reader();
-    let mut unread = false;
+    let (mut unread, mut changed) = (false, false);
     for held in held {
         // A pointer rewritten since the walk is the mount it now says;
         // only a commit's pointers cannot change, so only the working
         // tree's can differ.
-        let read = latest(reader.read(source, &held.path, held.blob));
+        let read = reader.read(source, &held.path, held.blob);
+        changed |= matches!(read, Err(GitError::Changed { .. }));
+        let read = latest(read);
         unread |= read.is_err();
         held.mount = match read
             .ok()
@@ -752,5 +761,5 @@ fn read_mounts(repository: &Repository, source: &Source, held: &mut [Held]) -> b
             _ => None,
         };
     }
-    unread
+    (unread, changed)
 }

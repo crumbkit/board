@@ -241,10 +241,10 @@ DELETE FROM temp.probed;
 /// Deletes the facts nothing current reaches: each tree beneath a source's
 /// root, each object those trees hold, and each working-tree blob. A
 /// validation and its references go unless both blobs are reached, a
-/// decision with its references, a slot or a pointer list unless this run
-/// reached its key, and
-/// a probe unless this run used it.
-pub(crate) const PRUNE: [&str; 13] = [
+/// decision with its references or a slot unless this run reached its key,
+/// and a probe unless this run used it. [`PRUNE_POINTERS`] prunes pointer
+/// lists.
+pub(crate) const PRUNE: [&str; 12] = [
     "DELETE FROM main.trees WHERE tree NOT IN temp.kept",
     "DELETE FROM main.blobs WHERE blob NOT IN temp.kept",
     "DELETE FROM main.links WHERE blob NOT IN temp.kept",
@@ -257,14 +257,18 @@ pub(crate) const PRUNE: [&str; 13] = [
      WHERE key NOT IN (SELECT key FROM temp.reached WHERE key IS NOT NULL)",
     "DELETE FROM main.resolutions
      WHERE key NOT IN (SELECT key FROM temp.reached WHERE key IS NOT NULL)",
-    "DELETE FROM main.pointers
-     WHERE scan NOT IN (SELECT scan FROM temp.reached WHERE scan IS NOT NULL)",
     "DELETE FROM main.probes WHERE stamp NOT IN temp.probed",
     "DELETE FROM main.slots
      WHERE slot NOT IN (SELECT key FROM temp.reached WHERE key IS NOT NULL)",
     "DELETE FROM main.inputs
      WHERE slot NOT IN (SELECT key FROM temp.reached WHERE key IS NOT NULL)",
 ];
+
+/// Deletes each pointer list this run neither reached nor read as the
+/// working tree's, whose key is `?1`.
+pub(crate) const PRUNE_POINTERS: &str = "DELETE FROM main.pointers
+     WHERE scan NOT IN (SELECT scan FROM temp.reached WHERE scan IS NOT NULL)
+     AND scan IS NOT ?1";
 
 /// Counts a prune in `state`, so a run can tell when another process has
 /// pruned since it built its views.

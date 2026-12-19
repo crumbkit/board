@@ -2,15 +2,15 @@
 //! that decide it, so a run opens the repository only when one of them
 //! changed (docs/architecture/performance/warm/index.md).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use board_model::{Code, Digest, LogicalPath, Mount, ObjectId, Source};
+use board_model::{Code, Digest, FieldHasher, LogicalPath, Mount, ObjectId, Source};
 
-use super::keys::{Probe, hashed};
+use super::keys::Probe;
 use super::{Cache, Candidate, Edge, MountPoint, Reached};
 use crate::git::{Identity, Repository};
 use crate::repositories::Repositories;
@@ -51,11 +51,71 @@ impl Probed {
 /// The most levels of `include.path` a stamp follows, as git allows.
 const MAX_INCLUDES: usize = 10;
 
+/// What one walk through mounts stamps: the fields every mount shares, and
+/// the fields of each repository it has stamped, by the path a pointer
+/// names, so a repository many pointers name is stamped once a run.
+pub(super) struct Stamps {
+    shared: Vec<Vec<u8>>,
+    repositories: HashMap<PathBuf, Option<Stamped>>,
+}
+
+/// One repository's stamp fields: its canonical path, what
+/// [`repository`] read, and its objects directory, where each pinned
+/// commit's loose object is stamped.
+type Stamped = (Vec<u8>, Vec<Vec<u8>>, PathBuf);
+
+impl Stamps {
+    /// The stamps of a walk from `root`, with the fields every mount
+    /// shares ([`shared`]). `None` when one cannot be read.
+    pub(super) fn of(root: &Repository) -> Option<Self> {
+        Some(Self {
+            shared: shared(root)?,
+            repositories: HashMap::new(),
+        })
+    }
+
+    /// The stamp of the repository at `named` for `commit`, beside the
+    /// shared fields: its path and canonical path, its `.git`, git
+    /// directory and common directory, its own config files and what they
+    /// include, its alternates, its pack directory and the commit's loose
+    /// object. The repository's own files are read once a run, counted in
+    /// `repositories`; the commit's object is read for each commit. `None`
+    /// when the path does not resolve or a file cannot be read for a reason
+    /// other than its absence, so the repository is opened.
+    fn stamp(
+        &mut self,
+        repositories: &Repositories,
+        named: &Path,
+        commit: ObjectId,
+    ) -> Option<Digest> {
+        let stamped = self.repositories.entry(named.to_path_buf());
+        let (canonical, fields, objects) = stamped
+            .or_insert_with(|| {
+                repositories.count_stamp();
+                repository(named)
+            })
+            .as_ref()?;
+        let hex = commit.to_string();
+        let mut stamp = Stamp(Vec::new());
+        stamp.file(&objects.join(&hex[..2]).join(&hex[2..]))?;
+        let mut hasher = FieldHasher::default();
+        hasher
+            .field(b"probe")
+            .field(named.as_os_str().as_encoded_bytes());
+        hasher.field(hex.as_bytes()).field(canonical);
+        let each = (self.shared.iter()).chain(fields).chain(&stamp.0);
+        for field in each {
+            hasher.field(field);
+        }
+        Some(hasher.digest())
+    }
+}
+
 /// The stamp fields every mount shares: the stat of each git config file
 /// the root repository read that is not its own, and of each file those
 /// include under any condition, and the text of each value that came from
 /// no file, such as the environment's. `None` when one cannot be read.
-pub(super) fn shared(root: &Repository) -> Option<Vec<Vec<u8>>> {
+fn shared(root: &Repository) -> Option<Vec<Vec<u8>>> {
     use gix::config::Source as From;
     let config = root.git().config_snapshot();
     let mut fields = Vec::new();
@@ -79,31 +139,23 @@ pub(super) fn shared(root: &Repository) -> Option<Vec<Vec<u8>>> {
     Some(stamp.0)
 }
 
-/// The stamp of the repository at `named` for `commit`, beside `shared`:
-/// its path and canonical path, its `.git`, git directory and common
-/// directory, its own config files and what they include, its alternates,
-/// its pack directory and the commit's loose object. `None` when the path
-/// does not resolve or a file cannot be read for a reason other than its
-/// absence, so the repository is opened.
-fn stamp(named: &Path, commit: ObjectId, shared: &[Vec<u8>]) -> Option<Digest> {
+/// The stamp fields of the repository at `named` that no commit changes:
+/// its canonical path; its `.git`, git directory and common directory, its
+/// own config files and what they include, its alternates and its pack
+/// directory; and its objects directory. `None` when the path does not
+/// resolve or a file cannot be read for a reason other than its absence.
+fn repository(named: &Path) -> Option<Stamped> {
     let canonical = named.canonicalize().ok()?;
-    let mut stamp = Stamp(vec![
-        b"probe".to_vec(),
-        named.as_os_str().as_encoded_bytes().to_vec(),
-        commit.to_string().into_bytes(),
-        canonical.as_os_str().as_encoded_bytes().to_vec(),
-    ]);
-    stamp.0.extend_from_slice(shared);
+    let mut stamp = Stamp(Vec::new());
     let (git_dir, common) = stamp.located(&canonical)?;
     let mut seen = HashSet::new();
     stamp.config(&common.join("config"), &mut seen, 0)?;
     stamp.config(&git_dir.join("config.worktree"), &mut seen, 0)?;
     let objects = common.join("objects");
-    let hex = commit.to_string();
     stamp.file(&objects.join("info/alternates"))?;
     stamp.file(&objects.join("pack"))?;
-    stamp.file(&objects.join(&hex[..2]).join(&hex[2..]))?;
-    Some(hashed(&stamp.0))
+    let canonical = canonical.as_os_str().as_encoded_bytes().to_vec();
+    Some((canonical, stamp.0, objects))
 }
 
 /// The stamp of the objects the repository at `named` holds: its pack
@@ -270,9 +322,9 @@ fn opened(repositories: &Repositories, from: &Path, mount: &Mount) -> Result<Pro
     Ok(Probed::of(&mounted, root))
 }
 
-/// The cache a walk through mounts reads probes from, with the stamp
-/// fields every mount shares, or `None` when probes are not kept.
-pub(super) type Probing<'c, C> = (&'c mut C, Option<&'c [Vec<u8>]>);
+/// The cache a walk through mounts reads probes from, with what the walk
+/// has stamped, or `None` when probes are not kept.
+pub(super) type Probing<'c, C> = (&'c mut C, Option<&'c mut Stamps>);
 
 impl<F> Reached<F> {
     /// Records the mounts `found` in `source` of the repository at `from`,
@@ -283,7 +335,7 @@ impl<F> Reached<F> {
     /// opened and found keeps its probe in the cache.
     pub(super) fn add<C: Cache>(
         &mut self,
-        (repositories, (cache, shared)): (&Repositories, Probing<'_, C>),
+        (repositories, (cache, mut stamps)): (&Repositories, Probing<'_, C>),
         from: &Path,
         (source, route, chain): (&Source, &LogicalPath, &[(Identity, LogicalPath)]),
         found: Vec<(LogicalPath, String, Mount)>,
@@ -295,10 +347,9 @@ impl<F> Reached<F> {
         let stamped: Vec<(Option<Digest>, Option<Probed>)> = (found.iter())
             .map(|(at, _, mount)| {
                 let named = (route.beneath(at).ok()).and_then(|_| repositories.named(from, mount));
-                let stamp = (named.zip(shared)).and_then(|(named, shared)| {
-                    repositories.count_stamp();
-                    stamp(&named, mount.commit, shared)
-                });
+                let stamps = stamps.as_deref_mut();
+                let stamp = (named.zip(stamps))
+                    .and_then(|(named, stamps)| stamps.stamp(repositories, &named, mount.commit));
                 let kept = stamp.as_ref().and_then(|stamp| cache.probe(stamp));
                 (stamp, kept)
             })

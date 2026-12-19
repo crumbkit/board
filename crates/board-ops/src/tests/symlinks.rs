@@ -149,9 +149,11 @@ fn checking_symlinked_mount_pointers_lists_as_many_directories_however_many_ther
             );
     };
     // The settled directories make the counts independent of the clock, so
-    // they are pinned: equal counts that both grew would otherwise pass.
-    assert_eq!(listed(5, link), [12, 3, 3]);
-    assert_eq!(listed(25, link), [12, 3, 3]);
+    // they are pinned: equal counts that both grew would otherwise pass. A
+    // warm check reads the pointers from the list the index keeps, so it
+    // follows no symlink and lists no directory.
+    assert_eq!(listed(5, link), [12, 0, 3]);
+    assert_eq!(listed(25, link), [12, 0, 3]);
 }
 
 #[test]
