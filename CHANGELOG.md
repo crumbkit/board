@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.2 (2026-12-19)
+
 - A warm run that finds nothing changed does less work. It reads the
   working tree's mount pointers from a list the index keeps, and reads a
   pointer file again only when its blob changed. It reads each mounted
