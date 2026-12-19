@@ -67,7 +67,7 @@ impl Repository {
         let mut bytes = Vec::new();
         if metadata.is_symlink() {
             let target = fs::read_link(&path).map_err(unreadable)?;
-            bytes = gix::path::into_bstr(target).to_vec();
+            bytes = super::bytes_of(&target).to_vec();
         } else {
             self.opened_one();
             fs::File::open(&path)
@@ -115,11 +115,11 @@ impl Repository {
         chains: &mut Chains<PathBuf>,
         relative: &Path,
     ) -> Result<(Working, bool), GitError> {
-        let link = chains.find(tree, &gix::path::into_bstr(relative))?;
+        let link = chains.find(tree, &super::bytes_of(relative))?;
         let path: PathBuf = match chains.follow(tree, link)? {
             None => return Ok((self.read_working(relative)?, false)),
             Some((End::File { at, .. }, _)) => (chains.names(at).into_iter())
-                .map(|name| gix::path::from_bstr(name.as_bstr()))
+                .map(|name| super::path_of(name.as_bstr()))
                 .collect(),
             Some((End::Directory(_), _)) => relative.into(),
             Some((End::Refused(code), target)) => {

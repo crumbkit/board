@@ -63,12 +63,12 @@ impl<T: Send> WorkingTree<'_, '_, T> {
             seen,
         } in unhashed
         {
-            let relative = directory.join(gix::path::from_bstr(name.as_bstr()));
+            let relative = directory.join(super::path_of(name.as_bstr()));
             if let Some((kind, stat)) = self.settled.get(&relative) {
                 settled.push((at, kind.clone(), *stat));
                 continue;
             }
-            let path = gix::path::into_bstr(&relative).to_str_lossy().into_owned();
+            let path = super::bytes_of(&relative).to_str_lossy().into_owned();
             jobs.push(Job {
                 at,
                 relative,
@@ -230,7 +230,7 @@ pub(super) fn hash_stream(
         gix::objs::Kind::Blob,
         stream,
         length,
-        &mut gix::features::progress::Discard,
+        &mut gix::progress::Discard,
         &AtomicBool::new(false),
     )
     .ok()?;

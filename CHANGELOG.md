@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Board uses gix 0.90, which fixes GHSA-q54r-jf2p-rfr2: before 0.90 a
+  repository that another user owns could turn off gix's checks for
+  `.git` spelled as HFS+ or NTFS open it, such as `.g\u{200c}it` or
+  `GIT~1`, through `core.protectHFS` and `core.protectNTFS` in its own
+  config. Board did not depend on those checks: a put refuses every such
+  spelling whatever the config says, and a sync's fetch runs git's object
+  check, which refuses a fetched tree that holds one. Tests now show both
+  with a config that turns the protections off.
+
 - A plugin call that asks `board.refs` many times, such as
   `projects.list`, builds the table of where each reference sits once,
   and reuses it until the call writes or the board moves. It used to build

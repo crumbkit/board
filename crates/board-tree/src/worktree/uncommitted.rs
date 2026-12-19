@@ -64,7 +64,7 @@ pub fn uncommitted(directory: &Path) -> Option<bool> {
         if entry.mode == Mode::COMMIT {
             continue;
         }
-        let file = workdir.join(gix::path::from_bstr(path));
+        let file = workdir.join(super::path_of(path));
         let Ok(metadata) = fs::symlink_metadata(&file) else {
             return Some(true);
         };
@@ -93,7 +93,7 @@ fn holds(
         let Ok(target) = fs::read_link(file) else {
             return false;
         };
-        let bytes = gix::path::into_bstr(target).into_owned();
+        let bytes = super::bytes_of(&target).into_owned();
         let length = u64::try_from(bytes.len()).expect("a link's target fits in u64");
         hash_stream(kind, &mut bytes.as_slice(), length)
     } else {
