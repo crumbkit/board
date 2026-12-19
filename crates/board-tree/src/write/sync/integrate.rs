@@ -484,25 +484,11 @@ impl Repository {
 }
 
 /// The best common ancestor of two commits, `None` when their histories
-/// share no commit. An error from gix, as a damaged history gives, is
-/// settled by walking both histories.
+/// share no commit. A history gix cannot walk is an error.
 pub(super) fn common_ancestor(
     git: &gix::Repository,
     one: gix::ObjectId,
     two: gix::ObjectId,
 ) -> Result<Option<gix::ObjectId>, Box<dyn std::error::Error + Send + Sync>> {
-    let error = match git.merge_base(one, two) {
-        Ok(id) => return Ok(id.map(gix::Id::detach)),
-        Err(error) => error,
-    };
-    let mut ancestors = std::collections::HashSet::new();
-    for info in git.rev_walk([one]).all()? {
-        ancestors.insert(info?.id);
-    }
-    for info in git.rev_walk([two]).all()? {
-        if ancestors.contains(&info?.id) {
-            return Err(error.into());
-        }
-    }
-    Ok(None)
+    Ok(git.merge_base(one, two)?.map(gix::Id::detach))
 }

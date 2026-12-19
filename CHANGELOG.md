@@ -6,10 +6,9 @@
   repository that another user owns could turn off gix's checks for
   `.git` spelled as HFS+ or NTFS open it, such as `.g\u{200c}it` or
   `GIT~1`, through `core.protectHFS` and `core.protectNTFS` in its own
-  config. Board did not depend on those checks: a put refuses every such
-  spelling whatever the config says, and a sync's fetch runs git's object
-  check, which refuses a fetched tree that holds one. Tests now show both
-  with a config that turns the protections off.
+  config. A put still refuses every such spelling whatever the config
+  says, and a test now shows this with a config that turns the
+  protections off.
 
 - A plugin call that asks `board.refs` many times, such as
   `projects.list`, builds the table of where each reference sits once,

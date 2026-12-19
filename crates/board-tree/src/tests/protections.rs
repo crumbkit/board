@@ -2,9 +2,7 @@
 //! writes out of git's directory. `core.protectHFS` and `core.protectNTFS`
 //! decide which spellings of `.git` gix refuses in a tree it builds, such
 //! as `.g\u{200c}it`, which HFS+ opens as `.git`, or `GIT~1`, NTFS's short
-//! name for it. A put checks every spelling whatever the config says, and a
-//! sync's fetch runs git's object check, which refuses a fetched tree that
-//! holds any of them.
+//! name for it. A put refuses every spelling whatever the config says.
 
 use std::time::Duration;
 
@@ -26,9 +24,9 @@ fn a_config_that_turns_path_protections_off_still_refuses_a_put_into_git() {
     let repository = scenario.repositories();
     for name in GIT_SPELLINGS {
         let mut snapshot = repository.snapshot().unwrap();
-        match snapshot.target(&path(&format!("/{name}/hooks/x")), false) {
+        match snapshot.target(&path(&format!("/{name}/x")), false) {
             Err(WriteError::InGit { file, .. }) => {
-                assert_eq!(file, format!("{name}/hooks/x.json"));
+                assert_eq!(file, format!("{name}/x.json"));
             }
             other => panic!("{name}: expected a refusal, got {other:?}"),
         }
@@ -54,22 +52,20 @@ fn a_config_that_turns_path_protections_off_still_refuses_a_fetched_tree_into_gi
                 &refused,
                 SyncError::Failed {
                     operation: "fetch",
+                    stderr,
                     ..
-                }
+                } if String::from_utf8_lossy(stderr).contains("hasDotgit")
             ),
             "{name}: {refused:?}"
         );
         assert_eq!(clone.head().unwrap().id, before, "{name}");
-        assert!(!clone.workdir().join(".git/hooks/x").exists(), "{name}");
-        assert!(
-            !clone.workdir().join(name).join("hooks/x").exists(),
-            "{name}"
-        );
+        assert!(!clone.workdir().join(".git/x").exists(), "{name}");
+        assert!(!clone.workdir().join(name).join("x").exists(), "{name}");
     }
 }
 
-/// Commits on `remote` a tree that holds `a.json` and the file `hooks/x`
-/// in a directory called `name`. The tree is written object by object,
+/// Commits on `remote` a tree that holds `a.json` and the file `x` in a
+/// directory called `name`. The tree is written object by object,
 /// since gix's tree editor refuses such a name.
 fn plant(remote: &Scenario, name: &str) {
     use gix::objs::tree::{Entry, EntryKind};
@@ -86,12 +82,7 @@ fn plant(remote: &Scenario, name: &str) {
         filename: filename.into(),
         oid,
     };
-    let hooks = tree(vec![entry(
-        EntryKind::BlobExecutable,
-        "x",
-        blob(b"planted\n"),
-    )]);
-    let directory = tree(vec![entry(EntryKind::Tree, "hooks", hooks)]);
+    let directory = tree(vec![entry(EntryKind::Blob, "x", blob(b"planted\n"))]);
     let root = tree(vec![
         entry(EntryKind::Tree, name, directory),
         entry(EntryKind::Blob, "a.json", blob(b"{}")),
