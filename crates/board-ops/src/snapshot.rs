@@ -17,12 +17,13 @@ use std::rc::Rc;
 
 use board_index::{Decided, Index, IndexError, Input, Resolved, Storage, View, Writer};
 use board_model::{
-    Change, Code, Digest, Kind, LogicalPath, ObjectId, REPO_TYPE, RecordType, Role, Source, Stat,
+    Change, Code, Digest, FieldHasher, Kind, LogicalPath, ObjectId, REPO_TYPE, RecordType, Role,
+    Source, Stat,
 };
 use board_tree::reads::Reads;
 use board_tree::{
-    Cache, Entry, Held, Listings, Mounted, Place, Probed, Repository, Scopes, Status, TreeRow,
-    TreeRows, in_scope,
+    Cache, Entry, Held, Listings, Mounted, Place, Probed, Repository, Scopes, TreeRow, TreeRows,
+    in_scope,
 };
 
 use crate::board::Board;
@@ -37,7 +38,7 @@ mod partial;
 
 use decide::{Decide, Decisions, Keys};
 pub(crate) use decide::{Referenced, read_type};
-use partial::{Again, Heads, REMOTES, Slotted};
+use partial::{Again, Heads, REMOTES, Slotted, listed};
 
 /// Every file each source's walk listed, sorted by path: the working tree
 /// first, then each mounted commit.
@@ -219,6 +220,9 @@ impl Board {
             (self.build, need.reads_kept()),
             scope,
         )?;
+        if let Some(scan) = mounts.listed {
+            writer.list(scan);
+        }
         drop(timed);
         let _timed = self.timed("snapshot.decide");
         // A scoped run decides the working tree only in part.
@@ -229,22 +233,23 @@ impl Board {
         let held = slotted.as_ref().is_some_and(Slotted::held);
         let mut decided = Decisions::default();
         let root = Source::WorkingTree;
-        let validating =
+        let (validating, kept) =
             if let Some(slotted) = slotted.as_ref().filter(|_| held && need.reads_kept()) {
                 unvalidated(&kept, &mut work);
                 decided.read_kept(writer, (&slotted.board, &slotted.slot), need)?;
                 writer.reach(&root, Some(&slotted.slot), None)?;
-                None
+                (None, Some(kept))
             } else {
-                Some(Validating::new(self.repository(), kept))
+                (Some(Validating::new(self.repository(), kept)), None)
             };
+        let mut listings = Some(listings);
         let scopes = &mounts.scopes;
         let walked_facts = mounts
             .sources
             .iter()
             .filter_map(|m| Some(&m.walked.as_ref()?.1));
         let plain = plain(std::iter::once(&facts).chain(walked_facts));
-        if let Some(mut validating) = validating {
+        if let Some((mut validating, listings)) = validating.zip(listings.take()) {
             let listed = (entries.as_slice(), &mut facts, listings, head);
             let read = (writer, &plain, scopes, &mounts.cycles);
             let slotted = (slotted.as_ref(), held);
@@ -274,6 +279,7 @@ impl Board {
         if writer.wrote()? {
             work.pruned = writer.prune_if_doubled()?;
         }
+        release((listings, facts, kept));
         work.decided = decided.decided;
         let report = CheckReport {
             entries: decided.checked,
@@ -300,14 +306,22 @@ impl Board {
     fn worktree_key(
         &self,
         mounts: &Mounts,
-        (entries, listings): (&[Entry], &Listings),
+        (entries, seen): (&[Entry], &[(PathBuf, bool)]),
         head: Option<ObjectId>,
     ) -> Option<(Digest, HashSet<board_tree::Crossing>)> {
-        let head = head.map_or_default(|tree| tree.to_string());
-        let listed = listed(entries);
-        let directories = seen_directories(listings);
-        let fields: [&[u8]; 3] = [head.as_bytes(), &listed, &directories];
-        mounts.worktree_key(self.build, self.repository(), &fields)
+        let fields = |fields: &mut FieldHasher| {
+            fields.field(head.as_ref().map_or(&[], ObjectId::as_bytes));
+            fields.field(&(entries.len() as u64).to_le_bytes());
+            for entry in entries {
+                listed(entry, fields);
+            }
+            fields.field(&(seen.len() as u64).to_le_bytes());
+            for (path, submodule) in seen {
+                fields.field(path.as_os_str().as_encoded_bytes());
+                fields.field(&[u8::from(*submodule)]);
+            }
+        };
+        mounts.worktree_key(self.build, self.repository(), fields)
     }
 
     /// Decides the working tree, and keeps its rows in the slot when they
@@ -625,49 +639,12 @@ fn keepable(whole: bool, rows: &[Resolved]) -> Keepable {
     }
 }
 
-/// Each directory and submodule `listings` saw, as the bytes of its path,
-/// whether it is a submodule, and a separator.
-fn seen_directories(listings: &Listings) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for (path, submodule) in listings.seen_directories() {
-        let path = path.as_os_str().as_encoded_bytes();
-        bytes.extend(path.len().to_le_bytes());
-        bytes.extend_from_slice(path);
-        bytes.push(u8::from(submodule));
-    }
-    bytes
-}
-
-/// Each entry as deciding it reads it, without its metadata, each field
-/// preceded by its length so that no two lists give the same bytes.
-fn listed(entries: &[Entry]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut field = |text: &str| {
-        bytes.extend(text.len().to_le_bytes());
-        bytes.extend_from_slice(text.as_bytes());
-    };
-    for entry in entries {
-        let Entry {
-            path,
-            logical,
-            blob,
-            status,
-            stat: _,
-            size,
-            link,
-        } = entry;
-        field(path);
-        field(logical.as_ref().map_or("", LogicalPath::as_str));
-        field(&blob.map_or_default(|blob| blob.to_string()));
-        field(match status {
-            Status::Ok => "",
-            Status::Degraded(code) => code.as_str(),
-        });
-        field(&size.map_or_default(|size| size.to_string()));
-        field(&link.as_ref().map_or_default(|link| link.blob.to_string()));
-        field(link.as_ref().map_or("", |link| link.target.as_str()));
-    }
-    bytes
+/// Drops `value` on a thread of its own, which the process does not wait
+/// for: freeing a walk's large maps is work no answer waits on, and at exit
+/// the operating system frees what is left. When no thread can be started,
+/// it is dropped here.
+fn release<T: Send + 'static>(value: T) {
+    let _ = std::thread::Builder::new().spawn(move || drop(value));
 }
 
 /// What the index holds about one source's entries, by physical path.

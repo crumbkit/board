@@ -1199,7 +1199,10 @@ fn the_walk_gives_the_same_entries_with_one_thread_and_with_eight() {
     let scenario = Scenario::new();
     for n in 0..30 {
         let text = format!("{{\"n\": {n}}}");
-        scenario.write(&format!("d{}/e{}/r{n}.json", n % 3, n % 4), Item::File(&text));
+        scenario.write(
+            &format!("d{}/e{}/r{n}.json", n % 3, n % 4),
+            Item::File(&text),
+        );
     }
     scenario
         .write("tasks/t.json", Item::File("{}"))
@@ -1213,9 +1216,18 @@ fn the_walk_gives_the_same_entries_with_one_thread_and_with_eight() {
     assert_eq!(one, eight);
     let coded = |path: &str| {
         let entry = one.0.iter().find(|entry| entry.path == path).unwrap();
-        (entry.logical.as_ref().map(ToString::to_string), entry.status)
+        (
+            entry.logical.as_ref().map(ToString::to_string),
+            entry.status,
+        )
     };
-    assert_eq!(coded("tasks/t/child.json").0.as_deref(), Some("/tasks/t/child"));
+    assert_eq!(
+        coded("tasks/t/child.json").0.as_deref(),
+        Some("/tasks/t/child")
+    );
     assert_eq!(coded("shadow/s").1, Status::Degraded(Code::PathShadowed));
-    assert_eq!(coded("odd/.json"), (None, Status::Degraded(Code::PathMalformed)));
+    assert_eq!(
+        coded("odd/.json"),
+        (None, Status::Degraded(Code::PathMalformed))
+    );
 }

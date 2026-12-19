@@ -92,6 +92,9 @@ alter, and the states of each.
     the files they include, and each config value that came from no file.
 - A file's stat is its size, times, inode, device and mode, or that it is
   absent.
+- A run reads each repository's own files once, however many pointers name
+  it, and reads each pinned commit's loose object once per pointer. It
+  keeps nothing of them for the next run.
 - When the index holds a probe under the stamp, the walk uses it and does
   not open the repository. Otherwise the walk opens the repository, finds
   the commit, and keeps a probe under the stamp.
