@@ -18,6 +18,7 @@ use super::help::{binary, build};
 use super::plugins::{RESULT, TASKS, answering, lacking_a_schema, shipping};
 use super::*;
 
+mod outcomes;
 mod starlark;
 
 /// Board's failures as crumbkit reads them: each error document, refused

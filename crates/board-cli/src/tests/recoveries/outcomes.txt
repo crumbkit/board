@@ -1,0 +1,851 @@
+board --personal check --json
+  exits 1
+  board::config::not_found: `<tmp>/crumbkit-test-<n>-recoveries/config/board/config.json` names no personal board
+
+board call --capability due --json
+  exits 1
+  board::plugin::ambiguous: capability due is offered by more than one enabled plugin: bad, chores, fails, huge, journal, missing, strict
+
+board call bad.due --json
+  exits 1
+  board::plugin::bad_output: plugin bad gave a bad answer: its stdout is not one strict JSON document: json does not parse: expected ident at line 1 column 2
+
+board call broken.due --json
+  exits 1
+  board::plugin::bad_manifest: plugin broken has a bad manifest: the manifest is not a plugin manifest: missing field `$type`
+
+board call chores.dew --json
+  exits 1
+  board::plugin::no_capability: plugin chores has no capability dew; it offers due
+
+board call chores.due --json
+  exits 1
+  board::plugin::bad_input: the input to capability due fails its schema at its root: [] is an array; give an object; smallest input: {}
+
+board call chores.due --json
+  exits 1
+  board::plugin::too_deep: this call is nested 8 deep, and calls nest at most 8 deep
+
+board call fails.due --json
+  exits 1
+  board::plugin::failed: plugin fails failed with exit 3 and no error document
+
+board call huge.due --json
+  exits 1
+  board::plugin::too_large: plugin huge wrote more stdout than its limit and was stopped
+
+board call journal.due --json
+  exits 1
+  board::plugin::not_enabled: plugin journal is installed but this board does not enable it
+
+board call journal.due --json
+  exits 1
+  board::plugin::schema_differs: the journal plugin ships journal/note/v1 at <tmp>/crumbkit-test-<n>-recoveries/data/board/plugins/journal/types/journal/note/v1.schema.json, and the board does not hold the same schema at .board/types/journal/note/v1.schema.json
+
+board call missing.due --json
+  exits 1
+  board::plugin::not_started: plugin missing cannot be run: No such file or directory (os error 2)
+
+board call nowhere.due --json
+  exits 1
+  board::plugin::not_installed: plugin nowhere is not installed
+
+board call plans.open --json
+  exits 1
+  board::plugin::duplicate: plugin plans is built into Board and also installed at <tmp>/crumbkit-test-<n>-recoveries/data/board/plugins/plans
+
+board check --json
+  exits 1
+  board::config::ambiguous: <tmp>/<dir> is in a repository that the known boards hold more than one mount or repo record for: <tmp>/<dir> at /lib, <tmp>/<dir> at /lib
+
+board check --json
+  exits 1
+  board::config::invalid: the board at "<tmp>/<dir>" has a .board/board.json that is not a valid board/config/v1: unknown field `x`, expected one of `$type`, `commit_on_put`, `plugins`, `store`, `min_board`, `types`, `refuse`
+
+board check --json
+  exits 1
+  board::config::not_found: no board at or above "<tmp>/<dir>": no .board/board.json at a repository root
+
+board check --json
+  exits 1
+  board::config::not_found: no board at or above "<tmp>/<dir>": no .board/board.json at a repository root
+
+board check --json
+  exits 1
+  board::config::not_found: no board at or above "<tmp>/<dir>": no git repository holds it
+
+board check /.board/types/lr/broken/v1.schema --json
+  exits 1
+  board::schema::invalid: 
+
+board check /.board/types/lr/sealed/v1.schema --json
+  exits 1
+  board::repo::unreadable: /.board/types/lr/sealed/v1.schema reaches a file that cannot be read
+
+board check /config/stray --json
+  exits 1
+  board::config::invalid: 
+
+board check /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board check /cycle/b --json
+  exits 1
+  board::resolve::cycle: /cycle/b returns to a board and path it already resolved through a pointer
+
+board check /frontmatter/parse.md --json
+  exits 1
+  board::frontmatter::parse: 
+
+board check /frontmatter/unsupported.md --json
+  exits 1
+  board::frontmatter::unsupported: 
+
+board check /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board check /json/conflict --json
+  exits 1
+  board::json::merge_conflict: 
+
+board check /json/duplicate --json
+  exits 1
+  board::json::duplicate_key: 
+
+board check /json/latin1 --json
+  exits 1
+  board::json::not_utf8: 
+
+board check /json/lossy --json
+  exits 1
+  board::json::lossy_number: 
+
+board check /json/parse --json
+  exits 1
+  board::json::parse: 
+
+board check /link/broken --json
+  exits 1
+  board::ref::dangling: the link at /link/broken points to /nowhere, which is missing
+
+board check /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board check /mount/commit --json
+  exits 1
+  board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold
+
+board check /mount/escape --json
+  exits 1
+  board::mount::invalid: /mount/escape reaches the invalid pointer "escape.json": pointer is invalid: logical path "/../outside" is malformed: it has a . or .. segment
+
+board check /mount/invalid --json
+  exits 1
+  board::mount::invalid: /mount/invalid reaches the invalid pointer "invalid.json": pointer is invalid: unknown field `extra`, expected one of `$type`, `path`, `repo`, `follow`, `commit`
+
+board check /mount/m/A --json
+  exits 1
+  board::path::case_collision: 
+
+board check /mount/m/a --json
+  exits 1
+  board::path::case_collision: 
+
+board check /mount/m/again --json
+  exits 1
+  board::mount::cycle: 
+
+board check /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board check /mount/remote --json
+  exits 1
+  board::mount::remote_unsupported: /mount/remote reaches the invalid pointer "remote.json": pointer repo "https://example.com/b.git" is remote, and only local repositories mount
+
+board check /mount/repo --json
+  exits 1
+  board::mount::repo_missing: /mount/repo mounts the repository "<tmp>/<dir>/nowhere", which cannot be opened
+
+board check /mount/unfollowed --json
+  exits 1
+  board::mount::commit_missing: /mount/unfollowed mounts commit 0101010101010101010101010101010101010101, which its repository does not hold
+
+board check /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board check /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board check /plugins/broken/plugin --json
+  exits 1
+  board::plugin::bad_manifest: 
+
+board check /record/bad-type --json
+  exits 1
+  board::record::bad_type: 
+
+board check /record/broken --json
+  exits 1
+  board::schema::invalid: 
+
+board check /record/invalid --json
+  exits 1
+  board::record::invalid: 
+
+board check /record/sealed --json
+  exits 1
+  board::repo::unreadable: 
+
+board check /record/unknown --json
+  exits 1
+  board::record::unknown_type: 
+
+board check /ref/dangling --json
+  exits 1
+  board::ref::dangling: 
+
+board check /ref/malformed --json
+  exits 1
+  board::ref::malformed: 
+
+board check /ref/through --json
+  exits 1
+  board::ref::through_mount: 
+
+board check /ref/unreadable --json
+  exits 1
+  board::ref::unreadable: 
+
+board check /ref/wrong --json
+  exits 1
+  board::ref::wrong_type: 
+
+board check /repo/nested --json
+  exits 1
+  board::repo::submodule: /repo/nested reaches a submodule, which is not descended
+
+board check /repos/a --json
+  exits 1
+  board::repo::duplicate_remote: 
+
+board check /repos/again --json
+  exits 1
+  board::repo::duplicate_remote: 
+
+board check /repositories/example-org/d --json
+  exits 1
+  board::repo::invalid: 
+
+board check /repositories/example-org/elsewhere --json
+  exits 1
+  board::repo::path_mismatch: 
+
+board check /symlink/dangling --json
+  exits 1
+  board::symlink::dangling: /symlink/dangling is a symlink to "nowhere.json", which names nothing
+
+board check /symlink/loop --json
+  exits 1
+  board::symlink::loop: /symlink/loop is a symlink to "loop.json", which loops or passes through more than 32 symlinks
+
+board check /symlink/outside --json
+  exits 1
+  board::symlink::outside: /symlink/outside is a symlink to "../../outside.json", which is absolute or leaves the repository
+
+board check /symlinked --json
+  exits 1
+  board::json::parse: 
+
+board chek --json
+  exits 2
+  board::cli::usage: unrecognized subcommand 'chek'; some similar subcommands exist: 'schemas', 'check'
+
+board foreign add /projects --into /vendor/tasks/t --json
+  exits 1
+  board::foreign::folder: the target /projects is a folder, which has no blob for a foreign ref to keep
+
+board foreign add /projects/p --into /vendor/tasks/t --json
+  exits 1
+  board::foreign::taken: /vendor/foreign/p-f02bbfae holds a foreign ref to board://acme/other/projects/p, not to board://~05h8xgjwbwbkphmq0aqfj1kzy6/projects/p
+
+board foreign add /projects/p --into /vendor/tasks/t --json
+  exits 1
+  board::foreign::unnamed_board: the board has no board id and its repository has no origin remote, so no URI names /projects/p
+
+board foreign add /projects/zz --into /vendor/tasks/t --json
+  exits 1
+  board::foreign::not_found: the target /projects/zz is not there
+
+board get --at 1111111111111111111111111111111111111111 /projects/p --json
+  exits 1
+  board::commit::not_found: 1111111111111111111111111111111111111111 names no commit in "<tmp>/<dir>"
+
+board get /.board/types/lr/sealed/v1.schema --json
+  exits 1
+  board::repo::unreadable: /.board/types/lr/sealed/v1.schema reaches a file that cannot be read
+
+board get /a/b/c/d --json
+  exits 1
+  board::path::not_found: nothing is at /a/b/c/d
+
+board get /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board get /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board get /cycle/b --json
+  exits 1
+  board::resolve::cycle: /cycle/b returns to a board and path it already resolved through a pointer
+
+board get /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board get /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board get /large --json
+  exits 1
+  board::json::too_large: /large cannot be read: board::json::too_large
+
+board get /link/broken --json
+  exits 1
+  board::ref::dangling: the link at /link/broken points to /nowhere, which is missing
+
+board get /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board get /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board get /mount/commit/x --json
+  exits 1
+  board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold
+
+board get /mount/escape --json
+  exits 1
+  board::mount::invalid: /mount/escape reaches the invalid pointer "escape.json": pointer is invalid: logical path "/../outside" is malformed: it has a . or .. segment
+
+board get /mount/invalid --json
+  exits 1
+  board::mount::invalid: /mount/invalid reaches the invalid pointer "invalid.json": pointer is invalid: unknown field `extra`, expected one of `$type`, `path`, `repo`, `follow`, `commit`
+
+board get /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board get /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board get /mount/remote --json
+  exits 1
+  board::mount::remote_unsupported: /mount/remote reaches the invalid pointer "remote.json": pointer repo "https://example.com/b.git" is remote, and only local repositories mount
+
+board get /nowhere --json
+  exits 1
+  board::path::not_found: nothing is at /nowhere
+
+board get /nowhere.json --json
+  exits 1
+  board::path::not_found: nothing is at /nowhere.json
+
+board get /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board get /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board get /projects /projects/p --json
+  exits 1
+  board::record::not_a_record: /projects is not a record
+
+board get /projects/p.json --json
+  exits 1
+  board::path::not_found: nothing is at /projects/p.json
+
+board get /repo/nested --json
+  exits 1
+  board::repo::submodule: /repo/nested reaches a submodule, which is not descended
+
+board get /symlink/dangling --json
+  exits 1
+  board::symlink::dangling: /symlink/dangling is a symlink to "nowhere.json", which names nothing
+
+board get /symlink/loop --json
+  exits 1
+  board::symlink::loop: /symlink/loop is a symlink to "loop.json", which loops or passes through more than 32 symlinks
+
+board get /symlink/outside --json
+  exits 1
+  board::symlink::outside: /symlink/outside is a symlink to "../../outside.json", which is absolute or leaves the repository
+
+board get /taks/t1 --json
+  exits 1
+  board::path::not_found: nothing is at /taks/t1
+
+board get board://acme --json
+  exits 1
+  board::uri::invalid: board://acme is not a board URI: it names no remote and path after board://
+
+board get board://acme/other-board/projects/p --json
+  exits 1
+  board::uri::not_found: no board read has the remote board://acme/other-board/projects/p names; the boards read have the origins acme/team-board
+
+board get board://acme/team-board/projects/p --json
+  exits 1
+  board::uri::ambiguous: board://acme/team-board/projects/p names a remote that more than one board has as its origin: <tmp>/<dir>, <tmp>/<dir>
+
+board get projects//p --json
+  exits 2
+  board::cli::usage: path "projects//p", read from /, is refused: it has an empty segment
+
+board init --json
+  exits 1
+  board::config::invalid: <tmp>/<dir> has a .board/board.json that is not a valid board/config/v1
+
+board init --json
+  exits 1
+  board::config::not_found: no git repository with a working tree holds <tmp>/<dir>; run `git init` there first
+
+board init --json
+  exits 1
+  board::put::failed: "<tmp>/<dir>/.board/board.json" could not be written
+
+board init --personal --json
+  exits 1
+  board::config::personal_elsewhere: `<tmp>/crumbkit-test-<n>-recoveries/config/board/config.json` names <tmp>/<dir> as the personal board, not <tmp>/<dir>
+
+board log /projects/nowhere --json
+  exits 1
+  board::path::not_found: nothing is at /projects/nowhere
+
+board ls --limit 0 --json
+  exits 2
+  board::cli::usage: invalid value '0' for '--limit <N>': --limit takes a whole number from 1 to 10000
+
+board ls /.board/types/lr/sealed/v1.schema --json
+  exits 1
+  board::repo::unreadable: /.board/types/lr/sealed/v1.schema reaches a file that cannot be read
+
+board ls /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board ls /cycle/b --json
+  exits 1
+  board::resolve::cycle: /cycle/b returns to a board and path it already resolved through a pointer
+
+board ls /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board ls /link/broken --json
+  exits 1
+  board::ref::dangling: the link at /link/broken points to /nowhere, which is missing
+
+board ls /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board ls /mount/commit --json
+  exits 1
+  board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold
+
+board ls /mount/escape --json
+  exits 1
+  board::mount::invalid: /mount/escape reaches the invalid pointer "escape.json": pointer is invalid: logical path "/../outside" is malformed: it has a . or .. segment
+
+board ls /mount/invalid --json
+  exits 1
+  board::mount::invalid: /mount/invalid reaches the invalid pointer "invalid.json": pointer is invalid: unknown field `extra`, expected one of `$type`, `path`, `repo`, `follow`, `commit`
+
+board ls /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board ls /mount/remote --json
+  exits 1
+  board::mount::remote_unsupported: /mount/remote reaches the invalid pointer "remote.json": pointer repo "https://example.com/b.git" is remote, and only local repositories mount
+
+board ls /mount/repo --json
+  exits 1
+  board::mount::repo_missing: /mount/repo mounts the repository "<tmp>/<dir>/nowhere", which cannot be opened
+
+board ls /mount/unfollowed --json
+  exits 1
+  board::mount::commit_missing: /mount/unfollowed mounts commit 0101010101010101010101010101010101010101, which its repository does not hold
+
+board ls /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board ls /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board ls /projects/p/x/y --json
+  exits 1
+  board::path::not_found: nothing is at /projects/p/x/y
+
+board ls /repo/nested --json
+  exits 1
+  board::repo::submodule: /repo/nested reaches a submodule, which is not descended
+
+board ls /symlink/dangling --json
+  exits 1
+  board::symlink::dangling: /symlink/dangling is a symlink to "nowhere.json", which names nothing
+
+board ls /symlink/loop --json
+  exits 1
+  board::symlink::loop: /symlink/loop is a symlink to "loop.json", which loops or passes through more than 32 symlinks
+
+board ls /symlink/outside --json
+  exits 1
+  board::symlink::outside: /symlink/outside is a symlink to "../../outside.json", which is absolute or leaves the repository
+
+board mount update /mount/unfollowed --json
+  exits 1
+  board::mount::follow_missing: the mount at /mount/unfollowed cannot be updated: board::mount::follow_missing
+
+board mount update /projects/zz --json
+  exits 1
+  board::path::not_found: /projects/zz cannot be written: nothing is at /projects/zz
+
+board plugin check --name absent --json
+  exits 1
+  board::plugin::code_missing: this board holds no plugin at /plugins/absent/plugin
+
+board plugin check --name broken --json
+  exits 1
+  board::plugin::code_invalid: /plugins/broken/main.star does not parse: Parse error: unexpected new line, expected expression
+
+board plugin enable tasks --json
+  exits 1
+  board::settings::from_plugin: plugin tasks may not run board plugin enable; only the owner may, outside a plugin
+
+board plugin list --json
+  exits 1
+  board::plugin::schema_missing: 
+
+board plugin run --name deep --capability go --json
+  exits 1
+  board::plugin::run_depth: the plugin wrote a value that nests more than 128 levels deep
+
+board plugin run --name failing --capability go --json
+  exits 1
+  board::plugin::run_failed: the plugin failed: fail: stopped (line 2)
+
+board plugin run --name heavy --capability go --json
+  exits 1
+  board::plugin::run_memory: the plugin used more than its 67108864 bytes of memory
+
+board plugin run --name looping --capability go --json
+  exits 1
+  board::plugin::run_deadline: the plugin ran past its deadline of 2000 ms
+
+board plugin run --name output --capability go --json
+  exits 1
+  board::plugin::run_output: the plugin returned 17825800 bytes of output, over its limit of 16777216 bytes
+
+board plugin run --name protecting --capability go --json
+  exits 1
+  board::plugin::protected: a plugin may not read or write /effects/pending/a: it never reaches .board/, /effects/ or /orders/ (line 2)
+
+board plugin run --name undeclared --capability go --json
+  exits 1
+  board::plugin::undeclared_write: undeclared writes only its plugin's own types and the types its record declares (none), and its own /plugins/undeclared/data/; /notes/n would hold a lr/note/v1 (line 2)
+
+board plugin run --name writing --capability go --json
+  exits 1
+  board::plugin::run_writes: the plugin queued more than its limit of 1000 writes
+
+board put --batch --json
+  exits 1
+  board::put::invalid: the batch is refused
+
+board put --batch --strict --bulk xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx --json
+  exits 1
+  board::put::bulk_reason: --bulk "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" is not a reason a trailer can hold: it must be one line of 1 to 80 characters
+
+board put --new --json
+  exits 1
+  board::put::folder_unfilled: lr/question/v1 files records under /projects/{project}/questions/, and no --var gives {project}
+
+board put --new --json
+  exits 1
+  board::put::no_folder: lr/project/v1 declares no folder, so `put --new` needs one
+
+board put --new --strict --var project=board --var=team=a --json
+  exits 1
+  board::put::var_unused: --var team names no placeholder of the folder /projects/{project}/questions/
+
+board put --new /projects --json
+  exits 1
+  board::put::not_a_folder: --new takes a folder, and /projects does not end in /
+
+board put --strict /notes/n.md --file --json
+  exits 1
+  board::put::nul: /notes/n.md cannot be written: its text holds NUL at byte offset 1
+
+board put --strict /projects/new --json
+  exits 1
+  board::json::parse: the record for /projects/new is refused: it is empty
+
+board put --strict /projects/new --json
+  exits 1
+  board::json::parse: the record for /projects/new is refused: json does not parse: EOF while parsing an object at line 1 column 1
+
+board put --strict /projects/new --json
+  exits 1
+  board::put::invalid: the record for /projects/new is refused: it has no $type
+
+board put --strict /projects/new --json
+  exits 1
+  board::record::unknown_type: the record for /projects/new is refused: no schema for lr/note/v1 at .board/types/lr/note/v1.schema.json
+
+board put --strict /projects/new --json
+  exits 1
+  board::schema::invalid: the record for /projects/new is refused: its schema at .board/types/lr/broken/v1.schema.json does not compile
+
+board put --strict /tasks/t --json
+  exits 1
+  board::record::invalid: the record for /tasks/t fails its schema at "/title": 5 is an integer; give a string; smallest input: {"$type":"lr/task/v1","title":"<title>"}
+
+board put --strict /tasks/t --json
+  exits 1
+  board::ref::malformed: the record for /tasks/t holds a reference at "/project": "projects/p" is not a logical path
+
+board put /.board/board --json
+  exits 1
+  board::config::board_id_changed: `.board/board.json` holds the board id 05h8xgjwbwbkphmq0aqfj1kzy6, and this write leaves it out; a board's id never changes, so nothing is written
+
+board put /.git/x --json
+  exits 1
+  board::path::malformed: /.git/x cannot be written: .git/x.json would be in git's own directory
+
+board put /cycle/a/new --json
+  exits 1
+  board::resolve::cycle: /cycle/a/new cannot be written: it returns to a board and path it already resolved through a pointer
+
+board put /links/gone/new --json
+  exits 1
+  board::ref::dangling: /links/gone/new cannot be written: the link at /links/gone points to /projects/none, which is missing
+
+board put /mount/m/new --json
+  exits 1
+  board::put::through_mount: /mount/m/new cannot be written: it is in the board mounted at /mount/m, whose repository has no working tree with a .board/board.json
+
+board put /projects/P --json
+  exits 1
+  board::path::case_collision: /projects/P cannot be written: it would differ only in case from another entry beside it
+
+board put /projects/l --json
+  exits 1
+  board::put::locked: git is in the middle of a merge; finish or abort it before a put commits
+
+board put /projects/p --expect none --json
+  exits 1
+  board::put::stale: /projects/p is not what --expect says: it holds 350ab0b8b289baeaf217fc2914e660f59ee25faf
+
+board put /projects/p --file --json
+  exits 1
+  board::put::not_a_file: /projects/p cannot hold a file: projects/p.json is read as a record
+
+board put /projects/q --expect 1111111111111111111111111111111111111111 --json
+  exits 1
+  board::put::stale: /projects/q is not what --expect says: it holds nothing
+
+board put /symlinked --json
+  exits 1
+  board::put::symlink: /symlinked cannot be written: symlinked.json is a symlink
+
+board put /vendor/projects/p --json
+  exits 1
+  board::mount::not_ancestor: /vendor/projects/p cannot be written: it is in the board mounted at /vendor, whose HEAD ab4fcffe3432719dea152b555b94c6e0cacca9b9 does not descend from the mount's commit e4f432550d56058908141f309c5b7589c3aecd8e
+
+board put /vendor/projects/p --json
+  exits 1
+  board::mount::stale: /vendor/projects/p cannot be written: it is in the board mounted at /vendor, whose projects/p.json has changed since the mount's commit
+
+board query "SELEC 1" --json
+  exits 1
+  board::query::invalid: the query cannot run: near "SELEC": syntax error in SELEC 1 at offset 0
+
+board query "SELECT * FROM entires" --json
+  exits 1
+  board::query::invalid: the query cannot run: no such table: entires
+
+board query "SELECT logcal" --json
+  exits 1
+  board::query::invalid: the query cannot run: no such column: logcal in SELECT logcal at offset 7
+
+board query "SELECT zeroblob(100000000)" --json
+  exits 1
+  board::output::over_budget: the query made a row longer than one run prints
+
+board query "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c) SELECT count(*) FROM c" --json
+  exits 1
+  board::query::timeout: the query ran longer than 1s
+
+board refs /.board/types/lr/sealed/v1.schema --json
+  exits 1
+  board::repo::unreadable: /.board/types/lr/sealed/v1.schema reaches a file that cannot be read
+
+board refs /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board refs /cycle/b --json
+  exits 1
+  board::resolve::cycle: /cycle/b returns to a board and path it already resolved through a pointer
+
+board refs /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board refs /link/broken --json
+  exits 1
+  board::ref::dangling: the link at /link/broken points to /nowhere, which is missing
+
+board refs /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board refs /mount/commit --json
+  exits 1
+  board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold
+
+board refs /mount/escape --json
+  exits 1
+  board::mount::invalid: /mount/escape reaches the invalid pointer "escape.json": pointer is invalid: logical path "/../outside" is malformed: it has a . or .. segment
+
+board refs /mount/invalid --json
+  exits 1
+  board::mount::invalid: /mount/invalid reaches the invalid pointer "invalid.json": pointer is invalid: unknown field `extra`, expected one of `$type`, `path`, `repo`, `follow`, `commit`
+
+board refs /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board refs /mount/remote --json
+  exits 1
+  board::mount::remote_unsupported: /mount/remote reaches the invalid pointer "remote.json": pointer repo "https://example.com/b.git" is remote, and only local repositories mount
+
+board refs /mount/repo --json
+  exits 1
+  board::mount::repo_missing: /mount/repo mounts the repository "<tmp>/<dir>/nowhere", which cannot be opened
+
+board refs /mount/unfollowed --json
+  exits 1
+  board::mount::commit_missing: /mount/unfollowed mounts commit 0101010101010101010101010101010101010101, which its repository does not hold
+
+board refs /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board refs /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board refs /repo/nested --json
+  exits 1
+  board::repo::submodule: /repo/nested reaches a submodule, which is not descended
+
+board refs /symlink/dangling --json
+  exits 1
+  board::symlink::dangling: /symlink/dangling is a symlink to "nowhere.json", which names nothing
+
+board refs /symlink/loop --json
+  exits 1
+  board::symlink::loop: /symlink/loop is a symlink to "loop.json", which loops or passes through more than 32 symlinks
+
+board refs /symlink/outside --json
+  exits 1
+  board::symlink::outside: /symlink/outside is a symlink to "../../outside.json", which is absolute or leaves the repository
+
+board refs /taks/t1 --json
+  exits 1
+  board::path::not_found: nothing is at /taks/t1
+
+board repo add --from . --json
+  exits 1
+  board::mount::no_remote: <tmp>/<dir>/. has no origin remote: error: No such remote 'origin'
+
+board repo add /srv/git/app.git --json
+  exits 1
+  board::repo::local_remote: the remote /srv/git/app.git is a local path, which names no repository outside this machine
+
+board repo add gitlab.com/group/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --json
+  exits 1
+  board::repo::too_long: the remote gitlab.com/group/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa gives the path segment aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, of 251 bytes, over 250
+
+board rm /projects --json
+  exits 1
+  board::rm::directory: /projects cannot be removed: it is a directory
+
+board rm /projects/p --json
+  exits 1
+  board::rm::referenced: rm removed nothing: /projects/p is named by 3 records it does not remove: /record/ok at /project, /record/ok.md at /project, /ref/local at /see
+
+board rm board://acme/team-board/projects/zz --ignore-unmatch --json
+  exits 1
+  board::uri::read_only: rm writes, and board://acme/team-board/projects/zz is a URI, which Board only reads
+
+board skills install --dir file --json
+  exits 1
+  board::skills::write_failed: cannot read <tmp>/<dir>/file: Not a directory (os error 20)
+
+board skills install --dir skills --json
+  exits 1
+  board::skills::not_board: skills holds workflow without a .board-skill file, so install will not replace it
+
+board sync --json
+  exits 1
+  board::sync::edited: projects/p.json is edited here and changed on the remote
+
+board sync --json
+  exits 1
+  board::sync::failed: git could not fetch origin (exit status: 128)
+
+board sync --json
+  exits 1
+  board::sync::gave_up: the remote refused the push 3 times, the last time with [remote rejected] (pre-receive hook declined)
+
+board sync --json
+  exits 1
+  board::sync::merging: a git merge is in progress in this clone
+
+board sync --json
+  exits 1
+  board::sync::no_remote: main follows no remote branch
+
+board sync --json
+  exits 1
+  board::sync::rewound: origin/main is at fae36422d77e48f31eaaa1d1fd3b002dc6c35712, which does not contain a521053b4951ce87a4d658b8cc6a623e986dd6db, the commit this clone fetched last time
+
+board sync --json
+  exits 1
+  board::sync::shallow: this clone is shallow, so the history a merge needs may be missing
+
+board sync --no-push --json
+  exits 1
+  board::sync::no_branch: origin has no branch main yet, and a sync without push (`--no-push`) does not create it
+
+board tk due --json
+  exits 1
+  board::plugin::alias_conflict: the alias tk is declared by both the chores and todo plugins, which the board enables
