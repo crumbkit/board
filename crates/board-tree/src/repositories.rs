@@ -28,6 +28,9 @@ pub struct Repositories {
     open: Mutex<HashMap<PathBuf, Opened>>,
     /// How many repositories the cache has opened from disk.
     opened: AtomicUsize,
+    /// How many times a walk through mounts stamped a mounted repository's
+    /// files ([`Repositories::stamped`]).
+    stamped: AtomicUsize,
     /// The working tree's mount pointer read at another commit for this
     /// run: see [`Repositories::read_at`].
     checkout: Option<Checkout>,
@@ -117,6 +120,7 @@ impl Repositories {
             home,
             open: Mutex::new(open),
             opened: AtomicUsize::new(0),
+            stamped: AtomicUsize::new(0),
             checkout: None,
             gate: None,
         })
@@ -204,6 +208,17 @@ impl Repositories {
     /// made, not counting the board's own. Work-count tests assert it.
     pub fn opened(&self) -> usize {
         self.opened.load(Ordering::Relaxed)
+    }
+
+    /// How many times a walk through mounts stamped a mounted repository's
+    /// `.git`, git directory and config files, to look up its probe.
+    pub fn stamped(&self) -> usize {
+        self.stamped.load(Ordering::Relaxed)
+    }
+
+    /// Counts one stamp of a mounted repository's files.
+    pub(crate) fn count_stamp(&self) {
+        self.stamped.fetch_add(1, Ordering::Relaxed);
     }
 
     /// The repository `board` is in.

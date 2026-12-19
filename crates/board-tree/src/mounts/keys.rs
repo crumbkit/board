@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use board_model::{Code, Digest, ObjectId, Source};
+use board_model::{Code, Digest, FieldHasher, ObjectId, Source};
 
 use super::{Cache, Crossing, Held, Reached, held, read_mounts, walk};
 use crate::git::Repository;
@@ -25,6 +25,19 @@ pub(super) struct Probe {
 /// The key of the pointers the tree `root` holds, as `build` lists them.
 pub(super) fn scan(build: &str, root: ObjectId) -> Digest {
     hashed(&[b"pointers", build.as_bytes(), root.to_string().as_bytes()])
+}
+
+/// The key of the working tree's pointers `held`, as `build` lists them:
+/// each one's physical path, logical path and blob.
+fn worktree_scan(build: &str, held: &[Held]) -> Digest {
+    let mut fields = FieldHasher::default();
+    fields.field(b"worktree pointers").field(build.as_bytes());
+    for held in held {
+        let logical = held.logical.as_str().as_bytes();
+        fields.field(held.path.as_bytes()).field(logical);
+        fields.field(held.blob.as_bytes());
+    }
+    fields.digest()
 }
 
 /// The key a source's decision or pointer list, keyed `key`, is kept under
@@ -53,6 +66,31 @@ pub(super) struct Listing<F> {
 }
 
 impl Repositories {
+    /// The working tree's pointers `held`, each with the mount it holds:
+    /// from the list `cache` keeps under the key of their paths and blobs,
+    /// or else read from their files. A list is kept only when every file
+    /// still held the blob the walk saw, and with an empty `build` nothing
+    /// is kept. Returns the list's key when the cache keeps it.
+    pub(super) fn worktree_listing<C: Cache>(
+        &self,
+        cache: &mut C,
+        (build, keeping): (&str, bool),
+        mut held: Vec<Held>,
+    ) -> Result<(Vec<Held>, Option<Digest>), C::Error> {
+        let scan = keeping.then(|| worktree_scan(build, &held));
+        if let Some(scan) = scan
+            && let Some(kept) = cache.pointers(&scan)
+        {
+            return Ok((kept, Some(scan)));
+        }
+        let (unread, changed) = read_mounts(self.root(), &Source::WorkingTree, &mut held);
+        let scan = scan.filter(|_| !unread && !changed);
+        if let Some(scan) = scan {
+            cache.put_pointers(&scan, &held)?;
+        }
+        Ok((held, scan))
+    }
+
     /// The pointers in the source `commit`, whose tree is `root`, of the
     /// repository at `repository`, from the list `cache` keeps for it, or
     /// else by walking it, keeping the list it found when nothing failed to
@@ -90,7 +128,7 @@ impl Repositories {
         let opened = self.open_at(repository)?;
         let (entries, facts, absent) = walk(&opened, commit, root, cache)?;
         let mut held = held(&entries, &|path| C::is_pointer(&facts, path));
-        let unread = read_mounts(&opened, &Source::Commit(commit), &mut held);
+        let (unread, _) = read_mounts(&opened, &Source::Commit(commit), &mut held);
         let objects = objects.filter(|_| absent);
         let key = if C::complete(&facts, &entries) {
             Some(scan)
@@ -191,27 +229,31 @@ impl<F> Reached<F> {
     }
 
     /// The key of the working tree's decision, when deciding it reads only
-    /// what the key holds: `build`, the code that decides, then `fields`,
-    /// what the caller knows it reads, then what each of the working tree's
-    /// mounts names and reaches, as a mounted source's key holds it. Also
-    /// each mount its decision may cross because the key holds its probe.
-    /// `None` as for a mounted source, or when `build` is empty.
+    /// what the key holds: `build`, the code that decides, then the fields
+    /// `fields` gives, what the caller knows it reads, then what each of
+    /// the working tree's mounts names and reaches, as a mounted source's
+    /// key holds it. Also each mount its decision may cross because the key
+    /// holds its probe. `None` as for a mounted source, or when `build` is
+    /// empty.
     pub fn worktree_key(
         &self,
         build: &str,
         root: &Repository,
-        fields: &[&[u8]],
+        fields: impl FnOnce(&mut FieldHasher),
     ) -> Option<(Digest, HashSet<Crossing>)> {
         if build.is_empty() {
             return None;
         }
-        let mut closures = HashMap::new();
-        let mut all: Vec<Vec<u8>> = vec![b"worktree".to_vec(), build.as_bytes().to_vec()];
-        all.push(root.path().as_os_str().as_encoded_bytes().to_vec());
-        all.extend(fields.iter().map(|field| field.to_vec()));
-        all.extend(self.probed(&Source::WorkingTree, &mut closures)?);
+        let probed = self.probed(&Source::WorkingTree, &mut HashMap::new())?;
+        let mut all = FieldHasher::default();
+        all.field(b"worktree").field(build.as_bytes());
+        all.field(root.path().as_os_str().as_encoded_bytes());
+        fields(&mut all);
+        for field in &probed {
+            all.field(field);
+        }
         let start = (Source::WorkingTree, root.path().to_path_buf());
-        Some((hashed(&all), self.crossings_from(start)))
+        Some((all.digest(), self.crossings_from(start)))
     }
 
     /// What deciding the source of `commit` reads, hashed: its root tree,
@@ -325,13 +367,11 @@ impl<F> Reached<F> {
 /// The digest of `fields`, each preceded by its length so that no two
 /// lists of fields give the same bytes.
 pub(super) fn hashed<T: AsRef<[u8]>>(fields: &[T]) -> Digest {
-    let mut bytes = Vec::new();
+    let mut hasher = FieldHasher::default();
     for field in fields {
-        let field = field.as_ref();
-        bytes.extend(field.len().to_le_bytes());
-        bytes.extend_from_slice(field);
+        hasher.field(field.as_ref());
     }
-    Digest::of(&bytes)
+    hasher.digest()
 }
 
 #[cfg(test)]
