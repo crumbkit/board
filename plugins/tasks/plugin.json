@@ -4,7 +4,7 @@
   "former_names": [
     "notes"
   ],
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Checks for an open task that covers a bug or feature, then claims and closes it. Use it before that work, to add a task, or when the person asks to sweep or go through their tasks or to-do list.",
   "metadata": {
     "area": "planning"
@@ -411,6 +411,208 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/SweptTask"
+                },
+                "description": "At most 100."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "tasks",
+              "total"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "dated",
+      "description": "List the open tasks that today brings, by the person's local date: those whose defer ended after --since and on or before today, those due today and those overdue, from the repos the caller's remote chooses, at the commits their mounts pin. A task is listed once, in the first of overdue, due_today and came_back that holds it.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Which tasks to list.",
+        "properties": {
+          "since": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "The date, YYYY-MM-DD, after which a defer that ended counts as come back, such as the day this was last read; yesterday when left out, so only today's are listed. A date after today, or one that is not a real date such as 2026-02-30, is refused."
+          },
+          "repo": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "One repo's tasks: / for the board's own tree, or a notes repo's mount path such as /repos/notes-personal; the caller's git remote chooses the repos when left out."
+          },
+          "remote": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A git remote, or owner/name, to choose the repos by in place of the origin of the directory board was started in."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Each section holds at most 100 tasks, by repo and title, and `total` counts them all.",
+        "properties": {
+          "came_back": {
+            "$ref": "#/$defs/Section",
+            "description": "Not due by today, with a defer that ended after --since and on or before today. A horizon ends its days after `reviewed`, and a moment on the person's local date of it."
+          },
+          "due_today": {
+            "$ref": "#/$defs/Section",
+            "description": "Due today, also while a defer hides it."
+          },
+          "overdue": {
+            "$ref": "#/$defs/Section",
+            "description": "Due before today, also while a defer hides it."
+          },
+          "unreadable": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The tasks of the repos read that are in no section, because Board or this plugin cannot read them, such as one whose due is not a date. At most 20 are named, and `board check <path>` says what is wrong.",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "A task that cannot be read.",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "format": "board-path",
+                      "pattern": "^/"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Board's code, or tasks::task::not_task when Board reads it and a field holds what this plugin cannot read."
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "code"
+                  ]
+                },
+                "description": "The first of them."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "tasks",
+              "total"
+            ]
+          },
+          "unreadable_repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "A mount that Board cannot read.",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "Board's code for the mount."
+                },
+                "help": {
+                  "type": "string",
+                  "description": "The command that makes it readable."
+                }
+              },
+              "required": [
+                "repo",
+                "code",
+                "help"
+              ]
+            },
+            "description": "The notes repos that Board cannot read now, whose tasks are missing here: each mount whose clone lacks the commit it names, until `tasks.sync` fetches it, and each without a clone on this computer, which may be a notes repo."
+          }
+        },
+        "required": [
+          "came_back",
+          "due_today",
+          "overdue",
+          "unreadable",
+          "unreadable_repos"
+        ],
+        "$defs": {
+          "DatedTask": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "An open task.",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "path": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "title": {
+                "type": "string"
+              },
+              "due": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "defer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "context": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "description": "The records it belongs to, as paths in this board; one outside its repo is a foreign ref."
+              }
+            },
+            "required": [
+              "repo",
+              "path",
+              "title",
+              "due",
+              "defer",
+              "context"
+            ]
+          },
+          "Section": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Some tasks, and how many there are.",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/DatedTask"
                 },
                 "description": "At most 100."
               },

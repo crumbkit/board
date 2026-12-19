@@ -12,6 +12,7 @@ mod added;
 mod available;
 mod context;
 mod credential;
+mod dated;
 mod dates;
 mod edit;
 mod lines;
@@ -424,6 +425,7 @@ fn board_lists_tasks_as_built_in_enabled_and_working_and_enabling_wrote_the_sche
     let listed = rows.iter().find(|row| row["name"] == "tasks").unwrap();
     let offers = json!([
         "available",
+        "dated",
         "next",
         "tree",
         "add",

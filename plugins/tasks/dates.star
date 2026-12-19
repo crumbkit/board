@@ -42,6 +42,22 @@ def deferred(body, clock):
         return clock["today"] < defer
     return time.moment(clock["now"]) < time.moment(defer)
 
+def ends(body, clock = None):
+    """The date the `defer` of the task `body` ends, or None without one: a
+    horizon counts from `reviewed` and never ends without it, and a moment
+    ends on the person's date of it by `clock`, or on its date part
+    without."""
+    defer = body.get("defer")
+    if defer == None:
+        return None
+    if defer in HORIZONS:
+        reviewed = body.get("reviewed")
+        return plus(reviewed, HORIZONS[defer]) if reviewed != None else None
+    if len(defer) == 10 or clock == None:
+        return defer[:10]
+    hours, _, minutes = (clock["day_start"] or "00:00").partition(":")
+    return time.date(time.moment(defer) + clock["utc_offset"] - int(hours) * 3600 - int(minutes) * 60)
+
 def opened(hour, clock):
     """Whether `hour` of the person's day has come; an hour before the day
     starts is one after midnight."""
@@ -90,12 +106,7 @@ def comes_back(body, today):
     `today`. It counts from the date its `defer` ends, so a missed
     occurrence comes back, or from today without one; an `ephemeral` task
     never counts from a day before today."""
-    defer = body.get("defer") or ""
-    if defer in HORIZONS:
-        reviewed = body.get("reviewed")
-        ended = plus(reviewed, HORIZONS[defer]) if reviewed != None else today
-    else:
-        ended = defer[:10] if defer else today
+    ended = ends(body) or today
     if body.get("ephemeral") == True:
         ended = max(ended, today)
     return following(body["repeat"], ended)
