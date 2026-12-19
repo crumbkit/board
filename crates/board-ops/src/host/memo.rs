@@ -41,7 +41,7 @@ use board_model::{LogicalPath, ObjectId};
 
 use crate::Board;
 use crate::query::{INNER_QUERY_TIME, QueryError, QueryReport, retried};
-use crate::refs::{Absent, RefsError, RefsReport};
+use crate::refs::{Absent, Lookup, RefsError, RefsReport};
 use crate::snapshot::Snapshot;
 
 /// A View snapshot's views, and why its index is in memory when it is.
@@ -55,7 +55,9 @@ pub(crate) struct Memo(RefCell<Kept>);
 struct Kept {
     head: Head,
     view: Option<Viewed>,
-    report: Option<Snapshot>,
+    /// The Report snapshot, with the Lookup built from it, so each `refs`
+    /// answers through one Lookup until the snapshot is dropped.
+    report: Option<(Snapshot, Lookup)>,
     /// The HEAD read before a process or read-only process plugin ran;
     /// the next read drops both snapshots if HEAD is no longer it.
     doubt: Option<Head>,
@@ -139,7 +141,8 @@ impl Memo {
     }
 
     /// Answers `paths` as [`Board::refs`] does, through the kept Report
-    /// snapshot, taken when the first path that resolves needs it.
+    /// snapshot and its Lookup, both taken when the first path that
+    /// resolves needs them.
     pub(crate) fn refs(
         &self,
         board: &Board,
