@@ -27,6 +27,7 @@ fn run_with(
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home)
         .env("XDG_CACHE_HOME", home)
+        .env("XDG_STATE_HOME", home)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .stdin(if input.is_some() {
             Stdio::piped()

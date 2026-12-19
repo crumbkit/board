@@ -52,6 +52,13 @@ impl Fixture {
                 cache: Some(self.cache.path().join("xdg").into_os_string()),
                 config: Some(self.cache.path().join("config").into_os_string()),
                 binary: Some(super::super::help::binary().into()),
+                // The Board the lint runs writes its usage log in the cache.
+                inherited: [(
+                    OsString::from("XDG_STATE_HOME"),
+                    self.cache.path().join("state").into_os_string(),
+                )]
+                .into_iter()
+                .collect(),
                 ..board_plugin::Environment::default()
             },
             terminal: false,

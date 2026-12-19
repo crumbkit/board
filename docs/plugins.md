@@ -261,7 +261,10 @@ Then Board:
    plugin's when Board runs inside one) and `BOARD_BIN`, the Board nested
    calls run; `PATH`, `HOME`, `LANG`, `TZ`,
    `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `BOARD_TIMINGS`,
-   `BOARD_CALLER_DIR` and `BOARD_DAY_START` when set; `BOARD_CHECK`, set
+   `BOARD_CALLER_DIR`, `BOARD_DAY_START`, `XDG_STATE_HOME`, `TRACEPARENT`,
+   `TRACESTATE` and `CRUMBKIT_USAGE_LOG` when set, the last four so that a
+   Board the plugin runs writes to the same usage log
+   ([architecture/usage-log.md](architecture/usage-log.md)); `BOARD_CHECK`, set
    to `1`, in a call that `board check` makes (Checks, above); and those its
    capability's `env` names;
 4. writes one request to the plugin's stdin:

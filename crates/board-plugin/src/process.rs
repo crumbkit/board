@@ -31,6 +31,27 @@ pub fn clean_up_on_signals(cleanup: fn()) -> io::Result<()> {
     forward_signals()
 }
 
+/// Starts this run's usage log (docs/architecture/usage-log.md) and returns
+/// the guard that writes its line when it drops. The line's writer is the
+/// first clean-up of the thread that forwards signals, which starts here,
+/// so a run that SIGINT, SIGTERM or SIGHUP ends writes its line marked
+/// interrupted, whether or not a child runs. A thread that cannot start
+/// leaves the line to the guard, which writes it when the run ends. With
+/// the log off, nothing starts.
+#[cfg(unix)]
+pub fn start_usage_log() -> crumbkit_usage::Log {
+    crumbkit_usage::start_under(|write| {
+        let _ = clean_up_on_signals(write);
+    })
+}
+
+/// Starts this run's usage log, whose own thread writes the line when a
+/// signal ends the run.
+#[cfg(not(unix))]
+pub fn start_usage_log() -> crumbkit_usage::Log {
+    crumbkit_usage::start()
+}
+
 /// Starts the thread that forwards SIGINT, SIGTERM and SIGHUP to every
 /// child group, if it has not started.
 #[cfg(unix)]

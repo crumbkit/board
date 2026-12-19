@@ -37,6 +37,7 @@ fn put(root: &Path, input: &str) -> Child {
         .args(["put", "/note"])
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join(".git"))
+        .env("XDG_STATE_HOME", root.join(".git"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

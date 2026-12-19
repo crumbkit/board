@@ -36,6 +36,21 @@
   so the index sorts only that many. A search for a word that most entries
   hold, such as `plan`, takes about 6% less time. Results and their order
   are unchanged.
+- Every run of `board` appends one line to a usage log at
+  `~/.local/state/board/usage.jsonl` (under `$XDG_STATE_HOME/board/` when
+  that is set), as other tools built with crumbkit do. A line holds the
+  command's name, the names of the flags typed, the exit code and failure
+  code, the time taken, the bytes written to stdout, who called it, and
+  keyed hashes of the session and the arguments. It never holds an
+  argument's value, a path, a record's content, query text or stdin. Only
+  the user's account can read the file, it keeps at most about 10 MB, and
+  deleting it is safe. Setting `CRUMBKIT_USAGE_LOG=off` turns it off.
+  `board call plans.waiting` and `board plans waiting` both record
+  `call plans.waiting`, the second marked `"alias": true`. A Board that a
+  process plugin runs writes its own line, which names the outer run as its
+  `parent`. Process plugins now also see `XDG_STATE_HOME`, `TRACEPARENT`,
+  `TRACESTATE` and `CRUMBKIT_USAGE_LOG` when they are set, and a
+  capability's `env` may no longer name them.
 
 ## 0.3.5 (2026-12-21)
 

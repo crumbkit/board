@@ -40,6 +40,7 @@ fn sync(clone: &Scenario, cache: &Path) -> Child {
         .arg("sync")
         .current_dir(clone.workdir())
         .env("XDG_CACHE_HOME", cache)
+        .env("XDG_STATE_HOME", cache)
         .env("XDG_CONFIG_HOME", cache.join("config"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

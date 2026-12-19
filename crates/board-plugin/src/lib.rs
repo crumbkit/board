@@ -25,7 +25,7 @@ pub use crate::manifest::{
     MANIFEST_TYPE, Manifest, ManifestError, MetaFilter, MetaFilterError, ProgramName, Programs,
     Runs, Side, VariableName, VariableNameError, Version, VersionError, WRITES,
 };
-#[cfg(unix)]
-pub use crate::process::clean_up_on_signals;
 pub use crate::process::{Limits, Spawned};
+#[cfg(unix)]
+pub use crate::process::{clean_up_on_signals, start_usage_log};
 pub use crate::protocol::{BadOutput, CALL_RESULT_TYPE, CALL_TYPE, ERROR_TYPE, PluginFailure};

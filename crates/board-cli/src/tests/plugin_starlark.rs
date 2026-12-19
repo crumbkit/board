@@ -355,6 +355,9 @@ impl Programs {
         ] {
             inherited.or_insert(name, value.into());
         }
+        // A Board the plugin runs writes its usage log here, never in the
+        // developer's state directory.
+        inherited.or_insert("XDG_STATE_HOME", cache.as_os_str().to_owned());
         let binary = if self.real_board {
             super::help::binary().into()
         } else {
