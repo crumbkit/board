@@ -13,9 +13,11 @@ use rusqlite::{OptionalExtension, params};
 use crate::open::IndexError;
 use crate::store::{BlobFact, Writer, fact};
 
+mod chunks;
+
 /// One working-tree entry as the last refresh saw it.
 #[derive(Debug, PartialEq, Eq)]
-struct WorktreeRow {
+pub(crate) struct WorktreeRow {
     /// Where its path is in [`Worktree::paths`].
     path: Range<usize>,
     logical: Logical,
@@ -25,6 +27,9 @@ struct WorktreeRow {
     blob: Option<ObjectId>,
     stat: Option<Stat>,
 }
+
+/// Stored rows, with their paths one after another.
+pub(crate) type Rows = (String, Vec<WorktreeRow>);
 
 /// A row's logical path as stored.
 #[derive(Debug, PartialEq, Eq)]
@@ -60,6 +65,10 @@ pub struct Worktree {
     refreshed_ns: Option<i64>,
     started_ns: i64,
     hashed: usize,
+    /// Each stored chunk's first path, in order.
+    chunks: Vec<String>,
+    /// Whether the chunks were a cache miss, so a sync packs every row.
+    repack: bool,
 }
 
 /// The fact the index holds for each blob of the working tree's stored
@@ -255,23 +264,14 @@ impl Writer {
             .prepare_cached("SELECT value FROM main.state WHERE key = 'refreshed_ns'")?
             .query_row([], |row| row.get(0))
             .optional()?;
-        let mut statement = self.connection().prepare_cached(
-            "SELECT path, logical, code, blob, size, modified_ns, changed_ns, inode, mode
-             FROM main.worktree ORDER BY path",
-        )?;
-        let (mut paths, mut rows) = (String::new(), Vec::new());
-        let mut wanted: Vec<(ObjectId, Role)> = Vec::new();
-        let mut query = statement.query([])?;
-        while let Some(row) = query.next()? {
-            let path = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-            let stored = worktree_row(row, paths.len()..paths.len() + path.len(), path)?;
-            if let (Some(blob), Some(role)) = (stored.blob, Role::of(path)) {
-                wanted.push((blob, role));
-            }
-            paths.push_str(path);
-            rows.push(stored);
-        }
-        drop(query);
+        let ((paths, rows), chunks, repack) = if let Some((rows, chunks)) = self.packed()? {
+            (rows, chunks, false)
+        } else {
+            (self.table_rows()?, Vec::new(), true)
+        };
+        let mut wanted: Vec<(ObjectId, Role)> = (rows.iter())
+            .filter_map(|row| Some((row.blob?, Role::of(&paths[row.path.clone()])?)))
+            .collect();
         wanted.sort_unstable_by(|(blob, role), (other, other_role)| {
             order_role((blob, *role), (other, *other_role))
         });
@@ -290,7 +290,63 @@ impl Writer {
                     i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
                 }),
             hashed: 0,
+            chunks,
+            repack,
         })
+    }
+
+    /// The rows the chunks hold, with their paths and each chunk's first
+    /// path, or `None` when a chunk does not decode, the rows are out of
+    /// order, or they number other than the count the last sync stored.
+    fn packed(&self) -> Result<Option<(Rows, Vec<String>)>, IndexError> {
+        let count: usize = self
+            .connection()
+            .prepare_cached("SELECT value FROM main.state WHERE key = 'worktree_rows'")?
+            .query_row([], |row| row.get::<_, String>(0))
+            .optional()?
+            .map_or(Some(0), |count| count.parse().ok())
+            .unwrap_or(usize::MAX);
+        let mut statement = self
+            .connection()
+            .prepare_cached("SELECT first, rows FROM main.worktree_chunks ORDER BY first")?;
+        let (mut paths, mut rows, mut chunks) = (String::new(), Vec::new(), Vec::new());
+        let mut query = statement.query([])?;
+        while let Some(row) = query.next()? {
+            let first = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+            let chunk = row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?;
+            if chunks::decode(chunk, &mut paths, &mut rows).is_none() {
+                return Ok(None);
+            }
+            chunks.push(first.to_owned());
+        }
+        Ok((rows.len() == count).then_some(((paths, rows), chunks)))
+    }
+
+    /// The rows the `worktree` table holds, with their paths.
+    pub(crate) fn table_rows(&self) -> Result<Rows, IndexError> {
+        let mut statement = self.connection().prepare_cached(
+            "SELECT path, logical, code, blob, size, modified_ns, changed_ns, inode, mode
+             FROM main.worktree ORDER BY path",
+        )?;
+        let (mut paths, mut rows) = (String::new(), Vec::new());
+        let mut query = statement.query([])?;
+        while let Some(row) = query.next()? {
+            let path = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+            rows.push(worktree_row(
+                row,
+                paths.len()..paths.len() + path.len(),
+                path,
+            )?);
+            paths.push_str(path);
+        }
+        Ok((paths, rows))
+    }
+
+    /// The rows the chunks hold, with their paths, as [`Writer::table_rows`]
+    /// gives the table's, or `None` on a cache miss.
+    #[cfg(test)]
+    pub(crate) fn packed_rows(&self) -> Result<Option<Rows>, IndexError> {
+        Ok(self.packed()?.map(|(rows, _)| rows))
     }
 
     /// The fact of each blob and role in `wanted`, which is in the index's
@@ -380,11 +436,31 @@ impl Writer {
         worktree: Worktree,
         entries: &[Entry],
     ) -> Result<usize, IndexError> {
-        let mut changed = worktree.hashed > 0;
+        let mut changed = worktree.hashed > 0 || worktree.repack;
         let mut worktree = Worktree {
             next: 0,
             ..worktree
         };
+        let mut sorted: Vec<&Entry> = entries.iter().collect();
+        if !sorted.is_sorted_by(|entry, next| entry.path < next.path) {
+            // The last entry for a path is the one stored, as the table's
+            // INSERT OR REPLACE keeps it.
+            sorted.sort_by(|entry, other| entry.path.cmp(&other.path));
+            sorted.dedup_by(|later, earlier| {
+                let same = later.path == earlier.path;
+                if same {
+                    *earlier = *later;
+                }
+                same
+            });
+        }
+        if worktree.repack || worktree.chunks.is_empty() {
+            if worktree.repack {
+                (self.connection()).execute("DELETE FROM main.worktree_chunks", [])?;
+            }
+            worktree.chunks = vec![String::new()];
+        }
+        let mut dirty = vec![worktree.repack; worktree.chunks.len()];
         let mut seen = vec![false; worktree.rows.len()];
         for entry in entries {
             let at = worktree.find(&entry.path);
@@ -395,6 +471,7 @@ impl Writer {
                 continue;
             }
             changed = true;
+            dirty[chunks::chunk_of(&worktree.chunks, &entry.path)] = true;
             let stat = entry.stat.as_ref();
             let code = match entry.status {
                 Status::Ok => None,
@@ -424,20 +501,53 @@ impl Writer {
             self.connection()
                 .prepare_cached("DELETE FROM main.worktree WHERE path = ?1")?
                 .execute([path])?;
+            dirty[chunks::chunk_of(&worktree.chunks, path)] = true;
             changed = true;
+        }
+        for at in (0..dirty.len()).filter(|&at| dirty[at]) {
+            self.write_chunk(&worktree.chunks, at, &sorted)?;
         }
         if changed {
             self.connection()
                 .prepare_cached(
-                    "INSERT OR REPLACE INTO main.state (key, value) VALUES ('refreshed_ns', ?1)",
+                    "INSERT OR REPLACE INTO main.state (key, value)
+                     VALUES ('refreshed_ns', ?1), ('worktree_rows', ?2)",
                 )?
-                .execute([worktree.started_ns.to_string()])?;
+                .execute([worktree.started_ns.to_string(), sorted.len().to_string()])?;
         }
         let hashed = worktree.hashed;
         // The rows are freed on a thread the process does not wait for, as
         // no answer waits on it; at exit the operating system frees them.
         let _ = std::thread::Builder::new().spawn(move || drop(worktree));
         Ok(hashed)
+    }
+
+    /// Writes chunk `at` of `chunks` again from the rows of `sorted`, the
+    /// walk's entries in path order, that its range holds: split when it
+    /// grew past twice [`chunks::CHUNK`], deleted when it holds none. The
+    /// first chunk is keyed by the empty path, as it holds every path
+    /// below the next.
+    fn write_chunk(
+        &self,
+        chunks: &[String],
+        at: usize,
+        sorted: &[&Entry],
+    ) -> Result<(), IndexError> {
+        self.connection()
+            .prepare_cached("DELETE FROM main.worktree_chunks WHERE first = ?1")?
+            .execute([&chunks[at]])?;
+        let held = &sorted[chunks::range_of(chunks, at, sorted)];
+        for (piece, rows) in chunks::pieces(held).enumerate() {
+            let first = match (piece, at) {
+                (0, 0) => "",
+                (0, _) => &chunks[at],
+                _ => &rows[0].path,
+            };
+            self.connection()
+                .prepare_cached("INSERT INTO main.worktree_chunks (first, rows) VALUES (?1, ?2)")?
+                .execute(params![first, chunks::encode(rows)])?;
+        }
+        Ok(())
     }
 }
 

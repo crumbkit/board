@@ -7,6 +7,12 @@ alter, and the states of each.
 
 ## What is kept
 
+- `worktree_chunks`: the `worktree` rows packed in path order into chunks
+  of about 200 rows. A warm run loads the chunks in place of the table. A
+  refresh writes again only the chunks whose range holds a changed, added
+  or deleted path, splits a chunk past 400 rows and deletes an empty one. A
+  chunk that does not decode, or rows that number other than the count in
+  `state`, make the run load the table and the refresh pack every row again.
 - `directories`: one row per directory the last writing walk listed, by its
   path in the working tree. It holds the directory's stat (size, times,
   inode, mode) read just before the listing, when that walk began, and the

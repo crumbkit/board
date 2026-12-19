@@ -3,7 +3,7 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 38;
+pub const INDEX_VERSION: u32 = 39;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A blob's
@@ -51,6 +51,14 @@ CREATE TABLE worktree (
     changed_ns INTEGER,
     inode INTEGER,
     mode INTEGER
+) WITHOUT ROWID;
+-- The `worktree` rows again, packed in path order into chunks of about 200
+-- rows, so a warm run loads a few hundred values: `first` is the lowest path
+-- a chunk holds, or empty for the first chunk, and `rows` is Board's own
+-- encoding. `state` holds how many rows they pack as `worktree_rows`.
+CREATE TABLE worktree_chunks (
+    first TEXT PRIMARY KEY,
+    rows BLOB NOT NULL
 ) WITHOUT ROWID;
 -- What the last walk listed in each directory, so the next lists again only
 -- the directories that changed: `path` is the directory's path in the

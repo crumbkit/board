@@ -24,6 +24,7 @@ that directory, tidying never deletes a file of the current or a newer format.
 | `sources` | the root working tree and each mounted commit: its root tree and the repository it was first read from | source: `worktree` or a commit id |
 | `trees` | every entry in a tree: name, mode, object, logical segment and path code; a name that is not UTF-8 is a blob of its bytes | tree, name |
 | `worktree` | each working-tree entry's logical path, path code, blob and stat (size, times, inode, mode) | path |
+| `worktree_chunks` | the `worktree` rows again, packed in path order into chunks of about 200 rows in Board's own encoding, which a warm run loads in place of the table ([performance/warm/index.md](performance/warm/index.md)) | the lowest path a chunk holds, or empty for the first |
 | `blobs` | parse result in the role the path gives (`json`, `schema`, `reserved_schema`, `markdown`) and the type, or empty, that its board's `types` give the path (`typed`, [records/typing.md](records/typing.md)): kind, type, code, and the parser's or compiler's reason; a schema's code says whether it compiles | blob, role, typed |
 | `bodies` | the canonical form of each record that parses; a Markdown record's is its frontmatter; a record `types` typed is kept without the `$type` they gave it | blob |
 | `validations` | schema result: code, failing JSON pointer, reason, failure count | record blob, schema blob |
@@ -37,7 +38,7 @@ that directory, tidying never deletes a file of the current or a newer format.
 | `resolutions` | the references a kept decision's entry makes, in order, and where each resolved | decision key or slot, path |
 | `probes` | what opening a mounted repository found ([performance/warm/index.md](performance/warm/index.md)) | stamp |
 | `slots`, `inputs` | the working tree's kept decision, and what each entry read | slot; slot, path |
-| `state` | index format, and when the last refresh that hashed or recorded a file began | key |
+| `state` | index format, when the last refresh that hashed or recorded a file began, and how many rows `worktree_chunks` packs | key |
 | `plugin_findings` | the findings a plugin's check last returned, under its version, its code, the commit `HEAD` names, and a digest of the path and blob of each entry of the types it reads (docs/plugins.md, Checks); only `board check` reads it, and `board query` is refused it | plugin |
 
 The `entries` view joins these across the root and its mounts, one row per

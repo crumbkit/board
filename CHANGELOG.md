@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The index keeps the working tree's rows packed into chunks as well as in
+  the `worktree` table, so a warm run loads them faster. A refresh writes
+  again only the chunks holding the paths that changed. This is index
+  format 39, so each board rebuilds its index once, on its first run with
+  this version; on a large board that takes tens of seconds. `board query`
+  lists one more table, `worktree_chunks`. Every answer is the same.
+
 - A warm run that finds nothing changed does less work. It reads the
   working tree's mount pointers from a list the index keeps, and reads a
   pointer file again only when its blob changed. It reads each mounted
