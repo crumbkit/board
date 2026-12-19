@@ -178,9 +178,9 @@ pub(crate) fn compare(
     Ok(compared)
 }
 
-/// The wall time and exit code of `binary` with `arguments`, a cache and an
-/// empty config and data directory, and nothing else from this machine but
-/// `PATH` and `HOME`.
+/// The wall time and exit code of `binary` with `arguments`, a cache that
+/// also takes its usage log, an empty config and data directory, and
+/// nothing else from this machine but `PATH` and `HOME`.
 fn time(
     binary: &Path,
     arguments: &[OsString],
@@ -191,6 +191,7 @@ fn time(
     command.args(arguments).env_clear().env("PATH", &host.path);
     command.envs(host.home.iter().map(|home| ("HOME", home)));
     command.env("XDG_CACHE_HOME", cache);
+    command.env("XDG_STATE_HOME", cache);
     command.envs(["XDG_CONFIG_HOME", "XDG_DATA_HOME"].map(|name| (name, empty)));
     command.stdout(Stdio::null()).stderr(Stdio::null());
     let started = Instant::now();

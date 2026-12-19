@@ -59,11 +59,14 @@ fn environment(path: &str, inherited: &[(&str, &str)]) -> board_plugin::Environm
 }
 
 /// `environment` with the built `board` as the Board a plugin runs, which
-/// reads its config and keeps its index under `home`, never in the
-/// developer's.
+/// reads its config, keeps its index and writes its usage log under `home`,
+/// never in the developer's.
 fn running_board(environment: board_plugin::Environment, home: &Path) -> board_plugin::Environment {
+    let mut inherited = environment.inherited.clone();
+    inherited.or_insert("XDG_STATE_HOME", home.into());
     board_plugin::Environment {
         binary: Some(super::help::binary().into()),
+        inherited,
         cache: Some(home.into()),
         config: Some(home.into()),
         ..environment

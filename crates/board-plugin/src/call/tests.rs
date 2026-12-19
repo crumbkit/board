@@ -768,6 +768,41 @@ fn every_variable_board_passes_a_plugin_is_one_a_capability_s_env_may_not_name()
     }
 }
 
+#[test]
+fn a_plugin_inherits_the_usage_log_s_state_directory_trace_and_switch() {
+    let variables = [
+        "XDG_STATE_HOME",
+        "TRACEPARENT",
+        "TRACESTATE",
+        "CRUMBKIT_USAGE_LOG",
+    ];
+    let inherited = Environment {
+        inherited: (variables.iter())
+            .map(|name| {
+                (
+                    OsString::from(name),
+                    OsString::from(format!("{name}-value")),
+                )
+            })
+            .collect(),
+        ..Environment::default()
+    };
+    let given = environment(&inherited, &[], 1, &tasks());
+    for name in variables {
+        assert!(
+            given.contains(&(name, OsString::from(format!("{name}-value")))),
+            "{name}: {given:?}"
+        );
+        assert!(crate::manifest::PASSED.contains(&name), "{name}");
+    }
+    let empty = Environment::default();
+    let unset = environment(&empty, &[], 1, &tasks());
+    assert!(
+        !unset.iter().any(|(name, _)| variables.contains(name)),
+        "{unset:?}"
+    );
+}
+
 /// An install of `name`, formerly `former`, offering `check`.
 fn renamed(name: &str, former: &str) -> Installed {
     let mut installed = plugin(name, &["check"], &json!({"type": "object"}));
