@@ -17,7 +17,7 @@ use crate::read::{ReadError, display, join, read_at};
 use crate::snapshot::{Need, Referenced, Snapshot};
 
 mod lookup;
-use lookup::Lookup;
+pub(crate) use lookup::Lookup;
 
 /// One reference the record or Markdown file makes.
 #[derive(Clone, Debug, PartialEq)]
@@ -146,19 +146,22 @@ impl Board {
     }
 
     /// Each of `paths` answered as [`Board::refs`] answers it, through
-    /// `kept` when it holds a snapshot, and the snapshot the answers used,
-    /// if any, so a caller can answer through it again.
+    /// `kept` when it holds a snapshot and the Lookup built from it, and
+    /// the snapshot and Lookup the answers used, if any, so a caller can
+    /// answer through them again without building the Lookup again.
     pub(crate) fn refs_kept(
         &self,
         paths: &[LogicalPath],
         absent: Absent,
         fields: &[String],
         cache: Option<&Path>,
-        kept: Option<Snapshot>,
+        kept: Option<(Snapshot, Lookup)>,
     ) -> Result<RefsKept, RefsError> {
-        let mut answering = self.answering(absent, fields, None, cache, kept)?;
+        let (snapshot, lookup) = kept.unzip();
+        let mut answering = self.answering(absent, fields, None, cache, snapshot)?;
+        answering.lookup = lookup;
         let answers = paths.iter().map(|path| answering.answer(path)).collect();
-        Ok((answers, answering.snapshot))
+        Ok((answers, answering.snapshot.zip(answering.lookup)))
     }
 
     /// Each reference that reaches each of `targets`, matched by identity
@@ -176,7 +179,7 @@ impl Board {
     ) -> Result<Vec<Vec<Referenced>>, RefsError> {
         let index = self.index(cache).map_err(CheckError::from)?;
         let snapshot = self.snapshot(index, None, Need::Refs)?;
-        let lookup = Lookup::new(&snapshot);
+        let lookup = self.lookup(&snapshot);
         let reaching = |(target, pointer): &(&Location, bool)| {
             let (source, physical) = (&target.board.source, target.path.as_str());
             let mut found: BTreeSet<usize> = lookup.to(source, physical).iter().copied().collect();
@@ -188,6 +191,13 @@ impl Board {
                 .collect()
         };
         Ok(targets.iter().map(reaching).collect())
+    }
+
+    /// Where each object's references sit in `snapshot`, counted as
+    /// `refs.lookup` in the trace.
+    fn lookup(&self, snapshot: &Snapshot) -> Lookup {
+        self.trace.borrow_mut().count("refs.lookup", 1);
+        Lookup::new(snapshot)
     }
 
     fn answering<'a>(
@@ -215,8 +225,11 @@ impl Board {
     }
 }
 
-/// Each path's answer, and the snapshot they used.
-pub(crate) type RefsKept = (Vec<Result<RefsReport, RefsError>>, Option<Snapshot>);
+/// Each path's answer, and the snapshot they used with its Lookup.
+pub(crate) type RefsKept = (
+    Vec<Result<RefsReport, RefsError>>,
+    Option<(Snapshot, Lookup)>,
+);
 
 impl Answering<'_> {
     fn answer(&mut self, path: &LogicalPath) -> Result<RefsReport, RefsError> {
@@ -230,7 +243,7 @@ impl Answering<'_> {
             let index = self.board.index(self.cache).map_err(CheckError::from)?;
             self.board.snapshot(index, None, Need::Refs)?
         };
-        let lookup = (self.lookup.take()).unwrap_or_else(|| Lookup::new(&snapshot));
+        let lookup = (self.lookup.take()).unwrap_or_else(|| self.board.lookup(&snapshot));
         let mut report = answer(&snapshot, &lookup, location, path);
         if !self.fields.is_empty() {
             for outgoing in report.from.iter_mut().take(self.limit) {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A plugin call that asks `board.refs` many times, such as
+  `projects.list`, builds the table of where each reference sits once,
+  and reuses it until the call writes or the board moves. It used to build
+  the table again for every `board.refs` call. The answers are the same. The
+  trace counts each table built as `refs.lookup`.
+
 ## 0.3.0 (2026-12-19)
 
 - `board plugin run` and `board call` print one warning line for each

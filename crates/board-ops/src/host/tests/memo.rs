@@ -680,3 +680,152 @@ fn the_board_root_is_the_repository_refs_gives_the_root_and_takes_no_snapshot() 
     assert_eq!(output["root"], resolved["repository"]);
     assert!(output["root"].is_string(), "{output}");
 }
+
+/// How many times `board`'s trace counted a Lookup built.
+fn lookups(board: &Board) -> Option<usize> {
+    board.take_trace().work.get("refs.lookup").copied()
+}
+
+/// [`called`], but with how many Lookups the call built in place of its
+/// snapshots.
+fn looked_up(scenario: &Scenario, cache: &Path, fixtures: Vec<Fixture>) -> (Value, Option<usize>) {
+    let mut board = open(scenario);
+    board.build_in(built(fixtures));
+    let plugins = Plugins {
+        cache: Some(cache),
+        ..Plugins::default()
+    };
+    let output = call_base(&board, &plugins)
+        .unwrap_or_else(|error| panic!("{}", error.refusal().message))
+        .output;
+    (output, lookups(&board))
+}
+
+/// A board holding `/notes/target` and the type whose `see` field is a
+/// typed reference.
+fn linking_board() -> (Scenario, tempfile::TempDir) {
+    let (scenario, cache) = twin_board();
+    scenario
+        .write(
+            ".board/types/lr/link/v1.schema.json",
+            Item::File(LINK_SCHEMA),
+        )
+        .write(
+            "notes/target.json",
+            Item::File(r#"{"$type": "fixture/item/v1"}"#),
+        );
+    (scenario, cache)
+}
+
+/// The logical paths of the records whose references reach `path`, as
+/// `host` answers through its kept Report snapshot.
+fn reaching(host: &dyn Host, path: &str) -> Vec<String> {
+    let path: LogicalPath = path.parse().unwrap();
+    let answer = (host.refs(std::slice::from_ref(&path), Absent::Refuse, &[]))
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+        .unwrap();
+    (answer.to.iter())
+        .filter_map(|incoming| incoming.logical.as_ref().map(ToString::to_string))
+        .collect()
+}
+
+#[test]
+fn two_refs_calls_in_one_plugin_call_build_one_lookup() {
+    let (scenario, cache) = linking_board();
+    let twice = answering(
+        "fixture",
+        Box::new(|host| {
+            let first = reaching(host, "/notes/target");
+            let second = reaching(host, "/notes/target");
+            Ok(json!({"count": 0, "first": first, "second": second}))
+        }),
+    );
+    let (output, built) = looked_up(&scenario, cache.path(), vec![twice]);
+    assert_eq!(
+        (&output["first"], &output["second"]),
+        (&json!([]), &json!([]))
+    );
+    assert_eq!(built, Some(1), "the second refs call uses the kept Lookup");
+}
+
+#[test]
+fn a_put_between_two_refs_calls_builds_a_second_lookup_that_sees_the_put() {
+    let (scenario, cache) = linking_board();
+    let putting = answering(
+        "fixture",
+        Box::new(|host| {
+            let before = reaching(host, "/notes/target");
+            let line =
+                json!({"path": NOTE, "record": {"$type": "lr/link/v1", "see": "/notes/target"}});
+            host.put(&[line]).unwrap();
+            let after = reaching(host, "/notes/target");
+            Ok(json!({"count": 0, "before": before, "after": after}))
+        }),
+    );
+    let (output, built) = looked_up(&scenario, cache.path(), vec![putting]);
+    assert_eq!(
+        (&output["before"], &output["after"]),
+        (&json!([]), &json!([NOTE])),
+        "the refs call after the put sees the new reference"
+    );
+    assert_eq!(
+        built,
+        Some(2),
+        "the put drops the kept Lookup with its snapshot"
+    );
+}
+
+#[test]
+fn answers_through_the_kept_lookup_equal_board_refs_of_each_path() {
+    let (scenario, cache) = linking_board();
+    scenario
+        .write(
+            "notes/link.json",
+            Item::File(r#"{"$type": "lr/link/v1", "see": "/notes/target"}"#),
+        )
+        .write(
+            "notes/dangling.json",
+            Item::File(r#"{"$type": "lr/link/v1", "see": "/notes/gone"}"#),
+        )
+        .write("notes/page.md", Item::File("[target](/notes/target)\n"));
+    let named = [
+        "/",
+        "/notes/target",
+        "/notes/link",
+        "/notes/dangling",
+        "/notes/page.md",
+        "/gone",
+    ];
+    let paths: Vec<LogicalPath> = named.iter().map(|path| path.parse().unwrap()).collect();
+    let fields = vec!["/$type".to_owned(), "/see".to_owned()];
+    let asked = (paths.clone(), fields.clone());
+    let each = answering(
+        "fixture",
+        Box::new(move |host| {
+            let (paths, fields) = &asked;
+            let answers: Vec<String> = (paths.iter())
+                .map(|path| {
+                    let answer = host.refs(std::slice::from_ref(path), Absent::Refuse, fields);
+                    format!("{:?}", answer.unwrap().into_iter().next().unwrap())
+                })
+                .collect();
+            Ok(json!({"count": 0, "answers": answers}))
+        }),
+    );
+    let (output, built) = looked_up(&scenario, cache.path(), vec![each]);
+    let board = open(&scenario);
+    let expected: Vec<String> =
+        (board.refs(&paths, Absent::Refuse, &fields, None, Some(cache.path())))
+            .unwrap()
+            .map(|answer| format!("{answer:?}"))
+            .collect();
+    assert_eq!(output["answers"], json!(expected));
+    assert_eq!(
+        built,
+        Some(1),
+        "every path is answered through one kept Lookup"
+    );
+}

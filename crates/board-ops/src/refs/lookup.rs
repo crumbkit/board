@@ -19,7 +19,7 @@ type At = (Source, String);
 /// each walked file's blob. Every lookup must pass the snapshot the lookup
 /// was built from.
 #[derive(Debug, Default)]
-pub(super) struct Lookup {
+pub(crate) struct Lookup {
     from: HashMap<At, Vec<usize>>,
     to: HashMap<At, Vec<usize>>,
     targets: OnceCell<Targets>,
