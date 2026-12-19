@@ -3,12 +3,14 @@
 # (plugins/tasks/README.md). Each function is a capability of plugin.json.
 
 load("add.star", _add = "add")
+load("dated.star", _dated = "dated")
 load("migrate.star", _migrate = "migrate")
 load("sweep.star", _available = "available", _next = "next", _tree = "tree")
 load("sync.star", _sync = "sync")
 load("write.star", _claim = "claim", _defer = "defer", _done = "done", _drop = "drop", _edit = "edit", _move = "move", _ref = "ref", _reviewed = "reviewed")
 
 available = _available
+dated = _dated
 next = _next
 tree = _tree
 add = _add

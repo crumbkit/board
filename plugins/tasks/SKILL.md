@@ -86,6 +86,13 @@ tasks of `/queue` that can be started now, each with the goal it advances and
 why it ranks there. `--context <record>` keeps one project's. On
 `tasks::next::no_queue` the board ranks nothing; use `tasks available`.
 
+## What today brings
+
+`board -C <board> tasks dated --since <date>` lists the open tasks that came
+back after `<date>` because their defer ended, those due today and those
+overdue. Give the date you last asked as `<date>`, so nothing that came back
+in between is missed; without `--since` it lists only today's.
+
 ## Sweep as a lead
 
 An agent that coordinates other agents keeps the work it owes in tasks, not in

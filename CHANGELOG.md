@@ -18,6 +18,14 @@
   thread that walks. Every answer is the same, and entries are sorted as
   before.
 
+- `tasks.dated` lists the open tasks that today brings, by the person's
+  local date: `came_back`, whose defer ended after `--since` and on or
+  before today, `due_today` and `overdue`. `--since` is yesterday when left
+  out, so only today's returns are listed, and a date after today is
+  refused with `tasks::dated::since_after_today`. A task is listed once,
+  and a due task is listed while its defer hides it. The tasks plugin is
+  0.8.0.
+
 ## 0.3.1 (2026-12-19)
 
 - Some command-line refusals give the commands they name as typed steps:

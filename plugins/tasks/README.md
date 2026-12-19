@@ -126,6 +126,14 @@ fetches or pushes. A write commits in the repo's clone and moves the pin.
   and why. `skipped` counts the others, and `unreadable` names those that
   cannot be read. A board without `/queue` is refused
   with `tasks::next::no_queue`.
+- `dated` lists the open tasks that today, the person's local date, brings:
+  `came_back`, whose defer ended after `--since` and on or before today;
+  `due_today`; and `overdue`, due before today. `--since` is yesterday when
+  left out, and a date after today is refused with
+  `tasks::dated::since_after_today`. A horizon ends its days after
+  `reviewed`, and never without it; a moment ends on its date. A task is
+  listed once, in the first of `overdue`, `due_today` and `came_back` that
+  holds it, and a due task is listed while its defer hides it.
 
 A task waits on each task in its `after` that is not done, and on the open
 tasks nearest under it, so a parent is available once everything under it is
