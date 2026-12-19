@@ -21,10 +21,12 @@
 - `tasks.dated` lists the open tasks that today brings, by the person's
   local date: `came_back`, whose defer ended after `--since` and on or
   before today, `due_today` and `overdue`. `--since` is yesterday when left
-  out, so only today's returns are listed, and a date after today is
-  refused with `tasks::dated::since_after_today`. A task is listed once,
-  and a due task is listed while its defer hides it. The tasks plugin is
-  0.8.0.
+  out, so only today's returns are listed. A date after today is refused
+  with `tasks::dated::since_after_today`, and one that is not a real date
+  with `tasks::dated::since_not_a_date`. A task is listed once, and a due
+  task is listed while its defer hides it. A moment defer ends on the
+  person's local date of it. `unreadable` names the tasks that cannot be
+  read, such as one whose due is not a date. The tasks plugin is 0.8.0.
 
 ## 0.3.1 (2026-12-19)
 

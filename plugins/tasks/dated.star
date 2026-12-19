@@ -1,14 +1,22 @@
 # What `dated` lists: the open tasks a day brings, which are those whose
 # defer ended since a date and those due today or before.
 
-load("dates.star", "ends", "plus")
+load("dates.star", "ends", "plus", "start")
 load("mounts.star", "listed", "missing", "scope")
-load("read.star", "SHOWN", "grow", "scan")
+load("read.star", "SHOWN", "grow", "scan", "unreadable")
 load("repos.star", "logical")
 
 def dated(input):
-    today = board.clock()["today"]
+    clock = board.clock()
+    today = clock["today"]
     since = input.get("since") or plus(today, -1)
+    if start(since) == None:
+        refuse(
+            "tasks::dated::since_not_a_date",
+            "--since %s is not a date" % since,
+            "give a real date as YYYY-MM-DD, such as %s" % today,
+            fields = {"since": since},
+        )
     if since > today:
         refuse(
             "tasks::dated::since_after_today",
@@ -27,7 +35,7 @@ def dated(input):
         if body["status"] != "open":
             continue
         due = body.get("due")
-        back = ends(body)
+        back = ends(body, clock)
         if due != None and due < today:
             sections["overdue"].append(path)
         elif due == today:
@@ -38,6 +46,7 @@ def dated(input):
         name: {"tasks": [entry(grown, path) for path in paths[:SHOWN]], "total": len(paths)}
         for name, paths in sections.items()
     }
+    found["unreadable"] = unreadable(sorted(grown["unreadable"].items()))
     found["unreadable_repos"] = missing(repos, input.get("repo"), input.get("remote"))
     return found
 

@@ -42,17 +42,21 @@ def deferred(body, clock):
         return clock["today"] < defer
     return time.moment(clock["now"]) < time.moment(defer)
 
-def ends(body):
+def ends(body, clock = None):
     """The date the `defer` of the task `body` ends, or None without one: a
     horizon counts from `reviewed` and never ends without it, and a moment
-    ends on its date."""
+    ends on the person's date of it by `clock`, or on its date part
+    without."""
     defer = body.get("defer")
     if defer == None:
         return None
     if defer in HORIZONS:
         reviewed = body.get("reviewed")
         return plus(reviewed, HORIZONS[defer]) if reviewed != None else None
-    return defer[:10]
+    if len(defer) == 10 or clock == None:
+        return defer[:10]
+    hours, _, minutes = (clock["day_start"] or "00:00").partition(":")
+    return time.date(time.moment(defer) + clock["utc_offset"] - int(hours) * 3600 - int(minutes) * 60)
 
 def opened(hour, clock):
     """Whether `hour` of the person's day has come; an hour before the day
