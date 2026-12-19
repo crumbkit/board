@@ -404,3 +404,90 @@ fn a_pointer_rewritten_after_the_walk_is_a_mount_at_its_new_pin() {
         .unwrap();
     assert_eq!(routes(&reached), [("/m".to_owned(), newer)]);
 }
+
+/// The working tree's mount pointers are read from the list the cache keeps
+/// for their paths and blobs: with the file gone after the walk, a second
+/// walk still finds the mount the first one read.
+#[test]
+fn a_warm_run_reads_no_mount_record_whose_blob_is_unchanged() {
+    let (board, library) = mounting();
+    let commit = library.head().unwrap().id;
+    let entries = board.open().walk(&Source::WorkingTree).unwrap();
+    let facts = Facts::from(["m.json".to_owned()]);
+    let mut cache = Memory::default();
+    let walk = |cache: &mut Memory| {
+        (board.repositories())
+            .walk_mounts(&entries, &facts, cache, ("test", false), None)
+            .unwrap()
+    };
+    assert_eq!(routes(&walk(&mut cache)), [("/m".to_owned(), commit)]);
+    board.write("m.json", Item::Deleted);
+    assert_eq!(routes(&walk(&mut cache)), [("/m".to_owned(), commit)]);
+}
+
+/// The twin: a pointer whose blob changed is read again, and the walk
+/// reaches the commit it now pins.
+#[test]
+fn a_rewritten_mount_record_is_read_again_and_its_new_commit_used() {
+    let (board, library) = mounting();
+    let facts = Facts::from(["m.json".to_owned()]);
+    let mut cache = Memory::default();
+    let walk = |cache: &mut Memory| {
+        let entries = board.open().walk(&Source::WorkingTree).unwrap();
+        (board.repositories())
+            .walk_mounts(&entries, &facts, cache, ("test", false), None)
+            .unwrap()
+    };
+    let first = library.head().unwrap().id;
+    assert_eq!(routes(&walk(&mut cache)), [("/m".to_owned(), first)]);
+    let newer = library.commit(&[("p.json", "{}"), ("q.json", "{}")]);
+    board.write("m.json", Item::File(&mount_of(&library.path(), newer)));
+    assert_eq!(routes(&walk(&mut cache)), [("/m".to_owned(), newer)]);
+}
+
+/// A board whose working tree mounts one library twice, at `/m` and `/n`,
+/// at two of its commits.
+fn mounting_twice() -> (Scenario, Scenario) {
+    let (board, library) = mounting();
+    let newer = library.commit(&[("p.json", "{}"), ("q.json", "{}")]);
+    board.write("n.json", Item::File(&mount_of(&library.path(), newer)));
+    (board, library)
+}
+
+/// Walks the mounts of `board`, whose pointers are `m.json` and `n.json`,
+/// with fresh repositories, skipping each source whose decision `cache`
+/// keeps: the walk and how many repositories it stamped and opened.
+fn walk_twice_mounted(board: &Scenario, cache: &mut Memory) -> (Reached<Facts>, usize, usize) {
+    let entries = board.open().walk(&Source::WorkingTree).unwrap();
+    let facts = Facts::from(["m.json".to_owned(), "n.json".to_owned()]);
+    let repositories = board.repositories();
+    let reached = (repositories.walk_mounts(&entries, &facts, cache, ("test", true), None))
+        .unwrap();
+    (reached, repositories.stamped(), repositories.opened())
+}
+
+#[test]
+fn one_run_stamps_each_mounted_repository_once() {
+    let (board, _library) = mounting_twice();
+    let (reached, stamped, _) = walk_twice_mounted(&board, &mut Memory::default());
+    assert_eq!(reached.sources.len(), 2);
+    assert_eq!(stamped, 1, "two mounts of one repository");
+}
+
+/// The twin: what one run stamped is not kept for the next, so a config
+/// edit between runs opens the repository again.
+#[test]
+fn a_config_edit_between_runs_opens_the_repository_again() {
+    let (board, library) = mounting_twice();
+    let mut cache = Memory {
+        kept: true,
+        ..Memory::default()
+    };
+    walk_twice_mounted(&board, &mut cache);
+    let (_, _, opened) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(opened, 0, "nothing changed");
+    originating(&library, "https://example.com/library.git");
+    let (reached, _, opened) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(opened, 1, "its config edited");
+    assert_eq!(reached.sources.len(), 2);
+}

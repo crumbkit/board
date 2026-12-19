@@ -149,3 +149,42 @@ fn a_mount_whose_repository_is_removed_answers_as_a_cold_one() {
         assert_eq!(opened(&scenario, cache.path()), 0, "{run}");
     }
 }
+
+/// How many rows for the working tree's pointer `lib.json` the `pointers`
+/// view shows and `main.pointers` holds, after a run of `scenario` through
+/// the index in `cache` that prunes once it has reached every source.
+fn listed(scenario: &Scenario, cache: &Path) -> [i64; 2] {
+    let mut board = crate::tests::open(scenario);
+    board.built_by("test");
+    let root = board.repository().path().to_path_buf();
+    let index = board_index::Index::open(Some(cache), &root).unwrap();
+    let (_, _, decided) = crate::index::transact(index, |writer| {
+        let (_, entries) = board.decide(writer, None, super::Need::View)?;
+        writer.prune()?;
+        Ok(((), entries))
+    })
+    .unwrap();
+    let view = board.view(decided).unwrap();
+    ["pointers", "main.pointers"].map(|table| {
+        let sql = format!("SELECT count(*) FROM {table} WHERE path = 'lib.json'");
+        let rows = view.query(&sql, 1, None, crate::query::TYPED_QUERY_TIME);
+        rows.unwrap().rows[0][0].as_i64().unwrap()
+    })
+}
+
+#[test]
+fn the_kept_pointer_list_shows_in_no_view_and_survives_a_prune() {
+    let (library, commit) = library();
+    let scenario = board();
+    scenario.write("lib.json", Item::File(&mount(&library.path(), commit)));
+    let cache = tempfile::tempdir().unwrap();
+    assert_eq!(listed(&scenario, cache.path()), [0, 1], "the first run");
+    assert_eq!(listed(&scenario, cache.path()), [0, 1], "a warm run");
+    let newer = library.commit(&[("projects/p.json", r#"{"$type": "lr/project/v1"}"#)]);
+    scenario.write("lib.json", Item::File(&mount(&library.path(), newer)));
+    assert_eq!(
+        listed(&scenario, cache.path()),
+        [0, 1],
+        "the pointer rewritten: the prune drops the old list and keeps the new"
+    );
+}
