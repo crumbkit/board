@@ -20,7 +20,11 @@ decides it. The working tree's decision is kept as [index.md](index.md) says.
   board itself keeps no board, so each run attaches the one that reached
   the key. `refs` reads them in place of deciding the source.
 - `pointers`: the mount pointers in a mounted tree, under a key of the tree
-  and the build, so a run finds a source's mounts without walking it.
+  and the build, so a run finds a source's mounts without walking it. The
+  working tree's mount pointers are kept too, under a key of the build and
+  each pointer's path, logical path and blob, so a run reads no pointer
+  file whose blob is unchanged. A list is kept only when each file still
+  held the blob the walk saw. The `pointers` view does not show it.
 
 ## The key
 
@@ -100,4 +104,5 @@ These sources are decided on every run:
   rows of sources not kept. Whether a source is kept
   depends on the source, not on the cache, so a query without `ORDER BY`
   answers alike warm and cold.
-- A prune deletes kept rows and pointer lists the run did not reach.
+- A prune deletes kept rows and pointer lists the run did not reach, and
+  keeps the working tree's pointer list the run read or kept.

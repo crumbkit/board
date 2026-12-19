@@ -6,14 +6,15 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use board_model::{
-    Canonical, Change, Code, Kind, LogicalPath, ObjectId, Reading, RecordType, Role, Source, Text,
+    Canonical, Change, Code, Digest, Kind, LogicalPath, ObjectId, Reading, RecordType, Role,
+    Source, Text,
 };
 use board_tree::{MountPoint, TreeRow, TreeRows};
 use rusqlite::types::{ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, TransactionState, params};
 
 use crate::open::{Index, IndexError, Storage};
-use crate::schema::{COUNTED, KEPT, PRUNE, PRUNES, REACHED};
+use crate::schema::{COUNTED, KEPT, PRUNE, PRUNE_POINTERS, PRUNES, REACHED};
 
 /// What parsing one blob in one reading found. For a schema, the code includes
 /// whether it compiles.
@@ -97,6 +98,9 @@ pub struct Writer {
     validations_read: Cell<usize>,
     /// How many blob facts it has looked up.
     blobs_read: Cell<usize>,
+    /// The key of the working tree's pointer list this run read or kept,
+    /// which a prune keeps though no view shows it.
+    listed: Cell<Option<Digest>>,
 }
 
 /// The index once a run has committed what it decided. It holds the entries
@@ -151,6 +155,7 @@ impl Index {
             index: self,
             validations_read: Cell::new(0),
             blobs_read: Cell::new(0),
+            listed: Cell::new(None),
         })
     }
 }
@@ -503,6 +508,12 @@ impl Writer {
         Ok((sources, mounts))
     }
 
+    /// Records that this run read the working tree's pointers from the
+    /// list kept under `scan`, or kept it there, so a prune keeps it.
+    pub fn list(&self, scan: Digest) {
+        self.listed.set(Some(scan));
+    }
+
     /// Prunes when the index has at least doubled in pages since the last
     /// prune, so pruning costs work in proportion to growth. A new index
     /// records its size instead, so it does not prune what it just built.
@@ -533,6 +544,8 @@ impl Writer {
         for statement in PRUNE {
             deleted += self.connection().execute(statement, [])?;
         }
+        let listed = self.listed.get().map(|scan| scan.hex());
+        deleted += self.connection().execute(PRUNE_POINTERS, [listed])?;
         self.connection().execute(COUNTED, [])?;
         // Each step frees one page, so it runs to the end.
         let mut vacuum = self

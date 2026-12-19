@@ -5,11 +5,11 @@
 use std::collections::{HashMap, HashSet};
 
 use board_index::{IndexError, Input, Slot, Writer};
-use board_model::{Change, Digest, ObjectId, Source};
+use board_model::{Change, Digest, FieldHasher, LogicalPath, ObjectId, Source};
 use board_tree::reads::{ANY, changed};
-use board_tree::{Crossing, Entry, Listings, TreeRow};
+use board_tree::{Crossing, Entry, Listings, Status, TreeRow};
 
-use super::{Decisions, Facts, Mounts, Need, is_repo, listed};
+use super::{Decisions, Facts, Mounts, Need, is_repo};
 use crate::board::Board;
 use crate::index::{RefreshError, Refreshed};
 
@@ -164,7 +164,41 @@ fn head_changes(
 
 /// The digest of `entry` as deciding reads it.
 pub(super) fn digest(entry: &Entry) -> String {
-    Digest::of(&listed(std::slice::from_ref(entry))).hex()
+    let mut fields = FieldHasher::default();
+    listed(entry, &mut fields);
+    fields.digest().hex()
+}
+
+/// Gives `fields` each field of `entry` as deciding reads it, without its
+/// metadata: object ids as their raw bytes, and an absent value as an empty
+/// field.
+pub(super) fn listed(entry: &Entry, fields: &mut FieldHasher) {
+    let Entry {
+        path,
+        logical,
+        blob,
+        status,
+        stat: _,
+        size,
+        link,
+    } = entry;
+    fields.field(path.as_bytes());
+    fields.field(logical.as_ref().map_or("", LogicalPath::as_str).as_bytes());
+    fields.field(blob.as_ref().map_or(&[], ObjectId::as_bytes));
+    fields.field(match status {
+        Status::Ok => b"",
+        Status::Degraded(code) => code.as_str().as_bytes(),
+    });
+    match size {
+        Some(size) => fields.field(&size.to_le_bytes()),
+        None => fields.field(&[]),
+    };
+    fields.field(link.as_ref().map_or(&[], |link| link.blob.as_bytes()));
+    fields.field(
+        link.as_ref()
+            .map_or("", |link| link.target.as_str())
+            .as_bytes(),
+    );
 }
 
 /// What a run decides again after a change: the paths to decide and those
@@ -184,7 +218,8 @@ impl Board {
         (entries, listings): (&[Entry], &Listings),
         head: Option<ObjectId>,
     ) -> Result<Option<Slotted>, RefreshError> {
-        let Some((key, crossings)) = self.worktree_key(mounts, (entries, listings), head) else {
+        let seen = listings.seen_directories();
+        let Some((key, crossings)) = self.worktree_key(mounts, (entries, &seen), head) else {
             return Ok(None);
         };
         let Some(probes) = mounts.worktree_probes() else {
@@ -196,7 +231,7 @@ impl Board {
         bytes.push(0);
         bytes.extend_from_slice(root);
         let slot = Digest::of(&bytes);
-        let directories = (listings.seen_directories().into_iter())
+        let directories = (seen.into_iter())
             .map(|(path, submodule)| {
                 let kind = if submodule { "s:" } else { "d:" };
                 format!("{kind}{}", path.to_string_lossy())

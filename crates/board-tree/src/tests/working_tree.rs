@@ -1189,3 +1189,45 @@ fn an_unstaged_gitignore_edit_is_seen_without_a_rebuild() {
     assert_eq!(in_snapshot(&repositories, "/a.txt").unwrap(), "a.txt");
     assert_eq!(repositories.root().excludes_built(), 1);
 }
+
+/// The entries a walk gives are the same however many threads list the
+/// directories, with names a walk addresses in each way: a record beside its
+/// children, a record shadowed by a file of the same name, a name that is
+/// no segment, a symlink, and nesting.
+#[test]
+fn the_walk_gives_the_same_entries_with_one_thread_and_with_eight() {
+    let scenario = Scenario::new();
+    for n in 0..30 {
+        let text = format!("{{\"n\": {n}}}");
+        scenario.write(
+            &format!("d{}/e{}/r{n}.json", n % 3, n % 4),
+            Item::File(&text),
+        );
+    }
+    scenario
+        .write("tasks/t.json", Item::File("{}"))
+        .write("tasks/t/child.json", Item::File("{}"))
+        .write("shadow/s.json", Item::File("{}"))
+        .write("shadow/s", Item::File("plain"))
+        .write("odd/.json", Item::File("{}"))
+        .write("link.json", Item::Symlink("d0/e0/r0.json"));
+    let one = walked_on(&scenario, 1);
+    let eight = walked_on(&scenario, 8);
+    assert_eq!(one, eight);
+    let coded = |path: &str| {
+        let entry = one.0.iter().find(|entry| entry.path == path).unwrap();
+        (
+            entry.logical.as_ref().map(ToString::to_string),
+            entry.status,
+        )
+    };
+    assert_eq!(
+        coded("tasks/t/child.json").0.as_deref(),
+        Some("/tasks/t/child")
+    );
+    assert_eq!(coded("shadow/s").1, Status::Degraded(Code::PathShadowed));
+    assert_eq!(
+        coded("odd/.json"),
+        (None, Status::Degraded(Code::PathMalformed))
+    );
+}

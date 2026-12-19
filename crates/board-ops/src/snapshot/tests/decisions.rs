@@ -391,7 +391,9 @@ fn a_scoped_check_keeps_no_decision_and_its_unscoped_twin_keeps_each() {
 
 #[test]
 fn another_build_lists_pointers_and_decides_again_and_the_same_build_keeps_both() {
-    for (second, expected, lists) in [("b", 0, 2), ("a", 1, 1)] {
+    // Each build keeps two lists: the mounted source's pointers and the
+    // working tree's.
+    for (second, expected, lists) in [("b", 0, 4), ("a", 1, 2)] {
         let scenario = board();
         let _vendor = Library::mounted(&scenario);
         let cache = tempfile::tempdir().unwrap();

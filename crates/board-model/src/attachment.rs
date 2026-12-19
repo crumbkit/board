@@ -32,6 +32,24 @@ impl Digest {
     }
 }
 
+/// The SHA-256 of fields given one at a time, each preceded by its length
+/// as eight little-endian bytes, so that no two lists of fields give the
+/// same digest. It hashes as it goes, so a long list is never held whole.
+#[derive(Clone, Debug, Default)]
+pub struct FieldHasher(Sha256);
+
+impl FieldHasher {
+    pub fn field(&mut self, bytes: &[u8]) -> &mut Self {
+        self.0.update((bytes.len() as u64).to_le_bytes());
+        self.0.update(bytes);
+        self
+    }
+
+    pub fn digest(self) -> Digest {
+        Digest(self.0.finalize().into())
+    }
+}
+
 impl fmt::Display for Digest {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "sha256:{}", self.hex())

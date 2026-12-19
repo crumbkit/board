@@ -433,7 +433,11 @@ impl Writer {
                 )?
                 .execute([worktree.started_ns.to_string()])?;
         }
-        Ok(worktree.hashed)
+        let hashed = worktree.hashed;
+        // The rows are freed on a thread the process does not wait for, as
+        // no answer waits on it; at exit the operating system frees them.
+        let _ = std::thread::Builder::new().spawn(move || drop(worktree));
+        Ok(hashed)
     }
 }
 
