@@ -8,9 +8,10 @@
   repository's config files once per run, however many pointers name it.
   It builds the list of directories the walk saw once, hashes the working
   tree's key as it goes, and frees the walk's large maps on a thread the
-  process does not wait for. Every answer is the same. A pointer file
-  rewritten while a run reads it now gives the mount the walk saw, where it
-  used to give the mount it was rewritten to.
+  process does not wait for. Every answer is the same. One race differs: a
+  pointer file rewritten after the walk saw it, while the index keeps the
+  list for the blob the walk saw, gives that blob's mount for this run,
+  where it used to give the new one. The next run reads the new one.
 
 ## 0.3.1 (2026-12-19)
 
