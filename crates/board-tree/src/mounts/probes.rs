@@ -295,8 +295,10 @@ impl<F> Reached<F> {
         let stamped: Vec<(Option<Digest>, Option<Probed>)> = (found.iter())
             .map(|(at, _, mount)| {
                 let named = (route.beneath(at).ok()).and_then(|_| repositories.named(from, mount));
-                let stamp = (named.zip(shared))
-                    .and_then(|(named, shared)| stamp(&named, mount.commit, shared));
+                let stamp = (named.zip(shared)).and_then(|(named, shared)| {
+                    repositories.count_stamp();
+                    stamp(&named, mount.commit, shared)
+                });
                 let kept = stamp.as_ref().and_then(|stamp| cache.probe(stamp));
                 (stamp, kept)
             })
