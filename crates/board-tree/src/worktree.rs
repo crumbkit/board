@@ -10,6 +10,7 @@ pub use crate::worktree::list::{Directories, DirectoryListing, Item, ItemType};
 pub use crate::worktree::read::{Directory, Judged, Reader, Working};
 pub use crate::worktree::uncommitted::uncommitted;
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -20,7 +21,7 @@ use std::rc::Rc;
 use std::time::UNIX_EPOCH;
 
 use board_model::{Code, LogicalPath, ObjectId, Source, Stat};
-use gix::bstr::{BString, ByteSlice};
+use gix::bstr::{BStr, BString, ByteSlice, ByteVec};
 use gix::index::entry::Mode;
 use gix::worktree::stack::state::ignore;
 
@@ -128,7 +129,7 @@ impl Listings {
                     })) => true,
                     _ => continue,
                 };
-                let name = gix::path::from_bstr(item.name.as_bstr());
+                let name = path_of(item.name.as_bstr());
                 seen.push((directory.join(name), submodule));
             }
         }
@@ -337,7 +338,7 @@ impl<'k, T: Send> WorkingTree<'_, 'k, T> {
             Ok(false) => {}
             Err(_) => return Some((Kind::Unreadable, None)),
         }
-        let path = gix::path::into_bstr(relative).to_str_lossy().into_owned();
+        let path = bytes_of(relative).to_str_lossy().into_owned();
         Some(match &raw.kind {
             RawKind::Directory { has_git } => {
                 let kind = if submodule(&self.index, relative, *has_git) {
@@ -403,7 +404,7 @@ impl<'k, T: Send> WorkingTree<'_, 'k, T> {
     /// `raw`, an item of `directory`, as git sees it, or `None` when git
     /// does not see it.
     fn seen(&mut self, directory: &Path, raw: Raw) -> Option<RawEntry<PathBuf>> {
-        let relative = directory.join(gix::path::from_bstr(raw.name.as_bstr()));
+        let relative = directory.join(path_of(raw.name.as_bstr()));
         let (kind, stat) = self.kind(&relative, &raw)?;
         Some(RawEntry {
             name: raw.name,
@@ -572,11 +573,11 @@ impl<T: Send> Tree for WorkingTree<'_, '_, T> {
         let Kind::Unhashed(seen) = &entry.kind else {
             return entry.clone();
         };
-        let relative = directory.join(gix::path::from_bstr(entry.name.as_bstr()));
+        let relative = directory.join(path_of(entry.name.as_bstr()));
         let (kind, stat) = if let Some(settled) = self.settled.get(&relative) {
             settled.clone()
         } else {
-            let path = gix::path::into_bstr(&relative).to_str_lossy().into_owned();
+            let path = bytes_of(&relative).to_str_lossy().into_owned();
             let settled = self.hash_one(&relative, &path, *seen);
             self.settled.insert(relative, settled.clone());
             settled
@@ -608,7 +609,7 @@ impl<T: Send> Tree for WorkingTree<'_, '_, T> {
         entry: &RawEntry<PathBuf>,
     ) -> Result<Option<Vec<u8>>, GitError> {
         let entry = &self.settle(directory, entry);
-        let path = directory.join(gix::path::from_bstr(entry.name.as_bstr()));
+        let path = directory.join(path_of(entry.name.as_bstr()));
         let listed = match entry.kind {
             Kind::File(blob) | Kind::Symlink(blob) => Some(blob),
             _ => None,
@@ -658,8 +659,23 @@ fn unix_stat(_metadata: &Metadata) -> (i64, u64, u32) {
 }
 
 /// `relative` as a key into the index.
-fn key(relative: &Path) -> std::borrow::Cow<'_, gix::bstr::BStr> {
-    gix::path::to_unix_separators_on_windows(gix::path::into_bstr(relative))
+fn key(relative: &Path) -> Cow<'_, BStr> {
+    gix::path::to_unix_separators_on_windows(bytes_of(relative))
+}
+
+/// `name`, a path as git stores it, as a path on disk. Board builds only for
+/// Unix, where any bytes name a path, so the conversion loses nothing.
+pub(crate) fn path_of(name: &BStr) -> Cow<'_, Path> {
+    name.to_path_lossy()
+}
+
+/// `path`, a path on disk, as the bytes git stores. On Unix these are the
+/// path's own bytes.
+pub(crate) fn bytes_of(path: &Path) -> Cow<'_, BStr> {
+    match Vec::from_path_lossy(path) {
+        Cow::Borrowed(bytes) => Cow::Borrowed(bytes.as_bstr()),
+        Cow::Owned(bytes) => Cow::Owned(bytes.into()),
+    }
 }
 
 /// Whether the walk leaves out `relative`, a directory when `is_dir`: git
@@ -682,7 +698,10 @@ fn ignored(
         return Ok(false);
     }
     let mode = is_dir.then_some(Mode::DIR);
-    Ok(excludes.at_path(relative, mode)?.is_excluded())
+    Ok(excludes
+        .at_path(relative, mode)
+        .map_err(io::Error::other)?
+        .is_excluded())
 }
 
 /// Whether the directory `relative` is a submodule: the index holds a

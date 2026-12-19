@@ -75,7 +75,9 @@ impl Repository {
     /// `shallow` or `partial` when the clone lacks history, else `None`.
     pub(super) fn incomplete(&self, remote: &str) -> Option<&'static str> {
         let git = self.git();
-        if git.is_shallow() {
+        // gix fails only when the configured shallow file cannot name a
+        // path, which on Unix never happens; it counts as shallow.
+        if git.is_shallow().unwrap_or(true) {
             return Some("shallow");
         }
         let config = git.config_snapshot();

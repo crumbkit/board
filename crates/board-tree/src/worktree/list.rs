@@ -130,7 +130,7 @@ pub(super) fn items(
             continue;
         }
         items.push(Item {
-            name: gix::path::into_bstr(Path::new(&name)).to_vec(),
+            name: super::bytes_of(Path::new(&name)).to_vec(),
             file_type: file_type.flatten(),
         });
     }
@@ -145,7 +145,7 @@ pub(super) fn items(
 
 /// `item` of the directory at `absolute`, with what it is and its metadata.
 pub(super) fn raw(absolute: &Path, item: Item) -> Raw {
-    let path = &absolute.join(gix::path::from_bstr(item.name.as_bstr()));
+    let path = &absolute.join(super::path_of(item.name.as_bstr()));
     let kind = match item.file_type {
         None => RawKind::Unreadable,
         Some(ItemType::Directory) => RawKind::Directory {
@@ -156,7 +156,7 @@ pub(super) fn raw(absolute: &Path, item: Item) -> Raw {
                 stat: stat(&metadata),
                 target: fs::read_link(path)
                     .ok()
-                    .map(|target| gix::path::into_bstr(target).to_vec()),
+                    .map(|target| super::bytes_of(&target).to_vec()),
             },
             Err(_) => RawKind::Unreadable,
         },

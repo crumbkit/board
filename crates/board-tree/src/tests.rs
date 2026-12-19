@@ -13,6 +13,7 @@ mod mounts;
 // The mount tests again, each mount written as a repo record with a checkout.
 mod places;
 mod planned;
+mod protections;
 mod reading;
 mod refusing;
 mod removing;

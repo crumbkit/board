@@ -44,7 +44,8 @@ impl Repository {
         let flock = Self::flock(&resource.with_extension("flock"), &marker, deadline)?;
         clear(&self.owners()).map_err(|(path, source)| WriteError::Io { path, source })?;
         loop {
-            match gix::lock::Marker::acquire_to_hold_resource(&resource, Fail::Immediately, None) {
+            match gix::lock::Marker::acquire_to_hold_resource(&resource, Fail::Immediately, None, 0)
+            {
                 Ok(held) => {
                     return Ok(Lock {
                         _held: held,
@@ -87,7 +88,7 @@ impl Repository {
         let index = git.index_path();
         let file = index.with_extension("lock");
         let lock = loop {
-            match gix::lock::File::acquire_to_update_resource(&index, Fail::Immediately, None) {
+            match gix::lock::File::acquire_to_update_resource(&index, Fail::Immediately, None, 0) {
                 Ok(lock) => break lock,
                 Err(error) if error.is_retryable() && Instant::now() < deadline => {
                     std::thread::sleep(LOCK_POLL);
@@ -213,13 +214,13 @@ impl Repository {
 
 /// The refusal for a lock gix could not take: `Locked` when another holds
 /// `lock`, and an I/O failure otherwise.
-fn lock_refused(error: gix::Exn, lock: PathBuf) -> WriteError {
+fn lock_refused(error: gix::Error, lock: PathBuf) -> WriteError {
     if error.is_retryable() {
         WriteError::Locked { lock }
     } else {
         WriteError::Io {
             path: lock,
-            source: io::Error::other(error.into_error()),
+            source: io::Error::other(error),
         }
     }
 }
