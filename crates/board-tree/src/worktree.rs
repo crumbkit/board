@@ -171,8 +171,17 @@ impl Repository {
     }
 
     /// The ignore rules of the working tree, as git reads them for `index`.
+    /// A run builds them once for each state of the index, and each call
+    /// takes a fresh copy, which reads the working tree's `.gitignore` files
+    /// as it goes.
     fn excludes(&self, index: &gix::worktree::Index) -> Result<gix::AttributeStack<'_>, GitError> {
-        self.git()
+        let checksum = index.checksum();
+        let kept = self.excludes_kept();
+        if let Some(stack) = kept.kept(checksum) {
+            return Ok(gix::AttributeStack::new(stack, self.git()));
+        }
+        let stack = self
+            .git()
             .excludes(
                 index,
                 None,
@@ -181,7 +190,10 @@ impl Repository {
             .map_err(|error| GitError::Unreadable {
                 repository: self.path().to_path_buf(),
                 source: Box::new(error),
-            })
+            })?
+            .detach();
+        kept.built(checksum, &stack);
+        Ok(gix::AttributeStack::new(stack, self.git()))
     }
 
     pub(crate) fn working_tree<'k>(
