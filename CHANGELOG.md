@@ -13,6 +13,11 @@
   list for the blob the walk saw, gives that blob's mount for this run,
   where it used to give the new one. The next run reads the new one.
 
+- A walk of the working tree computes each entry's logical path on the
+  threads that list its directory, so a warm run spends less time on the
+  thread that walks. Every answer is the same, and entries are sorted as
+  before.
+
 ## 0.3.1 (2026-12-19)
 
 - Some command-line refusals give the commands they name as typed steps:

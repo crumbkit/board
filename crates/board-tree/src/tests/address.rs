@@ -139,3 +139,34 @@ fn an_entry_is_alike_to_a_name_when_its_segment_is_the_names_or_its_name_is_but_
         assert_eq!(found, alike, "{name}");
     }
 }
+
+#[test]
+fn a_given_path_whose_segment_differs_is_computed_again() {
+    let entry = |name: &str, kind| RawEntry {
+        name: name.as_bytes().to_vec(),
+        kind,
+        stat: None,
+        size: None,
+    };
+    // A listing thread gives `x.json` the path of a directory, but the walk
+    // classified it as unreadable, whose segment drops `.json`.
+    let entries = [
+        entry("a", Kind::Directory(())),
+        entry("x.json", Kind::Unreadable),
+    ];
+    let parent: LogicalPath = "/d".parse().unwrap();
+    let given = vec![
+        Some("/d/a".parse().unwrap()),
+        Some("/d/x.json".parse().unwrap()),
+    ];
+    let addressed = address::given(&parent, &entries, given, |_| Ok::<_, ()>(false));
+    let paths: Vec<_> = addressed
+        .iter()
+        .map(|(path, _)| path.as_ref().map(ToString::to_string))
+        .collect();
+    assert_eq!(paths, [Some("/d/a".to_owned()), Some("/d/x".to_owned())]);
+    assert_eq!(
+        addressed,
+        address::directory(&parent, &entries, |_| Ok::<_, ()>(false))
+    );
+}
