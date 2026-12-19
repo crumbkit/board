@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.1 (2026-12-19)
+
 - Some command-line refusals give the commands they name as typed steps:
   a refused path, `rm` of a path that ends in `/`, a search that cannot run
   or that runs too long, a plugin alias that two plugins declare or that
