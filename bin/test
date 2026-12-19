@@ -34,7 +34,7 @@ export GIT_CONFIG_NOSYSTEM=1
 # gains a line from a build of this commit while the tests run.
 account_log="$(perl -e 'print((getpwuid($<))[7])')/.local/state/board/usage.jsonl"
 commit=$(git rev-parse --short=12 HEAD)
-logged() { wc -c < "$account_log" 2>/dev/null || echo 0; }
+logged() { if [ -e "$account_log" ]; then wc -c < "$account_log"; else echo 0; fi; }
 
 if [ "$part" = all ] || [ "$part" = rust ]; then
   before=$(logged)
