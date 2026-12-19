@@ -88,6 +88,60 @@ fn a_text_keeps_its_id_and_its_trigrams_through_a_full_vacuum() {
     assert_eq!(matched(&index.connection, "\"lantern\""), Vec::<i64>::new());
 }
 
+/// The ids `bodies_fts` finds for the FTS5 query `query`.
+fn bodies_matched(connection: &Connection, query: &str) -> Vec<i64> {
+    connection
+        .prepare("SELECT rowid FROM main.bodies_fts WHERE bodies_fts MATCH ?1 ORDER BY rowid")
+        .unwrap()
+        .query_map([query], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// The id `main.bodies` gives the body of `blob`.
+fn body_id(connection: &Connection, blob: ObjectId) -> i64 {
+    connection
+        .query_row(
+            "SELECT id FROM main.bodies WHERE blob = ?1",
+            [blob.to_string()],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_stored_body_is_found_by_its_trigrams_until_deleted_and_keeps_its_id_through_a_full_vacuum() {
+    let index = Index::fall_back().unwrap();
+    let writer = index.write().unwrap();
+    let body = |title: &str| canonical_json(&serde_json::json!({"title": title}));
+    writer
+        .put_body(blob(1), &body("Lighthouse keeper"))
+        .unwrap();
+    writer.put_body(blob(1), &body("kettle")).unwrap();
+    writer.put_body(blob(2), &body("a kettle")).unwrap();
+    writer.put_body(blob(3), &body("an orchard")).unwrap();
+    writer
+        .connection()
+        .execute(
+            "DELETE FROM main.bodies WHERE blob = ?1",
+            [blob(1).to_string()],
+        )
+        .unwrap();
+    let index = writer.decide(Vec::new()).unwrap().index;
+    let connection = &index.connection;
+    let before = (body_id(connection, blob(2)), body_id(connection, blob(3)));
+    assert_eq!(bodies_matched(connection, "\"TTL\""), [before.0]);
+    assert_eq!(
+        bodies_matched(connection, "\"house kee\""),
+        Vec::<i64>::new()
+    );
+    connection.execute_batch("VACUUM").unwrap();
+    let after = (body_id(connection, blob(2)), body_id(connection, blob(3)));
+    assert_eq!(after, before);
+    assert_eq!(bodies_matched(connection, "\"Orchard\""), [after.1]);
+}
+
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }

@@ -30,8 +30,21 @@ directory, `<root-hash>/`, with mode 0700, and the index file with mode
 made with mode 0755, is set to 0700 when its mode lets anyone else read it.
 The other files and directories in the cache keep their modes.
 
+`bodies_fts` is the same kind of table over `bodies`, by their `id`, with
+the same two triggers. It keeps no copy of the bodies.
+
 `board search` scans every entry but looks a text up only for a Markdown
-file or an untyped JSON file, and a body only for a record. A word of three
+file or an untyped JSON file, and a body only for a record. Before it looks
+anything up, it counts the bodies and texts the two trigram tables find for
+each word of three or more characters that is not excluded and holds no
+`"`, `\` or control character. Each such word that at most a quarter of the
+bodies and texts hold narrows the entries to those whose body or text the
+trigram tables find for it, or whose path or heading holds it. A body that
+`LIKE` finds a word in is always one the trigram table finds, because the
+trigram tokenizer folds Unicode case where `LIKE` folds ASCII case, so the
+narrowing leaves out only entries that do not match. A word that most
+entries hold does not narrow, because reading its trigrams costs more than
+it saves. A word of three
 or more characters matches a text through its set in `texts_fts`, so the
 search reads no prose. Each connection maps up to 1 GiB of the index file
 into memory, so a warm search reads pages with no system call each.

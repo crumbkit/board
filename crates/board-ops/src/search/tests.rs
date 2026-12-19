@@ -833,3 +833,144 @@ fn a_warm_search_for_words_of_three_or_more_characters_reads_no_prose_and_one_fo
         assert!(reads_prose(&board, text, cache.path()), "{text}");
     }
 }
+
+/// Records and files whose words are hard to match: a word inside a longer
+/// word, punctuation, quotes, case, Greek, Japanese, `ß`, `İ`, emoji, and a
+/// heading whose markup the prose keeps and the heading drops.
+fn tricky() -> Scenario {
+    let scenario = fixture();
+    for (path, title) in [
+        ("tasks/t1.json", "The Lighthouse keeper's KETTLE"),
+        (
+            "tasks/t2.json",
+            "C++ and a.b at 50% with x_y and back\\slash",
+        ),
+        ("tasks/t3.json", "She said \"hello\" twice"),
+        ("tasks/t4.json", "ΑΘΗΝΑ και θάλασσα, 東京都の会議"),
+        ("tasks/t5.json", "Straße in İstanbul"),
+        ("tasks/t6.json", "rocket 🚀🚀🚀 launch"),
+    ] {
+        let record = serde_json::json!({"$type": "tasks/task/v2", "title": title});
+        scenario.write(path, Item::Dated(&record.to_string(), written()));
+    }
+    scenario
+        .write(
+            "notes/light.md",
+            Item::Dated(
+                "# Light*house* plans\n\nThe keeper boils a kettle.\n",
+                later(1),
+            ),
+        )
+        .write(
+            "notes/greek.md",
+            Item::Dated("# Θάλασσα\n\nαθηνα notes on a straße\n", later(2)),
+        )
+        .write(
+            "data/plain.json",
+            Item::Dated(r#"{"note": "kettle lighthouse ΑΘΗΝΑ"}"#, later(3)),
+        );
+    scenario
+}
+
+/// Queries over [`tricky`] whose words the trigram indexes could answer
+/// differently from `LIKE`, and some they cannot answer at all.
+const TRICKY: &[&str] = &[
+    "kettle",
+    "KETTLE",
+    "ettl",
+    "lighthouse",
+    "LightHouse",
+    "house",
+    "ghth",
+    "keeper's",
+    "c++",
+    "a.b",
+    "50%",
+    "x_y",
+    "back\\slash",
+    "hello",
+    "\"said\"",
+    "αθηνα",
+    "ΑΘΗΝΑ",
+    "θάλασσα",
+    "ΘΆΛΑΣΣΑ",
+    "東京都",
+    "京都の",
+    "straße",
+    "STRASSE",
+    "İstanbul",
+    "istanbul",
+    "ISTANBUL",
+    "🚀🚀🚀",
+    "rocket launch",
+    "\"rocket 🚀\"",
+    "\"the keeper\"",
+    "ab",
+    "x",
+    "-kettle house",
+    "type:task kettle",
+    "path:/notes kettle",
+    "kettle lighthouse",
+    "the",
+    "budget review",
+];
+
+/// The rows the statement for `text` returns over `board`, narrowed by
+/// every word it may be narrowed by when `narrowed`, and by none otherwise.
+fn rows(board: &Board, text: &str, narrowed: bool) -> Vec<Vec<serde_json::Value>> {
+    let mut statement = statement(text);
+    statement.narrowed = if narrowed {
+        statement.candidates.clone()
+    } else {
+        Vec::new()
+    };
+    let sql = statement.sql(None);
+    assert_eq!(
+        sql.contains("bodies_fts"),
+        !statement.narrowed.is_empty(),
+        "{text}"
+    );
+    board.query(&sql, 1000, None, None).unwrap().rows
+}
+
+#[test]
+fn narrowing_by_the_trigram_indexes_keeps_every_result_and_its_order() {
+    let scenario = tricky();
+    let board = open(&scenario);
+    let mut found = 0;
+    for text in TRICKY {
+        let all = rows(&board, text, false);
+        assert_eq!(rows(&board, text, true), all, "{text}");
+        found += all.len();
+    }
+    let narrowed = TRICKY
+        .iter()
+        .filter(|text| !statement(text).candidates.is_empty())
+        .count();
+    assert!(narrowed > 20, "{narrowed}");
+    assert!(found > 50, "{found}");
+}
+
+#[test]
+fn only_a_positive_word_of_three_or_more_characters_with_no_quote_or_backslash_narrows() {
+    let candidates = |text: &str| statement(text).candidates;
+    assert_eq!(candidates("passkey \"the plan\""), ["passkey", "the plan"]);
+    assert_eq!(
+        candidates("-passkey ab back\\slash type:task"),
+        Vec::<String>::new()
+    );
+    assert_eq!(candidates("hello hello"), ["hello"]);
+}
+
+#[test]
+fn a_word_most_bodies_hold_does_not_narrow_and_a_rare_one_does() {
+    let scenario = fixture();
+    let board = open(&scenario);
+    let (view, _) = board.decided(None).unwrap();
+    let narrowed = board
+        .narrowed(&view, &statement("the passkey type:task"))
+        .unwrap();
+    assert_eq!(narrowed.narrowed, ["passkey"]);
+    let plain = board.narrowed(&view, &statement("type:task")).unwrap();
+    assert_eq!(plain, statement("type:task"));
+}

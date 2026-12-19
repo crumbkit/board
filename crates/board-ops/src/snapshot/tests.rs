@@ -154,7 +154,8 @@ fn viewed(view: &View) -> Vec<Checked> {
 
 /// Every table and view an agent can name, read whole. `state` leaves out
 /// when the last refresh began, which is a time, and the index's size after
-/// its last prune.
+/// its last prune. `bodies` leaves out `id`, which names a body's row in
+/// `bodies_fts` in the order this cache stored it.
 const EVERY_TABLE: [&str; 16] = [
     "SELECT * FROM entries ORDER BY source, path",
     "SELECT * FROM entries",
@@ -162,7 +163,7 @@ const EVERY_TABLE: [&str; 16] = [
     "SELECT * FROM resolutions ORDER BY key, path",
     "SELECT * FROM pointers ORDER BY scan, path",
     "SELECT * FROM records ORDER BY source, path",
-    "SELECT * FROM bodies ORDER BY blob",
+    "SELECT blob, body FROM bodies ORDER BY blob",
     "SELECT * FROM blobs ORDER BY blob, role",
     "SELECT * FROM validations ORDER BY record, schema",
     "SELECT * FROM refs ORDER BY record, schema, ordinal",

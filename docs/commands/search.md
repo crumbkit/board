@@ -155,7 +155,11 @@ the index, the entries of the current tree. It joins each entry to the
 snapshot as `board query`. A word or phrase of three or more
 characters finds its texts through `texts_fts`, a trigram index of the
 texts, so it reads no prose, and the ranking counts each word's texts from
-that index too. A shorter word, which a trigram index cannot answer, reads
+that index too. Such a word with no `"` or `\` in it, when it is not
+excluded and at most a quarter of the bodies and texts hold it, also
+narrows the entries through `bodies_fts`, a trigram index of record bodies,
+to those that may hold it, before any body is read. The results and their
+order are the same as without it. A shorter word, which a trigram index cannot answer, reads
 the prose of each text the filters leave. Every value from
 the query goes into the statement as a blob literal of its bytes in hex, so no
 text from the query reaches the SQL as text. A search runs for at most one

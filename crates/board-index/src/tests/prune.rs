@@ -97,9 +97,8 @@ fn stored(writer: &Writer, unreachable: bool) -> usize {
         writer
             .put_blob(blob(gone), &Reading::untyped(Role::Json), &record())
             .unwrap();
-        writer
-            .put_body(blob(gone), &canonical_json(&serde_json::json!({})))
-            .unwrap();
+        let body = serde_json::json!({"title": format!("kettle {gone}")});
+        writer.put_body(blob(gone), &canonical_json(&body)).unwrap();
     }
     // A reached record against a schema nothing reaches, and the reverse.
     writer
@@ -131,9 +130,15 @@ fn lantern() -> board_model::Text {
 
 /// The ids of the texts `texts_fts` finds for the FTS5 query `query`.
 fn matched(index: &Index, query: &str) -> Vec<i64> {
+    found(index, "texts_fts", query)
+}
+
+/// The rowids the trigram table `table` finds for the FTS5 query `query`.
+fn found(index: &Index, table: &str, query: &str) -> Vec<i64> {
+    let sql = format!("SELECT rowid FROM main.{table} WHERE {table} MATCH ?1 ORDER BY rowid");
     index
         .connection
-        .prepare("SELECT rowid FROM main.texts_fts WHERE texts_fts MATCH ?1 ORDER BY rowid")
+        .prepare(&sql)
         .unwrap()
         .query_map([query], |row| row.get(0))
         .unwrap()
@@ -141,13 +146,14 @@ fn matched(index: &Index, query: &str) -> Vec<i64> {
         .unwrap()
 }
 
-/// The rows of every table a prune may delete from, and the texts
-/// `texts_fts` has indexed.
+/// The rows of every table a prune may delete from, and the bodies and
+/// texts `bodies_fts` and `texts_fts` have indexed.
 fn counts(index: &Index) -> Vec<(String, i64)> {
     [
         "trees",
         "blobs",
         "bodies",
+        "bodies_fts_docsize",
         "validations",
         "refs",
         "links",
@@ -203,6 +209,15 @@ fn a_prune_that_deletes_a_text_deletes_its_trigrams_and_a_word_only_it_held_find
     let (index, _) = prune(index);
     assert_eq!(matched(&index, "\"lantern\""), Vec::<i64>::new());
     assert_eq!(matched(&index, "\"plan\""), plan);
+}
+
+#[test]
+fn a_prune_that_deletes_a_body_deletes_its_trigrams_and_a_word_only_it_held_finds_nothing() {
+    let (index, _) = filled_with(memory(), true);
+    assert_eq!(found(&index, "bodies_fts", "\"KETTLE 5\"").len(), 1);
+    assert_eq!(found(&index, "bodies_fts", "\"kettle\"").len(), 2);
+    let (index, _) = prune(index);
+    assert_eq!(found(&index, "bodies_fts", "\"kettle\""), Vec::<i64>::new());
 }
 
 #[test]
