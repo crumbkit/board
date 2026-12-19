@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use board_model::{Code, Fields, LogicalPath, MAX_RECORD_BYTES, ObjectId, Source};
 use gix::object::tree::EntryKind;
@@ -90,8 +90,53 @@ pub struct Repository {
     /// What it read from the object database, shared by every `Repository`
     /// that [`Repositories`](crate::Repositories) lends for it.
     reads: Arc<ObjectReads>,
+    /// The ignore rules of the working tree, built once for each state of
+    /// git's index and shared as `reads` is.
+    excludes: Arc<Excludes>,
     /// How many threads a walk lists directories and hashes files on.
     threads: AtomicUsize,
+}
+
+/// The ignore rules of a working tree as gix built them for the index
+/// whose checksum is kept beside them, and how often they were built.
+/// Building them walks every entry of the index to find its `.gitignore`
+/// files, so a run builds them once for each state of the index. A stack
+/// that was used is never kept, because it caches the `.gitignore` files it
+/// read; each use takes a clone of the kept one.
+#[derive(Default)]
+pub(crate) struct Excludes {
+    kept: Mutex<Option<(gix::ObjectId, gix::worktree::Stack)>>,
+    built: AtomicUsize,
+}
+
+impl std::fmt::Debug for Excludes {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Excludes")
+            .field("built", &self.built)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Excludes {
+    /// A fresh copy of the stack built for the index whose checksum is
+    /// `index`, or `None` when none is kept for it. An index with no
+    /// checksum matches nothing.
+    pub(crate) fn kept(&self, index: Option<gix::ObjectId>) -> Option<gix::worktree::Stack> {
+        let index = index?;
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.as_ref()
+            .filter(|(checksum, _)| *checksum == index)
+            .map(|(_, stack)| stack.clone())
+    }
+
+    /// Counts one build, and keeps a copy of `stack`, which is unused, for
+    /// the index whose checksum is `index`, when it has one.
+    pub(crate) fn built(&self, index: Option<gix::ObjectId>, stack: &gix::worktree::Stack) {
+        self.built.fetch_add(1, Ordering::Relaxed);
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        *kept = index.map(|index| (index, stack.clone()));
+    }
 }
 
 /// What a repository read from its object database. Work-count tests
@@ -135,17 +180,23 @@ impl Repository {
             .unwrap_or_else(|| git.git_dir())
             .canonicalize()
             .map_err(|error| unreadable(Box::new(error)))?;
-        Ok(Self::lent(path, git, Arc::default()))
+        Ok(Self::lent(path, git, Arc::default(), Arc::default()))
     }
 
     /// The repository at the canonical `path` that `git` has open.
-    pub(crate) fn lent(path: PathBuf, git: gix::Repository, reads: Arc<ObjectReads>) -> Self {
+    pub(crate) fn lent(
+        path: PathBuf,
+        git: gix::Repository,
+        reads: Arc<ObjectReads>,
+        excludes: Arc<Excludes>,
+    ) -> Self {
         Self {
             path,
             git,
             listed: AtomicUsize::new(0),
             opened: AtomicUsize::new(0),
             reads,
+            excludes,
             threads: AtomicUsize::new(default_threads()),
         }
     }
@@ -249,6 +300,19 @@ impl Repository {
     /// `Repository` lent for this one to add to.
     pub(crate) fn reads(&self) -> Arc<ObjectReads> {
         Arc::clone(&self.reads)
+    }
+
+    /// The ignore rules of the working tree that this repository and every
+    /// other `Repository` lent for it share.
+    pub(crate) fn excludes_kept(&self) -> Arc<Excludes> {
+        Arc::clone(&self.excludes)
+    }
+
+    /// How many times this repository built the ignore rules of its working
+    /// tree from git's index, through this `Repository` or any other lent
+    /// for it. Work-count tests assert it.
+    pub fn excludes_built(&self) -> usize {
+        self.excludes.built.load(Ordering::Relaxed)
     }
 
     /// How many trees this repository decoded from the object database,

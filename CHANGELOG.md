@@ -18,6 +18,16 @@
   the whole cache directory of another board whose recorded root no longer
   exists only when it creates an index file, as before.
 
+- A run builds the ignore rules of a board's working tree once for each
+  state of git's index, where it used to build them again for every
+  snapshot of the working tree. Building them reads every entry of the
+  index, so a command that reads many records, such as `projects.list`, is
+  quicker on a board with a large index. A change to the index, such as a
+  staged `.gitignore`, still makes the next snapshot build them again, and
+  an unstaged edit to a `.gitignore` is still seen at once. An edit to
+  `.git/info/exclude` or to the file `core.excludesFile` names, made while
+  a command runs, now shows at the next command.
+
 ## 0.3.0 (2026-12-19)
 
 - `board plugin run` and `board call` print one warning line for each

@@ -1115,3 +1115,77 @@ fn a_listing_of_a_directory_modified_in_the_second_its_walk_began_does_not_last_
         assert_eq!(listing.lasts(), lasts, "{modified_ns}");
     }
 }
+
+/// Whether `text` resolves in a fresh snapshot of `repositories`, or the
+/// code it is refused with.
+fn in_snapshot(repositories: &Repositories, text: &str) -> Result<String, Code> {
+    let mut snapshot = repositories.snapshot().unwrap();
+    (snapshot.resolve(&path(text)))
+        .map(|location| location.path)
+        .map_err(|error| error.code())
+}
+
+/// A scenario whose index holds `.gitignore` naming `*.log`, beside `a.txt`
+/// and an ignored `a.log` in the working tree.
+fn ignoring_logs() -> Scenario {
+    let scenario = Scenario::new();
+    let commit = scenario.commit(&[("a.txt", ""), (".gitignore", "*.log\n")]);
+    scenario
+        .track(commit)
+        .write("a.txt", Item::File(""))
+        .write(".gitignore", Item::File("*.log\n"))
+        .write("a.log", Item::File(""));
+    scenario
+}
+
+#[test]
+fn two_snapshots_in_one_run_build_the_excludes_once() {
+    let scenario = ignoring_logs();
+    let repositories = scenario.repositories();
+    for _ in 0..2 {
+        assert_eq!(in_snapshot(&repositories, "/a.txt").unwrap(), "a.txt");
+        assert_eq!(
+            in_snapshot(&repositories, "/a.log").unwrap_err(),
+            Code::PathNotFound
+        );
+    }
+    assert_eq!(repositories.root().excludes_built(), 1);
+}
+
+#[test]
+fn staging_a_gitignore_between_snapshots_rebuilds_them_and_ignores_what_it_names() {
+    let scenario = Scenario::new();
+    let commit = scenario.commit(&[("a.txt", "")]);
+    scenario
+        .track(commit)
+        .write("a.txt", Item::File(""))
+        .write("a.tmp", Item::File(""));
+    let repositories = scenario.repositories();
+    assert_eq!(in_snapshot(&repositories, "/a.tmp").unwrap(), "a.tmp");
+    assert_eq!(in_snapshot(&repositories, "/a.tmp").unwrap(), "a.tmp");
+    let commit = scenario.commit(&[("a.txt", ""), (".gitignore", "*.tmp\n")]);
+    scenario
+        .track(commit)
+        .write(".gitignore", Item::File("*.tmp\n"));
+    assert_eq!(
+        in_snapshot(&repositories, "/a.tmp").unwrap_err(),
+        Code::PathNotFound
+    );
+    assert_eq!(in_snapshot(&repositories, "/a.txt").unwrap(), "a.txt");
+    assert_eq!(repositories.root().excludes_built(), 2);
+}
+
+#[test]
+fn an_unstaged_gitignore_edit_is_seen_without_a_rebuild() {
+    let scenario = ignoring_logs();
+    scenario.write("a.tmp", Item::File(""));
+    let repositories = scenario.repositories();
+    assert_eq!(in_snapshot(&repositories, "/a.tmp").unwrap(), "a.tmp");
+    scenario.write(".gitignore", Item::File("*.log\n*.tmp\n"));
+    assert_eq!(
+        in_snapshot(&repositories, "/a.tmp").unwrap_err(),
+        Code::PathNotFound
+    );
+    assert_eq!(in_snapshot(&repositories, "/a.txt").unwrap(), "a.txt");
+    assert_eq!(repositories.root().excludes_built(), 1);
+}

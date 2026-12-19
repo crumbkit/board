@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use board_model::{Board, Location, Mount, ObjectId, Source};
 
-use crate::git::{Contents, GitError, ObjectReads, Repository};
+use crate::git::{Contents, Excludes, GitError, ObjectReads, Repository};
 use crate::worktree::Reader;
 use crate::write::{Lock, WriteError};
 
@@ -71,6 +71,7 @@ struct Opened {
     path: PathBuf,
     git: gix::ThreadSafeRepository,
     reads: Arc<ObjectReads>,
+    excludes: Arc<Excludes>,
 }
 
 impl Opened {
@@ -79,6 +80,7 @@ impl Opened {
             path: repository.path().to_path_buf(),
             git: repository.git().clone().into_sync(),
             reads: repository.reads(),
+            excludes: repository.excludes_kept(),
         }
     }
 
@@ -99,6 +101,7 @@ impl Opened {
             self.path.clone(),
             self.git.to_thread_local(),
             Arc::clone(&self.reads),
+            Arc::clone(&self.excludes),
         )
     }
 }
