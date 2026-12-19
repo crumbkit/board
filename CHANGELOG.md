@@ -13,6 +13,8 @@
   `alternatives`, and text prints each on its own `help:` line. Codes,
   messages and exit codes stay the same.
 
+- A sync refuses with `board::path::malformed` when a path it would write or remove names git's directory, such as `.GIT` or `GIT~1`, as a put does. It changes no file, the index or HEAD.
+
 - Board uses gix 0.90, which fixes GHSA-q54r-jf2p-rfr2: before 0.90 a
   repository that another user owns could turn off gix's checks for
   `.git` spelled as HFS+ or NTFS open it, such as `.g\u{200c}it` or

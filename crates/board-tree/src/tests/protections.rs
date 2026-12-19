@@ -2,10 +2,14 @@
 //! writes out of git's directory. `core.protectHFS` and `core.protectNTFS`
 //! decide which spellings of `.git` gix refuses in a tree it builds, such
 //! as `.g\u{200c}it`, which HFS+ opens as `.git`, or `GIT~1`, NTFS's short
-//! name for it. A put refuses every spelling whatever the config says.
+//! name for it. A put and a sync refuse every spelling whatever the
+//! config says.
 
 use std::time::Duration;
 
+use gix::objs::tree::EntryKind;
+
+use super::modes::git;
 use super::*;
 use crate::{Deadline, GIT_DEADLINE, SyncError};
 
@@ -64,29 +68,87 @@ fn a_config_that_turns_path_protections_off_still_refuses_a_fetched_tree_into_gi
     }
 }
 
+#[test]
+fn a_sync_refuses_a_write_into_git() {
+    for name in GIT_SPELLINGS {
+        let remote = Scenario::new();
+        remote.commit(&[("a.json", "{}")]);
+        let clone = Scenario::clone_of(&remote);
+        let before = clone.head().unwrap().id;
+        let hook = format!("{name}/hooks/x");
+        plant_files(
+            &remote,
+            &[(&hook, EntryKind::BlobExecutable, b"#!/bin/sh\n")],
+        );
+        git(&clone, &["fetch", "--quiet", "origin"]);
+        match sync(&clone) {
+            Err(SyncError::InGit { path }) => assert_eq!(path, hook),
+            other => panic!("{name}: expected a refusal, got {other:?}"),
+        }
+        assert_eq!(clone.head().unwrap().id, before, "{name}");
+        assert!(!clone.workdir().join(".git/hooks/x").exists(), "{name}");
+        assert!(!clone.workdir().join(&hook).exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_sync_refuses_a_removal_from_git() {
+    let remote = Scenario::new();
+    remote.commit(&[("a.json", "{}")]);
+    let clone = Scenario::clone_of(&remote);
+    let config = std::fs::read(clone.workdir().join(".git/config")).unwrap();
+    plant_files(&remote, &[(".GIT/config", EntryKind::Blob, &config)]);
+    git(&clone, &["fetch", "--quiet", "origin"]);
+    git(
+        &clone,
+        &["update-ref", "refs/heads/main", "refs/remotes/origin/main"],
+    );
+    let before = clone.head().unwrap().id;
+    remote.commit(&[("a.json", "{}")]);
+    git(&clone, &["fetch", "--quiet", "origin"]);
+    match sync(&clone) {
+        Err(SyncError::InGit { path }) => assert_eq!(path, ".GIT/config"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(clone.head().unwrap().id, before);
+    let after = std::fs::read(clone.workdir().join(".git/config")).unwrap();
+    assert_eq!(after, config);
+}
+
+#[test]
+fn a_sync_of_ordinary_paths_still_moves_head() {
+    let remote = Scenario::new();
+    remote.commit(&[("a.json", "{}")]);
+    let clone = Scenario::clone_of(&remote);
+    let fetched = remote.commit(&[("a.json", "{}"), ("b.json", "{}")]);
+    git(&clone, &["fetch", "--quiet", "origin"]);
+    let synced = sync(&clone).unwrap();
+    assert_eq!(synced.new, fetched);
+    assert_eq!(clone.head().unwrap().id, fetched);
+    assert!(clone.workdir().join("b.json").exists());
+}
+
+fn sync(clone: &Scenario) -> Result<crate::Synced, SyncError> {
+    (clone.open()).sync(false, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+}
+
 /// Commits on `remote` a tree that holds `a.json` and the file `x` in a
-/// directory called `name`. The tree is written object by object,
-/// since gix's tree editor refuses such a name.
+/// directory called `name`.
 fn plant(remote: &Scenario, name: &str) {
-    use gix::objs::tree::{Entry, EntryKind};
+    plant_files(
+        remote,
+        &[(&format!("{name}/x"), EntryKind::Blob, b"planted\n")],
+    );
+}
+
+/// Commits on `remote` a tree that holds `a.json` and each of `files`, a
+/// `/`-separated path with its kind and bytes. The tree is written object
+/// by object, since gix's tree editor refuses a name such as `.GIT`.
+fn plant_files(remote: &Scenario, files: &[(&str, EntryKind, &[u8])]) {
     let git = gix::open(remote.workdir()).unwrap();
-    let blob = |bytes: &[u8]| git.write_blob(bytes).unwrap().detach();
-    let tree = |mut entries: Vec<Entry>| {
-        entries.sort();
-        git.write_object(&gix::objs::Tree { entries })
-            .unwrap()
-            .detach()
-    };
-    let entry = |kind: EntryKind, filename: &str, oid| Entry {
-        mode: kind.into(),
-        filename: filename.into(),
-        oid,
-    };
-    let directory = tree(vec![entry(EntryKind::Blob, "x", blob(b"planted\n"))]);
-    let root = tree(vec![
-        entry(EntryKind::Tree, name, directory),
-        entry(EntryKind::Blob, "a.json", blob(b"{}")),
-    ]);
+    let mut all = vec![("a.json", EntryKind::Blob, b"{}".as_slice())];
+    all.extend_from_slice(files);
+    let root = tree_of(&git, &all);
     let parent = git.head_id().unwrap().detach();
     let signature = gix::actor::SignatureRef {
         name: "scenario".into(),
@@ -95,4 +157,35 @@ fn plant(remote: &Scenario, name: &str) {
     };
     git.commit_as(signature, signature, "HEAD", "plant", root, [parent])
         .unwrap();
+}
+
+/// Writes the tree of `files`, each path relative to it, and gives its id.
+fn tree_of(git: &gix::Repository, files: &[(&str, EntryKind, &[u8])]) -> gix::ObjectId {
+    use gix::objs::tree::Entry;
+    let mut entries = Vec::new();
+    let mut directories = std::collections::BTreeMap::<&str, Vec<_>>::new();
+    for &(path, kind, bytes) in files {
+        match path.split_once('/') {
+            Some((directory, rest)) => directories
+                .entry(directory)
+                .or_default()
+                .push((rest, kind, bytes)),
+            None => entries.push(Entry {
+                mode: kind.into(),
+                filename: path.into(),
+                oid: git.write_blob(bytes).unwrap().detach(),
+            }),
+        }
+    }
+    for (directory, files) in directories {
+        entries.push(Entry {
+            mode: EntryKind::Tree.into(),
+            filename: directory.into(),
+            oid: tree_of(git, &files),
+        });
+    }
+    entries.sort();
+    git.write_object(&gix::objs::Tree { entries })
+        .unwrap()
+        .detach()
 }
