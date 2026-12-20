@@ -70,8 +70,8 @@ cannot resolve or whose path is not `owner/repo`.
     merge adds, a root commit's lines and files git's attributes call
     binary, and its `diff --git` and `diff --cc` lines. In a binary file,
     whose added lines hold over 16 control bytes, over 1 in 32 of their
-    bytes, and over 1 in 8 bytes above 0x7f, lines with a control byte,
-    most of its text, are left out.
+    bytes, and over 1 in 8 bytes not valid UTF-8, lines with a control
+    byte, most of its text, are left out.
 
   A person's name and address appear only on `email: `, `name: ` and
   `tagger ` lines that start at the first column, and no message line can

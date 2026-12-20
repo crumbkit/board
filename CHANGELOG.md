@@ -7,20 +7,20 @@
   a pattern that matches random compressed bytes by chance no longer
   refuses the push. A file is binary when its added lines hold more than
   16 control bytes, those make up more than 1 in 32 of their bytes, and
-  more than 1 in 8 of their bytes are at or above 0x80; git's attributes
+  more than 1 in 8 of their bytes are not valid UTF-8; git's attributes
   still decide nothing. The hook still reads a binary file's path and its
-  added lines that hold no control byte. A text file is still read in
-  full, such as one with a few stray bytes, a saved man page or terminal
-  log, or one whose fields a control byte separates: a list that
-  `find -print0` writes, an export with SOH between its fields or a FIX
-  log. A file of such fields whose text is mostly not ASCII, such as a
-  NUL-separated list of Japanese file names, counts as binary. Text on a
-  line with a control byte inside a binary file is no longer checked,
-  which covers most text such files hold: a SQLite database's rows, an
-  image's EXIF fields, a record file padded with NULs, a compiled
-  program's strings, a PDF's info dictionary and the file names in a zip
-  archive. When the hook cannot tell which files are binary, it refuses
-  the push.
+  added lines that hold no control byte. A text file in UTF-8 is still
+  read in full whatever its control bytes, in any language: a list that
+  `find -print0` writes, an export with SOH between its fields, a FIX
+  log, or a saved man page or terminal log. So is a text file with a few
+  stray bytes. A text file in an older encoding, such as Latin-1 or
+  Shift JIS, with control bytes on many lines can count as binary. Text
+  on a line with a control byte inside a binary file is no longer
+  checked, which covers most text such files hold: a SQLite database's
+  rows, an image's EXIF fields, a record file padded with NULs, a
+  compiled program's strings, a PDF's info dictionary and the file names
+  in a zip archive. When the hook cannot tell which files are binary, it
+  refuses the push.
 
 ## 0.3.2 (2026-12-19)
 

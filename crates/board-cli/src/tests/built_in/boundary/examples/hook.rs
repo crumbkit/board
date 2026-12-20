@@ -1,7 +1,8 @@
 //! The example pre-push hook with a remote whose push URL is another
 //! repository, an ssh host alias, files git shows as binary, images
 //! whose random bytes hold a pattern, text with a stray byte, text
-//! whose fields a control byte separates, a root
+//! whose fields a control byte separates, UTF-8 text in Japanese and
+//! Russian with control bytes on its lines, a root
 //! commit a user's setting hides, commit names, paths of renamed and
 //! empty files, a branch rebased past commits the target already has, a
 //! new branch built on commits a stale tracking ref holds, a fetch mirror
@@ -254,7 +255,8 @@ fn image_then_text_holding(word: &str) -> Vec<u8> {
 fn a_plain_line_of_a_file_the_hook_classes_binary_is_still_checked_and_a_clean_one_passes() {
     // Each file holds more than 16 control bytes, more than 1 in 32 of
     // its bytes. The image is binary; the man page and the terminal log
-    // hold no byte at or above 0x80, so they are text and read whole.
+    // are ASCII, so every byte is valid UTF-8 and they are text and read
+    // whole.
     let files: [(&str, Holding); 3] = [
         ("ls.1.txt", man_page_holding),
         ("session.log", terminal_log_holding),
@@ -329,8 +331,8 @@ fn random_holding(word: &str) -> Vec<u8> {
 #[test]
 fn a_text_file_whose_fields_a_control_byte_separates_is_checked_and_a_clean_one_passes() {
     // Each file holds more than 16 control bytes, more than 1 in 32 of
-    // its bytes, and every line holds one, but none of its bytes is at or
-    // above 0x80, so it is text.
+    // its bytes, and every line holds one, but it is ASCII, so every byte
+    // is valid UTF-8 and it is text.
     let files: [(&str, Holding); 3] = [
         ("names.txt", nul_list_holding),
         ("export.dat", soh_export_holding),
@@ -351,13 +353,95 @@ fn a_text_file_whose_fields_a_control_byte_separates_is_checked_and_a_clean_one_
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A list of thirty Japanese file names separated by NUL, as
+/// `find -print0` writes it, all on one line, with `word` in one name.
+/// Most of its bytes are UTF-8 above 0x7f.
+fn japanese_nul_list_holding(word: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for at in 0..30 {
+        let name = if at == 12 {
+            format!("会議録{word}.txt")
+        } else {
+            format!("会議録第{at}回.txt")
+        };
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+    }
+    bytes
+}
+
+/// `text` in nroff bold: each letter, a backspace and the letter again.
+fn overstruck(text: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for letter in text.chars() {
+        let mut at = [0; 4];
+        let letter = letter.encode_utf8(&mut at).as_bytes();
+        bytes.extend_from_slice(letter);
+        bytes.push(0x08);
+        bytes.extend_from_slice(letter);
+    }
+    bytes
+}
+
+/// A saved Russian man page whose headings and cross-references are in
+/// nroff bold, with `word` after a bold reference on the same line.
+fn russian_man_page_holding(word: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for heading in ["ИМЯ", "ОБЗОР", "ОПИСАНИЕ", "ПАРАМЕТРЫ"] {
+        bytes.extend_from_slice(&overstruck(heading));
+        bytes.extend_from_slice("\n       описание раздела\n".as_bytes());
+    }
+    bytes.extend_from_slice(&overstruck("СМОТРИТЕ ТАКЖЕ"));
+    bytes.extend_from_slice(format!(" {word}\n").as_bytes());
+    bytes
+}
+
+#[test]
+fn utf8_text_whose_lines_hold_control_bytes_is_checked_and_a_clean_one_passes() {
+    // Each file holds more than 16 control bytes, more than 1 in 32 of
+    // its bytes, and most of its bytes lie above 0x7f, but every byte
+    // belongs to a valid UTF-8 sequence, so it is text and read whole.
+    let files: [(&str, Holding); 2] = [
+        ("names.txt", japanese_nul_list_holding),
+        ("ls.1.txt", russian_man_page_holding),
+    ];
+    let mut wrong = Vec::new();
+    for (file, holding) in files {
+        for (word, refuses) in [("acme-123", true), ("nothing", false)] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = commit_bytes(&machine, &[(file, holding(word))]);
+            let ran = machine.push(GITHUB, &head, &base);
+            if ran.status.code() != Some(i32::from(refuses)) {
+                wrong.push(format!("{file} {word}: {ran:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A gzip-shaped file: a gzip header, 4096 bytes of [`noise`] from
+/// `seed` standing in for its deflate stream, with `word` in their
+/// middle, and an eight-byte trailer.
+fn gzip_holding(seed: u64, word: &str) -> Vec<u8> {
+    let mut bytes = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03".to_vec();
+    let random = noise(seed, 4096);
+    bytes.extend_from_slice(&random[..2048]);
+    bytes.extend_from_slice(word.as_bytes());
+    bytes.extend_from_slice(&random[2048..]);
+    bytes.extend_from_slice(b"\x3c\x1a\x09\xa7\x00\x10\x00\x00");
+    bytes
+}
+
 #[test]
 fn random_bytes_and_images_holding_a_refused_word_still_pass() {
-    let files: [(&str, Vec<u8>); 4] = [
+    let files: [(&str, Vec<u8>); 6] = [
         ("blob.bin", random_holding("acme-123")),
         ("a.jpg", jpeg_holding(21, "acme-123")),
         ("b.jpg", jpeg_holding(22, "acme-123")),
         ("c.jpg", jpeg_holding(23, "acme-123")),
+        ("d.gz", gzip_holding(31, "acme-123")),
+        ("e.gz", gzip_holding(32, "acme-123")),
     ];
     for (file, bytes) in files {
         let machine = Machine::new();
@@ -384,6 +468,26 @@ const SILENT_TR: &str = r#"#!/bin/sh
 if [ "$1" = -c ] && [ "$3" = x ]; then
   exit 0
 fi
+exec /usr/bin/tr "$@"
+"#;
+
+/// A `tr` that fails when the hook sorts the diff's bytes above 0x7f into
+/// the kinds of byte a UTF-8 sequence holds, and runs the system's `tr`
+/// otherwise.
+const FAILING_UTF8_TR: &str = r#"#!/bin/sh
+case $2 in
+  '[t*64]'*) exit 1 ;;
+esac
+exec /usr/bin/tr "$@"
+"#;
+
+/// A `tr` that stops at once and succeeds when the hook sorts the diff's
+/// bytes above 0x7f, so the classification has no line, and runs the
+/// system's `tr` otherwise.
+const SILENT_UTF8_TR: &str = r#"#!/bin/sh
+case $2 in
+  '[t*64]'*) exit 0 ;;
+esac
 exec /usr/bin/tr "$@"
 "#;
 
@@ -440,7 +544,12 @@ fn a_push_whose_binary_classification_fails_or_stops_early_is_refused() {
     );
     assert_eq!(checked.status.code(), Some(1), "{checked:?}");
     assert!(text(&checked.stderr).contains("acme-123"), "{checked:?}");
-    for (name, script) in [("failing", FAILING_TR), ("silent", SILENT_TR)] {
+    for (name, script) in [
+        ("failing", FAILING_TR),
+        ("silent", SILENT_TR),
+        ("failing UTF-8", FAILING_UTF8_TR),
+        ("silent UTF-8", SILENT_UTF8_TR),
+    ] {
         let shims = shim_folder("tr", script);
         let ran = inner_run(
             &machine,
