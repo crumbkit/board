@@ -186,7 +186,7 @@ fn an_image_at_a_refused_path_is_refused_and_one_at_a_clean_path_passes() {
 
 #[test]
 fn a_text_file_with_one_stray_byte_is_still_checked_and_a_clean_one_passes() {
-    for stray in [b'\xff', b'\x00', b'\x01'] {
+    for stray in *b"\xff\x00\x01" {
         for (word, refuses) in [("acme-123", true), ("nothing", false)] {
             let mut bytes = b"caf".to_vec();
             bytes.push(stray);
