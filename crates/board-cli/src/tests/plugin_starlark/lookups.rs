@@ -89,15 +89,18 @@ def go(input):
         json!({
             "path": path, "type": null, "repo": null,
             "degraded": "board::record::not_a_record", "body": null, "blob": null,
-            "text": null, "prose": null,
+            "text": null, "prose": null, "board": null,
         })
     };
-    let with = go(&code, &json!({"folder": true}));
+    let mut with = go(&code, &json!({"folder": true}));
     assert_eq!(with["/notes/deep"], row("/notes/deep"), "{with}");
     assert_eq!(with["/notes/gone"], Value::Null, "{with}");
     assert_eq!(with["/notes/a"]["body"]["printed"], "a", "{with}");
     let without = go(&code, &json!({"folder": false}));
     assert_eq!(without["/notes/deep"], Value::Null, "{without}");
     assert_eq!(without["/notes/gone"], Value::Null, "{without}");
+    // Only a call with `folder` says which other board holds the path.
+    let board = with["/notes/a"].as_object_mut().unwrap().remove("board");
+    assert_eq!(board, Some(Value::Null), "{with}");
     assert_eq!(without["/notes/a"], with["/notes/a"], "{without}");
 }

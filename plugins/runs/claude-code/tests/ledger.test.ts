@@ -14,11 +14,19 @@ const URL = 'https://github.com/acme/widgets/pull/42'
 
 type Put = { argv: readonly string[]; record: Record<string, unknown> | undefined }
 
-/** Stands in for `board` and `gh`: each `board put` answers `answer(path)`, and `gh pr view` prints a title. */
+/** The mounts `board query` lists, each a logical path and its clone, and each clone's `origin`. */
+type Mounts = { rows: [string, string][]; origins: Record<string, string> }
+
+/**
+ * Stands in for `board`, `git` and `gh`: each `board put` answers
+ * `answer(path)`, `gh pr view` prints a title, `board query` lists
+ * `mounts.rows`, and `git remote get-url` gives a clone's origin.
+ */
 function host(
   on: On,
   answer: (path: string) => { exitCode: number; stdout: string } = () => ({ exitCode: 0, stdout: '{}' }),
   env: Record<string, string> = { CLAUDE_CODE_HOST_SESSION_ID: 'local_cd34' },
+  mounts?: Mounts,
 ) {
   const puts: Put[] = []
   const logs: { text: string; to: string }[] = []
@@ -26,6 +34,13 @@ function host(
   const whole = { stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
   on('process.run', (_, e) => {
     if (e.argv[0] === 'gh') return { value: { exitCode: 0, stdout: 'Widgets ship in blue\n', ...whole } }
+    if (e.argv[0] === 'git') {
+      const origin = mounts?.origins[e.argv[2]!]
+      return { value: { exitCode: origin === undefined ? 2 : 0, stdout: `${origin ?? ''}\n`, ...whole } }
+    }
+    if (e.argv.includes('query')) {
+      return { value: { exitCode: mounts === undefined ? 1 : 0, stdout: JSON.stringify({ data: mounts?.rows }), ...whole } }
+    }
     const stdin = e.init?.stdin
     puts.push({ argv: e.argv, record: stdin === undefined ? undefined : JSON.parse(stdin) })
     const path = e.argv[e.argv.indexOf('put') + 1] ?? ''
@@ -151,6 +166,57 @@ test('the decisions template places the stub, with {repo} standing for the repos
   on('tool.call', () => ({ result: { stdout: `${URL}\n`, stderr: '', interrupted: false } }))
   await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
   expect(puts.map(p => p.argv.at(-1))).toEqual(['/repos/widgets/widgets-decisions/20261025T093000Z-widgets-42'])
+})
+
+const TEAM = '/boards/team one'
+const HTTPS = 'https://github.com/acme/widgets.git'
+const OTHER = 'https://github.com/acme/gadgets'
+
+/** Runs `gh pr create` with `mounts` listed, and gives each put's argv and refs, the agent's note and the logs. */
+async function stubbed($: Parameters<Parameters<typeof test>[1]>[0], on: On, mounts: Mounts) {
+  mock.clock(on, { now: NOW })
+  const { puts, logs, appended } = host(on, undefined, undefined, mounts)
+  on('tool.call', () => ({ result: { stdout: `${URL}\n`, stderr: '', interrupted: false } }))
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
+  return { puts: puts.map(p => ({ argv: p.argv, refs: p.record?.refs })), logs, note: JSON.stringify(appended()) }
+}
+const STUB = '/projects/widgets/decisions/20261025T093000Z-widgets-42'
+
+for (const origin of [HTTPS, 'git@github.com:Acme/widgets.git', 'ssh://git@github.com/acme/widgets/']) {
+  test(`a stub for a repository that a mounted board mounts goes to that board, from the origin ${origin}`, async ($, on) => {
+    const { puts, note } = await stubbed($, on, {
+      rows: [['/repos/gadgets', '/src/gadgets'], ['/repos/team', TEAM], ['/repos/team/repos/w', '/src/w']],
+      origins: { '/src/gadgets': OTHER, [TEAM]: 'https://github.com/acme/team', '/src/w': origin },
+    })
+    expect(puts).toEqual([{ argv: ['board', '-C', TEAM, '--json', 'put', STUB], refs: ['/repos/w'] }])
+    expect(note).toContain(`board -C '${TEAM}' get ${STUB}`)
+    expect(note).toContain(`board -C '${TEAM}' put ${STUB}`)
+  })
+}
+
+test("a stub for a repository the session's own board mounts stays there, also when a mounted board mounts it too", async ($, on) => {
+  const { puts, logs } = await stubbed($, on, {
+    rows: [['/repos/team', TEAM], ['/repos/team/repos/w', '/src/w'], ['/repos/widgets', '/src/w']],
+    origins: { '/src/w': HTTPS },
+  })
+  expect(puts).toEqual([{ argv: ['board', '--json', 'put', STUB], refs: ['/repos/widgets'] }])
+  expect(logs).toContainEqual({ text: `board: ${URL} is also of /repos/team/repos/w, which gets no stub`, to: 'debug' })
+})
+
+test('a stub for a repository two mounted boards mount goes to the first', async ($, on) => {
+  const { puts } = await stubbed($, on, {
+    rows: [['/repos/a', '/boards/a'], ['/repos/a/repos/w', '/src/w'], ['/repos/b', '/boards/b'], ['/repos/b/repos/w', '/src/w']],
+    origins: { '/src/w': HTTPS },
+  })
+  expect(puts).toEqual([{ argv: ['board', '-C', '/boards/a', '--json', 'put', STUB], refs: ['/repos/w'] }])
+})
+
+test('a stub for a repository no board mounts is written here with no refs', async ($, on) => {
+  const { puts } = await stubbed($, on, {
+    rows: [['/repos/gadgets', '/src/gadgets'], ['/repos/gone', '/src/gone'], ['/repos/team/vendor/repos/w', '/src/w']],
+    origins: { '/src/gadgets': OTHER, '/src/w': HTTPS },
+  })
+  expect(puts).toEqual([{ argv: ['board', '--json', 'put', STUB], refs: undefined }])
 })
 
 test('a board without the plans type gets no stub, and only the debug log says so', async ($, on) => {

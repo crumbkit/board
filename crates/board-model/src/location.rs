@@ -145,6 +145,11 @@ impl Location {
     /// The path of each mount point this Location was reached through, in
     /// order, from the board the resolution started in.
     pub fn mounts(&self) -> Vec<LogicalPath> {
+        self.mounted().into_iter().map(|(path, _)| path).collect()
+    }
+
+    /// [`Location::mounts`], each with the board it mounts.
+    pub fn mounted(&self) -> Vec<(LogicalPath, &Board)> {
         let next_boards = (self.pointers.iter().skip(1))
             .chain(std::iter::once(self))
             .map(|step| &step.board);
@@ -153,7 +158,8 @@ impl Location {
         for (pointer, next) in self.pointers.iter().zip(next_boards) {
             if pointer.board != *next {
                 segments.extend(addressed(&pointer.path, true));
-                found.extend(format!("/{}", segments.join("/")).parse().ok());
+                let path = format!("/{}", segments.join("/")).parse().ok();
+                found.extend(path.map(|path| (path, next)));
             }
         }
         found

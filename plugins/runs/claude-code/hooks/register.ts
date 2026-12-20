@@ -14,9 +14,16 @@ const written = atom({ plugin: 'board-runs', key: 'written' } as const, 0)
 // at all: no board here, or no plans plugin. Only the debug log says so.
 const QUIET = ['board::config::not_found', 'board::record::unknown_type']
 const PR_CREATE = /(^|[\s;&|(])gh\s+pr\s+create\b/
+// Each repository mount under /repos, here and in the boards mounted here, with
+// its clone. An alias of a mount in another board is not in `mounts`.
+const MOUNTS =
+  'SELECT e.logical, s.repository FROM mounts m JOIN entries e ON e.source = m.source AND e.path = m.path ' +
+  "JOIN sources s ON s.source = m.target WHERE e.logical GLOB '/repos/*' ORDER BY e.logical"
 const PR_URL = /https:\/\/[^\s/]+\/[^\s/]+\/([^\s/]+)\/pull\/(\d+)/g
 
 type Config = { board: string; suite: string; decisionsTemplate: string }
+/** The board that mounts a pull request's repository: `root` as `-C` takes it, or none for the configured board. */
+type Place = { root: string | undefined; mount: string; others: string[] }
 type Unit = { kind: 'agent' | 'task'; id: string; agent: string | undefined; summary: string | undefined; noun: string }
 const HOOK = { agent: 'subagent-stop', task: 'task-completed' }
 type Refused = { code: string; message: string }
@@ -58,9 +65,47 @@ const config = (options: PluginOptions): Config => ({
   decisionsTemplate: String(options.decisions_template),
 })
 
+const command = (board: string) => ['board', ...(board === '' ? [] : ['-C', board])]
+
+/** The owner and name that end `url`, a remote in its HTTPS or SSH form, in lower case. */
+const ownerAndName = (url: string) => /([^/:]+\/[^/:]+?)(\.git)?\/*$/.exec(url.trim())?.[1]?.toLowerCase()
+
+/** `text` as a shell reads it back as one word. */
+const word = (text: string) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`)
+
+/**
+ * Where the repository of the pull request `url` is mounted: in the board
+ * itself, or else in the first board it mounts at `/repos/<name>` that has it
+ * at its own `/repos/<name>`. None when neither does, or on any failure.
+ */
+async function placeOf($: EngineInterface, board: string, url: string): Promise<Place | undefined> {
+  try {
+    const listed = await $.process.run([...command(board), '--json', 'query', MOUNTS, '--all'])
+    if (listed.exitCode !== 0) return undefined
+    const clones = new Map((JSON.parse(listed.stdout) as { data: [string, string][] }).data)
+    const wanted = ownerAndName(url.replace(/\/pull\/\d+$/, ''))
+    const matches = new Map<string, boolean>()
+    for (const clone of new Set(clones.values())) {
+      const origin = await $.process.run(['git', '-C', clone, 'remote', 'get-url', 'origin'])
+      matches.set(clone, origin.exitCode === 0 && ownerAndName(origin.stdout) === wanted)
+    }
+    const held = [...clones].filter(([, clone]) => matches.get(clone)).map(([path]) => path)
+    const own = held.filter(path => /^\/repos\/[^/]+$/.test(path))
+    const inner = held.filter(path => /^\/repos\/[^/]+\/repos\/[^/]+$/.test(path))
+    const [first, ...others] = [...own, ...inner]
+    if (first === undefined) return undefined
+    if (own.length > 0) return { root: undefined, mount: first, others }
+    const [, , name, ...rest] = first.split('/')
+    const root = clones.get(`/repos/${name}`)
+    return root === undefined ? undefined : { root, mount: `/${rest.join('/')}`, others }
+  } catch {
+    return undefined
+  }
+}
+
 /** Runs `board put`; resolves the refusal's code and message, or undefined once written. */
 async function put($: EngineInterface, board: string, path: string, body: object, expectNone = false): Promise<Refused | undefined> {
-  const argv = ['board', ...(board === '' ? [] : ['-C', board]), '--json', 'put', path, ...(expectNone ? ['--expect', 'none'] : [])]
+  const argv = [...command(board), '--json', 'put', path, ...(expectNone ? ['--expect', 'none'] : [])]
   const ran = await $.process.run(argv, { stdin: JSON.stringify(body) })
   if (ran.exitCode === 0) return undefined
   try {
@@ -135,22 +180,32 @@ async function stub($: EngineInterface, { board, decisionsTemplate }: Config, st
     const now = await $.clock.now()
     const repo = segment(pr.repo)
     const path = `${decisionsTemplate.replaceAll('{repo}', repo)}/${stamp(now)}-${repo}-${pr.number}`
+    const place = await placeOf($, board, pr.url)
+    for (const other of place?.others ?? []) $.ui.log(`board: ${pr.url} is also of ${other}, which gets no stub`, { to: 'debug' })
+    const root = place?.root
     const decision = {
       $type: 'plans/decision/v1',
       decision: title,
       why: '',
       by: await actor($),
       decided: iso(now),
+      ...(place === undefined ? {} : { refs: [place.mount] }),
       urls: [pr.url],
       review: 'wanted',
       written_by: 'runs/pr-create',
     }
-    const refusal = await put($, board, path, decision)
+    const refusal = await put($, root ?? board, path, decision)
     if (refusal !== undefined) return refused($, `no decision stub for ${path}`, refusal)
-    await counted($, `decision stub ${path} for ${pr.url}, review wanted`)
+    const on = root === undefined ? '' : ` on the board at ${root}`
+    await counted($, `decision stub ${path}${on} for ${pr.url}, review wanted`)
+    const there = root === undefined ? undefined : `board -C ${word(root)}`
+    const how =
+      there === undefined
+        ? 'read it with board get, then board put it back.'
+        : `read it with \`${there} get ${path}\`, then put it back with \`${there} put ${path}\`.`
     const ask =
-      `The runs mod recorded ${pr.url} as a decision stub at ${path}. ` +
-      'Its why is empty. Fill in why and alternatives: read it with board get, then board put it back.'
+      `The runs mod recorded ${pr.url} as a decision stub at ${path}${root === undefined ? '' : `${on}, which mounts its repository`}. ` +
+      `Its why is empty. Fill in why and alternatives: ${how}`
     // The row goes to the agent that opened the pull request, a subagent or the main one.
     await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: ask }] }, ...(agentId === undefined ? {} : { agentId }) })
   } catch (error) {

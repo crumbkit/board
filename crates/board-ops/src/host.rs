@@ -281,6 +281,13 @@ pub trait Host {
             None => Ok(()),
         }
     }
+    /// Where `path` is when it lies in another board that enables `plugin`
+    /// and that this board reaches through a mount: that board's root, as
+    /// `board -C` takes it, and `path` as that board names it. A host with
+    /// no board of its own, such as a test's, gives none.
+    fn elsewhere(&self, _path: &LogicalPath, _plugin: &str) -> Option<(PathBuf, LogicalPath)> {
+        None
+    }
     /// Foreign refs made and read through the board this host acts on, as
     /// `board foreign` makes and reads them. A host with no board of its
     /// own, such as a test's, gives none.
@@ -470,6 +477,10 @@ impl Host for Hosted<'_> {
     ) -> Result<MountUpdateReport, MountError> {
         self.memo.forget();
         self.board.mount_update(path, deadline)
+    }
+
+    fn elsewhere(&self, path: &LogicalPath, plugin: &str) -> Option<(PathBuf, LogicalPath)> {
+        self.board.elsewhere(path, plugin)
     }
 
     fn foreign(&self) -> Option<crate::foreign::Foreign<'_>> {

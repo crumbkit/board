@@ -1440,6 +1440,39 @@ fn get_each_answers_through_links_and_mounts_as_each_path_alone() {
     );
 }
 
+/// The last board on the way that enables the plugin holds the path. It is
+/// none for this board's own path, a plain repository, a plugin no mounted
+/// board enables and a mounted board's mount of this board.
+#[test]
+fn elsewhere_gives_the_last_mounted_board_that_enables_the_plugin_and_the_path_there() {
+    let (code, library, scenario) = (Scenario::new(), Scenario::new(), Scenario::new());
+    let code_at = code.commit(&[("docs/a.md", "a")]);
+    let config = r#"{"$type": "board/config/v1", "plugins": ["plans"]}"#;
+    let home_at = scenario.commit(&[(".board/board.json", config), ("own.md", "o")]);
+    let (inner, home) = (mount_of(&code, code_at), mount_of(&scenario, home_at));
+    let library_at = library.commit(&[
+        (".board/board.json", config),
+        ("repos/r.json", inner.as_str()),
+        ("repos/home.json", home.as_str()),
+    ]);
+    scenario
+        .write(".board/board.json", Item::File(config))
+        .write("own.md", Item::File("o"))
+        .write("plain.json", Item::File(&inner))
+        .write("lib.json", Item::File(&mount_of(&library, library_at)));
+    let board = open(&scenario);
+    let root = library.workdir().canonicalize().unwrap();
+    let at = |text: &str| board.elsewhere(&path(text), "plans");
+    let there = |text: &str| Some((root.clone(), path(text)));
+    assert_eq!(at("/lib/repos/r/docs/a.md"), there("/repos/r/docs/a.md"));
+    assert_eq!(at("/lib/repos/r"), there("/repos/r"));
+    assert_eq!(at("/lib"), there("/"));
+    for own in ["/", "/own.md", "/plain/docs/a.md", "/lib/repos/home/own.md"] {
+        assert_eq!(at(own), None, "{own}");
+    }
+    assert_eq!(board.elsewhere(&path("/lib/repos/r"), "tasks"), None);
+}
+
 #[test]
 fn ls_answers_from_a_warm_index_as_from_a_cold_one_after_the_mount_moves() {
     let scenario = board();

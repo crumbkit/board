@@ -210,6 +210,7 @@ the first copy, although nobody answered it.
 | `plans::ask::bad_option` | an option is not `<id>=<text>`, or repeats an id |
 | `plans::ask::no_author` | no flag and no environment variable names who asks |
 | `plans::decide::no_author` | neither a session nor a person is given |
+| `plans::decide::other_board` | the first ref is in another board, mounted here, that enables this plugin; record the decision there, or give a record of this board or `/` first |
 | `plans::answer::unknown_option` | the question does not offer the option |
 | `plans::answer::words_needed` | `none` chooses no option and no words are given |
 | `not_a_question_path` | the path does not end in `/questions/<id>` |
