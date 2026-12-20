@@ -15,9 +15,12 @@ const written = atom({ plugin: 'board-runs', key: 'written' } as const, 0)
 const QUIET = ['board::config::not_found', 'board::record::unknown_type']
 const PR_CREATE = /(^|[\s;&|(])gh\s+pr\s+create\b/
 // Each repository mount under /repos, here and in the boards mounted here, with
-// its clone. An alias of a mount in another board is not in `mounts`.
+// its clone and whether that is a board that enables the plans plugin. An
+// alias of a mount in another board is not in `mounts`.
 const MOUNTS =
-  'SELECT e.logical, s.repository FROM mounts m JOIN entries e ON e.source = m.source AND e.path = m.path ' +
+  "SELECT e.logical, s.repository, EXISTS (SELECT 1 FROM records r, json_each(r.body, '$.plugins') p " +
+  "WHERE r.source = m.target AND r.path = '.board/board.json' AND p.value = 'plans') " +
+  'FROM mounts m JOIN entries e ON e.source = m.source AND e.path = m.path ' +
   "JOIN sources s ON s.source = m.target WHERE e.logical GLOB '/repos/*' ORDER BY e.logical"
 const PR_URL = /https:\/\/[^\s/]+\/[^\s/]+\/([^\s/]+)\/pull\/(\d+)/g
 
@@ -76,13 +79,16 @@ const word = (text: string) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.
 /**
  * Where the repository of the pull request `url` is mounted: in the board
  * itself, or else in the first board it mounts at `/repos/<name>` that has it
- * at its own `/repos/<name>`. None when neither does, or on any failure.
+ * at its own `/repos/<name>` and enables the plans plugin, without which it
+ * has no type for the stub. None when neither does, or on any failure.
  */
 async function placeOf($: EngineInterface, board: string, url: string): Promise<Place | undefined> {
   try {
     const listed = await $.process.run([...command(board), '--json', 'query', MOUNTS, '--all'])
     if (listed.exitCode !== 0) return undefined
-    const clones = new Map((JSON.parse(listed.stdout) as { data: [string, string][] }).data)
+    const rows = (JSON.parse(listed.stdout) as { data: [string, string, number][] }).data
+    const clones = new Map(rows.map(([path, clone]) => [path, clone]))
+    const boards = new Set(rows.filter(([, , plans]) => plans === 1).map(([path]) => path))
     const wanted = ownerAndName(url.replace(/\/pull\/\d+$/, ''))
     const matches = new Map<string, boolean>()
     for (const clone of new Set(clones.values())) {
@@ -91,7 +97,7 @@ async function placeOf($: EngineInterface, board: string, url: string): Promise<
     }
     const held = [...clones].filter(([, clone]) => matches.get(clone)).map(([path]) => path)
     const own = held.filter(path => /^\/repos\/[^/]+$/.test(path))
-    const inner = held.filter(path => /^\/repos\/[^/]+\/repos\/[^/]+$/.test(path))
+    const inner = held.filter(path => boards.has(/^(\/repos\/[^/]+)\/repos\/[^/]+$/.exec(path)?.[1] ?? ''))
     const [first, ...others] = [...own, ...inner]
     if (first === undefined) return undefined
     if (own.length > 0) return { root: undefined, mount: first, others }

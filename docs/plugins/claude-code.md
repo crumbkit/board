@@ -90,7 +90,8 @@ The stub goes to the board that mounts the repository, and its `refs` names
 that mount. The mod lists the repository mounts under `/repos` of its board,
 and under `/repos` of each board mounted there, and compares the owner and
 name in each clone's `origin` with the pull request's. Its own board comes
-first, then the first other board by path; the debug log names the others.
+first, then the first other board by path that enables the plans plugin; the
+debug log names the others.
 The row to the agent then gives the commands with `-C` and that board's root.
 When no mount matches, the stub goes to the mod's own board with no `refs`.
 When the other board refuses the stub, it is written nowhere else.

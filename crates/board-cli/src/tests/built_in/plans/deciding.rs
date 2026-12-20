@@ -170,6 +170,34 @@ fn decide_refuses_a_context_another_board_mounts_and_records_the_twin_that_names
     assert_eq!(board.checked("/decisions/").len(), cases.len());
 }
 
+/// Only the context is translated, so the command holds no other path and
+/// the hint says how to give each one.
+#[test]
+fn the_hint_of_a_context_in_another_board_gives_no_other_path_in_its_command() {
+    let board = board();
+    let (library, _code) = two_boards(&board, &["plans"]);
+    board.write("projects/here.md", "# H\n");
+    let root = library.workdir().canonicalize().unwrap();
+    let flags = [
+        &DECIDING[..],
+        &["--person", "pat", "--refs", "/repos/r"],
+        &["--refs", "/projects/here", "--decides", "/projects/here"],
+    ]
+    .concat();
+    let refused = board.refusal("plans.decide", &flags);
+    assert_eq!(
+        refused["recovery"]["text"],
+        format!(
+            "run `board -C {} plans decide --refs /repos/r` and add the flags that hold no path \
+             as given; give each other path, in --refs or --decides, as that board spells it, or \
+             leave it out when that board does not have it; if the decision is this board's own, \
+             give a record of this board, or /, as the first --refs",
+            root.display()
+        ),
+        "{refused}"
+    );
+}
+
 /// A board without the plans plugin cannot record the decision, so its
 /// paths are recorded here, as those of a repository this board mounts are.
 #[test]

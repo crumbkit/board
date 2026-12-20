@@ -10,7 +10,7 @@
     "board": {
       "type": "string",
       "title": "Board",
-      "description": "The directory of the board to write in; the session's working directory when empty.",
+      "description": "The directory of the board to write in; the session's working directory when empty. A pull request's stub goes to another board when only that one, mounted here, mounts the repository.",
       "default": ""
     },
     "suite": {
@@ -22,7 +22,7 @@
     "decisions_template": {
       "type": "string",
       "title": "Decisions template",
-      "description": "The logical directory that holds the decision stubs for pull requests; {repo} stands for the pull request's repository name.",
+      "description": "The logical directory that holds the decision stubs for pull requests, in whichever board gets the stub; {repo} stands for the pull request's repository name.",
       "default": "/projects/{repo}/decisions"
     }
   }

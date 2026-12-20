@@ -27,7 +27,7 @@ def own_context(refs):
     refuse(
         "plans::decide::other_board",
         "the decision's context, %s, is in the board at %s, which records its own decisions" % (refs[0], other["root"]),
-        "run `board -C %s plans decide --refs %s` with the other flags as given; if the decision is this board's own, give a record of this board, or /, as the first --refs" % (
+        "run `board -C %s plans decide --refs %s` and add the flags that hold no path as given; give each other path, in --refs or --decides, as that board spells it, or leave it out when that board does not have it; if the decision is this board's own, give a record of this board, or /, as the first --refs" % (
             board.quote(other["root"]) or "<board>",
             board.quote(other["path"] + mark + fragment) or "<ref>",
         ),

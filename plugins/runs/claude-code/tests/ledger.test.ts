@@ -14,8 +14,8 @@ const URL = 'https://github.com/acme/widgets/pull/42'
 
 type Put = { argv: readonly string[]; record: Record<string, unknown> | undefined }
 
-/** The mounts `board query` lists, each a logical path and its clone, and each clone's `origin`. */
-type Mounts = { rows: [string, string][]; origins: Record<string, string> }
+/** The mounts `board query` lists, each a logical path, its clone and whether it enables plans, and each clone's `origin`. */
+type Mounts = { rows: [string, string, number][]; origins: Record<string, string> }
 
 /**
  * Stands in for `board`, `git` and `gh`: each `board put` answers
@@ -185,7 +185,7 @@ const STUB = '/projects/widgets/decisions/20261025T093000Z-widgets-42'
 for (const origin of [HTTPS, 'git@github.com:Acme/widgets.git', 'ssh://git@github.com/acme/widgets/']) {
   test(`a stub for a repository that a mounted board mounts goes to that board, from the origin ${origin}`, async ($, on) => {
     const { puts, note } = await stubbed($, on, {
-      rows: [['/repos/gadgets', '/src/gadgets'], ['/repos/team', TEAM], ['/repos/team/repos/w', '/src/w']],
+      rows: [['/repos/gadgets', '/src/gadgets', 0], ['/repos/team', TEAM, 1], ['/repos/team/repos/w', '/src/w', 0]],
       origins: { '/src/gadgets': OTHER, [TEAM]: 'https://github.com/acme/team', '/src/w': origin },
     })
     expect(puts).toEqual([{ argv: ['board', '-C', TEAM, '--json', 'put', STUB], refs: ['/repos/w'] }])
@@ -196,7 +196,7 @@ for (const origin of [HTTPS, 'git@github.com:Acme/widgets.git', 'ssh://git@githu
 
 test("a stub for a repository the session's own board mounts stays there, also when a mounted board mounts it too", async ($, on) => {
   const { puts, logs } = await stubbed($, on, {
-    rows: [['/repos/team', TEAM], ['/repos/team/repos/w', '/src/w'], ['/repos/widgets', '/src/w']],
+    rows: [['/repos/team', TEAM, 1], ['/repos/team/repos/w', '/src/w', 0], ['/repos/widgets', '/src/w', 0]],
     origins: { '/src/w': HTTPS },
   })
   expect(puts).toEqual([{ argv: ['board', '--json', 'put', STUB], refs: ['/repos/widgets'] }])
@@ -205,15 +205,31 @@ test("a stub for a repository the session's own board mounts stays there, also w
 
 test('a stub for a repository two mounted boards mount goes to the first', async ($, on) => {
   const { puts } = await stubbed($, on, {
-    rows: [['/repos/a', '/boards/a'], ['/repos/a/repos/w', '/src/w'], ['/repos/b', '/boards/b'], ['/repos/b/repos/w', '/src/w']],
+    rows: [['/repos/a', '/boards/a', 1], ['/repos/a/repos/w', '/src/w', 0], ['/repos/b', '/boards/b', 1], ['/repos/b/repos/w', '/src/w', 0]],
     origins: { '/src/w': HTTPS },
   })
   expect(puts).toEqual([{ argv: ['board', '-C', '/boards/a', '--json', 'put', STUB], refs: ['/repos/w'] }])
 })
 
+test('a mounted board without the plans plugin gets no stub: the next board that has it does, else this one', async ($, on) => {
+  const rows: Mounts['rows'] = [['/repos/a', '/boards/a', 0], ['/repos/a/repos/w', '/src/w', 0], ['/repos/b', '/boards/b', 1], ['/repos/b/repos/w', '/src/w', 0]]
+  const origins = { '/src/w': HTTPS }
+  const { puts, logs } = await stubbed($, on, { rows, origins })
+  expect(puts).toEqual([{ argv: ['board', '-C', '/boards/b', '--json', 'put', STUB], refs: ['/repos/w'] }])
+  expect(logs.filter(log => log.to === 'debug')).toEqual([])
+})
+
+test('a stub whose only mounting board has no plans plugin is written here with no refs', async ($, on) => {
+  const { puts } = await stubbed($, on, {
+    rows: [['/repos/a', '/boards/a', 0], ['/repos/a/repos/w', '/src/w', 0]],
+    origins: { '/src/w': HTTPS },
+  })
+  expect(puts).toEqual([{ argv: ['board', '--json', 'put', STUB], refs: undefined }])
+})
+
 test('a stub for a repository no board mounts is written here with no refs', async ($, on) => {
   const { puts } = await stubbed($, on, {
-    rows: [['/repos/gadgets', '/src/gadgets'], ['/repos/gone', '/src/gone'], ['/repos/team/vendor/repos/w', '/src/w']],
+    rows: [['/repos/gadgets', '/src/gadgets', 0], ['/repos/gone', '/src/gone', 0], ['/repos/team/vendor/repos/w', '/src/w', 0]],
     origins: { '/src/gadgets': OTHER, '/src/w': HTTPS },
   })
   expect(puts).toEqual([{ argv: ['board', '--json', 'put', STUB], refs: undefined }])

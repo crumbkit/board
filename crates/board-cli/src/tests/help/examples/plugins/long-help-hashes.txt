@@ -26,7 +26,7 @@ plans.withdraw afea15b1bdeafbd7
 plans.waiting d7fe1de1f7cd73bd
 plans.sweep 19f7eae0e384ca91
 plans.ask 97c6be0b45f86d26
-plans.decide 7696e35872d64742
+plans.decide 86303f1e899f5d40
 projects.list 0ba06ccff99ab708
 projects.show 5074202d228e0424
 projects.new 8a6bd6837eed612b

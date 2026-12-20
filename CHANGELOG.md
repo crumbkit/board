@@ -6,14 +6,16 @@
   that this board mounts and that enables the plans plugin, with
   `plans::decide::other_board`. That covers a repository the other board
   mounts, also through an alias here. The message names the other board's
-  root and the hint the command that records the decision there. A decision
-  that gives `/` or a record of this board first is recorded as before, and
+  root. The hint gives the command that records the decision there, with the
+  first ref as that board spells it, and says that every other path must be
+  given as that board spells it or left out. A decision that gives `/` or a record of this board first is recorded as before, and
   so is one about a repository this board mounts, or about a board without
   the plans plugin. In a plugin's Starlark, `board.get(path, folder = True)`
   gives `board`, the other board's `root` and the path there.
 - The runs mod writes a pull request's decision stub to the board that mounts
   the repository, with the mount in `refs`: the session's own board when it
-  does, otherwise the first board mounted there whose `/repos` has it. It
+  does, otherwise the first board mounted there whose `/repos` has it and
+  that enables the plans plugin. It
   compares the owner and name of each clone's `origin` with the pull
   request's. Its note to the agent names that board in the commands that
   read the stub and put it back. A repository no board mounts gets its stub
