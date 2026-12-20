@@ -2,8 +2,9 @@
 //! one commit that writes and removes, in this board or through one mount (docs/architecture.md,
 //! Writes; docs/architecture/writes.md).
 
+use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, Read};
 use std::time::Duration;
 
@@ -263,7 +264,7 @@ impl Board {
                     return self.put_through(lock, &crossings, Sent::Batch(lines), wait);
                 }
             };
-        let message = message(&prepared, removals.len());
+        let message = message(&prepared, &removals);
         // The refreshed schemas follow the batch's writes, numbered 0, which
         // no failure names, so a removal keeps its line number.
         let written = prepared.len();
@@ -679,30 +680,66 @@ pub(super) fn shown_as(mut error: PutError, shown: &LogicalPath) -> PutError {
     error
 }
 
+/// The most record types the commit message of a batch names.
+const MAX_NAMED_TYPES: usize = 3;
+
 /// The commit message of a batch that writes `prepared` and removes
-/// `removals` files, counting its records, its files, whose bytes are
-/// admitted as no value, and its removals.
-pub(super) fn message(prepared: &[Prepared], removals: usize) -> String {
-    let files = prepared
-        .iter()
-        .filter(|item| item.admitted.value.is_null())
-        .count();
-    let records = prepared.len() - files;
-    let counted = [
-        (records, "records"),
-        (files, "files"),
-        (removals, "removals"),
-    ]
-    .into_iter()
-    .filter(|(count, _)| *count > 0)
-    .map(|(count, what)| format!("{count} {what}"))
-    .collect::<Vec<_>>();
+/// `removals`: the path of its one change, or its records counted by type,
+/// most first, then its files, whose bytes are admitted as no value, and its
+/// removals. A schema, a record whose type the board has no schema for and
+/// each type past [`MAX_NAMED_TYPES`] count as other records: only the input
+/// vouches for the name of a type with no schema, and a credential in it
+/// would refuse the whole batch in place of its line.
+pub(super) fn message(prepared: &[Prepared], removals: &[Removal]) -> String {
+    match (prepared, removals) {
+        ([item], []) => return naming(&item.path),
+        ([], [removal]) => {
+            return format!("{BINARY_NAME} put --batch (removes {})", removal.path);
+        }
+        _ => {}
+    }
+    let (mut files, mut others) = (0, 0);
+    let mut types: BTreeMap<RecordType, usize> = BTreeMap::new();
+    for item in prepared {
+        let value = &item.admitted.value;
+        let named = value.get("$type").and_then(Value::as_str);
+        let unknown = (item.warnings.iter()).any(|warning| warning.code == Code::RecordUnknownType);
+        match named.and_then(|text| text.parse().ok()) {
+            Some(record_type) if !unknown => *types.entry(record_type).or_default() += 1,
+            _ if value.is_null() => files += 1,
+            _ => others += 1,
+        }
+    }
+    // The sort is stable, so types of one count stay in order of name.
+    let mut types: Vec<_> = types.into_iter().collect();
+    types.sort_by_key(|(_, count)| Reverse(*count));
+    let unnamed = types.split_off(types.len().min(MAX_NAMED_TYPES));
+    others += unnamed.iter().map(|(_, count)| count).sum::<usize>();
+    let rest = if types.is_empty() {
+        "records"
+    } else {
+        "other records"
+    };
+    let counted = (types.iter().map(|(named, count)| (*count, named.as_str())))
+        .chain([
+            (others, rest),
+            (files, "files"),
+            (removals.len(), "removals"),
+        ])
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect::<Vec<_>>();
     let counted = if counted.is_empty() {
         "0 records".to_owned()
     } else {
         counted.join(", ")
     };
     format!("{BINARY_NAME} put --batch ({counted})")
+}
+
+/// The commit message of a batch that writes only `path`.
+pub(super) fn naming(path: &LogicalPath) -> String {
+    format!("{BINARY_NAME} put --batch {path}")
 }
 
 /// A batch refused for `failures`, each with its line number: stale when

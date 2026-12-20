@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The commit message of `board put --batch` says what the batch wrote: the
+  path of its only record, file or removal, or else its records counted by
+  type, such as `board put --batch (3 tasks/task/v3, 1 files)`. To find
+  batch commits in `git log`, search for `put --batch`.
+
 ## 0.3.3 (2026-12-20)
 
 - The boundary plugin's example pre-push hook no longer reads the added

@@ -1576,7 +1576,7 @@ fn put_batch_bulk_ends_the_commit_message_in_its_trailer_and_a_reason_no_trailer
     );
     assert_eq!(
         scenario.head().unwrap().message,
-        "board put --batch (1 records)",
+        "board put --batch /tasks/a",
         "the commit has no trailer"
     );
     let other = line.replace("/tasks/a", "/tasks/b");
@@ -1590,7 +1590,7 @@ fn put_batch_bulk_ends_the_commit_message_in_its_trailer_and_a_reason_no_trailer
     assert_eq!(text(&wrote.stderr), "");
     assert_eq!(
         scenario.head().unwrap().message,
-        "board put --batch (1 records)\n\nBoard-Bulk: migrate flows"
+        "board put --batch /tasks/b\n\nBoard-Bulk: migrate flows"
     );
 }
 
@@ -1639,7 +1639,7 @@ fn put_file_writes_stdin_as_given_and_a_batch_of_a_record_and_files_makes_one_co
     );
     assert_eq!(batch.code, 0, "{}", text(&batch.stderr));
     let head = scenario.head().unwrap();
-    assert_eq!(head.message, "board put --batch (1 records, 3 files)");
+    assert_eq!(head.message, "board put --batch (1 lr/task/v1, 3 files)");
     assert_eq!(head.parents.len(), 1);
     for (path, bytes) in [
         ("/reports/r1/notes.md", "# Notes\n"),
