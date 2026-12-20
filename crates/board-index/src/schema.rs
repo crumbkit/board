@@ -283,6 +283,13 @@ pub(crate) const PRUNE_POINTERS: &str = "DELETE FROM main.pointers
      WHERE scan NOT IN (SELECT scan FROM temp.reached WHERE scan IS NOT NULL)
      AND scan IS NOT ?1";
 
+/// Merges `bodies_fts` into one segment after [`PRUNE`]. The trigger that
+/// deletes a body's trigrams writes a delete marker beside them, so their
+/// pages stay in use until a merge drops both; a body has no size cap, so
+/// they can be most of the file.
+pub(crate) const MERGE_BODIES_FTS: &str =
+    "INSERT INTO main.bodies_fts (bodies_fts) VALUES ('optimize')";
+
 /// Counts a prune in `state`, so a run can tell when another process has
 /// pruned since it built its views.
 pub(crate) const COUNTED: &str = "INSERT INTO main.state (key, value) VALUES ('prunes', 1)

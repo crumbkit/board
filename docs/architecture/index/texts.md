@@ -31,7 +31,10 @@ made with mode 0755, is set to 0700 when its mode lets anyone else read it.
 The other files and directories in the cache keep their modes.
 
 `bodies_fts` is the same kind of table over `bodies`, by their `id`, with
-the same two triggers. It keeps no copy of the bodies.
+the same two triggers. It keeps no copy of the bodies. The trigger that
+deletes a body's trigrams leaves them in place beside a mark that they are
+deleted, and a body has no size cap, so a prune merges `bodies_fts` into
+one segment after it deletes, which drops them and frees their pages.
 
 `board search` scans every entry but looks a text up only for a Markdown
 file or an untyped JSON file, and a body only for a record. Before it looks

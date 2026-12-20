@@ -14,7 +14,7 @@ use rusqlite::types::{ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, TransactionState, params};
 
 use crate::open::{Index, IndexError, Storage};
-use crate::schema::{COUNTED, KEPT, PRUNE, PRUNE_POINTERS, PRUNES, REACHED};
+use crate::schema::{COUNTED, KEPT, MERGE_BODIES_FTS, PRUNE, PRUNE_POINTERS, PRUNES, REACHED};
 
 /// What parsing one blob in one reading found. For a schema, the code includes
 /// whether it compiles.
@@ -546,6 +546,7 @@ impl Writer {
         }
         let listed = self.listed.get().map(|scan| scan.hex());
         deleted += self.connection().execute(PRUNE_POINTERS, [listed])?;
+        self.connection().execute(MERGE_BODIES_FTS, [])?;
         self.connection().execute(COUNTED, [])?;
         // Each step frees one page, so it runs to the end.
         let mut vacuum = self
