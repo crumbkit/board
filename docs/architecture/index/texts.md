@@ -33,8 +33,16 @@ The other files and directories in the cache keep their modes.
 `bodies_fts` is the same kind of table over `bodies`, by their `id`, with
 the same two triggers. It keeps no copy of the bodies. The trigger that
 deletes a body's trigrams leaves them in place beside a mark that they are
-deleted, and a body has no size cap, so a prune merges `bodies_fts` into
-one segment after it deletes, which drops them and frees their pages.
+deleted, and a body has no size cap, so their pages stay in use until FTS5
+merges the two. A prune counts the bytes of the bodies it deletes. Once the
+bytes deleted since the last merge reach a tenth of the index file, the
+prune merges `bodies_fts` into one segment, which drops them and frees
+their pages. The merge rewrites the whole table: on copies of a board of
+61,000 bodies, 74 MB of them, it took 1.3 to 3.5 s, while the prune holds
+the index's write lock. A prune that deletes fewer bytes skips it. Each
+deleted byte leaves about two bytes of trigrams, so they stay under a fifth
+of the file. A bounded `merge` frees almost none of the pages, and the
+`secure-delete` option took 578 s to delete a third of those bodies.
 
 `board search` scans every entry but looks a text up only for a Markdown
 file or an untyped JSON file, and a body only for a record. Before it looks
@@ -47,7 +55,7 @@ trigram tables find for it, or whose path or heading holds it. A body that
 trigram tokenizer folds Unicode case where `LIKE` folds ASCII case, so the
 narrowing leaves out only entries that do not match. A word that most
 entries hold does not narrow, because reading its trigrams costs more than
-it saves. A word of three
-or more characters matches a text through its set in `texts_fts`, so the
-search reads no prose. Each connection maps up to 1 GiB of the index file
-into memory, so a warm search reads pages with no system call each.
+it saves. A word of three or more characters matches a text through its set
+in `texts_fts`, so the search reads no prose. Each connection maps up to
+1 GiB of the index file into memory, so a warm search reads pages with no
+system call each.

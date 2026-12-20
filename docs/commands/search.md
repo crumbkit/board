@@ -152,24 +152,24 @@ Board compiles the query to one SQL statement over the `resolved` view of
 the index, the entries of the current tree. It joins each entry to the
 `main.blobs`, `main.bodies` and `main.texts` rows of its blob and to the
 `main.worktree` row of its working-tree path, and runs through the same
-snapshot as `board query`. A word or phrase of three or more
-characters finds its texts through `texts_fts`, a trigram index of the
-texts, so it reads no prose, and the ranking counts each word's texts from
-that index too. Such a word with no `"` or `\` in it, when it is not
-excluded and at most a quarter of the bodies and texts hold it, also
+snapshot as `board query`. A word or phrase of three or more characters
+finds its texts through `texts_fts`, a trigram index of the texts, so it
+reads no prose, and the ranking counts each word's texts from that index
+too. Such a word with no `"`, `\` or control character in it, when it is
+not excluded and at most a quarter of the bodies and texts hold it, also
 narrows the entries through `bodies_fts`, a trigram index of record bodies,
 to those that may hold it, before any body is read. The results and their
-order are the same as without it. A shorter word, which a trigram index cannot answer, reads
-the prose of each text the filters leave. Every value from
-the query goes into the statement as a blob literal of its bytes in hex, so no
-text from the query reaches the SQL as text. A search runs for at most one
-second, as every query does, and is refused with `board::query::timeout` when
-it runs longer. The refusal's hint says to add a filter, such as `type:task`
-or `from:erin`, or to use a longer or less common word, because a word that
-most entries hold makes the search read and rank most of the board, and a
-word of one or two characters reads every text. The statement checks the
-filters before the words, so a filter also saves reading the bodies and texts
-of the entries it rules out.
+order are the same as without it. A shorter word, which a trigram index
+cannot answer, reads the prose of each text the filters leave. Every value
+from the query goes into the statement as a blob literal of its bytes in
+hex, so no text from the query reaches the SQL as text. A search runs for
+at most one second, as every query does, and is refused with
+`board::query::timeout` when it runs longer. The refusal's hint says to add
+a filter, such as `type:task` or `from:erin`, or to use a longer or less
+common word, because a word that most entries hold makes the search read
+and rank most of the board, and a word of one or two characters reads every
+text. The statement checks the filters before the words, so a filter also
+saves reading the bodies and texts of the entries it rules out.
 
 ## Examples
 
