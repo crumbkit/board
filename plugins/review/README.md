@@ -2,13 +2,14 @@
 
 A Board plugin for code review, shipped as this folder: `plugin.json`, the
 two record schemas under `types/`, and `main.star`, the Starlark code of its
-three capabilities. The author of a change writes a brief. `review.run`
+four capabilities. The author of a change writes a brief. `review.run`
 gives the brief and the diff to an agent that has not seen the change, and
 records what it found as a report. A brief can instead name a record pinned
 by its blob, such as a plan, and the agent reviews that record.
 `review.post` comments a report on a pull request. `review.covered` checks
 that reports cover a range of commits; it is evidence for an audit or a
-workflow step, and no gate reads it.
+workflow step, and no gate reads it. `review.rounds` shows what each review
+of a change closed, found again and raised.
 
 ## Records
 
@@ -33,7 +34,12 @@ and `patch_ids`, or `subject`:
   system git config. A merge or an empty commit has none. SKILL.md gives a
   `git log` line that prints them for a report written by hand.
 - `findings`: each has `severity` (`high`, `medium` or `low`) and `text`, and
-  `file` and `line` when it is about one place.
+  `file` and `line` when it is about one place. `id` (optional) names it in
+  its report, such as `f2`; a finding with none goes by its position, `f1`
+  for the first. `repeats` (optional) is the earlier finding it still is, as
+  `{"report": <board ref>, "finding": <its id>}`.
+- `closes` (optional): the earlier findings the reviewer judged fixed, each
+  in the form of `repeats`.
 - `verdict`: `approve`, `changes` or `comment`.
 - `brief`, `by` (an `Actor`), `cost` (`seconds`, `input_tokens`,
   `output_tokens`), `source` (a URL such as a GitHub comment) and
@@ -58,6 +64,9 @@ export BOARD_REVIEW_AGENT='["claude", "-p", "--output-format", "json", "--settin
 - The diff, the record and the brief are untrusted, so run the agent with no
   tools, MCP servers or project settings, as the example does.
 - The answer must end with a JSON object holding `verdict` and `findings`.
+  When the brief follows a report with findings, the prompt lists them with
+  their ids and asks for the ids the agent judges fixed, in `closes`, and
+  the one each finding repeats, in `repeats`.
 - When stdout is Claude Code's JSON envelope (`--output-format json`), the
   answer is its `result`, `by` is `{"program": "claude-code"}`, and `cost`
   comes from `duration_ms` and `usage`. Plain text leaves `by` and `cost`
@@ -81,7 +90,12 @@ export BOARD_REVIEW_AGENT='["claude", "-p", "--output-format", "json", "--settin
   Board gives plugin code no JSON file's text, so a finding's line number
   for it names no line of the file.
 - Starts the agent for up to 1,740 seconds, then writes the report once,
-  with `expect: none`.
+  with `expect: none`. It names the findings `f1`, `f2` and so on, and
+  records what the agent closed and repeated as references to the report the
+  brief follows. An id that names none of that report's findings, or a
+  closure of one the answer also repeats, is left out, with a warning, and
+  listed in the output's `dropped`. When no readable report is at `follows`,
+  the agent is shown no earlier findings and a warning says so.
 - Fails before the agent with `review::brief::not_found`,
   `review::report::exists` (write a new brief whose `follows` names it),
   `review::checkout::missing`, `review::range::unknown`,
@@ -99,7 +113,8 @@ export BOARD_REVIEW_AGENT='["claude", "-p", "--output-format", "json", "--settin
   `review::report::not_found`. A report whose `source` is set is skipped,
   and its `source` is returned with `posted: false`.
 - Builds the comment from the verdict, `by`, the range or subject, each
-  finding and the report it follows. Every `@` is followed by a zero-width
+  finding, with the earlier one it repeats, the findings it closes and the
+  report it follows. Every `@` is followed by a zero-width
   joiner, so text an agent wrote mentions no one.
 - Checks no boundary. A gh wrapper ahead of gh on `PATH`, such as the
   boundary plugin's example (plugins/boundary/SKILL.md), checks the comment
@@ -152,6 +167,28 @@ check out the full history and pass the branch's base and head:
     --base "${{ github.event.pull_request.base.sha }}"
     --head "${{ github.event.pull_request.head.sha }}"
 ```
+
+`board review rounds --report /reviews/<id>/report`:
+
+- Walks back from the report by `follows` and gives one round for each
+  report, oldest first, such as `round 2, /reviews/fix-sync-2/report
+  (changes): 1 closed (reviewer's judgement), 1 still open, 1 new (1 high),
+  1 not mentioned`.
+- A closure is what the reviewer judged. Nothing verifies it, and a reviewer
+  can list a partly fixed finding as fixed.
+- `closed`, `open` and `unmentioned` name each earlier finding where it was
+  first raised, following `repeats` back. A finding that a report both
+  closes and repeats is open. `unmentioned` holds the earlier findings not
+  closed so far that the report neither closes nor repeats.
+- `unknown` lists the references that name no finding of an earlier round.
+  Such a closure closes nothing, and a finding that repeats such a reference
+  counts as open.
+- Reads reports in the board and its mounts, resolving a mounted report's
+  references as `covered` resolves `follows`. At a link to no readable
+  report, or back into the chain, it stops, says so in `stopped` and gives
+  the rounds it has.
+- Fails with `review::report::not_found` when no readable report is at
+  `--report`.
 
 ## Enabling
 

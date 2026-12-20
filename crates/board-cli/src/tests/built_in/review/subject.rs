@@ -163,7 +163,7 @@ fn a_run_gives_the_agent_the_pinned_record_and_its_references_and_the_report_nam
     assert_eq!(code, 0, "{output}");
     assert_eq!(
         output,
-        json!({"report": "/reviews/plan/report", "subject": subject, "verdict": "approve", "findings": 0})
+        json!({"report": "/reviews/plan/report", "subject": subject, "verdict": "approve", "findings": 0, "closed": 0, "repeated": 0, "dropped": []})
     );
     let written = repo.get("/reviews/plan/report");
     assert_eq!(

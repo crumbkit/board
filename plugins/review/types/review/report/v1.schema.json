@@ -54,6 +54,28 @@
       "title": "Cost",
       "type": "object"
     },
+    "Earlier": {
+      "additionalProperties": false,
+      "description": "A finding of an earlier report.",
+      "properties": {
+        "finding": {
+          "description": "The finding's `id`, or, when it has none, `f1` for the report's first\nfinding, `f2` for its second and so on.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "report": {
+          "description": "The report that holds the finding.",
+          "format": "board-ref",
+          "type": "string",
+          "x-board-type": "review/report/v1"
+        }
+      },
+      "required": [
+        "report",
+        "finding"
+      ],
+      "type": "object"
+    },
     "Finding": {
       "additionalProperties": false,
       "description": "One thing a review found, at a file and line when it has one.",
@@ -62,10 +84,19 @@
           "title": "File",
           "type": "string"
         },
+        "id": {
+          "description": "The finding's name, unique in its report, such as `f2`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
         "line": {
           "minimum": 1,
           "title": "Line",
           "type": "integer"
+        },
+        "repeats": {
+          "$ref": "#/$defs/Earlier",
+          "description": "The earlier finding that this one still is."
         },
         "severity": {
           "enum": [
@@ -147,6 +178,13 @@
     },
     "by": {
       "$ref": "#/$defs/Actor"
+    },
+    "closes": {
+      "description": "The earlier findings that this review judged fixed.",
+      "items": {
+        "$ref": "#/$defs/Earlier"
+      },
+      "type": "array"
     },
     "cost": {
       "$ref": "#/$defs/Cost"

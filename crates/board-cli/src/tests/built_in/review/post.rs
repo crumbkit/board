@@ -84,6 +84,24 @@ fn a_post_posts_the_whole_comment_and_records_where_it_went() {
 }
 
 #[test]
+fn a_post_says_which_earlier_findings_the_review_closed_and_marks_the_repeated_ones() {
+    let repo = Repo::new();
+    let earlier = |finding: &str| json!({"report": "/reviews/r0/report", "finding": finding});
+    repo.reported(&json!({
+        "follows": "/reviews/r0/report",
+        "closes": [earlier("f1"), earlier("f3")],
+        "findings": [
+            {"id": "f1", "severity": "high", "file": "src/sync.rs", "line": 3, "text": "Still there.", "repeats": earlier("f2")},
+            {"id": "f2", "severity": "low", "text": "New."},
+        ],
+    }));
+    repo.posted();
+    let comment = repo.gh_file("gh-stdin.txt");
+    let expected = "\n- **high** `src/sync.rs:3` (repeats f2 of /reviews/r0/report) Still there.\n- **low** New.\n\nCloses, in the reviewer's judgement: f1 of /reviews/r0/report, f3 of /reviews/r0/report.\n\nFollows /reviews/r0/report.\n";
+    assert!(comment.contains(expected), "{comment}");
+}
+
+#[test]
 fn a_post_whose_report_has_a_source_skips_and_one_without_a_source_posts() {
     let repo = Repo::new();
     repo.reported(&json!({}));

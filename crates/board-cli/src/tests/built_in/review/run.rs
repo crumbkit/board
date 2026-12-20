@@ -36,6 +36,13 @@ fn plan_patch_id(root: &Path, commit: &str) -> Option<String> {
 const FINDING: &str =
     r#"{"severity": "high", "file": "src/sync.rs", "line": 3, "text": "The retry never stops."}"#;
 
+/// `finding` with `value` at `name`.
+fn with(finding: &Value, name: &str, value: impl Into<Value>) -> Value {
+    let mut finding = finding.clone();
+    finding[name] = value.into();
+    finding
+}
+
 /// Two commits on top of the fixture's: the base and head of the range
 /// under review.
 fn changed(repo: &Repo) -> (String, String) {
@@ -75,7 +82,7 @@ fn a_run_writes_the_report_beside_the_brief() {
     assert_eq!(code, 0, "{output}");
     assert_eq!(
         output,
-        json!({"report": "/reviews/fix-sync/report", "range": format!("{base}..{head}"), "verdict": "changes", "findings": 2})
+        json!({"report": "/reviews/fix-sync/report", "range": format!("{base}..{head}"), "verdict": "changes", "findings": 2, "closed": 0, "repeated": 0, "dropped": []})
     );
     let report = repo.get("/reviews/fix-sync/report");
     let commits = repo.git(&["rev-list", "--reverse", &format!("{base}..{head}")]);
@@ -84,7 +91,11 @@ fn a_run_writes_the_report_beside_the_brief() {
         .collect();
     assert_eq!(report["patch_ids"], json!(expected));
     assert_eq!(report["brief"], brief);
-    assert_eq!(report["findings"], json!([finding, low]));
+    assert_eq!(
+        report["findings"],
+        json!([with(&finding, "id", "f1"), with(&low, "id", "f2")])
+    );
+    assert_eq!(report.get("closes"), None);
     // Plain text names no reviewer and no cost; only Claude Code's envelope
     // does.
     assert_eq!(report["verdict"], "changes");
@@ -166,6 +177,160 @@ fn the_agent_reads_the_focus_questions_and_diff_and_a_briefs_follows_passes_to_t
         assert!(prompt.contains(expected), "{expected}: {prompt}");
     }
     assert_eq!(repo.get("/reviews/two/report")["follows"], first["report"]);
+}
+
+/// Commits a person's report at /reviews/one/report with two findings, the
+/// first with no id, as every report had before findings took one, and a
+/// brief that follows it. Returns the brief.
+fn rechecked(repo: &Repo) -> String {
+    let (base, head) = changed(repo);
+    let range = format!("{base}..{head}");
+    let first = json!({
+        "$type": "review/report/v1",
+        "range": range,
+        "patch_ids": [],
+        "findings": [
+            {"severity": "high", "file": "src/sync.rs", "line": 3, "text": "The retry\nnever stops."},
+            {"id": "no-test", "severity": "low", "text": "No test."},
+        ],
+        "verdict": "changes",
+    });
+    repo.commit("reviews/one/report.json", &first.to_string());
+    repo.brief("two", &range, &json!({"follows": "/reviews/one/report"}))
+}
+
+fn earlier(finding: &str) -> Value {
+    json!({"report": "/reviews/one/report", "finding": finding})
+}
+
+#[test]
+fn the_prompt_of_a_brief_that_follows_a_report_holds_its_findings_with_their_ids() {
+    let repo = Repo::new();
+    let brief = rechecked(&repo);
+    let (code, output) = repo.review(&brief);
+    assert_eq!(code, 0, "{output}");
+    let prompt = repo.prompt();
+    for expected in [
+        "## Earlier findings\n",
+        "/reviews/one/report",
+        r#"- {"id":"f1","severity":"high","file":"src/sync.rs","line":3,"text":"The retry\nnever stops."}"#,
+        r#"- {"id":"no-test","severity":"low","text":"No test."}"#,
+        r#""closes""#,
+        r#""repeats""#,
+    ] {
+        assert!(prompt.contains(expected), "{expected}: {prompt}");
+    }
+}
+
+#[test]
+fn the_prompt_of_a_brief_that_follows_nothing_is_the_one_before_closures() {
+    let repo = Repo::new();
+    let brief = fix_sync(&repo);
+    assert_eq!(repo.review(&brief).0, 0);
+    let expected = r#"You review a change to a git repository. You have not seen it before.
+Read the brief, then the diff. You have no tools and no copy of the repository, so the diff is all you have.
+
+Answer with your review, and end your answer with one JSON object and nothing after it:
+{"verdict": "approve" | "changes" | "comment",
+ "findings": [{"severity": "high" | "medium" | "low", "file": "<path>", "line": <number>, "text": "<what is wrong>"}]}
+Leave out "file" and "line" for a finding about the whole diff. Use "changes" when any finding must be fixed.
+
+## Brief /reviews/fix-sync/brief
+
+Focus: Check the sync change.
+
+Range: "#;
+    let prompt = repo.prompt();
+    assert!(prompt.starts_with(expected), "{prompt}");
+}
+
+#[test]
+fn a_run_records_the_agents_closures_and_repeats_as_references() {
+    let repo = Repo::new();
+    let brief = rechecked(&repo);
+    let object = json!({
+        "verdict": "changes",
+        "closes": ["no-test", "no-test"],
+        "findings": [
+            {"severity": "high", "text": "It still never stops.", "repeats": "f1"},
+            {"severity": "low", "text": "Name the loop.", "repeats": null},
+        ],
+    });
+    repo.answers(&object.to_string(), 0);
+    let (code, output) = repo.review(&brief);
+    assert_eq!(code, 0, "{output}");
+    assert_eq!(
+        (&output["closed"], &output["repeated"], &output["dropped"]),
+        (&json!(1), &json!(1), &json!([]))
+    );
+    let report = repo.get("/reviews/two/report");
+    assert_eq!(report["closes"], json!([earlier("no-test")]));
+    assert_eq!(
+        report["findings"],
+        json!([
+            {"id": "f1", "severity": "high", "text": "It still never stops.", "repeats": earlier("f1")},
+            {"id": "f2", "severity": "low", "text": "Name the loop."},
+        ])
+    );
+    assert_eq!(repo.checked()["/reviews/two/report"], None);
+}
+
+#[test]
+fn an_id_that_names_no_earlier_finding_is_dropped_with_a_warning_and_the_report_is_written() {
+    let repo = Repo::new();
+    let brief = rechecked(&repo);
+    // `f1` is both closed and repeated, so it is not fixed.
+    let object = json!({
+        "verdict": "changes",
+        "closes": ["f1", "f9", 7],
+        "findings": [
+            {"severity": "high", "text": "It still never stops.", "repeats": "f1"},
+            {"severity": "low", "text": "Name the loop.", "repeats": "f8"},
+        ],
+    });
+    repo.answers(&object.to_string(), 0);
+    let checkout = repo.checkout();
+    let arguments = [
+        "--json",
+        "call",
+        "review.run",
+        "--brief",
+        &brief,
+        "--checkout",
+        &checkout,
+    ];
+    let ran = repo.run(&arguments, &[]);
+    let document = json(&ran);
+    assert_eq!(ran.code, 0, "{document}");
+    let output = &document["data"]["output"];
+    assert_eq!(output["dropped"], json!(["f8", "f1", "f9", "7"]));
+    assert_eq!(
+        (&output["closed"], &output["repeated"]),
+        (&json!(0), &json!(1))
+    );
+    let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert!(shown.contains("dropped f8, f1, f9, 7"), "{shown}");
+    let report = repo.get("/reviews/two/report");
+    assert_eq!(report.get("closes"), None);
+    assert_eq!(report["findings"][0]["repeats"], earlier("f1"));
+    assert_eq!(report["findings"][1].get("repeats"), None);
+}
+
+#[test]
+fn closures_in_an_answer_to_a_brief_that_follows_nothing_readable_are_dropped_and_it_runs() {
+    let repo = Repo::new();
+    let (base, head) = changed(&repo);
+    let range = format!("{base}..{head}");
+    let object = json!({"verdict": "approve", "findings": [], "closes": "f1"});
+    repo.answers(&object.to_string(), 0);
+    for (name, fields) in [
+        ("none", json!({})),
+        ("gone", json!({"follows": "/reviews/missing/report"})),
+    ] {
+        let (code, output) = repo.review(&repo.brief(name, &range, &fields));
+        assert_eq!((code, &output["dropped"]), (0, &json!(["f1"])), "{output}");
+        assert!(!repo.prompt().contains("Earlier findings"));
+    }
 }
 
 #[test]

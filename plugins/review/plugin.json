@@ -1,7 +1,7 @@
 {
   "$type": "board/plugin-manifest/v1",
   "name": "review",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Records a code review as a brief and a report in the board. Use it when you review a change, and when you ask for a review of your own.",
   "metadata": {
     "area": "review"
@@ -61,7 +61,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "The report written, the commits or record it covers, the verdict and\nhow many findings.",
+        "description": "The report written, the commits or record it covers, the verdict, how many findings, and what the review closed and repeated of the report the brief follows.",
         "oneOf": [
           {
             "required": [
@@ -75,7 +75,24 @@
           }
         ],
         "properties": {
+          "closed": {
+            "description": "How many earlier findings the agent judged fixed.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dropped": {
+            "description": "The ids the agent closed or repeated that the report does not record, because they name no finding of the report the brief follows, or close one the answer also repeats.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "findings": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "repeated": {
+            "description": "How many earlier findings the agent found again.",
             "minimum": 0,
             "type": "integer"
           },
@@ -101,7 +118,10 @@
         "required": [
           "report",
           "verdict",
-          "findings"
+          "findings",
+          "closed",
+          "repeated",
+          "dropped"
         ],
         "title": "RunOutput",
         "type": "object"
@@ -249,6 +269,157 @@
         "readOnlyHint": true
       },
       "timeout": 120,
+      "_meta": {}
+    },
+    {
+      "name": "rounds",
+      "description": "What each review round found, from the first report that a report's follows chain leads back to: the earlier findings it closed in the reviewer's judgement, those still open, the new ones by severity, and those it did not mention.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The report whose rounds to count.",
+        "properties": {
+          "report": {
+            "description": "The latest report, by its logical path, such as /reviews/fix-sync-2/report.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "title": "RoundsInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Found": {
+            "additionalProperties": false,
+            "description": "A finding, by the report that holds it and its id there, or f1 for the first finding when it has none.",
+            "properties": {
+              "finding": {
+                "type": "string"
+              },
+              "report": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "report",
+              "finding"
+            ],
+            "type": "object"
+          },
+          "Round": {
+            "additionalProperties": false,
+            "description": "One report, and the findings of the rounds before it that it speaks of. An earlier finding is named where it was first raised.",
+            "properties": {
+              "closed": {
+                "description": "The earlier findings the reviewer judged fixed. Nothing verified them.",
+                "items": {
+                  "$ref": "#/$defs/Found"
+                },
+                "type": "array"
+              },
+              "line": {
+                "description": "One sentence that gives the counts.",
+                "type": "string"
+              },
+              "new": {
+                "additionalProperties": false,
+                "description": "How many findings of each severity repeat no earlier one.",
+                "properties": {
+                  "high": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "low": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "medium": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "object"
+              },
+              "open": {
+                "description": "The earlier findings the reviewer found again.",
+                "items": {
+                  "$ref": "#/$defs/Found"
+                },
+                "type": "array"
+              },
+              "report": {
+                "type": "string"
+              },
+              "unknown": {
+                "description": "The references of the report, as written, that name no finding of an earlier round. One in `closes` closes nothing, and a finding that repeats one counts as open.",
+                "items": {
+                  "$ref": "#/$defs/Found"
+                },
+                "type": "array"
+              },
+              "unmentioned": {
+                "description": "The earlier findings not closed before this round that the report neither closes nor repeats.",
+                "items": {
+                  "$ref": "#/$defs/Found"
+                },
+                "type": "array"
+              },
+              "verdict": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "report",
+              "verdict",
+              "closed",
+              "open",
+              "new",
+              "unmentioned",
+              "unknown",
+              "line"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The rounds, oldest first.",
+        "properties": {
+          "rounds": {
+            "items": {
+              "$ref": "#/$defs/Round"
+            },
+            "type": "array"
+          },
+          "stopped": {
+            "description": "Where the chain breaks, at a link to no readable report or back into the chain, or null when it is whole.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "rounds",
+          "stopped"
+        ],
+        "title": "RoundsOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
       "_meta": {}
     }
   ],

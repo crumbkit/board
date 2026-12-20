@@ -243,6 +243,42 @@ fn a_report_in_a_mounted_board_covers_and_without_the_mount_the_head_is_uncovere
 }
 
 #[test]
+fn a_report_with_none_of_the_fields_for_re_checks_is_valid_and_covers_as_one_with_them_does() {
+    let repo = Repo::new();
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.git(&["checkout", "-q", "-b", "change"]);
+    let first = repo.commit("src/a.txt", "one\n");
+    let head = repo.commit("src/a.txt", "one, fixed\n");
+    // The report as Board wrote it before a finding had an id.
+    let old = format!(
+        r#"{{"$type": "review/report/v1", "brief": "/reviews/old/brief", "range": "{base}..{first}", "patch_ids": [], "findings": [{{"severity": "low", "text": "Name it.", "file": "src/a.txt", "line": 1}}], "verdict": "comment", "by": {{"program": "claude-code"}}, "cost": {{"seconds": 2.5}}}}"#
+    );
+    repo.brief("old", &format!("{base}..{first}"), &json!({}));
+    repo.commit("reviews/old/report.json", &old);
+    let fields = json!({
+        "follows": "/reviews/old/report",
+        "closes": [{"report": "/reviews/old/report", "finding": "f1"}],
+        "findings": [{"id": "f1", "severity": "low", "text": "Another."}],
+    });
+    let new = report(&repo, "re-check", &first, &head, &fields);
+    let malformed = json!({"findings": [{"id": "F 1", "severity": "low", "text": "x"}]});
+    report(&repo, "malformed", &first, &head, &malformed);
+    assert_eq!(
+        repo.checked(),
+        codes(&[
+            ("/reviews/malformed/report", Some("board::record::invalid")),
+            ("/reviews/old/brief", None),
+            ("/reviews/old/report", None),
+            ("/reviews/re-check/report", None),
+        ])
+    );
+    assert_eq!(
+        covered(&repo, &head)["reports"],
+        json!(["/reviews/old/report", new])
+    );
+}
+
+#[test]
 fn a_report_written_on_disk_counts_as_board_reads_it() {
     let repo = Repo::new();
     let base = repo.git(&["rev-parse", "HEAD"]);

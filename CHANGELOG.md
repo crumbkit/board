@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A `review/report/v1` can say what became of earlier findings: a finding
+  may have an `id` and may name the earlier finding it `repeats`, and
+  `closes` lists the earlier findings the reviewer judged fixed. All three
+  are optional, and every report written before stays valid. `review run`
+  shows the agent the findings of the report its brief follows, records the
+  agent's closures and repeats, and adds `closed`, `repeated` and `dropped`
+  to its output. `review post` names both in the comment. The new
+  `board review rounds --report <report>` gives a line for each report of a
+  `follows` chain: closed in the reviewer's judgement, still open, new by
+  severity, and not mentioned. The review plugin is 0.4.0.
 - The plans mod for Claude Code, `board-plans` 0.11.0, tells the model how
   many questions wait for the owner when that changes, in the sentence
   `plans.waiting` writes, so a session need not run `plans.waiting` to learn

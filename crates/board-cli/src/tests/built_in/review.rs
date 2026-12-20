@@ -15,6 +15,7 @@ use super::*;
 
 mod covered;
 mod post;
+mod rounds;
 mod run;
 mod skill;
 mod subject;
@@ -365,6 +366,7 @@ fn every_capability_states_its_effect_hints_as_its_code_has_them() {
             ("run".to_owned(), stated(false, false, false, true)),
             ("post".to_owned(), stated(false, false, false, true)),
             ("covered".to_owned(), stated(true, false, true, false)),
+            ("rounds".to_owned(), stated(true, false, true, false)),
         ]
     );
 }

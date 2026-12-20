@@ -1,6 +1,7 @@
 # The review plugin (README.md): `run` reviews a brief with a clean-context
 # agent and records the report, `post` comments a report on a pull request,
-# and `covered` checks that reports cover a range of commits. Every git
+# `covered` checks that reports cover a range of commits, and `rounds` counts
+# what each report of a `follows` chain closed, repeated and raised. Every git
 # command is a program plugin.json declares, run in the caller's --checkout.
 
 BRIEF = "review/brief/v1"
@@ -31,6 +32,20 @@ Answer with your review, and end your answer with one JSON object and nothing af
 Leave out "file" and "line" for a finding about the whole {shown}. Use "changes" when any finding must be fixed.
 """
 
+# What the prompt adds when the brief follows a report with findings.
+EARLIER = """
+## Earlier findings
+
+The report {report} found these, one JSON object a line:
+{findings}
+Judge each one against the {shown}, and say what you judged in your JSON object:
+- Add "closes": ["<id>"] with the id of each earlier finding that is fixed. One that is partly fixed is not fixed.
+- Add "repeats": "<id>" to a finding of yours that is an earlier finding still there.
+- Name an earlier finding you cannot judge in neither.
+"""
+
+SEVERITIES = ("high", "medium", "low")
+
 def _tail(text, length = TAIL):
     return text[-length:] if len(text) > length else text
 
@@ -57,10 +72,10 @@ def _own(path, record_type):
             return row
     return None
 
-def _not_found(area, path, record_type):
+def _not_found(area, path, record_type, where = "in the board's own tree"):
     refuse(
         "review::%s::not_found" % area,
-        "no valid %s is in the board's own tree at %s; `board get %s` and `board check` show what is there, and README.md says what the record holds" % (record_type, path, board.quote(path) or "<path>"),
+        "no valid %s is %s at %s; `board get %s` and `board check` show what is there, and README.md says what the record holds" % (record_type, where, path, board.quote(path) or "<path>"),
         fields = {"path": path},
     )
 
@@ -171,10 +186,11 @@ def run(input):
         )
     report = {"$type": REPORT, "brief": path}
     output = {"report": report_path}
+    earlier = _earlier(brief.get("follows"))
     subject = brief.get("subject")
     if subject != None:
         shown = _subject(subject)
-        prompt = _prompt(path, brief, "a record in a board", "record", shown)
+        prompt = _prompt(path, brief, earlier, "a record in a board", "record", shown)
         report["subject"] = subject
         output["subject"] = subject
     else:
@@ -195,14 +211,17 @@ def run(input):
         ids = _patch_ids(checkout, commits)
         reviewed = "%s..%s" % (base, head)
         shown = "Range: %s\n\n## Diff\n\n%s" % (reviewed, _diff(checkout, base, head))
-        prompt = _prompt(path, brief, "a change to a git repository", "diff", shown)
+        prompt = _prompt(path, brief, earlier, "a change to a git repository", "diff", shown)
         report["range"] = reviewed
         report["patch_ids"] = [ids[commit] for commit in commits if commit in ids]
         output["range"] = reviewed
     answer, by, cost = _ask(prompt)
-    verdict, findings = _answered(answer)
+    verdict, findings, closes = _answered(answer)
+    repeated, closed, dropped = _settled(findings, closes, earlier, brief.get("follows"))
     report["findings"] = findings
     report["verdict"] = verdict
+    if closed:
+        report["closes"] = closed
     if by != None:
         report["by"] = by
     if cost != None:
@@ -212,7 +231,53 @@ def run(input):
     board.put(report_path, report, expect = "none")
     output["verdict"] = verdict
     output["findings"] = len(findings)
+    output["closed"] = len(closed)
+    output["repeated"] = len(repeated)
+    output["dropped"] = dropped
     return output
+
+def _named(findings):
+    """Each of `findings` with its name: its `id`, or `f1` for the first, `f2`
+    for the second and so on when it has none."""
+    return [(each.get("id", "f%d" % (at + 1)), each) for at, each in enumerate(findings)]
+
+def _earlier(follows):
+    """The findings of the report at `follows` by name; none when the brief
+    follows nothing, or, with a warning, when no readable report is there."""
+    if follows == None:
+        return {}
+    for row in board.records(type = REPORT, paths = [follows]):
+        if _readable(row):
+            return dict(_named(row["body"]["findings"]))
+    print("no readable report is at %s, which the brief follows, so the agent was not shown its findings" % follows)
+    return {}
+
+def _settled(findings, closes, earlier, follows):
+    """Names each of `findings` f1, f2 and so on, and turns the ids that the
+    agent gave in `repeats` and in `closes` into references to the report at
+    `follows`. Gives the ids repeated, the references closed and the ids
+    dropped, which name none of the `earlier` findings or close one that the
+    answer also repeats."""
+    repeated, dropped = {}, []
+    for at, finding in enumerate(findings):
+        finding["id"] = "f%d" % (at + 1)
+        given = finding.pop("repeats", None)
+        if given == None:
+            continue
+        if given in earlier:
+            finding["repeats"] = {"report": follows, "finding": given}
+            repeated[given] = True
+        else:
+            dropped.append(given)
+    closed = {}
+    for given in closes:
+        if given in earlier and given not in repeated:
+            closed[given] = {"report": follows, "finding": given}
+        else:
+            dropped.append(given)
+    if dropped:
+        print("dropped %s from what the agent closed or repeated: each names no finding of the report the brief follows, or closes one the answer also repeats" % ", ".join(dropped))
+    return repeated, closed.values(), dropped
 
 def _diff(checkout, base, head):
     """The diff from `base` to `head`, or `review::range::too_large` when git
@@ -262,12 +327,22 @@ def _subject(subject):
         text = json.encode(found["body"])
     return "Record: %s at %s\n\nReferences it makes:\n%s\n## Record\n\n%s" % (record, current, "".join(listed) or "- none\n", text)
 
-def _prompt(path, brief, what, shown, body):
+def _prompt(path, brief, earlier, what, shown, body):
     questions = "".join(["- %s\n" % question for question in brief.get("questions", [])])
     if questions:
         questions = "\nQuestions:\n" + questions
     instructions = INSTRUCTIONS.replace("{what}", what).replace("{shown}", shown)
+    if earlier:
+        listed = "".join(["- %s\n" % json.encode(_shown(name, earlier[name])) for name in earlier])
+        section = EARLIER.replace("{shown}", shown).replace("{report}", brief["follows"])
+        questions += section.replace("{findings}", listed)
     return "%s\n## Brief %s\n\nFocus: %s\n%s\n%s" % (instructions, path, brief["focus"], questions, body)
+
+def _shown(name, finding):
+    """What the agent reads of an earlier finding."""
+    shown = {"id": name}
+    shown.update([(key, finding[key]) for key in ("severity", "file", "line", "text") if key in finding])
+    return shown
 
 def _ask(prompt):
     """The agent's answer, who reviewed and what it cost, from what the
@@ -336,7 +411,7 @@ def _last_object(answer):
 
 def _answered(answer):
     """The verdict and findings the answer ends with, as the report's schema
-    needs them, or `review::agent::bad_output`."""
+    needs them, and the ids it closes, or `review::agent::bad_output`."""
     found = _last_object(answer)
     checked = _checked(found) if found != None else None
     if checked == None:
@@ -366,8 +441,19 @@ def _checked(found):
             finding["file"] = item["file"]
         if type(item.get("line")) == "int" and item["line"] >= 1:
             finding["line"] = item["line"]
+        repeats = _ids([item.get("repeats")])
+        if repeats:
+            finding["repeats"] = repeats[0]
         kept.append(finding)
-    return verdict, kept
+    return verdict, kept, _ids(found.get("closes"))
+
+def _ids(given):
+    """The ids an answer gives in `given`, once each: a list, one id alone or
+    nothing. Anything else is written as JSON, which names no finding, so it
+    is reported as dropped."""
+    listed = given if type(given) == "list" else [given]
+    ids = [each if type(each) == "string" else json.encode(each) for each in listed if each not in (None, "")]
+    return {each: True for each in ids}.keys()
 
 # post
 
@@ -423,9 +509,12 @@ def _code(text):
     fence = "`" * (longest + 1)
     return "%s %s %s" % (fence, text, fence)
 
+def _of(reference):
+    return "%s of %s" % (reference["finding"], reference["report"])
+
 def _comment(path, pr, report):
-    """The comment: verdict, author, range or subject, findings and the
-    report it follows, then its target. An agent wrote the report from an
+    """The comment: verdict, author, range or subject, findings, the earlier
+    findings it closes and the report it follows, then its target. An agent wrote the report from an
     untrusted diff, so every @ is followed by a zero-width joiner and
     mentions no one."""
     heading = "**Review: %s**" % report["verdict"]
@@ -445,9 +534,14 @@ def _comment(path, pr, report):
             place += ":%d" % finding["line"]
         if place:
             place = _code(place) + " "
+        repeats = finding.get("repeats")
+        if repeats != None:
+            place += "(repeats %s) " % _of(repeats)
         lines.append("- **%s** %s%s" % (finding["severity"], place, finding["text"]))
     if not report["findings"]:
         lines.append("No findings.")
+    if report.get("closes"):
+        lines.extend(["", "Closes, in the reviewer's judgement: %s." % ", ".join([_of(each) for each in report["closes"]])])
     if report.get("follows") != None:
         lines.extend(["", "Follows %s." % report["follows"]])
     lines.extend(["", "---", "Report %s, for %s." % (path, pr), ""])
@@ -496,22 +590,22 @@ def _reports():
         ))
     return found
 
-def _followed(report, by_path):
-    """The report `report` follows, else None. A mounted report's `follows`
-    names a path in its own board, so the report it follows is the one from
-    the same board, whose `repo` is the same, at a prefix of `report`'s path
+def _linked(report, target, by_path):
+    """The report that `report` names as `target`, in its `follows` or in a
+    finding it closes or repeats, else None. A mounted report names a path in
+    its own board, so the report it names is the one from the same board, whose `repo` is the same, at a prefix of `report`'s path
     followed by that path. Code cannot ask Board where a mount is, so this
     tries each prefix, shortest first; a board mounted at two prefixes is
     told apart because the prefix must hold `report` too. A mounted
     report's link into a board mounted inside its own is not followed. A
     link that reaches no report in `by_path` ends the chain."""
-    if report.follows == None:
+    if target == None:
         return None
     if report.own:
-        return by_path.get(report.follows)
+        return by_path.get(target)
     parts = report.path.split("/")
     for at in range(2, len(parts)):
-        found = by_path.get("/".join(parts[:at]) + report.follows)
+        found = by_path.get("/".join(parts[:at]) + target)
         if found != None and found.repo == report.repo:
             return found
     return None
@@ -530,7 +624,7 @@ def _chained(reports, head):
             if at == None or at.path in chained:
                 break
             chained[at.path] = True
-            at = _followed(at, by_path)
+            at = _linked(at, at.follows, by_path)
     return chained
 
 def _cover(checkout, commits, ids, head, reports):
@@ -593,3 +687,115 @@ def _uncovered(output, commits, missing, reports):
             "uncovered": missing[:SHOWN],
         },
     )
+
+# rounds
+
+def rounds(input):
+    by_path = {}
+    for row in board.records(type = REPORT):
+        if _readable(row):
+            by_path[row["path"]] = struct(
+                path = row["path"],
+                own = row["repo"] == "worktree",
+                repo = row["repo"],
+                follows = row["body"].get("follows"),
+                body = row["body"],
+            )
+    last = by_path.get(input["report"])
+    if last == None:
+        _not_found("report", input["report"], REPORT, where = "in the board or its mounts")
+    chain, stopped = _chain(last, by_path)
+    return {"rounds": _counted(chain, by_path), "stopped": stopped}
+
+def _chain(last, by_path):
+    """The reports from the first that `last` leads back to by `follows`, to
+    `last`, and why the walk stopped before a report that follows nothing,
+    else None."""
+    chain = {}
+    at = last
+    for _ in range(len(by_path)):
+        chain[at.path] = at
+        if at.follows == None:
+            return reversed(chain.values()), None
+        before = _linked(at, at.follows, by_path)
+        if before == None:
+            return reversed(chain.values()), "%s follows %s, where no readable report is, so earlier rounds are missing" % (at.path, at.follows)
+        if before.path in chain:
+            break
+        at = before
+    return reversed(chain.values()), "%s follows %s, which is already in the chain" % (at.path, at.follows)
+
+def _counted(chain, by_path):
+    """Each round of `chain`, oldest first. `raised` maps each finding so far,
+    a report's path and a name, to the finding that first raised it, which is
+    itself unless it repeats one. `standing` holds the first findings that no
+    later round closed."""
+    raised, standing = {}, {}
+    counted = []
+    for number, report in enumerate(chain):
+        earlier = dict(raised)
+
+        def first(reference):
+            named = _linked(report, reference["report"], by_path)
+            return earlier.get((named.path, reference["finding"])) if named != None else None
+
+        new = {severity: 0 for severity in SEVERITIES}
+        opened, closed, unknown = {}, {}, []
+        for name, finding in _named(report.body["findings"]):
+            own = (report.path, name)
+            repeats = finding.get("repeats")
+            found = first(repeats) if repeats != None else None
+            if repeats != None and found == None:
+                unknown.append(repeats)
+            raised[own] = found or own
+
+            # A repeat of a finding the chain does not hold is still the
+            # reviewer's word that the finding is not new.
+            if repeats != None:
+                opened[raised[own]] = True
+            else:
+                new[finding["severity"]] += 1
+                standing[own] = True
+        for reference in report.body.get("closes", []):
+            found = first(reference)
+            if found == None:
+                unknown.append(reference)
+            elif found in standing and found not in opened:
+                closed[found] = True
+        fresh = [each for each in standing if each[0] == report.path]
+        unmentioned = [each for each in standing if each not in opened and each not in closed and each not in fresh]
+        for each in opened:
+            standing[each] = True
+        for each in closed:
+            standing.pop(each)
+        verdict = report.body["verdict"]
+        counted.append({
+            "report": report.path,
+            "verdict": verdict,
+            "closed": _references(closed),
+            "open": _references(opened),
+            "new": new,
+            "unmentioned": _references(unmentioned),
+            "unknown": unknown,
+            "line": _line(number + 1, report.path, verdict, closed, opened, new, unmentioned, unknown),
+        })
+    return counted
+
+def _references(findings):
+    return [{"report": path, "finding": name} for path, name in findings]
+
+def _line(number, path, verdict, closed, opened, new, unmentioned, unknown):
+    by_severity = ", ".join(["%d %s" % (new[each], each) for each in SEVERITIES if new[each]])
+    line = "round %d, %s (%s): %d closed (reviewer's judgement), %d still open, %d new%s, %d not mentioned" % (
+        number,
+        path,
+        verdict,
+        len(closed),
+        len(opened),
+        new["high"] + new["medium"] + new["low"],
+        " (%s)" % by_severity if by_severity else "",
+        len(unmentioned),
+    )
+    if unknown:
+        line += ", %d reference%s to no earlier finding" % (len(unknown), "" if len(unknown) == 1 else "s")
+    return line
