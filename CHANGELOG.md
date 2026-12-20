@@ -12,6 +12,14 @@
   `board review rounds --report <report>` gives a line for each report of a
   `follows` chain: closed in the reviewer's judgement, still open, new by
   severity, and not mentioned. The review plugin is 0.4.0.
+- The weekly suite prompt of the suite-loop skill now runs the command that
+  is written into the prompt when you set the schedule up. It no longer takes
+  a command or a standard from the suite in the board. Each run checks that
+  the suite and its standard are still what you read, and it stops with a
+  task when they differ.
+- **An upgrade does not change a schedule that you already have.** Run the
+  suite-loop skill again for each schedule, read the suite and agree, and the
+  skill replaces the prompt.
 - The plans mod for Claude Code, `board-plans` 0.11.0, tells the model how
   many questions wait for the owner when that changes, in the sentence
   `plans.waiting` writes, so a session need not run `plans.waiting` to learn

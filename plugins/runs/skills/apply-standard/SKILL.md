@@ -68,7 +68,8 @@ can be compared with it.
      as they are.
    - When the suite has no `runner` and the standard file has a board path,
      tell the person you would add `runner` `apply-standard` and `standard`
-     with that path, which the suite-loop skill's weekly run reads. Add them
+     with that path, which the suite-loop skill reads when it sets up a
+     weekly run. Add them
      only when the person agrees, in the same `board put` as any change to
      the cases.
    - When the standard has gained or lost rules, never change the suite
@@ -135,8 +136,9 @@ Fix what Board names and write the run again.
   remote gives one. Leave `subjects` out otherwise.
 - `runner` is `apply-standard`, and `standard` is the board path of the
   standard file, such as `/repos/board/STANDARDS.md` for a file in a
-  mounted repository. A program that runs the suite, such as the
-  suite-loop skill's weekly run, reads these two fields and never `method`.
+  mounted repository. A program that runs the suite, and the suite-loop
+  skill when it sets up a weekly run, read these two fields and never
+  `method`.
   When the standard file is not in the board, leave out both fields, and
   tell the person that a weekly loop needs the file in the board.
 - `cases` lists every rule ID in the standard's order.

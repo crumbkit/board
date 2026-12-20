@@ -8,7 +8,7 @@ use super::*;
 use crate::skills::SKILLS;
 
 /// The text of `file` in the embedded suite-loop skill.
-fn shipped_file(file: &str) -> String {
+pub(super) fn shipped_file(file: &str) -> String {
     let skill = (SKILLS.iter())
         .find(|skill| skill.name == "suite-loop")
         .expect("suite-loop is embedded");
@@ -18,8 +18,9 @@ fn shipped_file(file: &str) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
-/// The one fenced block of `language` in `text`.
-fn block(text: &str, language: &str) -> String {
+/// The one fenced block of `text` whose fence line is labelled `language`,
+/// such as `sql` or `sh compare`.
+pub(super) fn block(text: &str, language: &str) -> String {
     let fence = format!("```{language}");
     let mut blocks = Vec::new();
     let mut lines = text.lines();
@@ -32,11 +33,7 @@ fn block(text: &str, language: &str) -> String {
             .collect();
         blocks.push(body.join("\n"));
     }
-    assert_eq!(
-        blocks.len(),
-        1,
-        "weekly-suite.md holds one {language} block"
-    );
+    assert_eq!(blocks.len(), 1, "the file holds one {language} block");
     blocks.remove(0)
 }
 
@@ -56,7 +53,7 @@ fn placeholders(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_skill_ships_its_procedure_and_the_weekly_prompt_with_five_placeholders() {
+fn the_skill_ships_its_procedure_and_the_weekly_prompt_with_ten_placeholders() {
     let skill = (SKILLS.iter())
         .find(|skill| skill.name == "suite-loop")
         .expect("suite-loop is embedded");
@@ -65,16 +62,48 @@ fn the_skill_ships_its_procedure_and_the_weekly_prompt_with_five_placeholders() 
     assert_eq!(files, ["SKILL.md", "weekly-suite.md"]);
     let mut names = placeholders(&shipped_file("weekly-suite.md"));
     names.sort();
-    assert_eq!(names, ["board", "checkout", "day", "suite", "time"]);
-    assert_eq!(placeholders(&shipped_file("SKILL.md")).len(), 5);
+    let ten = [
+        "board",
+        "checkout",
+        "command",
+        "day",
+        "runner",
+        "standard",
+        "standard_sha256",
+        "suite",
+        "suite_sha256",
+        "time",
+    ];
+    assert_eq!(names, ten);
+    let mut filled = placeholders(&shipped_file("SKILL.md"));
+    filled.sort();
+    assert_eq!(filled, ten);
 }
 
 #[test]
-fn the_prompt_routes_by_the_typed_runner_and_never_by_the_method() {
+fn the_prompt_takes_the_command_from_itself_and_never_reads_the_method() {
     let prompt = shipped_file("weekly-suite.md");
-    for field in ["`runner`", "`command`", "`standard`", "`cases`", "`task`"] {
+    for field in ["`cases`", "`outcome`", "`task`", "`status`"] {
         assert!(prompt.contains(field), "the prompt never names {field}");
     }
+    assert_eq!(block(&prompt, "sh command"), "{{command}}");
+    assert!(step(4).contains("run the block below"), "{}", step(4));
+    for read in [
+        "get {{suite}}",
+        "get '{{suite}}'",
+        "get <standard>",
+        "get '{{standard}}'",
+    ] {
+        assert!(!prompt.contains(read), "the prompt reads {read}");
+    }
+    assert_eq!(
+        prompt
+            .matches(" get \"$1\" > \"$snap/$2\" 2> /dev/null")
+            .count(),
+        1,
+        "the compare block is the one read of the suite, and it prints nothing"
+    );
+    assert_eq!(prompt.matches("`method`").count(), 1);
     assert!(
         prompt.contains("Never read the suite's `method`"),
         "the prompt must forbid routing by method"
