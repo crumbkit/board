@@ -98,9 +98,10 @@ export const answerText = (question: string, answer: string | undefined, choice:
  */
 export function parseWaiting(exitCode: number, stdout: string, stderr: string): { kind: 'read'; waiting: Waiting } | { kind: 'absent' } | { kind: 'failed'; why: string } {
   const report = parseJson(stdout)
-  const output = (report?.data as { output?: { total?: unknown; blocking?: unknown } } | undefined)?.output
+  const output = (report?.data as { output?: { total?: unknown; blocking?: unknown; line?: unknown } } | undefined)?.output
   if (exitCode === 0 && report?.schema === 'board/call-report/v2' && typeof output?.total === 'number') {
-    return { kind: 'read', waiting: { total: output.total, blocking: typeof output.blocking === 'number' ? output.blocking : 0 } }
+    const line = typeof output.line === 'string' ? { line: output.line } : {}
+    return { kind: 'read', waiting: { total: output.total, blocking: typeof output.blocking === 'number' ? output.blocking : 0, ...line } }
   }
   const fields = report?.fields as { capability?: unknown } | undefined
   // An older board gives a missing capability the code `not_installed`.

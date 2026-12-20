@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The plans mod for Claude Code, `board-plans` 0.11.0, tells the model how
+  many questions wait for the owner when that changes, in the sentence
+  `plans.waiting` writes, so a session need not run `plans.waiting` to learn
+  it. It does so in a session that shows the Waiting button and in a T3
+  thread that a person started, where a prompt may wait up to 2 seconds for
+  the count, at most once a minute. A `claude -p` run and a T3 thread that
+  another agent delegated are told nothing.
+
 ## 0.3.4 (2026-12-20)
 
 - The commit message of `board put --batch` says what the batch wrote: the

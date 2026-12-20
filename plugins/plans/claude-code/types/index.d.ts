@@ -28,8 +28,11 @@ export type Open = { questions: Question[]; total: number }
 /** Why the last read of each count failed, as Board's code and message; null when it worked or has not run. */
 export type Unread = { open: string | null; waiting: string | null }
 
-/** What `plans.waiting` counts: the open questions, and how many of them block work. */
-export type Waiting = { total: number; blocking: number }
+/**
+ * What `plans.waiting` counts: the open questions, and how many of them block
+ * work. `line` is its sentence for the owner; absent when it wrote none.
+ */
+export type Waiting = { total: number; blocking: number; line?: string }
 
 declare module 'claude-code' {
   interface PluginState {

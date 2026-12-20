@@ -7,9 +7,10 @@
 // minute old. The open list, which the pane shows, is read only when the
 // pane is drawn and the list is more than a minute old, when the count of
 // what waits has changed since the list was read, or when there is no count
-// and the button counts the list.
+// and the button counts the list. A T3 thread draws no band, so there a prompt
+// reads the count when the last read is more than a minute old.
 //
-// A read the tick or a draw starts runs `board` only when the board's
+// A read the tick, a draw or a prompt starts runs `board` only when the board's
 // stamp, in stamp.ts, changed since the last read that worked; register.tsx
 // still marks the read begun and ended, so the next check is a minute away.
 //
