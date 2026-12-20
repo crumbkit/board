@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.3 (2026-12-20)
+
 - The boundary plugin's example pre-push hook no longer reads the added
   lines of a binary file, such as an image, that hold a control byte, so
   a pattern that matches random compressed bytes by chance no longer
