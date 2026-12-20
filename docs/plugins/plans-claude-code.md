@@ -24,12 +24,13 @@ At session start the mod runs `plans.open --limit 100` and `plans.waiting`;
 - A draw runs it when that read is a minute old.
 - `plans.open` runs for a pane whose list is a minute old, a changed count, an answer, or every read without `plans.waiting`.
 
-A tick or band draw runs `board` only when the board's stamp changed since
+A tick, a band draw or a prompt runs `board` only when the board's stamp changed since
 the last good read. `hooks/stamp.ts` reads it from files: HEAD's commit and
 the index's size and mtime, in the Git directory a worktree's `.git` names.
 An unstaged edit shows with the next commit.
 
-An undrawn session reads Board once. [claude-code/band.md](claude-code/band.md)
+An undrawn session reads Board once, except a T3 thread, where a prompt may
+read it too, as the next section says. [claude-code/band.md](claude-code/band.md)
 says how the button shows a failed read. The band is drawn on the terminal and
 the desktop app only.
 
@@ -72,6 +73,35 @@ the send to the asking session is refused, the toast says the answer is
 recorded in Board and the message was not delivered. When a person asked
 without a session, the toast says so and names any `also_asked` session
 sent the answer.
+
+## The waiting line
+
+When the sentence in `plans.waiting`'s `line` has changed, the mod adds it
+beside the next prompt, where the model reads it and the owner does not see
+it. A session can then repeat the line and need not run `plans.waiting`:
+
+```
+The Board waiting line is now:
+57 questions are waiting for you, 9 of them blocking work. Run /ask to answer them.
+```
+
+A conversation is told each line once, and at most one line a turn. When
+nothing waits any more it is told that once; a conversation that was told of
+no question hears nothing. After a compaction or `/clear` the line is due
+again. Nothing is added while the last read of `plans.waiting` failed.
+
+Only a session a person reads gets the line. A session that has drawn the band
+is one, and its prompts run no `board`. A T3 thread, whose
+`CLAUDE_CODE_ENTRYPOINT` is `t3-code`, draws no band, so there a prompt runs
+`plans.waiting` first when the last read is a minute old. That run stops after
+2 seconds, and the prompt then goes through with no line. These sessions get
+no line:
+
+- A T3 thread that another agent delegated, whose `T3CODE_THREAD_ID` starts
+  with `thread:delegated-task:`. Its brief may fix its last line.
+- A run from a session's shell, where Claude Code sets
+  `CLAUDE_CODE_CHILD_SESSION`.
+- Any other `claude -p` or Agent SDK run.
 
 ## The morning report
 

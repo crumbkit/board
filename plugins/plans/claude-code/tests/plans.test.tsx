@@ -4,6 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import { bandRows } from '../hooks/band'
 import { begin, countCallsForList, end, isDue, LOST_MS, schedule, tickIsDue } from '../hooks/refresh'
+import { note } from '../hooks/line'
 import { blocking, countBadge, label, NAMES, parseWaiting, questionsLabel, report, REPORT_SQL, waitingLabel } from '../hooks/plans'
 
 // These prove what the band and the panes draw, which `board` commands the
@@ -42,13 +43,13 @@ const ABSENT = JSON.stringify({
   message: 'plugin plans has no capability waiting; it offers open, answer, withdraw',
   fields: { capability: 'waiting', offered: ['open', 'answer', 'withdraw'], plugin: 'plans' },
 })
-const waitingReport = (total: number, blocking: number) =>
+const waitingReport = (total: number, blocking: number, line = `${total} wait on you`) =>
   JSON.stringify({
     schema: 'board/call-report/v2',
     data: {
       plugin: 'plans',
       capability: 'waiting',
-      output: { total, blocking, line: `${total} wait on you`, questions: [], gates: [], effects: [], truncated: false, unreadable: 0 },
+      output: { total, blocking, line, questions: [], gates: [], effects: [], truncated: false, unreadable: 0 },
     },
   })
 
@@ -59,12 +60,16 @@ const pane = (requestId: string) =>
 type Answers = {
   open?: () => { exitCode: number; stdout: string }
   /** What plans.waiting answers; by default the plans plugin has no such capability. */
-  waiting?: () => { exitCode: number; stdout: string }
+  waiting?: () => { exitCode: number; stdout: string } | 'timeout'
   /** What plans.answer answers, or `timeout` when its run rejects; by default it records the answer. */
   answer?: () => { exitCode: number; stdout: string } | 'timeout'
   delivered?: boolean
   report?: string
   host?: string | null
+  /** Other variables of the Claude Code process, such as those T3 sets. */
+  env?: Record<string, string>
+  /** Why a hook beneath the mod drops each prompt; null lets it enter. */
+  drop?: () => string | null
   /** The board's .git files, as gitFiles stands them in, whose text fs.read reads. */
   files?: Record<string, File>
 }
@@ -77,14 +82,20 @@ function engine(on: On, answers: Answers = {}) {
   const toasts: string[] = []
   let questions = [MERGE, COUNT]
   const whole = { stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
-  mock.env(on, { HOME: '/home/me', ...(answers.host === null ? {} : { CLAUDE_CODE_HOST_SESSION_ID: answers.host ?? 'local_cd34' }) })
+  mock.env(on, { HOME: '/home/me', ...(answers.host === null ? {} : { CLAUDE_CODE_HOST_SESSION_ID: answers.host ?? 'local_cd34' }), ...answers.env })
   const waited: string[][] = []
   const limits: (number | undefined)[] = []
+  const waitLimits: (number | undefined)[] = []
+  /** What each prompt that entered carried beside it for the model. */
+  const entered: (readonly string[])[] = []
   on('process.run', (_, e) => {
     const args = e.argv.slice(e.argv.indexOf('--json') + 1)
     if (args[1] === 'plans.waiting') {
       waited.push(e.argv.slice(4))
-      return { value: { ...(answers.waiting?.() ?? { exitCode: 1, stdout: ABSENT }), ...whole } }
+      waitLimits.push(e.init?.timeoutMs)
+      const result = answers.waiting?.() ?? { exitCode: 1, stdout: ABSENT }
+      if (result === 'timeout') throw new Error('timed out')
+      return { value: { ...result, ...whole } }
     }
     ran.push([...e.argv.slice(4, e.argv.indexOf('--json')), ...args])
     if (args[1] === 'plans.answer') {
@@ -121,13 +132,22 @@ function engine(on: On, answers: Answers = {}) {
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.render', ($, e) => $.ui.resolve(e).Box({}))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  return { ran, waited, limits, panes, sent, toasts }
+  on('prompt.submit', (_, e) => {
+    const reason = answers.drop?.() ?? null
+    if (reason !== null) return { drop: reason }
+    entered.push(e.context ?? [])
+    return { text: e.text, context: e.context }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.compact', (_, e) => (e.instructions === 'skip' ? { skip: 'off' } : { messages: e.messages }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  return { ran, waited, limits, waitLimits, entered, panes, sent, toasts }
 }
 
 const start = ($: Engine) => $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
 
 test('plans.waiting is read as its total and blocking count, and a board without it is told apart from a failure', () => {
-  expect(parseWaiting(0, waitingReport(14, 11), '')).toEqual({ kind: 'read', waiting: { total: 14, blocking: 11 } })
+  expect(parseWaiting(0, waitingReport(14, 11), '')).toEqual({ kind: 'read', waiting: { total: 14, blocking: 11, line: '14 wait on you' } })
   expect(parseWaiting(1, ABSENT, '')).toEqual({ kind: 'absent' })
   const older = JSON.stringify({ ...JSON.parse(ABSENT), code: 'board::plugin::not_installed' })
   expect(parseWaiting(1, older, '')).toEqual({ kind: 'absent' })
@@ -827,3 +847,182 @@ test('on an unchanged board the questions pane and an answer still read at once'
   expect(ran.map(r => r[3])).toEqual(['plans.open', 'plans.open', 'plans.answer', 'plans.open'])
   expect(waited).toHaveLength(2)
 })
+
+// The waiting line the model reads beside a prompt. `line` is plans.waiting's
+// own sentence, whose words digest.star's tests pin. These do not prove that a
+// model repeats the line.
+const LINE = '57 questions are waiting for you, 9 of them blocking work. Run /ask to answer them.'
+const ZERO = 'No questions are waiting for you.'
+const T3 = { CLAUDE_CODE_ENTRYPOINT: 't3-code', T3CODE_THREAD_ID: 'thread:1b2c' }
+const says = (line: string, total = 57) => ({ exitCode: 0, stdout: waitingReport(total, 9, line) })
+const prompt = ($: Engine, context?: string[]) => $.prompt.submit({ text: 'go on', origin: { kind: 'sdk' }, wait: false, ...(context === undefined ? {} : { context }) })
+const turnEnds = ($: Engine, agentId?: string) => $.turn.complete({ turnId: 't1', answer: 'done', reason: 'answer', durationMs: 1, isAborted: false, ...(agentId === undefined ? {} : { agentId }) })
+const MESSAGES = [{ role: 'user' as const, text: 'go on', toolUses: [] }]
+/** One prompt and the end of its turn. */
+const turn = async ($: Engine) => {
+  await prompt($)
+  await turnEnds($)
+}
+
+test('the note is a label and the sentence plans.waiting wrote', () => {
+  expect(note(LINE)).toBe(`The Board waiting line is now:\n${LINE}`)
+})
+
+test('a drawn session is told each line once, again when only the blocking count changes, and once when nothing waits any more', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  let answer = says(LINE)
+  const { entered, waited } = engine(on, { waiting: () => answer })
+  await start($)
+  await draw($, clock)
+  await turn($)
+  await turn($)
+  expect(entered).toEqual([[note(LINE)], []])
+  const lines = [LINE.replace('9 of', '8 of'), '1 question is waiting for you. Run /ask to answer it.', ZERO]
+  for (const line of lines) {
+    answer = says(line, line === ZERO ? 0 : 57)
+    await draw($, clock)
+    await clock.advance(60_000)
+    await turn($)
+    await turn($)
+  }
+  expect(entered.slice(2)).toEqual(lines.flatMap(line => [[note(line)], []]))
+  // Prompts in a drawn session run no plans.waiting: the start and each of the three ticks did.
+  expect(waited).toHaveLength(4)
+})
+
+test('a session that starts with nothing waiting is told nothing, and neither is one whose Board writes no line', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  let answer = says(ZERO, 0)
+  const { entered } = engine(on, { waiting: () => answer })
+  await start($)
+  await draw($, clock)
+  await turn($)
+  answer = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { total: 57, blocking: 9 } } }) }
+  await draw($, clock)
+  await clock.advance(60_000)
+  await turn($)
+  expect(entered).toEqual([[], []])
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await band.find({ key: 'waiting' }))?.text).toBe('Waiting 57 · 9 blocking')
+})
+
+test('after a failed read nothing is told, and the next read that works tells the line', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  let answer: ReturnType<typeof says> | 'timeout' = says(ZERO, 0)
+  const { entered } = engine(on, { waiting: () => answer })
+  await start($)
+  for (const next of ['timeout', says(LINE)] as const) {
+    answer = next
+    await draw($, clock)
+    await clock.advance(60_000)
+    await turn($)
+  }
+  expect(entered).toEqual([[], [note(LINE)]])
+})
+
+test('two prompts in one turn are told one line, an agent\'s end is not the turn\'s, and a dropped prompt leaves the line due', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  let answer = says(LINE)
+  let drop: string | null = 'no'
+  const { entered } = engine(on, { waiting: () => answer, drop: () => drop })
+  await start($)
+  await draw($, clock)
+  await prompt($)
+  drop = null
+  await prompt($, ['kept'])
+  const other = LINE.replace('57', '58')
+  answer = says(other, 58)
+  await draw($, clock)
+  await clock.advance(60_000)
+  await turnEnds($, 'agent-1')
+  await prompt($)
+  await turnEnds($)
+  await prompt($)
+  expect(entered).toEqual([['kept', note(LINE)], [], [note(other)]])
+})
+
+test('a compaction or /clear makes the line due again, and a compaction that was skipped or was an agent\'s does not', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const { entered } = engine(on, { waiting: () => says(LINE) })
+  await start($)
+  await draw($, clock)
+  await turn($)
+  await $.session.compact({ trigger: 'manual', messages: MESSAGES, instructions: 'skip' })
+  await turn($)
+  await $.session.compact({ trigger: 'auto', messages: MESSAGES, agentId: 'agent-1' })
+  await turn($)
+  await $.session.compact({ trigger: 'auto', messages: MESSAGES })
+  await turn($)
+  await $.session.end({ reason: 'clear', sessionId: 'local_cd34', resume: { id: 'local_cd34' } } as Parameters<Engine['session']['end']>[0])
+  await turn($)
+  expect(entered).toEqual([[note(LINE)], [], [], [note(LINE)], [note(LINE)]])
+})
+
+test('a T3 thread, which draws no band, is told the line, and a prompt reads again only when the last read is a minute old', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  let answer = says(LINE)
+  const { ran, waited, waitLimits, entered } = engine(on, { env: T3, waiting: () => answer })
+  await start($)
+  await turn($)
+  const other = LINE.replace('57', '58')
+  answer = says(other, 58)
+  await clock.advance(59_000)
+  await turn($)
+  expect(waited).toHaveLength(1)
+  await clock.advance(1_000)
+  await turn($)
+  expect(entered).toEqual([[note(LINE)], [], [note(other)]])
+  // The read before the prompt stops after 2 seconds, and reads no open list.
+  expect(waitLimits).toEqual([5000, 2000])
+  expect(ran).toHaveLength(1)
+  // With no prompt, nothing reads.
+  await clock.advance(600_000)
+  expect(waited).toHaveLength(2)
+})
+
+test('in a T3 thread a read that times out lets the prompt through with no line, and is tried again a minute later', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  let answer: ReturnType<typeof says> | 'timeout' = says(LINE)
+  const { waited, entered } = engine(on, { env: T3, waiting: () => answer })
+  await start($)
+  answer = 'timeout'
+  await clock.advance(60_000)
+  await turn($)
+  answer = says(LINE)
+  await clock.advance(30_000)
+  await turn($)
+  expect(waited).toHaveLength(2)
+  await clock.advance(30_000)
+  await turn($)
+  expect(entered).toEqual([[], [], [note(LINE)]])
+})
+
+test('in a T3 thread on an unchanged board a prompt runs no board, and its twin, a new commit, reads', ME, async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const held = gitFiles(on)
+  const { waited } = engine(on, { env: T3, files: held, waiting: () => says(LINE) })
+  await start($)
+  await clock.advance(60_000)
+  await turn($)
+  expect(waited).toHaveLength(1)
+  held[`${GIT}/refs/heads/main`] = { text: '2'.repeat(40) }
+  await clock.advance(60_000)
+  await turn($)
+  expect(waited).toHaveLength(2)
+})
+
+for (const [what, env] of [
+  ['a `claude -p` run', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }],
+  ['a run from the shell of a T3 thread\'s session', { ...T3, CLAUDE_CODE_CHILD_SESSION: '1' }],
+  ['a T3 thread an agent delegated', { ...T3, T3CODE_THREAD_ID: 'thread:delegated-task:command%3A1' }],
+] as const)
+  test(`${what} is told nothing and reads what waits once, as it starts`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const { waited, entered } = engine(on, { env, waiting: () => says(LINE) })
+    await start($)
+    await turn($)
+    await clock.advance(60_000)
+    await turn($)
+    expect(entered).toEqual([[], []])
+    expect(waited).toHaveLength(1)
+  })

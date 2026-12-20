@@ -3,6 +3,8 @@ import type { EngineInterface, PluginOptions, Register, RenderElement } from 'cl
 
 import type { Open, Question, Unread, Waiting } from '../types'
 import { SLOT, drawsInto, joinBand, keepOneBand } from './band'
+import { isNews, isReadUndrawn, note, untold } from './line'
+import type { Told } from './line'
 import { begin, countCallsForList, end, isDue, REFRESH_MS, schedule, tickIsDue } from './refresh'
 import type { Counted, Schedule } from './refresh'
 import { unseen, whenChanged } from './stamp'
@@ -13,7 +15,8 @@ import { answerText, blocking, countBadge, failure, label, parseAnswered, parseO
 // the band above the prompt and lists them in a pane, where the owner answers
 // one with a press or in words. /yesterday shows the morning report in a
 // second pane. An answer goes through `board call plans.answer`; it is the
-// owner's own press, so nothing gates it.
+// owner's own press, so nothing gates it. The sentence that says what waits
+// goes to the model beside a prompt when it changes, so no session polls for it.
 
 const open = atom({ plugin: 'board-plans', key: 'open' } as const, null as Open | null)
 const morning = atom({ plugin: 'board-plans', key: 'report' } as const, null as string | null)
@@ -27,6 +30,8 @@ const QUESTIONS = 'questions'
 const RUN = 'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" exec board "$@"'
 // A slow or hung board holds a refresh or an answer no longer than this.
 const TIMEOUT_MS = 5000
+// The read before a prompt holds the prompt no longer than this; most take half a second.
+const PROMPT_MS = 2000
 // plans.answer may take board's lock twice, to refresh the plugin's schemas and
 // to write the answer, and each take may wait up to 5 seconds.
 const ANSWER_MS = 15_000
@@ -48,10 +53,10 @@ function board($: EngineInterface, options: PluginOptions, args: string[], timeo
  * Reads what waits on the owner. Until the plans plugin has `waiting`, it
  * says so once and is not asked again while the module is loaded.
  */
-async function refreshWaiting($: EngineInterface, options: PluginOptions, local: { absent: boolean }): Promise<Counted> {
+async function refreshWaiting($: EngineInterface, options: PluginOptions, local: { absent: boolean }, timeoutMs = TIMEOUT_MS): Promise<Counted> {
   if (local.absent) return { kind: 'absent' }
   try {
-    const ran = await board($, options, ['call', 'plans.waiting'])
+    const ran = await board($, options, ['call', 'plans.waiting'], timeoutMs)
     const read = parseWaiting(ran.exitCode, ran.stdout, ran.stderr)
     if (read.kind === 'absent') local.absent = true
     if (read.kind === 'failed') $.ui.log(`board: plans.waiting failed: ${read.why}`, { to: 'debug' })
@@ -152,6 +157,28 @@ async function refreshCount($: EngineInterface, options: PluginOptions, local: L
 }
 
 /**
+ * Reads what waits on the owner before a prompt enters a session that draws
+ * no band, when the last read is a minute old. It reads no open list, which
+ * only the band and the pane show.
+ */
+async function refreshForPrompt($: EngineInterface, options: PluginOptions, local: Local) {
+  const s = local.schedule
+  const now = await $.clock.now()
+  if (!isDue(s.count, now)) return
+  begin(s, 'count', now)
+  await guarded($, 'plans.waiting', async () => {
+    await whenChanged($, configured(options), local.seen, async () => (await refreshWaiting($, options, local, PROMPT_MS)).kind !== 'failed')
+  }, () => end(s, 'count'))
+}
+
+/** What started this session, as its process's variables say. */
+const startedBy = async ($: EngineInterface) => ({
+  entrypoint: await $.env.get('CLAUDE_CODE_ENTRYPOINT'),
+  child: await $.env.get('CLAUDE_CODE_CHILD_SESSION'),
+  thread: await $.env.get('T3CODE_THREAD_ID'),
+})
+
+/**
  * Records the owner's answer through `plans.answer`, which refuses a question
  * that is no longer open or already has an answer at any id. Then it tries to
  * send the answer to the session that asked and to each session that asked the
@@ -227,12 +254,45 @@ export const register: Register = (on, options) => {
   // never draws. Desktop sessions report `isInteractive: false`, so that flag
   // cannot gate it.
   let polling = false
+  let told: Told = untold()
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await $.command.register({ name: 'yesterday', description: "Show the morning report of yesterday's Board records, from 07:00" })
     await refreshBoth($, options, local)
     return started
+  })
+
+  // The model reads the waiting line beside the first prompt after it changed.
+  on('prompt.submit', async ($, e, next) => {
+    if (!polling) {
+      if (!isReadUndrawn(await startedBy($))) return next(e)
+      await refreshForPrompt($, options, local)
+    }
+    const line = (await read($, waiting))?.line
+    if (line === undefined || (await read($, failed)).waiting !== null || !isNews(line, told)) return next(e)
+    // Marked before the prompt enters, so a second prompt in the same turn adds no line.
+    const before = told
+    const now = (told = { line, inTurn: true })
+    const entered = await next({ ...e, context: [...(e.context ?? []), note(line)] })
+    if (entered.drop !== undefined && told === now) told = before
+    return entered
+  })
+
+  on('turn.complete', async (_, e, next) => {
+    if (e.agentId === undefined) told = { ...told, inTurn: false }
+    return next(e)
+  })
+
+  // After a compaction or a /clear the line may have left the context, so it is due again.
+  on('session.compact', async (_, e, next) => {
+    const compacted = await next(e)
+    if (e.agentId === undefined && compacted.skip === undefined) told = untold()
+    return compacted
+  })
+  on('session.end', async (_, e, next) => {
+    told = untold()
+    return next(e)
   })
 
   // The host asks each plugin for its own row; this mod draws into every Board mod's.
