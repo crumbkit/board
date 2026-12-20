@@ -220,6 +220,147 @@ fn an_image_replaced_by_text_with_a_refused_word_is_refused_and_by_clean_text_pa
     }
 }
 
+/// Makes the bytes of a file that holds a word on a plain line.
+type Holding = fn(&str) -> Vec<u8>;
+
+/// A saved man page: a heading in nroff bold, where each letter is the
+/// letter, a backspace and the letter again, then `word` on a plain line.
+fn man_page_holding(word: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for letter in "SYNOPSIS AND DESCRIPTION".bytes() {
+        bytes.extend_from_slice(&[letter, 0x08, letter]);
+    }
+    bytes.extend_from_slice(format!("\n       see {word}\n").as_bytes());
+    bytes
+}
+
+/// A terminal session saved by script(1): twenty prompts that each set
+/// the window title with a line ended by BEL, then `word` on a plain line.
+fn terminal_log_holding(word: &str) -> Vec<u8> {
+    let mut bytes = b"\x1b]0;user@host: ~\x07$ ls\n".repeat(20);
+    bytes.extend_from_slice(format!("see {word}\n").as_bytes());
+    bytes
+}
+
+/// An image with a line of text appended after its end marker.
+fn image_then_text_holding(word: &str) -> Vec<u8> {
+    let mut bytes = jpeg_holding(9, "nothing");
+    bytes.extend_from_slice(format!("\nsee {word}\n").as_bytes());
+    bytes
+}
+
+#[test]
+fn a_plain_line_of_a_file_the_hook_classes_binary_is_still_checked_and_a_clean_one_passes() {
+    // Each file holds more than 16 control bytes, more than 1 in 32 of
+    // its bytes, so the hook classes it binary.
+    let files: [(&str, Holding); 3] = [
+        ("ls.1.txt", man_page_holding),
+        ("session.log", terminal_log_holding),
+        ("slip.jpg", image_then_text_holding),
+    ];
+    for (file, holding) in files {
+        for (word, refuses) in [("acme-123", true), ("nothing", false)] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = commit_bytes(&machine, &[(file, holding(word))]);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{file} {word}: {ran:?}"
+            );
+        }
+    }
+}
+
+/// A `tr` that fails when the hook marks the diff's bytes for its
+/// classification, and runs the system's `tr` otherwise.
+const FAILING_TR: &str = r#"#!/bin/sh
+if [ "$1" = -c ] && [ "$3" = x ]; then
+  exit 1
+fi
+exec /usr/bin/tr "$@"
+"#;
+
+/// A `tr` that stops at once and succeeds when the hook marks the diff's
+/// bytes, so the classification has no line, and runs the system's `tr`
+/// otherwise.
+const SILENT_TR: &str = r#"#!/bin/sh
+if [ "$1" = -c ] && [ "$3" = x ]; then
+  exit 0
+fi
+exec /usr/bin/tr "$@"
+"#;
+
+/// The hook's inner run, started as its outer run starts it for a push
+/// of `local` over `remote` to `main` at [`GITHUB`], with `first` ahead of
+/// `/usr/bin` and `/bin` on its `PATH`. The outer run's own `PATH` cannot
+/// put a program ahead of `/usr/bin`, so a test that replaces one of the
+/// system's tools starts the inner run itself.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test writes the refs file the outer run would write"
+)]
+fn inner_run(machine: &Machine, local: &str, remote: &str, first: &str) -> Ran {
+    let tools = machine.path();
+    let tools = tools.split(':').nth(1).unwrap().to_owned();
+    let bin = machine.bin.workdir().display().to_string();
+    let work = tempfile::tempdir().unwrap();
+    let line = format!("refs/heads/main {local} refs/heads/main {remote}\n");
+    std::fs::write(work.path().join("refs"), line).unwrap();
+    let work_at = work.path().display().to_string();
+    let path = format!("{first}:/usr/bin:/bin");
+    let board_path = format!("{bin}:{tools}:/usr/bin:/bin");
+    let with: [(&str, &str); 9] = [
+        ("PATH", path.as_str()),
+        ("LC_ALL", "C"),
+        ("BOARD_HOOK_WORK", work_at.as_str()),
+        ("BOARD_HOOK_GIT", &format!("{bin}/git")),
+        ("BOARD_HOOK_SSH", &format!("{bin}/ssh")),
+        ("BOARD_HOOK_JQ", &format!("{tools}/jq")),
+        ("BOARD_HOOK_BOARD", &format!("{bin}/board")),
+        ("BOARD_HOOK_RG", &format!("{tools}/rg")),
+        ("BOARD_HOOK_BOARD_PATH", board_path.as_str()),
+    ];
+    machine.run_in(
+        machine.checkout.workdir(),
+        "/bin/sh",
+        &[PRE_PUSH, "origin", GITHUB],
+        "",
+        &with,
+    )
+}
+
+#[test]
+fn a_push_whose_binary_classification_fails_or_stops_early_is_refused() {
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit("notes.md", "see acme-123\n", "Fix the bug", "a@example.com");
+    let nothing = Scenario::new();
+    let checked = inner_run(
+        &machine,
+        &head,
+        &base,
+        &nothing.workdir().display().to_string(),
+    );
+    assert_eq!(checked.status.code(), Some(1), "{checked:?}");
+    assert!(text(&checked.stderr).contains("acme-123"), "{checked:?}");
+    for (name, script) in [("failing", FAILING_TR), ("silent", SILENT_TR)] {
+        let shims = shim_folder("tr", script);
+        let ran = inner_run(
+            &machine,
+            &head,
+            &base,
+            &shims.workdir().display().to_string(),
+        );
+        assert_eq!(ran.status.code(), Some(1), "{name}: {ran:?}");
+        assert!(
+            text(&ran.stderr).contains("could not tell which files of a pushed commit are binary"),
+            "{name}: {ran:?}"
+        );
+    }
+}
+
 #[test]
 fn a_root_commit_is_checked_when_log_show_root_is_off_and_a_clean_one_passes() {
     for (content, refuses) in [("see acme-123\n", true), ("see nothing\n", false)] {

@@ -68,14 +68,10 @@ cannot resolve or whose path is not `owner/repo`.
     a `gpgsig` header or of a mergetag's tag.
   - Each diff's added lines, which start with `+`, including the lines a
     merge adds, a root commit's lines and files git's attributes call
-    binary, and its `diff --git` and `diff --cc` lines. The added lines of
-    a binary file are left out, and its path is still read. The hook
-    decides from the file's added bytes, not from git's attributes: a file
-    is binary when more than 16 of them are control bytes and those make up
-    more than 1 in 32 of them. Random bytes, such as an image's compressed
-    data, hold about one control byte in ten, and a text file with a few
-    stray bytes stays text. Text that a binary file holds, such as an
-    image's metadata, is not read.
+    binary, and its `diff --git` and `diff --cc` lines. In a binary file,
+    whose added lines hold more than 16 control bytes, over 1 in 32 of
+    their bytes, lines with a control byte are left out, so most of its text, such as
+    image metadata, is not read.
 
   A person's name and address appear only on `email: `, `name: ` and
   `tagger ` lines that start at the first column, and no message line can
