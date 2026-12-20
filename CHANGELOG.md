@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The boundary plugin's example pre-push hook no longer reads the added
+  bytes of a binary file, such as an image, so a pattern that matches
+  random compressed bytes by chance no longer refuses the push. A file is
+  binary when its added lines hold more than 16 control bytes and those
+  make up more than 1 in 32 of their bytes; git's attributes still decide
+  nothing. The hook still reads a binary file's path, and a text file with
+  a few stray bytes is still read in full. Text inside a binary file, such
+  as an image's metadata, is no longer checked.
+
 ## 0.3.2 (2026-12-19)
 
 - A warm run that finds nothing changed does less work. It reads the

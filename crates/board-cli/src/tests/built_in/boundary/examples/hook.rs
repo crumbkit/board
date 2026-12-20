@@ -1,5 +1,6 @@
 //! The example pre-push hook with a remote whose push URL is another
-//! repository, an ssh host alias, files git shows as binary, a root
+//! repository, an ssh host alias, files git shows as binary, images
+//! whose random bytes hold a pattern, text with a stray byte, a root
 //! commit a user's setting hides, commit names, paths of renamed and
 //! empty files, a branch rebased past commits the target already has, a
 //! new branch built on commits a stale tracking ref holds, a fetch mirror
@@ -87,6 +88,134 @@ fn a_file_git_shows_as_binary_is_read_as_text_and_a_clean_one_passes() {
             ran.status.code(),
             Some(i32::from(refuses)),
             "{file} {content:?}: {ran:?}"
+        );
+    }
+}
+
+/// `len` bytes from a fixed xorshift seeded with `seed`, which stand in
+/// for the compressed data of an image: about one byte in ten is a
+/// control byte, NULs included.
+fn noise(seed: u64, len: usize) -> Vec<u8> {
+    let mut state = seed;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+/// A JPEG-shaped file: the start of image, a JFIF header, 4096 bytes of
+/// [`noise`] from `seed` with `word` in their middle, and the end of
+/// image. It holds no text of its own; `word` lies among the random bytes
+/// as a pattern can by chance.
+fn jpeg_holding(seed: u64, word: &str) -> Vec<u8> {
+    let mut bytes =
+        b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00".to_vec();
+    let random = noise(seed, 4096);
+    bytes.extend_from_slice(&random[..2048]);
+    bytes.extend_from_slice(word.as_bytes());
+    bytes.extend_from_slice(&random[2048..]);
+    bytes.extend_from_slice(b"\xff\xd9");
+    bytes
+}
+
+/// Commits each `(file, bytes)` of `files` with a clean message; the
+/// commit's SHA.
+fn commit_bytes(machine: &Machine, files: &[(&str, Vec<u8>)]) -> String {
+    for (file, bytes) in files {
+        machine.checkout.write(file, Item::Bytes(bytes));
+    }
+    machine.git(&["add", "-A"]);
+    machine.git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "-qm",
+        "Add files",
+    ]);
+    machine.git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn three_images_whose_random_bytes_hold_a_refused_word_pass_and_a_text_file_with_it_is_refused() {
+    let images = || {
+        (1..=3)
+            .map(|seed| (format!("slip-{seed}.jpg"), jpeg_holding(seed, "acme-123")))
+            .collect::<Vec<_>>()
+    };
+    let text = vec![("notes.md".to_owned(), b"see acme-123\n".to_vec())];
+    let mut both = images();
+    both.extend(text.clone());
+    for (files, refuses) in [(images(), false), (text, true), (both, true)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let files: Vec<(&str, Vec<u8>)> = files
+            .iter()
+            .map(|(name, bytes)| (name.as_str(), bytes.clone()))
+            .collect();
+        let head = commit_bytes(&machine, &files);
+        let ran = machine.push(GITHUB, &head, &base);
+        let names: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{names:?}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn an_image_at_a_refused_path_is_refused_and_one_at_a_clean_path_passes() {
+    for (file, refuses) in [("acme-123.jpg", true), ("slip.jpg", false)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = commit_bytes(&machine, &[(file, jpeg_holding(7, "nothing"))]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{file}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_text_file_with_one_stray_byte_is_still_checked_and_a_clean_one_passes() {
+    for stray in [b'\xff', b'\x00', b'\x01'] {
+        for (word, refuses) in [("acme-123", true), ("nothing", false)] {
+            let mut bytes = b"caf".to_vec();
+            bytes.push(stray);
+            bytes.extend_from_slice(format!(" menu\nsee {word}\n").as_bytes());
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = commit_bytes(&machine, &[("menu.txt", bytes)]);
+            let ran = machine.push(GITHUB, &head, &base);
+            assert_eq!(
+                ran.status.code(),
+                Some(i32::from(refuses)),
+                "{stray:#04x} {word}: {ran:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_image_replaced_by_text_with_a_refused_word_is_refused_and_by_clean_text_passes() {
+    for (word, refuses) in [("acme-123", true), ("nothing", false)] {
+        let machine = Machine::new();
+        let image = commit_bytes(&machine, &[("slip.jpg", jpeg_holding(5, "nothing"))]);
+        let text = format!("see {word}\n");
+        let head = commit_bytes(&machine, &[("slip.jpg", text.into_bytes())]);
+        let ran = machine.push(GITHUB, &head, &image);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{word}: {ran:?}"
         );
     }
 }

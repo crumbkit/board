@@ -619,7 +619,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,
-    # and --root a root commit's diff whatever log.showRoot says.
+    # so that an attribute cannot hide a text file, and --root a root
+    # commit's diff whatever log.showRoot says.
     # --no-renames shows a rename as a deletion and an addition, so the
     # new path is read from its +++ line, and the diff --git and diff --cc
     # headers hold the path of a new file that adds no line, such as an
@@ -628,9 +629,45 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # submodule.<name>.ignore setting would otherwise hide, since that
     # setting wins over diff.ignoreSubmodules.
     read_into "$text.diff" log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" || exit 1
-    # In C, grep reads bytes: in a UTF-8 locale some greps drop a line
-    # that starts with a byte that is not UTF-8.
-    LC_ALL=C grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
+    # The hook decides which files are binary from their own bytes, not
+    # from git's attributes. The added lines of a file such as an image are
+    # random bytes, which a text pattern can match by chance, so a file
+    # whose added lines hold more than 16 control bytes, which make up more
+    # than 1 in 32 of their bytes, is binary: its added lines are left out,
+    # and its `diff --git`, `diff --cc` and `+++` lines, which name its
+    # path, are still read. A control byte is NUL or another byte below a
+    # space other than tab, newline, vertical tab, form feed, carriage
+    # return and escape, or DEL. Random bytes hold about one in ten, and a
+    # text file with a few stray bytes stays text. Text that a binary file
+    # holds, such as an image's metadata, is not read.
+    #
+    # $text.kinds holds a line for each line of the diff, with a `c` for
+    # each control byte and an `x` for every other byte. The awk reads it,
+    # then the diff twice: once to count each file's added and control
+    # bytes, and once to print its lines. A file's added lines are those
+    # after its first `@@` line that start with `+` in some column. Every
+    # tool here runs in C, so each reads bytes, whatever the bytes are.
+    LC_ALL=C tr -c '\000-\010\016-\032\034-\037\177\n' x < "$text.diff.bytes" |
+      LC_ALL=C tr '\000-\010\016-\032\034-\037\177' c > "$text.kinds" || exit 1
+    LC_ALL=C awk '
+      FNR == 1 { pass++; file = 0; hunks = 0 }
+      pass == 1 {
+        if ((odd = gsub(/c/, "c")) > 0) controls_at[FNR] = odd
+        next
+      }
+      /^diff --(git|cc) / { file++; hunks = 0 }
+      /^@@/ { hunks = 1 }
+      { added = hunks && /^[ +]*[+]/ }
+      pass == 2 {
+        if (added) {
+          size[file] += length($0)
+          controls[file] += controls_at[FNR]
+        }
+        next
+      }
+      added && controls[file] > 16 && controls[file] * 32 > size[file] { next }
+      /^([ +]*[+]|diff --git |diff --cc )/ { print }
+    ' "$text.kinds" "$text.diff" "$text.diff" >> "$text" || exit 1
   done < "$refs"
   if [ -s "$text" ]; then
     # Each commit is read twice, so most of its lines appear twice. The
