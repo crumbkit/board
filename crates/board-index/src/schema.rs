@@ -283,12 +283,34 @@ pub(crate) const PRUNE_POINTERS: &str = "DELETE FROM main.pointers
      WHERE scan NOT IN (SELECT scan FROM temp.reached WHERE scan IS NOT NULL)
      AND scan IS NOT ?1";
 
-/// Merges `bodies_fts` into one segment after [`PRUNE`]. The trigger that
-/// deletes a body's trigrams writes a delete marker beside them, so their
-/// pages stay in use until a merge drops both; a body has no size cap, so
-/// they can be most of the file.
+/// The bytes of the bodies [`PRUNE`] is about to delete.
+pub(crate) const UNKEPT_BODY_BYTES: &str =
+    "SELECT coalesce(sum(octet_length(body)), 0) FROM main.bodies WHERE blob NOT IN temp.kept";
+
+/// Adds `?1` to the bytes of the bodies deleted since `bodies_fts` was last
+/// merged, and returns the new total.
+pub(crate) const UNMERGED: &str = "INSERT INTO main.state (key, value)
+     VALUES ('unmerged_body_bytes', ?1)
+     ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + ?1
+     RETURNING CAST(value AS INTEGER)";
+
+/// Merges `bodies_fts` into one segment. The trigger that deletes a body's
+/// trigrams writes a delete marker beside them, so their pages stay in use
+/// until a merge drops both; a body has no size cap, so they can be most of
+/// the file. The merge rewrites the whole table, about 3 s on a board of
+/// 61,000 bodies, so a prune runs it only once the bodies deleted since the
+/// last one reach [`MERGE_SHARE`] of the file.
 pub(crate) const MERGE_BODIES_FTS: &str =
     "INSERT INTO main.bodies_fts (bodies_fts) VALUES ('optimize')";
+
+/// Marks `bodies_fts` merged.
+pub(crate) const MERGED: &str = "UPDATE main.state SET value = 0 WHERE key = 'unmerged_body_bytes'";
+
+/// A prune merges `bodies_fts` once the bytes of the bodies deleted since
+/// the last merge reach the file's size divided by this. Each deleted byte
+/// leaves about two bytes of trigrams, so they stay under a fifth of the
+/// file.
+pub(crate) const MERGE_SHARE: i64 = 10;
 
 /// Counts a prune in `state`, so a run can tell when another process has
 /// pruned since it built its views.

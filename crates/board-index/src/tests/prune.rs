@@ -323,6 +323,31 @@ fn a_prune_gives_the_pages_it_frees_back_to_the_file() {
         "{} of {full} pages",
         pages(&index)
     );
+    assert_eq!(state(&index, "unmerged_body_bytes").as_deref(), Some("0"));
+}
+
+/// How many leaf pages the segments of `bodies_fts` hold: FTS5 numbers a
+/// segment's pages from segment 1's first, 2 to the 37th.
+fn leaves(index: &Index) -> i64 {
+    index
+        .connection
+        .query_row(
+            "SELECT count(*) FROM bodies_fts_data WHERE id >= 137438953472",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_prune_that_deletes_few_body_bytes_leaves_bodies_fts_unmerged_and_counts_the_bytes() {
+    let (index, _) = filled_with(memory(), true);
+    let before = leaves(&index);
+    let (index, _) = prune(index);
+    let body = canonical_json(&serde_json::json!({"title": "kettle 3"}));
+    let gone = 2 * body.as_str().len();
+    assert_eq!(state(&index, "unmerged_body_bytes"), Some(gone.to_string()));
+    assert!(leaves(&index) > before, "the delete marks wait for a merge");
 }
 
 /// Builds the views of one handle on an index file over a record nothing
