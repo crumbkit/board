@@ -109,7 +109,7 @@ fn write_fills_what_it_knows_stores_the_record_under_handoffs_and_prints_the_pat
     );
     assert_eq!(
         board.message().lines().next(),
-        Some("board put --batch (1 records)")
+        Some(format!("board put --batch {path}").as_str())
     );
     let front = board.front(path);
     let written = front["written"].as_str().unwrap();
@@ -261,7 +261,7 @@ fn two_writes_that_name_nothing_both_stay_current_and_a_third_naming_both_supers
     // The new record and both marks are one commit.
     assert_eq!(
         board.message().lines().next(),
-        Some("board put --batch (3 records)")
+        Some("board put --batch (3 handoff/doc/v2)")
     );
     for old in [&first, &second] {
         let front = board.front(old["path"].as_str().unwrap());

@@ -7,7 +7,7 @@ use std::time::Duration;
 use board_model::{BINARY_NAME, Location, LogicalPath, Object, ObjectId, Source, repinned};
 use board_tree::{Inside, Lock, PinError, Through, WriteError};
 
-use super::batch::{message, refused_lines, shown_as};
+use super::batch::{message, naming, refused_lines, shown_as};
 use super::{
     Checked, Expect, Failure, Prepared, PutError, PutReport, ReadLine, Schemas, ShownThrough,
     UnusedVar, Written,
@@ -125,7 +125,11 @@ impl Board {
             path: mount.clone(),
             code: error.code(),
         })?;
-        let message = root.unwrap_or(written.message);
+        // A batch of one record names it by the path the caller gave.
+        let message = root.unwrap_or_else(|| match written.crossed[..] {
+            [crossing] => naming(&crossing.path),
+            _ => written.message,
+        });
         let commit = self
             .repin(lock, mount, pin.target, pin.blob, &canonical, &message)?
             .commit;
@@ -249,7 +253,7 @@ impl Board {
                     // no absent path is here.
                     Checked::Here(prepared, _, _, numbers) => {
                         let crossed = by_number(crossings, &numbers);
-                        (message(&prepared, 0), prepared, crossed)
+                        (message(&prepared, &[]), prepared, crossed)
                     }
                     Checked::Through(..) => return Err(refuse(&first.path, Through::Nested)),
                 }

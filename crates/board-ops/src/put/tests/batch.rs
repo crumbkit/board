@@ -63,7 +63,7 @@ fn a_batch_writes_every_line_in_order_with_one_commit() {
     assert_eq!(displays, ["/tasks/a", "/tasks/b"]);
     let head = scenario.head().unwrap();
     assert_eq!(Some(head.id), report.commit);
-    assert_eq!(head.message, "board put --batch (2 records)");
+    assert_eq!(head.message, "board put --batch (2 lr/task/v1)");
     assert_eq!(
         head.files.keys().collect::<Vec<_>>(),
         ["tasks/a.json", "tasks/b.json"]
@@ -105,7 +105,7 @@ fn a_batch_writes_records_and_files_in_one_commit_and_the_record_s_references_re
     );
     let head = scenario.head().unwrap();
     assert_eq!(Some(head.id), report.commit);
-    assert_eq!(head.message, "board put --batch (1 records, 3 files)");
+    assert_eq!(head.message, "board put --batch (1 lr/task/v1, 3 files)");
     assert_eq!(
         head.files.keys().collect::<Vec<_>>(),
         [
@@ -123,7 +123,7 @@ fn a_batch_writes_records_and_files_in_one_commit_and_the_record_s_references_re
     let files = text_line("/a.md", "a") + &text_line("/b.md", "b");
     assert_eq!(
         scenario.head().unwrap().message,
-        "board put --batch (1 records, 3 files)"
+        "board put --batch (1 lr/task/v1, 3 files)"
     );
     batch(&scenario, &files).unwrap();
     assert_eq!(
@@ -573,7 +573,10 @@ fn a_batch_writes_a_schema_and_records_of_its_type_in_one_commit_and_strictly_wi
     assert_eq!(report.writes.len(), 3);
     let head = scenario.head().unwrap();
     assert_eq!(Some(head.id), report.commit);
-    assert_eq!(head.message, "board put --batch (3 records)");
+    assert_eq!(
+        head.message,
+        "board put --batch (2 lr/note/v1, 1 other records)"
+    );
     assert_eq!(
         head.files[NOTE_SCHEMA_PATH],
         canonical(r#"{"type": "object"}"#)
@@ -783,4 +786,89 @@ fn a_strict_batch_with_a_markdown_record_its_schema_refuses_writes_nothing_and_i
         + &text_line("/notes/b.md", "---\nb: []\n---\n")
         + &text_line("/notes/c.md", "# c\n");
     assert_eq!(batch(&scenario, &twin).unwrap().writes.len(), 3);
+}
+
+/// The subject of the commit HEAD names.
+fn subject(scenario: &board_scenario::Scenario) -> String {
+    scenario.head().unwrap().message
+}
+
+/// A batch line that removes the file at `path`.
+fn removal_line(path: &str) -> String {
+    format!(r#"{{"path": "{path}", "remove": true}}"#) + "\n"
+}
+
+#[test]
+fn the_commit_of_a_batch_with_one_change_names_its_path() {
+    let scenario = committing();
+    batch(&scenario, &line("/tasks/a", None, &task(""))).unwrap();
+    assert_eq!(subject(&scenario), "board put --batch /tasks/a");
+    batch(&scenario, &text_line("/notes/plan.md", "# Plan\n")).unwrap();
+    assert_eq!(subject(&scenario), "board put --batch /notes/plan.md");
+    batch(&scenario, &removal_line("/tasks/a")).unwrap();
+    assert_eq!(subject(&scenario), "board put --batch (removes /tasks/a)");
+}
+
+#[test]
+fn the_commit_of_a_larger_batch_counts_each_type_most_first_then_by_name_and_names_three() {
+    let scenario = committing();
+    for kind in ["a", "b", "c", "d", "e", "alpha", "beta"] {
+        let at = format!(".board/types/lr/{kind}/v1.schema.json");
+        scenario.write(&at, Item::File(r#"{"type": "object"}"#));
+    }
+    let record = |at: &str, kind: &str| line(at, None, &format!(r#"{{"$type": "lr/{kind}/v1"}}"#));
+    let two = record("/r/a", "alpha") + &record("/r/b", "beta") + &record("/r/c", "beta");
+    batch(&scenario, &two).unwrap();
+    assert_eq!(
+        subject(&scenario),
+        "board put --batch (2 lr/beta/v1, 1 lr/alpha/v1)"
+    );
+    let five = [("e", "e"), ("d", "d"), ("c", "c"), ("b", "b"), ("a", "a")]
+        .map(|(at, kind)| record(&format!("/s/{at}"), kind))
+        .concat()
+        + &record("/s/f", "e");
+    batch(&scenario, &five).unwrap();
+    assert_eq!(
+        subject(&scenario),
+        "board put --batch (2 lr/e/v1, 1 lr/a/v1, 1 lr/b/v1, 2 other records)"
+    );
+}
+
+#[test]
+fn the_commit_of_a_batch_of_records_a_file_and_a_removal_counts_all_three() {
+    let scenario = committing();
+    batch(&scenario, &line("/tasks/old", None, &task(""))).unwrap();
+    let input = line("/tasks/a", None, &task(""))
+        + &line("/tasks/b", None, &task(""))
+        + &text_line("/notes/a.md", "# A\n")
+        + &removal_line("/tasks/old");
+    batch(&scenario, &input).unwrap();
+    assert_eq!(
+        subject(&scenario),
+        "board put --batch (2 lr/task/v1, 1 files, 1 removals)"
+    );
+}
+
+#[test]
+fn the_commit_of_a_batch_names_no_type_the_board_has_no_schema_for() {
+    let scenario = committing();
+    let input = line("/r/a", None, r#"{"$type": "lr/none/v1"}"#)
+        + &line("/r/b", None, r#"{"$type": "lr/nothing/v1"}"#)
+        + &line("/tasks/a", None, &task(""));
+    batch(&scenario, &input).unwrap();
+    assert_eq!(
+        subject(&scenario),
+        "board put --batch (1 lr/task/v1, 2 other records)"
+    );
+}
+
+#[test]
+fn the_commit_of_a_batch_of_schemas_alone_counts_them_as_records() {
+    let scenario = committing();
+    let schema = |kind: &str| {
+        let at = format!("/.board/types/lr/{kind}/v1.schema");
+        line(&at, None, r#"{"type": "object"}"#)
+    };
+    batch(&scenario, &(schema("one") + &schema("two"))).unwrap();
+    assert_eq!(subject(&scenario), "board put --batch (2 records)");
 }
