@@ -393,7 +393,9 @@ impl Board {
     /// read once. A commit whose configuration does not read gives none
     /// (docs/architecture/records/typing.md).
     pub(crate) fn types_of(&self, board: &board_model::Board) -> Arc<Types> {
-        self.types_from(&board.source, |commit| self.read_types(board, commit))
+        self.types_from(&board.source, |commit| {
+            Some(self.read_config_at(board, commit)?.types)
+        })
     }
 
     /// The `$type` of the record `blob` holds at `location`, read with the
@@ -420,7 +422,7 @@ impl Board {
         self.types_from(source, |_| {
             let entry = entries.iter().find(|entry| entry.path == CONFIG_FILE)?;
             let contents = repository.reader().read(source, CONFIG_FILE, entry.blob?);
-            config_types(CONFIG_FILE, &contents.ok()??.bytes)
+            Some(parse_config(CONFIG_FILE, &contents.ok()??.bytes)?.types)
         })
     }
 
@@ -446,9 +448,37 @@ impl Board {
         types
     }
 
-    /// The `types` of the configuration `commit` holds in `board`'s
-    /// repository, or `None` when it holds none that reads.
-    fn read_types(&self, board: &board_model::Board, commit: ObjectId) -> Option<Types> {
+    /// Where `path` is when it lies in another board that enables
+    /// `plugin`: that board's root, and `path` as that board names it. Of
+    /// the boards mounted on the way, it is the last one that does. `None`
+    /// when no mounted board does, or this board comes after it.
+    pub(crate) fn elsewhere(
+        &self,
+        path: &LogicalPath,
+        plugin: &str,
+    ) -> Option<(PathBuf, LogicalPath)> {
+        let location = self.locate(path).ok()?;
+        let here = self.repository().path();
+        let enables = |board: &board_model::Board| {
+            let Source::Commit(commit) = board.source else {
+                return false;
+            };
+            (self.read_config_at(board, commit))
+                .is_some_and(|config| config.plugins.iter().any(|each| each.as_str() == plugin))
+        };
+        let (mount, board) = (location.mounted().into_iter().rev())
+            .find(|(_, board)| board.repository == here || enables(board))?;
+        let shown = location.display_path()?;
+        let inside = match shown.as_str().strip_prefix(mount.as_str())? {
+            "" => LogicalPath::root(),
+            rest => rest.parse().ok()?,
+        };
+        (board.repository != here).then(|| (board.repository.clone(), inside))
+    }
+
+    /// The configuration `commit` holds in `board`'s repository, or `None`
+    /// when it holds none that reads.
+    fn read_config_at(&self, board: &board_model::Board, commit: ObjectId) -> Option<Config> {
         let repositories = self.repositories();
         let repository = repositories.repository(board).ok()?;
         let path: LogicalPath = CONFIG_PATH.parse().ok()?;
@@ -458,7 +488,7 @@ impl Board {
         };
         let root = &mut repositories.root().reader();
         let contents = latest(repositories.read(root, &location, blob)).ok()??;
-        config_types(&location.path, &contents.bytes)
+        parse_config(&location.path, &contents.bytes)
     }
 
     /// Names the build deciding for this board, such as board-cli's
@@ -493,16 +523,15 @@ impl StartedIn {
 /// The logical path of the board's configuration.
 const CONFIG_PATH: &str = "/.board/board";
 
-/// The `types` of the configuration `bytes` hold at `path`, when they hold
-/// one that reads.
-fn config_types(path: &str, bytes: &[u8]) -> Option<Types> {
+/// The configuration `bytes` hold at `path`, when they hold one that reads.
+fn parse_config(path: &str, bytes: &[u8]) -> Option<Config> {
     match classify(path, Some(bytes)) {
         Classified {
             content: Content::Record {
                 record_type, value, ..
             },
             code: None,
-        } if is_config_type(record_type.as_str()) => Some(Config::from_value(&value)?.types),
+        } if is_config_type(record_type.as_str()) => Config::from_value(&value),
         _ => None,
     }
 }

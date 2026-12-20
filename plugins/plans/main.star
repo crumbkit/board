@@ -11,7 +11,7 @@ load("answer.star", "answer_path", "asked_at", "record_answer", "still_open", "w
 load("ask.star", "file")
 load("digest.star", "digest", "line", "waits")
 load("sweep.star", "clear")
-load("write.star", "author", "new", "resolved")
+load("write.star", "author", "new", "own_context", "resolved")
 
 def open(input):
     limit = int(input.get("limit", 100))
@@ -57,6 +57,8 @@ def decide(input):
             "the decision names no author: give the deciding session or person",
             "give --session with your local_ id, or --person for a decision a person made",
         )
+    refs = resolved(input["refs"])
+    own_context(refs)
     now = board.clock()["now"]
     record = {
         "$type": "plans/decision/v1",
@@ -64,7 +66,7 @@ def decide(input):
         "why": input["why"],
         "by": author(input, ["session", "person", "program"]),
         "decided": now,
-        "refs": resolved(input["refs"]),
+        "refs": refs,
     }
     for key in ["alternatives", "urls", "decides"]:
         if input.get(key):

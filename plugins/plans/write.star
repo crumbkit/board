@@ -17,6 +17,22 @@ def resolved(refs):
         found[path + mark + fragment] = True
     return list(found)
 
+def own_context(refs):
+    """Refuses a decision whose context, the first of the resolved `refs`, is
+    in another board that enables this plugin: it belongs in that board."""
+    context, mark, fragment = refs[0].partition("#")
+    other = board.get(context, folder = True)["board"] if context != "/" else None
+    if other == None:
+        return
+    refuse(
+        "plans::decide::other_board",
+        "the decision's context, %s, is in the board at %s, which records its own decisions" % (refs[0], other["root"]),
+        "run `board -C %s plans decide --refs %s` and add the flags that hold no path as given; give each other path, in --refs or --decides, as that board spells it, or leave it out when that board does not have it; if the decision is this board's own, give a record of this board, or /, as the first --refs" % (
+            board.quote(other["root"]) or "<board>",
+            board.quote(other["path"] + mark + fragment) or "<ref>",
+        ),
+    )
+
 def author(input, names):
     """The fields of an Actor that `input` gives among `names`; a blank one
     names no one."""

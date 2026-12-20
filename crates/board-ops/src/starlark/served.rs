@@ -157,9 +157,23 @@ fn markdown(path: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
 }
 
 impl Served<'_> {
+    /// What [`Served::read`] gives. A call with `folder` also says in
+    /// `board` which other board that enables the plugin holds the path, so
+    /// only such a call costs that resolution.
     fn get(&self, path: &str, dangling: bool, folder: bool) -> Result<Value, Refusal> {
         let at = logical(path)?;
-        let mut read = (self.host.get_each(std::slice::from_ref(&at)))
+        let mut row = self.read(&at, dangling, folder)?;
+        if folder && !row.is_null() {
+            row["board"] = (self.host.elsewhere(&at, self.plugin)).map_or(
+                Value::Null,
+                |(root, path)| json!({"root": root.to_string_lossy(), "path": path.to_string()}),
+            );
+        }
+        Ok(row)
+    }
+
+    fn read(&self, at: &LogicalPath, dangling: bool, folder: bool) -> Result<Value, Refusal> {
+        let mut read = (self.host.get_each(std::slice::from_ref(at)))
             .map_err(|error| refusal(&error.refusal("get")))?;
         match read.pop() {
             Some(Ok(report)) => {
@@ -194,7 +208,7 @@ impl Served<'_> {
             // gone but whose runs remain. Code that asks with `folder` is
             // told one is there; for all other code it is as nothing.
             Some(Err(crate::ReadError::NotARecord { .. })) if folder => {
-                Ok(degraded(&at, Code::RecordNotARecord))
+                Ok(degraded(at, Code::RecordNotARecord))
             }
             Some(Err(crate::ReadError::NotARecord { .. })) | None => Ok(Value::Null),
             Some(Err(error)) if error.code() == Code::PathNotFound => Ok(Value::Null),
@@ -203,7 +217,7 @@ impl Served<'_> {
             // parse. Code that asks with `dangling` reads on past it; for
             // all other code it ends the call.
             Some(Err(error)) if dangling && error.code() == Code::SymlinkDangling => {
-                Ok(degraded(&at, Code::SymlinkDangling))
+                Ok(degraded(at, Code::SymlinkDangling))
             }
             Some(Err(error)) => Err(refusal(&error.refusal("get"))),
         }

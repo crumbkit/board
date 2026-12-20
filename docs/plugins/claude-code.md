@@ -86,6 +86,16 @@ directory is `decisions_template` with the repository's name in place of
 the person does not see to the conversation of the agent that ran `gh`,
 asking it to fill in `why` and `alternatives`.
 
+The stub goes to the board that mounts the repository, and its `refs` names
+that mount. The mod lists the repository mounts under `/repos` of its board,
+and under `/repos` of each board mounted there, and compares the owner and
+name in each clone's `origin` with the pull request's. Its own board comes
+first, then the first other board by path that enables the plans plugin; the
+debug log names the others.
+The row to the agent then gives the commands with `-C` and that board's root.
+When no mount matches, the stub goes to the mod's own board with no `refs`.
+When the other board refuses the stub, it is written nowhere else.
+
 When the output holds no URL, as for `gh pr create --help`, the mod writes
 nothing and says so in the debug log. When `gh` gives no title, it writes
 nothing and logs why. When `board` refuses a record, the transcript row gives its code

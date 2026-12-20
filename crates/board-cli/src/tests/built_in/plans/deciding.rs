@@ -106,3 +106,110 @@ fn decide_refuses_a_ref_that_names_nothing_or_no_ref_and_records_the_twin_whose_
     assert!(!board.board.workdir().join("decisions").exists());
     board.call("plans.decide", &with(&["--refs", "/projects/a"]));
 }
+
+/// `/lib` mounts a second board, which enables `plugins` and mounts a
+/// repository at its own `/repos/r`. `/repos/r` here is an alias of that
+/// mount, and `/repos/own` mounts the repository itself. Gives the second
+/// board and the repository, which the mounts read.
+fn two_boards(board: &Fixture, plugins: &[&str]) -> (Scenario, Scenario) {
+    let (code, commit) = repository(&[], &[("docs/a.md", "# A\n".to_owned())]);
+    let mounted = mount_of(&code.path(), commit);
+    let (library, held) = repository(
+        plugins,
+        &[
+            ("repos/r.json", mounted),
+            ("projects/p.md", "# P\n".to_owned()),
+        ],
+    );
+    mount(board, "lib.json", &library, held);
+    mount(board, "repos/own.json", &code, commit);
+    let alias = json!({"$type": "board/mount/v1", "path": "/lib/repos/r"});
+    board.write("repos/r.json", &alias.to_string());
+    (library, code)
+}
+
+/// The hint's command names the ref as the other board spells it, with its
+/// fragment. Each refused ref is recorded when `/` comes first.
+#[test]
+fn decide_refuses_a_context_another_board_mounts_and_records_the_twin_that_names_it_second() {
+    let board = board();
+    let (library, _code) = two_boards(&board, &["plans"]);
+    let root = library.workdir().canonicalize().unwrap();
+    let root = root.to_str().unwrap();
+    let with = |refs: &[&'static str]| [&DECIDING[..], &["--person", "pat"], refs].concat();
+    let cases = [
+        ("/repos/r", "/repos/r"),
+        ("/lib/repos/r", "/repos/r"),
+        ("/repos/r/docs/a.md#b", "/repos/r/docs/a.md#b"),
+        ("/lib/projects/p", "/projects/p.md"),
+        ("/lib", "/"),
+    ];
+    for (context, there) in cases {
+        let refused = board.refusal("plans.decide", &with(&["--refs", context]));
+        assert_eq!(refused["code"], "plans::decide::other_board", "{refused}");
+        let message = refused["message"].as_str().unwrap();
+        assert!(
+            message.contains(&format!("is in the board at {root},")),
+            "{refused}"
+        );
+        let hint = refused["recovery"]["text"].as_str().unwrap();
+        let quoted = if there.contains('#') {
+            format!("'{there}'")
+        } else {
+            there.to_owned()
+        };
+        assert!(
+            hint.contains(&format!("`board -C {root} plans decide --refs {quoted}`")),
+            "{refused}"
+        );
+    }
+    assert!(!board.board.workdir().join("decisions").exists());
+    for (context, _) in cases {
+        board.call("plans.decide", &with(&["--refs", "/", "--refs", context]));
+    }
+    assert_eq!(board.checked("/decisions/").len(), cases.len());
+}
+
+/// Only the context is translated, so the command holds no other path and
+/// the hint says how to give each one.
+#[test]
+fn the_hint_of_a_context_in_another_board_gives_no_other_path_in_its_command() {
+    let board = board();
+    let (library, _code) = two_boards(&board, &["plans"]);
+    board.write("projects/here.md", "# H\n");
+    let root = library.workdir().canonicalize().unwrap();
+    let flags = [
+        &DECIDING[..],
+        &["--person", "pat", "--refs", "/repos/r"],
+        &["--refs", "/projects/here", "--decides", "/projects/here"],
+    ]
+    .concat();
+    let refused = board.refusal("plans.decide", &flags);
+    assert_eq!(
+        refused["recovery"]["text"],
+        format!(
+            "run `board -C {} plans decide --refs /repos/r` and add the flags that hold no path \
+             as given; give each other path, in --refs or --decides, as that board spells it, or \
+             leave it out when that board does not have it; if the decision is this board's own, \
+             give a record of this board, or /, as the first --refs",
+            root.display()
+        ),
+        "{refused}"
+    );
+}
+
+/// A board without the plans plugin cannot record the decision, so its
+/// paths are recorded here, as those of a repository this board mounts are.
+#[test]
+fn decide_records_a_context_in_a_plain_repository_or_in_a_board_without_plans() {
+    let board = board();
+    let _boards = two_boards(&board, &["tasks"]);
+    for context in ["/repos/own", "/repos/own/docs/a.md", "/lib", "/repos/r"] {
+        let flags = [&DECIDING[..], &["--person", "pat", "--refs", context]].concat();
+        let path = board.call("plans.decide", &flags)["path"].clone();
+        assert_eq!(
+            stored(&board, path.as_str().unwrap())["refs"],
+            json!([context])
+        );
+    }
+}
