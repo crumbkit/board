@@ -350,6 +350,59 @@ fn a_prune_that_deletes_few_body_bytes_leaves_bodies_fts_unmerged_and_counts_the
     assert!(leaves(&index) > before, "the delete marks wait for a merge");
 }
 
+/// Fills an index whose earlier prunes left `earlier` bytes of deleted
+/// bodies unmerged, where `earlier` is the file's merge threshold less
+/// `short`, prunes it, and returns it with the bytes this prune deleted and
+/// the `bodies_fts` leaf pages before the prune. A prune's deletes leave the
+/// page count as it was, so the threshold it compares against is the one
+/// read here.
+fn pruned_short_of_the_merge(short: i64) -> (Index, i64, i64) {
+    let (index, _) = filled_with(memory(), true);
+    let size: i64 = index
+        .connection
+        .query_row("PRAGMA page_size", [], |row| row.get(0))
+        .unwrap();
+    let earlier = pages(&index) * size / 10 - short;
+    index
+        .connection
+        .execute(
+            "INSERT INTO state (key, value) VALUES ('unmerged_body_bytes', ?1)",
+            [earlier],
+        )
+        .unwrap();
+    let before = leaves(&index);
+    let (index, _) = prune(index);
+    (index, earlier, before)
+}
+
+/// The bytes of the bodies the fixture's prune deletes.
+fn fixture_gone() -> i64 {
+    let body = canonical_json(&serde_json::json!({"title": "kettle 3"}));
+    i64::try_from(2 * body.as_str().len()).unwrap()
+}
+
+#[test]
+fn a_prune_adds_the_body_bytes_it_deletes_to_the_bytes_earlier_prunes_left_unmerged() {
+    let gone = fixture_gone();
+    let (index, earlier, before) = pruned_short_of_the_merge(gone + 1);
+    assert_eq!(
+        state(&index, "unmerged_body_bytes"),
+        Some((earlier + gone).to_string())
+    );
+    assert!(
+        leaves(&index) > before,
+        "one byte short of a tenth, no merge"
+    );
+}
+
+#[test]
+fn prunes_whose_deleted_body_bytes_together_reach_a_tenth_of_the_file_merge_bodies_fts() {
+    let gone = fixture_gone();
+    let (index, _, before) = pruned_short_of_the_merge(gone);
+    assert_eq!(state(&index, "unmerged_body_bytes").as_deref(), Some("0"));
+    assert!(leaves(&index) < before, "the merge drops the delete marks");
+}
+
 /// Builds the views of one handle on an index file over a record nothing
 /// reaches, lets a second handle on the file write, pruning when `prunes`,
 /// then queries the views through the first.
