@@ -189,6 +189,38 @@ fn a_reference_to_no_earlier_finding_closes_nothing_and_is_listed_and_a_right_on
 }
 
 #[test]
+fn one_closure_closes_one_of_two_findings_whose_names_clash_and_the_warning_says_which() {
+    let repo = Repo::new();
+    repo.round("one", &json!({"findings": clashing()}));
+    repo.round(
+        "two",
+        &json!({
+            "follows": path("one"),
+            "closes": [of("one", "f2"), of("one", "dup")],
+            "findings": [{"severity": "low", "text": "E.", "repeats": of("one", "dup-2")}],
+        }),
+    );
+    let output = repo.rounds(&path("two"));
+    assert_eq!(
+        output["rounds"][0]["new"],
+        json!({"high": 2, "medium": 0, "low": 3})
+    );
+    let round = &output["rounds"][1];
+    assert_eq!(round["closed"], json!([of("one", "f2"), of("one", "dup")]));
+    assert_eq!(round["open"], json!([of("one", "dup-2")]));
+    assert_eq!(
+        round["unmentioned"],
+        json!([of("one", "f2-3"), of("one", "f2-2")])
+    );
+    let arguments = ["--json", "call", "review.rounds", "--report", &path("two")];
+    let ran = repo.run(&arguments, &[]);
+    let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    for clash in CLASHES {
+        assert!(shown.contains(clash), "{clash}: {shown}");
+    }
+}
+
+#[test]
 fn a_chain_stops_at_a_dangling_link_and_at_a_loop_naming_it_and_gives_what_it_has() {
     let repo = Repo::new();
     repo.round("one", &json!({"follows": path("gone")}));

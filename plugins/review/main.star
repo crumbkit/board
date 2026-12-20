@@ -236,10 +236,29 @@ def run(input):
     output["dropped"] = dropped
     return output
 
-def _named(findings):
-    """Each of `findings` with its name: its `id`, or `f1` for the first, `f2`
-    for the second and so on when it has none."""
-    return [(each.get("id", "f%d" % (at + 1)), each) for at, each in enumerate(findings)]
+def _named(path, findings):
+    """Each of the `findings` of the report at `path` with its name: its `id`,
+    or `f1` for the first, `f2` for the second and so on when it has none. The
+    first finding with an id keeps it. A finding whose name another has goes
+    by that name and the first of -2, -3 and so on that is free, and a warning
+    says which finding the name means."""
+    holders = {}
+    for at, each in enumerate(findings):
+        if "id" in each:
+            holders.setdefault(each["id"], at)
+    named = []
+    for at, each in enumerate(findings):
+        wanted = each.get("id", "f%d" % (at + 1))
+        name = wanted
+        for suffix in range(2, len(findings) + 2):
+            if holders.setdefault(name, at) == at:
+                break
+            name = "%s-%d" % (wanted, suffix)
+        if name != wanted:
+            holder = holders[wanted] + 1
+            print("finding %d of %s goes by %s, since finding %d has the id %s; a reference to %s means finding %d" % (at + 1, path, name, holder, wanted, wanted, holder))
+        named.append((name, each))
+    return named
 
 def _earlier(follows):
     """The findings of the report at `follows` by name; none when the brief
@@ -248,7 +267,7 @@ def _earlier(follows):
         return {}
     for row in board.records(type = REPORT, paths = [follows]):
         if _readable(row):
-            return dict(_named(row["body"]["findings"]))
+            return dict(_named(follows, row["body"]["findings"]))
     print("no readable report is at %s, which the brief follows, so the agent was not shown its findings" % follows)
     return {}
 
@@ -741,7 +760,7 @@ def _counted(chain, by_path):
 
         new = {severity: 0 for severity in SEVERITIES}
         opened, closed, unknown = {}, {}, []
-        for name, finding in _named(report.body["findings"]):
+        for name, finding in _named(report.path, report.body["findings"]):
             own = (report.path, name)
             repeats = finding.get("repeats")
             found = first(repeats) if repeats != None else None

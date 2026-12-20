@@ -317,6 +317,51 @@ fn an_id_that_names_no_earlier_finding_is_dropped_with_a_warning_and_the_report_
 }
 
 #[test]
+fn earlier_findings_whose_names_clash_all_reach_the_agent_under_different_names_with_a_warning() {
+    let repo = Repo::new();
+    let brief = rechecked(&repo);
+    let mut first = repo.get("/reviews/one/report");
+    first["findings"] = clashing();
+    repo.commit("reviews/one/report.json", &first.to_string());
+    let object = json!({"verdict": "comment", "findings": [], "closes": ["f2-3", "dup"]});
+    repo.answers(&object.to_string(), 0);
+    let checkout = repo.checkout();
+    let arguments = [
+        "--json",
+        "call",
+        "review.run",
+        "--brief",
+        &brief,
+        "--checkout",
+        &checkout,
+    ];
+    let ran = repo.run(&arguments, &[]);
+    let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert_eq!(ran.code, 0, "{shown}");
+    let prompt = repo.prompt();
+    let listed: Vec<&str> = (prompt.lines())
+        .filter(|line| line.starts_with("- {"))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            r#"- {"id":"f2","severity":"high","text":"A."}"#,
+            r#"- {"id":"f2-3","severity":"high","text":"B."}"#,
+            r#"- {"id":"f2-2","severity":"low","text":"C."}"#,
+            r#"- {"id":"dup","severity":"low","text":"D."}"#,
+            r#"- {"id":"dup-2","severity":"low","text":"E."}"#,
+        ]
+    );
+    for clash in CLASHES {
+        assert!(shown.contains(clash), "{clash}: {shown}");
+    }
+    assert_eq!(
+        repo.get("/reviews/two/report")["closes"],
+        json!([earlier("f2-3"), earlier("dup")])
+    );
+}
+
+#[test]
 fn closures_in_an_answer_to_a_brief_that_follows_nothing_readable_are_dropped_and_it_runs() {
     let repo = Repo::new();
     let (base, head) = changed(&repo);

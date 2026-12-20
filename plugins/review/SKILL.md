@@ -54,8 +54,10 @@ in.
    in `closes`, as `{"report": "/reviews/<earlier>/report", "finding":
    "f2"}`, and give a finding that is an earlier one still there the same
    object in `repeats`. A finding with no `id` goes by its position, `f1` for
-   the first. A partly fixed finding is not fixed: repeat it. `review.run`
-   fills these fields itself.
+   the first. When two findings of a report would have one name, such as
+   `f2`, it means the first that has it as its `id`, and the other goes by
+   `f2-2`, or the next number that is free. A partly fixed finding is not
+   fixed: repeat it. `review.run` fills these fields itself.
 
    In a blind review, whoever commissioned the review adds `follows`,
    `closes` and `repeats`; the reviewer never does. The commissioner leaves
