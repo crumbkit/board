@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.4 (2026-12-20)
+
 - The commit message of `board put --batch` says what the batch wrote: the
   path of its only record, file or removal, or else its records counted by
   type, such as `board put --batch (3 tasks/task/v3, 1 files)`. To find
