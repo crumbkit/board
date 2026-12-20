@@ -639,36 +639,46 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # from git's attributes. The added lines of a file such as an image are
     # random bytes, which a text pattern can match by chance, so a file
     # whose added lines hold more than 16 control bytes, which make up more
-    # than 1 in 32 of their bytes, is binary: each of its added lines that
-    # holds a control byte is left out, and its other added lines and its
+    # than 1 in 32 of their bytes, and whose bytes at or above 0x80 make up
+    # more than 1 in 8, is binary: each of its added lines that holds a
+    # control byte is left out, and its other added lines and its
     # `diff --git`, `diff --cc` and `+++` lines, which name its path, are
     # still read. A control byte is NUL or another byte below a space other
     # than tab, newline, vertical tab, form feed, carriage return and
-    # escape, or DEL. Random bytes hold about one in ten, so about 1 in 800
-    # random bytes lies on a line with none and is still read, and a text
-    # file with a few stray bytes stays text. Text on a line with a control
-    # byte in a binary file is not read, and most text inside a binary
-    # file lies on such a line: a SQLite database's rows, an image's EXIF
-    # fields, a record file padded with NULs, a compiled program's strings,
-    # a PDF's info dictionary and the file names in a zip archive.
+    # escape, or DEL. Random bytes hold about one control byte in ten and
+    # about one byte in two at or above 0x80, so about 1 in 800 random
+    # bytes lies on a line with no control byte and is still read. A text
+    # file with a few stray bytes stays text. So does a text file whose
+    # fields or records a control byte separates, such as a list that
+    # `find -print0` writes, an export with SOH between its fields or a FIX
+    # log, because its bytes are ASCII; such a file whose text is mostly
+    # not ASCII, such as a NUL-separated list of Japanese file names, is
+    # binary. Text on a line with a control byte in a binary file is not
+    # read, and most text inside a binary file lies on such a line: a
+    # SQLite database's rows, an image's EXIF fields, a record file padded
+    # with NULs, a compiled program's strings, a PDF's info dictionary and
+    # the file names in a zip archive.
     #
     # $text.kinds holds a line for each line of the diff, with a `c` for
-    # each control byte and an `x` for every other byte. The awk reads it,
-    # then the diff twice: once to count each file's added and control
-    # bytes, and once to print its lines. A file's added lines are those
+    # each control byte, an `h` for each byte at or above 0x80 and an `x`
+    # for every other byte. The awk reads it, then the diff twice: once to
+    # count each file's added bytes, control bytes and bytes at or above
+    # 0x80, and once to print its lines. A file's added lines are those
     # after its first `@@` line that start with `+` in some column. Every
     # tool here runs in C, so each reads bytes, whatever the bytes are.
     # Each step writes a file of its own and is checked, and the awk exits
     # non-zero unless it read $text.kinds and the diff twice, each with the
     # same number of lines: a step that fails or stops early would
     # otherwise leave the diff unread and let the push through.
-    LC_ALL=C tr -c '\000-\010\016-\032\034-\037\177\n' x < "$text.diff.bytes" > "$text.marks" || unsorted
-    LC_ALL=C tr '\000-\010\016-\032\034-\037\177' c < "$text.marks" > "$text.kinds" || unsorted
+    LC_ALL=C tr -c '\000-\010\016-\032\034-\037\177\200-\377\n' x < "$text.diff.bytes" > "$text.marks" || unsorted
+    LC_ALL=C tr '\000-\010\016-\032\034-\037\177' c < "$text.marks" > "$text.controls" || unsorted
+    LC_ALL=C tr '\200-\377' h < "$text.controls" > "$text.kinds" || unsorted
     LC_ALL=C awk '
       FNR == 1 { pass++; file = 0; hunks = 0 }
       pass == 1 {
         lines = FNR
         if ((odd = gsub(/c/, "c")) > 0) controls_at[FNR] = odd
+        if ((high = gsub(/h/, "h")) > 0) highs_at[FNR] = high
         next
       }
       /^diff --(git|cc) / { file++; hunks = 0 }
@@ -678,10 +688,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         if (added) {
           size[file] += length($0)
           controls[file] += controls_at[FNR]
+          highs[file] += highs_at[FNR]
         }
         next
       }
-      added && controls_at[FNR] && controls[file] > 16 && controls[file] * 32 > size[file] { next }
+      added && controls_at[FNR] && controls[file] > 16 && controls[file] * 32 > size[file] && highs[file] * 8 > size[file] { next }
       /^([ +]*[+]|diff --git |diff --cc )/ { print }
       END { if (NR > 0 && (pass != 3 || NR != 3 * lines)) exit 2 }
     ' "$text.kinds" "$text.diff" "$text.diff" >> "$text" || unsorted

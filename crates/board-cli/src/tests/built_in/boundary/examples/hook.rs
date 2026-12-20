@@ -1,6 +1,7 @@
 //! The example pre-push hook with a remote whose push URL is another
 //! repository, an ssh host alias, files git shows as binary, images
-//! whose random bytes hold a pattern, text with a stray byte, a root
+//! whose random bytes hold a pattern, text with a stray byte, text
+//! whose fields a control byte separates, a root
 //! commit a user's setting hides, commit names, paths of renamed and
 //! empty files, a branch rebased past commits the target already has, a
 //! new branch built on commits a stale tracking ref holds, a fetch mirror
@@ -252,7 +253,8 @@ fn image_then_text_holding(word: &str) -> Vec<u8> {
 #[test]
 fn a_plain_line_of_a_file_the_hook_classes_binary_is_still_checked_and_a_clean_one_passes() {
     // Each file holds more than 16 control bytes, more than 1 in 32 of
-    // its bytes, so the hook classes it binary.
+    // its bytes. The image is binary; the man page and the terminal log
+    // hold no byte at or above 0x80, so they are text and read whole.
     let files: [(&str, Holding); 3] = [
         ("ls.1.txt", man_page_holding),
         ("session.log", terminal_log_holding),
@@ -270,6 +272,99 @@ fn a_plain_line_of_a_file_the_hook_classes_binary_is_still_checked_and_a_clean_o
                 "{file} {word}: {ran:?}"
             );
         }
+    }
+}
+
+/// A list of thirty file names separated by NUL, as `find -print0` or
+/// `git ls-files -z` writes it, all on one line, with `word` in one name.
+fn nul_list_holding(word: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for at in 0..30 {
+        let name = if at == 12 {
+            format!("notes/{word}.md")
+        } else {
+            format!("notes/page-{at}.md")
+        };
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+    }
+    bytes
+}
+
+/// A data export of twenty rows whose fields are separated by SOH, with
+/// `word` in one field.
+fn soh_export_holding(word: &str) -> Vec<u8> {
+    let mut bytes = b"id\x01name\x01city\n".to_vec();
+    for row in 0..20 {
+        let name = if row == 9 { word } else { "plain" };
+        bytes.extend_from_slice(format!("{row}\x01{name}\x01Leeds\n").as_bytes());
+    }
+    bytes
+}
+
+/// A FIX message log of ten messages, each field ended by SOH, with
+/// `word` in the text field of one message.
+fn fix_log_holding(word: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for message in 0..10 {
+        let note = if message == 4 { word } else { "ok" };
+        let line = format!(
+            "8=FIX.4.2\x019=70\x0135=D\x0149=SENDER\x0156=TARGET\x0134={message}\x0158={note}\x0110=128\x01\n"
+        );
+        bytes.extend_from_slice(line.as_bytes());
+    }
+    bytes
+}
+
+/// A file of 5,000 random bytes with `word` in their middle and no
+/// header of any format.
+fn random_holding(word: &str) -> Vec<u8> {
+    let random = noise(11, 5000);
+    let mut bytes = random[..2500].to_vec();
+    bytes.extend_from_slice(word.as_bytes());
+    bytes.extend_from_slice(&random[2500..]);
+    bytes
+}
+
+#[test]
+fn a_text_file_whose_fields_a_control_byte_separates_is_checked_and_a_clean_one_passes() {
+    // Each file holds more than 16 control bytes, more than 1 in 32 of
+    // its bytes, and every line holds one, but none of its bytes is at or
+    // above 0x80, so it is text.
+    let files: [(&str, Holding); 3] = [
+        ("names.txt", nul_list_holding),
+        ("export.dat", soh_export_holding),
+        ("orders.log", fix_log_holding),
+    ];
+    let mut wrong = Vec::new();
+    for (file, holding) in files {
+        for (word, refuses) in [("acme-123", true), ("nothing", false)] {
+            let machine = Machine::new();
+            let base = machine.base();
+            let head = commit_bytes(&machine, &[(file, holding(word))]);
+            let ran = machine.push(GITHUB, &head, &base);
+            if ran.status.code() != Some(i32::from(refuses)) {
+                wrong.push(format!("{file} {word}: {ran:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn random_bytes_and_images_holding_a_refused_word_still_pass() {
+    let files: [(&str, Vec<u8>); 4] = [
+        ("blob.bin", random_holding("acme-123")),
+        ("a.jpg", jpeg_holding(21, "acme-123")),
+        ("b.jpg", jpeg_holding(22, "acme-123")),
+        ("c.jpg", jpeg_holding(23, "acme-123")),
+    ];
+    for (file, bytes) in files {
+        let machine = Machine::new();
+        let base = machine.base();
+        let head = commit_bytes(&machine, &[(file, bytes)]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(ran.status.code(), Some(0), "{file}: {ran:?}");
     }
 }
 
