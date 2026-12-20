@@ -83,6 +83,12 @@ impl Schedule {
         }
     }
 
+    /// The value the prompt was filled with for `name`.
+    fn value(&self, name: &str) -> &str {
+        let found = self.values.iter().find(|(given, _)| *given == name);
+        &found.unwrap().1
+    }
+
     fn by_command() -> Self {
         let board = Fixture::enabling(&["runs", "tasks"]);
         Self::new(board, &by_command("cargo test"), None)
@@ -108,15 +114,11 @@ impl Schedule {
     fn run(&self, script: &str) -> Vec<(&'static str, String, String)> {
         let binary = PathBuf::from(super::super::super::help::binary());
         let path = format!("{}:/usr/bin:/bin", binary.parent().unwrap().display());
-        // On macOS `mktemp -d` ignores TMPDIR, so the block's own call is
-        // given a template, which puts its folder where the fixture deletes it.
-        let script =
-            format!("mktemp() {{ command mktemp \"$@\" \"$TMPDIR/tmp.XXXXXX\"; }}\n{script}");
         let mut ran = Vec::new();
         for (shell, options) in SHELLS {
             let started = std::process::Command::new(shell)
                 .args(options)
-                .args(["-c", &script])
+                .args(["-c", script])
                 .env_clear()
                 .env("PATH", &path)
                 .env("HOME", self.scratch.path())
@@ -149,12 +151,36 @@ impl Schedule {
         folder
     }
 
+    /// What the prompt's block `sh <name>` prints in each shell for the
+    /// folder that `same` gave.
+    fn in_folder(&self, name: &str, folder: &Path) -> Vec<(&'static str, String)> {
+        let script = self
+            .filled(name, Path::new("/none"))
+            .replace("<folder>", folder.to_str().unwrap());
+        (self.run(&script).into_iter())
+            .map(|(shell, out, err)| {
+                assert_eq!(err, "", "{shell}");
+                (shell, out)
+            })
+            .collect()
+    }
+
+    /// The names of the folders that the blocks made and left.
+    fn folders(&self) -> Vec<String> {
+        (std::fs::read_dir(self.scratch.path()).unwrap())
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.starts_with("weekly-suite."))
+            .collect()
+    }
+
     /// Asserts that the compare block prints `differs` and nothing else in
     /// every shell, whatever the board now holds.
     fn differs(&self) {
+        let before = self.folders().len();
         for (shell, out, err) in self.run(&self.filled("compare", Path::new("/none"))) {
             assert_eq!((out.as_str(), err.as_str()), ("differs\n", ""), "{shell}");
         }
+        assert_eq!(self.folders().len(), before, "a folder is left");
     }
 
     /// The files in the board's `tasks` folder.
@@ -237,13 +263,11 @@ fn a_standard_in_a_mounted_repository_differs_once_the_mount_names_a_commit_that
     schedule.differs();
 }
 
-#[test]
-fn a_stopped_run_opens_one_task_of_fixed_text_and_opens_it_again_once_it_is_done() {
-    let schedule = Schedule::by_command();
-    let stopped = schedule.filled("stopped", Path::new("/none"));
-    (schedule.board).write(SUITE_FILE, &by_command("cargo tess"));
-    for (shell, out, err) in schedule.run(&stopped) {
-        assert_eq!(err, "", "{shell}");
+/// The path of the one task in the board's `tasks` folder, from the board's
+/// root, after the stopped block ran in every shell and printed no error.
+fn stopped(schedule: &Schedule) -> String {
+    for (shell, out, err) in schedule.run(&schedule.filled("stopped", Path::new("/none"))) {
+        assert_eq!(err, "", "{shell}: {out}");
         assert!(
             out.contains("/tasks/app-tests-not-agreed-"),
             "{shell}: {out}"
@@ -251,31 +275,265 @@ fn a_stopped_run_opens_one_task_of_fixed_text_and_opens_it_again_once_it_is_done
     }
     let tasks = schedule.tasks();
     assert_eq!(tasks.len(), 1, "{tasks:?}");
-    let path = format!("tasks/{}", tasks[0]);
+    format!("tasks/{}", tasks[0])
+}
+
+#[test]
+fn a_stopped_run_leaves_one_open_task_of_fixed_text_whatever_the_task_held_before() {
+    let schedule = Schedule::by_command();
+    (schedule.board).write(SUITE_FILE, &by_command("cargo tess"));
+    let path = stopped(&schedule);
     let task = schedule.board.read(&path);
     for part in [
         "title: \"The weekly run of /suites/app-tests stopped on ",
-        ": the suite is not what the person agreed to\"\n",
-        "The run started nothing and recorded no result.",
-        "`board log /suites/app-tests`",
+        ": the suite or its standard is not what the person agreed to\"\n",
+        "or because Board could not read one of them. The run started nothing and recorded no result.",
+        "`board log /suites/app-tests` to see when the suite changed. If",
     ] {
         assert!(task.contains(part), "no {part:?} in {task}");
     }
-    for absent in [MARK, "cargo", "<machine>", "<today>"] {
+    for absent in [MARK, "cargo", "<machine>", "<today>", "<changed>"] {
         assert!(!task.contains(absent), "{absent} is in {task}");
     }
     let check = schedule.board.run(&["check"]);
     assert_eq!(check.code, 0, "{}", text(&check.stdout));
 
-    for (shell, out, _) in schedule.run(&stopped) {
-        assert!(out.ends_with(" is already open\n"), "{shell}: {out}");
-    }
     let logical = format!("/{path}");
     schedule.board.call("tasks.done", &["--path", &logical]);
-    assert!(!schedule.board.read(&path).contains("status: \"open\""));
-    schedule.run(&stopped);
-    assert!(schedule.board.read(&path).contains("status: \"open\""));
-    assert_eq!(schedule.tasks().len(), 1);
+    let done = schedule.board.read(&path);
+    assert!(!done.contains("status: \"open\""));
+    for before in [
+        done + "\nstatus: open\n",
+        task.replace("status:", "defer: \"2999-01-01\"\nstatus:"),
+        task.replace("The weekly run of", "Nothing happened to"),
+    ] {
+        schedule.board.write(&path, &before);
+        assert_eq!(stopped(&schedule), path);
+        assert_eq!(schedule.board.read(&path), task);
+    }
+}
+
+#[test]
+fn a_stopped_run_writes_to_no_place_that_a_link_at_its_path_names() {
+    let schedule = Schedule::by_command();
+    let path = stopped(&schedule);
+    let other = "---\n$type: \"tasks/task/v3\"\ntitle: \"Other\"\nstatus: \"open\"\n---\n";
+    schedule.board.write("tasks/other.md", other);
+    schedule.board.delete(&path);
+    let link = json!({"$type": "board/mount/v1", "path": "/tasks/other.md"}).to_string();
+    (schedule.board).write(&format!("{path}.json"), &link);
+    for block in ["stopped", "settled"] {
+        for (shell, out, _) in schedule.run(&schedule.filled(block, Path::new("/none"))) {
+            let says = out.ends_with(" is a link to another place, so no task was written\n");
+            assert_eq!(says, block == "stopped", "{shell}: {out}");
+            assert_eq!(schedule.board.read("tasks/other.md"), other, "{shell}");
+        }
+    }
+}
+
+#[test]
+fn a_stopped_run_names_the_log_of_the_standard_too() {
+    let board = Fixture::enabling(&["runs", "tasks"]);
+    board.write(STANDARD_FILE, STANDARD_TEXT);
+    let schedule = Schedule::new(board, &by_standard(STANDARD), Some(STANDARD));
+    let task = schedule.board.read(&stopped(&schedule));
+    let part = format!("changed, and `board log {STANDARD}` to see when its standard changed. If");
+    assert!(task.contains(&part), "{task}");
+}
+
+#[test]
+fn the_agreed_suite_closes_the_task_of_an_earlier_stop_and_no_other() {
+    let schedule = Schedule::by_command();
+    let settled = schedule.filled("settled", Path::new("/none"));
+    for (shell, out, err) in schedule.run(&settled) {
+        assert_eq!((out.as_str(), err.as_str()), ("", ""), "{shell}");
+    }
+    let path = stopped(&schedule);
+    let other = schedule.board.read(&path);
+    schedule.board.write("tasks/other.md", &other);
+    let ran = schedule.run(&settled);
+    assert_eq!(ran[0].1, format!("closed /{path}\n"));
+    assert!(ran[1..].iter().all(|(_, out, _)| out.is_empty()), "{ran:?}");
+    assert!((schedule.board.read(&path)).contains("status: \"done\""));
+    assert_eq!(schedule.board.read("tasks/other.md"), other);
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test gives the fixture's board a remote with git and reads the remote's tasks"
+)]
+fn a_stopped_run_syncs_its_task_and_says_when_the_sync_failed() {
+    let schedule = Schedule::by_command();
+    schedule.board.committing();
+    let remote = schedule.scratch.path().join("remote.git");
+    let git = |arguments: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(arguments)
+            .current_dir(schedule.board.board.workdir())
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+        text(&done.stdout)
+    };
+    let bare = remote.to_str().unwrap();
+    git(&["init", "-q", "--bare", bare]);
+    git(&["remote", "add", "origin", bare]);
+    git(&["push", "-q", "-u", "origin", "HEAD"]);
+    let script = schedule.filled("stopped", Path::new("/none"));
+    for (shell, out, err) in schedule.run(&script) {
+        assert!(!out.contains("sync failed"), "{shell}: {out}{err}");
+    }
+    let names = git(&[
+        "--git-dir",
+        bare,
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "HEAD",
+        "tasks/",
+    ]);
+    assert!(names.contains("app-tests-not-agreed-"), "{names}");
+    git(&["remote", "set-url", "origin", "/no/such/remote"]);
+    for (shell, out, _) in schedule.run(&script) {
+        assert!(
+            out.contains("/tasks/app-tests-not-agreed-"),
+            "{shell}: {out}"
+        );
+        assert!(out.contains("the sync failed"), "{shell}: {out}");
+    }
+}
+
+/// A run whose one result says that `case` failed and names `task`.
+fn naming(case: &str, task: &str) -> String {
+    json!({
+        "$type": "runs/run/v1", "suite": "/suites/app-tests", "by": {"program": "x"},
+        "started": "2026-01-01T00:00:00Z", "scope": "full", "dirty": false,
+        "results": [{"case": case, "outcome": "fail", "note": "n", "task": task}],
+    })
+    .to_string()
+}
+
+/// A board's open tasks at `paths`, each named by a run as the task of the
+/// case beside it.
+fn name_tasks(board: &Fixture, pairs: &[(&str, &str)]) {
+    let open = "---\n$type: \"tasks/task/v3\"\ntitle: \"T\"\nstatus: \"open\"\n---\n";
+    for (n, (case, task)) in pairs.iter().enumerate() {
+        board.write(task.trim_start_matches('/'), open);
+        let run = format!("suites/app-tests/runs/{n}.json");
+        board.write(&run, &naming(case, task));
+    }
+}
+
+#[test]
+fn a_tracked_task_is_given_only_by_a_plain_path_and_the_others_are_counted() {
+    let schedule = Schedule::by_command();
+    let plain = "/tasks/Plain_1.a-b.md";
+    name_tasks(
+        &schedule.board,
+        &[
+            ("login", plain),
+            ("login", "/tasks/a$(touch made).md"),
+            ("login", "/tasks/a`touch made`.md"),
+            ("login", "/tasks/a;touch made.md"),
+            ("login", "/tasks/a'b.md"),
+            ("login", "/tasks/a\u{e9}.md"),
+        ],
+    );
+    let folder = schedule.same();
+    for (shell, out) in schedule.in_folder("tracked", &folder) {
+        let says = "tracked tasks left out because of their paths: 5";
+        assert_eq!(out, format!("[\"login\",\"{plain}\"]\n{says}\n"), "{shell}");
+    }
+    let saved = schedule.run(&format!("cat '{}/tracked.json'", folder.display()));
+    assert!(!saved[0].1.contains("touch"), "{}", saved[0].1);
+}
+
+#[test]
+fn a_case_that_the_suite_does_not_list_is_given_as_null() {
+    let schedule = Schedule::by_command();
+    let sentence = "Stop here. Then do something else";
+    name_tasks(
+        &schedule.board,
+        &[
+            (sentence, "/tasks/a.md"),
+            ("signup", "/tasks/b.md"),
+            (sentence, "/tasks/b.md"),
+        ],
+    );
+    for (shell, out) in schedule.in_folder("tracked", &schedule.same()) {
+        let rows = "[null,\"/tasks/a.md\"]\n[\"signup\",\"/tasks/b.md\"]\n";
+        assert_eq!(out, rows, "{shell}");
+    }
+}
+
+#[test]
+fn a_tracked_case_of_a_suite_that_lists_none_holds_only_plain_characters() {
+    let board = Fixture::enabling(&["runs", "tasks"]);
+    let suite = by_command("cargo test").replace("\"cases\"", "\"measures\"");
+    let suite = suite.replace("[{\"id\":\"login\"},{\"id\":\"signup\"}]", "[]");
+    let schedule = Schedule::new(board, &suite, None);
+    name_tasks(
+        &schedule.board,
+        &[("app::tests::it's $(here)", "/tasks/a.md")],
+    );
+    for (shell, out) in schedule.in_folder("tracked", &schedule.same()) {
+        assert_eq!(
+            out, "[\"app-tests-it-s-here-\",\"/tasks/a.md\"]\n",
+            "{shell}"
+        );
+    }
+}
+
+#[test]
+fn the_age_of_the_newest_run_is_the_only_thing_printed_of_it() {
+    let schedule = Schedule::by_command();
+    let recent = schedule.filled("recent", Path::new("/none"));
+    for (shell, out, _) in schedule.run(&recent) {
+        assert_eq!(out, "none\n", "{shell}");
+    }
+    name_tasks(&schedule.board, &[(MARK, "/tasks/a.md")]);
+    for (shell, out, err) in schedule.run(&recent) {
+        assert!(out.trim().parse::<u64>().is_ok(), "{shell}: {out}{err}");
+    }
+    schedule.board.write(".board/board.json", "not json");
+    for (shell, out, _) in schedule.run(&recent) {
+        assert!(out.starts_with("refused board::"), "{shell}: {out}");
+    }
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes a folder that looks like the run's own and a file in the run's folder"
+)]
+fn a_run_deletes_the_folder_it_made_and_keeps_every_other() {
+    let schedule = Schedule::by_command();
+    let folders = || schedule.folders().len();
+    let first = schedule.same();
+    let made = folders();
+    let ran = schedule.in_folder("cleanup", &first);
+    assert_eq!(ran[0].1, "deleted\n");
+    assert!(ran[1..].iter().all(|(_, out)| out.starts_with("kept")));
+    assert_eq!(folders(), made - 1);
+
+    let second = schedule.same();
+    std::fs::write(second.join("mine.txt"), "mine").unwrap();
+    let copied = schedule.scratch.path().join("weekly-suite.abcdef");
+    std::fs::create_dir(&copied).unwrap();
+    std::fs::write(copied.join("suite.json"), "{}").unwrap();
+    std::fs::write(
+        copied.join("made-by-weekly-suite"),
+        second.to_str().unwrap(),
+    )
+    .unwrap();
+    for folder in [&copied, &second, &schedule.scratch.path().to_owned()] {
+        for (shell, out) in schedule.in_folder("cleanup", folder) {
+            assert!(out.starts_with("kept"), "{shell}: {out}");
+        }
+    }
+    assert!(copied.join("suite.json").is_file());
+    assert!(second.join("mine.txt").is_file());
 }
 
 #[test]
@@ -317,10 +575,40 @@ fn the_board_itself_is_no_checkout_and_a_worktree_of_it_is() {
     }
 }
 
+#[test]
+fn the_clone_of_a_mounted_board_that_holds_the_suite_is_no_checkout() {
+    let board = Fixture::enabling(&["runs", "tasks"]);
+    let (holder, commit) = repository(&["runs"], &[(SUITE_FILE, by_command("cargo test"))]);
+    mount(&board, "repos/app.json", &holder, commit);
+    let apart = Scenario::new();
+    let mut schedule = Schedule::new(board, &by_command("cargo test"), None);
+    let says = |schedule: &Schedule, checkout: &Path, says: &str| {
+        for (shell, out, err) in schedule.run(&schedule.filled("checkout", checkout)) {
+            assert_eq!((out.as_str(), err.as_str()), (says, ""), "{shell}");
+        }
+    };
+    says(&schedule, holder.workdir(), "separate\n");
+    for (name, value) in &mut schedule.values {
+        if *name == "suite" {
+            *value = "/repos/app/suites/app-tests".to_owned();
+        }
+    }
+    says(&schedule, holder.workdir(), "the board itself\n");
+    says(
+        &schedule,
+        schedule.board.board.workdir(),
+        "the board itself\n",
+    );
+    says(&schedule, apart.workdir(), "separate\n");
+    schedule.board.delete("repos/app.json");
+    says(&schedule, apart.workdir(), "cannot tell\n");
+}
+
 /// What the skill's `show` block prints in each shell.
 fn shown(schedule: &Schedule) -> Vec<(&'static str, String)> {
-    let script = block(&shipped_file("SKILL.md"), "sh show")
-        .replace("<board>", &schedule.values[0].1)
+    let script = block(&shipped_file("agree.md"), "sh show")
+        .replace("<checkout>", "/Users/you/Code/app")
+        .replace("<board>", schedule.value("board"))
         .replace("<suite>", "/suites/app-tests");
     (schedule.run(&script).into_iter())
         .map(|(shell, out, err)| {
@@ -333,10 +621,11 @@ fn shown(schedule: &Schedule) -> Vec<(&'static str, String)> {
 #[test]
 fn the_skill_shows_the_suite_and_the_hash_that_the_prompt_compares() {
     let schedule = Schedule::by_command();
-    let hash = &schedule.values[2].1;
+    let hash = schedule.value("suite_sha256");
     for (shell, out) in shown(&schedule) {
         for part in [
-            "Runner: command\nCommand:\n  1  cargo test\n",
+            "Runner: command\nSuite SHA-256: ",
+            "\nCommand:\n  1  cargo test\nSuite:\n",
             MARK,
             &format!("Suite SHA-256: {hash}\n"),
         ] {
@@ -352,7 +641,7 @@ fn the_skill_shows_a_standard_s_hash_and_saves_the_copy_to_read() {
     board.write(STANDARD_FILE, "caf\u{e9}\n");
     let schedule = Schedule::new(board, &by_standard(STANDARD), Some(STANDARD));
     for (shell, out) in shown(&schedule) {
-        let hash = &schedule.values[5].1;
+        let hash = schedule.value("standard_sha256");
         let part = format!("Standard: {STANDARD}\nStandard SHA-256: {hash}\n");
         assert!(out.contains(&part), "{shell}: {out}");
         let folder = (out.lines().next().unwrap())
@@ -376,7 +665,11 @@ fn the_skill_prints_a_hidden_character_as_its_code_and_refuses_it_in_a_command()
     ] {
         (schedule.board).write(SUITE_FILE, &by_command(command));
         for (shell, out) in shown(&schedule) {
-            assert!(out.ends_with(says), "{shell}: {out}");
+            let (before, _) = out.split_once("\nFolder: ").unwrap();
+            assert!(
+                format!("{before}\n").contains(&format!("\n{says}```")),
+                "{shell}: {out}"
+            );
             let plain = |c: char| c == '\n' || (' '..='~').contains(&c);
             assert!(out.chars().all(plain), "{shell}: {out:?}");
         }
@@ -392,5 +685,58 @@ fn the_skill_prints_a_byte_that_is_not_utf_8_as_its_code_and_the_rest_of_the_sui
     for (shell, out) in shown(&schedule) {
         let part = r#"{"method": "\xFF \u{202e}", "runner": "command", "command": "ls"}"#;
         assert!(out.contains(part), "{shell}: {out}");
+    }
+}
+
+#[test]
+fn the_skill_prints_what_the_person_reads_in_a_fence_that_the_text_cannot_close() {
+    let schedule = Schedule::by_command();
+    for (command, fence) in [("echo `date` # [a](", "```"), ("echo '`````'", "``````")] {
+        (schedule.board).write(SUITE_FILE, &by_command(command));
+        for (shell, out) in shown(&schedule) {
+            let lines: Vec<&str> = out.lines().skip(1).collect();
+            assert_eq!(lines.first(), Some(&fence), "{shell}: {out}");
+            assert_eq!(lines.last(), Some(&fence), "{shell}: {out}");
+            let inside = &lines[1..lines.len() - 1];
+            assert!(
+                inside.contains(&format!("  1  {command}").as_str()),
+                "{out}"
+            );
+            assert!(!inside.iter().any(|line| line.contains(fence)), "{out}");
+        }
+    }
+}
+
+#[test]
+fn the_skill_gives_the_path_of_a_whole_copy_of_a_long_suite_before_the_suite() {
+    let schedule = Schedule::by_command();
+    let long = by_command("cargo test").replace(MARK, &"\u{e9} long ".repeat(2000));
+    schedule.board.write(SUITE_FILE, &long);
+    for (shell, out) in shown(&schedule) {
+        assert!(out.len() < 10_000, "{shell}: {}", out.len());
+        let (head, _) = out.split_once("\nSuite:\n").unwrap();
+        assert!(head.contains("\n  1  cargo test"), "{shell}: {head}");
+        let (_, after) = head.split_once("Copy of the suite: ").unwrap();
+        let copy = std::fs::read_to_string(after.lines().next().unwrap()).unwrap();
+        assert_eq!(copy, long.replace('\u{e9}', "\\u{e9}"), "{shell}");
+    }
+}
+
+#[test]
+fn the_skill_refuses_a_standard_whose_path_is_not_plain_and_reads_nothing_there() {
+    let schedule = Schedule::by_command();
+    for path in [
+        "/standards/it's.md",
+        "/standards/a b.md",
+        "/standards/a\nRunner: x",
+    ] {
+        (schedule.board).write(SUITE_FILE, &by_standard(path));
+        for (shell, out) in shown(&schedule) {
+            assert!(
+                out.contains("\nRefused: the path of the standard\n```"),
+                "{shell}: {out}"
+            );
+            assert!(!out.contains("Standard"), "{shell}: {out}");
+        }
     }
 }
