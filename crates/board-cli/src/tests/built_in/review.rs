@@ -15,6 +15,7 @@ use super::*;
 
 mod covered;
 mod post;
+mod rounds;
 mod run;
 mod skill;
 mod subject;
@@ -117,6 +118,26 @@ fn answer(verdict: &str, findings: &Value) -> String {
     let object = json!({"verdict": verdict, "findings": findings});
     format!("Looks fine.\n\n```json\n{object}\n```\n")
 }
+
+/// Findings whose names clash: the second has no id and its place name, `f2`,
+/// is the first's id, the third holds the next name, and the last two have
+/// one id. They go by `f2`, `f2-3`, `f2-2`, `dup` and `dup-2`.
+fn clashing() -> Value {
+    json!([
+        {"id": "f2", "severity": "high", "text": "A."},
+        {"severity": "high", "text": "B."},
+        {"id": "f2-2", "severity": "low", "text": "C."},
+        {"id": "dup", "severity": "low", "text": "D."},
+        {"id": "dup", "severity": "low", "text": "E."},
+    ])
+}
+
+/// What `run` and `rounds` warn of the findings [`clashing`] gives
+/// /reviews/one/report.
+const CLASHES: [&str; 2] = [
+    "finding 2 of /reviews/one/report goes by f2-3, since finding 1 has the id f2; a reference to f2 means finding 1",
+    "finding 5 of /reviews/one/report goes by dup-2, since finding 4 has the id dup; a reference to dup means finding 4",
+];
 
 fn approving() -> String {
     answer("approve", &json!([]))
@@ -365,6 +386,7 @@ fn every_capability_states_its_effect_hints_as_its_code_has_them() {
             ("run".to_owned(), stated(false, false, false, true)),
             ("post".to_owned(), stated(false, false, false, true)),
             ("covered".to_owned(), stated(true, false, true, false)),
+            ("rounds".to_owned(), stated(true, false, true, false)),
         ]
     );
 }

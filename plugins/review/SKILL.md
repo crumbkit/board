@@ -49,6 +49,22 @@ in.
 
        git log --reverse -p --diff-algorithm=myers --full-index --no-renames --no-ext-diff --no-textconv <base>..<head> | git patch-id --verbatim | cut -d' ' -f1
 
+   When the review follows an earlier report, set `follows` to it. Give each
+   finding an `id`, such as `f1`. List the earlier findings you judged fixed
+   in `closes`, as `{"report": "/reviews/<earlier>/report", "finding":
+   "f2"}`, and give a finding that is an earlier one still there the same
+   object in `repeats`. A finding with no `id` goes by its position, `f1` for
+   the first. When two findings of a report would have one name, such as
+   `f2`, it means the first that has it as its `id`, and the other goes by
+   `f2-2`, or the next number that is free. A partly fixed finding is not
+   fixed: repeat it. `review.run` fills these fields itself.
+
+   In a blind review, whoever commissioned the review adds `follows`,
+   `closes` and `repeats`; the reviewer never does. The commissioner leaves
+   `follows` out of the brief and restates each earlier finding as a
+   question, without naming the report. After the report lands, the
+   commissioner adds the three fields to it with `board put`, from the
+   reviewer's answers.
 4. When the review belongs to a change that has a plan, read the plan and
    check what it says against the code. The change's `links` or its brief
    name the plan. File each gap as a finding, with `file` and `line`.
@@ -67,5 +83,9 @@ nothing was posted, so change the text the refusal names and post again.
 `board -C <board> review covered --checkout "$PWD" --base <commit> [--head <commit>]`
 checks that readable reports in the board or its mounts cover every commit
 from the merge base to the head, read in the checkout. It is evidence for
-an audit or a workflow step; no gate reads it. The plugin's README.md
+an audit or a workflow step; no gate reads it.
+`board -C <board> review rounds --report /reviews/<id>/report` shows, for
+each report of a `follows` chain, how many earlier findings it closed, found
+again or did not mention, and how many are new. A closure there is the
+reviewer's judgement, which nothing verified. The plugin's README.md
 gives every field, and how to review a record instead of commits.
