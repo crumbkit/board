@@ -153,8 +153,11 @@ fn viewed(view: &View) -> Vec<Checked> {
 }
 
 /// Every table and view an agent can name, read whole. `state` leaves out
-/// when the last refresh began, which is a time, and the index's size after
-/// its last prune.
+/// when the last refresh began, which is a time, and what prunes record: the
+/// index's size after the last one, how many ran, and the body bytes they
+/// deleted since `bodies_fts` was last merged. `bodies` leaves out `id`,
+/// which names a body's row in `bodies_fts` in the order this cache stored
+/// it.
 const EVERY_TABLE: [&str; 16] = [
     "SELECT * FROM entries ORDER BY source, path",
     "SELECT * FROM entries",
@@ -162,7 +165,7 @@ const EVERY_TABLE: [&str; 16] = [
     "SELECT * FROM resolutions ORDER BY key, path",
     "SELECT * FROM pointers ORDER BY scan, path",
     "SELECT * FROM records ORDER BY source, path",
-    "SELECT * FROM bodies ORDER BY blob",
+    "SELECT blob, body FROM bodies ORDER BY blob",
     "SELECT * FROM blobs ORDER BY blob, role",
     "SELECT * FROM validations ORDER BY record, schema",
     "SELECT * FROM refs ORDER BY record, schema, ordinal",
@@ -171,7 +174,9 @@ const EVERY_TABLE: [&str; 16] = [
     "SELECT * FROM worktree ORDER BY path",
     "SELECT * FROM sources ORDER BY source",
     "SELECT * FROM mounts ORDER BY source, path",
-    "SELECT * FROM state WHERE key NOT IN ('refreshed_ns', 'pruned_pages', 'prunes') ORDER BY key",
+    "SELECT * FROM state
+     WHERE key NOT IN ('refreshed_ns', 'pruned_pages', 'prunes', 'unmerged_body_bytes')
+     ORDER BY key",
 ];
 
 #[test]

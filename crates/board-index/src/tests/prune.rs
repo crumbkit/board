@@ -97,9 +97,8 @@ fn stored(writer: &Writer, unreachable: bool) -> usize {
         writer
             .put_blob(blob(gone), &Reading::untyped(Role::Json), &record())
             .unwrap();
-        writer
-            .put_body(blob(gone), &canonical_json(&serde_json::json!({})))
-            .unwrap();
+        let body = serde_json::json!({"title": format!("kettle {gone}")});
+        writer.put_body(blob(gone), &canonical_json(&body)).unwrap();
     }
     // A reached record against a schema nothing reaches, and the reverse.
     writer
@@ -131,9 +130,15 @@ fn lantern() -> board_model::Text {
 
 /// The ids of the texts `texts_fts` finds for the FTS5 query `query`.
 fn matched(index: &Index, query: &str) -> Vec<i64> {
+    found(index, "texts_fts", query)
+}
+
+/// The rowids the trigram table `table` finds for the FTS5 query `query`.
+fn found(index: &Index, table: &str, query: &str) -> Vec<i64> {
+    let sql = format!("SELECT rowid FROM main.{table} WHERE {table} MATCH ?1 ORDER BY rowid");
     index
         .connection
-        .prepare("SELECT rowid FROM main.texts_fts WHERE texts_fts MATCH ?1 ORDER BY rowid")
+        .prepare(&sql)
         .unwrap()
         .query_map([query], |row| row.get(0))
         .unwrap()
@@ -141,13 +146,14 @@ fn matched(index: &Index, query: &str) -> Vec<i64> {
         .unwrap()
 }
 
-/// The rows of every table a prune may delete from, and the texts
-/// `texts_fts` has indexed.
+/// The rows of every table a prune may delete from, and the bodies and
+/// texts `bodies_fts` and `texts_fts` have indexed.
 fn counts(index: &Index) -> Vec<(String, i64)> {
     [
         "trees",
         "blobs",
         "bodies",
+        "bodies_fts_docsize",
         "validations",
         "refs",
         "links",
@@ -203,6 +209,15 @@ fn a_prune_that_deletes_a_text_deletes_its_trigrams_and_a_word_only_it_held_find
     let (index, _) = prune(index);
     assert_eq!(matched(&index, "\"lantern\""), Vec::<i64>::new());
     assert_eq!(matched(&index, "\"plan\""), plan);
+}
+
+#[test]
+fn a_prune_that_deletes_a_body_deletes_its_trigrams_and_a_word_only_it_held_finds_nothing() {
+    let (index, _) = filled_with(memory(), true);
+    assert_eq!(found(&index, "bodies_fts", "\"KETTLE 5\"").len(), 1);
+    assert_eq!(found(&index, "bodies_fts", "\"kettle\"").len(), 2);
+    let (index, _) = prune(index);
+    assert_eq!(found(&index, "bodies_fts", "\"kettle\""), Vec::<i64>::new());
 }
 
 #[test]
@@ -308,6 +323,108 @@ fn a_prune_gives_the_pages_it_frees_back_to_the_file() {
         "{} of {full} pages",
         pages(&index)
     );
+    assert_eq!(state(&index, "unmerged_body_bytes").as_deref(), Some("0"));
+}
+
+/// How many leaf pages the segments of `bodies_fts` hold: FTS5 numbers a
+/// segment's pages from segment 1's first, 2 to the 37th.
+fn leaves(index: &Index) -> i64 {
+    index
+        .connection
+        .query_row(
+            "SELECT count(*) FROM bodies_fts_data WHERE id >= 137438953472",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_prune_that_deletes_few_body_bytes_leaves_bodies_fts_unmerged_and_counts_the_bytes() {
+    let (index, _) = filled_with(memory(), true);
+    let before = leaves(&index);
+    let (index, _) = prune(index);
+    let body = canonical_json(&serde_json::json!({"title": "kettle 3"}));
+    let gone = 2 * body.as_str().len();
+    assert_eq!(state(&index, "unmerged_body_bytes"), Some(gone.to_string()));
+    assert!(leaves(&index) > before, "the delete marks wait for a merge");
+}
+
+/// The pages of the fixture's index once a prune has deleted what nothing
+/// reaches, before it merges or gives pages back: the size the prune
+/// compares the unmerged bytes against.
+fn pages_after_the_prunes_deletes() -> i64 {
+    let (index, _) = filled_with(memory(), true);
+    let writer = index.write().unwrap();
+    writer
+        .connection()
+        .execute_batch(crate::schema::KEPT)
+        .unwrap();
+    for statement in crate::schema::PRUNE {
+        writer.connection().execute(statement, []).unwrap();
+    }
+    writer
+        .connection()
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .unwrap()
+}
+
+/// Fills an index whose earlier prunes left `earlier` bytes of deleted
+/// bodies unmerged, where `earlier` is the least total that reaches the
+/// merge threshold less `short`, prunes it, and returns it with `earlier`
+/// and the `bodies_fts` leaf pages before the prune. The threshold is read
+/// from the size the prune compares against, so it holds for any page
+/// count, and the fixture is checked to give that size every time it is
+/// built.
+fn pruned_short_of_the_merge(short: i64) -> (Index, i64, i64) {
+    let after = pages_after_the_prunes_deletes();
+    assert_eq!(after, pages_after_the_prunes_deletes(), "a fixed fixture");
+    let (index, _) = filled_with(memory(), true);
+    let size: i64 = index
+        .connection
+        .query_row("PRAGMA page_size", [], |row| row.get(0))
+        .unwrap();
+    let share = crate::schema::MERGE_SHARE;
+    let reaches = (after * size + share - 1) / share;
+    let earlier = reaches - short;
+    index
+        .connection
+        .execute(
+            "INSERT INTO state (key, value) VALUES ('unmerged_body_bytes', ?1)",
+            [earlier],
+        )
+        .unwrap();
+    let before = leaves(&index);
+    let (index, _) = prune(index);
+    (index, earlier, before)
+}
+
+/// The bytes of the bodies the fixture's prune deletes.
+fn fixture_gone() -> i64 {
+    let body = canonical_json(&serde_json::json!({"title": "kettle 3"}));
+    i64::try_from(2 * body.as_str().len()).unwrap()
+}
+
+#[test]
+fn a_prune_adds_the_body_bytes_it_deletes_to_the_bytes_earlier_prunes_left_unmerged() {
+    let gone = fixture_gone();
+    let (index, earlier, before) = pruned_short_of_the_merge(gone + 1);
+    assert_eq!(
+        state(&index, "unmerged_body_bytes"),
+        Some((earlier + gone).to_string())
+    );
+    assert!(
+        leaves(&index) > before,
+        "one byte short of a tenth, no merge"
+    );
+}
+
+#[test]
+fn prunes_whose_deleted_body_bytes_together_reach_a_tenth_of_the_file_merge_bodies_fts() {
+    let gone = fixture_gone();
+    let (index, _, before) = pruned_short_of_the_merge(gone);
+    assert_eq!(state(&index, "unmerged_body_bytes").as_deref(), Some("0"));
+    assert!(leaves(&index) < before, "the merge drops the delete marks");
 }
 
 /// Builds the views of one handle on an index file over a record nothing

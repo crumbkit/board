@@ -6,7 +6,10 @@
 //! and its text: the prose of a Markdown file, or the text of a JSON file
 //! with no `$type`. A phrase matches as one string. A word of three or more
 //! characters matches a text through the trigram index `texts_fts`, which
-//! folds Unicode case, so a warm search reads no prose. A shorter word,
+//! folds Unicode case, so a warm search reads no prose. Before any body is
+//! read, each such word that is not rare narrows the entries to those the
+//! trigram indexes `bodies_fts` and `texts_fts` find for it, or whose path
+//! or heading holds it ([`Board::narrowed`]). A shorter word,
 //! which a trigram index cannot answer, and every word against a path, a
 //! title or a body, match with SQLite's `LIKE`, which folds ASCII case as it
 //! compares, so no lower-case copy of a body is made. `type:` takes
@@ -27,8 +30,10 @@ use board_search::fields::{self, short_type};
 use board_search::{Field, Part, Query, QueryError as SyntaxError, Term};
 use serde_json::Value;
 
+use board_index::View;
+
 use crate::board::Board;
-use crate::query::{QueryError, retried};
+use crate::query::{QueryError, TYPED_QUERY_TIME, retried};
 
 /// The most results `search` returns unless asked otherwise.
 pub const SEARCH_LIMIT: usize = 50;
@@ -128,9 +133,9 @@ impl Board {
         after: Option<&Cursor>,
         cache: Option<&Path>,
     ) -> Result<SearchReport, QueryError> {
-        let sql = statement.sql(after);
         let report = retried(|| {
             let (view, memory) = self.decided(cache)?;
+            let sql = self.narrowed(&view, statement)?.sql(after);
             self.run(&view, memory, &sql, limit, None)
         })?;
         let results: Vec<Hit> = report.rows.iter().filter_map(|row| found(row)).collect();
@@ -141,6 +146,40 @@ impl Board {
             results,
             next,
             memory: report.memory,
+        })
+    }
+}
+
+impl Board {
+    /// `statement` narrowed by each word of [`Statement::candidates`] that
+    /// the trigram indexes find in at most a quarter of the bodies and
+    /// texts the index keeps. Narrowing by a word most entries hold costs
+    /// more than it saves: on a board of 66,000 entries it took
+    /// `type:task the` from 84 to 148 ms.
+    pub(crate) fn narrowed(
+        &self,
+        view: &View,
+        statement: &Statement,
+    ) -> Result<Statement, QueryError> {
+        if statement.candidates.is_empty() {
+            return Ok(statement.clone());
+        }
+        let timed = self.timed("search.count");
+        let rows = view.query(&statement.counts(), 1, None, TYPED_QUERY_TIME)?;
+        drop(timed);
+        let counts: Vec<i64> = (rows.rows.iter().flatten())
+            .map(|count| count.as_i64().unwrap_or(i64::MAX))
+            .collect();
+        let Some((all, each)) = counts.split_first() else {
+            return Ok(statement.clone());
+        };
+        let narrowed = (statement.candidates.iter().zip(each))
+            .filter(|(_, found)| found.saturating_mul(4) <= *all)
+            .map(|(word, _)| word.clone())
+            .collect();
+        Ok(Statement {
+            narrowed,
+            ..statement.clone()
         })
     }
 }
@@ -174,6 +213,13 @@ pub struct Statement {
     /// Whether a word reads the prose, because it is too short for the
     /// trigram index.
     scans: bool,
+    /// Each distinct word and phrase that is not excluded, is one the
+    /// trigram indexes answer, and holds no `"`, `\` or control character,
+    /// so a body holds it whenever the record's title does: the words the
+    /// entries may be narrowed by before any is read.
+    candidates: Vec<String>,
+    /// The candidates the entries are narrowed by.
+    narrowed: Vec<String>,
 }
 
 /// The statement for `query`, with `from:me` read as `owner`, the owner the
@@ -190,13 +236,17 @@ pub fn compile(query: &Query, owner: Option<&str>) -> Result<Statement, Vec<Synt
     let mut errors = fields::check(query);
     let (mut filters, mut words) = (Vec::new(), Vec::new());
     let mut ranked = Vec::new();
-    let mut trigrams: Vec<String> = Vec::new();
+    let (mut trigrams, mut candidates): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
     for part in query.parts() {
         if let Term::Word { text } | Term::Phrase { text } = &part.term
             && indexed(text)
-            && !trigrams.contains(text)
         {
-            trigrams.push(text.clone());
+            if !trigrams.contains(text) {
+                trigrams.push(text.clone());
+            }
+            if !part.negated && in_body(text) && !candidates.contains(text) {
+                candidates.push(text.clone());
+            }
         }
     }
     for part in query.parts() {
@@ -232,6 +282,8 @@ pub fn compile(query: &Query, owner: Option<&str>) -> Result<Statement, Vec<Synt
         ranked,
         trigrams,
         scans,
+        candidates,
+        narrowed: Vec::new(),
     })
 }
 
@@ -398,7 +450,8 @@ fn any_of(conditions: &[String]) -> String {
 /// have no row, so that entry costs no lookup, which took about 40 ms off
 /// a three-word search on a board of 91,000 entries. `{found}` is `h`,
 /// each text the trigram index finds for some word with a flag for each
-/// word, so each word queries the index once.
+/// word, so each word queries the index once, and `n0`, `n1` and on, the
+/// blobs that may hold each word the entries are narrowed by.
 const ENTRIES: &str = "\
 WITH {found}e AS (
     SELECT e.source, e.path AS physical, e.logical AS path, e.blob, e.kind, e.role, o.type
@@ -406,7 +459,7 @@ WITH {found}e AS (
     LEFT JOIN main.blobs AS o
         ON o.blob = CASE WHEN e.role IS NOT NULL THEN e.blob END AND o.role = e.role
             AND o.typed = e.typed
-    WHERE e.logical IS NOT NULL
+    WHERE e.logical IS NOT NULL{narrowed}
 ), r AS (
     SELECT e.path, e.type, b.body, {prose} AS prose{flags},
         coalesce(x.heading, '') AS hd,
@@ -435,12 +488,61 @@ WITH {found}e AS (
 )";
 
 impl Statement {
+    /// SQL whose one row counts the bodies and texts the index keeps, then
+    /// for each of [`Statement::candidates`] the bodies and texts the
+    /// trigram indexes find for it.
+    fn counts(&self) -> String {
+        let mut sql =
+            "SELECT (SELECT count(*) FROM main.bodies) + (SELECT count(*) FROM main.texts)"
+                .to_owned();
+        for word in &self.candidates {
+            let word = literal(&phrase(word));
+            let _ = write!(
+                sql,
+                ",\n    (SELECT count(*) FROM main.bodies_fts WHERE bodies_fts MATCH {word})\
+                 \n    + (SELECT count(*) FROM main.texts_fts WHERE texts_fts MATCH {word})"
+            );
+        }
+        sql
+    }
+
+    /// `n0`, `n1` and on, one for each word of [`Statement::narrowed`]:
+    /// the blobs of the bodies `bodies_fts` finds for it, of the texts `h`
+    /// finds for it, and of the texts whose heading holds it. And the
+    /// condition that keeps only the entries whose path holds each word or
+    /// whose blob is in its set. A record whose body does not hold a word
+    /// has a title that does not either ([`in_body`]), and `LIKE` folds
+    /// only ASCII case where the trigram indexes fold Unicode case, so an
+    /// entry left out matches no condition of that word.
+    fn narrowing(&self) -> (String, String) {
+        let (mut sets, mut condition) = (String::new(), String::new());
+        for (at, word) in self.narrowed.iter().enumerate() {
+            let flag = (self.trigrams.iter().position(|text| text == word))
+                .map_or_else(|| "0".to_owned(), |found| format!("h.f{found}"));
+            let _ = write!(
+                sets,
+                "n{at} AS (\n    SELECT blob FROM main.bodies WHERE id IN (\
+                 \n        SELECT rowid FROM main.bodies_fts WHERE bodies_fts MATCH {})\
+                 \n    UNION SELECT x.blob FROM h JOIN main.texts AS x ON x.id = h.id WHERE {flag}\
+                 \n    UNION SELECT blob FROM main.texts WHERE {}\n), ",
+                literal(&phrase(word)),
+                holds("heading", word),
+            );
+            let _ = write!(
+                condition,
+                "\n        AND ({} OR e.blob IN n{at})",
+                holds("e.logical", word)
+            );
+        }
+        (sets, condition)
+    }
+
     /// `entries` with `h`, the texts the trigram index finds for the words
     /// of [`Statement::trigrams`], joined to each entry's text, or with no
     /// `h` when there are none.
     fn found(&self, entries: &str) -> String {
         if self.trigrams.is_empty() {
-            return ["{found}", "{flags}", "{join}", "{columns}"]
+            return ["{found}", "{flags}", "{join}", "{columns}", "{narrowed}"]
                 .iter()
                 .fold(entries.to_owned(), |sql, slot| sql.replace(slot, ""));
         }
@@ -455,13 +557,15 @@ impl Statement {
             ));
             let _ = write!(columns, ", f{at}");
         }
+        let (sets, narrowed) = self.narrowing();
         let found = format!(
-            "h AS (\n    SELECT id, {} FROM (\n        {}\n    ) GROUP BY id\n), ",
+            "h AS (\n    SELECT id, {} FROM (\n        {}\n    ) GROUP BY id\n), {sets}",
             flags.join(", "),
             matched.join("\n        UNION ALL ")
         );
         entries
             .replace("{found}", &found)
+            .replace("{narrowed}", &narrowed)
             .replace("{flags}", &read)
             .replace("{join}", "\n    LEFT JOIN h ON h.id = x.id")
             .replace("{columns}", &columns)

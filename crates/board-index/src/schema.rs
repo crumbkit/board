@@ -3,7 +3,7 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 38;
+pub const INDEX_VERSION: u32 = 39;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A blob's
@@ -80,15 +80,28 @@ CREATE TABLE blobs (
 -- A rowid table: SQLite writes rows of a few KiB faster to one than WITHOUT
 -- ROWID, which suits small rows. A record whose `$type` its board's `types`
 -- gave it is kept without that `$type`, which `records` puts back after its
--- other fields, so the same bytes typed two ways keep one body.
+-- other fields, so the same bytes typed two ways keep one body. `id` names
+-- the row in `bodies_fts`; as an INTEGER PRIMARY KEY a full VACUUM keeps it.
 CREATE TABLE bodies (
+    id INTEGER PRIMARY KEY,
     blob TEXT NOT NULL UNIQUE,
     body TEXT NOT NULL
 );
+-- The trigrams of each body, so search keeps only the records that may
+-- hold a word before it reads any. It keeps no copy of the body, and the
+-- two triggers keep it in step with `bodies`.
+CREATE VIRTUAL TABLE bodies_fts USING fts5(
+    body, content = 'bodies', content_rowid = 'id', tokenize = 'trigram'
+);
+CREATE TRIGGER bodies_stored AFTER INSERT ON bodies BEGIN
+    INSERT INTO bodies_fts (rowid, body) VALUES (new.id, new.body);
+END;
+CREATE TRIGGER bodies_pruned AFTER DELETE ON bodies BEGIN
+    INSERT INTO bodies_fts (bodies_fts, rowid, body) VALUES ('delete', old.id, old.body);
+END;
 -- What search reads in a Markdown file or a JSON file with no `$type`: its
 -- first heading and its prose, cut at 64 KiB. A rowid table, as `bodies`,
--- whose `id` names the row in `texts_fts`; as an INTEGER PRIMARY KEY a
--- full VACUUM keeps it.
+-- whose `id` names the row in `texts_fts`.
 CREATE TABLE texts (
     id INTEGER PRIMARY KEY,
     blob TEXT NOT NULL UNIQUE,
@@ -269,6 +282,35 @@ pub(crate) const PRUNE: [&str; 12] = [
 pub(crate) const PRUNE_POINTERS: &str = "DELETE FROM main.pointers
      WHERE scan NOT IN (SELECT scan FROM temp.reached WHERE scan IS NOT NULL)
      AND scan IS NOT ?1";
+
+/// The bytes of the bodies [`PRUNE`] is about to delete.
+pub(crate) const UNKEPT_BODY_BYTES: &str =
+    "SELECT coalesce(sum(octet_length(body)), 0) FROM main.bodies WHERE blob NOT IN temp.kept";
+
+/// Adds `?1` to the bytes of the bodies deleted since `bodies_fts` was last
+/// merged, and returns the new total.
+pub(crate) const UNMERGED: &str = "INSERT INTO main.state (key, value)
+     VALUES ('unmerged_body_bytes', ?1)
+     ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + ?1
+     RETURNING CAST(value AS INTEGER)";
+
+/// Merges `bodies_fts` into one segment. The trigger that deletes a body's
+/// trigrams writes a delete marker beside them, so their pages stay in use
+/// until a merge drops both; a body has no size cap, so they can be most of
+/// the file. The merge rewrites the whole table, about 3 s on a board of
+/// 61,000 bodies, so a prune runs it only once the bodies deleted since the
+/// last one reach [`MERGE_SHARE`] of the file.
+pub(crate) const MERGE_BODIES_FTS: &str =
+    "INSERT INTO main.bodies_fts (bodies_fts) VALUES ('optimize')";
+
+/// Marks `bodies_fts` merged.
+pub(crate) const MERGED: &str = "UPDATE main.state SET value = 0 WHERE key = 'unmerged_body_bytes'";
+
+/// A prune merges `bodies_fts` once the bytes of the bodies deleted since
+/// the last merge reach the file's size divided by this. Each deleted byte
+/// leaves about two bytes of trigrams, so they stay under a fifth of the
+/// file.
+pub(crate) const MERGE_SHARE: i64 = 10;
 
 /// Counts a prune in `state`, so a run can tell when another process has
 /// pruned since it built its views.
