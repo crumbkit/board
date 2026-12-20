@@ -189,14 +189,16 @@ echo "$says"
      `/usr/bin/jq -r '.cases[]?.id' '<folder>/suite.json'`. When that prints
      nothing, the suite lists no cases.
    - Read the tracked cases with the `tracked` block: each case of {{suite}},
-     and the open task that a result of one of its runs names in `task`. Each
-     line is `[case, task]`. When it prints `refused board::query::timeout`,
-     run it again, up to three times; stop on any other refusal.
-   - A `null` case is one that the suite no longer lists. Only step 9 uses
-     its task.
-   - When the suite lists no cases, the block writes each run of characters
-     other than letters, digits, `/`, `.`, `_` and `-` in a case as one `-`.
-     Compare a case in the output with a tracked case in that form.
+     and the open task that a result of one of its runs names in `task`. The
+     block gives each pair a number, and keeps the task's path in
+     `<folder>/tracked.jsonl`. Never read that file: the blocks of steps 5, 7,
+     8 and 9 read it by number. When the block prints
+     `refused board::query::timeout`, run it again, up to three times; stop
+     on any other refusal.
+   - When the suite lists cases, each line is `[number, case]`. A `null`
+     case is one that the suite no longer lists. Only step 9 uses its task.
+   - When the suite lists no cases, each line is `[number]`, and step 5 says
+     how to match it with the output.
    - When the block's last line says that it left out tracked tasks, repeat
      that line at the end of the run. Never look for their paths.
 
@@ -214,17 +216,24 @@ WHERE run.logical >= '{{suite}}/runs/' AND run.logical < '{{suite}}/runs0'
 GROUP BY task.logical
 ORDER BY 1
 " > "${folder:?}/tracked.json" 2> /dev/null
-/usr/bin/jq -r --slurpfile suite "${folder:?}/suite.json" '
-  ([$suite[0].cases[]?.id]) as $listed
-  | if .data == null then "refused \(.code)" else
-      (.data[] | select(.[0] != null) | .[0] as $task
+if /usr/bin/jq -e '.data' "${folder:?}/tracked.json" > /dev/null 2>&1; then
+  /usr/bin/jq -c --slurpfile suite "${folder:?}/suite.json" '
+    ([$suite[0].cases[]?.id]) as $listed
+    | [.data[] | select(.[0] != null) | .[0] as $task
         | [.[1] | fromjson | .[] | tostring] as $cases
         | (if $listed == [] then [$cases[] | gsub("[^A-Za-z0-9/._-]+"; "-")] | unique
            else [$listed[] | select(. as $id | $cases | index($id))] end)
-        | if . == [] then [null, $task] else .[] | [., $task] end | tojson),
-      ([.data[] | select(.[0] == null)] | length | select(. > 0)
-        | "tracked tasks left out because of their paths: \(.)")
-    end' "${folder:?}/tracked.json"
+        | if . == [] then {task: $task, case: null} else .[] | {task: $task, case: .} end]
+    | to_entries[] | {n: (.key + 1), task: .value.task, case: .value.case}
+  ' "${folder:?}/tracked.json" > "${folder:?}/tracked.jsonl"
+  /usr/bin/jq -c --slurpfile suite "${folder:?}/suite.json" '
+    if [$suite[0].cases[]?] == [] then [.n] else [.n, .case] end
+  ' "${folder:?}/tracked.jsonl"
+  /usr/bin/jq -r '[.data[] | select(.[0] == null)] | length | select(. > 0)
+    | "tracked tasks left out because of their paths: \(.)"' "${folder:?}/tracked.json"
+else
+  /usr/bin/jq -r '"refused \(.code)"' "${folder:?}/tracked.json" 2> /dev/null || echo refused
+fi
 ```
 
 4. Run the suite. When the runner is `command`, run the block below in
@@ -247,13 +256,28 @@ ORDER BY 1
    - When the suite lists `cases`, give one result for every listed case,
      passes included. A case you cannot judge from the output gets outcome
      `skipped` and a note that says why.
-   - When the suite lists no cases, give a result for each failed or erred
-     case, and one for each tracked case: `pass` when the output shows it
-     passed, and `skipped` with a note when the output does not name it. Name
-     the case as the output does, or as the tracked case when it does not.
+   - When the suite lists no cases, write each case that the output names,
+     one to a line, to `<folder>/found.txt` with your file tool, then run
+     the `matched` block. For each tracked number it prints the line of
+     `found.txt` that names the same case, or `not in found.txt`. Give a
+     result for each failed or erred case, and one for each tracked number:
+     `pass` when the output shows that its case passed, and `skipped` with a
+     note when its case is not in `found.txt`. Name the case as the output
+     does, or as `tracked <number>` when the output does not name it.
    - A `fail`, `error` or `skipped` result has a `note` that says what
      failed, in one or two sentences. Never copy a secret into a note.
-   - A result for a tracked case names the case's task in `task`.
+   - A result for a tracked case has `task` `tracked <number>`, such as
+     `tracked 3`. The `resolve` block of step 7 puts the task's path there.
+
+```sh matched
+folder='<folder>'
+/usr/bin/jq -r --rawfile found "${folder:?}/found.txt" '
+  [$found | split("\n")[] | gsub("[^A-Za-z0-9/._-]+"; "-")] as $names
+  | .case as $case | ($names | index($case)) as $line
+  | "tracked \(.n): " + if $line == null then "not in found.txt" else "line \($line + 1) of found.txt" end
+' "${folder:?}/tracked.jsonl"
+```
+
 6. For each `fail` or `error` result whose case no open task tracks, open a
    task.
    - Its path is `/tasks/<suite name>-<case>-<run id>.md`. `<suite name>`
@@ -285,8 +309,10 @@ refs: ["<suite path>", "<run path>"]
 
 7. Write the run and every new task in one batch, so that either all of them
    are written or none. Write one JSON line per write to
-   `<folder>/results.jsonl` with your file tool, then run
-   `board -C '{{board}}' put --batch < '<folder>/results.jsonl'`:
+   `<folder>/results.jsonl` with your file tool. Then run the `resolve`
+   block, which writes `<folder>/batch.jsonl` with the path of each tracked
+   task in place of `tracked <number>`, and prints `ready`. Then run
+   `board -C '{{board}}' put --batch < '<folder>/batch.jsonl'`:
    - the run: `{"path": "{{suite}}/runs/<run id>", "expect": "none", "record": <run>}`;
    - each task: `{"path": "<task path>", "expect": "none", "text": "<task text>"}`.
 
@@ -304,20 +330,54 @@ refs: ["<suite path>", "<run path>"]
    hint names `task` or `runner`, the board's copy of the runs schema is
    older than the loop; say that `board -C '{{board}}' plugin enable runs`
    fixes it.
-8. For each tracked task whose case has outcome `pass` in this run, close it
-   with `board -C '{{board}}' tasks done --path '<task>'`.
-9. When the suite lists `cases`, then for each tracked task whose case is
-   `null`, add this run to its refs with
-   `board -C '{{board}}' tasks ref --path '<task>' --add '{{suite}}/runs/<run id>'`,
-   then drop it with `board -C '{{board}}' tasks drop --path '<task>'`. Dropped
-   says the case went away; done says it was fixed. A suite that lists no
-   `cases` never drops a task here; its tracked cases have results from
-   step 5.
+
+```sh resolve
+folder='<folder>'
+/usr/bin/jq -c --slurpfile tracked "${folder:?}/tracked.jsonl" '
+  (reduce $tracked[] as $t ({}; .["tracked \($t.n)"] = $t)) as $by
+  | if (.record.results | type) == "array" then .record.results |= map(
+      (if (.task | type) == "string" and $by[.task] then .task = $by[.task].task else . end)
+      | (if (.case | type) == "string" and $by[.case] then .case = $by[.case].case else . end))
+    else . end
+' "${folder:?}/results.jsonl" > "${folder:?}/batch.jsonl" && echo ready
+```
+
+8. For each tracked number whose case has outcome `pass` in this run, run
+   the `close` block with `<n>` as that number.
+
+```sh close
+folder='<folder>'
+n='<n>'
+task="$(/usr/bin/jq -r --argjson n "$n" 'select(.n == $n) | .task' "${folder:?}/tracked.jsonl" 2> /dev/null)"
+if [ -z "$task" ]; then echo "no tracked task $n"
+elif board -C '{{board}}' tasks done --path "$task" > /dev/null 2>&1; then echo "closed tracked $n"
+else echo "tracked $n could not be closed"; fi
+```
+
+9. When the suite lists `cases`, then for each tracked number whose case is
+   `null`, run the `drop` block with `<n>` as that number and `<run id>` as
+   this run's id. It adds this run to the task's refs, then drops the task.
+   Dropped says the case went away; done says it was fixed. A suite that
+   lists no `cases` never drops a task here; its tracked cases have results
+   from step 5.
+
+```sh drop
+folder='<folder>'
+n='<n>'
+task="$(/usr/bin/jq -r --argjson n "$n" 'select(.n == $n) | .task' "${folder:?}/tracked.jsonl" 2> /dev/null)"
+if [ -z "$task" ]; then echo "no tracked task $n"
+elif ! board -C '{{board}}' tasks ref --path "$task" --add '{{suite}}/runs/<run id>' > /dev/null 2>&1
+then echo "tracked $n could not take this run in its refs, so it stays open"
+elif board -C '{{board}}' tasks drop --path "$task" > /dev/null 2>&1; then echo "dropped tracked $n"
+else echo "tracked $n could not be dropped"; fi
+```
+
 10. Leave every other tracked task open, including one whose case was
-    `skipped` or has no result in this run. When `tasks done` or
-    `tasks drop` refuses, leave the task as it is; the next run tries again.
-    When `tasks ref` refuses, such as for an older `tasks/task/v2` task,
-    do not drop the task; leave it open, and name it in the last line.
+    `skipped` or has no result in this run. When the `close` or `drop`
+    block says that a task could not be closed or dropped, leave it as it
+    is; the next run tries again. When it says that a task could not take
+    this run in its refs, such as an older `tasks/task/v2` task, name its
+    number in the last line.
 11. When `git -C '{{board}}' remote` prints a remote, run
     `board -C '{{board}}' sync`. When it fails, the run and the tasks stay
     committed in the board, and the next sync pushes them.
@@ -330,8 +390,9 @@ case "$folder" in */weekly-suite.??????) ;; *) folder= ;; esac
 if [ -d "$folder" ] && [ ! -L "$folder" ] && [ -O "$folder" ] &&
   [ "$(cat "${folder:?}/made-by-weekly-suite" 2> /dev/null)" = "$folder" ]
 then
-  for file in suite.json standard.md tracked.json results.jsonl command.txt \
-    suite.txt standard.txt message.txt made-by-weekly-suite
+  for file in suite.json standard.md tracked.json tracked.jsonl found.txt \
+    results.jsonl batch.jsonl command.txt suite.txt standard.txt message.txt \
+    made-by-weekly-suite
   do rm -f "${folder:?}/${file:?}"; done
   if rmdir "${folder:?}" 2> /dev/null
   then echo deleted; else echo 'kept, because it holds other files'; fi
