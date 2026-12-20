@@ -381,10 +381,11 @@ fn the_skill_prints_a_hidden_character_as_its_code_and_refuses_it_in_a_command()
 #[test]
 fn the_skill_prints_a_byte_that_is_not_utf_8_as_its_code_and_the_rest_of_the_suite() {
     let schedule = Schedule::by_command();
-    let suite = b"{\"method\": \"\xff\xe2\x80\xae\", \"runner\": \"command\", \"command\": \"ls\"}";
+    let suite =
+        b"{\"method\": \"\xff \xe2\x80\xae\", \"runner\": \"command\", \"command\": \"ls\"}";
     (schedule.board.board).write(SUITE_FILE, Item::Bytes(suite));
     for (shell, out) in shown(&schedule) {
-        let part = r#"{"method": "\xFF\u{202e}", "runner": "command", "command": "ls"}"#;
+        let part = r#"{"method": "\xFF \u{202e}", "runner": "command", "command": "ls"}"#;
         assert!(out.contains(part), "{shell}: {out}");
     }
 }
