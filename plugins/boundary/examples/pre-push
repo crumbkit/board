@@ -328,6 +328,12 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     plain "$@" > "$into.bytes" || return 1
     tr '\000' '?' < "$into.bytes" > "$into"
   }
+  # Refuses the push when the hook cannot tell which files of a diff are
+  # binary, as below.
+  unsorted() {
+    echo "pre-push: the hook could not tell which files of a pushed commit are binary, so the push to $to was not checked and is refused" >&2
+    exit 1
+  }
   #
   # The tracking refs that hold what the push target already has, written
   # to $text.known as `^<ref>` lines for --stdin: the refs of each remote
@@ -619,7 +625,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # --cc shows the lines a merge adds that neither parent has; a line of
     # a merge's combined diff carries one column of + or space per parent.
     # --text shows files git or the repository's attributes call binary,
-    # and --root a root commit's diff whatever log.showRoot says.
+    # so that an attribute cannot hide a text file, and --root a root
+    # commit's diff whatever log.showRoot says.
     # --no-renames shows a rename as a deletion and an addition, so the
     # new path is read from its +++ line, and the diff --git and diff --cc
     # headers hold the path of a new file that adds no line, such as an
@@ -628,9 +635,80 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # submodule.<name>.ignore setting would otherwise hide, since that
     # setting wins over diff.ignoreSubmodules.
     read_into "$text.diff" log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" || exit 1
-    # In C, grep reads bytes: in a UTF-8 locale some greps drop a line
-    # that starts with a byte that is not UTF-8.
-    LC_ALL=C grep -aE '^([ +]*[+]|diff --git |diff --cc )' "$text.diff" >> "$text"
+    # The hook decides which files are binary from their own bytes, not
+    # from git's attributes. The added lines of a file such as an image are
+    # random bytes, which a text pattern can match by chance, so a file
+    # whose added lines hold more than 16 control bytes, which make up more
+    # than 1 in 32 of their bytes, and whose bytes that are not valid UTF-8
+    # make up more than 1 in 8, is binary: each of its added lines that
+    # holds a control byte is left out, and its other added lines and its
+    # `diff --git`, `diff --cc` and `+++` lines, which name its path, are
+    # still read. A control byte is NUL or another byte below a space other
+    # than tab, newline, vertical tab, form feed, carriage return and
+    # escape, or DEL. A byte is valid UTF-8 when it is below 0x80 or lies
+    # in a sequence of a lead byte and the number of continuation bytes the
+    # lead calls for; the hook checks that shape and not the rarer limits
+    # on overlong forms and surrogates. Random bytes hold about one control
+    # byte in ten, and about two bytes in five of them are not valid UTF-8,
+    # so about 1 in 800 random bytes lies on a line with no control byte
+    # and is still read. So only bytes that are not valid UTF-8 can make a
+    # file binary, and a text file in UTF-8 is read in full whatever its
+    # control bytes: a list that `find -print0` writes, in any language, an
+    # export with SOH between its fields, a FIX log, or a saved man page
+    # with backspaces for bold. A text file with a few stray bytes stays
+    # text too. A text file in an older encoding, such as Latin-1 or
+    # Shift JIS, with control bytes on many lines can count as binary.
+    # Text on a line with a control byte in a binary file is not read, and
+    # most text inside a binary file lies on such a line: a SQLite
+    # database's rows, an image's EXIF fields, a record file padded with
+    # NULs, a compiled program's strings, a PDF's info dictionary and the
+    # file names in a zip archive.
+    #
+    # $text.kinds holds a line for each line of the diff, with a `c` for
+    # each control byte, an `x` for every other byte below 0x80, and for a
+    # byte at or above 0x80 a `t` for a continuation byte (0x80-0xBF), a
+    # `2`, `3` or `4` for a lead byte that starts a sequence of that many
+    # bytes, and a `b` for a byte no valid sequence holds. The awk reads
+    # it, removes each whole sequence (`2t`, `3tt`, `4ttt`) from a line,
+    # and counts what is left of `t`, `2`, `3`, `4` and `b` as the line's
+    # bytes that are not valid UTF-8. It then reads the diff twice: once
+    # to count each file's added bytes, control bytes and bytes that are
+    # not valid UTF-8, and once to print its lines. A file's added lines
+    # are those after its first `@@` line that start with `+` in some
+    # column. Every tool here runs in C, so each reads bytes, whatever the
+    # bytes are, and macOS and GNU `tr` both read `[t*64]` as 64 `t`s.
+    # Each step writes a file of its own and is checked, and the awk exits
+    # non-zero unless it read $text.kinds and the diff twice, each with the
+    # same number of lines: a step that fails or stops early would
+    # otherwise leave the diff unread and let the push through.
+    LC_ALL=C tr -c '\000-\010\016-\032\034-\037\177\200-\377\n' x < "$text.diff.bytes" > "$text.marks" || unsorted
+    LC_ALL=C tr '\000-\010\016-\032\034-\037\177' c < "$text.marks" > "$text.controls" || unsorted
+    # shellcheck disable=SC2020 # Each [<byte>*<n>] is n copies of the byte.
+    LC_ALL=C tr '\200-\277\300\301\302-\337\340-\357\360-\364\365-\377' '[t*64][b*2][2*30][3*16][4*5][b*11]' < "$text.controls" > "$text.kinds" || unsorted
+    LC_ALL=C awk '
+      FNR == 1 { pass++; file = 0; hunks = 0 }
+      pass == 1 {
+        lines = FNR
+        if ((odd = gsub(/c/, "c")) > 0) controls_at[FNR] = odd
+        gsub(/2t|3tt|4ttt/, "")
+        if ((bad = gsub(/[t234b]/, "")) > 0) invalid_at[FNR] = bad
+        next
+      }
+      /^diff --(git|cc) / { file++; hunks = 0 }
+      /^@@/ { hunks = 1 }
+      { added = hunks && /^[ +]*[+]/ }
+      pass == 2 {
+        if (added) {
+          size[file] += length($0)
+          controls[file] += controls_at[FNR]
+          invalid[file] += invalid_at[FNR]
+        }
+        next
+      }
+      added && controls_at[FNR] && controls[file] > 16 && controls[file] * 32 > size[file] && invalid[file] * 8 > size[file] { next }
+      /^([ +]*[+]|diff --git |diff --cc )/ { print }
+      END { if (NR > 0 && (pass != 3 || NR != 3 * lines)) exit 2 }
+    ' "$text.kinds" "$text.diff" "$text.diff" >> "$text" || unsorted
   done < "$refs"
   if [ -s "$text" ]; then
     # Each commit is read twice, so most of its lines appear twice. The
