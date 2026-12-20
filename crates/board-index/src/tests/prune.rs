@@ -350,19 +350,43 @@ fn a_prune_that_deletes_few_body_bytes_leaves_bodies_fts_unmerged_and_counts_the
     assert!(leaves(&index) > before, "the delete marks wait for a merge");
 }
 
+/// The pages of the fixture's index once a prune has deleted what nothing
+/// reaches, before it merges or gives pages back: the size the prune
+/// compares the unmerged bytes against.
+fn pages_after_the_prunes_deletes() -> i64 {
+    let (index, _) = filled_with(memory(), true);
+    let writer = index.write().unwrap();
+    writer
+        .connection()
+        .execute_batch(crate::schema::KEPT)
+        .unwrap();
+    for statement in crate::schema::PRUNE {
+        writer.connection().execute(statement, []).unwrap();
+    }
+    writer
+        .connection()
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .unwrap()
+}
+
 /// Fills an index whose earlier prunes left `earlier` bytes of deleted
-/// bodies unmerged, where `earlier` is the file's merge threshold less
-/// `short`, prunes it, and returns it with the bytes this prune deleted and
-/// the `bodies_fts` leaf pages before the prune. A prune's deletes leave the
-/// page count as it was, so the threshold it compares against is the one
-/// read here.
+/// bodies unmerged, where `earlier` is the least total that reaches the
+/// merge threshold less `short`, prunes it, and returns it with `earlier`
+/// and the `bodies_fts` leaf pages before the prune. The threshold is read
+/// from the size the prune compares against, so it holds for any page
+/// count, and the fixture is checked to give that size every time it is
+/// built.
 fn pruned_short_of_the_merge(short: i64) -> (Index, i64, i64) {
+    let after = pages_after_the_prunes_deletes();
+    assert_eq!(after, pages_after_the_prunes_deletes(), "a fixed fixture");
     let (index, _) = filled_with(memory(), true);
     let size: i64 = index
         .connection
         .query_row("PRAGMA page_size", [], |row| row.get(0))
         .unwrap();
-    let earlier = pages(&index) * size / 10 - short;
+    let share = crate::schema::MERGE_SHARE;
+    let reaches = (after * size + share - 1) / share;
+    let earlier = reaches - short;
     index
         .connection
         .execute(
