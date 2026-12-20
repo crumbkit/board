@@ -384,13 +384,14 @@ fn a_stopped_run_syncs_its_task_and_says_when_the_sync_failed() {
     for (shell, out, err) in schedule.run(&script) {
         assert!(!out.contains("sync failed"), "{shell}: {out}{err}");
     }
+    let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"]);
     let names = git(&[
         "--git-dir",
         bare,
         "ls-tree",
         "-r",
         "--name-only",
-        "HEAD",
+        branch.trim(),
         "tasks/",
     ]);
     assert!(names.contains("app-tests-not-agreed-"), "{names}");
