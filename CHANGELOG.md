@@ -23,7 +23,7 @@
   refuses the push.
 - `board search` finds a word of three or more characters faster when at
   most a quarter of the board's records and texts hold it: on a board of
-  66,000 entries `board search perf` took 230 ms in place of 315 ms. A new
+  66,000 entries `board search perf` took 218 ms in place of 297 ms. A new
   trigram index of record bodies, `bodies_fts`, keeps only the entries that
   may hold such a word before any body is read. Results and their order are
   the same. `bodies` gains an `id` column. The index format is 39, so each
