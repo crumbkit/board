@@ -117,8 +117,9 @@ fi
 Stop without writing a prompt in each of these cases:
 
 - The block printed a `Refused` line. For a character, say: "The command
-  holds `\u{202e}` on line 1. Change the suite so the command holds plain
-  characters, then run this skill again." Give the code and the line that
+  contains a character other than a printable letter, digit, punctuation mark
+  or line break: `\u{202e}` on line 1. Change the suite so that the command
+  contains only those characters, then run this skill again." Give the code and the line that
   the block printed. For three backticks, say that the prompt cannot hold
   that line.
 - The runner is neither `command` nor `apply-standard`, the runner is
@@ -128,25 +129,25 @@ Stop without writing a prompt in each of these cases:
   digits, spaces, `/`, `.`, `_` and `-`, or the path of a folder holds a
   single quote or a line break.
 - The prompt's `checkout` block, filled in, prints `the board itself`. Say:
-  "The checkout is the board that holds the suite, so a sync can change the
-  scripts that the command starts. Use a separate clone or worktree that you
-  update yourself."
+  "This checkout contains the board that holds the suite, so a sync can
+  change the scripts that the command starts. Use a separate clone or
+  worktree that you update yourself."
 
 Then say this to the person, with the block's output in place of the
 example's:
 
-> Read all of this. A weekly run on this machine will act on it with nobody watching.
+> Read the full text below before you agree. A weekly run on this machine will act on it without anyone watching.
 >
 > Folder: /Users/you/Code/app
 > Runner: command
 > Command:
 >   1  cargo test
 >
-> The whole suite follows. A character that could be hidden or misread is shown as its code, such as \u{202e}.
+> The full suite appears below. If a character could be hidden or misread, the text shows its code, such as \u{202e}.
 > …
 >
-> The prompt will hold this command and a fingerprint (SHA-256) of the suite. If anybody changes the suite, the run stops and opens a task.
-> You agree to the text of the command. A script that it starts can change whenever you update the folder.
+> The prompt will contain this command and a SHA-256 fingerprint of the suite. If anyone changes the suite, the run stops and opens a task.
+> You are agreeing to the text of the command. A script that the command starts can change when you update the folder.
 >
 > Do you agree?
 

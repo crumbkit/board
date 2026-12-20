@@ -100,15 +100,15 @@ else
   sed -e "s/<machine>/$machine/g" -e "s/<today>/$(date -u +%Y-%m-%d)/" <<'TASK' |
 ---
 $type: "tasks/task/v3"
-title: "The weekly run of {{suite}} stopped: the suite is not what was agreed on <machine>"
+title: "The weekly run of {{suite}} stopped on <machine>: the suite is not what the person agreed to"
 status: "open"
 context: ["{{suite}}"]
 reviewed: "<today>"
 ---
 
-An unattended run of {{suite}} stopped on <machine>, because the suite or its standard differs from what a person read and agreed to there. Nothing was run, and no result was recorded.
+On <machine>, an unattended run of {{suite}} stopped, because the suite or its standard differs from what a person read and agreed to. The run started nothing and recorded no result.
 
-On <machine>, see who changed the suite with `board log {{suite}}`. If the change is right, ask the suite-loop skill to update the schedule for {{suite}}, read the suite and agree. The skill then closes this task.
+On <machine>, use `board log {{suite}}` to see who changed the suite. If the change is right, ask the suite-loop skill to update the schedule for {{suite}}, then read the suite and agree to it. The skill then closes this task.
 TASK
     board -C '{{board}}' put "$task"
 fi

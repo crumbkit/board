@@ -108,11 +108,15 @@ impl Schedule {
     fn run(&self, script: &str) -> Vec<(&'static str, String, String)> {
         let binary = PathBuf::from(super::super::super::help::binary());
         let path = format!("{}:/usr/bin:/bin", binary.parent().unwrap().display());
+        // On macOS `mktemp -d` ignores TMPDIR, so the block's own call is
+        // given a template, which puts its folder where the fixture deletes it.
+        let script =
+            format!("mktemp() {{ command mktemp \"$@\" \"$TMPDIR/tmp.XXXXXX\"; }}\n{script}");
         let mut ran = Vec::new();
         for (shell, options) in SHELLS {
             let started = std::process::Command::new(shell)
                 .args(options)
-                .args(["-c", script])
+                .args(["-c", &script])
                 .env_clear()
                 .env("PATH", &path)
                 .env("HOME", self.scratch.path())
@@ -250,8 +254,9 @@ fn a_stopped_run_opens_one_task_of_fixed_text_and_opens_it_again_once_it_is_done
     let path = format!("tasks/{}", tasks[0]);
     let task = schedule.board.read(&path);
     for part in [
-        "title: \"The weekly run of /suites/app-tests stopped: the suite is not what was agreed on ",
-        "Nothing was run, and no result was recorded.",
+        "title: \"The weekly run of /suites/app-tests stopped on ",
+        ": the suite is not what the person agreed to\"\n",
+        "The run started nothing and recorded no result.",
         "`board log /suites/app-tests`",
     ] {
         assert!(task.contains(part), "no {part:?} in {task}");
