@@ -75,5 +75,7 @@ its `code` (`board::rm::referenced_softly`), the removed `path`, the
   batch, with `board::put::stale` on that line.
 - A removal line through a mount is refused, except that check, which is
   made in the mounted board. A batch through a mount removes nothing.
-- Writes and removals share one commit. Its message counts each kind, such
-  as `board put --batch (1 records, 1 removals)`.
+- Writes and removals share one commit. Its message names the path of a
+  batch's only change, such as `board put --batch (removes /tasks/a)`, and
+  otherwise counts its records by type, its files and its removals, such as
+  `board put --batch (1 tasks/task/v3, 1 removals)`.

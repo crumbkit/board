@@ -415,7 +415,10 @@ fn a_batch_of_a_schema_records_and_files_through_a_mount_commits_once_there_and_
     let scenario = mounting(&library, commit);
     let report = put_batch(&scenario, &shared()).unwrap();
     let head = library.head().unwrap();
-    assert_eq!(head.message, "board put --batch (2 records, 1 files)");
+    assert_eq!(
+        head.message,
+        "board put --batch (1 lr/note/v1, 1 other records, 1 files)"
+    );
     assert_eq!(head.parents, [commit]);
     assert_eq!(
         head.files[".board/types/lr/note/v1.schema.json"],
@@ -450,6 +453,40 @@ fn a_batch_of_a_schema_records_and_files_through_a_mount_commits_once_there_and_
     put_batch(&scenario, &shared()).unwrap();
     assert_eq!(library.head().unwrap().id, head.id);
     assert_eq!(pinned(&scenario), head.id.to_string());
+}
+
+#[test]
+fn a_batch_of_one_record_through_a_mount_names_its_path_in_each_board_s_commit() {
+    let (library, commit) = library();
+    let scenario = mounting(&library, commit);
+    scenario
+        .write(
+            ".board/board.json",
+            Item::File(r#"{"$type": "board/config/v1"}"#),
+        )
+        .identified();
+    put_batch(
+        &scenario,
+        &batch_line("/vendor/tasks/a", "record", &task("")),
+    )
+    .unwrap();
+    assert_eq!(
+        library.head().unwrap().message,
+        "board put --batch /tasks/a"
+    );
+    assert_eq!(
+        scenario.head().unwrap().message,
+        "board put --batch /vendor/tasks/a"
+    );
+    let two = batch_line("/vendor/tasks/b", "record", &task(""))
+        + &batch_line("/vendor/tasks/c", "record", &task(""));
+    put_batch(&scenario, &two).unwrap();
+    for board in [&library, &scenario] {
+        assert_eq!(
+            board.head().unwrap().message,
+            "board put --batch (2 lr/task/v1)"
+        );
+    }
 }
 
 #[test]

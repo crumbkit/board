@@ -186,7 +186,7 @@ fn a_batch_writes_and_removes_in_one_commit() {
     let report = batch(&scenario, &(write + &removal("/tasks/a"))).unwrap();
     let head = scenario.head().unwrap();
     assert_eq!(report.commit, Some(head.id));
-    assert_eq!(head.message, "board put --batch (1 records, 1 removals)");
+    assert_eq!(head.message, "board put --batch (1 lr/task/v1, 1 removals)");
     assert_eq!(head.files.keys().collect::<Vec<_>>(), ["tasks/b.json"]);
     assert_eq!(report.removed[0].path, path("/tasks/a"));
 }
