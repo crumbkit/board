@@ -63,6 +63,11 @@ clap = { version = "4.6.7", default-features = false, features = ["derive", "err
 # slots. Without default features it brings no date library: it is given wall
 # times through board-model, which owns jiff.
 croner = { version = "5.0.1", default-features = false, features = ["std"] }
+# The snapshot's per-entry maps and sets, such as the facts of 50,000
+# entries a run, hash with foldhash in place of SipHash. Their keys are the
+# board's own paths and blob ids, and no output is printed in their order.
+# hashbrown already brings this version in.
+foldhash = "0.2.0"
 # Record and board ids draw from the system's random source. gix already
 # brings this version in.
 getrandom = "0.3.4"
@@ -73,6 +78,11 @@ gix = { version = "0.90.0", default-features = false, features = ["excludes", "m
 jiff = "0.2.37"
 jsonschema = { version = "0.58.5", default-features = false }
 jsonschema-regex = "0.58.5"
+# The board binary's global allocator. A snapshot allocates and frees a value
+# for each of its 50,000 rows, which mimalloc does faster than the system
+# allocator. Without default features it builds only its C sources and
+# brings no async runtime (STANDARDS.md 18).
+mimalloc = { version = "0.1", default-features = false }
 # A Markdown link names a path percent-encoded, as a URL does. gix already
 # brings this crate in.
 percent-encoding = "2.3.2"

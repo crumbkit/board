@@ -4,14 +4,14 @@
 //! validated again only against a schema blob it has not met.
 //! A refresh that finds nothing changed writes nothing.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use board_index::{
     BlobFact, Decided, Index, IndexError, RefFact, Resolved, StoredFacts, ValidationFact, Writer,
 };
 use board_model::{
-    Canonical, Classified, Code, Content, MAX_RECORD_BYTES, ObjectId, Reading, RecordType, Role,
-    Source, Text, Types, canonical_json,
+    BlobSet, Canonical, Classified, Code, Content, FastMap, FastState, MAX_RECORD_BYTES, ObjectId,
+    Reading, RecordType, Role, Source, Text, Types, canonical_json,
 };
 use board_tree::{Entry, GitError, Listings, Reader, Repository, latest};
 use board_validate::Schema;
@@ -94,12 +94,13 @@ pub(crate) struct Indexed {
     pub(crate) validation: Option<ValidationFact>,
 }
 
+/// What the index holds about each entry of one source, by physical path.
+pub(crate) type Facts = FastMap<String, Indexed>;
+
 /// The blobs whose facts in `sources` say they hold no pointer
 /// ([`board_model::holds_no_pointer`]), so resolution need not read them.
-pub(crate) fn plain<'f>(
-    sources: impl IntoIterator<Item = &'f HashMap<String, Indexed>>,
-) -> HashSet<ObjectId> {
-    let facts = sources.into_iter().flat_map(HashMap::values);
+pub(crate) fn plain<'f>(sources: impl IntoIterator<Item = &'f Facts>) -> BlobSet {
+    let facts = sources.into_iter().flat_map(Facts::values);
     facts
         .filter(|indexed| {
             let BlobFact { kind, code, .. } = &indexed.fact;
@@ -111,7 +112,7 @@ pub(crate) fn plain<'f>(
 
 /// The blobs whose `stored` facts say they hold no pointer, so a walk need
 /// not read them to learn whether they hide a directory.
-fn plain_stored(stored: &StoredFacts) -> HashSet<ObjectId> {
+fn plain_stored(stored: &StoredFacts) -> BlobSet {
     stored
         .iter()
         .filter(|((_, reading), fact)| {
@@ -130,7 +131,7 @@ pub(crate) struct Refresh {
     /// The fact for each entry that has one, by physical path, without
     /// its validation, which [`validated`] adds. An entry that changed
     /// after the walk or could not be read has none.
-    pub(crate) facts: HashMap<String, Indexed>,
+    pub(crate) facts: Facts,
     /// What the refresh learnt from the blobs it read in full, for
     /// [`validated`].
     pub(crate) kept: Kept,
@@ -479,8 +480,8 @@ pub(crate) fn facts(
     entries: &[Entry],
     work: &mut Refreshed,
     kept: &mut Kept,
-) -> Result<HashMap<String, Indexed>, RefreshError> {
-    let mut facts: HashMap<String, Indexed> = HashMap::with_capacity(entries.len());
+) -> Result<Facts, RefreshError> {
+    let mut facts = Facts::with_capacity_and_hasher(entries.len(), FastState::default());
     let indexed = |blob, reading, fact| Indexed {
         blob,
         reading,
@@ -542,7 +543,7 @@ pub(crate) fn validated(
     writer: &Writer,
     repository: &Repository,
     source: &Source,
-    facts: &mut HashMap<String, Indexed>,
+    facts: &mut Facts,
     mut kept: Kept,
     work: &mut Refreshed,
 ) -> Result<(), RefreshError> {
@@ -577,7 +578,7 @@ impl<'r> Validating<'r> {
     pub(crate) fn validate(
         &mut self,
         writer: &Writer,
-        facts: &mut HashMap<String, Indexed>,
+        facts: &mut Facts,
         which: &dyn Fn(&str) -> bool,
         validated: &mut usize,
     ) -> Result<(), RefreshError> {
@@ -612,7 +613,7 @@ fn validate_all(
     writer: &Writer,
     reader: &mut Reader<'_>,
     source: &Source,
-    facts: &mut HashMap<String, Indexed>,
+    facts: &mut Facts,
     (kept, which): (&mut Kept, &dyn Fn(&str) -> bool),
     validated: &mut usize,
 ) -> Result<(), RefreshError> {
@@ -674,7 +675,7 @@ pub(crate) fn schema_type(record: &Indexed) -> Option<&RecordType> {
 }
 
 /// The blob of the usable schema at `path`.
-pub(crate) fn schema_of(facts: &HashMap<String, Indexed>, path: &str) -> Option<ObjectId> {
+pub(crate) fn schema_of(facts: &Facts, path: &str) -> Option<ObjectId> {
     facts
         .get(path)
         .filter(|schema| schema.reading.role == Role::Schema && schema.fact.code.is_none())

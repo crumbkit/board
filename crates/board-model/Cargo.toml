@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+foldhash.workspace = true
 jiff.workspace = true
 percent-encoding.workspace = true
 pulldown-cmark.workspace = true

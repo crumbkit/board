@@ -57,7 +57,7 @@ fn a_failed_read_marks_the_decision_unkeepable_and_a_later_read_that_succeeds_do
     let board = open(&scenario);
     let index = Index::open(None, board.repository().path()).unwrap();
     let writer = index.write().unwrap();
-    let facts = std::collections::HashMap::new();
+    let facts = Facts::default();
     let decide = Decide {
         board: &board,
         writer: &writer,

@@ -634,7 +634,7 @@ fn a_pointer_the_index_does_not_hold_is_read_as_the_pointer_type_and_a_record_as
     let board = open(&scenario);
     let index = Index::open(None, board.repository().path()).unwrap();
     let writer = index.write().unwrap();
-    let facts = std::collections::HashMap::new();
+    let facts = Facts::default();
     let decide = Decide {
         board: &board,
         writer: &writer,
@@ -672,7 +672,7 @@ fn a_record_whose_validation_the_index_lacks_cannot_be_checked_and_one_it_holds_
     let board = open(&scenario);
     let index = Index::open(None, board.repository().path()).unwrap();
     let writer = index.write().unwrap();
-    let facts = std::collections::HashMap::new();
+    let facts = Facts::default();
     let decide = Decide {
         board: &board,
         writer: &writer,

@@ -1,7 +1,6 @@
 //! Handing the files a walk reads in full to the walking thread while the
 //! other threads hash, with a bounded number held between them.
 
-use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -71,7 +70,7 @@ fn a_walk_keeps_every_file_and_holds_no_more_unkept_than_its_bound_and_one_per_t
                 (
                     &mut |_, _| None,
                     &crate::Directories::new(),
-                    &HashSet::new(),
+                    &board_model::BlobSet::default(),
                 ),
                 &|path, _| {
                     let now = held.fetch_add(1, Ordering::SeqCst) + 1;
@@ -106,7 +105,7 @@ fn a_keep_that_fails_ends_the_walk_with_its_error_and_each_thread_stops_at_its_n
             (
                 &mut |_, _| None,
                 &crate::Directories::new(),
-                &HashSet::new(),
+                &board_model::BlobSet::default(),
             ),
             &|_, _| {
                 prepared.fetch_add(1, Ordering::SeqCst);
@@ -133,7 +132,7 @@ fn a_keep_that_panics_ends_the_walk_with_its_panic() {
             (
                 &mut |_, _| None,
                 &crate::Directories::new(),
-                &HashSet::new(),
+                &board_model::BlobSet::default(),
             ),
             &|_, _| {},
             &mut |()| -> Result<(), Failed> { panic!("keep panics") },
@@ -151,7 +150,7 @@ fn a_thread_that_panics_while_preparing_ends_the_walk_with_its_panic_while_the_o
             (
                 &mut |_, _| None,
                 &crate::Directories::new(),
-                &HashSet::new(),
+                &board_model::BlobSet::default(),
             ),
             &|path, _| assert_ne!(path, "r7.json", "preparing panics"),
             &mut |()| Ok::<(), Failed>(()),
@@ -176,7 +175,7 @@ fn a_keep_that_fails_on_a_record_read_while_listing_is_not_called_again() {
             (
                 &mut |_, _| None,
                 &crate::Directories::new(),
-                &HashSet::new(),
+                &board_model::BlobSet::default(),
             ),
             &|path, _| path.to_owned(),
             &mut |path| {
@@ -204,7 +203,7 @@ fn a_keep_that_takes_a_record_read_while_listing_is_called_for_every_file() {
                 (
                     &mut |_, _| None,
                     &crate::Directories::new(),
-                    &HashSet::new(),
+                    &board_model::BlobSet::default(),
                 ),
                 &|path, _| path.to_owned(),
                 &mut |path| {
@@ -226,7 +225,7 @@ fn a_keep_that_takes_a_record_read_while_listing_is_called_for_every_file() {
 fn walked_knowing(
     repository: &Repository,
     stored: &[Entry],
-    plain: &HashSet<ObjectId>,
+    plain: &board_model::BlobSet,
 ) -> (Vec<Entry>, usize) {
     let before = repository.files_opened();
     let known = &mut |path: &str, _: &_| {
@@ -257,17 +256,17 @@ fn a_walk_given_plain_blobs_reads_no_record_beside_its_directory_that_is_one_and
         .write("u.json", Item::File(r#"{"u": 1}"#))
         .write("u/y.json", Item::File("{}"));
     let repository = scenario.open();
-    let (stored, _) = walked_knowing(&repository, &[], &HashSet::new());
+    let (stored, _) = walked_knowing(&repository, &[], &board_model::BlobSet::default());
     let blob_of = |path: &str| {
         let entry = stored.iter().find(|entry| entry.path == path);
         entry.and_then(|entry| entry.blob).unwrap()
     };
-    let (unknowing, read) = walked_knowing(&repository, &stored, &HashSet::new());
+    let (unknowing, read) = walked_knowing(&repository, &stored, &board_model::BlobSet::default());
     assert_eq!(
         read, 3,
         "a walk without the set reads each record beside its directory"
     );
-    let plain = HashSet::from([blob_of("a.json")]);
+    let plain = board_model::BlobSet::from_iter([blob_of("a.json")]);
     let (knowing, read) = walked_knowing(&repository, &stored, &plain);
     assert_eq!(read, 2, "the pointer and the unknown blob are still read");
     assert_eq!(knowing, unknowing);

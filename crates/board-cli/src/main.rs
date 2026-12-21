@@ -22,6 +22,12 @@ mod tests;
 
 use std::process::ExitCode;
 
+/// A snapshot allocates and frees a value for each row of the working tree,
+/// about 50,000 a run, and mimalloc does that faster than the system
+/// allocator.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     // The guard writes the run's line, if `ended` has not, when main returns
     // (docs/architecture/usage-log.md).

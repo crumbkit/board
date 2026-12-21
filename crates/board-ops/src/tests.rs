@@ -132,7 +132,7 @@ fn restage(board: &Board, cache: &std::path::Path, path: &str, change: impl Fn(&
             (
                 known,
                 &board_tree::Directories::new(),
-                &std::collections::HashSet::new(),
+                &board_model::BlobSet::default(),
             ),
             &|_, _| {},
             &mut |()| Ok::<(), board_tree::GitError>(()),

@@ -2,11 +2,11 @@
 //! (docs/architecture/paths.md, Logical paths). Pure decisions over one
 //! directory, given what a record beside a directory holds.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use board_model::{Code, LogicalPath, ObjectId, Pointer, PointerError};
+use board_model::{BlobSet, Code, LogicalPath, ObjectId, Pointer, PointerError};
 
 use crate::git::Decoded;
 use crate::symlink::Chains;
@@ -101,7 +101,7 @@ pub(crate) fn classify<'a, D, E>(
 pub(crate) struct Pointers<'p> {
     parsed: HashMap<ObjectId, Parsed>,
     /// Blobs known to hold no pointer, which are not read.
-    plain: Option<&'p HashSet<ObjectId>>,
+    plain: Option<&'p BlobSet>,
     /// Each mounted commit entered, by its repository's path and the commit.
     pub(crate) entered: HashMap<(PathBuf, ObjectId), (Decoded, Chains<ObjectId>)>,
     /// How many files were read to learn what they hold as a pointer.
@@ -116,7 +116,7 @@ pub(crate) type Parsed = Result<Option<Pointer>, Arc<PointerError>>;
 impl<'p> Pointers<'p> {
     /// These pointers, taking each blob in `plain` to hold none without
     /// reading it.
-    pub(crate) fn knowing(self, plain: &'p HashSet<ObjectId>) -> Self {
+    pub(crate) fn knowing(self, plain: &'p BlobSet) -> Self {
         Self {
             plain: Some(plain),
             ..self
