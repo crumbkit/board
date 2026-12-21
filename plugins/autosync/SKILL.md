@@ -17,6 +17,9 @@ description: 'Keeps each board the owner listed in step with its remote on an in
    nothing. Never print the secret.
 4. The task is titled `Board sync stopped for the <name> board on
    <machine>`. It closes itself after the next clean round on that machine.
+5. When no task explains it, read the launchd agent's log,
+   `~/.local/state/board/autosync/autosync.log`, with the log before it in
+   `autosync.log.1`. It holds each round's report and errors.
 
 ## Add a board
 
@@ -29,7 +32,8 @@ description: 'Keeps each board the owner listed in step with its remote on an in
   does not list. Tell the owner the URL.
 - `autosync::board::nested`, `autosync::board::missing`,
   `autosync::board::invalid`: the record or its path is not a checkout of
-  its own. Tell the owner.
+  its own. A board inside another checkout syncs only when that checkout's
+  `.gitignore` ignores its folder and tracks nothing there. Tell the owner.
 - `autosync::scan::found`: the scan flagged commits. The only way through
   is a fingerprint the owner adds to
   `~/.config/board/autosync/gitleaksignore`; a `gitleaks:allow` comment

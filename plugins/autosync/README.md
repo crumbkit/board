@@ -48,17 +48,28 @@ personal board:
   failed on this machine, the outcome and path of its open task.
 - `install`: writes `~/Library/LaunchAgents/board.autosync.plist` with
   `plutil` and bootstraps it. It runs `board --personal call autosync.run`
-  through `/usr/bin/env` every 300 seconds, or `--interval`, 60 to 3,600,
-  and at load, with the `PATH` and `HOME` `install` ran with, and sends its
-  output to /dev/null. A loaded agent is booted out first, so when the
+  through `/bin/sh -c` every 300 seconds, or `--interval`, 60 to 3,600,
+  and at load, with the `PATH` and `HOME` `install` ran with. Each round's
+  output and errors are appended to
+  `~/.local/state/board/autosync/autosync.log`, made under `umask 077` so
+  only the owner can read it. A log past 1 MiB is moved to
+  `autosync.log.1` before the round, replacing the older one, so the two
+  files hold at most about 2 MiB. The log holds each round's report and
+  stays on the Mac. When the log cannot be made, moved or written, the
+  round still runs and its output goes to /dev/null. A loaded agent is booted out first, so when the
   bootstrap fails no agent is loaded and the new plist stays; run `install`
   again. `--dry-run` prints the plist.
 - `uninstall`: boots the agent out and deletes its plist.
 
 ## One board's round
 
-1. The path must be the top of its own checkout, not inside another
-   (`autosync::board::nested`).
+1. The path must be the top of its own checkout (`autosync::board::nested`).
+   When the nearest checkout above it holds it, that checkout must ignore
+   its folder, so `git check-ignore` matches `<folder>/`, and track nothing
+   under it, no file and no submodule, so `git ls-files` prints nothing. Any
+   other answer, a git error or an exit code autosync does not expect is
+   refused as `nested`. Add the folder to the outer checkout's
+   `.gitignore` to let the board sync.
 2. Every push URL of the remote its branch follows, as git gives it with
    `pushInsteadOf` applied, must equal an entry of `origins` once scheme,
    user, `.git` and trailing slash are dropped (`autosync::origin::not_allowed`).

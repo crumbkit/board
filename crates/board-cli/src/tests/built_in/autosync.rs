@@ -409,6 +409,227 @@ fn a_board_inside_another_checkout_is_refused_as_nested_and_its_twin_at_the_top_
     assert!(mac.round().0);
 }
 
+/// The git on the PATH the tests run with, which a stub `git` hands every
+/// command it does not fail.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test finds the git a stub hands its commands to, as a person's shell would"
+)]
+fn real_git() -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    (std::env::split_paths(&path))
+        .map(|directory| directory.join("git"))
+        .find(|program| program.is_file())
+        .expect("these tests run the real git")
+}
+
+/// An outer board and an inner board cloned into the outer board's folder
+/// `inner`, each with its own remote, both added to the Mac.
+struct Nest {
+    mac: Mac,
+    outer: Shared,
+    inner_remote: Scenario,
+    inner: PathBuf,
+}
+
+impl Nest {
+    /// The outer board, with `.gitignore` committed holding `ignore`, and the
+    /// inner board cloned into its folder `inner`.
+    fn new(ignore: &str) -> Self {
+        Self::named(ignore, "inner")
+    }
+
+    /// [`Nest::new`] with the inner board cloned into the folder `folder`.
+    fn named(ignore: &str, folder: &str) -> Self {
+        let mac = Mac::new();
+        let outer = Shared::new();
+        outer.commit(&[(".gitignore", ignore)]);
+        let inner_remote = Scenario::new();
+        inner_remote.identified().accepting_pushes();
+        inner_remote.commit(&[(".board/board.json", CONFIG)]);
+        git(
+            outer.clone.workdir(),
+            &["clone", "--quiet", &inner_remote.path(), folder],
+        );
+        let inner = outer.clone.workdir().join(folder);
+        git(&inner, &["config", "user.name", "Board Test"]);
+        git(&inner, &["config", "user.email", "board@example.com"]);
+        mac.add("outer", &outer, &[&outer.origin()]);
+        let path = inner.display().to_string();
+        let origin = inner_remote.path();
+        let arguments = [
+            "autosync", "add", "--name", "inner", "--path", &path, "--origin", &origin,
+        ];
+        let (code, report) = mac.run(&arguments);
+        assert_eq!(code, 0, "{report}");
+        Self {
+            mac,
+            outer,
+            inner_remote,
+            inner,
+        }
+    }
+
+    /// Commits `file` in the inner board.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the owner writes a file in the inner board outside Board"
+    )]
+    fn commit_inside(&self, file: &str) -> String {
+        std::fs::write(self.inner.join(file), "{}").unwrap();
+        git(&self.inner, &["add", file]);
+        git(&self.inner, &["commit", "--quiet", "-m", "inner"]);
+        git(&self.inner, &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+
+    /// Records `mode` and `object` at `path` in the outer board's index and
+    /// commits it, as `git add` of a file or a submodule would.
+    fn track_in_outer(&self, mode: &str, object: &str, path: &str) {
+        let outer = self.outer.clone.workdir();
+        let info = format!("{mode},{object},{path}");
+        git(outer, &["update-index", "--add", "--cacheinfo", &info]);
+        git(outer, &["commit", "--quiet", "-m", "track"]);
+    }
+
+    /// Puts a `git` first on the plugin's PATH that exits `code` when its
+    /// command is `command`, and hands every other command to the real git.
+    fn failing_git(&self, command: &str, code: u8) {
+        let script = format!(
+            "#!/bin/sh\nfor word; do [ \"$word\" = {command} ] && exit {code}; done\nexec '{}' \"$@\"\n",
+            real_git().display()
+        );
+        self.mac.bin.write("git", Item::Executable(&script));
+    }
+}
+
+#[test]
+fn a_board_its_outer_checkout_ignores_syncs_to_its_own_remote_and_the_outer_remote_gets_none_of_it()
+{
+    let nest = Nest::new("inner/\n");
+    let pushed = nest.commit_inside("a.json");
+    let (ok, boards) = nest.mac.round();
+    assert!(ok, "{boards:?}");
+    assert_eq!(boards["inner"]["outcome"], "synced", "{boards:?}");
+    assert_eq!(boards["outer"]["outcome"], "synced", "{boards:?}");
+    assert_eq!(nest.inner_remote.head().unwrap().id.to_string(), pushed);
+    let outer_files = nest.outer.remote.head().unwrap().files;
+    assert!(
+        !outer_files.keys().any(|path| path.starts_with("inner")),
+        "{:?}",
+        outer_files.keys()
+    );
+}
+
+#[test]
+fn a_board_its_outer_checkout_does_not_ignore_is_refused_as_nested_and_the_outer_board_syncs() {
+    let nest = Nest::new("other/\n");
+    nest.commit_inside("a.json");
+    let before = nest.inner_remote.head().unwrap().id;
+    let (ok, boards) = nest.mac.round();
+    assert!(!ok);
+    assert_eq!(boards["inner"]["code"], "autosync::board::nested");
+    let message = boards["inner"]["message"].as_str().unwrap();
+    assert!(message.contains(".gitignore"), "{message}");
+    assert_eq!(boards["outer"]["outcome"], "synced", "{boards:?}");
+    assert_eq!(nest.inner_remote.head().unwrap().id, before);
+}
+
+#[test]
+fn a_folder_named_with_pathspec_magic_that_the_outer_checkout_does_not_ignore_is_refused_as_nested()
+{
+    // Read as a pathspec, `:(top)b/` is `b/`, which the outer checkout
+    // ignores; the folder itself is not ignored.
+    let nest = Nest::named("b/\n", ":(top)b");
+    nest.commit_inside("a.json");
+    let before = nest.inner_remote.head().unwrap().id;
+    let (ok, boards) = nest.mac.round();
+    assert!(!ok);
+    assert_eq!(
+        boards["inner"]["code"], "autosync::board::nested",
+        "{boards:?}"
+    );
+    assert_eq!(boards["outer"]["outcome"], "synced", "{boards:?}");
+    assert_eq!(nest.inner_remote.head().unwrap().id, before);
+}
+
+#[test]
+fn a_file_the_outer_checkout_tracks_under_the_ignored_folder_refuses_the_board_as_nested() {
+    let nest = Nest::new("inner/\n");
+    let outer = nest.outer.clone.workdir();
+    let blob = git(outer, &["hash-object", "-w", ".gitignore"]);
+    // The file is on disk with the bytes the outer checkout tracks, so the
+    // outer checkout stays clean.
+    std::fs::copy(outer.join(".gitignore"), nest.inner.join("tracked.json")).unwrap();
+    nest.track_in_outer("100644", blob.trim(), "inner/tracked.json");
+    nest.commit_inside("a.json");
+    let (ok, boards) = nest.mac.round();
+    assert!(!ok);
+    assert_eq!(boards["inner"]["code"], "autosync::board::nested");
+    assert_eq!(boards["outer"]["outcome"], "synced", "{boards:?}");
+}
+
+#[test]
+fn a_submodule_at_the_ignored_folder_refuses_the_board_as_nested() {
+    let nest = Nest::new("inner/\n");
+    let head = nest.commit_inside("a.json");
+    nest.track_in_outer("160000", &head, "inner");
+    let (ok, boards) = nest.mac.round();
+    assert!(!ok);
+    assert_eq!(boards["inner"]["code"], "autosync::board::nested");
+    assert_eq!(boards["outer"]["outcome"], "synced", "{boards:?}");
+}
+
+#[test]
+fn a_board_outside_the_work_tree_its_parent_s_checkout_names_is_refused_as_nested() {
+    // The parent directory's repository names another directory as its work
+    // tree, so the board's path does not lie under the outer checkout.
+    let mac = Mac::new();
+    let shared = Shared::new();
+    let parent = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let parent_path = parent.path();
+    git(parent_path, &["init", "--quiet"]);
+    let worktree = elsewhere.path().display().to_string();
+    git(parent_path, &["config", "core.worktree", &worktree]);
+    let board = parent_path.join("board");
+    let remote = shared.remote.path();
+    git(parent_path, &["clone", "--quiet", &remote, "board"]);
+    let path = board.display().to_string();
+    let arguments = [
+        "autosync", "add", "--name", "team", "--path", &path, "--origin", &remote,
+    ];
+    assert_eq!(mac.run(&arguments).0, 0);
+    let (_, boards) = mac.round();
+    assert_eq!(
+        boards["team"]["code"], "autosync::board::nested",
+        "{boards:?}"
+    );
+}
+
+#[test]
+fn a_git_error_or_an_unexpected_exit_while_checking_the_outer_checkout_refuses_the_board_as_nested()
+{
+    for (command, code) in [
+        ("check-ignore", 128),
+        ("check-ignore", 2),
+        ("ls-files", 128),
+        ("ls-files", 1),
+    ] {
+        let nest = Nest::new("inner/\n");
+        nest.failing_git(command, code);
+        nest.commit_inside("a.json");
+        let before = nest.inner_remote.head().unwrap().id;
+        let (ok, boards) = nest.mac.round();
+        assert!(!ok, "{command} {code}");
+        assert_eq!(
+            boards["inner"]["code"], "autosync::board::nested",
+            "{command} {code}: {boards:?}"
+        );
+        assert_eq!(boards["outer"]["outcome"], "synced", "{command} {code}");
+        assert_eq!(nest.inner_remote.head().unwrap().id, before);
+    }
+}
+
 #[test]
 fn a_missing_directory_is_refused_as_missing_and_does_not_stop_the_next_board() {
     let mac = Mac::new();
@@ -621,15 +842,18 @@ fn install_writes_a_plist_that_runs_the_board_on_path_and_uninstall_removes_it()
     assert_eq!(dry["plist"], plist.display().to_string());
     assert_eq!(dry["loaded"], false);
     let written: Value = serde_json::from_str(dry["text"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        written["ProgramArguments"],
-        json!([
-            "/usr/bin/env",
-            "board",
-            "--personal",
-            "call",
-            "autosync.run"
-        ])
+    let arguments = written["ProgramArguments"].as_array().unwrap();
+    assert_eq!(arguments.len(), 3, "{arguments:?}");
+    assert_eq!(arguments[..2], [json!("/bin/sh"), json!("-c")]);
+    let script = arguments[2].as_str().unwrap();
+    assert!(script.starts_with("umask 077;"), "{script}");
+    assert!(
+        script.contains("exec board --personal call autosync.run >> \"$log\" 2>&1;"),
+        "{script}"
+    );
+    assert!(
+        script.ends_with("exec board --personal call autosync.run > /dev/null 2>&1"),
+        "{script}"
     );
     assert_eq!(written["StartInterval"], 300);
     assert_eq!(written["EnvironmentVariables"]["PATH"], mac.path());
@@ -647,4 +871,142 @@ fn install_writes_a_plist_that_runs_the_board_on_path_and_uninstall_removes_it()
     assert_eq!(code, 0, "{removed}");
     assert!(!plist.exists());
     assert_eq!(mac.logged("launchctl").len(), 3);
+}
+
+/// The plist's `/bin/sh -c` script, as `install --dry-run` prints it.
+fn log_script() -> String {
+    let mac = Mac::new();
+    let plutil = "#!/bin/sh\nif [ \"$4\" = - ]; then cat; else cat > \"$4\"; fi\n";
+    mac.bin.write("plutil", Item::Executable(plutil));
+    let (code, dry) = mac.run(&["autosync", "install", "--dry-run"]);
+    assert_eq!(code, 0, "{dry}");
+    let written: Value =
+        serde_json::from_str(dry["data"]["output"]["text"].as_str().unwrap()).unwrap();
+    written["ProgramArguments"][2].as_str().unwrap().to_owned()
+}
+
+/// Runs `script` as launchd would, with `home` as HOME and a stub `board`
+/// first on PATH that prints `said` to stdout and to stderr and appends it
+/// to `ran.log` in `bin`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test runs the plist's script as launchd would"
+)]
+fn run_logged(script: &str, home: &Path, bin: &Scenario, said: &str) {
+    let ran_log = bin.workdir().join("ran.log");
+    let board = format!(
+        "#!/bin/sh\necho '{said}' >> '{}'\necho '{said} out' \"$@\"\necho '{said} err' >&2\n",
+        ran_log.display()
+    );
+    bin.write("board", Item::Executable(&board));
+    let path = format!("{}:/usr/bin:/bin", bin.workdir().display());
+    let ran = std::process::Command::new("/bin/sh")
+        .args(["-c", script])
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+}
+
+#[test]
+fn the_agent_s_script_appends_each_run_to_a_log_only_the_owner_can_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let script = log_script();
+    let home = Scenario::new();
+    let bin = Scenario::new();
+    run_logged(&script, home.workdir(), &bin, "first");
+    run_logged(&script, home.workdir(), &bin, "second");
+    let directory = home.workdir().join(".local/state/board/autosync");
+    let log = directory.join("autosync.log");
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "first out --personal call autosync.run\nfirst err\n\
+         second out --personal call autosync.run\nsecond err\n"
+    );
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&log), 0o600);
+    for made in [
+        ".local",
+        ".local/state",
+        ".local/state/board",
+        ".local/state/board/autosync",
+    ] {
+        assert_eq!(mode(&home.workdir().join(made)), 0o700, "{made}");
+    }
+    assert!(!directory.join("autosync.log.1").exists());
+}
+
+#[test]
+fn the_agent_s_script_moves_a_log_past_one_mebibyte_aside_and_starts_a_new_one() {
+    let script = log_script();
+    let home = Scenario::new();
+    let bin = Scenario::new();
+    let at_limit = "x".repeat(1024 * 1024);
+    let log = ".local/state/board/autosync/autosync.log";
+    home.write(log, Item::File(&at_limit));
+    home.write(&format!("{log}.1"), Item::File("older\n"));
+    run_logged(&script, home.workdir(), &bin, "first");
+    let read = |path: &str| std::fs::read_to_string(home.workdir().join(path)).unwrap();
+    // A log of exactly 1 MiB is not past it, so the run appends.
+    let appended = read(log);
+    assert!(appended.starts_with(&at_limit));
+    assert!(
+        appended.ends_with("first err\n"),
+        "{}",
+        &appended[at_limit.len()..]
+    );
+    assert_eq!(read(&format!("{log}.1")), "older\n");
+    run_logged(&script, home.workdir(), &bin, "second");
+    assert_eq!(read(&format!("{log}.1")), appended);
+    assert_eq!(
+        read(log),
+        "second out --personal call autosync.run\nsecond err\n"
+    );
+}
+
+#[test]
+fn the_agent_s_script_still_runs_the_round_when_the_log_cannot_be_made_written_or_moved() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let chmod = |path: &Path, mode: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let script = log_script();
+    let folder = ".local/state/board/autosync";
+    let log = ".local/state/board/autosync/autosync.log";
+    let past_limit = "x".repeat(1024 * 1024 + 1);
+    for case in [
+        "a home autosync cannot write",
+        "a log folder path that is a file",
+        "a log autosync cannot write",
+        "a log past 1 MiB in a folder autosync cannot write",
+    ] {
+        let home = Scenario::new();
+        let bin = Scenario::new();
+        let locked = match case {
+            "a home autosync cannot write" => home.workdir().to_path_buf(),
+            "a log folder path that is a file" => {
+                home.write(folder, Item::File("not a folder\n"));
+                home.workdir().to_path_buf()
+            }
+            "a log autosync cannot write" => {
+                home.write(log, Item::File("older\n"));
+                home.workdir().join(log)
+            }
+            _ => {
+                home.write(log, Item::File(&past_limit));
+                home.workdir().join(folder)
+            }
+        };
+        let mode = if locked.is_file() { 0o400 } else { 0o500 };
+        if case != "a log folder path that is a file" {
+            chmod(&locked, mode);
+        }
+        run_logged(&script, home.workdir(), &bin, "ran");
+        let ran = std::fs::read_to_string(bin.workdir().join("ran.log")).unwrap_or_default();
+        // The temporary directories are removed only once they are writable.
+        chmod(&locked, 0o700);
+        assert_eq!(ran, "ran\n", "{case}");
+    }
 }

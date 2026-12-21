@@ -315,7 +315,7 @@
     },
     {
       "name": "install",
-      "description": "Write and load the launchd agent that runs `board --personal call autosync.run` every 300 seconds, or --interval, and at load. --dry-run prints its plist.",
+      "description": "Write and load the launchd agent that runs `board --personal call autosync.run` every 300 seconds, or --interval, and at load, appending each round's output to ~/.local/state/board/autosync/autosync.log. --dry-run prints its plist.",
       "inputSchema": {
         "type": "object",
         "description": "What `install` takes.",
@@ -428,7 +428,7 @@
       "program": "/bin/sh",
       "args": [
         "-c",
-        "cd -- \"$1\" 2> /dev/null || exit 3; pwd -P; git rev-parse --show-toplevel 2> /dev/null || echo; if git -C .. rev-parse --show-toplevel > /dev/null 2>&1; then echo inside; else echo alone; fi",
+        "cd -- \"$1\" 2> /dev/null || exit 3; here=$(pwd -P) || exit 4; printf '%s\\n' \"$here\"; git rev-parse --show-toplevel 2> /dev/null || echo; outer=$(git -C .. rev-parse --show-toplevel 2> /dev/null) || { echo alone; exit 0; }; case $here in \"$outer\"/?*) inner=${here#\"$outer\"/} ;; *) echo inside; exit 0 ;; esac; git -C \"$outer\" check-ignore -q -- \"./$inner/\" 2> /dev/null || { echo inside; exit 0; }; tracked=$(git --literal-pathspecs -C \"$outer\" ls-files -- \"./$inner\" 2> /dev/null) || { echo inside; exit 0; }; if [ -z \"$tracked\" ]; then echo ignored; else echo inside; fi",
         "sh",
         {
           "name": "directory",

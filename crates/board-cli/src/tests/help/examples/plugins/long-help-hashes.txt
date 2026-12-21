@@ -6,7 +6,7 @@ artifacts.agree 6172e4204d0bd150
 autosync.add 5d23d8b61026d37a
 autosync.run 6f8268a41964a999
 autosync.status 5b1f967ef9adc3bd
-autosync.install d066364101d25582
+autosync.install be1185d611794996
 autosync.uninstall e5edb7b88b876487
 boundary.check 38eb76f6ceef9c68
 evals.about 9163a6df0dba34f1
