@@ -13,8 +13,9 @@
 - The launchd agent that `autosync.install` writes appends each round's
   output and errors to `~/.local/state/board/autosync/autosync.log`, made
   under `umask 077` so only the owner can read it. A log past 1 MiB is
-  moved to `autosync.log.1` before the next round. Run `autosync.install`
-  again to get the logging agent.
+  moved to `autosync.log.1` before the next round. When the log cannot be
+  made, moved or written, the round still runs and its output goes to
+  /dev/null. Run `autosync.install` again to get the logging agent.
 - A `review/report/v1` can say what became of earlier findings: a finding
   may have an `id` and may name the earlier finding it `repeats`, and
   `closes` lists the earlier findings the reviewer judged fixed. All three

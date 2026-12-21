@@ -14,14 +14,17 @@ INTERVAL = 300
 # read, it makes the log directory, moves the log to `autosync.log.1` once
 # it is past 1 MiB, replacing the older one, and appends the round's output
 # and errors to the log. The log holds each round's report, at most about
-# 2 MiB across the two files.
+# 2 MiB across the two files. The round runs even when the log cannot be
+# made, moved or written: its output then goes to /dev/null, and each
+# failing board still has its task in the board.
 SCRIPT = " ".join([
     "umask 077;",
     "dir=\"$HOME/.local/state/board/autosync\";",
-    "mkdir -p -- \"$dir\" || exit 1;",
     "log=\"$dir/autosync.log\";",
-    "if [ -f \"$log\" ] && [ \"$(wc -c < \"$log\" | tr -d ' ')\" -gt 1048576 ]; then mv -f -- \"$log\" \"$log.1\" || exit 1; fi;",
-    "exec board --personal call autosync.run >> \"$log\" 2>&1",
+    "mkdir -p -- \"$dir\" 2> /dev/null;",
+    "if [ -f \"$log\" ] && [ \"$(wc -c 2> /dev/null < \"$log\" | tr -d ' ')\" -gt 1048576 ] 2> /dev/null; then mv -f -- \"$log\" \"$log.1\" 2> /dev/null; fi;",
+    "if (: >> \"$log\") 2> /dev/null; then exec board --personal call autosync.run >> \"$log\" 2>&1; fi;",
+    "exec board --personal call autosync.run > /dev/null 2>&1",
 ])
 
 def plist_path(home):

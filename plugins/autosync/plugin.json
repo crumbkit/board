@@ -428,7 +428,7 @@
       "program": "/bin/sh",
       "args": [
         "-c",
-        "cd -- \"$1\" 2> /dev/null || exit 3; here=$(pwd -P) || exit 4; printf '%s\\n' \"$here\"; git rev-parse --show-toplevel 2> /dev/null || echo; outer=$(git -C .. rev-parse --show-toplevel 2> /dev/null) || { echo alone; exit 0; }; case $here in \"$outer\"/?*) inner=${here#\"$outer\"/} ;; *) echo inside; exit 0 ;; esac; git -C \"$outer\" check-ignore -q -- \"$inner/\" 2> /dev/null || { echo inside; exit 0; }; tracked=$(git --literal-pathspecs -C \"$outer\" ls-files -- \"$inner\" 2> /dev/null) || { echo inside; exit 0; }; if [ -z \"$tracked\" ]; then echo ignored; else echo inside; fi",
+        "cd -- \"$1\" 2> /dev/null || exit 3; here=$(pwd -P) || exit 4; printf '%s\\n' \"$here\"; git rev-parse --show-toplevel 2> /dev/null || echo; outer=$(git -C .. rev-parse --show-toplevel 2> /dev/null) || { echo alone; exit 0; }; case $here in \"$outer\"/?*) inner=${here#\"$outer\"/} ;; *) echo inside; exit 0 ;; esac; git -C \"$outer\" check-ignore -q -- \"./$inner/\" 2> /dev/null || { echo inside; exit 0; }; tracked=$(git --literal-pathspecs -C \"$outer\" ls-files -- \"./$inner\" 2> /dev/null) || { echo inside; exit 0; }; if [ -z \"$tracked\" ]; then echo ignored; else echo inside; fi",
         "sh",
         {
           "name": "directory",

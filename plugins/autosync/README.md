@@ -55,7 +55,8 @@ personal board:
   only the owner can read it. A log past 1 MiB is moved to
   `autosync.log.1` before the round, replacing the older one, so the two
   files hold at most about 2 MiB. The log holds each round's report and
-  stays on the Mac. A loaded agent is booted out first, so when the
+  stays on the Mac. When the log cannot be made, moved or written, the
+  round still runs and its output goes to /dev/null. A loaded agent is booted out first, so when the
   bootstrap fails no agent is loaded and the new plist stays; run `install`
   again. `--dry-run` prints the plist.
 - `uninstall`: boots the agent out and deletes its plist.

@@ -434,8 +434,13 @@ struct Nest {
 
 impl Nest {
     /// The outer board, with `.gitignore` committed holding `ignore`, and the
-    /// inner board cloned into it.
+    /// inner board cloned into its folder `inner`.
     fn new(ignore: &str) -> Self {
+        Self::named(ignore, "inner")
+    }
+
+    /// [`Nest::new`] with the inner board cloned into the folder `folder`.
+    fn named(ignore: &str, folder: &str) -> Self {
         let mac = Mac::new();
         let outer = Shared::new();
         outer.commit(&[(".gitignore", ignore)]);
@@ -444,9 +449,9 @@ impl Nest {
         inner_remote.commit(&[(".board/board.json", CONFIG)]);
         git(
             outer.clone.workdir(),
-            &["clone", "--quiet", &inner_remote.path(), "inner"],
+            &["clone", "--quiet", &inner_remote.path(), folder],
         );
-        let inner = outer.clone.workdir().join("inner");
+        let inner = outer.clone.workdir().join(folder);
         git(&inner, &["config", "user.name", "Board Test"]);
         git(&inner, &["config", "user.email", "board@example.com"]);
         mac.add("outer", &outer, &[&outer.origin()]);
@@ -525,6 +530,24 @@ fn a_board_its_outer_checkout_does_not_ignore_is_refused_as_nested_and_the_outer
     assert_eq!(boards["inner"]["code"], "autosync::board::nested");
     let message = boards["inner"]["message"].as_str().unwrap();
     assert!(message.contains(".gitignore"), "{message}");
+    assert_eq!(boards["outer"]["outcome"], "synced", "{boards:?}");
+    assert_eq!(nest.inner_remote.head().unwrap().id, before);
+}
+
+#[test]
+fn a_folder_named_with_pathspec_magic_that_the_outer_checkout_does_not_ignore_is_refused_as_nested()
+{
+    // Read as a pathspec, `:(top)b/` is `b/`, which the outer checkout
+    // ignores; the folder itself is not ignored.
+    let nest = Nest::named("b/\n", ":(top)b");
+    nest.commit_inside("a.json");
+    let before = nest.inner_remote.head().unwrap().id;
+    let (ok, boards) = nest.mac.round();
+    assert!(!ok);
+    assert_eq!(
+        boards["inner"]["code"], "autosync::board::nested",
+        "{boards:?}"
+    );
     assert_eq!(boards["outer"]["outcome"], "synced", "{boards:?}");
     assert_eq!(nest.inner_remote.head().unwrap().id, before);
 }
@@ -825,7 +848,11 @@ fn install_writes_a_plist_that_runs_the_board_on_path_and_uninstall_removes_it()
     let script = arguments[2].as_str().unwrap();
     assert!(script.starts_with("umask 077;"), "{script}");
     assert!(
-        script.ends_with("exec board --personal call autosync.run >> \"$log\" 2>&1"),
+        script.contains("exec board --personal call autosync.run >> \"$log\" 2>&1;"),
+        "{script}"
+    );
+    assert!(
+        script.ends_with("exec board --personal call autosync.run > /dev/null 2>&1"),
         "{script}"
     );
     assert_eq!(written["StartInterval"], 300);
@@ -859,13 +886,18 @@ fn log_script() -> String {
 }
 
 /// Runs `script` as launchd would, with `home` as HOME and a stub `board`
-/// first on PATH that prints `said` to stdout and to stderr.
+/// first on PATH that prints `said` to stdout and to stderr and appends it
+/// to `ran.log` in `bin`.
 #[expect(
     clippy::disallowed_methods,
     reason = "the test runs the plist's script as launchd would"
 )]
 fn run_logged(script: &str, home: &Path, bin: &Scenario, said: &str) {
-    let board = format!("#!/bin/sh\necho '{said} out' \"$@\"\necho '{said} err' >&2\n");
+    let ran_log = bin.workdir().join("ran.log");
+    let board = format!(
+        "#!/bin/sh\necho '{said}' >> '{}'\necho '{said} out' \"$@\"\necho '{said} err' >&2\n",
+        ran_log.display()
+    );
     bin.write("board", Item::Executable(&board));
     let path = format!("{}:/usr/bin:/bin", bin.workdir().display());
     let ran = std::process::Command::new("/bin/sh")
@@ -932,4 +964,49 @@ fn the_agent_s_script_moves_a_log_past_one_mebibyte_aside_and_starts_a_new_one()
         read(log),
         "second out --personal call autosync.run\nsecond err\n"
     );
+}
+
+#[test]
+fn the_agent_s_script_still_runs_the_round_when_the_log_cannot_be_made_written_or_moved() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let chmod = |path: &Path, mode: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let script = log_script();
+    let folder = ".local/state/board/autosync";
+    let log = ".local/state/board/autosync/autosync.log";
+    let past_limit = "x".repeat(1024 * 1024 + 1);
+    for case in [
+        "a home autosync cannot write",
+        "a log folder path that is a file",
+        "a log autosync cannot write",
+        "a log past 1 MiB in a folder autosync cannot write",
+    ] {
+        let home = Scenario::new();
+        let bin = Scenario::new();
+        let locked = match case {
+            "a home autosync cannot write" => home.workdir().to_path_buf(),
+            "a log folder path that is a file" => {
+                home.write(folder, Item::File("not a folder\n"));
+                home.workdir().to_path_buf()
+            }
+            "a log autosync cannot write" => {
+                home.write(log, Item::File("older\n"));
+                home.workdir().join(log)
+            }
+            _ => {
+                home.write(log, Item::File(&past_limit));
+                home.workdir().join(folder)
+            }
+        };
+        let mode = if locked.is_file() { 0o400 } else { 0o500 };
+        if case != "a log folder path that is a file" {
+            chmod(&locked, mode);
+        }
+        run_logged(&script, home.workdir(), &bin, "ran");
+        let ran = std::fs::read_to_string(bin.workdir().join("ran.log")).unwrap_or_default();
+        // The temporary directories are removed only once they are writable.
+        chmod(&locked, 0o700);
+        assert_eq!(ran, "ran\n", "{case}");
+    }
 }
