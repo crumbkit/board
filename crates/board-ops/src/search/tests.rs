@@ -1007,10 +1007,11 @@ fn a_word_most_bodies_hold_does_not_narrow_and_a_rare_one_does() {
     let scenario = fixture();
     let board = open(&scenario);
     let (view, _) = board.decided(None).unwrap();
+    let deadline = board_index::Deadline::start(crate::query::TYPED_QUERY_TIME);
     let narrowed = board
-        .narrowed(&view, &statement("the passkey type:task"))
+        .narrowed(&view, &statement("the passkey type:task"), &deadline)
         .unwrap();
     assert_eq!(narrowed.narrowed, ["passkey"]);
-    let plain = board.narrowed(&view, &statement("type:task")).unwrap();
+    let plain = (board.narrowed(&view, &statement("type:task"), &deadline)).unwrap();
     assert_eq!(plain, statement("type:task"));
 }

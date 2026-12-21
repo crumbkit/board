@@ -44,6 +44,55 @@ pub enum Clock {
     Wall,
 }
 
+/// When the statements of one answer started, by both clocks, so they
+/// share one [`Time`]: a statement gets what the earlier ones left. Read it
+/// only on the thread that started it, because the processor time it reads
+/// is that thread's.
+#[derive(Clone, Copy, Debug)]
+pub struct Deadline {
+    time: Time,
+    started: Instant,
+    cpu: Option<Duration>,
+}
+
+impl Deadline {
+    /// A deadline of `time` that starts now.
+    pub fn start(time: Time) -> Self {
+        Self {
+            time,
+            started: Instant::now(),
+            cpu: thread_cpu(),
+        }
+    }
+
+    /// The limits the statements share.
+    pub fn time(&self) -> Time {
+        self.time
+    }
+
+    /// Which limit has passed, if one has: wall-clock time first, so the
+    /// backstop holds whatever the processor clock says.
+    fn passed(&self) -> Option<Clock> {
+        let wall = self.started.elapsed();
+        if wall > self.time.wall {
+            Some(Clock::Wall)
+        } else if spent(self.cpu, thread_cpu(), wall) > self.time.cpu {
+            Some(Clock::Cpu)
+        } else {
+            None
+        }
+    }
+}
+
+/// The processor time spent between the readings `start` and `now`, or
+/// `wall`, the wall-clock time between them, when either reading failed.
+pub(crate) fn spent(start: Option<Duration>, now: Option<Duration>, wall: Duration) -> Duration {
+    match (start, now) {
+        (Some(start), Some(now)) => now.saturating_sub(start),
+        _ => wall,
+    }
+}
+
 /// The value the progress handler stores when it stops a statement past
 /// its processor time, and when past its wall-clock time.
 const STOPPED_BY_CPU: u8 = 1;
@@ -86,13 +135,30 @@ impl View {
         budget: Option<Budget>,
         time: Time,
     ) -> Result<Rows, IndexError> {
+        self.query_within(sql, limit, budget, &Deadline::start(time))
+    }
+
+    /// Runs one statement as [`View::query`] does, but within what is left
+    /// of `deadline`, which other statements may share: it is stopped once
+    /// the statements since `deadline` started have passed either of its
+    /// limits, and the refusal names that whole limit.
+    pub fn query_within(
+        &self,
+        sql: &str,
+        limit: usize,
+        budget: Option<Budget>,
+        deadline: &Deadline,
+    ) -> Result<Rows, IndexError> {
         // Setting a hook needs the connection alone, so hooks are set here,
         // while no statement or transaction borrows it.
         let mut index = self.index.borrow_mut();
         let connection = &mut index.connection;
         connection.pragma_update(None, "query_only", true)?;
-        let timed = Timed::new(time);
-        let watch = Watch::start(time, Arc::clone(&timed.stopped));
+        let timed = Timed::new(deadline.time());
+        let watch = Watch {
+            deadline: *deadline,
+            stopped: Arc::clone(&timed.stopped),
+        };
         connection.progress_handler(STEPS_PER_CHECK, Some(move || watch.passed()))?;
         let before = connection.limit(Limit::SQLITE_LIMIT_LENGTH)?;
         let result = match compile(connection, sql, &timed) {
@@ -201,57 +267,45 @@ impl View {
     }
 }
 
-/// The clocks of one statement, read by its progress handler on the thread
-/// that runs it, and where the handler says which limit stopped it.
+/// A statement's deadline, read by its progress handler on the thread that
+/// runs it, and where the handler says which limit stopped it.
 struct Watch {
-    time: Time,
-    started: Instant,
-    spent: Duration,
+    deadline: Deadline,
     stopped: Arc<AtomicU8>,
 }
 
 impl Watch {
-    fn start(time: Time, stopped: Arc<AtomicU8>) -> Self {
-        Self {
-            time,
-            started: Instant::now(),
-            spent: thread_cpu(),
-            stopped,
-        }
-    }
-
     /// Whether the statement has passed a limit, noting which.
     fn passed(&self) -> bool {
-        let passed = if self.started.elapsed() > self.time.wall {
-            STOPPED_BY_WALL
-        } else if thread_cpu().saturating_sub(self.spent) > self.time.cpu {
-            STOPPED_BY_CPU
-        } else {
-            return false;
+        let stopped = match self.deadline.passed() {
+            Some(Clock::Wall) => STOPPED_BY_WALL,
+            Some(Clock::Cpu) => STOPPED_BY_CPU,
+            None => return false,
         };
-        self.stopped.store(passed, Ordering::Relaxed);
+        self.stopped.store(stopped, Ordering::Relaxed);
         true
     }
 }
 
-/// The processor time the calling thread has spent. `SQLite` calls the
-/// progress handler on the thread that runs the statement, so the
-/// difference between two readings there is what the statement spent.
+/// The processor time the calling thread has spent, or `None` when it
+/// cannot be read. `SQLite` calls the progress handler on the thread that
+/// runs the statement, so the difference between two readings there is
+/// what the statement spent.
 #[cfg(unix)]
-fn thread_cpu() -> Duration {
-    let spent = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
-    Duration::new(
-        u64::try_from(spent.tv_sec).unwrap_or(0),
-        u32::try_from(spent.tv_nsec).unwrap_or(0),
-    )
+fn thread_cpu() -> Option<Duration> {
+    use rustix::time::{ClockId, DynamicClockId, clock_gettime_dynamic};
+    let spent = clock_gettime_dynamic(DynamicClockId::Known(ClockId::ThreadCPUTime)).ok()?;
+    Some(Duration::new(
+        u64::try_from(spent.tv_sec).ok()?,
+        u32::try_from(spent.tv_nsec).ok()?,
+    ))
 }
 
-/// Where there is no clock of a thread's processor time, wall-clock time
-/// since the first reading stands in for it.
+/// Where there is no clock of a thread's processor time, none is read, and
+/// wall-clock time stands in for it.
 #[cfg(not(unix))]
-fn thread_cpu() -> Duration {
-    static FIRST: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    FIRST.get_or_init(Instant::now).elapsed()
+fn thread_cpu() -> Option<Duration> {
+    None
 }
 
 /// A statement's limits, and which of them stopped it.

@@ -78,3 +78,42 @@ fn a_statement_past_its_wall_clock_backstop_is_refused_naming_that_limit() {
         "the query ran longer than 20ms of wall-clock time, its wall-clock limit"
     );
 }
+
+#[test]
+fn a_statement_within_a_shared_deadline_is_charged_for_the_time_before_it_and_refused_naming_the_whole_limit()
+ {
+    let cache = tempfile::tempdir().unwrap();
+    let index = filled(cache.path());
+    // Many times the steps between checks of the clock, and a few
+    // milliseconds of work.
+    let short = "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 20000) \
+                 SELECT count(*) FROM c";
+    let time = Time {
+        cpu: Duration::from_secs(60),
+        wall: Duration::from_millis(150),
+    };
+    let alone = index.query(short, 10, None, time);
+    assert!(alone.is_ok(), "{alone:?}");
+    let deadline = Deadline::start(time);
+    // What an earlier statement of the same answer would have taken.
+    std::thread::sleep(Duration::from_millis(200));
+    let refused = index.query_within(short, 10, None, &deadline).unwrap_err();
+    assert_eq!(refused.code(), Code::QueryTimeout);
+    assert_eq!(
+        refused.to_string(),
+        "the query ran longer than 150ms of wall-clock time, its wall-clock limit"
+    );
+}
+
+#[test]
+fn processor_time_falls_back_to_wall_clock_time_when_either_reading_fails() {
+    use crate::query::spent;
+    let wall = Duration::from_millis(7);
+    let (start, now) = (Duration::from_millis(2), Duration::from_millis(5));
+    assert_eq!(
+        spent(Some(start), Some(now), wall),
+        Duration::from_millis(3)
+    );
+    assert_eq!(spent(None, Some(now), wall), wall);
+    assert_eq!(spent(Some(start), None, wall), wall);
+}

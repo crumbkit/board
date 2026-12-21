@@ -26,7 +26,8 @@
   stopped after 1 second of wall-clock time. On a busy machine, time spent
   waiting for a core or the disk no longer counts, so a common word such as
   `plan` is answered late instead of refused. A 5-second wall-clock limit
-  still bounds how long it waits. The `board::query::timeout` refusal says
+  still bounds how long it waits. A search's statements share both limits,
+  so a search uses 1 second of processor time and waits 5 seconds in all. The `board::query::timeout` refusal says
   which limit was passed, as in "the query used more than 1s of CPU time,
   its CPU limit" or "the query ran longer than 5s of wall-clock time, its
   wall-clock limit". A query a Board command runs for itself keeps its 5

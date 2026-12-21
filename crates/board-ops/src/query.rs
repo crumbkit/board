@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use board_index::{Budget, Fallback, IndexError, Time, View};
+use board_index::{Budget, Deadline, Fallback, IndexError, Time, View};
 use board_model::{Code, Fields, Known, Refusal};
 use serde_json::Value;
 
@@ -25,7 +25,7 @@ pub const MAX_LIMIT: usize = 10_000;
 /// long an agent waits for an answer.
 pub(crate) const TYPED_QUERY_TIME: Time = Time {
     cpu: Duration::from_secs(1),
-    wall: Duration::from_secs(5),
+    wall: INNER_QUERY_TIME.wall,
 };
 /// How long a statement a Board command runs for itself, such as a plugin's
 /// query through the host, may run. It matches the time the board-changes
@@ -113,9 +113,24 @@ impl Board {
         budget: Option<Budget>,
         time: Time,
     ) -> Result<QueryReport, QueryError> {
+        self.run_until(view, memory, sql, limit, budget, &Deadline::start(time))
+    }
+
+    /// Runs `sql` as [`Board::run`] does, but within what is left of
+    /// `deadline`, which the other statements of one answer share.
+    pub(crate) fn run_until(
+        &self,
+        view: &View,
+        memory: Option<Fallback>,
+        sql: &str,
+        limit: usize,
+        budget: Option<Budget>,
+        deadline: &Deadline,
+    ) -> Result<QueryReport, QueryError> {
+        let time = deadline.time();
         let timed = self.timed("query.sql");
         let started = Instant::now();
-        let rows = view.query(sql, limit, budget, time);
+        let rows = view.query_within(sql, limit, budget, deadline);
         let timed_out = matches!(rows, Err(IndexError::Timeout { .. }));
         if slow(time, started.elapsed(), timed_out) {
             self.trace.borrow_mut().add("query.slow", started);
