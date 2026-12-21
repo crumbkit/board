@@ -61,8 +61,10 @@ fi
      Read neither the suite nor the standard, run nothing else and write no
      run. Say in one line that the suite or its standard is not what was
      agreed, or that Board could not read it, and give the lines that the
-     block prints. When Board refuses the task, say that too, with Board's
-     code.
+     block prints, which also say when the task could not be written. A
+     stop changes only the title, status, context, reviewed date and defer
+     date of its task and the two paragraphs at the start of its text, and
+     keeps every other field and every note that a person added.
 
 ```sh stopped
 machine="$(hostname -s | tr -c 'A-Za-z0-9\n' '-')"
@@ -76,7 +78,7 @@ place="$(board -C '{{board}}' --json get "$task" 2> /dev/null |
 if [ -n "$place" ] && [ "$place" != "$task" ]
 then echo "$task is a link to another place, so no task was written"
 else
-  sed -e "s/<machine>/$machine/g" -e "s/<today>/$(date -u +%Y-%m-%d)/" -e "s|<changed>|$changed|" <<'TASK' |
+  fixed="$(sed -e "s/<machine>/$machine/g" -e "s/<today>/$(date -u +%Y-%m-%d)/" -e "s|<changed>|$changed|" <<'TASK'
 ---
 $type: "tasks/task/v3"
 title: "The weekly run of {{suite}} stopped on <machine>: the suite or its standard is not what the person agreed to"
@@ -89,7 +91,19 @@ On <machine>, an unattended run of {{suite}} stopped, because the suite or its s
 
 On <machine>, use `board log {{suite}}` <changed>. If the change is right, ask the suite-loop skill to update the schedule for {{suite}}, then read the suite and agree to it. The skill then closes this task.
 TASK
-    board -C '{{board}}' put "$task"
+)"
+  if board -C '{{board}}' get "$task" 2> /dev/null | fixed="$fixed" perl -0777 -e '
+      my ($head, $body) = "$ENV{fixed}\n" =~ /\A(---\n.*?\n)(---\n.*)\z/s;
+      my ($fields, $text) = (<STDIN> // "") =~ /\A---\n(.*?\n)---\n(.*)\z/s;
+      my ($keep, @kept) = (0);
+      for (split /^/m, $fields // "") {
+        $keep = !/^(\$type|title|status|context|reviewed|defer):/ if /^[^\s#-]/;
+        push @kept, $_ if $keep }
+      my $own = $body =~ s/\A---\n\s*//r =~ s/\s+\z//r;
+      $text = ($text // "") =~ s/\A\s*\Q$own\E//r =~ s/\A\s+|\s+\z//gr;
+      print $head, @kept, $body, length $text ? "\n$text\n" : ""' |
+    board -C '{{board}}' put "$task" > /dev/null 2>&1
+  then echo "wrote $task"; else echo "$task could not be written"; fi
 fi
 [ -z "$(git -C '{{board}}' remote)" ] || board -C '{{board}}' sync > /dev/null 2>&1 ||
   echo 'the sync failed, so other machines do not have the task yet'
@@ -378,9 +392,15 @@ else echo "tracked $n could not be dropped"; fi
     is; the next run tries again. When it says that a task could not take
     this run in its refs, such as an older `tasks/task/v2` task, name its
     number in the last line.
-11. When `git -C '{{board}}' remote` prints a remote, run
-    `board -C '{{board}}' sync`. When it fails, the run and the tasks stay
-    committed in the board, and the next sync pushes them.
+11. Run the `sync` block. It syncs the board when the board has a remote,
+    and prints a line only when the sync failed. Repeat that line at the
+    end of the run.
+
+```sh sync
+[ -z "$(git -C '{{board}}' remote)" ] || board -C '{{board}}' sync > /dev/null 2>&1 ||
+  echo 'the sync failed; the run and the tasks stay committed in the board, and the next sync pushes them'
+```
+
 12. Delete `<folder>` with the block below. It deletes only a folder that the
     `compare` block made. When it prints `kept`, delete nothing yourself.
 
@@ -392,7 +412,7 @@ if [ -d "$folder" ] && [ ! -L "$folder" ] && [ -O "$folder" ] &&
 then
   for file in suite.json standard.md tracked.json tracked.jsonl found.txt \
     results.jsonl batch.jsonl command.txt suite.txt standard.txt message.txt \
-    made-by-weekly-suite
+    refused.txt prompt.md made-by-weekly-suite
   do rm -f "${folder:?}/${file:?}"; done
   if rmdir "${folder:?}" 2> /dev/null
   then echo deleted; else echo 'kept, because it holds other files'; fi
