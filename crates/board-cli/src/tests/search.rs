@@ -198,7 +198,7 @@ fn the_next_page_command_leaves_out_the_default_limit() {
 fn a_search_past_the_time_limit_says_to_narrow_the_search_and_not_its_sql() {
     let timed_out = Refusal::new(
         Code::QueryTimeout,
-        "the query ran longer than 1s",
+        "the query used more than 1s of CPU time, its CPU limit",
         &Fields::default(),
     );
     assert!(timed_out.hint.as_deref().unwrap().contains("WHERE"));
@@ -213,7 +213,10 @@ fn a_search_past_the_time_limit_says_to_narrow_the_search_and_not_its_sql() {
     let hint = refusal.hint.as_deref().unwrap();
     assert!(hint.contains("type:task"), "{hint}");
     assert!(!hint.contains("WHERE"), "{hint}");
-    assert_eq!(refusal.message, "the query ran longer than 1s");
+    assert_eq!(
+        refusal.message,
+        "the query used more than 1s of CPU time, its CPU limit"
+    );
     let other = Refusal::new(Code::QueryInvalid, "near x", &Fields::default());
     assert_eq!(unanswered(other.clone()), other);
 }

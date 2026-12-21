@@ -17,6 +17,7 @@ mod kept;
 mod prune;
 mod resolutions;
 mod texts;
+mod time;
 mod views;
 mod worktree;
 
@@ -748,20 +749,24 @@ fn a_failure_of_the_database_is_the_indexs_and_any_other_is_the_querys() {
         rusqlite::ffi::SQLITE_CANTOPEN,
     ] {
         assert_eq!(
-            crate::query::blame(failure(code), LIMIT).code(),
+            crate::query::blame(failure(code), &crate::query::Timed::new(LIMIT)).code(),
             Code::IndexFailed,
             "{code}"
         );
     }
     for code in [rusqlite::ffi::SQLITE_ERROR, rusqlite::ffi::SQLITE_READONLY] {
         assert_eq!(
-            crate::query::blame(failure(code), LIMIT).code(),
+            crate::query::blame(failure(code), &crate::query::Timed::new(LIMIT)).code(),
             Code::QueryInvalid,
             "{code}"
         );
     }
     assert_eq!(
-        crate::query::blame(rusqlite::Error::MultipleStatement, LIMIT).code(),
+        crate::query::blame(
+            rusqlite::Error::MultipleStatement,
+            &crate::query::Timed::new(LIMIT)
+        )
+        .code(),
         Code::QueryInvalid
     );
 }
@@ -975,7 +980,7 @@ fn a_statement_that_cannot_compile_on_a_broken_index_is_the_index_failing() {
 }
 
 /// The time limit the tests give a query unless a test is about the limit.
-const LIMIT: Duration = Duration::from_secs(1);
+const LIMIT: Time = Time::wall(Duration::from_secs(1));
 
 #[test]
 fn a_statement_past_a_short_limit_is_stopped_naming_it_and_the_same_statement_under_a_longer_limit_returns_its_rows()
@@ -987,12 +992,15 @@ fn a_statement_past_a_short_limit_is_stopped_naming_it_and_the_same_statement_un
     let slow = "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 2000000) \
                 SELECT count(*) FROM c";
     let refused = index
-        .query(slow, 10, None, Duration::from_millis(1))
+        .query(slow, 10, None, Time::wall(Duration::from_millis(1)))
         .unwrap_err();
     assert_eq!(refused.code(), Code::QueryTimeout);
-    assert_eq!(refused.to_string(), "the query ran longer than 1ms");
+    assert_eq!(
+        refused.to_string(),
+        "the query ran longer than 1ms of wall-clock time, its wall-clock limit"
+    );
     let admitted = index
-        .query(slow, 10, None, Duration::from_secs(60))
+        .query(slow, 10, None, Time::wall(Duration::from_secs(60)))
         .unwrap();
     assert_eq!(admitted.rows, [vec![serde_json::json!(2_000_000)]]);
 }

@@ -13,7 +13,7 @@ stops at the value that passes the budget. The report is `rows`, each
 row an array in column order, and a `summary` holding `columns`. SQL that does not parse, would write, or holds more than one statement
 is `board::query::invalid`; ATTACH, DETACH and PRAGMA statements count as
 writes, while table-valued pragma functions such as `pragma_table_info` are
-admitted. A query still running after 1 s is `board::query::timeout`. A query
+admitted. A query that has spent 1 s of its thread's processor time, or is still running after 5 s of wall-clock time, is `board::query::timeout`, and the message says which limit it passed. A query
 sees each fact table filtered to what the current tree reaches, so it answers
 the same warm as cold; `main.<table>` is the whole cache, which keeps facts for
 other branches.

@@ -30,7 +30,7 @@ use board_search::fields::{self, short_type};
 use board_search::{Field, Part, Query, QueryError as SyntaxError, Term};
 use serde_json::Value;
 
-use board_index::View;
+use board_index::{Deadline, View};
 
 use crate::board::Board;
 use crate::query::{QueryError, TYPED_QUERY_TIME, retried};
@@ -135,8 +135,11 @@ impl Board {
     ) -> Result<SearchReport, QueryError> {
         let report = retried(|| {
             let (view, memory) = self.decided(cache)?;
-            let sql = self.narrowed(&view, statement)?.sql(after);
-            self.run(&view, memory, &sql, limit, None)
+            // The count and the page share one deadline, so a search waits
+            // at most its 5 seconds in all.
+            let deadline = Deadline::start(TYPED_QUERY_TIME);
+            let sql = (self.narrowed(&view, statement, &deadline)?).sql(after, Some(limit));
+            self.run_until(&view, memory, &sql, limit, None, &deadline)
         })?;
         let results: Vec<Hit> = report.rows.iter().filter_map(|row| found(row)).collect();
         let next = (report.truncated)
@@ -156,16 +159,18 @@ impl Board {
     /// texts the index keeps. Narrowing by a word most entries hold costs
     /// more than it saves: on a board of 66,000 entries it took
     /// `type:task the` from 84 to 148 ms.
+    /// The count runs within what is left of `deadline`.
     pub(crate) fn narrowed(
         &self,
         view: &View,
         statement: &Statement,
+        deadline: &Deadline,
     ) -> Result<Statement, QueryError> {
         if statement.candidates.is_empty() {
             return Ok(statement.clone());
         }
         let timed = self.timed("search.count");
-        let rows = view.query(&statement.counts(), 1, None, TYPED_QUERY_TIME)?;
+        let rows = view.query_within(&statement.counts(), 1, None, deadline)?;
         drop(timed);
         let counts: Vec<i64> = (rows.rows.iter().flatten())
             .map(|count| count.as_i64().unwrap_or(i64::MAX))
@@ -575,8 +580,10 @@ impl Statement {
     /// [`TITLE_CHARS`], how many ranked words its title and its body or text
     /// hold, and when the working tree last changed it: most title words
     /// first, then most body words, then newest, then by path, starting
-    /// after `after`.
-    pub fn sql(&self, after: Option<&Cursor>) -> String {
+    /// after `after`. With a `page` size, it returns one row past the page,
+    /// which says whether more match, and no more, so `SQLite` keeps only
+    /// that many rows as it sorts.
+    pub fn sql(&self, after: Option<&Cursor>, page: Option<usize>) -> String {
         let hits = |held: &dyn Fn(&str) -> String| {
             if self.ranked.is_empty() {
                 return "0".to_owned();
@@ -610,6 +617,9 @@ SELECT path, type, title, title_hits, body_hits, m FROM s",
             );
         }
         sql.push_str("\nORDER BY title_hits DESC, body_hits DESC, m DESC, path");
+        if let Some(page) = page {
+            let _ = write!(sql, "\nLIMIT {}", page.saturating_add(1));
+        }
         sql
     }
 }

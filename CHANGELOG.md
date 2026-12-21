@@ -21,6 +21,21 @@
   unseen until the call drops its snapshots, as after a write, and
   pointers and mounts are followed as the call first read them. A record
   removed since is looked up again and answered as not found, as before.
+- A statement typed with `board query`, and a `board search`, may now use
+  1 second of the processor time its thread spends, where before it was
+  stopped after 1 second of wall-clock time. On a busy machine, time spent
+  waiting for a core or the disk no longer counts, so a common word such as
+  `plan` is answered late instead of refused. A 5-second wall-clock limit
+  still bounds how long it waits. A search's statements share both limits,
+  so a search uses 1 second of processor time and waits 5 seconds in all. The `board::query::timeout` refusal says
+  which limit was passed, as in "the query used more than 1s of CPU time,
+  its CPU limit" or "the query ran longer than 5s of wall-clock time, its
+  wall-clock limit". A query a Board command runs for itself keeps its 5
+  seconds of wall-clock time.
+- `board search` asks the index for one result past its page and no more,
+  so the index sorts only that many. A search for a word that most entries
+  hold, such as `plan`, takes about 6% less time. Results and their order
+  are unchanged.
 
 ## 0.3.5 (2026-12-21)
 

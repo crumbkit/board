@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use board_index::{Budget, Fallback, IndexError, View};
+use board_index::{Budget, Deadline, Fallback, IndexError, Time, View};
 use board_model::{Code, Fields, Known, Refusal};
 use serde_json::Value;
 
@@ -18,15 +18,21 @@ pub const DEFAULT_LIMIT: usize = 100;
 /// The most rows `query` returns to a limit, and the largest `--limit`.
 pub const MAX_LIMIT: usize = 10_000;
 
-/// How long a statement an agent types, with `board query`, may run before
-/// it is stopped. It bounds how long an agent waits for an answer.
-pub(crate) const TYPED_QUERY_TIME: Duration = Duration::from_secs(1);
+/// How long a statement an agent types, with `board query` or `board
+/// search`, may run before it is stopped: 1 second of the processor time its
+/// thread spends, so a statement held off the processor by other work is not
+/// refused for the wait, and 5 seconds of wall-clock time, which bounds how
+/// long an agent waits for an answer.
+pub(crate) const TYPED_QUERY_TIME: Time = Time {
+    cpu: Duration::from_secs(1),
+    wall: INNER_QUERY_TIME.wall,
+};
 /// How long a statement a Board command runs for itself, such as a plugin's
 /// query through the host, may run. It matches the time the board-changes
 /// mod waits for a lookup, so an inner query never outlasts what waits on
-/// it. A statement that finishes after more than [`TYPED_QUERY_TIME`] shows
-/// in the trace as `query.slow`.
-pub(crate) const INNER_QUERY_TIME: Duration = Duration::from_secs(5);
+/// it. A statement that finishes after more than the 1 second of
+/// [`TYPED_QUERY_TIME`] shows in the trace as `query.slow`.
+pub(crate) const INNER_QUERY_TIME: Time = Time::wall(Duration::from_secs(5));
 
 /// The hint of a statement a Board command ran for itself that ran past
 /// [`INNER_QUERY_TIME`]. The agent wrote no SQL, so there is none to narrow.
@@ -54,10 +60,10 @@ pub struct QueryReport {
 impl Board {
     /// Refreshes the index kept under `cache` and decides every entry, as an
     /// unscoped check does, then runs `sql`, returning at most `limit` rows,
-    /// within `budget` when there is one, and stopping it past 1 second, the
-    /// limit for a statement an agent types. When another process prunes
-    /// what the views show before `sql` runs, it all runs again, three times
-    /// in all.
+    /// within `budget` when there is one, and stopping it once it has spent
+    /// 1 second of processor time or run 5 seconds, the limits of a
+    /// statement an agent types. When another process prunes what the views
+    /// show before `sql` runs, it all runs again, three times in all.
     pub fn query(
         &self,
         sql: &str,
@@ -105,11 +111,26 @@ impl Board {
         sql: &str,
         limit: usize,
         budget: Option<Budget>,
-        time: Duration,
+        time: Time,
     ) -> Result<QueryReport, QueryError> {
+        self.run_until(view, memory, sql, limit, budget, &Deadline::start(time))
+    }
+
+    /// Runs `sql` as [`Board::run`] does, but within what is left of
+    /// `deadline`, which the other statements of one answer share.
+    pub(crate) fn run_until(
+        &self,
+        view: &View,
+        memory: Option<Fallback>,
+        sql: &str,
+        limit: usize,
+        budget: Option<Budget>,
+        deadline: &Deadline,
+    ) -> Result<QueryReport, QueryError> {
+        let time = deadline.time();
         let timed = self.timed("query.sql");
         let started = Instant::now();
-        let rows = view.query(sql, limit, budget, time);
+        let rows = view.query_within(sql, limit, budget, deadline);
         let timed_out = matches!(rows, Err(IndexError::Timeout { .. }));
         if slow(time, started.elapsed(), timed_out) {
             self.trace.borrow_mut().add("query.slow", started);
@@ -128,10 +149,17 @@ impl Board {
 }
 
 /// Whether a statement allowed `time` that took `took` finished slowly: it
-/// was allowed more than [`TYPED_QUERY_TIME`], ran longer than that, and was
-/// not stopped at its limit.
-pub(crate) fn slow(time: Duration, took: Duration, timed_out: bool) -> bool {
-    time > TYPED_QUERY_TIME && took > TYPED_QUERY_TIME && !timed_out
+/// was one Board ran for itself, allowed more processor time than the 1
+/// second of [`TYPED_QUERY_TIME`], ran longer than that, and was not stopped
+/// at its limit.
+pub(crate) fn slow(time: Time, took: Duration, timed_out: bool) -> bool {
+    inner(time) && took > TYPED_QUERY_TIME.cpu && !timed_out
+}
+
+/// Whether `time` is the limit of a statement Board ran for itself, which
+/// may spend more processor time than one an agent types.
+fn inner(time: Time) -> bool {
+    time.cpu > TYPED_QUERY_TIME.cpu
 }
 
 /// Runs `once` again while another process prunes what its views show
@@ -185,8 +213,8 @@ impl QueryError {
         let refusal = Refusal::new(self.code(), self, &fields);
         match self {
             Self::Index {
-                source: IndexError::Timeout { limit },
-            } if *limit > TYPED_QUERY_TIME => refusal.with_hint(INNER_TIMEOUT_HINT),
+                source: IndexError::Timeout { time, .. },
+            } if inner(*time) => refusal.with_hint(INNER_TIMEOUT_HINT),
             _ => refusal,
         }
     }
@@ -201,8 +229,8 @@ const TABLES: &str = "\
 
 /// `error`, with the names there are when `SQLite` says the statement names a
 /// table or column that is not there, each lookup stopped past `time`, the
-/// statement's own limit.
-fn unknown(view: &View, sql: &str, error: IndexError, time: Duration) -> QueryError {
+/// statement's own limits.
+fn unknown(view: &View, sql: &str, error: IndexError, time: Time) -> QueryError {
     let message = error.to_string();
     let names = |sql: &str| -> Vec<String> {
         view.query(sql, MAX_LIMIT, None, time).map_or_else(
