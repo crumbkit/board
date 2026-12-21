@@ -65,3 +65,17 @@ pub use crate::repo::{
 pub use crate::stat::{Change, Stat};
 pub use crate::time::{Placed, Wall, Zone, moment, utc, utc_seconds};
 pub use crate::typing::{Glob, Reading, TypeName, Types, classify_in};
+
+/// A map hashed with foldhash in place of the standard library's hasher,
+/// for a snapshot's maps of one value per entry, which it fills and reads
+/// tens of thousands of times a run. Its keys are the board's own paths and
+/// blob ids, and nothing prints one in its iteration order, which differs
+/// between runs as a `HashMap`'s does.
+pub type FastMap<K, V> = std::collections::HashMap<K, V, FastState>;
+
+/// What builds the hasher of a [`FastMap`] or a [`BlobSet`].
+pub type FastState = foldhash::fast::RandomState;
+
+/// A set of blobs, such as those known to hold no pointer, hashed as a
+/// [`FastMap`] is.
+pub type BlobSet = std::collections::HashSet<ObjectId, FastState>;

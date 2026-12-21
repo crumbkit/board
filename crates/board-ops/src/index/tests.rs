@@ -555,7 +555,7 @@ fn unkept(board: &crate::Board) -> Result<Vec<board_tree::Entry>, board_tree::Gi
             (
                 &mut |_, _| None,
                 &board_tree::Directories::new(),
-                &std::collections::HashSet::new(),
+                &board_model::BlobSet::default(),
             ),
             &|_, _| {},
             &mut |()| Ok(()),

@@ -4,7 +4,9 @@
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 
-use board_model::{Board, Code, Location, LogicalPath, Mount, Object, ObjectId, Pointer, Source};
+use board_model::{
+    BlobSet, Board, Code, Location, LogicalPath, Mount, Object, ObjectId, Pointer, Source,
+};
 
 use crate::address::{Named, Pointers};
 use crate::git::{CommitTree, Contents, GitError, Repository, Sizes, latest};
@@ -443,7 +445,7 @@ impl<'k> Resolver<'_, 'k> {
     /// This resolver, taking each blob in `plain` to hold no pointer
     /// without reading it, as an index's facts can tell.
     #[must_use]
-    pub fn knowing(mut self, plain: &'k HashSet<ObjectId>) -> Self {
+    pub fn knowing(mut self, plain: &'k BlobSet) -> Self {
         self.pointers = self.pointers.knowing(plain);
         self
     }
@@ -576,7 +578,7 @@ impl<'r> InCommit<'r> {
     /// This resolver, taking each blob in `plain` to hold no pointer
     /// without reading it, as [`Resolver::knowing`] does.
     #[must_use]
-    pub fn knowing(mut self, plain: &'r HashSet<ObjectId>) -> Self {
+    pub fn knowing(mut self, plain: &'r BlobSet) -> Self {
         self.pointers = self.pointers.knowing(plain);
         self
     }

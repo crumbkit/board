@@ -12,7 +12,7 @@ pub use crate::worktree::uncommitted::uncommitted;
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io::{self, Read};
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::UNIX_EPOCH;
 
-use board_model::{Code, LogicalPath, ObjectId, Source, Stat};
+use board_model::{BlobSet, Code, LogicalPath, ObjectId, Source, Stat};
 use gix::bstr::{BStr, BString, ByteSlice, ByteVec};
 use gix::index::entry::Mode;
 use gix::worktree::stack::state::ignore;
@@ -77,7 +77,7 @@ pub(crate) struct WorkingTree<'r, 'k, T = ()> {
     on_demand: bool,
     /// Blobs known to hold no pointer, so that addressing a directory reads
     /// no record beside its directory that holds one of them.
-    plain: &'k HashSet<ObjectId>,
+    plain: &'k BlobSet,
     listed: HashMap<PathBuf, Listing>,
     /// Each file settled, by path, so it keeps one blob in this snapshot.
     settled: HashMap<PathBuf, (Kind<PathBuf>, Option<Stat>)>,
@@ -245,7 +245,7 @@ static NONE_LISTED: std::sync::LazyLock<Directories> = std::sync::LazyLock::new(
 
 /// No blob known to hold no pointer, for a tree that reads every record
 /// beside its directory.
-static NONE_PLAIN: std::sync::LazyLock<HashSet<ObjectId>> = std::sync::LazyLock::new(HashSet::new);
+static NONE_PLAIN: std::sync::LazyLock<BlobSet> = std::sync::LazyLock::new(BlobSet::default);
 
 /// The time now, in nanoseconds since the epoch; 0 before it.
 fn now_ns() -> i64 {
@@ -291,7 +291,7 @@ impl<'k, T: Send> WorkingTree<'_, 'k, T> {
     /// This tree, taking each blob in `plain` to hold no pointer, so that
     /// addressing a directory does not read a record beside its directory
     /// that holds one.
-    pub(crate) fn knowing(mut self, plain: &'k HashSet<ObjectId>) -> Self {
+    pub(crate) fn knowing(mut self, plain: &'k BlobSet) -> Self {
         self.plain = plain;
         self
     }

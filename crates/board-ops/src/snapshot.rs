@@ -17,8 +17,8 @@ use std::rc::Rc;
 
 use board_index::{Decided, Index, IndexError, Input, Resolved, Storage, View, Writer};
 use board_model::{
-    Change, Code, Digest, FieldHasher, Kind, LogicalPath, ObjectId, REPO_TYPE, RecordType, Role,
-    Source, Stat,
+    BlobSet, Change, Code, Digest, FieldHasher, Kind, LogicalPath, ObjectId, REPO_TYPE, RecordType,
+    Role, Source, Stat,
 };
 use board_tree::reads::Reads;
 use board_tree::{
@@ -29,7 +29,7 @@ use board_tree::{
 use crate::board::Board;
 use crate::check::{CheckError, CheckReport};
 use crate::index::{
-    Indexed, Kept, Refresh, RefreshError, Refreshed, Run, Validating, attempt, facts, plain,
+    Facts, Kept, Refresh, RefreshError, Refreshed, Run, Validating, attempt, facts, plain,
     transact, unvalidated, validated,
 };
 
@@ -249,7 +249,11 @@ impl Board {
             .iter()
             .filter_map(|m| Some(&m.walked.as_ref()?.1));
         let plain = plain(std::iter::once(&facts).chain(walked_facts));
-        if let Some((mut validating, listings)) = validating.zip(listings.take()) {
+        // A run that reads its kept decision leaves the walk's listings to be
+        // freed with the facts, off this thread.
+        if let Some(mut validating) = validating
+            && let Some(listings) = listings.take()
+        {
             let listed = (entries.as_slice(), &mut facts, listings, head);
             let read = (writer, &plain, scopes, &mounts.cycles);
             let slotted = (slotted.as_ref(), held);
@@ -330,7 +334,7 @@ impl Board {
     /// tree the slot holds (`held`) keeps nothing more.
     fn decide_slotted(
         &self,
-        read: (&Writer, &HashSet<ObjectId>, &Scopes, &Cycles),
+        read: (&Writer, &BlobSet, &Scopes, &Cycles),
         (entries, facts, listings, head): (&[Entry], &mut Facts, Listings, Option<ObjectId>),
         (slotted, in_slot): (Option<&Slotted>, bool),
         (need, validating): (Need, &mut Validating<'_>),
@@ -396,7 +400,7 @@ impl Board {
     /// record what each decision read.
     fn decide_worktree(
         &self,
-        (writer, plain, scopes, cycles): (&Writer, &HashSet<ObjectId>, &Scopes, &Cycles),
+        (writer, plain, scopes, cycles): (&Writer, &BlobSet, &Scopes, &Cycles),
         (entries, facts, listings, heads): (&[Entry], &mut Facts, Listings, &mut Heads<'_>),
         (only, crossings, validating): (
             Option<&HashSet<String>>,
@@ -526,7 +530,7 @@ impl Board {
     /// resolver read.
     fn decide_mounted(
         &self,
-        (writer, plain, scopes, cycles): (&Writer, &HashSet<ObjectId>, &Scopes, &Cycles),
+        (writer, plain, scopes, cycles): (&Writer, &BlobSet, &Scopes, &Cycles),
         mounted: &Mounted<Facts>,
         (entries, facts): &(Vec<Entry>, Facts),
         decided: &mut Decisions,
@@ -646,9 +650,6 @@ fn keepable(whole: bool, rows: &[Resolved]) -> Keepable {
 fn release<T: Send + 'static>(value: T) {
     let _ = std::thread::Builder::new().spawn(move || drop(value));
 }
-
-/// What the index holds about one source's entries, by physical path.
-type Facts = HashMap<String, Indexed>;
 
 /// Whether the working tree's rows may be kept, and each entry's input.
 struct Rows {

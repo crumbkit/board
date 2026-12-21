@@ -280,7 +280,7 @@ fn a_file_whose_blob_is_known_is_not_hashed_and_the_rest_are() {
                     (path == "known.json").then_some(stand_in)
                 },
                 &crate::Directories::new(),
-                &HashSet::new(),
+                &board_model::BlobSet::default(),
             ),
             &|path, contents| (path.to_owned(), contents),
             &mut |kept_one| {
@@ -334,7 +334,7 @@ fn walked_on(scenario: &Scenario, threads: usize) -> (Vec<Entry>, Vec<(String, C
             (
                 &mut |_, _| None,
                 &crate::Directories::new(),
-                &HashSet::new(),
+                &board_model::BlobSet::default(),
             ),
             &|path, contents| (path.to_owned(), contents),
             &mut |kept_one| {
@@ -409,7 +409,7 @@ fn an_ignored_directory_is_never_listed_however_many_threads_list() {
                 (
                     &mut |_, _| None,
                     &crate::Directories::new(),
-                    &HashSet::new(),
+                    &board_model::BlobSet::default(),
                 ),
                 &|_, _| {},
                 &mut |()| Ok::<(), GitError>(()),
@@ -1054,7 +1054,7 @@ fn walked_after(scenario: &Scenario, moved_ns: i64) -> (Vec<String>, usize) {
     let walk = |earlier: &crate::Directories| {
         repository
             .walk_working_tree(
-                (&mut |_, _| None, earlier, &HashSet::new()),
+                (&mut |_, _| None, earlier, &board_model::BlobSet::default()),
                 &|_, _| {},
                 &mut |()| Ok::<(), GitError>(()),
             )

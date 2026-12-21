@@ -237,7 +237,7 @@ pub(super) struct Decide<'a> {
     /// Every entry the walk listed, with a fact or not, sorted by path.
     pub(super) listed: &'a [Entry],
     /// What the index holds about the source's entries, by physical path.
-    pub(super) facts: &'a HashMap<String, Indexed>,
+    pub(super) facts: &'a Facts,
     pub(super) resolve: RefCell<Resolve<'a>>,
     /// The root repository's reader, for a reference into the working tree.
     pub(super) reader: RefCell<Reader<'a>>,

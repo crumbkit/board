@@ -1,10 +1,9 @@
 //! Walking every entry of a source without following pointers
 //! (docs/architecture.md, Boards and entries).
 
-use std::collections::HashSet;
 use std::fmt;
 
-use board_model::{Code, LogicalPath, ObjectId, Source, Stat};
+use board_model::{BlobSet, Code, LogicalPath, ObjectId, Source, Stat};
 
 use crate::address::{self, Pointers};
 use crate::git::{GitError, Repository};
@@ -133,7 +132,7 @@ impl Repository {
     /// to learn whether it hides the directory.
     pub fn walk_working_tree<T: Send, E: From<GitError>>(
         &self,
-        (known, earlier, plain): (Known<'_>, &Directories, &HashSet<ObjectId>),
+        (known, earlier, plain): (Known<'_>, &Directories, &BlobSet),
         prepare: Prepare<'_, T>,
         keep: &mut dyn FnMut(T) -> Result<(), E>,
     ) -> Result<(Vec<Entry>, Listings), E> {
