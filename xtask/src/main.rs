@@ -74,10 +74,9 @@ fn finish<E: std::error::Error>(
 /// Runs every check against the repository at `root`.
 fn lint(root: &Path) -> Result<Report, LintError> {
     let root = Root::open(root)?;
-    let checks = source::checks(&root, source::MAX_LINES, source::EXPECT_COUNT)?;
-    Ok(Report {
-        checks: checks.into(),
-    })
+    let mut checks: Vec<_> = source::checks(&root, source::MAX_LINES, source::EXPECT_COUNT)?.into();
+    checks.push(source::codes::check(&root)?);
+    Ok(Report { checks })
 }
 
 /// Times the budgeted operations on the board `options` names, or on one

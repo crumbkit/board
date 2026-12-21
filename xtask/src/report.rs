@@ -82,6 +82,7 @@ impl Check {
 pub(crate) enum CheckKind {
     SourceLines,
     Expect,
+    CodeLiteral,
 }
 
 impl CheckKind {
@@ -89,6 +90,7 @@ impl CheckKind {
         match self {
             Self::SourceLines => "source",
             Self::Expect => "expect",
+            Self::CodeLiteral => "codes",
         }
     }
 
@@ -96,6 +98,7 @@ impl CheckKind {
         match self {
             Self::SourceLines => "lines",
             Self::Expect => "attributes",
+            Self::CodeLiteral => "literals",
         }
     }
 
@@ -104,6 +107,7 @@ impl CheckKind {
         match self {
             Self::SourceLines => "xtask::source::too_long",
             Self::Expect => "xtask::expect::count_changed",
+            Self::CodeLiteral => "xtask::code::literal",
         }
     }
 }
@@ -299,6 +303,9 @@ fn advice(check: &Check) -> String {
             check.used
         ),
         (CheckKind::SourceLines, _) => "split the files above".to_owned(),
+        (CheckKind::CodeLiteral, _) => {
+            "name the board_model::Code variant in place of each code literal in the files above; crates/board-model/src/code.rs spells every code".to_owned()
+        }
     }
 }
 

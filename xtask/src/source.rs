@@ -11,6 +11,8 @@ pub(crate) const EXPECT_COUNT: usize = 35;
 
 use std::path::{Component, Path};
 
+pub(crate) mod codes;
+
 use crate::files::{self, FilesError, Root};
 use crate::report::{Check, CheckKind, Limit, Part};
 
