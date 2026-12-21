@@ -1,10 +1,11 @@
 //! The snapshots one built-in plugin call keeps, so its reads share them
 //! (docs/architecture/index.md). A call keeps at most one View snapshot,
-//! for queries, and one Report snapshot, for `refs`, and a read-only
+//! for queries, one Report snapshot, for `refs`, and one view of the
+//! working tree, which every `get` and `refs` resolves in, and a read-only
 //! capability it calls in the same board, or a host it opens on the same
 //! board, keeps the same ones. A call keeps them across another session's
 //! commits until a refresh of the shared index or its own effects move
-//! them, and the two always show one board. They are not isolated from
+//! them, and the three always show one board. They are not isolated from
 //! the index: any process that refreshes it at a newer tree rewrites the
 //! slot the View reads, and the View is then retaken at the newest HEAD,
 //! with the held Report dropped beside it. A write is safe because each
@@ -16,7 +17,7 @@
 //! records that gap.
 //! A schema line takes no expect; Board writes a schema only where the
 //! board lacks it.
-//! Both are dropped before anything the call does that may change what
+//! All are dropped before anything the call does that may change what
 //! they show: a write, a nested call to a capability that does not say it
 //! is read-only, and a process that runs in the board's own tree. After a
 //! process elsewhere, or a read-only process plugin, the next read
@@ -24,10 +25,9 @@
 //! run `board put`. A process elsewhere, such as `git diff` in a mounted
 //! clone, changes nothing else a snapshot reads, because a snapshot reads
 //! each mount at the commit its mount record names. In a board that does
-//! not commit on put, every read compares HEAD. The two snapshots are
-//! taken lazily, so before one is taken while the other is held, HEAD is
-//! compared once and the held one dropped if it moved; both then show one
-//! board. A host opened on another board that writes back through a mount
+//! not commit on put, every read compares HEAD. The snapshots are taken
+//! lazily, so before one is taken while another is held, HEAD is compared
+//! once and the held ones dropped if it moved; all then show one board. A host opened on another board that writes back through a mount
 //! into this board does not drop these snapshots.
 
 // owed: /rules/board/read-only-dependency-gap - refuse a write when a record the call read but does not write changed after its snapshot
@@ -38,10 +38,12 @@ use std::rc::Rc;
 
 use board_index::{Fallback, IndexError, View};
 use board_model::{LogicalPath, ObjectId};
+use board_tree::{GitError, ResolveError, Resolver, Seen};
 
 use crate::Board;
 use crate::query::{INNER_QUERY_TIME, QueryError, QueryReport, retried};
-use crate::refs::{Absent, Lookup, RefsError, RefsReport};
+use crate::read::{GetReport, ReadError};
+use crate::refs::{Absent, Lookup, RefsError, RefsReport, refused};
 use crate::snapshot::Snapshot;
 
 /// A View snapshot's views, and why its index is in memory when it is.
@@ -58,8 +60,10 @@ struct Kept {
     /// The Report snapshot, with the Lookup built from it, so each `refs`
     /// answers through one Lookup until the snapshot is dropped.
     report: Option<(Snapshot, Lookup)>,
+    /// What the call's view of the working tree listed, hashed and read.
+    tree: Option<Seen>,
     /// The HEAD read before a process or read-only process plugin ran;
-    /// the next read drops both snapshots if HEAD is no longer it.
+    /// the next read drops the snapshots if HEAD is no longer it.
     doubt: Option<Head>,
 }
 
@@ -75,7 +79,7 @@ enum Head {
 }
 
 impl Memo {
-    /// Drops both snapshots.
+    /// Drops every snapshot.
     pub(crate) fn forget(&self) {
         *self.0.borrow_mut() = Kept::default();
     }
@@ -140,9 +144,9 @@ impl Memo {
         })
     }
 
-    /// Answers `paths` as [`Board::refs`] does, through the kept Report
-    /// snapshot and its Lookup, both taken when the first path that
-    /// resolves needs them.
+    /// Answers `paths` as [`Board::refs`] does, in the kept view of the
+    /// working tree and through the kept Report snapshot and its Lookup,
+    /// both taken when the first path that resolves needs them.
     pub(crate) fn refs(
         &self,
         board: &Board,
@@ -152,10 +156,37 @@ impl Memo {
         fields: &[String],
     ) -> Result<Vec<Result<RefsReport, RefsError>>, RefsError> {
         self.at(board, Wanted::Report);
+        let view = (self.view_of(board)).map_err(|source| refused(ResolveError::Git(source)))?;
         let kept = self.0.borrow_mut().report.take();
-        let (answers, kept) = board.refs_kept(paths, absent, fields, cache, kept)?;
-        self.0.borrow_mut().report = kept;
+        let asked = (paths, absent, fields);
+        let (answers, kept, view) = board.refs_kept(view, asked, cache, kept);
+        let mut held = self.0.borrow_mut();
+        (held.report, held.tree) = (kept, Some(view.seen()));
         Ok(answers)
+    }
+
+    /// Each of `paths` as [`Board::get_each`] gives it, resolved and read
+    /// in the kept view of the working tree, taken on the first read.
+    pub(crate) fn get_each(
+        &self,
+        board: &Board,
+        paths: &[LogicalPath],
+    ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError> {
+        let mut view = (self.view_of(board)).map_err(|source| ReadError::Resolve {
+            source: ResolveError::Git(source),
+        })?;
+        let read = (paths.iter()).map(|path| board.get_in(&mut view, path));
+        let read = read.collect();
+        self.0.borrow_mut().tree = Some(view.seen());
+        Ok(read)
+    }
+
+    /// A resolver that starts from the kept view of the working tree, or
+    /// from none, which the caller keeps again when it is done.
+    fn view_of<'b>(&self, board: &'b Board) -> Result<Resolver<'b, 'static>, GitError> {
+        self.at(board, Wanted::Tree);
+        let kept = self.0.borrow_mut().tree.take();
+        board.repositories().snapshot_from(kept.unwrap_or_default())
     }
 
     /// Drops both snapshots when HEAD moved, compared only when it is in
@@ -166,10 +197,11 @@ impl Memo {
     /// cannot be read matches nothing.
     fn at(&self, board: &Board, wanted: Wanted) {
         let mut kept = self.0.borrow_mut();
-        let held = kept.view.is_some() || kept.report.is_some();
+        let held = kept.view.is_some() || kept.report.is_some() || kept.tree.is_some();
         let taking = match wanted {
             Wanted::View => kept.view.is_none(),
             Wanted::Report => kept.report.is_none(),
+            Wanted::Tree => kept.tree.is_none(),
         };
         let doubt = kept.doubt.take();
         if !held {
@@ -214,6 +246,7 @@ impl Memo {
 enum Wanted {
     View,
     Report,
+    Tree,
 }
 
 /// `board`'s HEAD, or [`Head::Unknown`] when it cannot be read.

@@ -145,23 +145,24 @@ impl Board {
         Ok(paths.iter().map(move |path| answering.answer(path)))
     }
 
-    /// Each of `paths` answered as [`Board::refs`] answers it, through
-    /// `kept` when it holds a snapshot and the Lookup built from it, and
-    /// the snapshot and Lookup the answers used, if any, so a caller can
-    /// answer through them again without building the Lookup again.
-    pub(crate) fn refs_kept(
-        &self,
-        paths: &[LogicalPath],
-        absent: Absent,
-        fields: &[String],
-        cache: Option<&Path>,
+    /// Each of `paths` answered as [`Board::refs`] answers it, resolved in
+    /// `view` and through `kept` when it holds a snapshot and the Lookup
+    /// built from it, and the snapshot and Lookup the answers used, if any,
+    /// so a caller can answer through them again without building the
+    /// Lookup again.
+    pub(crate) fn refs_kept<'a>(
+        &'a self,
+        view: Resolver<'a, 'static>,
+        (paths, absent, fields): (&[LogicalPath], Absent, &'a [String]),
+        cache: Option<&'a Path>,
         kept: Option<(Snapshot, Lookup)>,
-    ) -> Result<RefsKept, RefsError> {
+    ) -> RefsKept<'a> {
         let (snapshot, lookup) = kept.unzip();
-        let mut answering = self.answering(absent, fields, None, cache, snapshot)?;
+        let mut answering = self.answering_in(view, absent, fields, None, cache, snapshot);
         answering.lookup = lookup;
         let answers = paths.iter().map(|path| answering.answer(path)).collect();
-        Ok((answers, answering.snapshot.zip(answering.lookup)))
+        let kept = answering.snapshot.zip(answering.lookup);
+        (answers, kept, answering.view)
     }
 
     /// Each reference that reaches each of `targets`, matched by identity
@@ -212,7 +213,19 @@ impl Board {
             .repositories()
             .snapshot()
             .map_err(|source| refused(ResolveError::Git(source)))?;
-        Ok(Answering {
+        Ok(self.answering_in(view, absent, fields, limit, cache, snapshot))
+    }
+
+    fn answering_in<'a>(
+        &'a self,
+        view: Resolver<'a, 'static>,
+        absent: Absent,
+        fields: &'a [String],
+        limit: Option<usize>,
+        cache: Option<&'a Path>,
+        snapshot: Option<Snapshot>,
+    ) -> Answering<'a> {
+        Answering {
             board: self,
             view,
             absent,
@@ -221,14 +234,16 @@ impl Board {
             cache,
             snapshot,
             lookup: None,
-        })
+        }
     }
 }
 
-/// Each path's answer, and the snapshot they used with its Lookup.
-pub(crate) type RefsKept = (
+/// Each path's answer, the snapshot they used with its Lookup, and the
+/// view of the working tree they resolved in.
+pub(crate) type RefsKept<'a> = (
     Vec<Result<RefsReport, RefsError>>,
     Option<(Snapshot, Lookup)>,
+    Resolver<'a, 'static>,
 );
 
 impl Answering<'_> {
@@ -415,7 +430,7 @@ fn answer(
     }
 }
 
-fn refused(source: ResolveError) -> RefsError {
+pub(crate) fn refused(source: ResolveError) -> RefsError {
     RefsError::Read {
         source: ReadError::Resolve { source },
     }

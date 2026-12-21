@@ -32,13 +32,15 @@ the row, and says why, when the board does not enable tasks.
 
 A built-in plugin call takes at most one snapshot of each kind. Its queries
 share one View snapshot, and its `refs` share one Report snapshot, which
-decides every mount and so never answers a query. A capability the call
+decides every mount and so never answers a query. Its gets and `refs`
+resolve paths in one view of the working tree, so each directory they pass
+through is listed once in the call. A capability the call
 calls in the same board whose `readOnlyHint` is true keeps both and reads
 through them, and the snapshots it takes count in the call's trace. A host
 the call opens on the same board, through `--personal` or `-C`, shares
 both; a call into another board keeps its own. A call keeps them across
 another session's commits until a refresh of the shared index or its own
-effects move them, and the two always show one board. They are not
+effects move them, and all three always show one board. They are not
 isolated from the index: any process that refreshes it at a newer tree
 rewrites the slot the View reads, so the View is retaken at the newest
 `HEAD` and the held Report is dropped with it. Keeping them is safe because

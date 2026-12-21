@@ -79,11 +79,18 @@ impl Board {
         paths: &'a [LogicalPath],
     ) -> Result<impl Iterator<Item = Result<GetReport, ReadError>> + 'a, ReadError> {
         let mut view = self.working_view()?;
-        Ok(paths.iter().map(move |path| {
-            let location = self.locate_record_in(&mut view, path)?;
-            let types = self.types_of(&location.board);
-            read_at(&mut view, (location, &types), path, true)
-        }))
+        Ok((paths.iter()).map(move |path| self.get_in(&mut view, path)))
+    }
+
+    /// `path` as [`Board::get`] gives it, resolved and read in `view`.
+    pub(crate) fn get_in(
+        &self,
+        view: &mut Resolver<'_, '_>,
+        path: &LogicalPath,
+    ) -> Result<GetReport, ReadError> {
+        let location = self.locate_record_in(view, path)?;
+        let types = self.types_of(&location.board);
+        read_at(view, (location, &types), path, true)
     }
 
     /// One snapshot of the working tree to resolve and read in.
