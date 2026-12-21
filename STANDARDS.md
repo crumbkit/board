@@ -39,8 +39,8 @@ The owner's preferences in AGENTS.md carry this detail. The owner writes
 Ruby, Rust and sometimes Elixir, which is why error codes read as domain
 words. "Name everything board" covers the repository (crumbkit/board), its
 crates, error codes, record types, plugin ids, configuration, the `board`
-binary and its help. A plugin is a Rust crate built into Board, and never a
-Python program. The check suite `/suites/board-gates` runs `bin/lint` and
+binary and its help. A built-in plugin is a Starlark folder under `plugins/`
+that the build embeds in Board, and never a Python program. The check suite `/suites/board-gates` runs `bin/lint` and
 `bin/test` on the commit under test.
 
 ## Types

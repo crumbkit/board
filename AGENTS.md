@@ -1,7 +1,7 @@
 # Board
 
-Board is a fast, validated view of a git tree. Plugins are built-in Rust
-crates. DOCS.md is the map.
+Board is a fast, validated view of a git tree. Each built-in plugin is a
+Starlark folder under `plugins/` that the build embeds. DOCS.md is the map.
 
 Run `bin/lint` and `bin/test` before pushing.
 [STANDARDS.md](STANDARDS.md) lists their checks and explains these rules.
