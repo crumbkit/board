@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
 
+use board_model::Code;
 use serde_json::Value;
 use starlark::any::HostState;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
@@ -59,7 +60,7 @@ pub enum RunError {
     /// `board::plugin::protected` or `undeclared_write`.
     #[error("{message}")]
     Reach {
-        code: &'static str,
+        code: Code,
         message: String,
         hint: String,
         line: Option<usize>,
@@ -73,17 +74,17 @@ pub enum RunError {
 }
 
 impl RunError {
-    pub fn code(&self) -> &'static str {
+    pub fn code(&self) -> Code {
         match self {
             Self::Code(error) => error.code(),
-            Self::Memory { .. } => "board::plugin::run_memory",
-            Self::Deadline { .. } | Self::Wall { .. } => "board::plugin::run_deadline",
-            Self::Failed { .. } => "board::plugin::run_failed",
-            Self::Output { .. } => "board::plugin::run_output",
-            Self::Reach { code, .. } => code,
-            Self::HostData { .. } => "board::plugin::run_host_data",
-            Self::Writes { .. } => "board::plugin::run_writes",
-            Self::Depth { .. } => "board::plugin::run_depth",
+            Self::Memory { .. } => Code::PluginRunMemory,
+            Self::Deadline { .. } | Self::Wall { .. } => Code::PluginRunDeadline,
+            Self::Failed { .. } => Code::PluginRunFailed,
+            Self::Output { .. } => Code::PluginRunOutput,
+            Self::Reach { code, .. } => *code,
+            Self::HostData { .. } => Code::PluginRunHostData,
+            Self::Writes { .. } => Code::PluginRunWrites,
+            Self::Depth { .. } => Code::PluginRunDepth,
         }
     }
 

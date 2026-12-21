@@ -71,7 +71,7 @@ impl fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 /// The code of a refusal whose code is not three valid segments.
-const UNHELD: Code<'static> = Code::from_spelling("board::output::unheld");
+const UNHELD: Code<'static> = Code::from_spelling(board_model::Code::OutputUnheld.as_str());
 
 impl Failure for Refused {
     fn code(&self) -> Code<'_> {
@@ -468,3 +468,6 @@ fn first_code<T: Rows>(value: &T) -> Option<String> {
     let first = failures.first()?;
     Some(Spelling::COLONS.spell(first.code()))
 }
+
+#[cfg(test)]
+mod tests;

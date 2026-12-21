@@ -8,6 +8,7 @@
     reason = "starlark_module needs each builtin to return a Result, and `board.quote` cannot fail"
 )]
 
+use board_model::Code;
 use serde_json::{Value as Json, json};
 use starlark::collections::SmallMap;
 use starlark::environment::GlobalsBuilder;
@@ -274,7 +275,7 @@ fn board(builder: &mut GlobalsBuilder) {
             (program.unpack_str()).filter(|name| bridge.programs.iter().any(|p| p == name));
         let Some(declared) = declared else {
             return Err(bridge.end(Ended::Refused(Refusal {
-                code: "board::plugin::undeclared_program".to_owned(),
+                code: Code::PluginUndeclaredProgram.as_str().to_owned(),
                 message: format!(
                     "board.run was given {}, which is no program the plugin declares",
                     program.to_repr()

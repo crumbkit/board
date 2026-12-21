@@ -451,6 +451,11 @@ fn generic(code: Code) -> &'static str {
         Code::OutputOverBudget => {
             "one run prints up to 64 MiB of rows; select fewer or smaller columns, or add ORDER BY and page by key, as in WHERE (a, b) > (last a, last b)"
         }
+        // Only the CLI prints it, in place of a refusal's own code that is
+        // not three valid segments; the refusal's message still says why.
+        Code::OutputUnheld => {
+            "read the message for what was refused; the code it carried is not <app>::<area>::<reason>, so report that code as a fault of the plugin or of Board"
+        }
         Code::PutStale => {
             "after `plugin enable`, run it again; after a put, read the record again with `board get <path>`, reapply your change, and put it with `--expect` set to the blob this error names"
         }

@@ -1,3 +1,4 @@
+use board_model::Code;
 use starlark::syntax::AstModule;
 
 use crate::limits::Limits;
@@ -53,8 +54,8 @@ pub enum CodeError {
 }
 
 impl CodeError {
-    pub fn code(&self) -> &'static str {
-        "board::plugin::code_invalid"
+    pub fn code(&self) -> Code {
+        Code::PluginCodeInvalid
     }
 
     /// The 1-based line the error is on, when it has one.

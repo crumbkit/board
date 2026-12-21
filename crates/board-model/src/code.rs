@@ -86,6 +86,7 @@ codes! {
     QueryInvalid => "board::query::invalid",
     QueryTimeout => "board::query::timeout",
     OutputOverBudget => "board::output::over_budget",
+    OutputUnheld => "board::output::unheld",
     PutStale => "board::put::stale",
     PutLocked => "board::put::locked",
     PutThroughMount => "board::put::through_mount",
