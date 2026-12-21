@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use exempt::{Kind, UNSHARED};
+use exempt::{INPUTS, Kind, UNSHARED};
 
 /// The rules a schema may break today, by record type, until the plugin
 /// that ships it is ported. Each entry must still be broken, so a fix
@@ -266,14 +266,15 @@ fn edited(schema: &Value, pointer: &str, value: Value) -> Value {
     schema
 }
 
-/// `schema` without `description` and `title`, which say what a field means
-/// and leave its shape alone.
+/// `schema` without `description`, `title`, `default` and `examples`, which
+/// say what a field means and leave its shape alone.
 #[cfg(test)]
 fn bare(schema: &Value) -> Value {
     let mut bare = schema.clone();
     if let Some(keywords) = bare.as_object_mut() {
-        keywords.remove("description");
-        keywords.remove("title");
+        for annotation in ["description", "title", "default", "examples"] {
+            keywords.remove(annotation);
+        }
     }
     bare
 }
@@ -746,4 +747,174 @@ fn a_copy_of_an_object_shape_that_differs_is_found_and_the_shape_itself_is_not()
         copies(&schema(registry["Actor"].clone()), &registry),
         Vec::<String>::new()
     );
+}
+
+/// Each capability's `inputSchema` in every `plugins/*/plugin.json`, by
+/// `<plugin>.<capability>`.
+#[cfg(test)]
+fn inputs() -> Vec<(String, Value)> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(root().join("plugins")).unwrap() {
+        let path = entry.unwrap().path().join("plugin.json");
+        let Ok(text) = fs::read(&path) else {
+            continue;
+        };
+        let manifest: Value = serde_json::from_slice(&text).unwrap();
+        let plugin = manifest["name"].as_str().unwrap();
+        for capability in manifest["capabilities"].as_array().unwrap() {
+            let name = capability["name"].as_str().unwrap();
+            found.push((
+                format!("{plugin}.{name}"),
+                capability["inputSchema"].clone(),
+            ));
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
+#[test]
+fn every_string_field_of_a_plugin_input_schema_uses_a_shared_shape_or_is_listed_as_exempt() {
+    let registry = registry();
+    let inputs = inputs();
+    assert!(
+        inputs.iter().any(|(name, _)| name == "tasks.add"),
+        "{inputs:?}"
+    );
+    let mut used = BTreeSet::new();
+    let mut failures = Vec::new();
+    for (name, schema) in &inputs {
+        for (pointer, why) in unshared(schema, &registry) {
+            match INPUTS
+                .iter()
+                .position(|entry| (entry.0, entry.1) == (name, &pointer))
+            {
+                Some(index) => {
+                    used.insert(index);
+                }
+                None => failures.push(format!("{name} {pointer}: {why}")),
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "each string field of a capability's inputSchema in plugins/*/plugin.json is an inline enum \
+         or const, a reference, Prose, or a shared shape from crates/board-plugin/shapes.json \
+         (shapes rule 14). Copy the shape's keywords into the field, add a new shape in \
+         board_plugin::shape for a meaning no shape owns, or list the field in INPUTS in \
+         xtask/tests/shapes/exempt.rs with its reason:\n{failures:#?}"
+    );
+    let unused: Vec<String> = (INPUTS.iter().enumerate())
+        .filter(|(index, _)| !used.contains(index))
+        .map(|(_, (name, pointer, kind, _))| match kind {
+            Kind::UntilAdopted => format!("{name} {pointer} now uses its shape"),
+            Kind::Local => format!("{name} {pointer} no longer needs its local shape"),
+        })
+        .collect();
+    assert!(unused.is_empty(), "remove these entries: {unused:#?}");
+    assert!(INPUTS.iter().all(|entry| !entry.3.is_empty()));
+}
+
+#[test]
+fn a_hand_written_pattern_in_an_input_schema_is_found_and_its_shared_twin_is_not() {
+    let registry = registry();
+    let input = |path: Value| {
+        json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"path": path, "note": {"type": "string", "minLength": 1, "x-board-prose": true}}
+        })
+    };
+    let mut shared = registry["LogicalPath"].clone();
+    shared["description"] = json!("The path.");
+    shared["default"] = json!("/a");
+    assert_eq!(unshared(&input(shared), &registry), []);
+    let written = json!({"type": "string", "format": "board-path", "pattern": "^/[a-z]"});
+    let found: Vec<String> = (unshared(&input(written), &registry).into_iter())
+        .map(|(pointer, _)| pointer)
+        .collect();
+    assert_eq!(found, ["/path"]);
+}
+
+/// The keywords that say what a schema means and leave what it admits
+/// alone. `format: board-path` stays, because `board call` reads a flag
+/// with that format relative to the current directory.
+#[cfg(test)]
+const ANNOTATIONS: [&str; 5] = ["description", "title", "default", "examples", "x-board-prose"];
+
+/// `schema` with each annotation removed from it and from every schema it
+/// holds, so two schemas that admit the same values by the same keywords
+/// compare equal.
+#[cfg(test)]
+fn admitting(schema: &Value) -> Value {
+    let Value::Object(keywords) = schema else {
+        return schema.clone();
+    };
+    let mut kept = Map::new();
+    for (keyword, value) in keywords {
+        if ANNOTATIONS.contains(&keyword.as_str()) {
+            continue;
+        }
+        let value = match keyword.as_str() {
+            "properties" | "patternProperties" | "$defs" => Value::Object(
+                (value.as_object().into_iter().flatten())
+                    .map(|(name, inner)| (name.clone(), admitting(inner)))
+                    .collect(),
+            ),
+            "anyOf" | "oneOf" | "allOf" | "prefixItems" => Value::Array(
+                (value.as_array().into_iter().flatten())
+                    .map(admitting)
+                    .collect(),
+            ),
+            "items" | "additionalProperties" | "propertyNames" | "contains" | "not" | "if"
+            | "then" | "else" | "unevaluatedProperties" => admitting(value),
+            _ => value.clone(),
+        };
+        kept.insert(keyword.clone(), value);
+    }
+    Value::Object(kept)
+}
+
+/// Every plugin's input schemas admit what `xtask/tests/shapes/inputs.json`
+/// records, so a change that moves a field to a shared shape cannot change
+/// what a capability accepts. A deliberate change to an input rewrites the
+/// file with `SNAPSHOTS=overwrite`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "inputs.json is a golden, selected and written as shapes.json is"
+)]
+#[test]
+fn every_plugin_input_schema_admits_what_inputs_json_records() {
+    let file = root().join("xtask/tests/shapes/inputs.json");
+    let admitted: Map<String, Value> = (inputs().iter())
+        .map(|(name, schema)| (name.clone(), admitting(schema)))
+        .collect();
+    let generated = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&Value::Object(admitted)).unwrap()
+    );
+    if std::env::var("SNAPSHOTS").as_deref() == Ok("overwrite") {
+        std::fs::write(&file, generated.as_bytes()).unwrap();
+    }
+    let committed = fs::read_to_string(&file).unwrap();
+    assert!(
+        committed == generated,
+        "a plugin's inputSchema admits other values than {} records. When the change is \
+         deliberate, run `SNAPSHOTS=overwrite cargo test -p xtask --test shapes`.",
+        file.display()
+    );
+}
+
+#[test]
+fn an_annotation_leaves_what_an_input_admits_alone_and_a_pattern_does_not() {
+    let plain = json!({"type": "object", "properties": {"p": {"type": "string", "pattern": "^/"}}});
+    let annotated = json!({"type": "object", "description": "In.", "properties": {"p": {
+        "type": "string", "pattern": "^/", "x-board-prose": true, "description": "P.",
+        "default": "/a", "examples": ["/b"], "title": "P"
+    }}});
+    assert_eq!(admitting(&annotated), plain);
+    let narrowed = edited(&annotated, "/properties/p/pattern", json!("^/a"));
+    assert_ne!(admitting(&narrowed), plain);
+    let relative = edited(&annotated, "/properties/p/format", json!("board-path"));
+    assert_ne!(admitting(&relative), plain);
 }

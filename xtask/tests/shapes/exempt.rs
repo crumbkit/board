@@ -157,3 +157,11 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 137] = [
     ("tasks/task/v3", "/repeat", Local, "the repeat grammar is the tasks plugin's own"),
     ("workflow/workflow/v1", "/steps/-/actor", Local, "agent, owner or a person's record path; a typed reference cannot sit inside a union, so one pattern admits all three"),
 ];
+
+/// The string fields of capability input schemas in `plugins/*/plugin.json`
+/// that break shapes rule 14 today, by `<plugin>.<capability>` and the
+/// field's pointer in an input. Each entry must still be broken, so a fix
+/// removes its entry.
+#[rustfmt::skip]
+pub(super) const INPUTS: [(&str, &str, Kind, &str); 0] = [
+];

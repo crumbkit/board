@@ -1,0 +1,1525 @@
+{
+  "artifacts.agree": {
+    "additionalProperties": false,
+    "properties": {
+      "decision": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "decision"
+    ],
+    "type": "object"
+  },
+  "artifacts.import": {
+    "$defs": {
+      "Listing": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/$defs/Row"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "scope": {
+            "$ref": "#/$defs/Mine"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "artifacts"
+        ],
+        "type": "object"
+      },
+      "Mine": {
+        "enum": [
+          "mine"
+        ],
+        "type": "string"
+      },
+      "Row": {
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "pattern": "^https://claude\\.ai/(code/)?artifact/[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "title"
+        ],
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "account": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "listing": {
+        "$ref": "#/$defs/Listing"
+      }
+    },
+    "required": [
+      "account",
+      "listing"
+    ],
+    "type": "object"
+  },
+  "artifacts.list": {
+    "additionalProperties": false,
+    "properties": {
+      "account": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "area": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "limit": {
+        "maximum": 200,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "state": {
+        "enum": [
+          "draft",
+          "shown",
+          "agreed",
+          "superseded"
+        ],
+        "type": "string"
+      },
+      "subject": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "unfiled": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "artifacts.record": {
+    "additionalProperties": false,
+    "properties": {
+      "account": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "subject": {
+        "items": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "url": {
+        "pattern": "^https://claude\\.ai/(code/)?artifact/[A-Za-z0-9_-]+$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "url",
+      "account"
+    ],
+    "type": "object"
+  },
+  "artifacts.set": {
+    "additionalProperties": false,
+    "properties": {
+      "area": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$",
+        "type": "string"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "shows": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "draft",
+          "shown"
+        ],
+        "type": "string"
+      },
+      "subject": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "supersedes": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "autosync.add": {
+    "additionalProperties": false,
+    "properties": {
+      "branch": {
+        "pattern": "^[A-Za-z0-9._/-]+$",
+        "type": "string"
+      },
+      "name": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "origin": {
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "path": {
+        "pattern": "^(/|~/).+",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "path",
+      "origin"
+    ],
+    "type": "object"
+  },
+  "autosync.install": {
+    "additionalProperties": false,
+    "properties": {
+      "dry-run": {
+        "type": "boolean"
+      },
+      "interval": {
+        "maximum": 3600,
+        "minimum": 60,
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "autosync.run": {
+    "additionalProperties": false,
+    "properties": {
+      "dry-run": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "autosync.status": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "autosync.uninstall": {
+    "additionalProperties": false,
+    "properties": {
+      "dry-run": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "boundary.check": {
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "to": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "to",
+      "text"
+    ],
+    "type": "object"
+  },
+  "evals.about": {
+    "additionalProperties": false,
+    "oneOf": [
+      {
+        "required": [
+          "subject"
+        ]
+      },
+      {
+        "required": [
+          "mount"
+        ]
+      }
+    ],
+    "properties": {
+      "limit": {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "mount": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "subject": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "evals.open": {
+    "additionalProperties": false,
+    "properties": {
+      "limit": {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "handoff.list": {
+    "additionalProperties": false,
+    "properties": {
+      "all": {
+        "type": "boolean"
+      },
+      "kind": {
+        "enum": [
+          "handoff",
+          "research",
+          "retro",
+          "role-state"
+        ],
+        "type": "string"
+      },
+      "role": {
+        "enum": [
+          "lead",
+          "orchestrator",
+          "asker",
+          "assistant",
+          "worker"
+        ],
+        "type": "string"
+      },
+      "subject": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "handoff.show": {
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "enum": [
+          "handoff",
+          "research",
+          "retro",
+          "role-state"
+        ],
+        "type": "string"
+      },
+      "role": {
+        "enum": [
+          "lead",
+          "orchestrator",
+          "asker",
+          "assistant",
+          "worker"
+        ],
+        "type": "string"
+      },
+      "subject": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "subject"
+    ],
+    "type": "object"
+  },
+  "handoff.write": {
+    "additionalProperties": false,
+    "properties": {
+      "agent": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "handoff",
+          "research",
+          "retro",
+          "role-state"
+        ],
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "program": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "role": {
+        "enum": [
+          "lead",
+          "orchestrator",
+          "asker",
+          "assistant",
+          "worker"
+        ],
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "subject": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "supersedes": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "lint.handoffs": {
+    "additionalProperties": false,
+    "properties": {
+      "dated_headings": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "glob": {
+        "pattern": "^/",
+        "type": "string"
+      },
+      "max_bytes": {
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "lint.run": {
+    "additionalProperties": false,
+    "properties": {
+      "lint": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "loops.check": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "loops.findings": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "loops.list": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "loops.show": {
+    "additionalProperties": false,
+    "properties": {
+      "loop": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "loop"
+    ],
+    "type": "object"
+  },
+  "plans.answer": {
+    "additionalProperties": false,
+    "properties": {
+      "agent": {
+        "type": "string"
+      },
+      "option": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "program": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "words": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "written_by": {
+        "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "option"
+    ],
+    "type": "object"
+  },
+  "plans.ask": {
+    "additionalProperties": false,
+    "properties": {
+      "agent": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "blocked_work": {
+        "type": "string"
+      },
+      "blocks": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "context_path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "note": {
+        "type": "string"
+      },
+      "option": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "program": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "question": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "recommendation": {
+        "type": "string"
+      },
+      "refs": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "minItems": 1,
+        "type": "array"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "why": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "question",
+      "refs"
+    ],
+    "type": "object"
+  },
+  "plans.decide": {
+    "additionalProperties": false,
+    "properties": {
+      "alternatives": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "decides": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "decision": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "program": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "refs": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "minItems": 1,
+        "type": "array"
+      },
+      "review": {
+        "type": "boolean"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "urls": {
+        "items": {
+          "format": "uri",
+          "pattern": "^https?://([^/?#@]*@)?[^/?#@:][^/?#@]*([/?#]|$)",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "why": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "decision",
+      "why",
+      "refs"
+    ],
+    "type": "object"
+  },
+  "plans.decisions-without-why": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "plans.open": {
+    "additionalProperties": false,
+    "properties": {
+      "by": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "context": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "limit": {
+        "maximum": 10000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "plans.sweep": {
+    "additionalProperties": false,
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "archived": {
+        "items": {
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "context": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "plans.waiting": {
+    "additionalProperties": false,
+    "properties": {
+      "context": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "plans.withdraw": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "reason": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "reason"
+    ],
+    "type": "object"
+  },
+  "projects.check": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "projects.edit": {
+    "additionalProperties": false,
+    "properties": {
+      "parent": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "reason": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "repositories": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "status": {
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ],
+        "type": "string"
+      },
+      "tasks": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "projects.list": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "projects.new": {
+    "additionalProperties": false,
+    "properties": {
+      "brief": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "name": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "parent": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "repositories": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "tasks": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "title"
+    ],
+    "type": "object"
+  },
+  "projects.show": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "prompts.get": {
+    "$defs": {
+      "InClone": {
+        "additionalProperties": false,
+        "properties": {
+          "remote": {
+            "pattern": "^(\\{[a-z][a-z0-9_]{0,31}\\}|[^/\\s]+/[^/\\s]+)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "remote"
+        ],
+        "type": "object"
+      },
+      "InDirectory": {
+        "additionalProperties": false,
+        "properties": {
+          "directory": {
+            "pattern": "^((/|~/).*|\\{[a-z][a-z0-9_]{0,31}\\}(/.*)?)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "directory"
+        ],
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "inputs": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "path": {
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      },
+      "runs_in": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/InClone"
+          },
+          {
+            "$ref": "#/$defs/InDirectory"
+          }
+        ]
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "prompts.list": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "review.covered": {
+    "additionalProperties": false,
+    "properties": {
+      "base": {
+        "pattern": "^\\S+$",
+        "type": "string"
+      },
+      "checkout": {
+        "pattern": "^/",
+        "type": "string"
+      },
+      "head": {
+        "pattern": "^\\S+$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "checkout",
+      "base"
+    ],
+    "type": "object"
+  },
+  "review.post": {
+    "additionalProperties": false,
+    "properties": {
+      "pr": {
+        "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$",
+        "type": "string"
+      },
+      "report": {
+        "format": "board-path",
+        "pattern": "^/reviews/[^/]+/report$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "report",
+      "pr"
+    ],
+    "type": "object"
+  },
+  "review.rounds": {
+    "additionalProperties": false,
+    "properties": {
+      "report": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "report"
+    ],
+    "type": "object"
+  },
+  "review.run": {
+    "additionalProperties": false,
+    "properties": {
+      "brief": {
+        "format": "board-path",
+        "pattern": "^/reviews/[^/]+/brief$",
+        "type": "string"
+      },
+      "checkout": {
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "brief"
+    ],
+    "type": "object"
+  },
+  "rules.for-path": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "runs.latest": {
+    "additionalProperties": false,
+    "properties": {
+      "suite": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "suite"
+    ],
+    "type": "object"
+  },
+  "runs.trend": {
+    "additionalProperties": false,
+    "properties": {
+      "case": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "limit": {
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "measure": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "suite": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "suite",
+      "measure"
+    ],
+    "type": "object"
+  },
+  "tasks.add": {
+    "additionalProperties": false,
+    "properties": {
+      "after": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "brief": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "context": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "defer": {
+        "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2}|not-today|not-this-week|soon|someday)$",
+        "type": "string"
+      },
+      "due": {
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "type": "string"
+      },
+      "ephemeral": {
+        "type": "boolean"
+      },
+      "from_hour": {
+        "maximum": 23,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "kind": {
+        "enum": [
+          "task",
+          "project"
+        ],
+        "type": "string"
+      },
+      "parent": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      },
+      "reason": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "refs": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+      },
+      "remote": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "repeat": {
+        "pattern": "^(daily|weekdays|weekly-(mon|tue|wed|thu|fri|sat|sun)|monthly-([1-9]|[12][0-9]|3[01])|annually-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))$",
+        "type": "string"
+      },
+      "repo": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "tag": {
+        "items": {
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "text": {
+        "type": "string"
+      },
+      "title": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "title"
+    ],
+    "type": "object"
+  },
+  "tasks.available": {
+    "additionalProperties": false,
+    "properties": {
+      "agent": {
+        "type": "string"
+      },
+      "context": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "program": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "remote": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "repo": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "tag": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "tasks.claim": {
+    "additionalProperties": false,
+    "properties": {
+      "agent": {
+        "type": "string"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "program": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "tasks.dated": {
+    "additionalProperties": false,
+    "properties": {
+      "remote": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "repo": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "since": {
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "tasks.defer": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      },
+      "until": {
+        "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2}|not-today|not-this-week|soon|someday)$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "until"
+    ],
+    "type": "object"
+  },
+  "tasks.done": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "tasks.drop": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "tasks.edit": {
+    "additionalProperties": false,
+    "properties": {
+      "context": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "minItems": 1,
+        "type": "array"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "tasks.migrate": {
+    "additionalProperties": false,
+    "properties": {
+      "repo": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "yes": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "tasks.move": {
+    "additionalProperties": false,
+    "properties": {
+      "parent": {
+        "pattern": "^(none|/.*\\.md)$",
+        "type": "string"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "parent"
+    ],
+    "type": "object"
+  },
+  "tasks.next": {
+    "additionalProperties": false,
+    "properties": {
+      "context": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "limit": {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "tasks.ref": {
+    "additionalProperties": false,
+    "properties": {
+      "add": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      },
+      "remove": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "tasks.reviewed": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "tasks.sync": {
+    "additionalProperties": false,
+    "properties": {
+      "push": {
+        "type": "boolean"
+      },
+      "remote": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "repo": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "tasks.tree": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      },
+      "remote": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "repo": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "root": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "workflow.brief": {
+    "additionalProperties": false,
+    "properties": {
+      "change": {
+        "format": "board-path",
+        "type": "string"
+      },
+      "step": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "change"
+    ],
+    "type": "object"
+  },
+  "workflow.list": {
+    "additionalProperties": false,
+    "properties": {
+      "context": {
+        "format": "board-path",
+        "type": "string"
+      },
+      "workflows": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "workflow.next": {
+    "additionalProperties": false,
+    "properties": {
+      "change": {
+        "format": "board-path",
+        "type": "string"
+      },
+      "link": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "note": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "stay": {
+        "type": "boolean"
+      },
+      "to": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "change"
+    ],
+    "type": "object"
+  },
+  "workflow.start": {
+    "additionalProperties": false,
+    "properties": {
+      "link": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "name": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "task": {
+        "format": "board-path",
+        "type": "string"
+      },
+      "workflow": {
+        "format": "board-path",
+        "type": "string"
+      }
+    },
+    "required": [
+      "task",
+      "workflow"
+    ],
+    "type": "object"
+  }
+}
