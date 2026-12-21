@@ -5,23 +5,23 @@ use std::time::Duration;
 use board_model::ObjectId;
 use board_ops::{At, Expect, Removing, Unmatched};
 
-/// What `board rm`'s `-r`, `--expect` and `--ignore-unmatch` ask it to do.
-pub(crate) fn removal(
-    recursive: bool,
-    expect: Option<Expect>,
-    ignore_unmatch: bool,
-) -> (Removing, Unmatched) {
-    let removing = if recursive {
+/// What `board rm`'s `-r` and `--expect` ask it to remove.
+pub(crate) fn removing(recursive: bool, expect: Option<Expect>) -> Removing {
+    if recursive {
         Removing::Beneath
     } else {
         Removing::File(expect.unwrap_or(Expect::Any))
-    };
-    let unmatched = if ignore_unmatch {
+    }
+}
+
+/// What `board rm` does with a path that names nothing, as
+/// `--ignore-unmatch` asks.
+pub(crate) fn unmatched(ignore_unmatch: bool) -> Unmatched {
+    if ignore_unmatch {
         Unmatched::Ignore
     } else {
         Unmatched::Refuse
-    };
-    (removing, unmatched)
+    }
 }
 
 pub(crate) fn expect(text: &str) -> Result<Expect, String> {

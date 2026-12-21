@@ -8,7 +8,7 @@ use board_ops::{Board, Expect, Referrers};
 use super::{Given, Prefix};
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::values::{duration, expect, message, removal};
+use crate::values::{duration, expect, message, removing, unmatched};
 
 /// `rm`'s arguments.
 #[derive(Debug, clap::Args)]
@@ -71,7 +71,7 @@ pub(crate) fn remove(
         Ok(path) => path,
         Err(refusal) => return render::refused(printer, *refusal),
     };
-    let (removing, unmatched) = removal(recursive, expect, ignore_unmatch);
+    let (removing, unmatched) = (removing(recursive, expect), unmatched(ignore_unmatch));
     let referrers = if leave_dangling {
         Referrers::LeaveDangling
     } else {

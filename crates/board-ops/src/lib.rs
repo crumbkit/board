@@ -81,7 +81,7 @@ pub use crate::search::{
     Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, TITLE_CHARS, compile,
 };
 pub use crate::starlark::{Folder, Offered, Shipped, Starlark, run_shipped};
-pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced};
+pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, SyncMode, Synced};
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;
 pub use crate::verdict::{Fault, SchemaFound};

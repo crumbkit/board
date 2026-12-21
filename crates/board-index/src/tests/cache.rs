@@ -4,19 +4,32 @@ use super::*;
 
 use crate::open::databases_first;
 
-/// Opens an index for a board whose root is a directory that `gone`
-/// removes, then opens one for another board, after opening it once first
-/// when `reused`. Returns whether the first board's cache is still there.
-fn kept(gone: bool, reused: bool) -> bool {
+/// What happens between opening an index for the first board and opening
+/// one for the second.
+#[derive(Clone, Copy)]
+enum Between {
+    /// The first board's root stays.
+    Kept,
+    /// The first board's root is removed.
+    Gone,
+    /// An index for the second board is opened once, then the first
+    /// board's root is removed.
+    ReusedThenGone,
+}
+
+/// Opens an index for a board, does what `between` says, then opens one
+/// for another board. Returns whether the first board's cache is still
+/// there.
+fn kept(between: Between) -> bool {
     let cache = tempfile::tempdir().unwrap();
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
     let file = location(cache.path(), first.path());
     drop(Index::open(Some(cache.path()), first.path()).unwrap());
-    if reused {
+    if let Between::ReusedThenGone = between {
         drop(Index::open(Some(cache.path()), second.path()).unwrap());
     }
-    if gone {
+    if let Between::Gone | Between::ReusedThenGone = between {
         drop(first);
     }
     drop(Index::open(Some(cache.path()), second.path()).unwrap());
@@ -25,17 +38,17 @@ fn kept(gone: bool, reused: bool) -> bool {
 
 #[test]
 fn creating_an_index_deletes_the_cache_of_a_board_whose_root_is_gone() {
-    assert!(!kept(true, false));
+    assert!(!kept(Between::Gone));
 }
 
 #[test]
 fn creating_an_index_keeps_the_cache_of_a_board_whose_root_exists() {
-    assert!(kept(false, false));
+    assert!(kept(Between::Kept));
 }
 
 #[test]
 fn reusing_an_index_keeps_the_cache_of_a_board_whose_root_is_gone() {
-    assert!(kept(true, true));
+    assert!(kept(Between::ReusedThenGone));
 }
 
 /// Writes `bytes` to `path`, making its directory.

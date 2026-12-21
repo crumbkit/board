@@ -33,6 +33,21 @@ impl std::fmt::Debug for Guard<'_> {
     }
 }
 
+/// How a sync treats a remote branch rewritten under the clone, and
+/// whether a guard checks it. A guarded sync always refuses a rewrite, so
+/// no mode both accepts a rewrite and is guarded.
+#[derive(Debug)]
+pub enum SyncMode<'g, 'a> {
+    /// `board sync`: a rewritten remote is refused, and a merge that
+    /// conflicts records each conflict.
+    Plain,
+    /// `board sync --accept-rewrite`: a rewritten remote is merged.
+    AcceptRewrite,
+    /// `board sync --guarded`: the guard's checks, and a rewritten remote
+    /// is refused.
+    Guarded(&'g mut Guard<'a>),
+}
+
 /// The commits a push would send: those reachable from `new` and not from
 /// `fetched`, the remote branch after this round's fetch, or every commit
 /// reachable from `new` when the remote has no branch yet.

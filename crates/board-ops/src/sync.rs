@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use board_model::{Code, Refusal};
 use board_tree::Deadline;
-pub use board_tree::{BeforePush, Conflicted, Guard, Pushing, Synced};
+pub use board_tree::{BeforePush, Conflicted, Guard, Pushing, SyncMode, Synced};
 
 use crate::board::Board;
 
@@ -21,14 +21,20 @@ impl Board {
         self.sync_waiting(push, deadline, Duration::ZERO)
     }
 
-    /// As [`Self::sync`], and with `accept_rewrite` a remote branch that no
-    /// longer contains the commit the last fetch left is merged instead of
-    /// refused as `board::sync::rewound`. Only a person asks for this: the
-    /// plugin host's sync never does.
-    pub fn sync_accepting_rewrite(
+    /// As [`Self::sync`], in `mode` (`board_tree`'s
+    /// `Repository::sync_in`). [`SyncMode::AcceptRewrite`] merges a remote
+    /// branch that no longer contains the commit the last fetch left, which
+    /// the other modes refuse as `board::sync::rewound`; only a person asks
+    /// for this, and the plugin host's sync never does.
+    /// [`SyncMode::Guarded`] adds the guard's checks: another branch, a
+    /// staged change or a git operation in progress is refused before the
+    /// fetch, a merge with a conflict before HEAD moves, and each push runs
+    /// only when the guard admits it. A sync of this board already running
+    /// is refused at once.
+    pub fn sync_in(
         &self,
+        mode: SyncMode<'_, '_>,
         push: bool,
-        accept_rewrite: bool,
         deadline: Duration,
     ) -> Result<Synced, SyncError> {
         let deadline = Deadline::after(deadline);
@@ -37,7 +43,7 @@ impl Board {
             .map_err(board_tree::SyncError::from)?;
         Ok(self
             .repository()
-            .sync_accepting(push, accept_rewrite, deadline, Duration::ZERO)?)
+            .sync_in(mode, push, deadline, Duration::ZERO)?)
     }
 
     /// As [`Self::sync`], but a sync already running is waited for up to
@@ -73,29 +79,6 @@ impl Board {
         Ok(self
             .repository()
             .sync_unless_fetched(push, within, deadline, wait)?)
-    }
-}
-
-impl Board {
-    /// As [`Self::sync`], with `guard`'s checks (`board_tree`'s
-    /// `Repository::sync_guarded`): another branch, a staged change or a
-    /// git operation in progress is refused before the fetch, a merge with
-    /// a conflict before HEAD moves, and each push runs only when the
-    /// guard admits it. A sync of this board already running is refused at
-    /// once.
-    pub fn sync_guarded(
-        &self,
-        push: bool,
-        guard: &mut Guard<'_>,
-        deadline: Duration,
-    ) -> Result<Synced, SyncError> {
-        let deadline = Deadline::after(deadline);
-        (self.repositories())
-            .writable()
-            .map_err(board_tree::SyncError::from)?;
-        Ok(self
-            .repository()
-            .sync_guarded(push, guard, deadline, Duration::ZERO)?)
     }
 }
 

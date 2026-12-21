@@ -28,7 +28,7 @@ mod integrate;
 mod merge;
 mod refuse;
 
-pub use guard::{BeforePush, Guard, Pushing};
+pub use guard::{BeforePush, Guard, Pushing, SyncMode};
 pub use merge::{PinBasis, PinResolution};
 
 /// How many times a sync fetches and pushes before it gives up.
@@ -151,50 +151,36 @@ impl Repository {
         deadline: Deadline,
         wait: Duration,
     ) -> Result<Synced, SyncError> {
-        self.sync_accepting(push, false, deadline, wait)
+        self.sync_in(SyncMode::Plain, push, deadline, wait)
     }
 
-    /// As [`Self::sync`], and with `accept_rewrite` the sync merges a remote
-    /// branch that no longer contains the commit the last fetch left, which
-    /// it refuses as [`SyncError::Rewound`] otherwise. A merge or rebase in
-    /// progress and a shallow or partial clone are refused either way,
-    /// before the board lock is taken.
-    pub fn sync_accepting(
+    /// As [`Self::sync`], in `mode`. [`SyncMode::AcceptRewrite`] merges a
+    /// remote branch that no longer contains the commit the last fetch
+    /// left, which the other modes refuse as [`SyncError::Rewound`]. A
+    /// merge or rebase in progress and a shallow or partial clone are
+    /// refused in every mode, before the board lock is taken.
+    /// [`SyncMode::Guarded`] adds the guard's checks: HEAD on another
+    /// branch than the guard's, an index that differs from HEAD and a git
+    /// operation in progress are refused before the fetch, a merge with any
+    /// conflict, any pin neither side's commit descends from or any failing
+    /// record is refused before HEAD moves, writing no conflict record, and
+    /// each push runs only when the guard's `before_push` answers
+    /// [`BeforePush::Push`].
+    pub fn sync_in(
         &self,
+        mode: SyncMode<'_, '_>,
         push: bool,
-        accept_rewrite: bool,
-        deadline: Deadline,
-        wait: Duration,
-    ) -> Result<Synced, SyncError> {
-        self.sync_with(push, accept_rewrite, None, deadline, wait)
-    }
-
-    /// As [`Self::sync`], with `guard`'s checks: HEAD on another branch than
-    /// the guard's, an index that differs from HEAD and a git operation in
-    /// progress are refused before the fetch, a merge with any conflict,
-    /// any pin neither side's commit descends from or any failing record
-    /// is refused before HEAD moves, writing no conflict record, and each
-    /// push runs only when the guard's `before_push` answers
-    /// [`BeforePush::Push`]. A rewritten remote is always refused.
-    pub fn sync_guarded(
-        &self,
-        push: bool,
-        guard: &mut Guard<'_>,
-        deadline: Deadline,
-        wait: Duration,
-    ) -> Result<Synced, SyncError> {
-        self.refuse_unguarded(&guard.branch)?;
-        self.sync_with(push, false, Some(guard), deadline, wait)
-    }
-
-    fn sync_with(
-        &self,
-        push: bool,
-        accept_rewrite: bool,
-        mut guard: Option<&mut Guard<'_>>,
         mut deadline: Deadline,
         wait: Duration,
     ) -> Result<Synced, SyncError> {
+        let (accept_rewrite, mut guard) = match mode {
+            SyncMode::Plain => (false, None),
+            SyncMode::AcceptRewrite => (true, None),
+            SyncMode::Guarded(guard) => {
+                self.refuse_unguarded(&guard.branch)?;
+                (false, Some(guard))
+            }
+        };
         let upstream = self.upstream()?;
         let _only = self.sync_lock(wait.min(deadline.left()))?;
         let on_conflict = match guard {

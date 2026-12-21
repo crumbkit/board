@@ -18,7 +18,7 @@ use starlark::values::list::UnpackList;
 use starlark::values::none::{NoneOr, NoneType};
 
 use crate::run::host;
-use crate::serve::{Ask, Bridge, Ended, Refusal};
+use crate::serve::{Ask, Bridge, Dangling, Ended, Folder, Refusal};
 
 /// Adds `board`, `time` and `refuse` to `builder`.
 pub(crate) fn builtins(builder: &mut GlobalsBuilder) {
@@ -117,8 +117,16 @@ fn board(builder: &mut GlobalsBuilder) {
             bridge,
             bridge.ask(Ask::Get {
                 path: path.to_owned(),
-                dangling,
-                folder,
+                dangling: if dangling {
+                    Dangling::Answer
+                } else {
+                    Dangling::Refuse
+                },
+                folder: if folder {
+                    Folder::Answer
+                } else {
+                    Folder::Ignore
+                },
             })?,
         )?;
         Ok(frozen(eval, &record))

@@ -15,7 +15,7 @@ use std::time::Duration;
 use super::killing::{child, kill, status};
 use super::*;
 use crate::write::stop::Stop;
-use crate::{BeforePush, Deadline, GIT_DEADLINE, Guard, LOCK_WAIT, SyncError, Synced};
+use crate::{BeforePush, Deadline, GIT_DEADLINE, Guard, LOCK_WAIT, SyncError, SyncMode, Synced};
 
 const RUN: &str = "bin/run";
 
@@ -52,7 +52,12 @@ fn guarded(clone: &Scenario) -> Result<Synced, SyncError> {
         before_push: &mut |_| BeforePush::Hold,
     };
     let deadline = Deadline::after(GIT_DEADLINE);
-    (clone.open()).sync_guarded(false, &mut guard, deadline, Duration::ZERO)
+    (clone.open()).sync_in(
+        SyncMode::Guarded(&mut guard),
+        false,
+        deadline,
+        Duration::ZERO,
+    )
 }
 
 fn sync(clone: &Scenario) -> Synced {
@@ -344,7 +349,12 @@ fn a_put_of_an_executable_file_missing_on_disk_writes_it_as_executable_for_every
             before_push: &mut |_| BeforePush::Push,
         };
         let deadline = Deadline::after(GIT_DEADLINE);
-        let synced = (clone.open()).sync_guarded(true, &mut guard, deadline, Duration::ZERO);
+        let synced = (clone.open()).sync_in(
+            SyncMode::Guarded(&mut guard),
+            true,
+            deadline,
+            Duration::ZERO,
+        );
         assert!(synced.unwrap().pushed, "{case}");
         guarded(&second).unwrap();
         assert_eq!(fs::read(second.workdir().join(RUN)).unwrap(), b"1");

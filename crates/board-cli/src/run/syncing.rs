@@ -1,7 +1,7 @@
 //! `board sync`: its arguments and the sync they ask for
 //! (docs/architecture/writes.md, Sync).
 
-use board_ops::{BeforePush, Board, Guard};
+use board_ops::{BeforePush, Board, Guard, SyncMode};
 
 use crate::render::{self, Printer};
 use crate::report::Output;
@@ -31,19 +31,22 @@ pub(crate) struct Syncing {
 pub(super) fn run(board: &Board, printer: Printer, asked: &Syncing) -> Output {
     let deadline = board_tree::GIT_DEADLINE;
     let push = !asked.no_push;
-    let synced = match &asked.branch {
+    // The guard's checks are the refusals; its push runs as a plain sync's
+    // does.
+    let mut push_each = |_: &board_ops::Pushing| BeforePush::Push;
+    let mut guard;
+    let mode = match &asked.branch {
         Some(branch) if asked.guarded => {
-            // The guard's checks are the refusals; its push runs as a plain
-            // sync's does.
-            let mut push_each = |_: &board_ops::Pushing| BeforePush::Push;
-            let mut guard = Guard {
+            guard = Guard {
                 branch: branch.clone(),
                 before_push: &mut push_each,
             };
-            board.sync_guarded(push, &mut guard, deadline)
+            SyncMode::Guarded(&mut guard)
         }
-        _ => board.sync_accepting_rewrite(push, asked.accept_rewrite, deadline),
+        _ if asked.accept_rewrite => SyncMode::AcceptRewrite,
+        _ => SyncMode::Plain,
     };
+    let synced = board.sync_in(mode, push, deadline);
     match synced {
         Ok(report) => render::sync(printer, &report),
         Err(error) => render::refused(printer, error.refusal()),
