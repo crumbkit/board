@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.6 (2026-12-21)
+
 - `cargo xtask lint` fails when production Rust source holds a test branch,
   an indented `#[cfg(..)]` attribute that names `test`, and fails a Starlark
   file over 800 lines, as it fails a Rust file. The twelve test branches
