@@ -55,7 +55,7 @@ def checked(name, record, home):
     if unfit == "missing":
         return None, None, entry(name, path, "missing", "autosync::board::missing", "%s is not a directory" % path)
     if unfit == "nested":
-        message = "%s is not the top of its own checkout, or lies inside another" % path
+        message = "%s is not the top of its own checkout, or lies inside another checkout whose .gitignore does not ignore its folder, or that tracks a file or a submodule there" % path
         return None, None, entry(name, path, "nested", "autosync::board::nested", message)
     remote, urls = push_urls(path, branch)
     refused = refused_urls(urls, body["origins"])

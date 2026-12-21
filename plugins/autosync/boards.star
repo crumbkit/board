@@ -55,8 +55,11 @@ def directory(named, home):
     return "/" + "/".join(segments)
 
 def checkout(path):
-    """None when `path` is the top of its own git checkout and no checkout
-    holds its parent, else `missing` or `nested`."""
+    """None when `path` is the top of its own git checkout and either no
+    checkout holds its parent or the nearest one that does ignores its
+    folder and tracks nothing under it; else `missing`, or `nested` for
+    anything else, including when git fails or a program exits with a code
+    autosync does not expect."""
     out, err = board.run(programs.checkout, directory = path)
     if err != None:
         return "nested"
@@ -66,7 +69,7 @@ def checkout(path):
     if out["exit"] != 0 or len(lines) < 3:
         return "nested"
     here, top, parent = lines[0], lines[1], lines[2]
-    if top == "" or top != here or parent != "alone":
+    if top == "" or top != here or parent not in ("alone", "ignored"):
         return "nested"
     return None
 

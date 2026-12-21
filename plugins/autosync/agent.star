@@ -10,18 +10,33 @@ LABEL = "board.autosync"
 # Seconds between runs when --interval is left out.
 INTERVAL = 300
 
+# What the agent runs under `/bin/sh -c`: with files only the owner can
+# read, it makes the log directory, moves the log to `autosync.log.1` once
+# it is past 1 MiB, replacing the older one, and appends the round's output
+# and errors to the log. The log holds each round's report, at most about
+# 2 MiB across the two files.
+SCRIPT = " ".join([
+    "umask 077;",
+    "dir=\"$HOME/.local/state/board/autosync\";",
+    "mkdir -p -- \"$dir\" || exit 1;",
+    "log=\"$dir/autosync.log\";",
+    "if [ -f \"$log\" ] && [ \"$(wc -c < \"$log\" | tr -d ' ')\" -gt 1048576 ]; then mv -f -- \"$log\" \"$log.1\" || exit 1; fi;",
+    "exec board --personal call autosync.run >> \"$log\" 2>&1",
+])
+
 def plist_path(home):
     return home + "/Library/LaunchAgents/" + LABEL + ".plist"
 
 def agent(interval, path, home):
-    """The plist, as JSON: it runs the `board` that `path` finds every
-    `interval` seconds and at load, with `path` as its PATH and `home` as
-    its HOME, so it finds git as this run did; gitleaks runs from its
-    trusted path. Its output goes to /dev/null: each failing board has its
-    task in the board."""
+    """The plist, as JSON: it runs SCRIPT, which runs the `board` that
+    `path` finds, every `interval` seconds and at load, with `path` as its
+    PATH and `home` as its HOME, so it finds git as this run did; gitleaks
+    runs from its trusted path. Each round's output and errors go to the
+    log under ~/.local/state/board/autosync; the shell's own errors go to
+    /dev/null, and each failing board has its task in the board."""
     return json.encode({
         "Label": LABEL,
-        "ProgramArguments": ["/usr/bin/env", "board", "--personal", "call", "autosync.run"],
+        "ProgramArguments": ["/bin/sh", "-c", SCRIPT],
         "StartInterval": interval,
         "RunAtLoad": True,
         "EnvironmentVariables": {"PATH": path, "HOME": home},

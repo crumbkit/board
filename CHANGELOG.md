@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Autosync syncs a board that sits inside another checkout when that
+  checkout's `.gitignore` ignores the board's folder and tracks no file or
+  submodule there. It checks the nearest checkout above the board every
+  round, before any fetch, and still refuses the board as
+  `autosync::board::nested` when the folder is not ignored, when anything
+  under it is tracked, when the board lies outside that checkout's work
+  tree, or when git fails or exits with a code autosync does not expect.
+  The refusal's message says to add the folder to the outer `.gitignore`.
+- The launchd agent that `autosync.install` writes appends each round's
+  output and errors to `~/.local/state/board/autosync/autosync.log`, made
+  under `umask 077` so only the owner can read it. A log past 1 MiB is
+  moved to `autosync.log.1` before the next round. Run `autosync.install`
+  again to get the logging agent.
 - A `review/report/v1` can say what became of earlier findings: a finding
   may have an `id` and may name the earlier finding it `repeats`, and
   `closes` lists the earlier findings the reviewer judged fixed. All three
