@@ -67,6 +67,28 @@ impl Drop for Ceiling {
 }
 
 /// What the builtins ask the host while the plugin runs.
+/// How `board.get` answers a symbolic link to nothing: `dangling = False`
+/// or `dangling = True`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dangling {
+    /// The call ends with the link's refusal.
+    Refuse,
+    /// The link is answered as a degraded element.
+    Answer,
+}
+
+/// How `board.get` answers a folder that holds no record: `folder = False`
+/// or `folder = True`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Folder {
+    /// The folder is answered as null.
+    Ignore,
+    /// The folder is answered as a degraded element, and every element
+    /// also says in `board` which other board that enables the plugin
+    /// holds the path.
+    Answer,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     /// `board.records`: the records of `record_type`, under the folder
@@ -81,14 +103,12 @@ pub enum Ask {
         paths: Option<Vec<String>>,
     },
     /// `board.get`: one record, answered as one element of `Records`, or
-    /// null when nothing is at the path. With `dangling`, a symbolic link
-    /// to nothing is answered as a degraded element rather than refused,
-    /// and with `folder`, a folder is answered as a degraded element
-    /// rather than null.
+    /// null when nothing is at the path. `dangling` says how a symbolic
+    /// link to nothing is answered, and `folder` how a folder is.
     Get {
         path: String,
-        dangling: bool,
-        folder: bool,
+        dangling: Dangling,
+        folder: Folder,
     },
     /// `board.refs`: the references of the record at `path`, resolved with
     /// Board's mount rules, answered as `board refs` reports them.

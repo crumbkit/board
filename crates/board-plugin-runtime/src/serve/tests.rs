@@ -113,6 +113,35 @@ def f(input):
 }
 
 #[test]
+fn get_asks_with_dangling_and_folder_as_the_code_named_them_and_without_them_by_default() {
+    let asked = |call: &str| {
+        let source = format!("def f(input):\n    {call}\n    return {{}}\n");
+        let (finished, asked) = serve(&source, &Limits::default());
+        finished.expect("runs");
+        asked
+    };
+    let get = |dangling, folder| {
+        vec![Ask::Get {
+            path: "/schedules/b".to_owned(),
+            dangling,
+            folder,
+        }]
+    };
+    assert_eq!(
+        asked("board.get('/schedules/b')"),
+        get(Dangling::Refuse, Folder::Ignore)
+    );
+    assert_eq!(
+        asked("board.get('/schedules/b', dangling = True)"),
+        get(Dangling::Answer, Folder::Ignore)
+    );
+    assert_eq!(
+        asked("board.get('/schedules/b', folder = True)"),
+        get(Dangling::Refuse, Folder::Answer)
+    );
+}
+
+#[test]
 fn a_read_under_effects_is_refused_for_its_path_and_one_beside_it_is_admitted() {
     let refused = "def f(input):\n    board.get('/effects/a')\n    return {}\n";
     let (ended, asked) = serve(refused, &Limits::default());

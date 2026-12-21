@@ -411,11 +411,18 @@ fn a_check_that_cannot_run_refuses_the_whole_run_and_a_path_refused_alone_does_n
     );
 }
 
-/// `board refs /projects/p /hub --field /status` in `format`, where
-/// `change`, when set, changes /projects/p, the target of /hub's first
-/// reference, after the first answer and so after the check. With the
+/// Whether /projects/p, the target of /hub's first reference, changes after
+/// the first answer and so after the check.
+#[derive(Clone, Copy, PartialEq)]
+enum Target {
+    Changed,
+    Unchanged,
+}
+
+/// `board refs /projects/p /hub --field /status` in `format`, with
+/// /projects/p changed after the check when `target` says so. With the
 /// board's trace of the run.
-fn changed_between(change: bool, format: bool) -> (Output, board_ops::Trace) {
+fn changed_between(target: Target, format: bool) -> (Output, board_ops::Trace) {
     let scenario = hub();
     let board = board_ops::Board::open(scenario.workdir(), None).unwrap();
     let paths = paths(&["/projects/p", "/hub"]);
@@ -426,7 +433,7 @@ fn changed_between(change: bool, format: bool) -> (Output, board_ops::Trace) {
         .unwrap()
         .inspect(|_| {
             answered += 1;
-            if change && answered == 1 {
+            if target == Target::Changed && answered == 1 {
                 scenario.write(
                     "projects/p.json",
                     Item::File(r#"{"$type": "lr/project/v1", "status": "new"}"#),
@@ -446,7 +453,7 @@ fn changed_between(change: bool, format: bool) -> (Output, board_ops::Trace) {
 #[test]
 fn a_target_changed_after_the_check_prints_target_changed_without_values_and_its_twin_its_values() {
     let from = |fields: &str| format!("\n==> /hub <==\nfrom /see/0 /links/l ok {fields}\n");
-    let (changed, record) = changed_between(true, false);
+    let (changed, record) = changed_between(Target::Changed, false);
     assert_eq!(
         (changed.code, text(&changed.stdout)),
         (
@@ -458,7 +465,7 @@ fn a_target_changed_after_the_check_prints_target_changed_without_values_and_its
         )
     );
     assert_eq!(record.work.get("target_changed"), Some(&1));
-    let (unchanged, record) = changed_between(false, false);
+    let (unchanged, record) = changed_between(Target::Unchanged, false);
     assert_eq!(
         (unchanged.code, text(&unchanged.stdout)),
         (
@@ -481,14 +488,14 @@ fn a_target_changed_after_the_check_prints_target_changed_without_values_and_its
 
 #[test]
 fn a_target_changed_after_the_check_has_its_code_and_no_values_in_json_and_its_twin_has_values() {
-    let first = |change| {
-        let answers = answers(&changed_between(change, true).0);
+    let first = |target| {
+        let answers = answers(&changed_between(target, true).0);
         answers[1]["from"][0].clone()
     };
-    let changed = first(true);
+    let changed = first(Target::Changed);
     assert_eq!(changed["target_code"], "board::refs::target_changed");
     assert_eq!(changed.get("values"), None);
-    let unchanged = first(false);
+    let unchanged = first(Target::Unchanged);
     assert_eq!(unchanged.get("target_code"), None);
     assert_eq!(
         unchanged["values"],

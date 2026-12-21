@@ -48,9 +48,9 @@ fn guarded(clone: &Scenario, answer: BeforePush) -> (Result<Synced, SyncError>, 
         branch: "main".to_owned(),
         before_push: &mut before_push,
     };
-    let synced = Repository::open(clone.workdir()).unwrap().sync_guarded(
+    let synced = Repository::open(clone.workdir()).unwrap().sync_in(
+        SyncMode::Guarded(&mut guard),
         true,
-        &mut guard,
         Deadline::after(GIT_DEADLINE),
         Duration::ZERO,
     );
@@ -104,9 +104,9 @@ fn a_guarded_sync_asks_before_each_push_after_a_rejected_one() {
     };
     let synced = Repository::open(one.workdir())
         .unwrap()
-        .sync_guarded(
+        .sync_in(
+            SyncMode::Guarded(&mut guard),
             true,
-            &mut guard,
             Deadline::after(GIT_DEADLINE),
             Duration::ZERO,
         )
@@ -137,7 +137,12 @@ fn the_time_a_guard_takes_is_not_charged_to_the_sync_deadline() {
     };
     let synced = Repository::open(one.workdir())
         .unwrap()
-        .sync_guarded(true, &mut guard, Deadline::after(given), Duration::ZERO)
+        .sync_in(
+            SyncMode::Guarded(&mut guard),
+            true,
+            Deadline::after(given),
+            Duration::ZERO,
+        )
         .unwrap();
     assert!(synced.pushed);
     assert_eq!(remote_head(&remote), new);

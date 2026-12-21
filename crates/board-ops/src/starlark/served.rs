@@ -9,7 +9,7 @@ use board_model::{
     parse_json,
 };
 use board_plugin::{Programs, Target};
-use board_plugin_runtime::{Ask, Refusal, Serve};
+use board_plugin_runtime::{Ask, Dangling, Folder, Refusal, Serve};
 use serde_json::{Value, json};
 
 use crate::foreign::Reading;
@@ -157,13 +157,13 @@ fn markdown(path: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
 }
 
 impl Served<'_> {
-    /// What [`Served::read`] gives. A call with `folder` also says in
-    /// `board` which other board that enables the plugin holds the path, so
-    /// only such a call costs that resolution.
-    fn get(&self, path: &str, dangling: bool, folder: bool) -> Result<Value, Refusal> {
+    /// What [`Served::read`] gives. A call with [`Folder::Answer`] also says
+    /// in `board` which other board that enables the plugin holds the path,
+    /// so only such a call costs that resolution.
+    fn get(&self, path: &str, dangling: Dangling, folder: Folder) -> Result<Value, Refusal> {
         let at = logical(path)?;
         let mut row = self.read(&at, dangling, folder)?;
-        if folder && !row.is_null() {
+        if folder == Folder::Answer && !row.is_null() {
             row["board"] = (self.host.elsewhere(&at, self.plugin)).map_or(
                 Value::Null,
                 |(root, path)| json!({"root": root.to_string_lossy(), "path": path.to_string()}),
@@ -172,7 +172,7 @@ impl Served<'_> {
         Ok(row)
     }
 
-    fn read(&self, at: &LogicalPath, dangling: bool, folder: bool) -> Result<Value, Refusal> {
+    fn read(&self, at: &LogicalPath, dangling: Dangling, folder: Folder) -> Result<Value, Refusal> {
         let mut read = (self.host.get_each(std::slice::from_ref(at)))
             .map_err(|error| refusal(&error.refusal("get")))?;
         match read.pop() {
@@ -207,7 +207,7 @@ impl Served<'_> {
             // A folder holds no record, such as a schedule whose record is
             // gone but whose runs remain. Code that asks with `folder` is
             // told one is there; for all other code it is as nothing.
-            Some(Err(crate::ReadError::NotARecord { .. })) if folder => {
+            Some(Err(crate::ReadError::NotARecord { .. })) if folder == Folder::Answer => {
                 Ok(degraded(at, Code::RecordNotARecord))
             }
             Some(Err(crate::ReadError::NotARecord { .. })) | None => Ok(Value::Null),
@@ -216,7 +216,9 @@ impl Served<'_> {
             // the index marks degraded as it marks a file that does not
             // parse. Code that asks with `dangling` reads on past it; for
             // all other code it ends the call.
-            Some(Err(error)) if dangling && error.code() == Code::SymlinkDangling => {
+            Some(Err(error))
+                if dangling == Dangling::Answer && error.code() == Code::SymlinkDangling =>
+            {
                 Ok(degraded(at, Code::SymlinkDangling))
             }
             Some(Err(error)) => Err(refusal(&error.refusal("get"))),

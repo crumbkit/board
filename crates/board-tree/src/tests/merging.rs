@@ -340,9 +340,9 @@ fn guarded(clone: &Scenario) -> Result<Synced, crate::SyncError> {
         branch: "main".to_owned(),
         before_push: &mut push,
     };
-    clone.open().sync_guarded(
+    clone.open().sync_in(
+        crate::SyncMode::Guarded(&mut guard),
         false,
-        &mut guard,
         Deadline::after(GIT_DEADLINE),
         Duration::ZERO,
     )
@@ -712,9 +712,9 @@ fn a_guarded_sync_where_both_clones_changed_the_settings_is_refused_as_a_conflic
             before_push: &mut push,
         };
         let refused = (two.open())
-            .sync_guarded(
+            .sync_in(
+                crate::SyncMode::Guarded(&mut guard),
                 true,
-                &mut guard,
                 Deadline::after(GIT_DEADLINE),
                 Duration::ZERO,
             )

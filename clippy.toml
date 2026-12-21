@@ -3,6 +3,11 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 
+# A function takes at most one bool. Two bools at a call site read as
+# `f(true, false)`, and a pair admits combinations the caller never means;
+# name the choice with an enum instead.
+max-fn-params-bools = 1
+
 # Each effect has one owning module (STANDARDS.md 7). The owner carries an
 # #[expect(clippy::disallowed_methods, reason = "...")] naming itself.
 disallowed-methods = [
