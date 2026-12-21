@@ -24,10 +24,8 @@ pub(crate) fn run(
     stdin: &mut dyn std::io::Read,
     ran: &mut Ran,
 ) -> Output {
-    crate::run::TRACE.with_borrow_mut(|traced| *traced = Ran::default());
-    let output = crate::run::run(arguments, context, stdin);
-    *ran = crate::run::TRACE.with_borrow_mut(std::mem::take);
-    output
+    *ran = Ran::default();
+    crate::run::run_traced(arguments, context, stdin, ran)
 }
 
 const CONFIG: &str = r#"{"$type": "board/config/v1"}"#;

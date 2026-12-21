@@ -59,40 +59,61 @@ pub(crate) struct Snapshot {
 }
 
 /// What a snapshot is for, which decides whether it reads decisions the
-/// index keeps.
+/// index keeps and what it takes from one it reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Need {
-    /// Views of every entry. A mounted source whose decision the index
-    /// keeps is neither walked nor decided, and its kept rows fill the views.
-    View,
-    /// A report, references and walk of every entry, all decided now, as
-    /// a warm run is compared with.
-    #[cfg(test)]
+pub(crate) struct Need {
+    reads_kept: bool,
+    from_kept: FromKept,
+}
+
+/// What a snapshot takes from a decision the index keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FromKept {
+    /// Its rows fill the views.
+    Views,
+    /// Its rows fill the report.
     Report,
-    /// A report only. A mounted source wholly in scope whose decision the
-    /// index keeps is neither walked nor decided, and its kept rows fill
-    /// the report.
-    Check,
-    /// A report and references of every entry. A mounted source whose
-    /// decision the index keeps is neither walked nor decided, and its kept
-    /// rows and references fill the report and the references.
-    Refs,
+    /// Its rows and references fill the report and the references.
+    ReportAndRefs,
 }
 
 impl Need {
+    /// Views of every entry. A mounted source whose decision the index
+    /// keeps is neither walked nor decided, and its kept rows fill the views.
+    pub(crate) const VIEW: Self = Self {
+        reads_kept: true,
+        from_kept: FromKept::Views,
+    };
+    /// A report only. A mounted source wholly in scope whose decision the
+    /// index keeps is neither walked nor decided, and its kept rows fill
+    /// the report.
+    pub(crate) const CHECK: Self = Self {
+        reads_kept: true,
+        from_kept: FromKept::Report,
+    };
+    /// A report and references of every entry. A mounted source whose
+    /// decision the index keeps is neither walked nor decided, and its kept
+    /// rows and references fill the report and the references.
+    pub(crate) const REFS: Self = Self {
+        reads_kept: true,
+        from_kept: FromKept::ReportAndRefs,
+    };
+
     /// Whether this need reads the decisions the index keeps.
     fn reads_kept(self) -> bool {
-        match self {
-            Self::View | Self::Check | Self::Refs => true,
-            #[cfg(test)]
-            Self::Report => false,
-        }
+        self.reads_kept
     }
 
     /// Whether this need reports the rows of a decision it reads from the
     /// index.
     fn reports_kept(self) -> bool {
-        matches!(self, Self::Check | Self::Refs)
+        self.from_kept != FromKept::Views
+    }
+
+    /// Whether this need takes the references of a decision it reads from
+    /// the index.
+    fn refs_kept(self) -> bool {
+        self.from_kept == FromKept::ReportAndRefs
     }
 }
 

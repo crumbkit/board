@@ -83,6 +83,8 @@ pub(crate) enum CheckKind {
     SourceLines,
     Expect,
     CodeLiteral,
+    TestBranch,
+    StarlarkLines,
 }
 
 impl CheckKind {
@@ -91,13 +93,15 @@ impl CheckKind {
             Self::SourceLines => "source",
             Self::Expect => "expect",
             Self::CodeLiteral => "codes",
+            Self::TestBranch => "test-branch",
+            Self::StarlarkLines => "starlark-source",
         }
     }
 
     fn unit(self) -> &'static str {
         match self {
-            Self::SourceLines => "lines",
-            Self::Expect => "attributes",
+            Self::SourceLines | Self::StarlarkLines => "lines",
+            Self::Expect | Self::TestBranch => "attributes",
             Self::CodeLiteral => "literals",
         }
     }
@@ -108,6 +112,8 @@ impl CheckKind {
             Self::SourceLines => "xtask::source::too_long",
             Self::Expect => "xtask::expect::count_changed",
             Self::CodeLiteral => "xtask::code::literal",
+            Self::TestBranch => "xtask::test_branch::count_changed",
+            Self::StarlarkLines => "xtask::starlark::too_long",
         }
     }
 }
@@ -302,7 +308,16 @@ fn advice(check: &Check) -> String {
             "lower EXPECT_COUNT to {} in xtask/src/source.rs",
             check.used
         ),
-        (CheckKind::SourceLines, _) => "split the files above".to_owned(),
+        (CheckKind::SourceLines | CheckKind::StarlarkLines, _) => {
+            "split the files above".to_owned()
+        }
+        (CheckKind::TestBranch, Limit::Exactly(count)) if check.used > count => {
+            "move each #[cfg(test)] out of the production bodies above, into a test module, a parameter or a seam defined in column 0 (STANDARDS.md 8)".to_owned()
+        }
+        (CheckKind::TestBranch, _) => format!(
+            "lower TEST_BRANCH_COUNT to {} in xtask/src/source/branches.rs",
+            check.used
+        ),
         (CheckKind::CodeLiteral, _) => {
             "name the board_model::Code variant in place of each code literal in the files above; crates/board-model/src/code.rs spells every code".to_owned()
         }

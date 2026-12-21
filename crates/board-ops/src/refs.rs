@@ -179,7 +179,7 @@ impl Board {
         cache: Option<&Path>,
     ) -> Result<Vec<Vec<Referenced>>, RefsError> {
         let index = self.index(cache).map_err(CheckError::from)?;
-        let snapshot = self.snapshot(index, None, Need::Refs)?;
+        let snapshot = self.snapshot(index, None, Need::REFS)?;
         let lookup = self.lookup(&snapshot);
         let reaching = |(target, pointer): &(&Location, bool)| {
             let (source, physical) = (&target.board.source, target.path.as_str());
@@ -256,7 +256,7 @@ impl Answering<'_> {
             snapshot
         } else {
             let index = self.board.index(self.cache).map_err(CheckError::from)?;
-            self.board.snapshot(index, None, Need::Refs)?
+            self.board.snapshot(index, None, Need::REFS)?
         };
         let lookup = (self.lookup.take()).unwrap_or_else(|| self.board.lookup(&snapshot));
         let mut report = answer(&snapshot, &lookup, location, path);

@@ -310,7 +310,7 @@ impl Board {
         cache: Option<&Path>,
     ) -> Result<CheckReport, CheckError> {
         let index = self.index(cache)?;
-        Ok(self.snapshot(index, scope, Need::Check)?.report)
+        Ok(self.snapshot(index, scope, Need::CHECK)?.report)
     }
 }
 

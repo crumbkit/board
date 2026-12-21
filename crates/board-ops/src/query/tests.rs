@@ -217,7 +217,7 @@ fn queried_while_another_handle_prunes(
             scenario.write("tasks/a.json", Item::File(&title));
             let other = open(&scenario);
             let second = || Index::open(Some(cache.path()), other.repository().path()).unwrap();
-            other.snapshot(second(), None, Need::Report).unwrap();
+            other.snapshot(second(), None, Need::REPORT).unwrap();
             if runs <= prunes {
                 let writer = second().write().unwrap();
                 writer.prune().unwrap();

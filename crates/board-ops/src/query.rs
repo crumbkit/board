@@ -84,7 +84,7 @@ impl Board {
         cache: Option<&Path>,
     ) -> Result<(View, Option<Fallback>), QueryError> {
         let index = self.index(cache).map_err(QueryError::from)?;
-        let snapshot = self.snapshot(index, None, Need::View)?;
+        let snapshot = self.snapshot(index, None, Need::VIEW)?;
         let view = self.view(snapshot.decided)?;
         Ok((view, snapshot.report.memory))
     }

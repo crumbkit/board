@@ -63,8 +63,6 @@ pub(crate) fn short_only(arguments: &[OsString]) -> bool {
 /// flag, and otherwise pipes the smallest input the schema admits to the
 /// command.
 pub(super) fn short(name: &str, offered: &Capability, flags: &[Flag]) -> Short {
-    #[cfg(test)]
-    BUILT.with(|built| built.set(built.get() + 1));
     let document = offered.input.document();
     let required = document.get("required").and_then(Value::as_array);
     let required: Option<Vec<&str>> = match required {
@@ -361,13 +359,6 @@ fn whole(schema: &Value) -> Option<i64> {
         .flatten()
         .find(|value| meets(*value))?;
     i64::try_from(value).ok()
-}
-
-#[cfg(test)]
-thread_local! {
-    /// How many short help pages this thread built, which the tests read
-    /// to see that a call that runs builds none.
-    pub(crate) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

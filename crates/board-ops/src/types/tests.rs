@@ -3,9 +3,52 @@
 use board_scenario::{Item, Scenario};
 
 use super::*;
-use crate::put::{Expect, PutError};
+use crate::put::{Expect, Failure, PutError, PutReport};
 use crate::tests::open;
 use board_tree::Status;
+
+impl Board {
+    /// Compiles `bytes` as the schema of `record_type`, then writes it to
+    /// `.board/types/` as one put that `commit_on_put` commits. An equal
+    /// schema already there is left as it is, and committed if it was not,
+    /// unless a symlink holds it. One that differs only in its top-level
+    /// `x-board-folder` replaces it, since the folder changes no record's
+    /// validity; any other difference is refused here, where a batch's
+    /// schema line replaces it with a warning. Only the tests add a type
+    /// alone; a put adds one through `prepare_type`.
+    pub(crate) fn type_add(
+        &self,
+        record_type: &RecordType,
+        bytes: &[u8],
+    ) -> Result<PutReport, TypeError> {
+        let lock = self.repositories().lock(board_tree::LOCK_WAIT)?;
+        let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
+        let reader = &mut self.repository().reader();
+        let (Some(prepared), _, differs) = Self::prepare_type(
+            &lock,
+            (&mut view, reader),
+            record_type,
+            bytes,
+            &self.running.version,
+        )?
+        else {
+            return Ok(PutReport::new(Vec::new(), None));
+        };
+        if differs {
+            return Err(TypeError::Differs {
+                record_type: record_type.clone(),
+            });
+        }
+        let message = format!("Add the type {record_type}");
+        let mut report = self
+            .write_all(lock, &mut vec![prepared], &[], &message)
+            .map_err(Failure::one)?;
+        report
+            .writes
+            .retain(|written| written.previous != Some(written.blob));
+        Ok(report)
+    }
+}
 
 const SCHEMA: &str = r#"{"type": "object", "required": ["title"]}"#;
 

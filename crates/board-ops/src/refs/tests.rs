@@ -906,7 +906,7 @@ fn a_target_that_resolved_to_another_blob_than_the_walk_listed_is_target_changed
         let scenario = linked();
         let board = open(&scenario);
         let mut snapshot = board
-            .snapshot(board.index(None).unwrap(), None, Need::Report)
+            .snapshot(board.index(None).unwrap(), None, Need::REPORT)
             .unwrap();
         if rewrite {
             let new = r#"{"$type": "lr/project/v1", "title": "new"}"#;
@@ -960,7 +960,7 @@ fn a_target_in_a_kept_source_has_its_values_and_one_whose_kept_blob_differs_is_t
         decided_each(&scenario, &["/tasks/vendor"], Some(cache.path()));
         let board = open(&scenario);
         let index = board.index(Some(cache.path())).unwrap();
-        let mut snapshot = board.snapshot(index, None, Need::Refs).unwrap();
+        let mut snapshot = board.snapshot(index, None, Need::REFS).unwrap();
         assert_eq!(snapshot.walked.len(), 1, "the library is not walked");
         assert_eq!(snapshot.kept.len(), 1, "its key is kept");
         if differs {
@@ -1056,7 +1056,7 @@ fn a_snapshots_lookup_finds_for_each_object_what_a_scan_of_every_reference_and_e
     );
     let board = open(&scenario);
     let snapshot = board
-        .snapshot(board.index(None).unwrap(), None, Need::Refs)
+        .snapshot(board.index(None).unwrap(), None, Need::REFS)
         .unwrap();
     let lookup = super::Lookup::new(&snapshot);
     let mut objects: Vec<(Source, String)> = (snapshot.report.entries.iter())
@@ -1094,7 +1094,7 @@ fn a_lookup_reads_only_the_first_walk_of_a_source_two_mounts_share_as_a_scan_doe
     scenario.write("again.json", Item::File(&mount));
     let board = open(&scenario);
     let mut snapshot = board
-        .snapshot(board.index(None).unwrap(), None, Need::Refs)
+        .snapshot(board.index(None).unwrap(), None, Need::REFS)
         .unwrap();
     let (shared, entries) = (snapshot.walked.iter())
         .find(|(source, _)| matches!(source, Source::Commit(_)))

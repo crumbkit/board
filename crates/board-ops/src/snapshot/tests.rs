@@ -16,7 +16,7 @@ use crate::tests::{board, open, task};
 use crate::{CheckReport, Checked, Refreshed};
 use board_scenario::generated::{Generated, generated};
 
-use super::{Decide, Facts, Indexing, Need, Referenced, Snapshot, known};
+use super::{Decide, Facts, FromKept, Indexing, Need, Referenced, Snapshot, known};
 
 /// A snapshot with its views filled, as a query reads it.
 struct Filled {
@@ -28,7 +28,7 @@ struct Filled {
 /// as refs decides them.
 fn referenced(board: &crate::Board, index: Index) -> Vec<Referenced> {
     board
-        .snapshot(index, None, Need::Report)
+        .snapshot(index, None, Need::REPORT)
         .unwrap()
         .references
 }
@@ -37,11 +37,20 @@ fn referenced(board: &crate::Board, index: Index) -> Vec<Referenced> {
 fn filled(board: &crate::Board, index: Index) -> Filled {
     let Snapshot {
         decided, report, ..
-    } = board.snapshot(index, None, Need::View).unwrap();
+    } = board.snapshot(index, None, Need::VIEW).unwrap();
     Filled {
         view: board.view(decided).unwrap(),
         report,
     }
+}
+
+impl Need {
+    /// A report, references and walk of every entry, all decided now, as a
+    /// warm run is compared with. It reads no decision the index keeps.
+    pub(crate) const REPORT: Self = Self {
+        reads_kept: false,
+        from_kept: FromKept::Views,
+    };
 }
 
 mod cache;
@@ -57,7 +66,7 @@ fn looked_up(scenario: &Scenario, cache: &std::path::Path) -> (usize, usize) {
     let board = open(scenario);
     let index = Index::open(Some(cache), board.repository().path()).unwrap();
     let (read, _, _) = crate::index::transact(index, |writer| {
-        let (_, entries) = board.decide(writer, None, Need::Report)?;
+        let (_, entries) = board.decide(writer, None, Need::REPORT)?;
         Ok(((writer.validations_read(), writer.blobs_read()), entries))
     })
     .unwrap();
@@ -107,7 +116,7 @@ fn a_check_looks_up_each_records_validation_once_cold_and_warm() {
 /// reported.
 fn decided(scenario: &Scenario, index: Index) -> CheckReport {
     open(scenario)
-        .snapshot(index, None, Need::Report)
+        .snapshot(index, None, Need::REPORT)
         .unwrap()
         .report
 }
@@ -241,18 +250,18 @@ fn agrees(scenario: &Scenario, warm: &dyn Fn() -> Index) -> Result<CheckReport, 
     let cold = || Index::open(None, board.repository().path()).unwrap();
     let (warm_view, cold_view) = (filled(&board, warm()), filled(&board, cold()));
     let checked = [warm(), cold()].map(|index| {
-        let snapshot = board.snapshot(index, None, Need::Check).unwrap();
+        let snapshot = board.snapshot(index, None, Need::CHECK).unwrap();
         snapshot.report.entries
     });
     let refs = [warm(), cold()].map(|index| {
-        let snapshot = board.snapshot(index, None, Need::Refs).unwrap();
+        let snapshot = board.snapshot(index, None, Need::REFS).unwrap();
         (
             snapshot.report.entries,
             sorted_references(snapshot.references),
         )
     });
     let [warm, cold] = [warm(), cold()].map(|index| {
-        let snapshot = board.snapshot(index, None, Need::Report).unwrap();
+        let snapshot = board.snapshot(index, None, Need::REPORT).unwrap();
         (snapshot.report, snapshot.references)
     });
     for (entries, references) in &refs {
@@ -305,13 +314,13 @@ fn scoped_agrees(scenario: &Scenario, warm: &dyn Fn() -> Index) -> Result<(), Te
     for scope in ["/vendor", "/vendor/tasks"] {
         let scope = scope.parse().unwrap();
         let [reported, cold] = [warm(), cold_index(&board)].map(|index| {
-            let snapshot = board.snapshot(index, Some(&scope), Need::Report);
+            let snapshot = board.snapshot(index, Some(&scope), Need::REPORT);
             snapshot.map(|snapshot| (snapshot.report.entries, snapshot.references))
         });
         let cold = cold.map_err(code);
         prop_assert_eq!(reported.map_err(code), cold.clone());
         for index in [warm(), cold_index(&board)] {
-            let snapshot = board.snapshot(index, Some(&scope), Need::Check);
+            let snapshot = board.snapshot(index, Some(&scope), Need::CHECK);
             let entries = snapshot.map(|snapshot| snapshot.report.entries);
             let expected = cold.clone().map(|(entries, _)| entries);
             prop_assert_eq!(entries.map_err(code), expected);
@@ -398,7 +407,7 @@ fn built_on(scenario: &Scenario, threads: usize) -> (CheckReport, Vec<Referenced
         .repository()
         .set_threads(std::num::NonZeroUsize::new(threads).unwrap());
     let cold = Index::open(None, board.repository().path()).unwrap();
-    let snapshot = board.snapshot(cold, None, Need::Report).unwrap();
+    let snapshot = board.snapshot(cold, None, Need::REPORT).unwrap();
     let view = board.view(snapshot.decided).unwrap();
     let tables = EVERY_TABLE
         .iter()
@@ -773,7 +782,7 @@ fn pointer_bytes_at_a_json_path_and_behind_a_symlink_are_followed_and_at_a_schem
     let root = board.repository().path().to_path_buf();
     for _cold_then_warm in 0..2 {
         let index = Index::open(Some(cache.path()), &root).unwrap();
-        let snapshot = board.snapshot(index, None, Need::Report).unwrap();
+        let snapshot = board.snapshot(index, None, Need::REPORT).unwrap();
         let through = |task: &str| {
             (
                 format!("tasks/{task}.json"),

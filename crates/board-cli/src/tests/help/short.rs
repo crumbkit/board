@@ -6,7 +6,6 @@ use std::fmt::Write as _;
 
 use super::super::built_in::built_in;
 use super::*;
-use crate::graft::BUILT;
 
 /// What `board <arguments>` printed on stdout, run with the built-in
 /// plugins in an empty directory, after it exited 0.
@@ -79,29 +78,24 @@ fn a_call_that_runs_builds_no_short_page_and_h_builds_one() {
     let board = Scenario::new();
     let config = json!({"$type": "board/config/v1", "plugins": ["plans"]});
     board.write(".board/board.json", Item::File(&config.to_string()));
-    BUILT.with(|built| built.set(0));
-    let (ran, _) = built_in(board.workdir(), None, &["call", "plans.open"]);
+    let built = |arguments: &[&str]| {
+        let (output, ran) = built_in(board.workdir(), None, arguments);
+        let built = ran.trace.work.get("short.built").copied().unwrap_or(0);
+        (output, built)
+    };
+    let (ran, built_by_call) = built(&["call", "plans.open"]);
     assert_ne!(
         ran.error.as_deref(),
         Some("board::cli::usage"),
         "{}",
         text(&ran.stderr)
     );
+    assert_eq!(built_by_call, 0);
     // A flag whose value is the word help or -h asks for no help.
-    built_in(
-        board.workdir(),
-        None,
-        &["call", "plans.ask", "--question", "help"],
-    );
-    built_in(
-        board.workdir(),
-        None,
-        &["call", "plans.ask", "--question", "-h"],
-    );
-    built_in(board.workdir(), None, &["call", "plans.ask", "--help"]);
-    assert_eq!(BUILT.with(std::cell::Cell::get), 0);
-    built_in(board.workdir(), None, &["call", "plans.ask", "-h"]);
-    assert_eq!(BUILT.with(std::cell::Cell::get), 1);
+    assert_eq!(built(&["call", "plans.ask", "--question", "help"]).1, 0);
+    assert_eq!(built(&["call", "plans.ask", "--question", "-h"]).1, 0);
+    assert_eq!(built(&["call", "plans.ask", "--help"]).1, 0);
+    assert_eq!(built(&["call", "plans.ask", "-h"]).1, 1);
 }
 
 /// A manifest whose capability `due` requires `--before` and whose

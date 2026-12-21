@@ -22,6 +22,7 @@ use crate::config::Context;
 use crate::graft;
 use crate::render::{Printer, TOOL};
 use crate::report::Output;
+use crate::run::Traced;
 
 /// The examples of `board commands`.
 pub(crate) const COMMANDS_HELP: &str = "\
@@ -85,6 +86,7 @@ pub(crate) fn grafted(
     context: &Context,
     start: Result<PathBuf, Box<Refusal>>,
     view: crumbkit::Run,
+    traced: &mut Traced,
 ) -> (Tool, Vec<String>, crumbkit::Run) {
     let opened = start.and_then(|start| context.open(&start, MountsAt::Pins));
     let mut board = match opened {
@@ -102,15 +104,10 @@ pub(crate) fn grafted(
         }
     };
     board.build_in(context.built_in.0);
-    #[cfg(test)]
     let listing = std::time::Instant::now();
     let (grafted, notes) = graft::enabled(&board, context.plugins.as_deref());
-    // The tests read how long reading the manifests took and what it found.
-    #[cfg(test)]
-    crate::run::TRACE.with_borrow_mut(|traced| {
-        traced.trace.add("plugin.list", listing);
-        traced.trace.count("capabilities", grafted.len());
-    });
+    traced.trace.add("plugin.list", listing);
+    traced.trace.count("capabilities", grafted.len());
     let tool = graft::tool(&grafted);
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let sink = &mut Sink::new(&mut stdout, &mut stderr);

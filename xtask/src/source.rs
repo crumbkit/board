@@ -9,6 +9,8 @@ pub(crate) const MAX_LINES: usize = 800;
 /// one means raising this in the same change; removing one means lowering it.
 pub(crate) const EXPECT_COUNT: usize = 35;
 
+pub(crate) mod branches;
+
 use std::path::{Component, Path};
 
 pub(crate) mod codes;

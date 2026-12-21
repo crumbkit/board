@@ -4,7 +4,7 @@ use board_model::Code;
 use board_scenario::{Item, Scenario};
 
 use crate::board::Board;
-use crate::init::init;
+use crate::init::{init, init_drawing};
 
 fn config(scenario: &Scenario) -> Option<Vec<u8>> {
     std::fs::read(scenario.workdir().join(".board/board.json")).ok()
@@ -117,9 +117,7 @@ fn init_outside_a_git_repository_is_refused_as_no_board() {
 #[test]
 fn init_with_an_unreadable_random_source_reports_that_the_board_holds_no_id() {
     let scenario = Scenario::new();
-    crate::id::RANDOM_UNREADABLE.set(true);
-    let report = init(scenario.workdir()).unwrap();
-    crate::id::RANDOM_UNREADABLE.set(false);
+    let report = init_drawing(scenario.workdir(), || None).unwrap();
     assert!(report.created);
     assert!(report.no_board_id);
     let board = Board::open(scenario.workdir(), None).unwrap();

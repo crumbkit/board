@@ -22,6 +22,7 @@ mod repo;
 mod reread;
 mod search;
 mod syncing;
+mod traced;
 mod uri;
 
 /// What a plugin run gets from this command line's context.
@@ -50,6 +51,7 @@ use foreign::ForeignCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
+pub(crate) use traced::Traced;
 
 const ROOT_EXAMPLES: &str = "\
 Start here:
@@ -333,8 +335,21 @@ pub(crate) fn run(
     context: &Context,
     stdin: &mut dyn Read,
 ) -> Output {
-    let output = run_command(arguments, context, stdin);
-    shown(context, output.warned())
+    run_traced(arguments, context, stdin, &mut Traced::default())
+}
+
+/// Runs one command line as [`run`] does, and records in `traced` what the
+/// run did.
+pub(crate) fn run_traced(
+    arguments: impl IntoIterator<Item = OsString>,
+    context: &Context,
+    stdin: &mut dyn Read,
+    traced: &mut Traced,
+) -> Output {
+    shown(
+        context,
+        run_command(arguments, context, stdin, traced).warned(),
+    )
 }
 
 /// `output`, when the run failed, with each span gitleaks finds a
@@ -460,6 +475,7 @@ fn run_command(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
     stdin: &mut dyn Read,
+    traced: &mut Traced,
 ) -> Output {
     // The one place the binary names its build: every board opened after
     // this, by whatever code, gates its writes as it.
@@ -468,12 +484,15 @@ fn run_command(
     let root = crate::alias::before(&mut arguments, context, Cli::command());
     let found = graft::find(&arguments, context.built_in, context.plugins.as_deref());
     let (found, mut stdout, mut stderr, parsed) = parsed(context, found, root, &mut arguments);
+    if found.as_ref().is_some_and(graft::Grafted::built_short) {
+        traced.trace.count("short.built", 1);
+    }
     let sink = &mut Sink::new(&mut stdout, &mut stderr);
     let (graft::Parsed { mut cli, grafted }, view) = match parsed {
         Ok(parsed) => parsed,
         Err(unparsed) => {
             if let Unparsed::Refused(refused) = &unparsed
-                && let Some(output) = reread(&arguments, context, stdin, refused)
+                && let Some(output) = reread(&arguments, context, stdin, refused, traced)
             {
                 return output;
             }
@@ -489,7 +508,7 @@ fn run_command(
         }
     };
     if let Command::Commands(_) | Command::Schemas(_) = cli.command {
-        return describe(&arguments, context, &cli, view);
+        return describe(&arguments, context, &cli, view, traced);
     }
     let printer = Printer { view };
     if let Some(command) = cli.command.owner_only()
@@ -523,12 +542,9 @@ fn run_command(
     if let Err(refusal) = ask(&mut board, context, &cli.command) {
         return render::refused(printer, *refusal);
     }
-    #[cfg(test)]
-    TRACE.with_borrow_mut(|traced| {
-        traced.prefix = prefix.as_ref().map(|prefix| match prefix {
-            Ok(path) => path.to_string(),
-            Err(PathError::Malformed { path, .. }) => path.clone(),
-        });
+    traced.prefix = prefix.as_ref().map(|prefix| match prefix {
+        Ok(path) => path.to_string(),
+        Err(PathError::Malformed { path, .. }) => path.clone(),
     });
     let prefix = prefix.as_ref();
     let from = (clone.as_deref(), cli.unchosen(&start));
@@ -541,23 +557,8 @@ fn run_command(
         }
         None => command(cli.command, &board, context, printer, prefix, from, stdin),
     };
-    #[cfg(test)]
-    TRACE.with_borrow_mut(|traced| traced.trace = board.take_trace());
+    traced.trace.extend(board.take_trace());
     output
-}
-
-/// What the last run on this thread recorded, which the tests read: the
-/// logical path it started in and the trace of the board it opened.
-#[cfg(test)]
-#[derive(Debug, Default)]
-pub(crate) struct Traced {
-    pub(crate) prefix: Option<String>,
-    pub(crate) trace: board_ops::Trace,
-}
-
-#[cfg(test)]
-thread_local! {
-    pub(crate) static TRACE: std::cell::RefCell<Traced> = std::cell::RefCell::default();
 }
 
 /// Runs skills, which opens no board first, and
@@ -581,11 +582,17 @@ fn unopened(cli: &Cli, context: &Context, printer: Printer, refused: Option<Refu
 
 /// `board commands` and `board schemas`, which in a board also describe
 /// the capabilities of the plugins it enables.
-fn describe(arguments: &[OsString], context: &Context, cli: &Cli, view: crumbkit::Run) -> Output {
+fn describe(
+    arguments: &[OsString],
+    context: &Context,
+    cli: &Cli,
+    view: crumbkit::Run,
+    traced: &mut Traced,
+) -> Output {
     let base = cli.personal.then(|| context.personal());
     let base = base.unwrap_or_else(|| Ok(context.start.clone()));
     let start = base.and_then(|base| entered(&base, &cli.directories));
-    let (tool, notes, view) = crate::describe::grafted(arguments, context, start, view);
+    let (tool, notes, view) = crate::describe::grafted(arguments, context, start, view, traced);
     let printer = Printer { view };
     match &cli.command {
         Command::Commands(command) => crate::describe::commands(printer, &tool, command, notes),

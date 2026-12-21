@@ -262,7 +262,7 @@ impl Board {
         );
         let rows = (|| -> Result<_, CheckError> {
             let index = self.index(self.cache.as_deref())?;
-            let view = self.view(self.snapshot(index, None, Need::View)?.decided)?;
+            let view = self.view(self.snapshot(index, None, Need::VIEW)?.decided)?;
             Ok(view.query(&sql, usize::MAX, None, INNER_QUERY_TIME)?.rows)
         })()?;
         let by_type: HashMap<&str, (&Schema, &Schema)> = (copies.iter())
