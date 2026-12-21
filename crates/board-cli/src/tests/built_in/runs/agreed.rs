@@ -489,7 +489,10 @@ fn the_sync_of_step_11_prints_nothing_of_a_conflict_and_a_fixed_line_when_it_fai
     std::fs::write(clone.join(worded), open.replace("open", "dropped")).unwrap();
     git(&clone, &["commit", "-q", "-am", "remote"]);
     git(&clone, &["push", "-q"]);
-    schedule.board.write(worded, &open.replace("open", "done"));
+    let local = open
+        .replace("open", "done")
+        .replace("\"T\"", "\"Seen here\"");
+    schedule.board.write(worded, &local);
     git(&root, &["commit", "-q", "-am", "local"]);
     let script = schedule.filled("sync", Path::new("/none"));
     for (shell, out, err) in schedule.run(&script) {
