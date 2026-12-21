@@ -16,9 +16,10 @@ use crumbkit_process::{
 /// How long a child has to exit after SIGTERM before Board kills it.
 const GRACE: Duration = Duration::from_secs(1);
 
-/// Runs `cleanup` when Board gets SIGINT, SIGTERM or SIGHUP while a child
-/// leads a group of its own, after the groups are stopped and before Board
-/// stops as the signal would have. Each function is kept once. It starts
+/// Runs `cleanup` when Board gets SIGINT, SIGTERM or SIGHUP, whether or not
+/// a child runs: after the child groups, if any, are stopped and before
+/// Board stops as the signal would have. A signal ignored when Board started
+/// stays ignored and runs nothing. Each function is kept once. It starts
 /// the thread that forwards those signals, if it has not started, and fails
 /// when the thread cannot start.
 #[cfg(unix)]
