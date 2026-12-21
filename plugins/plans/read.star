@@ -2,6 +2,7 @@
 # that name them, and the records a question concerns.
 
 QUESTIONS = ["plans/question/v1", "plans/question/v2"]
+DECISIONS = ["plans/decision/v1"]
 ANSWERS = ["plans/answer/v1", "plans/answer/v2"]
 
 # The codes of a record that Board reads whole although one of its
@@ -200,3 +201,14 @@ def work(row, held):
         return None
     state = fields(found).get(STATES[found["type"]])
     return state if state == None or state in ENDED else "active"
+
+def without_why():
+    """The path of each decision whose `why` is empty or only spaces, in
+    path order. A decision with no `why` string at all is left to `check`."""
+    found = []
+    for kind in DECISIONS:
+        for row in board.records(type = kind):
+            why = fields(row).get("why")
+            if type(why) == "string" and why.strip() == "":
+                found.append(row["path"])
+    return sorted(found)

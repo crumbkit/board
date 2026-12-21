@@ -34,7 +34,8 @@ record or `/` for the whole board. Records stored elsewhere, such as under
 - **Decisions.** `decides` is the one record the decision decides, such as
   the plan revision it approves. `review` is `wanted` when the owner should
   look at it. `why` may be empty only in a stub that a hook wrote, which
-  names itself in `written_by`.
+  names itself in `written_by`. The lint `decisions-without-why` lists such
+  stubs.
 
 `plans/question/v1` and `plans/answer/v1` are still read. A reference is read
 from the root of the board that holds it, so an answer in a mounted board
@@ -176,6 +177,16 @@ and an answer about a part covers that part alone.
 The withdrawals are one commit of at most 500 questions. `--context` narrows
 a larger sweep. A commit is one board's, so sweep a mounted board from inside
 it, with `board -C <board> plans sweep`.
+
+### decisions-without-why
+
+    board plans decisions-without-why
+
+A lint for `lint.run`: it lists each `plans/decision/v1` whose `why` is empty
+or only spaces, in path order, as `{"findings": [{"path", "says"}]}`. It
+writes nothing. A decision with no `why` at all is invalid, and `check`
+reports it. Turn it on with a `lint/lint/v1` record whose `call` is
+`plans.decisions-without-why`, as the lint plugin's skill says.
 
 ### An answer given during another call
 
