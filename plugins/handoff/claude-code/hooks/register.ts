@@ -27,6 +27,21 @@ const MAX_LINES = 20
 // response, so one that lags by a point or two must not clear a real crossing; a usage reset falls far below the share.
 const CLEAR_MARGIN = 10
 const SESSION_ID = /^[A-Za-z0-9_-]+$/
+// A response's `seven_day` reading is not always the account's week: in December 2026 responses put windows that reset
+// on the 20th, 23rd and 24th at 97-100% while `claude /usage` put the account's week, which reset on the 27th, near 70%.
+// So a seven_day crossing asks for a handoff only once `claude /usage` confirms the account's figure. It runs with no
+// settings, so no hook or plugin starts in it, and keeps no session on disk.
+const USAGE_ARGV = ['claude', '-p', '/usage', '--setting-sources', '', '--no-session-persistence'] as const
+// `claude /usage` took about 18 seconds on the owner's machine.
+const USAGE_TIMEOUT_MS = 90_000
+// After a check that does not confirm a crossing, the session waits this long before it runs `claude /usage` again.
+const RECHECK_MS = 10 * 60_000
+
+/** The account's seven-day usage in percent, from the all-models week line `claude /usage` prints, or undefined when it prints none. */
+export function accountWeek(stdout: string): number | undefined {
+  const line = /^Current week \(all models\): (\d+(?:\.\d+)?)% used/m.exec(stdout)
+  return line === null ? undefined : Number(line[1])
+}
 
 /** A whole number with a comma every three digits: 280,000. */
 const count = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
@@ -78,6 +93,9 @@ const message = (why: string) =>
   '(`handoff: <board path> — resume: <command>`) and then READY TO ARCHIVE.'
 
 type Mem = {
+  /** When this session may next run `claude /usage`, in clock milliseconds, and whether a run is under way. */
+  nextCheck: number
+  checking: boolean
   id: string | undefined
   loading: Promise<void> | undefined
   polling: boolean
@@ -149,6 +167,52 @@ async function ask($: EngineInterface, mem: Mem, found: readonly Crossing[]) {
 }
 
 /** The time after which a trigger tells no session. */
+type Check = { kind: 'known'; percent: number } | { kind: 'unknown'; reason: string }
+
+/** The account's seven-day usage as `claude /usage` reports it, or unknown with the reason. */
+async function accountUsage($: EngineInterface): Promise<Check> {
+  try {
+    const run = await $.process.run(USAGE_ARGV, { timeoutMs: USAGE_TIMEOUT_MS })
+    if (run.exitCode !== 0) return { kind: 'unknown', reason: `\`claude /usage\` exited with code ${run.exitCode}` }
+    const percent = accountWeek(run.stdout)
+    return percent === undefined ? { kind: 'unknown', reason: '`claude /usage` printed no all-models week' } : { kind: 'known', percent }
+  } catch (error) {
+    return { kind: 'unknown', reason: `\`claude /usage\` could not run: ${String(error)}` }
+  }
+}
+
+/**
+ * Keeps a usage crossing only when `claude /usage` puts the account at or over the share, and states that figure as its
+ * reason. Otherwise it drops the crossing and logs why: the account's figure is lower, or unknown. A run under way, or
+ * one less than RECHECK_MS after a check that did not confirm, drops the crossing without a run.
+ */
+async function confirm($: EngineInterface, mem: Mem, found: Crossing[], reading: Reading, limits: Limits): Promise<Crossing[]> {
+  const usage = found.filter(c => c.window !== undefined)
+  if (usage.length === 0) return found
+  const rest = found.filter(c => c.window === undefined)
+  const now = await $.clock.now()
+  if (mem.checking || now < mem.nextCheck) return rest
+  mem.checking = true
+  let check: Check
+  try {
+    check = await accountUsage($)
+  } finally {
+    mem.checking = false
+  }
+  if (check.kind === 'known' && check.percent >= limits.usage) {
+    const why = `the account's seven-day usage is ${check.percent}% used, as \`claude /usage\` reported it`
+    return [...rest, ...usage.map(c => ({ ...c, why }))]
+  }
+  mem.nextCheck = now + RECHECK_MS
+  if (check.kind === 'known') {
+    const response = reading.rateLimits.find(w => w.kind === USAGE_WINDOW)?.percentUsed
+    $.ui.log(`handoff: a response put the ${USAGE_WINDOW} window at ${response}% used, but \`claude /usage\` puts the account's seven-day usage at ${check.percent}%; no handoff asked`)
+  } else {
+    $.ui.log(`handoff: the account's seven-day usage is unknown: ${check.reason}; no handoff asked`)
+  }
+  return rest
+}
+
 const expiry = (trigger: Trigger) => (trigger.resetsAt === undefined ? Date.parse(trigger.at) + NO_RESET_MS : Date.parse(trigger.resetsAt))
 /** The window kind a usage key names: `seven_day` in `seven_day@<resetsAt>`. */
 const kindOf = (key: string): string => key.split('@')[0] ?? key
@@ -180,6 +244,8 @@ async function rearm($: EngineInterface, mem: Mem, reading: Reading, limits: Lim
 
 export const register: Register = (on) => {
   const mem: Mem = {
+    nextCheck: 0,
+    checking: false,
     id: undefined,
     loading: undefined,
     polling: false,
@@ -227,7 +293,7 @@ export const register: Register = (on) => {
     // A count back under the limit (after /compact) re-arms the context prompt.
     if (mem.asked.has(CONTEXT) && tokens !== undefined && tokens < limits.contextTokens) mem.asked.delete(CONTEXT)
     await rearm($, mem, reading, limits)
-    const fresh = crossings(reading, limits).filter(c => !mem.asked.has(c.key))
+    const fresh = await confirm($, mem, crossings(reading, limits).filter(c => !mem.asked.has(c.key)), reading, limits)
     for (const c of fresh) {
       if (c.window === undefined) continue
       const trigger: Trigger = { key: c.key, why: c.why, at: iso(await $.clock.now()), ...(c.window.resetsAt === undefined ? {} : { resetsAt: c.window.resetsAt }) }

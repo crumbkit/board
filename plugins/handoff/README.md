@@ -5,7 +5,9 @@ as typed Markdown records, each about one record and each current or
 superseded. Its skill, `handoff` in `skills/handoff/`, says how an agent
 uses them and lists the steps of a handoff. Its Claude Code mod, in
 `claude-code/`, tells a session to hand off when its context or the
-account's seven-day usage nears a limit.
+account's seven-day usage nears a limit. It takes the account's figure from
+`claude /usage`, and when that cannot be read it says the figure is unknown
+and asks for no handoff.
 
 The plugin is starlark code: `main.star` runs each capability, and
 `plugin.json` is its manifest (docs/plugins/starlark.md). A board
