@@ -16,6 +16,9 @@ load("write.star", "author", "new", "own_context", "resolved")
 def open(input):
     limit = int(input.get("limit", 100))
     found, unreadable = waits(input.get("context"))
+    by = input.get("by")
+    if by != None:
+        found = [each for each in found if by in [actor.get("session") for actor in [each.by] + each.also]]
     return {
         "questions": [each.listed for each in digest(found)[:limit]],
         "total": len(found),

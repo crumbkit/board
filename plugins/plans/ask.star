@@ -33,19 +33,20 @@ def options(given):
     return [{"id": id, "text": text} for id, text in found.items()]
 
 def asker(input):
-    """Who asks: the authors the flags name, else the session the
-    environment names."""
+    """Who asks: the authors the flags name, with the session the
+    environment names when the flags name no session and no person, so a
+    session that files as a program and agent can still find its questions."""
     by = author(input, ACTOR)
-    if by:
-        return by
     session = board.context()["session"]
-    if session == None:
+    if session != None and by.get("session") == None and by.get("person") == None:
+        by["session"] = session
+    if not by:
         refuse(
             "plans::ask::no_author",
             "the question names no author, so its answer could reach no one",
             "give --session with your local_ id, --person, or --program and --agent, or set BOARD_SESSION",
         )
-    return {"session": session}
+    return by
 
 def same(one, two):
     """Whether two actors are one asker: by session when the first names

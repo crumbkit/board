@@ -239,7 +239,8 @@
       },
       "env": [
         "BOARD_SESSION",
-        "CLAUDE_CODE_HOST_SESSION_ID"
+        "CLAUDE_CODE_HOST_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID"
       ],
       "_meta": {
         "writes": [

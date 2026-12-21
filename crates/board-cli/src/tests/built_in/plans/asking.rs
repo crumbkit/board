@@ -172,6 +172,155 @@ fn ask_names_the_callers_session_when_no_flag_names_an_author_and_is_refused_wit
     );
 }
 
+/// What `plans.ask` returns for `words` about `about`, asked with `flags`
+/// by a Board that inherited `variables`.
+fn ask_inheriting(
+    board: &Fixture,
+    words: &str,
+    about: &str,
+    flags: &[&str],
+    variables: &[(&str, &str)],
+) -> Value {
+    let all = [
+        &[
+            "--json",
+            "call",
+            "plans.ask",
+            "--question",
+            words,
+            "--refs",
+            about,
+        ][..],
+        flags,
+    ]
+    .concat();
+    let ran = board.run_inheriting(&all, "", variables);
+    assert_eq!(ran.code, 0, "{flags:?}: {}", text(&ran.stdout));
+    json(&ran)["data"]["output"].clone()
+}
+
+#[test]
+fn ask_adds_the_environments_session_unless_the_flags_name_a_session_or_a_person() {
+    let board = asked_board();
+    let session = [("CLAUDE_CODE_HOST_SESSION_ID", "local_9ba41ad4")];
+    let agent = ["--program", "codex", "--agent", "orchestrator"];
+    let person_and_program = ["--person", "ana", "--program", "codex"];
+    for (words, flags, by) in [
+        (
+            "Ship it?",
+            &agent[..],
+            json!({"program": "codex", "agent": "orchestrator", "session": "local_9ba41ad4"}),
+        ),
+        (
+            "Wait?",
+            &["--agent", "lead"],
+            json!({"agent": "lead", "session": "local_9ba41ad4"}),
+        ),
+        ("Now?", &["--person", "ana"], json!({"person": "ana"})),
+        (
+            "Later?",
+            &person_and_program,
+            json!({"person": "ana", "program": "codex"}),
+        ),
+        (
+            "Soon?",
+            &["--session", "local_0a1b"],
+            json!({"session": "local_0a1b"}),
+        ),
+    ] {
+        let filed = ask_inheriting(&board, words, "/projects/a", flags, &session);
+        assert_eq!(stored(&board, path(&filed))["by"], by, "{flags:?}");
+    }
+    // With no session in the environment, the flags alone are the author.
+    let filed = ask(&board, "Never?", "/projects/a", &agent);
+    assert_eq!(
+        stored(&board, path(&filed))["by"],
+        json!({"program": "codex", "agent": "orchestrator"})
+    );
+}
+
+#[test]
+fn an_asker_who_joins_with_a_program_and_agent_joins_with_the_environments_session_too() {
+    let board = asked_board();
+    let first = ask(&board, "Ship it?", "/projects/a", &SESSION);
+    let session = [("CLAUDE_CODE_HOST_SESSION_ID", "local_9ba41ad4")];
+    let flags = ["--program", "codex", "--agent", "orchestrator"];
+    let again = ask_inheriting(&board, "Ship it?", "/projects/a", &flags, &session);
+    assert_eq!(
+        (&again["outcome"], &again["path"]),
+        (&json!("merged"), &first["path"])
+    );
+    assert_eq!(
+        stored(&board, path(&first))["also_by"],
+        json!([{"program": "codex", "agent": "orchestrator", "session": "local_9ba41ad4"}])
+    );
+    let (paths, _) = listed(&board, &["--by", "local_9ba41ad4"]);
+    assert_eq!(paths, [path(&first)]);
+}
+
+/// Claude Code outside the desktop app names its session only in
+/// `CLAUDE_CODE_SESSION_ID`, a bare id that Board reads as `local_<id>`,
+/// after `BOARD_SESSION` and `CLAUDE_CODE_HOST_SESSION_ID`.
+#[test]
+fn claude_codes_bare_session_id_names_the_session_after_the_two_variables_board_reads_first() {
+    let board = asked_board();
+    let id = "8b147cfd-bf07-4038-8bba-6f927c21c609";
+    for (words, variables, session) in [
+        (
+            "One?",
+            &[("CLAUDE_CODE_SESSION_ID", id)][..],
+            format!("local_{id}"),
+        ),
+        (
+            "Two?",
+            &[
+                ("CLAUDE_CODE_SESSION_ID", id),
+                ("CLAUDE_CODE_HOST_SESSION_ID", "local_aa11"),
+            ],
+            "local_aa11".to_owned(),
+        ),
+        (
+            "Three?",
+            &[
+                ("CLAUDE_CODE_SESSION_ID", id),
+                ("BOARD_SESSION", "local_bb22"),
+            ],
+            "local_bb22".to_owned(),
+        ),
+        (
+            "Four?",
+            &[
+                ("CLAUDE_CODE_SESSION_ID", id),
+                ("CLAUDE_CODE_HOST_SESSION_ID", "not a session"),
+            ],
+            format!("local_{id}"),
+        ),
+    ] {
+        let filed = ask_inheriting(&board, words, "/projects/a", &[], variables);
+        assert_eq!(
+            stored(&board, path(&filed))["by"],
+            json!({"session": session}),
+            "{variables:?}"
+        );
+    }
+    let head = board.head();
+    for malformed in ["", "8B147CFD", "local_8b147cfd", "8b147cfd 0001", "../8b14"] {
+        let all = [
+            "--json",
+            "call",
+            "plans.ask",
+            "--question",
+            "Five?",
+            "--refs",
+            "/projects/a",
+        ];
+        let ran = board.run_inheriting(&all, "", &[("CLAUDE_CODE_SESSION_ID", malformed)]);
+        assert_eq!(ran.code, 1, "{malformed:?}");
+        assert_eq!(json(&ran)["code"], "plans::ask::no_author", "{malformed:?}");
+    }
+    assert_eq!(board.head(), head, "nothing was written");
+}
+
 #[test]
 fn ask_refuses_a_ref_that_names_nothing_or_no_ref_and_files_the_twin_whose_ref_resolves() {
     let board = asked_board();

@@ -53,8 +53,11 @@ It files a question. `--refs` is repeated, and each must name a record or
 folder that exists; `/projects/garden` is stored as `/projects/garden.md` when
 that file is there. `--blocks`, `--blocked_work`, `--note` and
 `--context_path` fill the fields of their names. `--session`, `--person`,
-`--program` and `--agent` say who asks. With none of them, `by` names the
-session in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`.
+`--program` and `--agent` say who asks. Unless they name a session or a
+person, `by` also names the session the environment names: the `local_` id
+in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`, else `local_` and
+Claude Code's own `CLAUDE_CODE_SESSION_ID`. So a session that asks as a
+program and agent can still find its questions with `open --by`.
 
 It first looks in this board for a question that asks the same words about
 the same thing. Words match after lower-casing and keeping only letters and
@@ -113,7 +116,9 @@ gave in chat names the owner as `--person` and quotes the owner's words in
 `open` lists the questions that wait: those whose status is `open` and that
 no answer names. `--context` keeps those whose `refs` name that record and
 those stored under its folder. `/projects/garden` and `/projects/garden.md`
-are one context.
+are one context. `--by <local_ id>` keeps those that session asked or
+joined: those whose `by` or `also_by` names it. A question whose asker
+names no session is never kept. `total` counts what the filters keep.
 
 The questions come grouped by `project`, the folder above the question's
 `questions/`, or the first record its refs name when it lies at its board's
