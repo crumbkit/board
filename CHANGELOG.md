@@ -13,7 +13,14 @@
 - `plans ask` with `--program` or `--agent` and no `--session` or `--person`
   also records the session the environment names, so `open --by` finds the
   question. A session that joins a question this way joins with its session
-  too.
+  too. `plans sweep` still keeps such a question when its filing session is
+  archived: an asker that names a program, an agent or a person is never
+  withdrawn as archived, even beside a session. A question filed with both
+  `--session` and `--agent` is now kept as well.
+- The plans skill tells a working session that, when the owner says "ask"
+  or "ask your questions", it asks only the questions it filed or joined,
+  found with `plans open --by`, while the lead and a standing asker run a
+  round over all open questions.
 
 - Autosync syncs a board that sits inside another checkout when that
   checkout's `.gitignore` ignores the board's folder and tracks no file or

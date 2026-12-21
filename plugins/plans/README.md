@@ -164,7 +164,7 @@ the first of these kinds that applies. Without `--apply` it only lists them.
 | Kind | When |
 | --- | --- |
 | `done`, `dropped` | the change or task `blocks` names has ended, and nobody else is in `also_by` |
-| `archived` | the asker and everyone in `also_by` are sessions that `--archived` names |
+| `archived` | the asker and everyone in `also_by` are sessions that `--archived` names, and none of them also names a person, a program or an agent |
 | `answered` | answered questions in the same words together concern everything this one concerns; the reason names each with its answer |
 
 A question concerns what its `refs` name, and the project or other folder that
