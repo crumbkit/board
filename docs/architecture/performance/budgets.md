@@ -32,13 +32,19 @@ the row, and says why, when the board does not enable tasks.
 
 A built-in plugin call takes at most one snapshot of each kind. Its queries
 share one View snapshot, and its `refs` share one Report snapshot, which
-decides every mount and so never answers a query. A capability the call
-calls in the same board whose `readOnlyHint` is true keeps both and reads
+decides every mount and so never answers a query. Its gets and `refs`
+resolve paths in one view of the working tree, so each directory they pass
+through is listed once in the call. The view keeps the files each
+directory held and the pointers and mount commits it followed, and reads a
+file's bytes from the tree each time: a get reads a record as it is now,
+but a record added after its directory was listed stays unseen, and a get
+of a record removed since resolves it again in a new view. A capability the call
+calls in the same board whose `readOnlyHint` is true keeps all three and reads
 through them, and the snapshots it takes count in the call's trace. A host
 the call opens on the same board, through `--personal` or `-C`, shares
-both; a call into another board keeps its own. A call keeps them across
+all three; a call into another board keeps its own. A call keeps them across
 another session's commits until a refresh of the shared index or its own
-effects move them, and the two always show one board. They are not
+effects move them, and the two snapshots always show one board. They are not
 isolated from the index: any process that refreshes it at a newer tree
 rewrites the slot the View reads, so the View is retaken at the newest
 `HEAD` and the held Report is dropped with it. Keeping them is safe because
@@ -49,20 +55,20 @@ read but does not write, such as the workflow a `workflow.next` reads to
 find the next step, is not checked;
 `/rules/board/read-only-dependency-gap` records that gap. A schema line takes no
 `expect`, because a batch writes a schema only where the board lacks it.
-The call drops both before it puts, syncs, updates a mount, decides, calls
+The call drops all three before it puts, syncs, updates a mount, decides, calls
 a capability without `readOnlyHint: true`, or runs a process in the
 board's own working tree. A process that runs elsewhere, such as `git
-diff` in a mounted clone or one in a new temporary directory, keeps both,
+diff` in a mounted clone or one in a new temporary directory, keeps them,
 because a snapshot reads each mount at the commit its mount record names.
 Before such a process, or a read-only installed plugin's capability, the
 call reads `HEAD`; the next read compares `HEAD` with it once and drops
-both if it moved, which catches a `board put` either made. Both snapshots
-are taken lazily, so before one is taken while the other is held, the call
-compares `HEAD` once and drops the held one if it moved, and both show one
-board. A host the call opens on another board that writes back through a
+all three if it moved, which catches a `board put` either made. They are
+taken lazily, so before one is taken while another is held, the call
+compares `HEAD` once and drops those held if it moved, and the two
+snapshots show one board. A host the call opens on another board that writes back through a
 mount into this board does not drop them. In a board whose
 `commit_on_put` is false, a put leaves `HEAD` where it was, so there every
-process, and every installed plugin's capability, drops both, and every
+process, and every installed plugin's capability, drops all three, and every
 read compares `HEAD`. A kept View that another
 process prunes under (index.md) is dropped, and the query runs on a fresh
 one within the same three tries. A call may not see another session's

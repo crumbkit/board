@@ -116,11 +116,19 @@ impl Repositories {
     /// hashes each file it picks or reads, once. A batch of writes checks every record
     /// against one snapshot, so it lists each directory once.
     pub fn snapshot(&self) -> Result<Resolver<'_, 'static>, GitError> {
+        self.snapshot_from(Seen::default())
+    }
+
+    /// A resolver of the working tree as [`Repositories::snapshot`] gives
+    /// it, which reads nothing that `seen`, from an earlier resolver of
+    /// it, holds: what it listed, hashed and read as pointers.
+    pub fn snapshot_from(&self, seen: Seen) -> Result<Resolver<'_, 'static>, GitError> {
+        let tree = self.root().working_tree(None)?.on_demand();
         Ok(Resolver {
             repositories: self,
-            tree: self.root().working_tree(None)?.on_demand(),
-            pointers: Pointers::default(),
-            chains: Chains::default(),
+            tree: tree.listed(seen.listings),
+            pointers: seen.pointers,
+            chains: seen.chains,
         })
     }
 
@@ -398,6 +406,28 @@ pub struct Resolver<'r, 'k> {
     tree: WorkingTree<'r, 'k>,
     pointers: Pointers<'k>,
     pub(crate) chains: Chains<std::path::PathBuf>,
+}
+
+/// What a resolver of the working tree listed, hashed and read as
+/// pointers, which another resolver of the same snapshot starts from
+/// ([`Repositories::snapshot_from`]).
+#[derive(Debug, Default)]
+pub struct Seen {
+    listings: Listings,
+    pointers: Pointers<'static>,
+    chains: Chains<std::path::PathBuf>,
+}
+
+impl Resolver<'_, 'static> {
+    /// What this resolver listed, hashed and read as pointers.
+    #[must_use]
+    pub fn seen(self) -> Seen {
+        Seen {
+            listings: self.tree.listings(),
+            pointers: self.pointers,
+            chains: self.chains,
+        }
+    }
 }
 
 impl std::fmt::Debug for Resolver<'_, '_> {

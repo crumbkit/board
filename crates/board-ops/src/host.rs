@@ -331,7 +331,7 @@ impl Host for Hosted<'_> {
         &self,
         paths: &[LogicalPath],
     ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError> {
-        Ok(self.board.get_each(paths)?.collect())
+        self.memo.get_each(&self.board, paths)
     }
 
     fn places(&self, directory: &Path) -> Result<Vec<LogicalPath>, Box<Refusal>> {

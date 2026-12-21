@@ -3,7 +3,9 @@
 //! it writes, runs a process in the board's own tree or calls a plugin that
 //! may write, when a process or a read-only process plugin it ran moved
 //! HEAD, and when another process prunes the index. A read-only capability
-//! it calls, and a host it opens on the same board, share them.
+//! it calls, and a host it opens on the same board, share them. Its gets
+//! and refs read through one view of the working tree, which it keeps and
+//! drops with them.
 
 use std::path::PathBuf;
 
@@ -152,13 +154,24 @@ fn notes(host: &dyn Host) -> usize {
     host.query(&sql, Limit::ALL).unwrap().rows.len()
 }
 
-/// `fixture`, answering with the notes it finds before and after `between`.
-/// `elsewhere` is the second board [`Between::Elsewhere`] opens.
-fn querying(between: Between, root: PathBuf, cache: PathBuf, elsewhere: PathBuf) -> Fixture {
+/// How many notes a `get` of the note's path finds.
+fn got(host: &dyn Host) -> usize {
+    let note: LogicalPath = NOTE.parse().unwrap();
+    let read = host.get_each(std::slice::from_ref(&note)).unwrap();
+    read.iter().filter(|each| each.is_ok()).count()
+}
+
+/// `fixture`, answering with the notes `read` finds before and after
+/// `between`. `elsewhere` is the second board [`Between::Elsewhere`] opens.
+fn reading_by(
+    read: fn(&dyn Host) -> usize,
+    between: Between,
+    (root, cache, elsewhere): (PathBuf, PathBuf, PathBuf),
+) -> Fixture {
     answering(
         "fixture",
         Box::new(move |host| {
-            let first = notes(host);
+            let first = read(host);
             match between {
                 Between::Nothing => {}
                 Between::Put => {
@@ -233,7 +246,7 @@ fn querying(between: Between, root: PathBuf, cache: PathBuf, elsewhere: PathBuf)
                     writer.decide(Vec::new()).unwrap();
                 }
             }
-            Ok(json!({"count": 0, "first": first, "second": notes(host)}))
+            Ok(json!({"count": 0, "first": first, "second": read(host)}))
         }),
     )
 }
@@ -318,6 +331,11 @@ fn around(between: Between) -> (Value, usize) {
 
 /// [`around`] in a board whose `commit_on_put` is `commits`.
 fn around_in(between: Between, commits: bool) -> (Value, usize) {
+    around_by(notes, between, commits)
+}
+
+/// [`around_in`], finding the notes by `read`.
+fn around_by(read: fn(&dyn Host) -> usize, between: Between, commits: bool) -> (Value, usize) {
     let (scenario, cache) = twin_board();
     if !commits {
         let config =
@@ -334,11 +352,14 @@ fn around_in(between: Between, commits: bool) -> (Value, usize) {
         _ => reader().read_only(),
     };
     let fixtures = vec![
-        querying(
+        reading_by(
+            read,
             between,
-            root,
-            cache.path().to_path_buf(),
-            other.workdir().to_path_buf(),
+            (
+                root,
+                cache.path().to_path_buf(),
+                other.workdir().to_path_buf(),
+            ),
         ),
         writer(),
         reading,
@@ -828,4 +849,146 @@ fn answers_through_the_kept_lookup_equal_board_refs_of_each_path() {
         Some(1),
         "every path is answered through one kept Lookup"
     );
+}
+
+#[test]
+fn gets_between_which_the_call_writes_or_runs_a_process_show_the_note() {
+    for between in [
+        Between::Put,
+        Between::Run,
+        Between::Call,
+        Between::LyingCall(Route::Put),
+        Between::SameBoard,
+        Between::RunOutsideCommitting,
+        Between::ProcessLiar,
+    ] {
+        let (output, _) = around_by(got, between, true);
+        assert_eq!(
+            (&output["first"], &output["second"]),
+            (&json!(0), &json!(1)),
+            "{between:?}"
+        );
+    }
+}
+
+#[test]
+fn a_get_after_another_boards_commit_shows_the_board_as_the_call_first_read_it() {
+    for between in [Between::Nothing, Between::Commit, Between::ReadOnlyCall] {
+        let (output, _) = around_by(got, between, true);
+        assert_eq!(
+            (&output["first"], &output["second"]),
+            (&json!(0), &json!(0)),
+            "{between:?}"
+        );
+    }
+}
+
+/// How many directories `fixture.due`, answered by `answer`, lists in a
+/// new board holding two notes in one directory, linked to each other.
+fn listed_by(answer: Answer) -> usize {
+    let (scenario, cache) = linking_board();
+    scenario
+        .write(
+            "notes/a.json",
+            Item::File(r#"{"$type": "lr/link/v1", "see": "/notes/b"}"#),
+        )
+        .write(
+            "notes/b.json",
+            Item::File(r#"{"$type": "lr/link/v1", "see": "/notes/a"}"#),
+        );
+    let mut board = open(&scenario);
+    board.build_in(built(vec![answering("fixture", answer)]));
+    let plugins = Plugins {
+        cache: Some(cache.path()),
+        ..Plugins::default()
+    };
+    let before = board.repository().directories_listed();
+    call_base(&board, &plugins).unwrap();
+    board.repository().directories_listed() - before
+}
+
+/// Each of `named` as a logical path.
+fn paths(named: &[&str]) -> Vec<LogicalPath> {
+    named.iter().map(|path| path.parse().unwrap()).collect()
+}
+
+#[test]
+fn two_gets_of_one_path_each_list_as_many_directories_as_one_get_of_both() {
+    let apart = listed_by(Box::new(|host| {
+        for path in paths(&["/notes/a", "/notes/b"]) {
+            host.get_each(&[path]).unwrap();
+        }
+        Ok(json!({"count": 0}))
+    }));
+    let together = listed_by(Box::new(|host| {
+        host.get_each(&paths(&["/notes/a", "/notes/b"])).unwrap();
+        Ok(json!({"count": 0}))
+    }));
+    assert!(
+        together > 0,
+        "a get lists the directories it resolves through"
+    );
+    assert_eq!(apart, together);
+}
+
+#[test]
+fn refs_after_a_get_lists_no_more_directories_than_refs_alone() {
+    let refs = |host: &dyn Host| {
+        let answers = host.refs(&paths(&["/notes/a"]), Absent::Refuse, &[]);
+        assert!(answers.unwrap().into_iter().all(|answer| answer.is_ok()));
+    };
+    let alone = listed_by(Box::new(move |host| {
+        refs(host);
+        Ok(json!({"count": 0}))
+    }));
+    let after_get = listed_by(Box::new(move |host| {
+        host.get_each(&paths(&["/notes/b"])).unwrap();
+        refs(host);
+        Ok(json!({"count": 0}))
+    }));
+    assert_eq!(after_get, alone);
+}
+
+/// The code of each answer `host` gives to a get of `path`, or none for a
+/// record.
+fn get_code(host: &dyn Host, path: &str) -> Option<String> {
+    let read = host.get_each(&paths(&[path])).unwrap();
+    let answer = read.into_iter().next().unwrap();
+    answer.err().map(|error| error.code().as_str().to_owned())
+}
+
+/// Removes `file` as another session would, and puts a directory in its
+/// place when `replaced`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test removes a record from the board's working tree as another session would"
+)]
+fn remove(file: &Path, replaced: bool) {
+    std::fs::remove_file(file).unwrap();
+    if replaced {
+        std::fs::create_dir(file).unwrap();
+    }
+}
+
+#[test]
+fn a_get_after_another_session_deletes_or_replaces_a_record_it_read_answers_as_a_fresh_get() {
+    for replaced in [false, true] {
+        let (scenario, cache) = twin_board();
+        scenario.write(
+            "notes/a.json",
+            Item::File(r#"{"$type": "fixture/item/v1"}"#),
+        );
+        let file = scenario.workdir().join("notes/a.json");
+        let answer = Box::new(move |host: &dyn Host| {
+            let first = get_code(host, "/notes/a");
+            remove(&file, replaced);
+            Ok(json!({"count": 0, "first": first, "second": get_code(host, "/notes/a")}))
+        });
+        let (output, _) = called(&scenario, cache.path(), vec![answering("fixture", answer)]);
+        let fresh = open(&scenario).get(&paths(&["/notes/a"])[0]).err();
+        let fresh = fresh.map(|error| error.code().as_str().to_owned());
+        assert_eq!(output["first"], Value::Null, "replaced: {replaced}");
+        assert_eq!(output["second"], json!(fresh), "replaced: {replaced}");
+        assert!(output["second"].is_string(), "replaced: {replaced}");
+    }
 }
