@@ -322,6 +322,19 @@ fn next_stay_adds_a_note_at_the_current_step_by_the_session_and_leaves_the_step(
             &json!("Ana holds it.")
         )
     );
+    // Claude Code outside the desktop app names its session by a bare id.
+    let bare = [("CLAUDE_CODE_SESSION_ID", "84ccdcef-4c53")];
+    let arguments = [&arguments[..6], &["--note", "Bo holds it."]].concat();
+    let output = board.run_inheriting(&arguments, "", &bare);
+    assert_eq!(output.code, 0, "{}", text(&output.stdout));
+    let record = change(&board, "fix-the-sync");
+    assert_eq!(
+        (&record["notes"][1]["text"], &record["notes"][1]["by"]),
+        (
+            &json!("Bo holds it."),
+            &json!({"session": "local_84ccdcef-4c53"})
+        )
+    );
     // Without a session the note names no one.
     board.call(
         "workflow.next",
@@ -329,8 +342,8 @@ fn next_stay_adds_a_note_at_the_current_step_by_the_session_and_leaves_the_step(
     );
     let record = change(&board, "fix-the-sync");
     assert_eq!(record["step"], "build");
-    assert_eq!(record["notes"][1]["step"], "plan");
-    assert_eq!(record["notes"][1].get("by"), None);
+    assert_eq!(record["notes"][2]["step"], "plan");
+    assert_eq!(record["notes"][2].get("by"), None);
     assert_eq!(
         board.checked("/changes/"),
         BTreeMap::from([("/changes/fix-the-sync".to_owned(), None)])

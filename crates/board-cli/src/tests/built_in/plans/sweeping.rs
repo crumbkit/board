@@ -86,8 +86,8 @@ fn without_apply_nothing_is_written_and_with_it_each_ended_question_is_withdrawn
     assert_eq!(board.call("plans.sweep", &["--apply", "true"])["total"], 0);
 }
 
-/// A question goes once every asker is an archived session. A person, or
-/// an agent with no session, is never archived.
+/// A question goes once every asker is an archived session. A person, a
+/// program or an agent is never archived, even beside a session.
 #[test]
 fn a_question_is_withdrawn_as_archived_only_when_every_asker_is_an_archived_session() {
     let board = swept_board();
@@ -115,6 +115,21 @@ fn a_question_is_withdrawn_as_archived_only_when_every_asker_is_an_archived_sess
         &by("local_a", json!([{"agent": "lane 1"}])),
     );
     ask(&board, "person", &json!({"by": {"person": "ana"}}));
+    // An asker that names a program or an agent stays, though `ask` records
+    // the session it was filed from beside them.
+    ask(
+        &board,
+        "agent-session",
+        &json!({"by": {"session": "local_a", "program": "codex", "agent": "orchestrator"}}),
+    );
+    ask(
+        &board,
+        "agent-session-also",
+        &by(
+            "local_a",
+            json!([{"session": "local_b", "agent": "lane 2"}]),
+        ),
+    );
     let flags = ["--archived", "local_a", "--archived", "local_b"];
     let output = board.call("plans.sweep", &flags);
     assert_eq!(

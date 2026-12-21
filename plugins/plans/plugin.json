@@ -19,8 +19,13 @@
       "description": "The questions of a context whose status is open and that no answer names, grouped by project: a project holding a question that blocks active work comes first, and within a project those questions come first, each oldest first.",
       "inputSchema": {
         "additionalProperties": false,
-        "description": "The context whose open questions to list, and how many.",
+        "description": "The context whose open questions to list, whose asker, and how many.",
         "properties": {
+          "by": {
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$",
+            "description": "Only questions this session asked or joined, by its local_ id: those whose by or also_by names it; every asker's when left out. total counts only these."
+          },
           "context": {
             "type": "string",
             "format": "board-path",
@@ -656,7 +661,7 @@
           },
           "session": {
             "type": "string",
-            "description": "The asking session, by its local_ id; the session that BOARD_SESSION or Claude Code names when no author is given.",
+            "description": "The asking session, by its local_ id; when left out with no --person, the session that BOARD_SESSION or Claude Code names.",
             "pattern": "^local_[0-9a-f-]+$"
           },
           "person": {
@@ -742,7 +747,8 @@
       },
       "env": [
         "BOARD_SESSION",
-        "CLAUDE_CODE_HOST_SESSION_ID"
+        "CLAUDE_CODE_HOST_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID"
       ],
       "_meta": {
         "writes": [

@@ -15,9 +15,10 @@ use crate::{Board, Host};
 
 /// The variables a plugin's starlark code may read through
 /// `board.context()`: the session's and the machine's.
-const PASSED: [&str; 3] = [
+const PASSED: [&str; 4] = [
     "BOARD_SESSION",
     "CLAUDE_CODE_HOST_SESSION_ID",
+    super::served::BARE_SESSION_VARIABLE,
     crate::MACHINE_VARIABLE,
 ];
 

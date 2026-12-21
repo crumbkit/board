@@ -59,8 +59,16 @@ other record it concerns, such as a plan, a task or an answer.
        board -C <board> plans ask --refs <context> --question '<what the owner is asked>' --option 'a=<option a>' --option 'b=<option b>' --recommendation a --why '<why you recommend it>' --blocked_work '<what waits on it, in words>'
 
    - When a change or task waits on the answer, add `--blocks <its path>`.
-   - Claude Code's session is named for you. Any other agent says who asks
-     with `--program <program> --agent '<your name>'`, or `--session`.
+   - Claude Code's session is named for you, from `CLAUDE_CODE_SESSION_ID`
+     or, in the desktop app, `CLAUDE_CODE_HOST_SESSION_ID`. Any other agent
+     says who asks with `--program <program> --agent '<your name>'`, or
+     `--session`. `plans open --by <local_ id>` lists the open questions a
+     session asked or joined.
+   - When the owner says "ask" or "ask your questions" to a working session,
+     it asks only the questions it filed or joined, found with
+     `plans open --by <its local_ id>`, without first checking whether it
+     may. The lead and a standing session that asks every board's questions
+     read it as a round over all open questions instead.
    - Never put a secret in a question.
 
 2. Act on the `outcome` it returns:

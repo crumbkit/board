@@ -157,6 +157,19 @@ fn the_session_board_session_names_fills_by_and_a_write_with_no_writer_warns() {
         board.front(path.as_str().unwrap())["by"],
         json!({"session": "local_cd34"})
     );
+    // Claude Code outside the desktop app names its session by a bare id.
+    let given = lead("Bare", "b\n");
+    let arguments: Vec<&str> = ["--json", "call", "handoff.write"]
+        .into_iter()
+        .chain(flags(&given))
+        .collect();
+    let bare = board.run_inheriting(&arguments, "", &[("CLAUDE_CODE_SESSION_ID", "cd34-ef56")]);
+    assert_eq!(bare.code, 0, "{}", text(&bare.stdout));
+    let path = json(&bare)["data"]["output"]["path"].clone();
+    assert_eq!(
+        board.front(path.as_str().unwrap())["by"],
+        json!({"session": "local_cd34-ef56"})
+    );
     let unnamed = board.call("handoff.write", &flags(&lead("Unnamed", "u\n")));
     let warnings = unnamed["warnings"].as_array().unwrap();
     assert!(

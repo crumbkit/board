@@ -3,8 +3,9 @@
 #
 # A merged question waits on its later askers' work too, which `blocks` does
 # not name, so ended work withdraws only a question with one asker. Board
-# knows nothing of sessions, so the caller names the archived ones; a person
-# or an agent without a session is never archived. An open question that
+# knows nothing of sessions, so the caller names the archived ones; an asker
+# that names a person, a program or an agent is never archived, even beside
+# the session it was filed from, since the role may outlive the session. An open question that
 # repeats another open one stays, because `ask` merges repeats when they are
 # filed. One that repeats answered ones goes once those concern everything it
 # concerns, because an answer about one thing is none about another.
@@ -21,9 +22,12 @@ KINDS = ["done", "dropped", "archived", "answered"]
 
 def askers_archived(each, archived):
     """Why the question `each` goes when every asker is a session in
-    `archived`; None when one is not."""
-    sessions = [by.get("session") for by in [each.by] + each.also]
-    if any([session not in archived for session in sessions]) or any([by.get("person") != None for by in each.also]):
+    `archived` and names no person, program or agent; None otherwise."""
+    askers = [each.by] + each.also
+    sessions = [by.get("session") for by in askers]
+    if any([session not in archived for session in sessions]):
+        return None
+    if any([by.get(key) != None for by in askers for key in ["person", "program", "agent"]]):
         return None
     if len(sessions) == 1:
         return "the session that asked it, %s, is archived." % sessions[0]

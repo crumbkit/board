@@ -95,7 +95,8 @@ finds the handoffs that name it.
 `{"body": "..."}` on stdin with `--stdin`. A body that opens with a `---`
 line is refused, since the plugin writes the frontmatter. The writer is
 what `--session`, `--program`, `--person` and `--agent` name, or the
-session `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID` names. With none,
+session `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID` names, else
+`local_` and Claude Code's `CLAUDE_CODE_SESSION_ID`. With none,
 `by` names an unknown agent and the output's `warnings` hold
 `handoff::write::no_author`.
 

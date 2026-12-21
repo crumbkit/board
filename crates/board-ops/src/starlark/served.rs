@@ -298,8 +298,8 @@ fn reading_value(reading: &Reading) -> Value {
 
 /// Who runs the code: the machine, as `ran` records it (its variable, else
 /// the machine's own name), the session the environment names by a valid
-/// `local_` id, the caller's remote, and the board's root as `board -C`
-/// takes it.
+/// `local_` id, else by Claude Code's bare id, the caller's remote, and the
+/// board's root as `board -C` takes it.
 fn context(host: &dyn Host) -> Value {
     let settings = host.settings();
     let variable = |name: &str| {
@@ -310,6 +310,7 @@ fn context(host: &dyn Host) -> Value {
     };
     let session = (SESSION_VARIABLES.iter())
         .filter_map(|name| variable(name))
+        .chain(variable(BARE_SESSION_VARIABLE).map(|id| format!("local_{id}")))
         .find(|id| board_plugin::shape::session_id(id));
     let remote = match host.caller_remote() {
         crate::Origin::Url(url) => Some(url),
@@ -323,8 +324,13 @@ fn context(host: &dyn Host) -> Value {
     })
 }
 
-/// The variables that may name the calling session, in the order read.
+/// The variables that may name the calling session by its `local_` id, in
+/// the order read.
 const SESSION_VARIABLES: [&str; 2] = ["BOARD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID"];
+
+/// The variable read after [`SESSION_VARIABLES`]: Claude Code's own session
+/// id, set outside the desktop app too, without its `local_` prefix.
+pub(crate) const BARE_SESSION_VARIABLE: &str = "CLAUDE_CODE_SESSION_ID";
 
 impl Serve for Served<'_> {
     fn answer(&mut self, ask: Ask) -> Result<Value, Refusal> {

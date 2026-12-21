@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- `plans open --by <local_ id>` lists only the open questions that session
+  asked or joined, those whose `by` or `also_by` names it, and `total`
+  counts only those. It combines with `--context` and `--limit`.
+- Board reads a Claude Code session's id outside the desktop app too: when
+  neither `BOARD_SESSION` nor `CLAUDE_CODE_HOST_SESSION_ID` holds a valid
+  `local_` id, `board.context()` names the session as `local_` and the id in
+  `CLAUDE_CODE_SESSION_ID`. Questions, handoffs and workflow notes written
+  from the Claude Code CLI now name their session.
+- `plans ask` with `--program` or `--agent` and no `--session` or `--person`
+  also records the session the environment names, so `open --by` finds the
+  question. A session that joins a question this way joins with its session
+  too. `plans sweep` still keeps such a question when its filing session is
+  archived: an asker that names a program, an agent or a person is never
+  withdrawn as archived, even beside a session. A question filed with both
+  `--session` and `--agent` is now kept as well.
+- The plans skill tells a working session that, when the owner says "ask"
+  or "ask your questions", it asks only the questions it filed or joined,
+  found with `plans open --by`, while the lead and a standing asker run a
+  round over all open questions.
+
 - Autosync syncs a board that sits inside another checkout when that
   checkout's `.gitignore` ignores the board's folder and tracks no file or
   submodule there. It checks the nearest checkout above the board every
