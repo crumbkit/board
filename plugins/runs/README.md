@@ -153,7 +153,11 @@ labels or flags. Such a run counts in `unreadable`.
   meaning no file matches its patterns, as a `pass` result with a note.
 - `skills/suite-loop` sets up a weekly loop with the person: a Claude Code
   Desktop scheduled task whose prompt, `skills/suite-loop/weekly-suite.md`,
-  runs a suite by its `runner`, records the run, and opens a task for each
+  holds the command and a SHA-256 of the suite that the person read and
+  agreed to. `skills/suite-loop/agree.md` says what the person reads first. Each run compares the suite, and its standard when it has the
+  runner `apply-standard`, with those hashes. When they differ it runs
+  nothing and opens one task. Otherwise it runs the prompt's command or
+  audits against the standard, records the run, and opens a task for each
   failed case. A result's `task` keys the case to its task, so a later run
   closes the task when the case passes and drops it when the suite no longer
   lists the case.

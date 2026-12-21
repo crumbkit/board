@@ -2,10 +2,12 @@
 //! answer, and what the shipped schemas admit. `reading.rs` holds which runs
 //! count, in what order and how their times print, and `shipped.rs` what
 //! the folder's manifest and schemas say. `sample_loop.rs` runs the
-//! suite-loop skill's weekly prompt.
+//! suite-loop skill's weekly prompt, and `agreed.rs` the shell blocks that
+//! compare a suite with what a person agreed to.
 
 use super::*;
 
+mod agreed;
 mod reading;
 mod sample_loop;
 mod shipped;
