@@ -1,6 +1,6 @@
 # Architecture
 
-This is the v0 design. Built so far: logical paths, resolution and walking,
+This file describes Board as built: logical paths, resolution and walking,
 links and mounts, records, schemas and references, the index, canonical form,
 plugins, and the commands under Commands.
 
