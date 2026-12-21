@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.5 (2026-12-21)
+
 - `plans open --by <local_ id>` lists only the open questions that session
   asked or joined, those whose `by` or `also_by` names it, and `total`
   counts only those. It combines with `--context` and `--limit`.
