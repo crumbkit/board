@@ -12,6 +12,7 @@ mod context;
 mod counting;
 mod deciding;
 mod digest;
+mod linting;
 mod racing;
 mod sweeping;
 mod syncing;

@@ -865,6 +865,55 @@
           "plans/decision/v1"
         ]
       }
+    },
+    {
+      "name": "decisions-without-why",
+      "description": "A lint for lint.run: list each decision whose why is empty or only spaces, such as a stub the runs mod wrote before it took the reason with the pull request. Nothing is written.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "DecisionsWithoutWhyInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "description": "One finding per decision with no reason, in path order.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "description": "The decision.",
+                  "type": "string"
+                },
+                "says": {
+                  "description": "What is wrong with it.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "says"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "findings"
+        ],
+        "title": "DecisionsWithoutWhyOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "_meta": {}
     }
   ]
 }

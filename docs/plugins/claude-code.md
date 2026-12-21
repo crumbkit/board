@@ -53,7 +53,7 @@ again. A board whose schema lacks the field refuses the record with
 
 The runs plugin's mod, `plugins/runs/claude-code/`, records what a session
 delegates and the pull requests it opens. It opens no dialog. Each run and
-decision stub it writes adds a dim row to the transcript and counts on the status line, such as
+decision it writes adds a dim row to the transcript and counts on the status line, such as
 `board: 2 records this session`.
 
 Three options, set in the `/config` menu or in settings under
@@ -77,14 +77,35 @@ the subagent goes on. When the mod did not see the unit start, as when it
 loaded after the unit started or the session was resumed, the run has no
 duration.
 
-After a Bash call that runs `gh pr create` succeeds, the mod reads the last
-pull request URL in its output and asks `gh pr view` for the title. It writes
-a `plans/decision/v1` stub at `<directory>/<time>-<repo>-<number>`. The
-directory is `decisions_template` with the repository's name in place of
-`{repo}`. The stub holds the title as `decision`, the URL in `urls`,
-`review: "wanted"`, the session id, and an empty `why`. It then appends a row
-the person does not see to the conversation of the agent that ran `gh`,
-asking it to fill in `why` and `alternatives`.
+An agent gives a pull request's reason, and each alternative it weighed,
+as assignments before `gh`, which ignores them:
+
+    BOARD_WHY='<why this change>' BOARD_ALTERNATIVE='<an alternative>' BOARD_ALTERNATIVE='<another>' gh pr create …
+
+Before a Bash call runs, the mod reads the command as the shell would, as far
+as it needs to, and finds each simple command that runs `gh pr create`. Text
+in quotes, in a here-document or in a comment runs nothing, so `gh pr create`
+there counts for nothing. A command the mod cannot read, such as one with an
+unterminated quote, counts as opening no pull request, and the debug log says
+so. When `BOARD_WHY` is missing, empty or only spaces, the mod denies the
+call, `gh` does not run, and the agent reads the form above. It also denies a
+`BOARD_WHY` or `BOARD_ALTERNATIVE` that holds `$` or a backtick outside
+single quotes, because it does not expand them. It denies only in a board
+that enables the plans plugin, or that mounts at `/repos/<name>` a board that
+does. With no board, when that query fails, and for `--help`, `-h` and
+`--dry-run`, the call runs as before.
+
+After the call succeeds, the mod reads the last pull request URL in its
+output and asks `gh pr view` for the title. It writes a `plans/decision/v1`
+at `<directory>/<time>-<repo>-<number>` with one `board put --expect none`.
+The directory is `decisions_template` with the repository's name in place of
+`{repo}`. The decision holds the title as `decision`, the reason as `why`,
+the alternatives in `alternatives`, the URL in `urls`, `review: "wanted"`
+and the session id. When no reason was given, which happens only where the
+mod did not deny the call, it writes a stub with an empty `why` and appends a
+row the person does not see to the conversation of the agent that ran `gh`,
+asking it to fill in `why` and `alternatives`. The plans plugin's lint
+`plans.decisions-without-why` lists such stubs.
 
 The stub goes to the board that mounts the repository, and its `refs` names
 that mount. The mod lists the repository mounts under `/repos` of its board,
@@ -92,9 +113,11 @@ and under `/repos` of each board mounted there, and compares the owner and
 name in each clone's `origin` with the pull request's. Its own board comes
 first, then the first other board by path that enables the plans plugin; the
 debug log names the others.
-The row to the agent then gives the commands with `-C` and that board's root.
-When no mount matches, the stub goes to the mod's own board with no `refs`.
-When the other board refuses the stub, it is written nowhere else.
+A row to the agent then gives the commands with `-C` and that board's root.
+When no mount matches, the decision goes to the mod's own board with no
+`refs`. When a board refuses the decision, it is written nowhere else, and a
+row tells the agent the refusal, the record and the `board put --expect none`
+command that writes it.
 
 When the output holds no URL, as for `gh pr create --help`, the mod writes
 nothing and says so in the debug log. When `gh` gives no title, it writes

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The board-runs mod takes a pull request's reason and alternatives from the
+  command: `BOARD_WHY='<reason>' BOARD_ALTERNATIVE='<alternative>' gh pr
+  create …`. In a board that enables the plans plugin, or mounts one that
+  does, it refuses `gh pr create` whose reason is missing, empty or only
+  spaces, or holds `$` or a backtick outside single quotes, and shows the form
+  to use. It writes the whole decision with one `board put --expect none`,
+  and when that put is refused it gives the agent the record and the command.
+  `gh pr create` inside quoted text, a here-document or a comment no longer
+  counts. `--help`, `-h` and `--dry-run` run as before.
+- `plans.decisions-without-why` is a read-only lint that lists each decision
+  whose `why` is empty or only spaces.
+
 ## 0.3.5 (2026-12-21)
 
 - `plans open --by <local_ id>` lists only the open questions that session

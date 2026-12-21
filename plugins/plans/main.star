@@ -10,6 +10,7 @@
 load("answer.star", "answer_path", "asked_at", "record_answer", "still_open", "withdrawn")
 load("ask.star", "file")
 load("digest.star", "digest", "line", "waits")
+load("read.star", "without_why")
 load("sweep.star", "clear")
 load("write.star", "author", "new", "own_context", "resolved")
 
@@ -79,3 +80,7 @@ def decide(input):
     path = new("/decisions/", now, record)
     board.put(path, record, expect = "none")
     return {"path": path, "line": "Recorded %s." % path}
+
+def decisions_without_why(input):
+    says = "the decision gives no reason in `why`"
+    return {"findings": [{"path": path, "says": says} for path in without_why()]}

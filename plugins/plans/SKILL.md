@@ -51,6 +51,17 @@ other record it concerns, such as a plan, a task or an answer.
    Set `--person` only for a decision the owner made. Record the owner's
    reply to a question with `plans answer`, never as a decision.
 
+4. Where the board-runs mod is loaded, a pull request records its own
+   decision. Give the reason, and each alternative you weighed, in single
+   quotes before `gh`; in a board with this plugin the mod refuses
+   `gh pr create` without a reason:
+
+       BOARD_WHY='<why this change>' BOARD_ALTERNATIVE='<an alternative>' gh pr create …
+
+5. `board -C <board> plans decisions-without-why` lists each decision
+   whose `why` is empty. Fill in each one's reason with `board get` and
+   `board put`.
+
 ## Questions and answers
 
 1. When only the owner can answer and the work cannot go on without the
