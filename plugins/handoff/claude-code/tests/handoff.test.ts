@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { crossing, resumeLine, shellWord } from '../hooks/register'
+import { accountWeek, crossing, resumeLine, shellWord } from '../hooks/register'
 import { quoted as words } from './words'
 
 // These prove when a session is told to hand off, what the other sessions on
@@ -18,13 +18,33 @@ const whole = { stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 
 type Shares = { tokens?: number; usage?: number } | 'refused' | 'throws'
 
-/** Stands in for `board`, the disk under `STATE` and the session's prompt submission. A write to a path in `failing` throws. */
-function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 280_000, usage: 97 }, disk = new Map<string, string>(), failing = new Set<string>()) {
+/** What `claude /usage` prints for the account's week: a share, a failed run, or text with no week line. */
+type Account = number | 'fails' | 'garbled'
+
+/** The reason a crossing that `claude /usage` confirms at 97% gives. */
+const CONFIRMED = "the account's seven-day usage is 97% used, as `claude /usage` reported it"
+
+/** The output of `claude -p /usage` with the account's week at `percent`, as Claude Code 2.1.353 prints it. */
+const usageText = (percent: number) =>
+  'You are currently using your subscription to power your Claude Code usage\n\n' +
+  `Current week (all models): ${percent}% used · day 2 of 7 · resets Dec 27 at 5am (Europe/London)\n` +
+  'Current week (Fable): 0% used · resets Dec 27 at 5am (Europe/London)\n'
+
+/** Stands in for `board`, `claude /usage`, the disk under `STATE` and the session's prompt submission. A write to a path in `failing` throws. */
+function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 280_000, usage: 97 }, disk = new Map<string, string>(), failing = new Set<string>(), account: { now: Account; starts?: string[] } = { now: 97 }) {
   const me = typeof who === 'string' ? { id: who } : who
   const submitted: string[] = []
   const logs: string[] = []
   const calls: string[] = []
+  const usageRuns: string[][] = []
   on('process.run', (_, e) => {
+    if (e.argv[0] === 'claude' || e.argv[0]!.endsWith('/claude')) {
+      usageRuns.push([...e.argv])
+      // The executables that start: a PATH without `claude` makes the bare name fail to start, as a spawn does.
+      if (!(account.starts ?? ['claude']).includes(e.argv[0]!)) throw new Error(`spawn ${e.argv[0]} ENOENT`)
+      if (account.now === 'fails') return { value: { exitCode: 1, stdout: '', ...whole, stderr: 'not signed in' } }
+      return { value: { exitCode: 0, stdout: account.now === 'garbled' ? 'Usage is shown on claude.ai\n' : usageText(account.now), ...whole } }
+    }
     if (shares === 'throws') throw new Error('board missing')
     const name = e.argv[e.argv.indexOf('--name') + 1]!
     calls.push(name)
@@ -50,7 +70,7 @@ function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 2
   on('command.register', () => ({ value: { command: 'handoff-lines' } }))
   on('session.id', () => ({ value: me.id }))
   mock.env(on, { HOME: '/home/user' })
-  return { disk, submitted, logs, calls }
+  return { disk, submitted, logs, calls, usageRuns }
 }
 
 /** A measurement with `tokens` in the context window and the two usage windows at `five` and `seven` percent. */
@@ -125,7 +145,7 @@ test('the share is 97%: a usage window at 96.9% does not prompt, and one at 97% 
   await $.session.measure(usage(10_000, 10, 97))
 
   expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toMatch(/the seven_day usage limit is 97% used/)
+  expect(submitted[0]).toContain(CONFIRMED)
   expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!).key).toBe('seven_day@2026-11-24T00:00:00Z')
 })
 
@@ -140,7 +160,7 @@ test('the seven_day window at its share makes the session hand off once and leav
   await $.session.measure(usage(10_000, 10, 98))
 
   expect(submitted).toHaveLength(1)
-  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:00:00Z' })
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `seven_day@${SEVEN}`, why: CONFIRMED, resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true })
   expect(calls).toEqual([])
 })
 
@@ -159,7 +179,7 @@ test('the five_hour window at 99% prompts no handoff and leaves no trigger', asy
 
 test('every other running session on the account is told within one poll of the trigger', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($, '/work/b')
@@ -339,7 +359,7 @@ test('a trigger whose reset time cannot be read tells nobody', async ($, on) => 
 
 test('a trigger with no reset time still tells sessions while it is under five hours old', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@undefined', why: 'x', at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@undefined', why: 'x', at: '2026-11-19T09:00:00Z', confirmed: true })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
@@ -420,7 +440,7 @@ test('a session whose window fell back under its share is told again when it cro
   await $.session.measure(usage(10_000, 10, 97))
 
   expect(submitted).toHaveLength(2)
-  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:01:00Z' })
+  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: CONFIRMED, resetsAt: SEVEN, at: '2026-11-19T09:01:00Z', confirmed: true })
 })
 
 test('a reading under the share leaves a trigger for another window alone, and writes nothing when there is no trigger', async ($, on) => {
@@ -493,7 +513,7 @@ test('a reading just under the share, from a session whose usage lags, does not 
 
   expect(disk.get(`${STATE}/trigger.json`)).toBe(written)
   expect(submitted).toHaveLength(2)
-  expect(submitted[1]).toMatch(/seven_day usage limit is 97% used/)
+  expect(submitted[1]).toContain(CONFIRMED)
 })
 
 test('a reading well under the share from another session clears the crossing for every idle session', async ($, on) => {
@@ -572,7 +592,7 @@ test('a session told about seven_day usage is still told when it reaches the con
 
 test('a live seven_day trigger does not tell a session whose own seven_day reading is 41%, and tells a session with no reading', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const live = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T08:00:00Z' })
+  const live = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T08:00:00Z', confirmed: true })
   const who = { id: 's1' }
   // The trigger cannot be cleared, so it stays live and only the session's own reading can keep it from telling s1.
   const disk = new Map([[`${STATE}/trigger.json`, live]])
@@ -602,10 +622,147 @@ test('a session whose own reading under the share is older than a fresh trigger 
 
   // Another session crosses 97% after this session's 41% reading, so its trigger is newer than the reading.
   await clock.advance(10_000)
-  disk.set(`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:00:10Z' }))
+  disk.set(`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:00:10Z', confirmed: true }))
   await clock.advance(20_000)
 
   expect(submitted).toHaveLength(1)
   expect(submitted[0]).toMatch(/seven_day usage limit is 97% used/)
 })
 
+
+test('accountWeek reads the all-models week from `claude /usage` and nothing else', () => {
+  expect(accountWeek(usageText(74))).toBe(74)
+  expect(accountWeek(usageText(97.5))).toBe(97.5)
+  expect(accountWeek('Current week (Fable): 99% used · resets Dec 27\n')).toBeUndefined()
+  expect(accountWeek('')).toBeUndefined()
+})
+
+test('a response reading of 99% while /usage puts the account at 74% asks no handoff, writes no trigger and logs both figures', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk, submitted, logs, usageRuns } = host(on, 's1', undefined, undefined, undefined, { now: 74 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure(usage(10_000, 10, 99))
+
+  expect(usageRuns).toEqual([['claude', '-p', '/usage', '--setting-sources', '', '--no-session-persistence']])
+  expect(submitted).toEqual([])
+  expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
+  expect(logs).toEqual(["handoff: a response put the seven_day window at 99% used, but `claude /usage` puts the account's seven-day usage at 74%; no handoff asked"])
+})
+
+for (const now of ['fails', 'garbled'] as const) {
+  test(`when /usage ${now === 'fails' ? 'fails' : 'prints no week line'} the figure is unknown: no handoff, no trigger, and no number stated`, async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const { disk, submitted, logs } = host(on, 's1', undefined, undefined, undefined, { now })
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+    await start($)
+
+    await $.session.measure(usage(10_000, 10, 99))
+
+    expect(submitted).toEqual([])
+    expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatch(/^handoff: the account's seven-day usage is unknown: /)
+    expect(logs[0]).not.toMatch(/99/)
+  })
+}
+
+test('a confirmed crossing states the /usage figure as the account\'s, in the prompt and in the trigger', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk, submitted } = host(on, 's1', undefined, undefined, undefined, { now: 97 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure(usage(10_000, 10, 98))
+
+  const why = CONFIRMED
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toContain(why)
+  expect(submitted[0]).not.toMatch(/98/)
+  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why, resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true })
+})
+
+test('after a check that does not confirm, the session runs /usage again only ten minutes later', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const account = { now: 74 as Account }
+  const { submitted, usageRuns } = host(on, 's1', undefined, undefined, undefined, account)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure(usage(10_000, 10, 99))
+  await clock.advance(9 * 60_000)
+  await $.session.measure(usage(10_000, 10, 99))
+  expect(usageRuns).toHaveLength(1)
+
+  account.now = 98
+  await clock.advance(60_000)
+  await $.session.measure(usage(10_000, 10, 99))
+  expect(usageRuns).toHaveLength(2)
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toContain("the account's seven-day usage is 98% used")
+})
+
+test('a seven_day trigger that no /usage check wrote, as 0.1.7 writes them, tells no session and is logged once', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const old = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 99% used', resetsAt: SEVEN, at: '2026-11-19T09:00:00Z' })
+  const disk = new Map([[`${STATE}/trigger.json`, old]])
+  const { submitted, logs } = host(on, 's2', undefined, disk)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await start($, '/work/b')
+
+  await clock.advance(30_000)
+  await clock.advance(30_000)
+
+  expect(submitted).toEqual([])
+  expect(logs).toEqual(['handoff: a seven_day trigger that no `claude /usage` check confirmed was ignored'])
+})
+
+test('a confirmed crossing marks its trigger as confirmed, and that trigger tells the other sessions', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const who = { id: 's1' }
+  const { disk, submitted } = host(on, who)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+  await $.session.measure(usage(10_000, 10, 98))
+  expect(trigger(disk).confirmed).toBe(true)
+
+  who.id = 's2'
+  await clock.advance(30_000)
+  expect(submitted).toHaveLength(2)
+  expect(submitted[1]).toContain(CONFIRMED)
+})
+
+test('when `claude` is not on PATH the mod runs $HOME/.local/bin/claude', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { submitted, usageRuns } = host(on, 's1', undefined, undefined, undefined, { now: 97, starts: ['/home/user/.local/bin/claude'] })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure(usage(10_000, 10, 98))
+
+  expect(usageRuns.map(argv => argv[0])).toEqual(['claude', '/home/user/.local/bin/claude'])
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toContain(CONFIRMED)
+})
+
+test('when neither `claude` on PATH nor $HOME/.local/bin/claude starts, the figure is unknown', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { submitted, logs, disk } = host(on, 's1', undefined, undefined, undefined, { now: 97, starts: [] })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure(usage(10_000, 10, 98))
+
+  expect(submitted).toEqual([])
+  expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
+  expect(logs).toHaveLength(1)
+  expect(logs[0]).toMatch(/^handoff: the account's seven-day usage is unknown: `claude \/usage` could not run/)
+})
