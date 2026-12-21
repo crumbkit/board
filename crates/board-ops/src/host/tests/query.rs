@@ -1,5 +1,5 @@
 //! A query a plugin runs through the host may take 5 seconds, and one an
-//! agent types with `board query` keeps 1 second. Each refusal names the
+//! agent types with `board query` keeps 1 second of processor time. Each refusal names the
 //! limit that applied, and its hint fits who wrote the statement. An inner
 //! query that finishes after more than 1 second shows in the trace under
 //! its own name.
@@ -22,7 +22,10 @@ fn a_plugin_query_through_the_host_stops_at_5s_with_a_hint_to_run_again_and_boar
         .unwrap_err()
         .refusal();
     assert_eq!(typed.code.as_str(), Code::QueryTimeout.as_str());
-    assert_eq!(typed.message, "the query ran longer than 1s");
+    assert_eq!(
+        typed.message,
+        "the query used more than 1s of CPU time, its CPU limit"
+    );
     let narrow = typed.hint.as_deref().unwrap();
     assert!(narrow.contains("WHERE"), "{narrow}");
     assert!(!narrow.contains("second"), "{narrow}");
@@ -34,7 +37,9 @@ fn a_plugin_query_through_the_host_stops_at_5s_with_a_hint_to_run_again_and_boar
         .refusal();
     assert_eq!(refusal.fields["code"], json!(Code::QueryTimeout.as_str()));
     assert!(
-        refusal.message.ends_with("the query ran longer than 5s"),
+        refusal
+            .message
+            .ends_with("the query ran longer than 5s of wall-clock time, its wall-clock limit"),
         "{}",
         refusal.message
     );
@@ -49,9 +54,9 @@ fn a_plugin_query_through_the_host_stops_at_5s_with_a_hint_to_run_again_and_boar
 
 #[test]
 fn only_a_statement_allowed_more_than_1s_that_finishes_after_more_than_1s_is_slow() {
-    let past = TYPED_QUERY_TIME + Duration::from_millis(1);
+    let past = TYPED_QUERY_TIME.cpu + Duration::from_millis(1);
     assert!(slow(INNER_QUERY_TIME, past, false));
     assert!(!slow(INNER_QUERY_TIME, past, true), "it timed out");
-    assert!(!slow(INNER_QUERY_TIME, TYPED_QUERY_TIME, false));
+    assert!(!slow(INNER_QUERY_TIME, TYPED_QUERY_TIME.cpu, false));
     assert!(!slow(TYPED_QUERY_TIME, past, false), "an agent typed it");
 }

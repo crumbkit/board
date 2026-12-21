@@ -700,7 +700,7 @@ board query "SELECT zeroblob(100000000)" --json
 
 board query "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c) SELECT count(*) FROM c" --json
   exits 1
-  board::query::timeout: the query ran longer than 1s
+  board::query::timeout: the query used more than 1s of CPU time, its CPU limit
 
 board refs /.board/types/lr/sealed/v1.schema --json
   exits 1

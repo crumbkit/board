@@ -239,7 +239,7 @@ fn a_query_holding_a_quote_a_semicolon_and_two_dashes_matches_as_its_words_do() 
         "budget -\"DROP TABLE records; --\"",
     ] {
         assert_eq!(search(&board, text, 50, None), plain, "{text}");
-        let sql = statement(text).sql(None);
+        let sql = statement(text).sql(None, None);
         for held in ["budget", "';", "--", ";", "DROP"] {
             assert!(!sql.contains(held), "{text}: {held} in {sql}");
         }
@@ -269,6 +269,46 @@ fn pages_after_a_cursor_join_to_the_whole_result_and_the_last_page_has_no_next()
     }
     assert_eq!(joined, whole);
     assert_eq!(pages, 3);
+}
+
+#[test]
+fn a_page_s_statement_returns_one_row_past_the_page_and_the_rows_the_whole_statement_starts_with() {
+    let scenario = tricky();
+    let board = open(&scenario);
+    let rows = |sql: &str| board.query(sql, 1000, None, None).unwrap().rows;
+    let mut checked = 0;
+    for text in TRICKY {
+        let statement = statement(text);
+        let whole = rows(&statement.sql(None, None));
+        let after = whole.first().and_then(|row| {
+            let path = row.first()?.as_str()?.to_owned();
+            let count = |at: usize| row.get(at).and_then(serde_json::Value::as_i64);
+            Some(Cursor {
+                title_hits: count(3)?,
+                body_hits: count(4)?,
+                modified_ns: count(5).unwrap_or(i64::MIN),
+                path,
+            })
+        });
+        let rest = rows(&statement.sql(after.as_ref(), None));
+        for page in [1, 2, 5] {
+            let sql = statement.sql(None, Some(page));
+            assert!(
+                sql.ends_with(&format!("\nLIMIT {}", page + 1)),
+                "{text}: {sql}"
+            );
+            let wanted = &whole[..whole.len().min(page + 1)];
+            assert_eq!(rows(&sql), wanted, "{text}, page {page}");
+            let next = rows(&statement.sql(after.as_ref(), Some(page)));
+            assert_eq!(
+                next,
+                rest[..rest.len().min(page + 1)],
+                "{text}, page {page}"
+            );
+            checked += usize::from(whole.len() > page + 1);
+        }
+    }
+    assert!(checked > 10, "{checked}");
 }
 
 #[test]
@@ -376,7 +416,7 @@ fn a_word_with_a_quote_matches_a_title_whose_json_escapes_the_quote() {
 
 #[test]
 fn a_filter_s_condition_comes_before_any_word_s_in_the_statement() {
-    let sql = statement("budget type:task").sql(None);
+    let sql = statement("budget type:task").sql(None, None);
     let condition = &sql[sql.find("FROM c WHERE ").unwrap()..];
     let filter = condition.find("substr(k, 1,").unwrap();
     let word = condition.find(" LIKE ").unwrap();
@@ -385,7 +425,7 @@ fn a_filter_s_condition_comes_before_any_word_s_in_the_statement() {
 
 #[test]
 fn a_word_reads_an_untyped_entry_s_heading_and_not_its_file_name_which_its_path_holds() {
-    let sql = statement("budget").sql(None);
+    let sql = statement("budget").sql(None, None);
     let condition = &sql[sql.find("FROM c WHERE ").unwrap()..];
     assert!(condition.contains("(k = '' AND (hd LIKE "), "{sql}");
     assert!(!condition.contains("(t LIKE "), "{sql}");
@@ -394,7 +434,7 @@ fn a_word_reads_an_untyped_entry_s_heading_and_not_its_file_name_which_its_path_
 #[test]
 fn each_word_queries_the_trigram_index_once_however_often_the_statement_reads_it() {
     let scenario = documents();
-    let sql = statement("the plan board -kettle").sql(None);
+    let sql = statement("the plan board -kettle").sql(None, None);
     let plan = open(&scenario)
         .query(&format!("EXPLAIN QUERY PLAN {sql}"), 1000, None, None)
         .unwrap();
@@ -406,7 +446,7 @@ fn each_word_queries_the_trigram_index_once_however_often_the_statement_reads_it
 
 #[test]
 fn an_entry_looks_up_only_the_rows_its_kind_role_and_source_can_have() {
-    let sql = statement("budget").sql(None);
+    let sql = statement("budget").sql(None, None);
     for key in [
         "o.blob = CASE WHEN e.role IS NOT NULL THEN e.blob END",
         "b.blob = CASE WHEN e.kind = 'record' THEN e.blob END",
@@ -794,7 +834,7 @@ fn reads_prose(board: &Board, text: &str, cache: &std::path::Path) -> bool {
         .rows[0][0]
         .as_i64()
         .unwrap();
-    let sql = format!("EXPLAIN {}", statement(text).sql(None));
+    let sql = format!("EXPLAIN {}", statement(text).sql(None, None));
     let program = board.query(&sql, 100_000, None, Some(cache)).unwrap().rows;
     let field = |row: &[serde_json::Value], name: usize| row[name].as_i64();
     let cursors: Vec<i64> = program
@@ -924,7 +964,7 @@ fn rows(board: &Board, text: &str, narrowed: bool) -> Vec<Vec<serde_json::Value>
     } else {
         Vec::new()
     };
-    let sql = statement.sql(None);
+    let sql = statement.sql(None, None);
     assert_eq!(
         sql.contains("bodies_fts"),
         !statement.narrowed.is_empty(),

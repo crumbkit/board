@@ -14,6 +14,7 @@ use board_model::{Code, LogicalPath};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
+use crate::query::{Clock, Time};
 use crate::schema::{INDEX_VERSION, TABLES};
 
 /// The most bytes of the index file a connection maps into memory.
@@ -422,10 +423,10 @@ pub enum IndexError {
         #[source]
         source: rusqlite::Error,
     },
-    /// The statement ran longer than its time limit, `limit`, and was
-    /// stopped.
-    #[error("the query ran longer than {limit:?}")]
-    Timeout { limit: Duration },
+    /// The statement passed one of its limits, `time`, by `clock`, and was
+    /// stopped. The message names the limit it passed.
+    #[error("{}", timed_out(*time, *clock))]
+    Timeout { time: Time, clock: Clock },
     /// The first row, or one value, was longer than the query's whole budget.
     #[error("the query made a row longer than one run prints")]
     TooBig,
@@ -453,6 +454,20 @@ fn named(path: &str, logical: Option<&LogicalPath>) -> String {
     match logical {
         Some(logical) => format!("{logical} ({path} in its source)"),
         None => path.to_owned(),
+    }
+}
+
+/// What a statement stopped past `clock`'s limit of `time` reports.
+fn timed_out(time: Time, clock: Clock) -> String {
+    match clock {
+        Clock::Cpu => format!(
+            "the query used more than {:?} of CPU time, its CPU limit",
+            time.cpu
+        ),
+        Clock::Wall => format!(
+            "the query ran longer than {:?} of wall-clock time, its wall-clock limit",
+            time.wall
+        ),
     }
 }
 

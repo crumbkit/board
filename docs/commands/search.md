@@ -162,9 +162,11 @@ to those that may hold it, before any body is read. The results and their
 order are the same as without it. A shorter word, which a trigram index
 cannot answer, reads the prose of each text the filters leave. Every value
 from the query goes into the statement as a blob literal of its bytes in
-hex, so no text from the query reaches the SQL as text. A search runs for
-at most one second, as every query does, and is refused with
-`board::query::timeout` when it runs longer. The refusal's hint says to add
+hex, so no text from the query reaches the SQL as text. A search may
+spend one second of processor time and wait five seconds in all, as every
+query an agent types may, and is refused with `board::query::timeout`, naming
+the limit, when it passes either. It asks the index for one result past the
+page, so the index sorts only that many. The refusal's hint says to add
 a filter, such as `type:task` or `from:erin`, or to use a longer or less
 common word, because a word that most entries hold makes the search read
 and rank most of the board, and a word of one or two characters reads every

@@ -135,7 +135,7 @@ impl Board {
     ) -> Result<SearchReport, QueryError> {
         let report = retried(|| {
             let (view, memory) = self.decided(cache)?;
-            let sql = self.narrowed(&view, statement)?.sql(after);
+            let sql = self.narrowed(&view, statement)?.sql(after, Some(limit));
             self.run(&view, memory, &sql, limit, None)
         })?;
         let results: Vec<Hit> = report.rows.iter().filter_map(|row| found(row)).collect();
@@ -575,8 +575,10 @@ impl Statement {
     /// [`TITLE_CHARS`], how many ranked words its title and its body or text
     /// hold, and when the working tree last changed it: most title words
     /// first, then most body words, then newest, then by path, starting
-    /// after `after`.
-    pub fn sql(&self, after: Option<&Cursor>) -> String {
+    /// after `after`. With a `page` size, it returns one row past the page,
+    /// which says whether more match, and no more, so `SQLite` keeps only
+    /// that many rows as it sorts.
+    pub fn sql(&self, after: Option<&Cursor>, page: Option<usize>) -> String {
         let hits = |held: &dyn Fn(&str) -> String| {
             if self.ranked.is_empty() {
                 return "0".to_owned();
@@ -610,6 +612,9 @@ SELECT path, type, title, title_hits, body_hits, m FROM s",
             );
         }
         sql.push_str("\nORDER BY title_hits DESC, body_hits DESC, m DESC, path");
+        if let Some(page) = page {
+            let _ = write!(sql, "\nLIMIT {}", page.saturating_add(1));
+        }
         sql
     }
 }
