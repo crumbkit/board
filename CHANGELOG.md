@@ -51,6 +51,8 @@
   `parent`. Process plugins now also see `XDG_STATE_HOME`, `TRACEPARENT`,
   `TRACESTATE` and `CRUMBKIT_USAGE_LOG` when they are set, and a
   capability's `env` may no longer name them.
+- A SIGINT or SIGHUP that was ignored when `board` started stays ignored,
+  so `nohup board call` no longer stops Board and its plugin on hangup.
 
 ## 0.3.5 (2026-12-21)
 

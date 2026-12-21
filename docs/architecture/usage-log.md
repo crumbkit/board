@@ -46,4 +46,6 @@ query text or anything read from stdin.
   `TRACESTATE` and `CRUMBKIT_USAGE_LOG` to a process plugin for this, so the
   nested Board writes to the same log, or to none when the log is off.
 - A run that SIGINT, SIGTERM or SIGHUP ends writes its line with
-  `"interrupted": true`. SIGKILL ends a run with no line.
+  `"interrupted": true`. SIGKILL ends a run with no line. A signal that was
+  ignored when Board started, such as SIGHUP under `nohup`, stays ignored,
+  and the run writes its line when it finishes.

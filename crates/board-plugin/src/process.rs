@@ -35,7 +35,8 @@ pub fn clean_up_on_signals(cleanup: fn()) -> io::Result<()> {
 /// the guard that writes its line when it drops. The line's writer is the
 /// first clean-up of the thread that forwards signals, which starts here,
 /// so a run that SIGINT, SIGTERM or SIGHUP ends writes its line marked
-/// interrupted, whether or not a child runs. A thread that cannot start
+/// interrupted, whether or not a child runs. A signal ignored when Board
+/// started, as SIGHUP under nohup, stays ignored. A thread that cannot start
 /// leaves the line to the guard, which writes it when the run ends. With
 /// the log off, nothing starts.
 #[cfg(unix)]

@@ -279,6 +279,72 @@ fn a_run_ended_by_sigterm_writes_an_interrupted_line() {
     assert_eq!(line["interrupted"], true, "{line}");
 }
 
+/// `command` run by `nohup`, which starts it with SIGHUP ignored, with the
+/// same arguments, directory and environment.
+fn under_nohup(command: &Command) -> Command {
+    let mut nohup = Command::new("nohup");
+    nohup
+        .arg(command.get_program())
+        .args(command.get_args())
+        .current_dir(command.get_current_dir().unwrap())
+        .env_clear()
+        .envs(
+            command
+                .get_envs()
+                .map(|(name, value)| (name, value.unwrap())),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    nohup
+}
+
+/// Sends SIGHUP to `board call chores.wait` once the plugin runs. When
+/// board is still running 300 ms later, it stops the plugin so the call
+/// finishes. It returns board's output.
+fn hang_up_during_a_call(fixture: &Fixture, mut command: Command) -> Output {
+    let mut child = command.process_group(0).spawn().unwrap();
+    drop(child.stdin.take());
+    let pid = fixture
+        .data
+        .workdir()
+        .join("board/plugins/chores/program.pid");
+    let program = written_pid(&pid, &mut child);
+    let hung_up = Command::new("kill")
+        .args(["-s", "HUP", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(hung_up.success());
+    std::thread::sleep(Duration::from_millis(300));
+    if child.try_wait().unwrap().is_none() {
+        let stopped = Command::new("kill")
+            .args(["-s", "TERM", &program])
+            .status()
+            .unwrap();
+        assert!(stopped.success());
+    }
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_run_started_under_nohup_survives_sighup_and_writes_its_line() {
+    // The twin: without nohup, SIGHUP ends board and its line says so.
+    let plain = Fixture::new();
+    let command = plain.command(&["call", "chores.wait"], &[]);
+    let output = hang_up_during_a_call(&plain, command);
+    assert_eq!(output.status.signal(), Some(1), "{output:?}");
+    assert_eq!(only(&plain, &output)["interrupted"], true);
+
+    let fixture = Fixture::new();
+    let command = under_nohup(&fixture.command(&["call", "chores.wait"], &[]));
+    let output = hang_up_during_a_call(&fixture, command);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let line = only(&fixture, &output);
+    assert_eq!(line["command"], "call chores.wait");
+    assert_eq!(line["exit"], 0, "{line}");
+    assert_eq!(line.get("interrupted"), None, "{line}");
+}
+
 #[test]
 fn an_unwritable_state_directory_changes_neither_output_nor_exit() {
     let writable = Fixture::new();

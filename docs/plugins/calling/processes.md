@@ -32,9 +32,9 @@ leaves the group with `setsid`; `timeout` leaves it too. Such a process that
 holds a pipe keeps Board reading for at most a second after the plugin exits.
 On SIGINT, SIGTERM or SIGHUP, as on Ctrl-C, Board sends the signal and then
 SIGCONT to every group it runs, SIGKILL once each leader exits or a second
-later, and then stops. Once Board has started a plugin, it does not respect
-an inherited ignored SIGINT or SIGHUP, so `nohup board call` stops Board and
-its plugin on hangup.
+later, and then stops. A signal that was ignored when Board started stays
+ignored, and its plugins inherit the ignore, so `nohup board call` keeps
+Board and its plugin running on hangup.
 
 A nested Board leaves its plugin in the outermost plugin's group, which the
 outermost Board signals. Past its own limit, a nested Board signals only its
