@@ -51,7 +51,7 @@ that the build embeds in Board, and never a Python program. The check suite `/su
 
 ## Errors
 
-4. **Every refusal carries a stable code.** Each owning module has one `thiserror` enum. Each variant has a code `<app>::<area>::<reason>`, spelled once. The area is a stable domain noun (`mount`, `record`, `put`), never a module path, so moving code never changes a code. Reasons are snake_case. The message is one lower-case sentence that names the value at fault. Store typed fields, never a preformatted `String` or `Debug` output. A blanket `#[from] io::Error` is a fault. A degraded entry is a path and one of these codes.
+4. **Every refusal carries a stable code.** Each owning module has one `thiserror` enum. Each variant has a code `<app>::<area>::<reason>`, spelled once. The area is a stable domain noun (`mount`, `record`, `put`), never a module path, so moving code never changes a code. Reasons are snake_case. The message is one lower-case sentence that names the value at fault. Store typed fields, never a preformatted `String` or `Debug` output. A blanket `#[from] io::Error` is a fault. A degraded entry is a path and one of these codes. Gate: `cargo xtask lint` fails a production string literal whose whole text is a `board::` code anywhere but `crates/board-model/src/code.rs`; other code names the `Code` variant.
 
 Rules 3 and 4 on change: after a release, a changed type is a new version and a code is never renamed; until a release or a second user, both change in place and every reader on the machine moves in the same step.
 

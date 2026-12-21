@@ -960,6 +960,7 @@ codes that no start provokes:
   board::put::credential: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks
   board::put::unscanned: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing
   board::run::unshown: the checks run board with no cache directory, so no failed run's output is scanned for credentials; board-cli/src/tests/credential/unscanned.rs runs refused commands with gitleaks missing
+  board::output::unheld: it replaces a refusal's code that crumbkit cannot hold, and Board checks a plugin's code when the plugin refuses, so no test's command gives one; board-cli/src/render/kit/tests.rs checks its spelling
   board::put::name_taken: every name a put draws must be taken, and the CLI draws from the clock and a random source; board-ops/src/put/tests/new.rs draws fixed names
   board::refs::target_changed: a target must change between the check and the read of its fields; board-cli/src/tests/refs.rs changes one between two answers
   board::sync::timeout: the CLI's 60-second git limit is too slow for a test; board-tree/src/tests/syncing.rs uses a 5-second limit

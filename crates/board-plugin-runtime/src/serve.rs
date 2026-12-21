@@ -12,6 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+use board_model::Code;
 use serde_json::Value;
 use starlark::any::HostState;
 
@@ -189,7 +190,7 @@ pub enum Ended {
 impl Ended {
     pub fn code(&self) -> &str {
         match self {
-            Self::Run(error) => error.code(),
+            Self::Run(error) => error.code().as_str(),
             Self::Refused(refusal) => &refusal.code,
         }
     }
@@ -277,7 +278,7 @@ impl Bridge {
     pub(crate) fn ask(&self, ask: Ask) -> starlark::Result<Result<Value, Refusal>> {
         let gone = || {
             self.end(Ended::Refused(Refusal {
-                code: "board::plugin::run_failed".to_owned(),
+                code: Code::PluginRunFailed.as_str().to_owned(),
                 message: "the host stopped answering the plugin".to_owned(),
                 ..Refusal::default()
             }))

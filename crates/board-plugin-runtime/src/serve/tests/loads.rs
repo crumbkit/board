@@ -68,7 +68,7 @@ fn a_module_loads_a_sibling_that_loads_another_and_each_sees_the_builtins_and_pr
 fn a_missing_sibling_fails_at_its_load_line_and_the_folder_holding_it_runs() {
     let (missing, _) = parsed(MAIN, &[("rows.star", ROWS)], &Limits::default());
     let error = missing.expect_err("refused");
-    assert_eq!(error.code(), "board::plugin::code_invalid");
+    assert_eq!(error.code().as_str(), "board::plugin::code_invalid");
     assert_eq!(error.line(), Some(1));
     assert!(error.to_string().contains("names.star"), "{error}");
     assert!(ran(MAIN, &[("rows.star", ROWS), ("names.star", NAMES)]).is_ok());
@@ -81,7 +81,7 @@ fn a_cycle_of_loads_fails_at_the_load_that_closes_it_and_the_chain_without_it_ru
     let main = "load('a.star', 'A')\n\ndef f(input):\n    return {'a': A}\n";
     let (cycle, _) = parsed(main, &[("a.star", a), ("b.star", b)], &Limits::default());
     let error = cycle.expect_err("refused");
-    assert_eq!(error.code(), "board::plugin::code_invalid");
+    assert_eq!(error.code().as_str(), "board::plugin::code_invalid");
     assert_eq!(error.line(), Some(2));
     assert!(error.to_string().contains("cycle"), "{error}");
     assert!(error.to_string().contains("b.star"), "{error}");
@@ -101,7 +101,11 @@ fn a_load_of_no_bare_star_file_fails_at_its_line_without_asking_and_a_bare_name_
         let main = format!("\nload('{name}', 'X')\n\ndef f(input):\n    return {{}}\n");
         let (refused, asked) = parsed(&main, &[("x.star", "X = 1\n")], &Limits::default());
         let error = refused.expect_err(name);
-        assert_eq!(error.code(), "board::plugin::code_invalid", "{name}");
+        assert_eq!(
+            error.code().as_str(),
+            "board::plugin::code_invalid",
+            "{name}"
+        );
         assert_eq!(error.line(), Some(2), "{name}");
         assert!(asked.is_empty(), "{name} asked {asked:?}");
     }

@@ -169,9 +169,8 @@ fn held_any(host: &dyn Host, paths: &[&str]) -> Result<Option<String>, Box<Refus
 /// Why the board's copy of `name` lists no blob: its code does not parse,
 /// so the modules it loads are unknown.
 fn unparsed(name: &str, error: &CodeError) -> Refusal {
-    let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
     let fields = [("name", json!(name)), ("line", json!(error.line()))];
-    refused(code, error.to_string(), &fields, None)
+    refused(error.code(), error.to_string(), &fields, None)
 }
 
 /// `value` checked against `schema`, or refused with `code`. A refused
@@ -375,10 +374,7 @@ impl Board {
             // says to split the expression rather than to fix a typo.
             let program = super::load::program(host, &code, &limits)
                 .map(|parsed| parsed.program)
-                .map_err(|error| {
-                    let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
-                    refusal(code, error.to_string(), error.line())
-                })?;
+                .map_err(|error| refusal(error.code(), error.to_string(), error.line()))?;
             let names: Vec<&str> = wanted.iter().map(String::as_str).collect();
             let missing = (Runtime::board().missing(&program, &names, &limits))
                 .map_err(|error| invalid(error.to_string(), error.line()))?;

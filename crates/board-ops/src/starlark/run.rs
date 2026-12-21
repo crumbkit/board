@@ -92,12 +92,18 @@ fn ended(code: &Loaded, blob: Option<&ObjectId>, ended: &Ended) -> Refusal {
     let at = (ended.line()).map_or_else(String::new, |line| format!(" (line {line})"));
     let message = format!("{ended}{at}");
     let text = ended.code();
+    // A run error carries its Board code; a refusal carries the code the
+    // plugin or the host gave, which may be the plugin's own.
+    let board = match ended {
+        Ended::Run(error) => Some(error.code()),
+        Ended::Refused(_) => Code::parse(text),
+    };
     let own = (plugin.as_ref()).and_then(|name| PluginCode::parse(name, text.to_owned()).ok());
     let typed = Fields {
         plugin,
         ..Fields::default()
     };
-    let mut refusal = match (Code::parse(text), own) {
+    let mut refusal = match (board, own) {
         (Some(board), _) => Refusal::new(board, message, &typed),
         // The plugin's own refusal keeps its message and the fields it named.
         (None, Some(own)) => match ended {
@@ -130,7 +136,7 @@ fn ended(code: &Loaded, blob: Option<&ObjectId>, ended: &Ended) -> Refusal {
     let keeps = match ended {
         Ended::Refused(_) => true,
         Ended::Run(RunError::Reach { code: reach, .. }) => {
-            code.record.customises.is_some() && *reach == Code::PluginUndeclaredWrite.as_str()
+            code.record.customises.is_some() && *reach == Code::PluginUndeclaredWrite
         }
         Ended::Run(_) => false,
     };

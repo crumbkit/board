@@ -25,7 +25,11 @@ fn plugin_code_never_reaches_board_settings_effects_or_orders_and_a_path_beside_
     ] {
         assert!(protected(path, &reach().mounts), "{path}");
         let refused = reach().read(path).unwrap_err();
-        assert_eq!(refused.code(), "board::plugin::protected", "{path}");
+        assert_eq!(
+            refused.code().as_str(),
+            "board::plugin::protected",
+            "{path}"
+        );
     }
     for path in [
         "/schedules/a",
@@ -45,7 +49,7 @@ fn plugin_code_never_reaches_board_settings_effects_or_orders_and_a_path_beside_
 fn an_undeclared_type_is_refused_and_a_declared_one_or_the_plugins_own_folder_is_admitted() {
     let reach = reach();
     let refused = reach.write("/tasks/a", "tasks/task/v3").unwrap_err();
-    assert_eq!(refused.code(), "board::plugin::undeclared_write");
+    assert_eq!(refused.code().as_str(), "board::plugin::undeclared_write");
     assert_eq!(reach.write("/schedules/a", "schedules/schedule/v1"), Ok(()));
     assert!(
         refused.to_string().contains("schedules/schedule/v1"),
@@ -56,9 +60,52 @@ fn an_undeclared_type_is_refused_and_a_declared_one_or_the_plugins_own_folder_is
     let beside = reach
         .write("/plugins/schedules/plugin", "x/y/v1")
         .unwrap_err();
-    assert_eq!(beside.code(), "board::plugin::undeclared_write");
+    assert_eq!(beside.code().as_str(), "board::plugin::undeclared_write");
     let protected = reach
         .write("/effects/a", "schedules/schedule/v1")
         .unwrap_err();
-    assert_eq!(protected.code(), "board::plugin::protected");
+    assert_eq!(protected.code().as_str(), "board::plugin::protected");
+}
+
+/// Each reach error's code is the spelling plugins and users have always
+/// seen; a variant mapped to another `Code` fails here.
+#[test]
+fn each_reach_error_keeps_its_code_spelling() {
+    let text = || "x".to_owned();
+    let cases = [
+        (
+            ReachError::Path { path: text() },
+            "board::plugin::protected",
+        ),
+        (
+            ReachError::Type {
+                name: text(),
+                path: text(),
+                record_type: text(),
+                declared: text(),
+            },
+            "board::plugin::undeclared_write",
+        ),
+        (
+            ReachError::CopyType {
+                name: text(),
+                customised: text(),
+                path: text(),
+                record_type: text(),
+                declared: text(),
+            },
+            "board::plugin::undeclared_write",
+        ),
+        (
+            ReachError::Untyped {
+                name: text(),
+                path: text(),
+                customised: None,
+            },
+            "board::plugin::undeclared_write",
+        ),
+    ];
+    for (error, spelling) in cases {
+        assert_eq!(error.code().as_str(), spelling, "{error}");
+    }
 }

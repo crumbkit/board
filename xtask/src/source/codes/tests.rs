@@ -39,7 +39,10 @@ fn a_test_branch_inside_a_body_is_still_production() {
 #[test]
 fn a_code_literal_outside_code_rs_fails_and_one_inside_passes() {
     let refused = Fixture::new();
-    refused.write("crates/board-ops/src/a.rs", "const A: &str = \"board::a::b\";\n");
+    refused.write(
+        "crates/board-ops/src/a.rs",
+        "const A: &str = \"board::a::b\";\n",
+    );
     let check = run(&refused);
     assert!(!check.passed());
     assert_eq!(

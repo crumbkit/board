@@ -46,7 +46,7 @@ fn a_builtin_given_host_state_of_another_type_fails_the_run() {
             &limits,
         )
         .expect_err("the builtin finds no notes");
-    assert_eq!(error.code(), "board::plugin::run_failed");
+    assert_eq!(error.code().as_str(), "board::plugin::run_failed");
     assert!(error.to_string().contains("host state"), "{error}");
 }
 
@@ -61,7 +61,75 @@ fn a_run_after_a_memory_refusal_on_the_same_thread_has_the_whole_heap_again() {
     let runtime = Runtime::new();
     let state = HostState(());
     let over = runtime.run(&program, "f", &json!({"n": 10_000_000}), &state, &limits);
-    assert_eq!(over.map_err(|e| e.code()), Err("board::plugin::run_memory"));
+    assert_eq!(
+        over.map_err(|e| e.code().as_str()),
+        Err("board::plugin::run_memory")
+    );
     let within = runtime.run(&program, "f", &json!({"n": 100_000}), &state, &limits);
     assert_eq!(within.map(|r| r.output), Ok(json!({"n": 100_000})));
+}
+
+/// Each run error's code is the spelling plugins and users have always
+/// seen; a variant mapped to another `Code` fails here.
+#[test]
+fn each_run_error_keeps_its_code_spelling() {
+    let line = None;
+    let cases = [
+        (
+            RunError::Code(CodeError::Missing {
+                function: "f".to_owned(),
+            }),
+            "board::plugin::code_invalid",
+        ),
+        (
+            RunError::Memory { limit: 1, line },
+            "board::plugin::run_memory",
+        ),
+        (
+            RunError::Deadline {
+                deadline: Duration::from_millis(1),
+                line,
+            },
+            "board::plugin::run_deadline",
+        ),
+        (
+            RunError::Wall {
+                ceiling: Duration::from_millis(1),
+                line,
+            },
+            "board::plugin::run_deadline",
+        ),
+        (
+            RunError::Failed {
+                message: "x".to_owned(),
+                line,
+            },
+            "board::plugin::run_failed",
+        ),
+        (
+            RunError::Output { bytes: 2, limit: 1 },
+            "board::plugin::run_output",
+        ),
+        (
+            RunError::Reach {
+                code: Code::PluginProtected,
+                message: "x".to_owned(),
+                hint: "y".to_owned(),
+                line,
+            },
+            "board::plugin::protected",
+        ),
+        (
+            RunError::HostData { bytes: 2, limit: 1 },
+            "board::plugin::run_host_data",
+        ),
+        (RunError::Writes { limit: 1 }, "board::plugin::run_writes"),
+        (
+            RunError::Depth { limit: 1, line },
+            "board::plugin::run_depth",
+        ),
+    ];
+    for (error, spelling) in cases {
+        assert_eq!(error.code().as_str(), spelling, "{error}");
+    }
 }

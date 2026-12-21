@@ -6,6 +6,8 @@
 //! anything under its own `/plugins/<name>/data/`. Both checks catch a
 //! plugin writing what it never meant to; neither is a security boundary.
 
+use board_model::Code;
+
 /// Why the reach check refused a read or a write.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReachError {
@@ -48,11 +50,11 @@ pub enum ReachError {
 }
 
 impl ReachError {
-    pub fn code(&self) -> &'static str {
+    pub fn code(&self) -> Code {
         match self {
-            Self::Path { .. } => "board::plugin::protected",
+            Self::Path { .. } => Code::PluginProtected,
             Self::Type { .. } | Self::CopyType { .. } | Self::Untyped { .. } => {
-                "board::plugin::undeclared_write"
+                Code::PluginUndeclaredWrite
             }
         }
     }

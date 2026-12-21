@@ -20,7 +20,11 @@ pub(crate) fn check(root: &Root) -> Result<Check, FilesError> {
             parts.push(Part::new(root.display(&path), count));
         }
     }
-    Ok(Check::total(CheckKind::CodeLiteral, Limit::AtMost(0), parts))
+    Ok(Check::total(
+        CheckKind::CodeLiteral,
+        Limit::AtMost(0),
+        parts,
+    ))
 }
 
 /// The number of string literals in `text` whose whole text is a Board

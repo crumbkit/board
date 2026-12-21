@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 35] = [
+pub const NOT_REPRODUCED: [(Code, &str); 36] = [
     (
         Code::SchemaDiffers,
         "only a line of `put --batch` gives it, and the batch then refuses as a whole with \
@@ -88,6 +88,11 @@ pub const NOT_REPRODUCED: [(Code, &str); 35] = [
         Code::RunUnshown,
         "the checks run board with no cache directory, so no failed run's output is scanned for credentials; \
          board-cli/src/tests/credential/unscanned.rs runs refused commands with gitleaks missing",
+    ),
+    (
+        Code::OutputUnheld,
+        "it replaces a refusal's code that crumbkit cannot hold, and Board checks a plugin's code when the plugin refuses, so no test's command gives one; \
+         board-cli/src/render/kit/tests.rs checks its spelling",
     ),
     (
         Code::PutNameTaken,
@@ -211,7 +216,7 @@ const URI: &str = "a command given a board:// URI gives it; an entry is named by
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 110] = [
+pub const NOT_CHECKED: [(Code, &str); 111] = [
     (Code::ConfigBoardIdChanged, PUT),
     (
         Code::RepoLocalRemote,
@@ -402,6 +407,10 @@ pub const NOT_CHECKED: [(Code, &str); 110] = [
     (
         Code::RunUnshown,
         "a failed run prints it in place of its output; an entry is never a run's output",
+    ),
+    (
+        Code::OutputUnheld,
+        "the CLI prints it in place of a refusal's malformed code; an entry's code is always a Board code",
     ),
     (Code::SkillsNotBoard, SKILLS),
     (Code::SkillsWriteFailed, SKILLS),
