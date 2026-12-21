@@ -242,6 +242,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
         [
             "Actor",
             "BoardId",
+            "BoardPath",
             "BoardUri",
             "CapabilityTarget",
             "CodeName",
@@ -253,6 +254,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
             "Glob",
             "HostPath",
             "LogicalGlob",
+            "MarkdownPath",
             "ObjectId",
             "PathKey",
             "PathTemplate",
@@ -411,6 +413,22 @@ fn a_board_path_without_a_leading_slash_is_refused_and_one_with_it_is_admitted()
         properties["uses"]["items"],
         json!({"type": "string", "pattern": "^/", "format": "board-path"})
     );
+}
+
+/// A Markdown path input is a board path that ends in `.md`.
+#[test]
+fn a_markdown_path_that_does_not_end_in_md_is_refused_and_one_that_does_is_admitted() {
+    let schema = schema_of::<MarkdownPath>(SchemaSettings::draft2020_12());
+    assert_eq!(schema["format"], "board-path");
+    let code = refusal_of::<MarkdownPath>();
+    for refused in ["/notes/a.txt", "notes/a.md", "/notes/amd"] {
+        assert_eq!(
+            code(json!(refused)),
+            Some(board_model::Code::RecordInvalid),
+            "{refused}"
+        );
+    }
+    assert_eq!(code(json!("/notes/a.md")), None);
 }
 
 /// Compiles the schema of `T` and gives the code each value is refused

@@ -303,7 +303,8 @@
           "words": {
             "description": "The owner's words, verbatim; the chosen option's text when left out, and needed when option none chooses no option.",
             "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "x-board-prose": true
           },
           "written_by": {
             "description": "The plugin and hook, or the client and surface, that wrote the answer, such as plans/pane-answer or board-app/phone, when the owner answered through it rather than to an agent.",
@@ -393,7 +394,8 @@
           "reason": {
             "description": "Why the question no longer matters, which the question keeps as `withdrawn_reason`.",
             "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "x-board-prose": true
           }
         },
         "required": [
@@ -611,7 +613,8 @@
           "question": {
             "type": "string",
             "description": "What the owner is asked.",
-            "minLength": 1
+            "minLength": 1,
+            "x-board-prose": true
           },
           "refs": {
             "type": "array",
@@ -636,7 +639,8 @@
           },
           "why": {
             "type": "string",
-            "description": "Why you recommend it."
+            "description": "Why you recommend it.",
+            "x-board-prose": true
           },
           "blocks": {
             "type": "string",
@@ -651,7 +655,8 @@
           },
           "note": {
             "type": "string",
-            "description": "What you did not know, such as details nobody has written down yet."
+            "description": "What you did not know, such as details nobody has written down yet.",
+            "x-board-prose": true
           },
           "context_path": {
             "type": "string",
@@ -766,12 +771,14 @@
           "decision": {
             "description": "What was chosen.",
             "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "x-board-prose": true
           },
           "why": {
             "description": "The reason for the choice.",
             "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "x-board-prose": true
           },
           "refs": {
             "type": "array",
@@ -813,7 +820,8 @@
             "default": [],
             "description": "What was not chosen.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "x-board-prose": true
             },
             "type": "array"
           },

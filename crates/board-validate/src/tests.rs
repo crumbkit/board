@@ -163,6 +163,26 @@ fn a_string_that_fails_another_format_is_invalid_and_not_a_malformed_reference()
     assert_eq!(error.code(), Code::RecordInvalid);
 }
 
+/// The shapes lint treats `x-board-prose` as an annotation, so a plugin
+/// input that gains it admits what it did.
+#[test]
+fn a_prose_mark_admits_every_string_and_a_min_length_beside_it_still_refuses_an_empty_one() {
+    let marked = Schema::compile(json!({
+        "type": "object",
+        "properties": {"note": {"type": "string", "x-board-prose": true}},
+    }))
+    .unwrap();
+    assert!(marked.validate(&json!({"note": ""})).is_ok());
+    let bounded = Schema::compile(json!({
+        "type": "object",
+        "properties": {"note": {"type": "string", "minLength": 1, "x-board-prose": true}},
+    }))
+    .unwrap();
+    assert!(bounded.validate(&json!({"note": "a"})).is_ok());
+    let error = bounded.validate(&json!({"note": ""})).unwrap_err();
+    assert_eq!(error.code(), Code::RecordInvalid);
+}
+
 #[test]
 fn the_first_failure_in_sorted_order_is_reported() {
     let schema = Schema::compile(json!({
