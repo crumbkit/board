@@ -5,18 +5,25 @@
 //! capability it calls in the same board, or a host it opens on the same
 //! board, keeps the same ones. A call keeps them across another session's
 //! commits until a refresh of the shared index or its own effects move
-//! them, and the three always show one board. They are not isolated from
-//! the index: any process that refreshes it at a newer tree rewrites the
-//! slot the View reads, and the View is then retaken at the newest HEAD,
-//! with the held Report dropped beside it. A write is safe because each
-//! record a plugin call writes after reading it carries the blob it read
-//! as its expect, so Board refuses a write over a newer record as stale.
+//! them, and the two snapshots always show one board. They are not
+//! isolated from the index: any process that refreshes it at a newer tree
+//! rewrites the slot the View reads, and the View is then retaken at the
+//! newest HEAD, with the held Report dropped beside it. A write is safe
+//! because each record a plugin call writes after reading it carries the
+//! blob it read as its expect, so Board refuses a write over a newer
+//! record as stale.
 //! A write whose decision rests on records the call read but does not
 //! write, such as the gate inputs and attached records of `changes next`
 //! and `advance`, is not checked; /rules/board/read-only-dependency-gap
 //! records that gap.
 //! A schema line takes no expect; Board writes a schema only where the
 //! board lacks it.
+//! The view of the working tree keeps what its resolutions listed and
+//! followed: the files each directory held, and the pointers and mount
+//! commits they led through. It reads a file's bytes from the tree each
+//! time, so a get reads a record as it is now, but a record added after
+//! its directory was listed stays unseen, and a get of a record removed
+//! since resolves it again in a new view.
 //! All are dropped before anything the call does that may change what
 //! they show: a write, a nested call to a capability that does not say it
 //! is read-only, and a process that runs in the board's own tree. After a
@@ -27,12 +34,14 @@
 //! each mount at the commit its mount record names. In a board that does
 //! not commit on put, every read compares HEAD. The snapshots are taken
 //! lazily, so before one is taken while another is held, HEAD is compared
-//! once and the held ones dropped if it moved; all then show one board. A host opened on another board that writes back through a mount
-//! into this board does not drop these snapshots.
+//! once and the held ones dropped if it moved, so the two snapshots show
+//! one board and the view lists its files. A host opened on another board
+//! that writes back through a mount into this board does not drop them.
 
 // owed: /rules/board/read-only-dependency-gap - refuse a write when a record the call read but does not write changed after its snapshot
 
 use std::cell::RefCell;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -103,7 +112,7 @@ impl Memo {
         self.0.borrow_mut().doubt.get_or_insert(head);
     }
 
-    /// Drops both snapshots before a process runs in `directory`, unless
+    /// Drops every snapshot before a process runs in `directory`, unless
     /// it runs outside `board`'s tree (none is a new temporary directory)
     /// and `board` commits on put, so HEAD shows any put the process makes;
     /// then the next read compares HEAD. `directory` is canonicalized to
@@ -166,17 +175,34 @@ impl Memo {
     }
 
     /// Each of `paths` as [`Board::get_each`] gives it, resolved and read
-    /// in the kept view of the working tree, taken on the first read.
+    /// in the kept view of the working tree, taken on the first read. A
+    /// path whose file the kept view lists but that is gone from the tree,
+    /// or is now a directory, is resolved again in a new view, which is
+    /// then kept, so it is answered as a new view answers it.
     pub(crate) fn get_each(
         &self,
         board: &Board,
         paths: &[LogicalPath],
     ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError> {
-        let mut view = (self.view_of(board)).map_err(|source| ReadError::Resolve {
+        let unresolved = |source| ReadError::Resolve {
             source: ResolveError::Git(source),
-        })?;
-        let read = (paths.iter()).map(|path| board.get_in(&mut view, path));
-        let read = read.collect();
+        };
+        self.at(board, Wanted::Tree);
+        let kept = self.0.borrow_mut().tree.take();
+        let mut fresh = kept.is_none();
+        let repositories = board.repositories();
+        let mut view =
+            (repositories.snapshot_from(kept.unwrap_or_default())).map_err(unresolved)?;
+        let mut read = Vec::with_capacity(paths.len());
+        for path in paths {
+            let mut got = board.get_in(&mut view, path);
+            if !fresh && gone(&got) {
+                view = repositories.snapshot().map_err(unresolved)?;
+                fresh = true;
+                got = board.get_in(&mut view, path);
+            }
+            read.push(got);
+        }
         self.0.borrow_mut().tree = Some(view.seen());
         Ok(read)
     }
@@ -189,7 +215,7 @@ impl Memo {
         board.repositories().snapshot_from(kept.unwrap_or_default())
     }
 
-    /// Drops both snapshots when HEAD moved, compared only when it is in
+    /// Drops every snapshot when HEAD moved, compared only when it is in
     /// doubt: in a board that does not commit on put or whose HEAD was
     /// unreadable, after
     /// [`Memo::doubt`] against the HEAD it recorded, and against the held
@@ -247,6 +273,21 @@ enum Wanted {
     View,
     Report,
     Tree,
+}
+
+/// Whether `got` failed because its file, which a view listed, is gone
+/// from the working tree or is now a directory.
+fn gone(got: &Result<GetReport, ReadError>) -> bool {
+    let Err(ReadError::Git {
+        source: GitError::File { source, .. },
+    }) = got
+    else {
+        return false;
+    };
+    matches!(
+        source.kind(),
+        ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
+    )
 }
 
 /// `board`'s HEAD, or [`Head::Unknown`] when it cannot be read.

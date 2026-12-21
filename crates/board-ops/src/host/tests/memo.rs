@@ -948,3 +948,47 @@ fn refs_after_a_get_lists_no_more_directories_than_refs_alone() {
     }));
     assert_eq!(after_get, alone);
 }
+
+/// The code of each answer `host` gives to a get of `path`, or none for a
+/// record.
+fn get_code(host: &dyn Host, path: &str) -> Option<String> {
+    let read = host.get_each(&paths(&[path])).unwrap();
+    let answer = read.into_iter().next().unwrap();
+    answer.err().map(|error| error.code().as_str().to_owned())
+}
+
+/// Removes `file` as another session would, and puts a directory in its
+/// place when `replaced`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test removes a record from the board's working tree as another session would"
+)]
+fn remove(file: &Path, replaced: bool) {
+    std::fs::remove_file(file).unwrap();
+    if replaced {
+        std::fs::create_dir(file).unwrap();
+    }
+}
+
+#[test]
+fn a_get_after_another_session_deletes_or_replaces_a_record_it_read_answers_as_a_fresh_get() {
+    for replaced in [false, true] {
+        let (scenario, cache) = twin_board();
+        scenario.write(
+            "notes/a.json",
+            Item::File(r#"{"$type": "fixture/item/v1"}"#),
+        );
+        let file = scenario.workdir().join("notes/a.json");
+        let answer = Box::new(move |host: &dyn Host| {
+            let first = get_code(host, "/notes/a");
+            remove(&file, replaced);
+            Ok(json!({"count": 0, "first": first, "second": get_code(host, "/notes/a")}))
+        });
+        let (output, _) = called(&scenario, cache.path(), vec![answering("fixture", answer)]);
+        let fresh = open(&scenario).get(&paths(&["/notes/a"])[0]).err();
+        let fresh = fresh.map(|error| error.code().as_str().to_owned());
+        assert_eq!(output["first"], Value::Null, "replaced: {replaced}");
+        assert_eq!(output["second"], json!(fresh), "replaced: {replaced}");
+        assert!(output["second"].is_string(), "replaced: {replaced}");
+    }
+}
