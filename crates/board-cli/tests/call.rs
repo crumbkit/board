@@ -94,6 +94,7 @@ fn start(board: &Scenario, data: &Scenario, arguments: &[&str], input: &str) -> 
         .env("XDG_DATA_HOME", data.workdir())
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
+        .env("XDG_STATE_HOME", data.workdir().join("state"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -296,6 +297,7 @@ fn left_open(board: &Scenario, data: &Scenario, arguments: &[&str], written: &st
         .env("XDG_DATA_HOME", data.workdir())
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
+        .env("XDG_STATE_HOME", data.workdir().join("state"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -445,6 +447,7 @@ fn a_call_with_the_stdin_flag_reads_json_written_200_ms_after_it_starts_and_merg
         .env("XDG_DATA_HOME", data.workdir())
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
+        .env("XDG_STATE_HOME", data.workdir().join("state"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -489,6 +492,7 @@ while read t; do board call tasks.add --repo / --reason r --context /titles --ti
         .env("XDG_DATA_HOME", data.workdir())
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
+        .env("XDG_STATE_HOME", data.workdir().join("state"))
         .output()
         .unwrap();
     assert!(
@@ -504,4 +508,102 @@ while read t; do board call tasks.add --repo / --reason r --context /titles --ti
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+/// The lines of the usage log that runs given `data`'s state directory
+/// wrote, none when there is no log.
+fn usage_lines(data: &Scenario) -> Vec<Value> {
+    let log = data.workdir().join("state/board/usage.jsonl");
+    let Ok(text) = std::fs::read_to_string(log) else {
+        return Vec::new();
+    };
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// A board enabling `chores` and `planner`, whose `plan` runs `board call
+/// chores.due` and fails when that call fails.
+fn nested_fixture() -> (Scenario, Scenario) {
+    let (board, data) = fixture(&["chores", "planner"]);
+    install(
+        &data,
+        "chores",
+        "due",
+        &format!(
+            "{PRELUDE}printf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{}}}}'\n"
+        ),
+    );
+    install(
+        &data,
+        "planner",
+        "plan",
+        &format!(
+            r#"{PRELUDE}(cd "$root" && board call chores.due < /dev/null > /dev/null) || exit 2
+printf '%s' '{{"$type": "board/call-result/v1", "output": {{}}}}'
+"#
+        ),
+    );
+    (board, data)
+}
+
+#[test]
+fn a_nested_board_call_names_the_outer_run_as_its_parent() {
+    let (board, data) = nested_fixture();
+    let output = board_call(&board, &data, &["call", "planner.plan"], "{}");
+    assert!(output.status.success(), "{output:?}");
+    let lines = usage_lines(&data);
+    let [inner, outer] = lines.as_slice() else {
+        panic!("{lines:?}");
+    };
+    assert_eq!(outer["command"], "call planner.plan");
+    assert_eq!(inner["command"], "call chores.due");
+    assert!(outer["run"].is_string(), "{outer}");
+    assert_eq!(inner["parent"], outer["run"]);
+    assert_eq!(inner["trace"], outer["trace"]);
+    assert_eq!(outer.get("parent"), None, "{outer}");
+}
+
+#[test]
+fn a_nested_board_call_with_the_log_off_writes_no_line_either() {
+    // With the log on, the outer run and the nested one each write a line,
+    // so the run below would show them if the switch did not reach the
+    // nested Board.
+    let (board, data) = nested_fixture();
+    let output = board_call(&board, &data, &["call", "planner.plan"], "{}");
+    assert_eq!(usage_lines(&data).len(), 2, "{output:?}");
+
+    let (board, data) = nested_fixture();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_board"))
+        .args(["call", "planner.plan"])
+        .current_dir(board.workdir())
+        .env_clear()
+        .env(
+            "PATH",
+            format!(
+                "{}:/usr/bin:/bin",
+                Path::new(env!("CARGO_BIN_EXE_board"))
+                    .parent()
+                    .unwrap()
+                    .display()
+            ),
+        )
+        .env("XDG_DATA_HOME", data.workdir())
+        .env("XDG_CACHE_HOME", data.workdir().join("cache"))
+        .env("XDG_CONFIG_HOME", data.workdir().join("config"))
+        .env("XDG_STATE_HOME", data.workdir().join("state"))
+        .env("CRUMBKIT_USAGE_LOG", "off")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"{}").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        !data.workdir().join("state").exists(),
+        "{:?}",
+        usage_lines(&data)
+    );
 }

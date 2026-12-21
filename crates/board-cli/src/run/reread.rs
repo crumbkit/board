@@ -27,7 +27,12 @@ pub(super) fn reread(
     }
     let resolved = crate::alias::after(arguments, context, refused)?;
     Some(match resolved {
-        Ok(called) => run(called, context, stdin),
+        Ok(called) => {
+            // The usage log records the command `called` runs, marked as
+            // reached through the short form.
+            crumbkit::events::aliased();
+            run(called, context, stdin)
+        }
         Err(refusal) => {
             let printer = Printer {
                 view: refused.run().clone(),

@@ -12,6 +12,8 @@ board-model.workspace = true
 board-validate.workspace = true
 regex.workspace = true
 crumbkit-process = { workspace = true, features = ["forward"] }
+crumbkit.workspace = true
+crumbkit-usage.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

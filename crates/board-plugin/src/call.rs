@@ -390,11 +390,22 @@ pub(crate) struct Child<'a> {
     pub(crate) pass: &'a [VariableName],
 }
 
+/// The variables of the usage log (docs/architecture/usage-log.md) that a
+/// plugin inherits when Board did, so a Board the plugin runs writes its
+/// line to the same log, or none when the log is off.
+const USAGE_LOG: [&str; 4] = [
+    "XDG_STATE_HOME",
+    "TRACEPARENT",
+    "TRACESTATE",
+    "CRUMBKIT_USAGE_LOG",
+];
+
 /// The only variables a plugin sees. Board's own come last, so a name in
 /// `pass` cannot replace one. `BOARD_PLUGIN` names the plugin, so a Board it
 /// runs knows who asks, or keeps naming the outer plugin when this Board
 /// already runs inside one, so a plugin cannot shed its name by calling
-/// another.
+/// another. When this run is recorded, the trace variables name it as the
+/// parent of a Board the plugin runs, in place of the inherited ones.
 fn environment<'a>(
     inherited: &'a Environment,
     pass: &'a [VariableName],
@@ -421,8 +432,16 @@ fn environment<'a>(
     ]
     .into_iter()
     .filter_map(|(key, value)| Some((key, value.clone()?)));
+    let usage_log = USAGE_LOG.into_iter().filter_map(|name| {
+        let value = inherited.inherited.0.get(name)?;
+        Some((name, value.clone()))
+    });
+    let trace = (crumbkit::trace::child_env().into_iter())
+        .map(|(name, value)| (name, OsString::from(value)));
     passed
         .chain(own)
+        .chain(usage_log)
+        .chain(trace)
         .chain([
             (DEPTH_VARIABLE, OsString::from(depth.to_string())),
             (

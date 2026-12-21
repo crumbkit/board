@@ -43,18 +43,21 @@ board-types = { path = "crates/board-types", version = "0.0.0" }
 board-validate = { path = "crates/board-validate", version = "0.0.0" }
 # crumbkit prints every command's reports, failures and help; crumbkit-test's convention
 # checks run against the built binary.
-crumbkit = { version = "0.6.11", default-features = false }
-crumbkit-test = { version = "0.6.11", default-features = false }
+crumbkit = { version = "0.6.13", default-features = false }
+crumbkit-test = { version = "0.6.13", default-features = false }
 # crumbkit-client holds the failure document types that board-types
 # re-exports. Its default build depends on serde alone, so board-types stays
 # buildable with serde and this crate.
-crumbkit-client = { version = "0.6.11", default-features = false }
+crumbkit-client = { version = "0.6.13", default-features = false }
 # crumbkit-process runs every child that Board's plugins and sync start, and
 # its `forward` feature, which board-plugin enables, forwards stop signals to
 # their groups.
-crumbkit-process = { version = "0.6.11", default-features = false }
+crumbkit-process = { version = "0.6.13", default-features = false }
 # crumbkit-durable takes the kernel locks that serialise writes and syncs.
-crumbkit-durable = "0.6.11"
+crumbkit-durable = "0.6.13"
+# crumbkit-usage appends one line per run to the usage log
+# (docs/architecture/usage-log.md).
+crumbkit-usage = "0.6.13"
 clap = { version = "4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 # board-plugin-runtime's `time.cron` reads cron expressions and finds their
 # slots. Without default features it brings no date library: it is given wall

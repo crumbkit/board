@@ -23,8 +23,13 @@ mod tests;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // The guard writes the run's line, if `ended` has not, when main returns
+    // (docs/architecture/usage-log.md).
+    let _log = board_plugin::start_usage_log();
     let context = config::Context::read();
     let output = run::run(std::env::args_os(), &context, &mut std::io::stdin().lock());
     report::emit(&output);
-    ExitCode::from(output.code)
+    // Board never calls crumbkit's `finish`, so it gives the usage log the
+    // exit code and stdout's size itself.
+    crumbkit::events::ended(output.code, u64::try_from(output.stdout.len()).ok())
 }

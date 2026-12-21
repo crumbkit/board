@@ -16,9 +16,10 @@ use crumbkit_process::{
 /// How long a child has to exit after SIGTERM before Board kills it.
 const GRACE: Duration = Duration::from_secs(1);
 
-/// Runs `cleanup` when Board gets SIGINT, SIGTERM or SIGHUP while a child
-/// leads a group of its own, after the groups are stopped and before Board
-/// stops as the signal would have. Each function is kept once. It starts
+/// Runs `cleanup` when Board gets SIGINT, SIGTERM or SIGHUP, whether or not
+/// a child runs: after the child groups, if any, are stopped and before
+/// Board stops as the signal would have. A signal ignored when Board started
+/// stays ignored and runs nothing. Each function is kept once. It starts
 /// the thread that forwards those signals, if it has not started, and fails
 /// when the thread cannot start.
 #[cfg(unix)]
@@ -29,6 +30,28 @@ const GRACE: Duration = Duration::from_secs(1);
 pub fn clean_up_on_signals(cleanup: fn()) -> io::Result<()> {
     crumbkit_process::forward::clean_up(cleanup);
     forward_signals()
+}
+
+/// Starts this run's usage log (docs/architecture/usage-log.md) and returns
+/// the guard that writes its line when it drops. The line's writer is the
+/// first clean-up of the thread that forwards signals, which starts here,
+/// so a run that SIGINT, SIGTERM or SIGHUP ends writes its line marked
+/// interrupted, whether or not a child runs. A signal ignored when Board
+/// started, as SIGHUP under nohup, stays ignored. A thread that cannot start
+/// leaves the line to the guard, which writes it when the run ends. With
+/// the log off, nothing starts.
+#[cfg(unix)]
+pub fn start_usage_log() -> crumbkit_usage::Log {
+    crumbkit_usage::start_under(|write| {
+        let _ = clean_up_on_signals(write);
+    })
+}
+
+/// Starts this run's usage log, whose own thread writes the line when a
+/// signal ends the run.
+#[cfg(not(unix))]
+pub fn start_usage_log() -> crumbkit_usage::Log {
+    crumbkit_usage::start()
 }
 
 /// Starts the thread that forwards SIGINT, SIGTERM and SIGHUP to every

@@ -20,7 +20,7 @@ pub use programs::{Declaration, Filled, InputError, Kind, ProgramName, Programs,
 
 /// The variables Board sets for every plugin. A capability's `env` may name
 /// none of them.
-pub(crate) const PASSED: [&str; 14] = [
+pub(crate) const PASSED: [&str; 18] = [
     "PATH",
     "HOME",
     "LANG",
@@ -35,6 +35,10 @@ pub(crate) const PASSED: [&str; 14] = [
     "BOARD_PLUGIN",
     "BOARD_BIN",
     "BOARD_CHECK",
+    "XDG_STATE_HOME",
+    "TRACEPARENT",
+    "TRACESTATE",
+    "CRUMBKIT_USAGE_LOG",
 ];
 
 /// An environment variable's name: ASCII letters, digits and underscores,

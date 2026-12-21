@@ -1,0 +1,51 @@
+# The usage log
+
+This file holds detail for docs/architecture.md. It says what Board records
+about each of its own runs, where, and how to turn that off.
+
+## Where the file is
+
+Every `board` process appends one line to `usage.jsonl` in
+`$XDG_STATE_HOME/board/`, which is `~/.local/state/board/` when
+`XDG_STATE_HOME` is unset. crumbkit-usage writes it, as it does for other
+tools built with crumbkit. Beside it are `usage.key`, which keys the hashes
+below, and `usage.lock`, which serialises writers. The directory is created
+with mode 0700 and the files with mode 0600, so only the user's account can
+read them. Past 10 MB the next run keeps the newest 5 MB of lines.
+
+Nothing is printed about the log. A run that cannot write its line, because
+the directory is read-only or another run holds the lock for more than
+100 ms, drops the line and keeps its output and exit code. Deleting the
+directory is safe: the next run creates it again with a new key.
+
+Setting `CRUMBKIT_USAGE_LOG=off` turns the log off for every tool built with
+crumbkit: any value other than `1`, `on`, `true` or `yes` does. A run with
+the log off writes nothing and creates no directory.
+
+## What a line holds
+
+A line holds the command's name, the names of the flags that were typed,
+the exit code, the code of the failure the run reported, the time the run
+took in milliseconds, the bytes it wrote to stdout, who called it (such as
+`claude-code` for a Claude Code session or `person` at a terminal), Board's
+version, random trace ids, and keyed hashes of the session and of the
+arguments. It never holds an argument's value, a path, a record's content,
+query text or anything read from stdin.
+
+## How runs are recorded
+
+- `board call plans.waiting` records `"command": "call plans.waiting"`,
+  because each capability is a command below `call`.
+- The short form, `board plans waiting`, records the same command with
+  `"alias": true`.
+- A Starlark plugin that calls another capability runs in the same process,
+  so only the command that was typed gets a line.
+- A process plugin that runs `board call` starts another Board, which writes
+  its own line. That line's `parent` is the outer line's `run`, and both
+  have the same `trace`. Board passes `XDG_STATE_HOME`, `TRACEPARENT`,
+  `TRACESTATE` and `CRUMBKIT_USAGE_LOG` to a process plugin for this, so the
+  nested Board writes to the same log, or to none when the log is off.
+- A run that SIGINT, SIGTERM or SIGHUP ends writes its line with
+  `"interrupted": true`. SIGKILL ends a run with no line. A signal that was
+  ignored when Board started, such as SIGHUP under `nohup`, stays ignored,
+  and the run writes its line when it finishes.

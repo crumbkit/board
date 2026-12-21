@@ -37,17 +37,12 @@ deny = [
     # crumbkit-process starts, signals and reaps every child Board runs.
     { crate = "rustix", wrappers = ["board-index", "board-plugin", "board-tree", "crumbkit", "crumbkit-durable", "crumbkit-process", "gix-index", "tempfile"] },
     # crumbkit-process's forward feature forwards stop signals to every
-    # child group Board runs.
-    { crate = "signal-hook", wrappers = ["crumbkit-process"] },
+    # child group Board runs. crumbkit-usage writes a run's usage line when a
+    # signal ends it, and on Unix Board hands that to the forwarder.
+    { crate = "signal-hook", wrappers = ["crumbkit-process", "crumbkit-usage"] },
     # process-wrap, crumbkit-process's dependency on Windows only, runs a
     # child in a job object.
     { crate = "nix", wrappers = ["process-wrap"] },
-    # board-cli's config module reads the local time zone, and gix dates
-    # commits; a plugin gets the UTC offset in Settings. board-ops gives a
-    # Starlark call its day in UTC. board-model writes and
-    # reads the RFC 3339 times of records. xtask stamps the start and finish of
-    # a hot bench run.
-    { crate = "jiff", wrappers = ["board-cli", "board-model", "board-ops", "crumbkit", "gix-date", "xtask"] },
     # board-plugin's process module runs plugin, signer and built-in children
     # and forwards signals through crumbkit-process; board-tree's transport
     # module runs git through it.
