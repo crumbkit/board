@@ -115,7 +115,7 @@ impl Board {
         plugins: &Plugins<'_>,
     ) -> Result<CheckReport, CheckError> {
         let index = self.index(plugins.cache)?;
-        let snapshot = self.snapshot(index, scope, Need::Check)?;
+        let snapshot = self.snapshot(index, scope, Need::CHECK)?;
         let mut report = snapshot.report;
         let offered = self.offered(plugins.directory).or_else(|error| {
             let directory = plugins.directory.unwrap_or(Path::new(""));

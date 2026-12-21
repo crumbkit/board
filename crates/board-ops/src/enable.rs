@@ -262,7 +262,7 @@ impl Board {
             quoted.join(", ")
         );
         let index = self.index(cache).map_err(CheckError::from)?;
-        let view = self.view(self.snapshot(index, None, Need::View)?.decided);
+        let view = self.view(self.snapshot(index, None, Need::VIEW)?.decided);
         let rows = (view.and_then(|view| view.query(&sql, orphans.len(), None, INNER_QUERY_TIME)))
             .map_err(CheckError::from)?
             .rows;

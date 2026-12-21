@@ -1,11 +1,12 @@
 # review
 
 A Board plugin for code review, shipped as this folder: `plugin.json`, the
-two record schemas under `types/`, and `main.star`, the Starlark code of its
-four capabilities. The author of a change writes a brief. `review.run`
-gives the brief and the diff to an agent that has not seen the change, and
-records what it found as a report. A brief can instead name a record pinned
-by its blob, such as a plan, and the agent reviews that record.
+two record schemas under `types/`, and the Starlark code of its four
+capabilities: `main.star` and the modules it loads. The author of a change
+writes a brief. `review.run` gives the brief and the diff to an agent that
+has not seen the change, and records what it found as a report. A brief
+can instead name a record pinned by its blob, such as a plan, and the agent
+reviews that record.
 `review.post` comments a report on a pull request. `review.covered` checks
 that reports cover a range of commits; it is evidence for an audit or a
 workflow step, and no gate reads it. `review.rounds` shows what each review

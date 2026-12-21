@@ -81,7 +81,7 @@ fn ls_walked(
 ) -> Vec<&'static str> {
     let board = open(scenario);
     let index = board.index(Some(cache)).unwrap();
-    let snapshot = board.snapshot(index, scope(path).as_ref(), Need::Report);
+    let snapshot = board.snapshot(index, scope(path).as_ref(), Need::REPORT);
     let snapshot = snapshot.unwrap();
     let mut walked: Vec<&str> = (snapshot.walked.iter())
         .filter_map(|(source, _)| match source {

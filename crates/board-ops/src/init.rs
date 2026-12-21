@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use board_model::{BOARD_ID_KEY, CONFIG_TYPE, Code, LogicalPath, Source, canonical_json};
+use board_model::{BOARD_ID_KEY, BoardId, CONFIG_TYPE, Code, LogicalPath, Source, canonical_json};
 use board_tree::{GitError, LOCK_WAIT, Repositories, WriteError, repository_root};
 use serde_json::json;
 
@@ -30,6 +30,15 @@ pub struct InitReport {
 /// one is left as it is, and anything else at that path is refused. Nothing
 /// is committed.
 pub fn init(start: &Path) -> Result<InitReport, InitError> {
+    init_drawing(start, crate::id::draw_board_id)
+}
+
+/// Runs [`init`], drawing a new board's id with `draw`, which gives `None`
+/// when the system's random source cannot be read.
+pub(crate) fn init_drawing(
+    start: &Path,
+    draw: impl FnOnce() -> Option<BoardId>,
+) -> Result<InitReport, InitError> {
     let root = repository_root(start).ok_or_else(|| InitError::NotARepository {
         start: start.to_path_buf(),
     })?;
@@ -57,7 +66,7 @@ pub fn init(start: &Path) -> Result<InitReport, InitError> {
     // A new board holds its id from the start
     // (docs/architecture/records/board-id.md); the rare machine whose random
     // source cannot be read makes one without and says so in its report.
-    let drawn = crate::id::draw_board_id();
+    let drawn = draw();
     let config = match &drawn {
         Some(id) => {
             json!({ "$type": CONFIG_TYPE, "min_board": { BOARD_ID_KEY: id.to_string() } })

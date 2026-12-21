@@ -308,14 +308,6 @@ impl Repository {
         Arc::clone(&self.excludes)
     }
 
-    /// How many times this repository built the ignore rules of its working
-    /// tree from git's index, through this `Repository` or any other lent
-    /// for it. Work-count tests assert it.
-    #[cfg(test)]
-    pub(crate) fn excludes_built(&self) -> usize {
-        self.excludes.built.load(Ordering::Relaxed)
-    }
-
     /// How many trees this repository decoded from the object database,
     /// through this `Repository` or any other lent for it. Work-count tests
     /// assert it.
@@ -641,3 +633,6 @@ impl GitError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

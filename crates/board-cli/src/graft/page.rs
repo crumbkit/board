@@ -12,6 +12,11 @@ use super::{Grafted, STDIN_FLAG};
 const REQUIRED: &str = "Required";
 
 impl Grafted {
+    /// Whether this command line's `-h` page was built.
+    pub(crate) fn built_short(&self) -> bool {
+        self.short.is_some()
+    }
+
     /// Whether a plugin offers this command, so that `-h` prints its short
     /// help.
     pub(crate) fn is_offered(&self) -> bool {

@@ -60,3 +60,28 @@ fn a_failure_shows_its_code_and_every_cause() {
         "{text}"
     );
 }
+
+#[test]
+fn a_test_branch_count_above_says_to_move_the_branches_and_below_to_lower_it() {
+    let above = render(&Report {
+        checks: vec![check(CheckKind::TestBranch, Limit::Exactly(0), &[1])],
+    });
+    let below = render(&Report {
+        checks: vec![check(CheckKind::TestBranch, Limit::Exactly(2), &[1])],
+    });
+    assert!(
+        above.contains("xtask::test_branch::count_changed"),
+        "{above}"
+    );
+    assert!(above.contains("STANDARDS.md 8"), "{above}");
+    assert!(below.contains("lower TEST_BRANCH_COUNT to 1"), "{below}");
+}
+
+#[test]
+fn a_long_starlark_file_fails_with_its_own_code() {
+    let text = render(&Report {
+        checks: vec![check(CheckKind::StarlarkLines, Limit::AtMost(1), &[2])],
+    });
+    assert!(text.contains("xtask::starlark::too_long"), "{text}");
+    assert!(text.contains("split the files above"), "{text}");
+}

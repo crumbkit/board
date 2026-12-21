@@ -25,8 +25,6 @@ mod short;
 mod stdin;
 
 pub(crate) use page::one_example;
-#[cfg(test)]
-pub(crate) use short::BUILT;
 pub(crate) use short::short_only;
 use short::{Short, short};
 

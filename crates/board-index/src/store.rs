@@ -175,11 +175,6 @@ impl View {
     pub fn storage(&self) -> &Storage {
         &self.storage
     }
-
-    #[cfg(test)]
-    pub(crate) fn connection(&self) -> std::cell::Ref<'_, Connection> {
-        std::cell::Ref::map(self.index.borrow(), |index| &index.connection)
-    }
 }
 
 impl Writer {
@@ -691,3 +686,6 @@ fn name(name: &[u8]) -> ToSqlOutput<'_> {
     let text = std::str::from_utf8(name).map(|_| ValueRef::Text(name));
     ToSqlOutput::Borrowed(text.unwrap_or(ValueRef::Blob(name)))
 }
+
+#[cfg(test)]
+mod tests;

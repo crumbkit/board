@@ -9,7 +9,7 @@ use board_ops::Board;
 
 use super::mount::MountCommand;
 use super::putting::{Checking, credentials};
-use super::{Command, Putting, run};
+use super::{Command, Putting, Traced, run_traced};
 use crate::config::Context;
 use crate::render::{self, Printer};
 use crate::report::Output;
@@ -21,6 +21,7 @@ pub(super) fn reread(
     context: &Context,
     stdin: &mut dyn Read,
     refused: &crumbkit::Refused,
+    traced: &mut Traced,
 ) -> Option<Output> {
     if let Some(output) = render::too_many_paths(refused) {
         return Some(output);
@@ -31,7 +32,7 @@ pub(super) fn reread(
             // The usage log records the command `called` runs, marked as
             // reached through the short form.
             crumbkit::events::aliased();
-            run(called, context, stdin)
+            run_traced(called, context, stdin, traced)
         }
         Err(refusal) => {
             let printer = Printer {

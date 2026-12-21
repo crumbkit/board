@@ -302,7 +302,7 @@ fn a_decision_whose_write_rolled_back_is_not_kept_and_the_next_query_decides_aga
     let board = open(&scenario);
     let index = Index::open(Some(cache.path()), board.repository().path()).unwrap();
     let writer = index.write().unwrap();
-    board.decide(&writer, None, Need::View).unwrap();
+    board.decide(&writer, None, Need::VIEW).unwrap();
     writer.rollback().unwrap();
     assert!(decided(&scenario, cache.path()) > 0);
     assert_eq!(decided(&scenario, cache.path()), 0);
@@ -314,7 +314,7 @@ fn a_warm_check_and_a_warm_query_of_an_unchanged_board_read_no_validation() {
     let cache = tempfile::tempdir().unwrap();
     decided(&scenario, cache.path());
     let board = open(&scenario);
-    for need in [Need::View, Need::Check] {
+    for need in [Need::VIEW, Need::CHECK] {
         let index = Index::open(Some(cache.path()), board.repository().path()).unwrap();
         let (read, _, _) = crate::index::transact(index, |writer| {
             let (_, entries) = board.decide(writer, None, need)?;
@@ -336,7 +336,7 @@ fn after_one_record_changes_a_warm_query_reads_only_its_validation_and_a_cold_on
     for (cache, most) in [(Some(cache.path()), 1), (None, usize::MAX)] {
         let index = Index::open(cache, board.repository().path()).unwrap();
         let (read, _, _) = crate::index::transact(index, |writer| {
-            let (_, entries) = board.decide(writer, None, Need::View)?;
+            let (_, entries) = board.decide(writer, None, Need::VIEW)?;
             Ok((writer.validations_read(), entries))
         })
         .unwrap();
@@ -363,8 +363,8 @@ fn a_warm_check_and_a_warm_query_of_an_unchanged_board_write_nothing_and_a_cold_
         .unwrap();
         wrote
     };
-    assert!(wrote(Need::View), "a cold query writes");
-    for need in [Need::View, Need::Check] {
+    assert!(wrote(Need::VIEW), "a cold query writes");
+    for need in [Need::VIEW, Need::CHECK] {
         assert!(!wrote(need), "{need:?}");
     }
 }
@@ -521,7 +521,7 @@ fn reads(scenario: &Scenario, cache: &Path) -> (usize, usize) {
     let index = Index::open(Some(cache), board.repository().path()).unwrap();
     let before = board.repository().files_opened();
     let (looked_up, _, _) = crate::index::transact(index, |writer| {
-        let (_, entries) = board.decide(writer, None, Need::Report)?;
+        let (_, entries) = board.decide(writer, None, Need::REPORT)?;
         Ok((writer.blobs_read(), entries))
     })
     .unwrap();

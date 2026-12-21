@@ -87,7 +87,7 @@ impl Decisions {
             return Ok(());
         }
         let source = &own.source;
-        let refs = need == Need::Refs;
+        let refs = need.refs_kept();
         let mut logical = HashMap::new();
         for row in writer.decision(key)? {
             if refs {

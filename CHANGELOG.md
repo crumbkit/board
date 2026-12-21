@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `cargo xtask lint` fails when production Rust source holds a test branch,
+  an indented `#[cfg(..)]` attribute that names `test`, and fails a Starlark
+  file over 800 lines, as it fails a Rust file. The twelve test branches
+  that production code held are gone, and the review plugin's 820-line
+  `main.star` is split into seven files. No command's output changes.
 - The board-runs mod takes a pull request's reason and alternatives from the
   command: `BOARD_WHY='<reason>' BOARD_ALTERNATIVE='<alternative>' gh pr
   create …`. In a board that enables the plans plugin, or mounts one that
