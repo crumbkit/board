@@ -283,7 +283,8 @@
             "properties": {
               "title": {
                 "description": "The artifact's title in the listing.",
-                "type": "string"
+                "type": "string",
+                "x-board-prose": true
               },
               "updatedAt": {
                 "description": "When the artifact was last updated, with a time zone.",
@@ -500,7 +501,8 @@
           "shows": {
             "description": "One sentence saying what the page is for.",
             "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "x-board-prose": true
           },
           "state": {
             "description": "shown once the owner has seen the artifact, or draft. Only\nartifacts.agree moves an artifact to agreed.",

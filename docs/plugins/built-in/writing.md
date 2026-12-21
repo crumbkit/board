@@ -12,6 +12,8 @@ Make `plugins/<name>/`:
 - `plugin.json` is the manifest: `$type`, `name`, `version`,
   `description`, `metadata`, `types` and `capabilities`, with `programs`
   when the code runs a program and `needs` when it calls another plugin.
+  Each string field of a capability's `inputSchema` uses a shared shape,
+  such as `BoardPath` for a path, and `xtask/tests/shapes.rs` checks it.
 - `types/<name>/<kind>/v<n>.schema.json` holds each record schema,
   committed. A type's namespace is the plugin's name. Each string field
   uses a shared shape (docs/architecture/records/shapes.md), and

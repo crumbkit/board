@@ -53,11 +53,14 @@ needs to know.
     string, or a shared shape from `crates/board-plugin/shapes.json`. A
     `Prose` string carries `x-board-prose: true` and may add `minLength` and
     `maxLength`; any other string must equal a shared shape once its
-    `description` and `title` are removed. A property schema with no `type`
+    `description`, `title`, `default` and `examples` are removed. A property schema with no `type`
     that admits strings counts as a string. A meaning no shape holds gets a
     new shape in `board_plugin::shape`, never a local `pattern` or a lone
     `format`. A field named `urls` holds `Url` items, `mount` and `mounts`
-    are references to `board/mount/v1`, and `remote` is a `Remote`.
+    are references to `board/mount/v1`, and `remote` is a `Remote`. The
+    rule also applies to each capability's `inputSchema` in a plugin's
+    `plugin.json`, where a path is a `BoardPath` or a `MarkdownPath` in
+    place of a reference.
 
 15. A reference field that names the record this one is part of carries
     `"x-board-part-of": true` beside `format: board-ref`, on `items` for a
@@ -83,7 +86,14 @@ record type and its pointer in a record (`-` for list items, `{key}` for map
 values), as "until adopted", which the pull request that adopts the named
 shape deletes, or as "local", with why the meaning belongs to one plugin.
 The test fails on a subschema under a keyword it does not read, and on a
-`$ref` to anything but an entry of `$defs`.
+`$ref` to anything but an entry of `$defs`. The same test checks rule 14 on
+each capability's `inputSchema` in every `plugins/*/plugin.json`, and lists
+the fields that break it by `<plugin>.<capability>` and pointer in
+`INPUTS` in `xtask/tests/shapes/exempt.rs`, as "until adopted" or "local".
+`xtask/tests/shapes/inputs.json` records what each input schema admits,
+without its annotations, so moving a field to a shared shape cannot change
+what a capability accepts. A deliberate change to an input rewrites that
+file with `SNAPSHOTS=overwrite`.
 
 ## Writing references
 
@@ -162,8 +172,10 @@ Built-in plugins generate schemas from structs with schemars, through
 - `BoardPath` is a logical path that a plugin's input takes, such as a
   change's `path`: a string that starts with `/`, with the `board-path`
   format that tells `board call` to read a flag without a leading `/` from
-  the current directory. It is an input shape, so the registry does not
-  hold it.
+  the current directory. `MarkdownPath` is a `BoardPath` that ends in
+  `.md`. Both are input shapes: the registry holds them, and the shapes
+  lint admits them in a capability's input and refuses them in a record,
+  where a path is a reference.
 - A reader wraps a stored enum field in `Open<E>`: `Known(E)` for a value
   `E` reads, or `Other` holding a value this Board does not know, such as
   one an edited copy of the schema admits, as written. It writes back what

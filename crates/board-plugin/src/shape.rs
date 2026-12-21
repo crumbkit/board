@@ -350,7 +350,8 @@ impl JsonSchema for LogicalGlob {
 
 /// A logical path a plugin's input takes, such as `/changes/x`. Its `board-path`
 /// format makes `board call` read a flag without a leading `/` from the current
-/// directory. It is an input shape, so the registry of record shapes omits it.
+/// directory. It is an input shape: the shapes lint admits it in a
+/// capability's input and refuses it in a record, where a path is a reference.
 #[derive(Debug)]
 pub enum BoardPath {}
 
@@ -365,6 +366,26 @@ impl JsonSchema for BoardPath {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({"type": "string", "pattern": "^/", "format": "board-path"})
+    }
+}
+
+/// A [`BoardPath`] that ends in `.md`, such as `/projects/board/notes.md`:
+/// the Markdown file a plugin's input names. It is an input shape, as
+/// `BoardPath` is.
+#[derive(Debug)]
+pub enum MarkdownPath {}
+
+impl JsonSchema for MarkdownPath {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "MarkdownPath".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "pattern": "^/.*\\.md$", "format": "board-path"})
     }
 }
 
@@ -660,6 +681,7 @@ pub fn registry() -> Map<String, Value> {
     let mut generator = SchemaGenerator::default();
     Map::from_iter([
         object::<Actor>(),
+        entry::<BoardPath>(&mut generator),
         entry::<CapabilityTarget>(&mut generator),
         entry::<CodeName>(&mut generator),
         entry::<CommitName>(&mut generator),
@@ -669,6 +691,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<Glob>(&mut generator),
         entry::<HostPath>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
+        entry::<MarkdownPath>(&mut generator),
         entry::<BoardId>(&mut generator),
         entry::<BoardUri>(&mut generator),
         entry::<ObjectId>(&mut generator),

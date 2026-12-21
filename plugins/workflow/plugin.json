@@ -190,7 +190,8 @@
           "note": {
             "type": "string",
             "minLength": 1,
-            "description": "A note made at the current step, such as what was done or who holds it."
+            "description": "A note made at the current step, such as what was done or who holds it.",
+            "x-board-prose": true
           },
           "link": {
             "type": "array",

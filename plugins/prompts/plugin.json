@@ -55,7 +55,8 @@
         "properties": {
           "inputs": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "x-board-prose": true
             },
             "description": "The value of each input by its name. Board reads stdin only when no flag is given, so give the whole input as JSON on stdin: {\"path\": \"/prompts/review-pr.md\", \"inputs\": {\"pr\": \"2140\"}}.",
             "type": "object"

@@ -518,9 +518,20 @@ fn registry() -> Map<String, Value> {
     serde_json::from_slice(&text).unwrap()
 }
 
+/// The shared shapes a record field may use: each but the input shapes,
+/// such as `BoardPath`, whose `board-path` format only `board call` reads.
+/// A record names a path by a reference.
+#[cfg(test)]
+fn record_shapes(registry: &Map<String, Value>) -> Map<String, Value> {
+    (registry.iter())
+        .filter(|(_, shape)| shape["format"] != "board-path")
+        .map(|(name, shape)| (name.clone(), shape.clone()))
+        .collect()
+}
+
 #[test]
 fn every_string_field_of_a_committed_record_schema_uses_a_shared_shape_or_is_listed_as_exempt() {
-    let registry = registry();
+    let registry = record_shapes(&registry());
     assert!(registry.contains_key("Prose"), "{registry:?}");
     let mut used = BTreeSet::new();
     let mut failures = Vec::new();
@@ -825,7 +836,7 @@ fn a_hand_written_pattern_in_an_input_schema_is_found_and_its_shared_twin_is_not
             "properties": {"path": path, "note": {"type": "string", "minLength": 1, "x-board-prose": true}}
         })
     };
-    let mut shared = registry["LogicalPath"].clone();
+    let mut shared = registry["BoardPath"].clone();
     shared["description"] = json!("The path.");
     shared["default"] = json!("/a");
     assert_eq!(unshared(&input(shared), &registry), []);
@@ -834,13 +845,27 @@ fn a_hand_written_pattern_in_an_input_schema_is_found_and_its_shared_twin_is_not
         .map(|(pointer, _)| pointer)
         .collect();
     assert_eq!(found, ["/path"]);
+    let in_record: Vec<String> = (unshared(
+        &input(registry["BoardPath"].clone()),
+        &record_shapes(&registry),
+    )
+    .into_iter())
+    .map(|(pointer, _)| pointer)
+    .collect();
+    assert_eq!(in_record, ["/path"]);
 }
 
 /// The keywords that say what a schema means and leave what it admits
 /// alone. `format: board-path` stays, because `board call` reads a flag
 /// with that format relative to the current directory.
 #[cfg(test)]
-const ANNOTATIONS: [&str; 5] = ["description", "title", "default", "examples", "x-board-prose"];
+const ANNOTATIONS: [&str; 5] = [
+    "description",
+    "title",
+    "default",
+    "examples",
+    "x-board-prose",
+];
 
 /// `schema` with each annotation removed from it and from every schema it
 /// holds, so two schemas that admit the same values by the same keywords
@@ -866,8 +891,15 @@ fn admitting(schema: &Value) -> Value {
                     .map(admitting)
                     .collect(),
             ),
-            "items" | "additionalProperties" | "propertyNames" | "contains" | "not" | "if"
-            | "then" | "else" | "unevaluatedProperties" => admitting(value),
+            "items"
+            | "additionalProperties"
+            | "propertyNames"
+            | "contains"
+            | "not"
+            | "if"
+            | "then"
+            | "else"
+            | "unevaluatedProperties" => admitting(value),
             _ => value.clone(),
         };
         kept.insert(keyword.clone(), value);
