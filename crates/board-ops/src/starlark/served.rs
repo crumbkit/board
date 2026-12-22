@@ -63,6 +63,11 @@ const MOUNT_TYPE: &str = "board/mount/v1";
 /// for a repo record's mount, or none when the pointer is malformed. A mount
 /// has no body and any other pointer an empty one. `paths` selects the rows
 /// whose logical path is one of them, and none when it is empty.
+///
+/// `under` tells SQLite, through its `likelihood` hint, that few rows lie in
+/// the folder, so it reads the folder's rows through the index of logical
+/// paths in place of every row of the type. The board's root, `/repos` and
+/// one whole mount hold many rows, so they keep the plain filter.
 pub(crate) fn records_sql(
     record_type: Option<&str>,
     under: Option<&str>,
@@ -83,7 +88,12 @@ pub(crate) fn records_sql(
     }
     if let Some(under) = under {
         let folder = under.trim_end_matches('/');
-        let _ = write!(sql, " AND logical GLOB {}", literal(&format!("{folder}/*")));
+        let glob = format!("logical GLOB {}", literal(&format!("{folder}/*")));
+        if holds_many(folder) {
+            let _ = write!(sql, " AND {glob}");
+        } else {
+            let _ = write!(sql, " AND likelihood({glob}, 0.0001)");
+        }
     }
     if let Some(glob) = glob {
         let _ = write!(sql, " AND logical GLOB {}", literal(glob));
@@ -94,6 +104,18 @@ pub(crate) fn records_sql(
     }
     sql.push_str(" ORDER BY logical");
     sql
+}
+
+/// Whether `folder`, without its trailing `/`, is the board's root,
+/// `/repos` or one whole mount at `/repos/<name>`.
+fn holds_many(folder: &str) -> bool {
+    match folder.strip_prefix("/repos") {
+        Some("") => true,
+        Some(rest) => rest
+            .strip_prefix('/')
+            .is_some_and(|name| !name.is_empty() && !name.contains('/')),
+        None => folder.is_empty(),
+    }
 }
 
 /// One `records` row as the code sees it.
