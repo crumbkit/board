@@ -105,12 +105,13 @@ JSON output with `json.decode`.
 | a placeholder is missing, unknown or not of its kind | `board::plugin::program_input`, naming it in `fields.placeholder`; the run ends before any process starts |
 | the program does not start, or writes over 16 MiB | `(None, err)` with `board::plugin::program_failed` |
 | an agent's variable is unset or no argv | `(None, err)` with `<plugin>::agent::not_set` or `invalid` |
-| the program passes its timeout | its group is killed; `(None, err)` with `board::plugin::program_timeout` |
+| the program passes its own `timeout` before the call's ceiling | its group is killed; `(None, err)` with `board::plugin::program_timeout` |
 | the call passes its ceiling | the program's group is killed, and the call ends with `run_deadline`, writing nothing |
 
 A capability's `timeout` in its manifest is its call's ceiling, up to an
 hour; evaluation still stops at 30 s. A program stops at the earlier of its
-own `timeout` and the call's ceiling.
+own `timeout` and the call's ceiling. When the two fall at the same
+instant, or the program declares no `timeout`, the ceiling stops it.
 
 `pairs = board.run_each(programs.<name>, [{placeholder: value}, ...])` runs
 the program once per dict, with no stdin, and gives one `(out, err)` per dict
@@ -118,7 +119,10 @@ in the same order. Board fills every dict before it starts any program, so a
 dict that fails as the table says ends the run before any process starts.
 Board's host runs up to 8 of them at a time, each under its own timeout, so
 programs that mostly wait, such as fetches, take about as long as the
-slowest one. An agent runs once per dict, one after another.
+slowest one. An agent runs once per dict, one after another. A program
+stopped by its own `timeout` gives `program_timeout` in its own pair while
+the others carry on; when the call's ceiling stops any of them, the call
+ends with `run_deadline`, writing nothing.
 
 ## Modules
 

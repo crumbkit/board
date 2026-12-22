@@ -22,6 +22,16 @@
   SQLite's default page cache, undoing the 8 GiB map, the 64 MiB page cache
   and the `LIBSQLITE3_FLAGS` build setting that 0.3.8 added. A measurement
   found no CPU saving from them.
+- When the call's ceiling stops a program that a Starlark plugin runs, the
+  call now ends with `board::plugin::run_deadline` and writes nothing, as
+  docs/plugins/starlark.md says. This holds for `board.run` and for each
+  program `board.run_each` runs. Before, a program with no declared
+  `timeout`, or one longer than the time left, could hand
+  `board::plugin::program_timeout` back to the plugin's code, which could
+  carry on past the ceiling. A program stopped by its own shorter `timeout`
+  still returns `program_timeout`. A plugin that needs to carry on after a
+  slow program declares a program `timeout` shorter than the ceiling, or
+  raises its capability's `timeout`.
 
 ## 0.3.8 (2026-12-22)
 

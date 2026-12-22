@@ -5,6 +5,7 @@
 //! per map of placeholders, together.
 
 use std::ffi::OsString;
+use std::fmt::Display;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -41,15 +42,60 @@ fn board_failed(code: Code, message: &str) -> Value {
     failed(code.as_str(), message, Some(&code.hint(&Fields::default())))
 }
 
-/// How long the program may run: its declared timeout, and no later than
-/// the ceiling of the run that asked, else Board's default ceiling.
-fn deadline(declared: &Declaration) -> Duration {
+/// Which limit stops a program that runs too long.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Limit {
+    /// The program's own declared `timeout`, which the code is told of as
+    /// `program_timeout`.
+    Declared,
+    /// The time left before the call's ceiling, past which the call ends
+    /// with `run_deadline`.
+    Call,
+}
+
+/// How long the program may run, and which limit that is: its `declared`
+/// timeout when that ends before the time `left` before the call's
+/// ceiling, else the time left, else Board's default ceiling.
+fn limit(declared: Option<Duration>, left: Option<Duration>) -> (Duration, Limit) {
+    match (declared, left) {
+        (Some(timeout), Some(left)) if timeout < left => (timeout, Limit::Declared),
+        (Some(_) | None, Some(left)) => (left, Limit::Call),
+        (Some(timeout), None) => (timeout, Limit::Declared),
+        (None, None) => (MAX_DEADLINE, Limit::Call),
+    }
+}
+
+/// [`limit`] for `declared` in the run that asked.
+fn deadline(declared: &Declaration) -> (Duration, Limit) {
     let left = ceiling().map(|at| at.saturating_duration_since(Instant::now()));
-    match (declared.timeout, left) {
-        (Some(timeout), Some(left)) => timeout.min(left),
-        (Some(timeout), None) => timeout,
-        (None, Some(left)) => left,
-        (None, None) => MAX_DEADLINE,
+    limit(declared.timeout, left)
+}
+
+/// What a program `shown`, which `name` runs, gives the code when it ran
+/// past `deadline`: `program_timeout` when its own timeout stopped it, or
+/// the refusal that ends the call, writing nothing, when the call's
+/// ceiling did.
+fn timed_out(
+    shown: &str,
+    name: impl Display,
+    (deadline, limit): (Duration, Limit),
+) -> Result<Value, Refusal> {
+    match limit {
+        Limit::Declared => Ok(board_failed(
+            Code::PluginProgramTimeout,
+            &format!(
+                "{shown}, which {name} runs, ran past {} seconds and was stopped",
+                deadline.as_secs_f64()
+            ),
+        )),
+        Limit::Call => Err(refused(
+            Code::PluginRunDeadline,
+            format!(
+                "the plugin's call ran past its ceiling, counting the time the host took to answer: \
+                 {shown}, which {name} runs, was stopped after {} ms",
+                deadline.as_millis()
+            ),
+        )),
     }
 }
 
@@ -123,9 +169,10 @@ fn directory_of<'a>(host: &'a dyn Host, program: &str, filled: &'a Filled) -> Op
 /// config variables, as the trusted gitleaks must, and `board` runs in the
 /// calling board's root unless its declaration names a directory, so it
 /// reads that board. The answer is `[out, null]` with the exit and output,
-/// `[null, error]` when the program could not start or passed its timeout,
-/// or the refusal that ends the run, when the attribute is no declared
-/// program or the placeholders do not fill it.
+/// `[null, error]` when the program could not start or passed its own
+/// timeout, or the refusal that ends the run, when the attribute is no
+/// declared program, the placeholders do not fill it, or the call's
+/// ceiling stopped the program.
 pub(super) fn ran(
     host: &dyn Host,
     (plugin, programs): (&str, Option<&Programs>),
@@ -134,7 +181,7 @@ pub(super) fn ran(
     let (name, declared) = declared(plugin, programs, attribute)?;
     let filled = filled(name, declared, given)?;
     let input = stdin.unwrap_or_default().as_bytes();
-    let deadline = deadline(declared);
+    let (deadline, limit) = deadline(declared);
     let (shown, exited) = match &declared.runs {
         Runs::Program(program) => {
             let Some(path) = path_of(host, program.as_str()) else {
@@ -163,7 +210,7 @@ pub(super) fn ran(
             (shown, agent.run_hiding(host, input, deadline, &HIDDEN))
         }
     };
-    Ok(answer(&shown, name, deadline, exited))
+    answer(&shown, name, (deadline, limit), exited)
 }
 
 /// The answer to `board.run_each(programs.<attribute>, inputs)`: one
@@ -171,7 +218,8 @@ pub(super) fn ran(
 /// as [`ran`] answers it with no stdin. Every input is filled first, so a
 /// refusal ends the run before any program starts. A program runs through
 /// [`Host::run_each_hiding`], which Board's host runs together; an agent
-/// runs once per input in turn.
+/// runs once per input in turn. When the call's ceiling stops any of the
+/// programs, the call ends with `run_deadline`, writing nothing.
 pub(super) fn ran_each(
     host: &dyn Host,
     (plugin, programs): (&str, Option<&Programs>),
@@ -194,7 +242,7 @@ pub(super) fn ran_each(
             each.len()
         ]));
     };
-    let deadline = deadline(declared);
+    let (deadline, limit) = deadline(declared);
     let runs: Vec<Run<'_>> = (each.iter())
         .map(|filled| Run {
             program: &path,
@@ -207,43 +255,41 @@ pub(super) fn ran_each(
         .collect();
     let shown = program.to_string();
     let answers = (host.run_each_hiding(&runs, &HIDDEN).into_iter())
-        .map(|exited| answer(&shown, name, deadline, exited))
-        .collect();
+        .map(|exited| answer(&shown, name, (deadline, limit), exited))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Value::Array(answers))
 }
 
-/// `[out, null]` for a program `shown` that exited, or `[null, error]` for
-/// one that could not start, wrote too much or ran past `deadline`.
+/// `[out, null]` for a program `shown` that exited, `[null, error]` for
+/// one that could not start, wrote too much or ran past its own timeout,
+/// or the refusal that ends the call when the call's ceiling stopped it.
 fn answer(
     shown: &str,
     name: &CapabilityName,
-    deadline: Duration,
+    deadline: (Duration, Limit),
     exited: Result<Exited, ProcessError>,
-) -> Value {
+) -> Result<Value, Refusal> {
     match exited {
         Ok(Exited {
             code,
             stdout,
             stderr,
-        }) => json!([{
+        }) => Ok(json!([{
             "exit": code,
             "stdout": String::from_utf8_lossy(&stdout),
             "stderr": String::from_utf8_lossy(&stderr),
-        }, null]),
-        Err(ProcessError::NotStarted { source }) => board_failed(
+        }, null])),
+        Err(ProcessError::NotStarted { source }) => Ok(board_failed(
             Code::PluginProgramFailed,
             &format!("{shown}, which {name} runs, cannot start: {source}"),
-        ),
-        Err(ProcessError::TooLarge { limit, .. }) => board_failed(
+        )),
+        Err(ProcessError::TooLarge { limit, .. }) => Ok(board_failed(
             Code::PluginProgramFailed,
             &format!("{shown}, which {name} runs, wrote more than {limit} bytes and was stopped"),
-        ),
-        Err(ProcessError::Timeout { .. }) => board_failed(
-            Code::PluginProgramTimeout,
-            &format!(
-                "{shown}, which {name} runs, ran past {} seconds and was stopped",
-                deadline.as_secs_f64()
-            ),
-        ),
+        )),
+        Err(ProcessError::Timeout { .. }) => timed_out(shown, name, deadline),
     }
 }
+
+#[cfg(test)]
+mod tests;

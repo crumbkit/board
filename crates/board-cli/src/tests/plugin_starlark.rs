@@ -178,7 +178,10 @@ static SAMPLE: Folder = Folder {
 /// A folder whose capabilities run Board, gitleaks, an agent and sleep:
 /// `which` the running Board or the trusted gitleaks, `ask` the agent,
 /// `nap` past its program's 1 s timeout, and `wait` and `stall`, which
-/// sleep 40 s inside a call whose timeout is 120 s and one without. `read`
+/// sleep 40 s inside a call whose timeout is 120 s and one without,
+/// `halt`, which sleeps 40 s inside a call whose timeout is 3 s,
+/// `outlast`, which does the same through a program declaring 10 s, and
+/// `halts`, which sleeps 1 s and 40 s together inside a 3 s call. `read`
 /// runs `board get` on a path, `env` prints the variables a program gets
 /// from a capability whose `env` lists `BOARD_TEST_LISTED` and gitleaks'
 /// config variables, and `start` runs `env` or a program `PATH` lacks.
@@ -197,7 +200,10 @@ const RUNNER_MANIFEST: &str = r#"{
     {"name": "env", "description": "Print the variables.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "env": ["BOARD_TEST_LISTED", "GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"]},
     {"name": "start", "description": "Start a program.", "inputSchema": {"type": "object", "properties": {"program": {"type": "string"}}}, "outputSchema": {"type": "object"}},
     {"name": "dozes", "description": "Sleep four times together.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}},
-    {"name": "misdozes", "description": "Sleep with one bad input.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}}
+    {"name": "misdozes", "description": "Sleep with one bad input.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}},
+    {"name": "halt", "description": "Sleep 40 s.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "timeout": 3},
+    {"name": "outlast", "description": "Sleep 40 s.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "timeout": 3},
+    {"name": "halts", "description": "Sleep 1 s and 40 s together.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "timeout": 3}
   ],
   "programs": {
     "board": {"program": "board", "args": ["--version"]},
@@ -206,6 +212,7 @@ const RUNNER_MANIFEST: &str = r#"{
     "nap": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}], "timeout": 1},
     "doze": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}], "timeout": 3},
     "sleep": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}]},
+    "linger": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}], "timeout": 10},
     "read": {"program": "board", "args": ["get", {"name": "path", "kind": "path"}]},
     "env": {"program": "env"},
     "absent": {"program": "board-test-no-such-program"}
@@ -257,6 +264,17 @@ def dozes(input):
 def misdozes(input):
     board.run_each(programs.doze, [{'seconds': 2}, {'bad': 2}])
     return {}
+
+def halt(input):
+    return wait(input)
+
+def outlast(input):
+    out, err = board.run(programs.linger, seconds = 40)
+    return {'out': out, 'err': err}
+
+def halts(input):
+    pairs = board.run_each(programs.sleep, [{'seconds': 1}, {'seconds': 40}])
+    return {'pairs': [{'out': out, 'err': err} for out, err in pairs]}
 ";
 
 static RUNNER_CODE: Shipped = Shipped {
@@ -266,10 +284,11 @@ static RUNNER_CODE: Shipped = Shipped {
     summary: "Runs declared programs.",
     capabilities: &[
         "which", "ask", "nap", "wait", "stall", "read", "env", "start", "dozes", "misdozes",
+        "halt", "outlast", "halts",
     ],
     types: &[],
     programs: &[
-        "absent", "agent", "board", "doze", "env", "gitleaks", "nap", "read", "sleep",
+        "absent", "agent", "board", "doze", "env", "gitleaks", "linger", "nap", "read", "sleep",
     ],
 };
 
@@ -1402,6 +1421,60 @@ fn a_call_without_a_timeout_ends_at_30_s_while_its_program_sleeps() {
         )
     );
     assert!(elapsed < std::time::Duration::from_secs(38), "{elapsed:?}");
+}
+
+/// A program that declares no timeout is stopped by the call's 3 s
+/// ceiling, and the call ends with `run_deadline`, writing nothing, never
+/// handing `program_timeout` back to the code.
+#[test]
+fn a_program_the_calls_ceiling_stops_ends_the_call_with_run_deadline_and_writes_nothing() {
+    let code = Code::runner(false);
+    let before = code.board.head().map(|head| head.id);
+    let started = std::time::Instant::now();
+    let refused = code.refused(&["call", "runner.halt"]);
+    let elapsed = started.elapsed();
+    assert_eq!(
+        refused,
+        (
+            "runner::board::refused".to_owned(),
+            Some("board::plugin::run_deadline".to_owned())
+        )
+    );
+    assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+    assert_eq!(code.board.head().map(|head| head.id), before);
+}
+
+/// A program's declared 10 s timeout does not outlast the call's 3 s
+/// ceiling: the ceiling stops it, so the call ends with `run_deadline`.
+#[test]
+fn a_program_declaring_a_timeout_longer_than_the_calls_ceiling_ends_the_call_with_run_deadline() {
+    let code = Code::runner(false);
+    let refused = code.refused(&["call", "runner.outlast"]);
+    assert_eq!(
+        refused,
+        (
+            "runner::board::refused".to_owned(),
+            Some("board::plugin::run_deadline".to_owned())
+        )
+    );
+}
+
+/// When the call's 3 s ceiling stops one of the programs `run_each` runs
+/// together, the whole call ends with `run_deadline`, though the other
+/// program exited.
+#[test]
+fn run_each_ends_the_call_with_run_deadline_when_the_calls_ceiling_stops_one_of_its_programs() {
+    let code = Code::runner(false);
+    let before = code.board.head().map(|head| head.id);
+    let refused = code.refused(&["call", "runner.halts"]);
+    assert_eq!(
+        refused,
+        (
+            "runner::board::refused".to_owned(),
+            Some("board::plugin::run_deadline".to_owned())
+        )
+    );
+    assert_eq!(code.board.head().map(|head| head.id), before);
 }
 
 #[test]
