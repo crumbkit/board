@@ -477,7 +477,8 @@ WITH {found}e AS (
         END AS title,
         coalesce(w.modified_ns, -9223372036854775808) AS m
     FROM e
-    LEFT JOIN main.bodies AS b ON b.blob = CASE WHEN e.kind = 'record' THEN e.blob END
+    LEFT JOIN main.bodies AS b ON
+        b.blob = CASE WHEN e.type IS NOT NULL AND e.kind <> 'pointer' THEN e.blob END
     LEFT JOIN main.texts AS x ON x.blob = CASE
         WHEN e.role = 'markdown' OR (e.role = 'json' AND e.type IS NULL) THEN e.blob END{join}
     LEFT JOIN main.worktree AS w

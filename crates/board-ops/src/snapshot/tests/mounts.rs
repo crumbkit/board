@@ -1,6 +1,6 @@
 //! Checking boards reachable through mounts.
 
-use board_model::{Change, Code, ObjectId, Source};
+use board_model::{Change, Code, Kind, ObjectId, Source};
 use board_scenario::{Item, Scenario};
 use board_tree::Status;
 
@@ -589,4 +589,85 @@ fn a_plain_record_that_becomes_a_link_between_warm_runs_is_followed_in_the_worki
         reached("b", "projects/q.json", 2),
     ];
     assert_eq!(led(&scenario), after);
+}
+
+/// The kind and status of each file of a mounted repository that holds a
+/// repeated key, a type it has no schema for and a link to nothing, and
+/// `extra`; and how many references to nothing `refs` reads there.
+fn faulty(extra: &[(&str, &str)]) -> (Vec<(String, Kind, Status)>, usize) {
+    let faults = [
+        ("a.json", r#"{"title": 1, "title": 2}"#),
+        ("b.json", r#"{"$type": "other/run/v1"}"#),
+        ("c.md", "[built later](LATER.md)"),
+        ("d.md", "---\n$type: other/note/v1\n---\nText."),
+    ];
+    let other = Scenario::new();
+    let commit = other.commit(&[&faults[..], extra].concat());
+    let scenario = board();
+    scenario.write("m.json", Item::File(&mount(&other.path(), commit)));
+    let entries = (check(&scenario, None).entries.iter())
+        .filter(|entry| matches!(entry.source, Source::Commit(_)))
+        .filter(|entry| !entry.path.starts_with(".board/"))
+        .map(|entry| (entry.path.clone(), entry.kind, entry.status))
+        .collect();
+    let cache = tempfile::tempdir().unwrap();
+    let root = open(&scenario).repository().path().to_path_buf();
+    let warm = || board_index::Index::open(Some(cache.path()), &root).unwrap();
+    super::agrees(&scenario, &warm).unwrap();
+    let references = super::referenced(&open(&scenario), warm());
+    let dangling = references
+        .iter()
+        .filter(|referenced| referenced.reached.code == Some(Code::RefDangling))
+        .count();
+    (entries, dangling)
+}
+
+#[test]
+fn a_file_of_a_mounted_board_that_is_no_valid_record_is_degraded() {
+    let degraded = |path: &str, kind, code| (path.to_owned(), kind, Status::Degraded(code));
+    let (entries, dangling) = faulty(&[(".board/README.md", "A board.")]);
+    assert_eq!(
+        entries,
+        [
+            degraded("a.json", Kind::Json, Code::JsonDuplicateKey),
+            degraded("b.json", Kind::Record, Code::RecordUnknownType),
+            degraded("c.md", Kind::File, Code::RefDangling),
+            degraded("d.md", Kind::Record, Code::RecordUnknownType),
+        ]
+    );
+    assert_eq!(dangling, 1);
+}
+
+#[test]
+fn a_file_of_a_mounted_repository_that_is_no_board_is_judged_as_no_record() {
+    let ok = |path: &str, kind| (path.to_owned(), kind, Status::Ok);
+    let (entries, dangling) = faulty(&[]);
+    assert_eq!(
+        entries,
+        [
+            ok("a.json", Kind::Json),
+            ok("b.json", Kind::Json),
+            ok("c.md", Kind::File),
+            ok("d.md", Kind::File),
+        ]
+    );
+    assert_eq!(dangling, 1, "refs still reports the link to nothing");
+}
+
+#[test]
+fn a_mount_in_a_mounted_repository_that_is_no_board_is_still_judged() {
+    let (library, commit) = library();
+    let status = |repo: &str| {
+        let other = Scenario::new();
+        let at = other.commit(&[("deep.json", &mount(repo, commit))]);
+        let scenario = board();
+        scenario.write("m.json", Item::File(&mount(&other.path(), at)));
+        let entries = mounted(&check(&scenario, None));
+        (entries.iter().find(|(path, _)| path == "/m/deep").unwrap()).1
+    };
+    assert_eq!(
+        status("/no/such/repository"),
+        Status::Degraded(Code::MountRepoMissing)
+    );
+    assert_eq!(status(&library.path()), Status::Ok);
 }
