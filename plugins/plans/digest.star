@@ -102,15 +102,20 @@ def waits(context):
     them cannot be read."""
     return readable(of_context(unanswered(questions(), answers()), context))
 
-def line(total, blocking, unreadable):
-    """One sentence that says how many questions wait and what to run."""
+def line(total, blocking, unreadable, stalled = 0, approvals_unreadable = False):
+    """One sentence that says how many questions wait, and how many approved
+    changes are stalled, and what to run."""
+    changes = ""
+    if stalled:
+        changes = ", and %d approved %s" % (stalled, "change is stalled" if stalled == 1 else "changes are stalled")
+    unknown = " Board cannot read the approved changes; run `board workflow approved` to see why." if approvals_unreadable else ""
     if total == 0 and unreadable == 0:
-        return "No questions are waiting for you."
+        return "No questions are waiting for you%s.%s" % (changes, unknown)
     noun, verb, pronoun = ("question", "is", "it") if (total or unreadable) == 1 else ("questions", "are", "them")
     if total == 0:
-        return "%d %s %s waiting for you but cannot be read. Run `board check` on %s." % (unreadable, noun, verb, pronoun)
+        return "%d %s %s waiting for you but cannot be read%s. Run `board check` on %s.%s" % (unreadable, noun, verb, changes, pronoun, unknown)
     blocks = ""
     if blocking:
         blocks = " and blocks work" if total == 1 else ", %d of them blocking work" % blocking
     apart = ", and %d more cannot be read" % unreadable if unreadable else ""
-    return "%d %s %s waiting for you%s%s. Run /ask to answer %s." % (total, noun, verb, blocks, apart, pronoun)
+    return "%d %s %s waiting for you%s%s%s. Run /ask to answer %s.%s" % (total, noun, verb, blocks, apart, changes, pronoun, unknown)

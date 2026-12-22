@@ -170,7 +170,7 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 144] = [
 /// field's pointer in an input. Each entry must still be broken, so a fix
 /// removes its entry.
 #[rustfmt::skip]
-pub(super) const INPUTS: [(&str, &str, Kind, &str); 52] = [
+pub(super) const INPUTS: [(&str, &str, Kind, &str); 57] = [
     ("artifacts.import", "/listing/artifacts/-/updatedAt", Local, "a time as the Artifact tool's listing gives it, which need not end in Z"),
     ("artifacts.import", "/listing/artifacts/-/url", Local, "a claude.ai artifact link, narrower than the shared Url shape"),
     ("artifacts.list", "/account", Local, "a filter that matches the account an artifact record holds, as any text"),
@@ -216,6 +216,11 @@ pub(super) const INPUTS: [(&str, &str, Kind, &str); 52] = [
     ("tasks.move", "/parent", Local, "a Markdown path or none, which only tasks reads"),
     ("tasks.sync", "/remote", Local, "a git remote in any form, which tasks normalises; Remote holds only the identity form"),
     ("tasks.tree", "/remote", Local, "a git remote in any form, which tasks normalises; Remote holds only the identity form"),
+    ("workflow.approve", "/after", Local, "an approval record's path or none, which only workflow compares with a change's newest record"),
+    ("workflow.approved", "/asked/-", Local, "a path an open question names, as the question wrote it, which only workflow matches against a change's path"),
+    ("workflow.release", "/after", Local, "an approval record's path or none, which only workflow compares with a change's newest record"),
+    ("workflow.reopen-approval", "/after", Local, "an approval record's path or none, which only workflow compares with a change's newest record"),
+    ("workflow.withdraw", "/after", Local, "an approval record's path or none, which only workflow compares with a change's newest record"),
     ("workflow.brief", "/change", UntilAdopted, "BoardPath, which refuses a value without a leading `/`"),
     ("workflow.list", "/context", UntilAdopted, "BoardPath, which refuses a value without a leading `/`"),
     ("workflow.next", "/change", UntilAdopted, "BoardPath, which refuses a value without a leading `/`"),

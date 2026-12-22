@@ -131,7 +131,15 @@ dropped, or a task that is open. `limit` keeps the first 100 unless given.
 fields have another shape.
 
 `waiting` counts what `open` lists, as `total`, `blocking` and `unreadable`,
-and gives `line`, one sentence an agent can end its reply with.
+and gives `line`, one sentence an agent can end its reply with. It also
+calls `workflow.approved --stalled`, passing in `asked` the paths that
+the open questions it read name, so the call reads no question again:
+`stalled` counts the approved changes
+that are stalled, and the line adds a clause such as "and 2 approved changes
+are stalled", which is gone when none are. In a board that does not run the
+workflow plugin `stalled` is 0. When the call fails for another reason,
+`approvals_unreadable` is true and the line says Board cannot read the
+approved changes. The stalled count does not follow `--context`.
 
 ### answer
 

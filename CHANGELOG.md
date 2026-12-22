@@ -13,6 +13,19 @@
   steps and shared step headings, with each one's newest result and the
   entry points no journey covers; `check` lints a journey; and `affected`
   lists the journeys a change could affect. It ships the `journeys` skill.
+- The workflow plugin records that the owner approved a change to land, as
+  `changes/approval/v1` records under the change, and reports each approved
+  change as reached, moving or stalled with a cause. `board workflow
+  approve`, `withdraw`, `release` and `reopen-approval` write the records;
+  `board workflow approved` lists the changes, `--stalled` only the stalled
+  ones and `--format markdown` as a backlog. A workflow's optional
+  `approval` sets the window of activity and who may release. The plans
+  waiting line adds "and N approved changes are stalled" when any are, and
+  `plans.waiting` gains `stalled` and `approvals_unreadable`. A withdraw,
+  release or reversed approval by someone the workflow does not list as a
+  releaser leaves the change stalled as `release_unlisted`, and each
+  approval record names the calling session beside `--person` or
+  `--agent`.
 
 ## 0.3.6 (2026-12-21)
 

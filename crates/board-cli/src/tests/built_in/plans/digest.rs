@@ -360,7 +360,8 @@ fn waiting_says_how_many_wait_how_many_block_work_and_how_many_cannot_be_read() 
         }
         assert_eq!(
             board.call("plans.waiting", &[]),
-            json!({"total": total, "blocking": blocking, "unreadable": unreadable, "line": line})
+            json!({"total": total, "blocking": blocking, "unreadable": unreadable, "stalled": 0,
+                "approvals_unreadable": false, "line": line})
         );
         let (_, output) = listed(&board, &[]);
         assert_eq!(output["total"], total, "waiting counts what open lists");

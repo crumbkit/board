@@ -32,6 +32,10 @@
       "default": false,
       "description": "Whether it is the execute workflow of the records it applies to."
     },
+    "approval": {
+      "$ref": "#/$defs/Approval",
+      "description": "How `workflow.approved` judges a change on this workflow that the owner approved to land."
+    },
     "steps": {
       "type": "array",
       "minItems": 1,
@@ -83,6 +87,53 @@
           "description": "The text the actor gets. `{task}`, `{change}`, `{step}` and `{<link key>}` are filled in."
         }
       }
+    },
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How `workflow.approved` judges a change approved to land on this workflow. Without it a change never stalls for lack of activity.",
+      "properties": {
+        "window_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many hours an approved change stays moving after its newest activity."
+        },
+        "releasers": {
+          "type": "array",
+          "description": "Who may release an approved change: each Actor matches a release whose `by` holds every field it gives. A release by anyone else is stalled as `release_unlisted`. Anyone may release when it is absent.",
+          "items": {
+            "$ref": "#/$defs/Actor"
+          }
+        }
+      }
+    },
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
     }
   }
 }

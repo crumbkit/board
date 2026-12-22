@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod approvals;
+
 /// A workflow of three steps, whose first step's brief names every
 /// placeholder.
 const WORKFLOW: &str = r#"{"$type": "workflow/workflow/v1", "title": "Development", "steps": [

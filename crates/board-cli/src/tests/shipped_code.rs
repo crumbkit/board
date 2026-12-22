@@ -72,6 +72,9 @@ fn racer_manifest() -> &'static str {
     let mut manifest: Value =
         serde_json::from_str(include_str!("../../../../plugins/workflow/plugin.json")).unwrap();
     manifest["types"] = json!(["workflow/workflow/v1", "changes/change/v3"]);
+    // start, brief, next and list; the approval capabilities write a type
+    // the racer does not ship.
+    manifest["capabilities"].as_array_mut().unwrap().truncate(4);
     let mut race = manifest["capabilities"][2].clone();
     race["name"] = json!("race");
     manifest["capabilities"].as_array_mut().unwrap().push(race);

@@ -37,3 +37,16 @@ step is still yours.
 `board workflow list` lists each open change with its step, actor and the
 latest note at that step. `--context <path>` keeps the changes whose task
 sits under or references that path.
+
+## Record an approval to land
+
+When the owner says a change must land, run `board workflow approve
+--change /changes/<name> --plan <plan> --through <step|done> --words
+'<their words>' --source <answer or decision> --after <newest|none>`. Use
+`--relayed_by <local_ id>` in place of `--source` when another session passed
+on their message. `board workflow approved --stalled` lists approved changes
+that are not moving, each with its cause; fix or raise each one.
+`withdraw`, `release` and `reopen-approval` record the owner taking an
+approval back, letting a change go, or undoing a record. When someone the
+workflow's releasers do not list withdraws, releases or reverses an
+approval, the change is stalled as `release_unlisted`.

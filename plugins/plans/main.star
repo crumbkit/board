@@ -9,8 +9,8 @@
 
 load("answer.star", "answer_path", "asked_at", "record_answer", "still_open", "withdrawn")
 load("ask.star", "file")
-load("digest.star", "digest", "line", "waits")
-load("read.star", "without_why")
+load("digest.star", "digest", "line", "readable", "waits")
+load("read.star", "answers", "of_context", "questions", "unanswered", "without_why")
 load("sweep.star", "clear")
 load("write.star", "author", "new", "own_context", "resolved")
 
@@ -27,14 +27,46 @@ def open(input):
         "unreadable": unreadable,
     }
 
+# The codes of a call to another plugin that mean the board does not run
+# that plugin or capability, so it has nothing to count.
+ABSENT = ["board::plugin::not_enabled", "board::plugin::not_installed", "board::plugin::no_capability"]
+
+def named(found):
+    """Each path the open questions `found` name in `refs` or `blocks`, also
+    with the mount of a question in a mounted board, as
+    `workflow.approved --asked` takes them."""
+    paths = {}
+    for each in found:
+        mount = each.listed.get("mount") or ""
+        blocks = each.listed.get("blocks")
+        for ref in each.listed["refs"] + ([blocks] if blocks else []):
+            paths[ref] = True
+            paths[mount + ref] = True
+    return sorted(paths)
+
+def stalled(found):
+    """How many approved changes `workflow.approved` finds stalled, given
+    every open question `found`, and whether it could not be read: 0 and
+    False when the board does not run it."""
+    out, err = board.call("workflow.approved", {"stalled": True, "asked": named(found)})
+    if err != None:
+        return 0, err["code"] not in ABSENT
+    return out["stalled"], False
+
 def waiting(input):
-    found, unreadable = waits(input.get("context"))
+    pending = unanswered(questions(), answers())
+    mine = of_context(pending, input.get("context"))
+    found, unreadable = readable(mine)
+    everyone = found if len(mine) == len(pending) else readable(pending)[0]
     blocking = len([each for each in found if each.listed["critical"]])
+    count, unknown = stalled(everyone)
     return {
         "total": len(found),
         "blocking": blocking,
         "unreadable": unreadable,
-        "line": line(len(found), blocking, unreadable),
+        "stalled": count,
+        "approvals_unreadable": unknown,
+        "line": line(len(found), blocking, unreadable, count, unknown),
     }
 
 def ask(input):

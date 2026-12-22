@@ -435,7 +435,7 @@
     },
     {
       "name": "waiting",
-      "description": "How many questions of a context wait for the owner, and one line that says so, which an agent can end its reply with.",
+      "description": "How many questions of a context wait for the owner, how many changes the owner approved to land are stalled, and one line that says so, which an agent can end its reply with.",
       "inputSchema": {
         "additionalProperties": false,
         "description": "The context whose open questions to count.",
@@ -472,12 +472,23 @@
             "description": "The open questions Board marks degraded or this plugin cannot read.",
             "minimum": 0,
             "type": "integer"
+          },
+          "stalled": {
+            "description": "How many changes the owner approved to land are stalled, as `workflow.approved --stalled` counts them; 0 when the board does not run the workflow plugin.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "approvals_unreadable": {
+            "description": "Whether `workflow.approved` failed, so `stalled` is 0 and the line says it cannot read the approved changes.",
+            "type": "boolean"
           }
         },
         "required": [
           "total",
           "blocking",
           "unreadable",
+          "stalled",
+          "approvals_unreadable",
           "line"
         ],
         "title": "WaitingOutput",
