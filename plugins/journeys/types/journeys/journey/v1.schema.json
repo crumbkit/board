@@ -1,0 +1,175 @@
+{
+  "$defs": {
+    "Covers": {
+      "additionalProperties": false,
+      "description": "What a journey exercises. `journeys.affected` reads only this object.",
+      "properties": {
+        "commands": {
+          "description": "Command paths of a command-line tool, as its command list prints them, such as `tool show`.",
+          "items": {
+            "description": "One command path: lowercase words joined by single spaces.",
+            "pattern": "^[a-z0-9-]+( [a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "endpoints": {
+          "description": "HTTP operations as the repository's OpenAPI document writes them, such as `POST /v1/queues/{queue}/next`.",
+          "items": {
+            "description": "A method and a path template.",
+            "pattern": "^(GET|POST|PUT|PATCH|DELETE) /",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "files": {
+          "description": "Source files the journey exercises, by board path through a mount, such as `/repos/app/src/routes/Queue.tsx`. `board refs <file>` lists the journeys that name a file, and `board check` reports a renamed or deleted file as `board::ref::dangling`.",
+          "items": {
+            "format": "board-ref",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "paths": {
+          "description": "Folders whose every file the journey exercises, written `/repos/<name>/<folder>/**`.",
+          "items": {
+            "minLength": 1,
+            "pattern": "^/",
+            "type": "string",
+            "x-board-glob": true
+          },
+          "maxItems": 20,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`journeys/journey/v1`: the frontmatter of a Markdown journey at `/journeys/<app>/<name>.md`, whose body holds the story, the Before section, the Steps and the After section. A journey records that a flow exists and what a person or an agent should see at each step. The folder gives the app; `entry` and the first steps give the journey's place in the app's tree. A run is a `runs/run/v1` in the suite `/suites/journeys-<app>`, with one result per journey; the journey never holds its own last result.",
+  "properties": {
+    "$type": {
+      "const": "journeys/journey/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "actor": {
+      "description": "Who does it, as a role, such as `support agent` or `developer at a terminal`.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "changes": {
+      "description": "The most a run changes. `reads` changes nothing; `writes` creates or edits data the After section removes; `destroys` removes something it did not create.",
+      "enum": [
+        "reads",
+        "writes",
+        "destroys"
+      ],
+      "type": "string"
+    },
+    "context": {
+      "description": "The projects or tasks the journey belongs to.",
+      "items": {
+        "format": "board-ref",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "covers": {
+      "$ref": "#/$defs/Covers",
+      "description": "What the journey exercises."
+    },
+    "entry": {
+      "description": "Where the user starts: for a cli journey the command and subcommand they run first, such as `tool search`; for a web journey the route they open first, such as `/sign-in`, or `/` for an app that has no routes. The tree groups an app's journeys by `entry`, then by their shared first steps.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "job": {
+      "description": "The job story: When <situation>, I want to <motivation>, so I can <outcome>.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "needs": {
+      "additionalProperties": false,
+      "description": "What must be there before step 1.",
+      "properties": {
+        "mounts": {
+          "description": "The mounts of the repositories the environment must hold as checkouts, such as `/repos/app`.",
+          "items": {
+            "format": "board-ref",
+            "type": "string",
+            "x-board-type": "board/mount/v1"
+          },
+          "type": "array"
+        },
+        "tools": {
+          "description": "Programs that must be on PATH, with an optional lowest version, such as `tool >= 0.15`.",
+          "items": {
+            "description": "A program name and an optional lowest version.",
+            "pattern": "^[a-z0-9-]+( >= [0-9]+\\.[0-9]+(\\.[0-9]+)?)?$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "units": {
+          "description": "The services that must be running and ready before step 1, as the environment names them.",
+          "items": {
+            "description": "One service's name.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "runs_on": {
+      "description": "The kinds of environment the journey is written to run against: an isolated local one, staging or production.",
+      "items": {
+        "description": "One kind of environment.",
+        "enum": [
+          "local",
+          "staging",
+          "production"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "surface": {
+      "description": "How the journey drives the app: commands in a shell, a browser, or HTTP requests.",
+      "enum": [
+        "cli",
+        "web",
+        "api"
+      ],
+      "type": "string"
+    },
+    "tags": {
+      "description": "Free grouping words, such as `sign-in`.",
+      "items": {
+        "description": "One tag in kebab case.",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "title": {
+      "description": "What the person gets at the end, as one sentence in the present tense.",
+      "maxLength": 140,
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "$type",
+    "title",
+    "job",
+    "surface",
+    "entry",
+    "changes",
+    "covers"
+  ],
+  "type": "object"
+}

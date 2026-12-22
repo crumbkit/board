@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The built-in `journeys` plugin keeps user journeys as
+  `journeys/journey/v1` Markdown records at `/journeys/<app>/<name>.md`, and
+  shared step sequences as `journeys/steps/v1`, which a journey includes
+  with a `use:` line. `journeys.run` runs a journey's console blocks and
+  decides its exit statuses, output patterns, JSON, snapshot and screenshot
+  lines into a `steps.json`; `judge` records the agent's verdict on the
+  rest; `record` turns runs into the lines of one `board put --batch` for
+  the app's suite; `tree` draws an app's journeys by entry point, shared
+  steps and shared step headings, with each one's newest result and the
+  entry points no journey covers; `check` lints a journey; and `affected`
+  lists the journeys a change could affect. It ships the `journeys` skill.
+
 ## 0.3.6 (2026-12-21)
 
 - `cargo xtask lint` fails when production Rust source holds a test branch,

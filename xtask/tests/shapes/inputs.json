@@ -438,6 +438,180 @@
     },
     "type": "object"
   },
+  "journeys.affected": {
+    "additionalProperties": false,
+    "properties": {
+      "paths": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "paths"
+    ],
+    "type": "object"
+  },
+  "journeys.check": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "journeys.judge": {
+    "additionalProperties": false,
+    "properties": {
+      "cause": {
+        "enum": [
+          "product",
+          "journey",
+          "environment"
+        ],
+        "type": "string"
+      },
+      "out": {
+        "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$",
+        "type": "string"
+      },
+      "step": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "verdict": {
+        "enum": [
+          "pass",
+          "fail"
+        ],
+        "type": "string"
+      },
+      "why": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "out",
+      "step"
+    ],
+    "type": "object"
+  },
+  "journeys.record": {
+    "additionalProperties": false,
+    "properties": {
+      "full": {
+        "type": "boolean"
+      },
+      "outs": {
+        "items": {
+          "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$",
+          "type": "string"
+        },
+        "minItems": 1,
+        "type": "array"
+      },
+      "run": {
+        "pattern": "^[0-9A-Za-z][0-9A-Za-z_-]*$",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "setup": {
+        "type": "string"
+      },
+      "suite": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "version": {
+        "items": {
+          "pattern": "^[^=]+=.+$",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "outs",
+      "suite"
+    ],
+    "type": "object"
+  },
+  "journeys.run": {
+    "additionalProperties": false,
+    "properties": {
+      "continue": {
+        "type": "boolean"
+      },
+      "out": {
+        "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$",
+        "type": "string"
+      },
+      "parts": {
+        "items": {
+          "enum": [
+            "before",
+            "steps",
+            "after"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/.*\\.md$",
+        "type": "string"
+      },
+      "stop": {
+        "type": "boolean"
+      },
+      "var": {
+        "items": {
+          "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?=.*$",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "path",
+      "out"
+    ],
+    "type": "object"
+  },
+  "journeys.tree": {
+    "additionalProperties": false,
+    "properties": {
+      "app": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "entries": {
+        "items": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "app"
+    ],
+    "type": "object"
+  },
   "lint.handoffs": {
     "additionalProperties": false,
     "properties": {

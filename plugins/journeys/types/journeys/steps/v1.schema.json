@@ -1,0 +1,110 @@
+{
+  "$defs": {
+    "Covers": {
+      "additionalProperties": false,
+      "description": "What a journey exercises. `journeys.affected` reads only this object.",
+      "properties": {
+        "commands": {
+          "description": "Command paths of a command-line tool, as its command list prints them, such as `tool show`.",
+          "items": {
+            "description": "One command path: lowercase words joined by single spaces.",
+            "pattern": "^[a-z0-9-]+( [a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "endpoints": {
+          "description": "HTTP operations as the repository's OpenAPI document writes them, such as `POST /v1/queues/{queue}/next`.",
+          "items": {
+            "description": "A method and a path template.",
+            "pattern": "^(GET|POST|PUT|PATCH|DELETE) /",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "files": {
+          "description": "Source files the journey exercises, by board path through a mount, such as `/repos/app/src/routes/Queue.tsx`. `board refs <file>` lists the journeys that name a file, and `board check` reports a renamed or deleted file as `board::ref::dangling`.",
+          "items": {
+            "format": "board-ref",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "paths": {
+          "description": "Folders whose every file the journey exercises, written `/repos/<name>/<folder>/**`.",
+          "items": {
+            "minLength": 1,
+            "pattern": "^/",
+            "type": "string",
+            "x-board-glob": true
+          },
+          "maxItems": 20,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Param": {
+      "additionalProperties": false,
+      "description": "One parameter of a steps record.",
+      "properties": {
+        "default": {
+          "description": "The value used when a `use:` line leaves the parameter out.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "description": {
+          "description": "What the value is, such as `the agent name to sign in as`.",
+          "type": "string",
+          "x-board-prose": true
+        }
+      },
+      "required": [
+        "description"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`journeys/steps/v1`: the frontmatter of a Markdown steps record at `/journeys/<app>/steps/<name>.md`, a sequence of steps that several journeys share, such as signing in. Its body holds a Steps section written as a journey's is. A journey includes it with a line `use: /journeys/<app>/steps/<name>.md key=value` in its own Steps, which puts these steps in its place with each `{key}` filled. A steps record uses no other.",
+  "properties": {
+    "$type": {
+      "const": "journeys/steps/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "covers": {
+      "$ref": "#/$defs/Covers",
+      "description": "What the steps exercise, read with the covers of each journey that uses them."
+    },
+    "params": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Param"
+      },
+      "description": "The parameters a `use:` line fills, by name: a lowercase word that the steps write as `{name}`.",
+      "type": "object"
+    },
+    "surface": {
+      "description": "How the journey drives the app: commands in a shell, a browser, or HTTP requests.",
+      "enum": [
+        "cli",
+        "web",
+        "api"
+      ],
+      "type": "string"
+    },
+    "title": {
+      "description": "What the steps get done, as one sentence in the present tense.",
+      "maxLength": 140,
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "$type",
+    "title",
+    "surface"
+  ],
+  "type": "object"
+}

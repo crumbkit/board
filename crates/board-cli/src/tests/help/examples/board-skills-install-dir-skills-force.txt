@@ -5,6 +5,7 @@ written  autosync        skills/autosync
 written  boundary        skills/boundary
 written  evals           skills/evals
 written  handoff         skills/handoff
+written  journeys        skills/journeys
 written  lint            skills/lint
 written  loops           skills/loops
 written  plans           skills/plans

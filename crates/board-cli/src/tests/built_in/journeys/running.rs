@@ -1,0 +1,416 @@
+//! `journeys.run`, `journeys.judge` and `journeys.record`: what a run
+//! decides, when it stops, how parts merge, and the batch lines a record
+//! gives.
+
+use super::*;
+
+#[test]
+fn a_passing_cli_journey_keeps_a_value_for_the_next_step() {
+    let journeys = Journeys::new();
+    let steps = format!(
+        "{}{}",
+        console(
+            "1. Print JSON",
+            "$ printf '{\"name\":\"%s\"}' {who}\n? 0",
+            "- json: /name = \"{who}\"\n- keep: name = /name\n"
+        ),
+        console(
+            "2. Use the kept value",
+            "$ echo hello {name}\n? 0\nhello [..]",
+            ""
+        ),
+    );
+    let path = journeys.journey("j", "reads", &steps);
+    let out = journeys.out("j");
+    let summary = journeys.run(&path, &out, &["--var", "who=ana"]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert_eq!(summary["file"], format!("{out}/steps.json"));
+    let written = steps_file(&out);
+    assert_eq!(written["vars"]["name"], "ana");
+    assert_eq!(written["steps"][1]["commands"][0]["stdout"], "hello ana\n");
+}
+
+#[test]
+fn commands_in_one_step_share_a_shell_and_a_pipeline_fails_when_any_part_fails() {
+    let journeys = Journeys::new();
+    let shared = journeys.journey(
+        "shared",
+        "reads",
+        &console("1. Two", "$ X=7\n$ echo $X\n? 0\n7", ""),
+    );
+    assert_eq!(
+        journeys.run(&shared, &journeys.out("shared"), &[])["verdict"],
+        "pass"
+    );
+    let piped = journeys.journey(
+        "piped",
+        "reads",
+        &console("1. Pipe", "$ false | cat\n? 0", ""),
+    );
+    let summary = journeys.run(&piped, &journeys.out("piped"), &[]);
+    assert_eq!(summary["steps"][0]["verdict"], "fail");
+    assert_eq!(summary["steps"][0]["failed"], json!(["1: ? 0"]));
+}
+
+fn fail_then_pass() -> String {
+    format!(
+        "{}{}",
+        console("1. Fail", "$ false\n? 0", ""),
+        console("2. Pass", "$ true", "")
+    )
+}
+
+#[test]
+fn a_reads_journey_goes_on_after_a_failed_step_and_stop_overrides_it() {
+    let journeys = Journeys::new();
+    let path = journeys.journey("j", "reads", &fail_then_pass());
+    let out = journeys.out("j");
+    journeys.run(&path, &out, &[]);
+    assert_eq!(
+        verdicts(&out),
+        [
+            ("fail".into(), "fail".into()),
+            ("pass".into(), "pass".into())
+        ]
+    );
+    let stopped = journeys.out("stopped");
+    journeys.run(&path, &stopped, &["--stop"]);
+    assert_eq!(verdicts(&stopped)[1].1, "skipped");
+}
+
+#[test]
+fn a_writes_journey_stops_after_a_failed_step_and_still_runs_after_and_continue_overrides_it() {
+    let journeys = Journeys::new();
+    let after = format!("{FENCE}console\n$ echo cleaned\n{FENCE}\n");
+    let path = journeys.journey_with("j", "writes", &fail_then_pass(), "", &after);
+    let out = journeys.out("j");
+    let summary = journeys.run(&path, &out, &[]);
+    assert_eq!(
+        verdicts(&out),
+        [
+            ("fail".into(), "fail".into()),
+            ("pass".into(), "skipped".into()),
+            ("after".into(), "pass".into())
+        ]
+    );
+    assert_eq!(summary["verdict"], "fail");
+    let continued = journeys.out("continued");
+    journeys.run(&path, &continued, &["--continue"]);
+    assert_eq!(verdicts(&continued)[1].1, "pass");
+    let both = journeys.board.refusal(
+        "journeys.run",
+        &["--path", &path, "--out", &continued, "--stop", "--continue"],
+    );
+    assert_eq!(both["code"], "journeys::run::both");
+}
+
+#[test]
+fn expect_lines_wait_for_judge_which_records_the_verdict_why_and_cause() {
+    let journeys = Journeys::new();
+    let path = journeys.journey(
+        "j",
+        "reads",
+        &console("1. Look", "$ echo hi", "- expect: It says hi.\n"),
+    );
+    let out = journeys.out("j");
+    let summary = journeys.run(&path, &out, &[]);
+    assert_eq!(summary["verdict"], "unjudged");
+    assert_eq!(summary["steps"][0]["judge"], json!(["expect: It says hi."]));
+    let judged = journeys.board.call(
+        "journeys.judge",
+        &[
+            "--out",
+            &out,
+            "--step",
+            "look",
+            "--verdict",
+            "pass",
+            "--why",
+            "1.stdout is hi",
+        ],
+    );
+    assert_eq!(judged["verdict"], "pass");
+    assert_eq!(
+        steps_file(&out)["steps"][0]["checks"][1]["why"],
+        "1.stdout is hi"
+    );
+    let judged = journeys.board.call(
+        "journeys.judge",
+        &[
+            "--out",
+            &out,
+            "--step",
+            "look",
+            "--verdict",
+            "fail",
+            "--why",
+            "it says hi",
+            "--cause",
+            "product",
+        ],
+    );
+    assert_eq!(
+        (
+            judged["steps"][0]["verdict"].clone(),
+            judged["steps"][0]["cause"].clone()
+        ),
+        (json!("fail"), json!("product"))
+    );
+    let refusal = journeys.board.refusal(
+        "journeys.judge",
+        &["--out", &out, "--step", "nope", "--verdict", "pass"],
+    );
+    assert_eq!(refusal["code"], "journeys::judge::no_step");
+    let empty = journeys.board.refusal(
+        "journeys.judge",
+        &["--out", &journeys.out("none"), "--step", "look"],
+    );
+    assert_eq!(empty["code"], "journeys::out::not_run");
+}
+
+#[test]
+fn web_steps_check_the_snapshot_and_shot_the_agent_saved_and_parts_merge() {
+    let journeys = Journeys::new();
+    let before = format!("{FENCE}console\n$ echo setup\n{FENCE}\n");
+    let steps = "### 1. Open the app\n\nOpen it.\n\n- see: button \"Sign in\"\n- shot: start\n";
+    let path = journeys.journey_with("j", "reads", steps, &before, "");
+    let out = journeys.out("j");
+    journeys.run(&path, &out, &["--parts", "before"]);
+    assert_eq!(verdicts(&out), [("before".into(), "pass".into())]);
+    let blocked = journeys.run(&path, &out, &["--parts", "steps"]);
+    assert_eq!(blocked["steps"][1]["verdict"], "blocked");
+    assert!(
+        blocked["steps"][1]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("open-the-app.yml")
+    );
+    save(&out, "open-the-app.yml", b"- button \"Sign in\" [ref=e1]\n");
+    save(&out, "start.png", b"png");
+    let summary = journeys.run(&path, &out, &["--parts", "steps", "--parts", "after"]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert_eq!(verdicts(&out).len(), 2);
+}
+
+#[test]
+fn a_failed_before_skips_the_steps() {
+    let journeys = Journeys::new();
+    let before = format!("{FENCE}console\n$ false\n{FENCE}\n");
+    let path = journeys.journey_with("j", "reads", &console("1. A", "$ true", ""), &before, "");
+    let out = journeys.out("j");
+    let summary = journeys.run(&path, &out, &[]);
+    assert_eq!(
+        verdicts(&out),
+        [
+            ("before".into(), "fail".into()),
+            ("a".into(), "skipped".into())
+        ]
+    );
+    assert_eq!(summary["verdict"], "fail");
+}
+
+#[test]
+fn record_gives_the_evidence_and_the_run_as_batch_lines_and_board_takes_them() {
+    let journeys = Journeys::new();
+    let passing = journeys.journey("pass-one", "reads", &console("1. S", "$ echo ok", ""));
+    let failing = journeys.journey(
+        "fail-one",
+        "reads",
+        &console("1. S", "$ false", "- shot: s\n"),
+    );
+    let blocked = journeys.journey(
+        "blocked-one",
+        "reads",
+        "### 1. S\n\nLook.\n\n- see: button \"Go\"\n",
+    );
+    let outs: Vec<String> = ["pass-one", "fail-one", "blocked-one"]
+        .iter()
+        .map(|n| journeys.out(n))
+        .collect();
+    save(&outs[1], "s.png", b"png");
+    for (path, out) in [&passing, &failing, &blocked].iter().zip(&outs) {
+        journeys.run(path, out, &[]);
+    }
+    journeys.board.call(
+        "journeys.judge",
+        &["--out", &outs[1], "--step", "s", "--cause", "product"],
+    );
+    let recorded = journeys.board.call(
+        "journeys.record",
+        &[
+            "--outs",
+            &outs[0],
+            "--outs",
+            &outs[1],
+            "--outs",
+            &outs[2],
+            "--suite",
+            "/suites/journeys-app",
+            "--run",
+            "20261221T1000Z-abcd",
+            "--session",
+            "local_1",
+            "--version",
+            "tool=0.15.0",
+            "--setup",
+            "ws",
+        ],
+    );
+    let lines = recorded["lines"].as_array().unwrap();
+    let paths: Vec<&str> = lines
+        .iter()
+        .map(|line| line["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/suites/journeys-app/evidence/20261221T1000Z-abcd/pass-one/s/1.stdout",
+            "/suites/journeys-app/evidence/20261221T1000Z-abcd/pass-one/steps",
+            "/suites/journeys-app/evidence/20261221T1000Z-abcd/fail-one/steps",
+            "/suites/journeys-app/evidence/20261221T1000Z-abcd/blocked-one/steps",
+            "/suites/journeys-app/runs/20261221T1000Z-abcd",
+        ]
+    );
+    assert_eq!(
+        recorded["shots"],
+        json!([{"file": format!("{}/s.png", outs[1]), "path": "/suites/journeys-app/evidence/20261221T1000Z-abcd/fail-one/s.png"}])
+    );
+    assert_eq!(lines[0]["text"], "ok\n");
+    let evidence = &lines[1]["record"];
+    assert_eq!(
+        evidence["steps"][0]["commands"][0]["stdout"],
+        "/suites/journeys-app/evidence/20261221T1000Z-abcd/pass-one/s/1.stdout"
+    );
+    assert_eq!(evidence["steps"][0]["commands"][0]["stderr"], Value::Null);
+    assert_eq!(evidence["journey_blob"].as_str().unwrap().len(), 40);
+    let run = &lines[4]["record"];
+    assert_eq!(run["versions"], json!({"tool": "0.15.0"}));
+    assert_eq!(run["by"], json!({"session": "local_1"}));
+    let results: Vec<(&str, &str)> = (run["results"].as_array().unwrap().iter())
+        .map(|r| (r["case"].as_str().unwrap(), r["outcome"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        results,
+        [
+            ("pass-one", "pass"),
+            ("fail-one", "fail"),
+            ("blocked-one", "skipped")
+        ]
+    );
+    notes_name_the_cause_or_the_block(run);
+    puts_cleanly(&journeys, lines);
+}
+
+#[test]
+fn record_refuses_a_journey_with_an_unjudged_expect_line_and_takes_it_once_judged() {
+    let journeys = Journeys::new();
+    let path = journeys.journey(
+        "j",
+        "reads",
+        &console("1. Look", "$ echo hi", "- expect: It says hi.\n"),
+    );
+    let out = journeys.out("j");
+    journeys.run(&path, &out, &[]);
+    let refusal = journeys.board.refusal(
+        "journeys.record",
+        &["--outs", &out, "--suite", "/suites/journeys-app"],
+    );
+    assert_eq!(refusal["code"], "journeys::record::unjudged", "{refusal}");
+    journeys.board.call(
+        "journeys.judge",
+        &[
+            "--out",
+            &out,
+            "--step",
+            "look",
+            "--verdict",
+            "pass",
+            "--why",
+            "hi",
+        ],
+    );
+    let recorded = journeys.board.call(
+        "journeys.record",
+        &["--outs", &out, "--suite", "/suites/journeys-app"],
+    );
+    assert!(
+        recorded["run"]
+            .as_str()
+            .unwrap()
+            .starts_with("/suites/journeys-app/runs/")
+    );
+}
+
+#[test]
+fn run_refuses_a_journey_reached_through_a_mount_and_runs_the_same_one_in_its_own_board() {
+    let journeys = Journeys::new();
+    let text = journey_text("reads", "app list", &console("1. A", "$ true", ""), "", "");
+    let (repository, commit) = repository(&["journeys"], &[("journeys/app/j.md", text)]);
+    mount(&journeys.board, "repos/other.json", &repository, commit);
+    let refusal = journeys.board.refusal(
+        "journeys.run",
+        &[
+            "--path",
+            "/repos/other/journeys/app/j.md",
+            "--out",
+            &journeys.out("m"),
+        ],
+    );
+    assert_eq!(refusal["code"], "journeys::run::mounted", "{refusal}");
+    let own = journeys.journey("j", "reads", &console("1. A", "$ true", ""));
+    assert_eq!(
+        journeys.run(&own, &journeys.out("own"), &[])["verdict"],
+        "pass"
+    );
+}
+
+/// Writes the app's suite, then `lines` with `board put --batch`, and
+/// shows that every entry they wrote is whole.
+fn puts_cleanly(journeys: &Journeys, lines: &[Value]) {
+    journeys.board.write("suites/journeys-app.json", &json!({"$type": "runs/suite/v1", "kind": "test", "method": "Run each journey with the journeys skill."}).to_string());
+    let batch: String = lines.iter().map(|line| line.to_string() + "\n").collect();
+    let put = journeys.board.run_with(&["put", "--batch"], &batch);
+    assert_eq!(put.code, 0, "{}", text(&put.stderr));
+    assert_eq!(
+        journeys.board.checked("/suites/"),
+        codes(&[
+            ("/suites/journeys-app", None),
+            (
+                "/suites/journeys-app/evidence/20261221T1000Z-abcd/blocked-one/steps",
+                None
+            ),
+            (
+                "/suites/journeys-app/evidence/20261221T1000Z-abcd/pass-one/s/1.stdout",
+                None
+            ),
+            (
+                "/suites/journeys-app/evidence/20261221T1000Z-abcd/fail-one/steps",
+                None
+            ),
+            (
+                "/suites/journeys-app/evidence/20261221T1000Z-abcd/pass-one/steps",
+                None
+            ),
+            ("/suites/journeys-app/runs/20261221T1000Z-abcd", None),
+        ])
+    );
+}
+
+/// The note of the failed journey names its cause, and the note of the
+/// blocked one says so.
+fn notes_name_the_cause_or_the_block(run: &Value) {
+    assert!(
+        run["results"][1]["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("product defect at step s"),
+        "{run}"
+    );
+    assert!(
+        run["results"][2]["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("blocked:"),
+        "{run}"
+    );
+}
