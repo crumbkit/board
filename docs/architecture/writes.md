@@ -80,11 +80,14 @@ admits one sync per clone: a second exits at once with `board::sync::busy`.
    reads. git's own auto-maintenance is off for the fetch, because Board
    kills git's process group when git exits, which could leave
    `objects/maintenance.lock` behind. After a fetch succeeds, Board runs
-   `git maintenance run --auto --detach` itself in its own process group,
-   kills nothing, and waits at most five seconds for it to detach. A
-   repository that sets `maintenance.auto` to false gets none. A remote
-   without the branch gets it from HEAD
-   ([first push](writes/sync/refusals.md#first-push)).
+   `git maintenance run --auto --detach` itself in a process group of the
+   maintenance's own, so a caller that kills Board's group when Board
+   exits, such as launchd for autosync, does not kill it. Board kills
+   nothing and waits at most five seconds for it to detach. A git older
+   than 2.47, which has no `--detach`, gets `git maintenance run --auto`,
+   as its own fetch would run it. A repository that sets
+   `maintenance.auto` to false gets none. A remote without the branch gets
+   it from HEAD ([first push](writes/sync/refusals.md#first-push)).
 2. Integrate ([refusals](writes/sync/refusals.md)), under the board lock.
    Merge the fetched commit into HEAD
    from their common ancestor, as [merging.md](writes/merging.md) says: a

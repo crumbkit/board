@@ -1,6 +1,6 @@
 //! Ctrl-C on `board sync` stops git and everything git started, and leaves
 //! the board as it was, and git's auto-maintenance after a fetch outlives
-//! the fetch's process group (docs/architecture/writes.md).
+//! the fetch's process group and Board's (docs/architecture/writes.md).
 #![cfg(test)]
 #![expect(
     clippy::disallowed_methods,
@@ -150,18 +150,35 @@ fn ctrl_c_on_a_stalled_sync_stops_git_and_what_it_started_and_leaves_the_board_a
 /// stand-in maintenance takes `objects/maintenance.lock`, as git's does,
 /// leaves a child in its process group that removes the lock 300 ms later,
 /// and exits. With `STUB_MAINTENANCE=hang` it writes its id to `hung.pid`
-/// and never exits.
+/// and never exits. With `STUB_MAINTENANCE=slow` it holds the lock without
+/// detaching for longer than Board waits, then removes it and exits. With
+/// `STUB_MAINTENANCE=old` it refuses `--detach` as git before 2.47 does,
+/// and writes `undetached` when it runs without it. It writes the
+/// `GIT_TERMINAL_PROMPT` it was given to `started`.
 const STAND_IN: &str = r#"#!/bin/sh
 real=REAL
 case " $* " in
 *" maintenance run "*)
-  : > "$STUB_DIR/started"
+  if [ "$STUB_MAINTENANCE" = old ]; then
+    case " $* " in
+    *" --detach "*)
+      echo "error: unknown option \`detach'" >&2
+      exit 129 ;;
+    esac
+    : > "$STUB_DIR/undetached"
+  fi
+  echo "${GIT_TERMINAL_PROMPT-unset}" > "$STUB_DIR/started"
   if [ "$STUB_MAINTENANCE" = hang ]; then
     echo $$ > "$STUB_DIR/hung.pid"
     exec sleep 600
   fi
   lock="$2/.git/objects/maintenance.lock"
   : > "$lock"
+  if [ "$STUB_MAINTENANCE" = slow ]; then
+    sleep 6
+    rm -f "$lock"
+    exit 0
+  fi
   (sleep 0.3; rm -f "$lock") &
   exit 0 ;;
 *" maintenance.auto=false "*)
@@ -189,10 +206,26 @@ fn behind() -> (Scenario, Scenario) {
     (remote, clone)
 }
 
+/// How the caller of `board sync` treats Board's process group.
+#[derive(Clone, Copy, PartialEq)]
+enum Caller {
+    /// Leaves Board's process group alone, as a shell loop does.
+    Shell,
+    /// Starts Board as the leader of a new process group and SIGKILLs that
+    /// group as soon as Board exits, as launchd does for a job without
+    /// `AbandonProcessGroup` and as `board.run` does for autosync.
+    GroupKilling,
+}
+
 /// Runs `board sync --no-push` in `clone` with the stand-in for git first
-/// on its PATH, `maintenance` as `STUB_MAINTENANCE`, and returns how long
-/// it took. The sync must succeed.
-fn sync_through_stand_in(clone: &Scenario, stub: &Path, maintenance: &str) -> Duration {
+/// on its PATH, `maintenance` as `STUB_MAINTENANCE`, under `caller`, and
+/// returns how long it took. The sync must succeed.
+fn sync_through_stand_in(
+    clone: &Scenario,
+    stub: &Path,
+    maintenance: &str,
+    caller: Caller,
+) -> Duration {
     let found = Command::new("sh")
         .args(["-c", "command -v git"])
         .output()
@@ -207,7 +240,11 @@ fn sync_through_stand_in(clone: &Scenario, stub: &Path, maintenance: &str) -> Du
     paths.extend(std::env::split_paths(&path));
     let cache = stub.join("cache");
     let started = Instant::now();
-    let output = Command::new(env!("CARGO_BIN_EXE_board"))
+    let mut board = Command::new(env!("CARGO_BIN_EXE_board"));
+    if caller == Caller::GroupKilling {
+        board.process_group(0);
+    }
+    let child = board
         .args(["sync", "--no-push"])
         .current_dir(clone.workdir())
         .env("PATH", std::env::join_paths(paths).unwrap())
@@ -217,8 +254,20 @@ fn sync_through_stand_in(clone: &Scenario, stub: &Path, maintenance: &str) -> Du
         .env("XDG_STATE_HOME", &cache)
         .env("XDG_CONFIG_HOME", cache.join("config"))
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    let group = format!("-{}", child.id());
+    let output = child.wait_with_output().unwrap();
+    if caller == Caller::GroupKilling {
+        // The group may already be empty, and then kill fails.
+        let _ = Command::new("kill")
+            .args(["-s", "KILL", "--", &group])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+    }
     let took = started.elapsed();
     assert!(
         output.status.success(),
@@ -229,28 +278,62 @@ fn sync_through_stand_in(clone: &Scenario, stub: &Path, maintenance: &str) -> Du
     took
 }
 
+/// Whether `clone`'s `objects/maintenance.lock` is gone within `within`.
+fn lock_goes(clone: &Scenario, within: Duration) -> bool {
+    let lock = clone.workdir().join(".git/objects/maintenance.lock");
+    let until = Instant::now() + within;
+    loop {
+        if !lock.exists() {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn a_fetch_leaves_no_maintenance_lock_behind() {
     let (_remote, clone) = behind();
     let stub = tempfile::tempdir().unwrap();
-    sync_through_stand_in(&clone, stub.path(), "lock");
+    sync_through_stand_in(&clone, stub.path(), "lock", Caller::Shell);
     assert!(stub.path().join("started").exists(), "no maintenance ran");
-    let lock = clone.workdir().join(".git/objects/maintenance.lock");
-    let gone = (0..200).any(|_| {
-        let gone = !lock.exists();
-        if !gone {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        gone
-    });
-    assert!(gone, "{} is still there after 2 s", lock.display());
+    assert!(
+        lock_goes(&clone, Duration::from_secs(2)),
+        "the lock is still there after 2 s"
+    );
+}
+
+#[test]
+fn a_caller_that_kills_boards_group_leaves_no_lock_from_a_maintenance_still_in_it() {
+    let (_remote, clone) = behind();
+    let stub = tempfile::tempdir().unwrap();
+    sync_through_stand_in(&clone, stub.path(), "lock", Caller::GroupKilling);
+    assert!(stub.path().join("started").exists(), "no maintenance ran");
+    assert!(
+        lock_goes(&clone, Duration::from_secs(2)),
+        "the maintenance's child was killed while it held the lock"
+    );
+}
+
+#[test]
+fn a_caller_that_kills_boards_group_leaves_no_lock_from_a_maintenance_board_stopped_waiting_for() {
+    let (_remote, clone) = behind();
+    let stub = tempfile::tempdir().unwrap();
+    sync_through_stand_in(&clone, stub.path(), "slow", Caller::GroupKilling);
+    assert!(stub.path().join("started").exists(), "no maintenance ran");
+    assert!(
+        lock_goes(&clone, Duration::from_secs(5)),
+        "the maintenance was killed while it held the lock"
+    );
 }
 
 #[test]
 fn a_maintenance_that_never_exits_neither_holds_the_sync_nor_is_killed() {
     let (_remote, clone) = behind();
     let stub = tempfile::tempdir().unwrap();
-    let took = sync_through_stand_in(&clone, stub.path(), "hang");
+    let took = sync_through_stand_in(&clone, stub.path(), "hang", Caller::Shell);
     let pid = std::fs::read_to_string(stub.path().join("hung.pid")).unwrap();
     let pid = pid.trim();
     let alive = Command::new("kill")
@@ -275,6 +358,26 @@ fn a_fetch_starts_no_maintenance_when_the_repository_turns_it_off() {
         Item::Appended("[maintenance]\n\tauto = false\n"),
     );
     let stub = tempfile::tempdir().unwrap();
-    sync_through_stand_in(&clone, stub.path(), "hang");
+    sync_through_stand_in(&clone, stub.path(), "hang", Caller::Shell);
     assert!(!stub.path().join("started").exists(), "a maintenance ran");
+}
+
+#[test]
+fn a_git_without_detach_still_gets_its_auto_maintenance() {
+    let (_remote, clone) = behind();
+    let stub = tempfile::tempdir().unwrap();
+    sync_through_stand_in(&clone, stub.path(), "old", Caller::Shell);
+    assert!(
+        stub.path().join("undetached").exists(),
+        "no maintenance ran without --detach"
+    );
+}
+
+#[test]
+fn the_maintenance_may_ask_nothing_at_a_terminal() {
+    let (_remote, clone) = behind();
+    let stub = tempfile::tempdir().unwrap();
+    sync_through_stand_in(&clone, stub.path(), "lock", Caller::Shell);
+    let prompt = std::fs::read_to_string(stub.path().join("started")).unwrap();
+    assert_eq!(prompt.trim(), "0");
 }

@@ -2,7 +2,7 @@
 //! `board sync` (docs/architecture.md, Writes). git carries credentials,
 //! SSH and hosts as the owner set them up; gix reads what it brings.
 
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc;
@@ -23,8 +23,9 @@ pub const GIT_DEADLINE: Duration = Duration::from_mins(1);
 /// detach. Before it detaches, git only takes `objects/maintenance.lock`
 /// and checks which tasks are due, which took 10 to 40 ms on a clone with
 /// 19,000 refs. Five seconds leaves room for a loaded machine, and keeps a
-/// maintenance that hangs from holding the board lock for long. When it
-/// passes, Board stops waiting and kills nothing.
+/// maintenance that hangs from holding the sync's `.git/sync.lock`, and so
+/// refusing a second sync of the clone, for long. When it passes, Board
+/// stops waiting and kills nothing.
 pub const MAINTENANCE_WAIT: Duration = Duration::from_secs(5);
 
 /// How long git has to exit after SIGTERM, such as to remove its lock
@@ -348,38 +349,56 @@ fn run(
     })
 }
 
+/// The status git exits with when it refuses an option it does not know.
+const UNKNOWN_OPTION: i32 = 129;
+
 /// Starts `git maintenance run --auto --detach` in `workdir`, as `git
 /// fetch` does when auto-maintenance is on, and waits up to `wait` for it
-/// to detach. It runs in Board's own process group, with no input or
-/// output, so nothing kills it: the maintenance leaves the group in its own
-/// time and removes its lock when it finishes. When `wait` passes first,
-/// Board stops waiting and lets it run; a thread reaps it when it exits.
-/// A maintenance that fails to start or fails is ignored: the next fetch
+/// to detach. A git older than 2.47 refuses `--detach`; Board then starts
+/// `git maintenance run --auto`, as those versions' fetch does, whose
+/// `gc --auto` detaches by itself. The maintenance runs in a process group
+/// of its own, with no input or output, so a caller that kills Board's
+/// group when Board exits, as launchd and `board.run` do, does not kill it
+/// while it holds `objects/maintenance.lock`; it removes the lock when it
+/// finishes. It may ask nothing at a terminal. When `wait` passes first,
+/// Board stops waiting and lets it run; a thread reaps it when it exits. A
+/// maintenance that fails to start or fails is ignored: the next fetch
 /// starts it again.
 fn maintain(workdir: &Path, wait: Duration) {
+    let started = Instant::now();
+    let refused = maintenance(workdir, &["--detach"], wait)
+        .is_some_and(|status| status.code() == Some(UNKNOWN_OPTION));
+    if refused {
+        maintenance(workdir, &[], wait.saturating_sub(started.elapsed()));
+    }
+}
+
+/// Starts `git maintenance run --auto` with `extra` in `workdir`, as
+/// [`maintain`] says, and returns its status when it exits within `wait`.
+fn maintenance(workdir: &Path, extra: &[&str], wait: Duration) -> Option<ExitStatus> {
     let mut command = git();
     command
         .arg("-C")
         .arg(workdir)
-        .args(["maintenance", "run", "--auto", "--detach"])
+        .args(["maintenance", "run", "--auto"])
+        .args(extra)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let Ok(mut child) = command.spawn() else {
-        return;
-    };
+    let mut child = command.spawn().ok()?;
     let (exited, exit) = mpsc::channel();
-    let reaper = thread::Builder::new()
+    thread::Builder::new()
         .name("board-maintenance".to_owned())
         .spawn(move || {
             // The receiver may be gone once the wait has passed.
             let _ = exited.send(child.wait());
-        });
-    if reaper.is_ok() {
-        // Either answer ends the wait: the maintenance exited, or the wait
-        // passed and it runs on.
-        let _ = exit.recv_timeout(wait);
-    }
+        })
+        .ok()?;
+    // Either answer ends the wait: the maintenance exited, or the wait
+    // passed and it runs on.
+    exit.recv_timeout(wait).ok()?.ok()
 }
 
 /// The command that starts git.
