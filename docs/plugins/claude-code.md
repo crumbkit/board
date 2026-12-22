@@ -126,7 +126,10 @@ no type for the decision. A row to the agent then gives the commands with
 `-C` and that board's root. When no such board or several mount the
 repository, or a board's mounts cannot be read, the mod writes nothing and
 the transcript says so without naming the repository; with no board at all
-only the debug log does. When a board refuses the decision, it is written
+only the debug log does. When several boards mount it, or the lookup fails, a
+row also tells the agent that the decision was not recorded, and gives the
+`board -C <board> plans decide` command that records it, with the
+repository's mount, the title and the URL left for the agent to fill in. When a board refuses the decision, it is written
 nowhere else, and a row tells the agent the refusal, the record and the
 `board put --expect none` command that writes it.
 

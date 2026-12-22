@@ -8,7 +8,9 @@
   that Board's `config.json` lists and every board they mount, to any depth,
   and exactly one of them that enables the plans plugin must mount it. When
   none does, when several do, or when the lookup fails, it writes nothing and
-  the transcript says so. Before, such a decision went to the session's board,
+  the transcript says so. When several boards mount it or the lookup fails,
+  the agent is also told, with the `plans decide` command that records the
+  decision. Before, such a decision went to the session's board,
   and the first of several boards took it. A clone of a fork no longer stands
   for the original repository. Each `git`, `board` and `gh` call of the lookup
   and of the plans check has 5 seconds. Only a URL alone on a line of the

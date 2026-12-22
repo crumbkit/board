@@ -358,8 +358,22 @@ test("a stub for a repository the session's own board mounts stays there, also w
   expect(puts).toEqual([{ board: 'here', path: STUB, refs: ['/repos/widgets'] }])
 })
 
-test('when two other boards with plans mount the repository, nothing is written and the transcript names both', async ($, on) => {
-  const { puts, logs } = await stubbed($, on, {
+/**
+ * The agent's note when its decision was not recorded: it says so and gives
+ * the `plans decide` form, and names no repository, neither by its name nor
+ * by its pull request's URL.
+ */
+function unrecorded(note: string, because: string) {
+  expect(note).toContain('The runs mod did not record the pull request you just opened as a decision')
+  expect(note).toContain(because)
+  expect(note).toContain("plans decide --refs <the repository's mount in that board> --decision '<the pull request's title>'")
+  expect(note).toContain('--session local_cd34')
+  expect(note.toLowerCase()).not.toContain('widgets')
+  expect(note).not.toContain('github.com')
+}
+
+test('when two other boards with plans mount the repository, nothing is written, the transcript names both, and the agent is told how to record it', async ($, on) => {
+  const { puts, logs, note } = await stubbed($, on, {
     cwd: '/here',
     boards: { '/here': { 'repos/a.json': '/boards/a', 'repos/b.json': '/boards/b' }, '/boards/a': { 'repos/w.json': '/src/w' }, '/boards/b': { 'repos/w.json': '/src/w' } },
     origins: { '/src/w': HTTPS },
@@ -367,6 +381,8 @@ test('when two other boards with plans mount the repository, nothing is written 
   })
   expect(puts).toEqual([])
   expect(logs).toEqual([{ text: "board: /boards/a and /boards/b each mount the pull request's repository, so no decision was written", to: 'transcript' }])
+  unrecorded(note, '/boards/a and /boards/b each mount its repository')
+  expect(note).toContain('board -C <one of those boards> plans decide')
 })
 
 test('a mounted board without the plans plugin gets no stub, and the one other board that has it does', async ($, on) => {
@@ -382,7 +398,7 @@ test('a mounted board without the plans plugin gets no stub, and the one other b
 
 const NO_BOARD = "board: no board found from this session mounts the pull request's repository, so no decision was written"
 
-test('when the only board that mounts the repository has no plans plugin, or no board mounts it, nothing is written', async ($, on) => {
+test('when the only board that mounts the repository has no plans plugin, nothing is written and the agent is not told', async ($, on) => {
   const without = await stubbed($, on, {
     cwd: '/here',
     boards: { '/here': { 'repos/a.json': '/boards/a', 'repos/gone.json': null }, '/boards/a': { 'repos/w.json': '/src/w' } },
@@ -390,6 +406,7 @@ test('when the only board that mounts the repository has no plans plugin, or no 
   })
   expect(without.puts).toEqual([])
   expect(without.logs).toEqual([{ text: NO_BOARD, to: 'transcript' }])
+  expect(without.note).toBe('[]')
 })
 
 test('a board without the plans type gets no stub, and only the debug log says so', async ($, on) => {
@@ -507,20 +524,24 @@ test('a clone of a fork does not stand for the original repository', async ($, o
   expect(logs).toEqual([{ text: "board: no board found from this session mounts the pull request's repository, so no decision stub was written", to: 'transcript' }])
 })
 
-test('a lookup that fails writes nothing and says why; with no board at all only the debug log has a line', async ($, on) => {
+test('a lookup that fails writes nothing, says why and tells the agent how to record it; with no board at all only the debug log has a line', async ($, on) => {
   mock.clock(on, { now: NOW })
   prints(on, `${URL}\n`)
-  const { puts, logs, move } = host(on, undefined, undefined, { broken: '/work' })
+  const { puts, logs, appended, move } = host(on, undefined, undefined, { broken: '/work' })
   expect(await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })).toMatchObject({ result: { stdout: `${URL}\n` } })
   expect(puts).toEqual([])
   expect(logs).toEqual([{ text: 'board: no decision stub: Error: board could not list the mounts of /work', to: 'transcript' }])
+  expect(appended()).toHaveLength(1)
+  unrecorded(JSON.stringify(appended()), 'its lookup of the board that mounts the repository failed: board could not list the mounts of /work')
+  expect(JSON.stringify(appended())).toContain('board -C <the board that mounts the repository> plans decide')
   move({ boards: {} })
   await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
   expect(puts).toEqual([])
   expect(logs).toEqual([{ text: "board: no board found from this session mounts the pull request's repository, so no decision stub was written", to: 'debug' }])
+  expect(appended()).toHaveLength(1)
 })
 
-test('a git, board query or gh that never answers ends the lookup within 5 seconds, and nothing is written', async ($, on) => {
+test('a git, board query or gh that never answers ends the lookup within 5 seconds, nothing is written, and the agent is told', async ($, on) => {
   mock.clock(on, { now: NOW })
   prints(on, `${URL}\n`)
   // /work mounts widgets, but the lookup must still end when another board cannot be read.
@@ -536,11 +557,12 @@ test('a git, board query or gh that never answers ends the lookup within 5 secon
     'board query': (argv: readonly string[]) => argv[0] === 'board' && argv[2] === '/hung' && argv.includes('query'),
     gh: (argv: readonly string[]) => argv[0] === 'gh',
   }
-  for (const [program, hang] of Object.entries(hangs)) {
+  for (const [i, [program, hang]] of Object.entries(hangs).entries()) {
     move({ hangs: hang })
     await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' })
     expect(puts).toEqual([])
-    expect(appended()).toEqual([])
+    expect(appended()).toHaveLength(i + 1)
+    unrecorded(JSON.stringify(appended().at(-1)), `failed: ${program.split(' ')[0]} did not answer within 5 s`)
     expect(logs).toEqual([{ text: `board: no decision stub: Error: ${program.split(' ')[0]} did not answer within 5 s`, to: 'transcript' }])
     expect(limits.length).toBeGreaterThan(0)
     expect(limits.filter(limit => limit === undefined || limit > 5000)).toEqual([])

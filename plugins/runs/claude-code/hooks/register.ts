@@ -332,21 +332,23 @@ async function enablesPlans($: EngineInterface, root: string): Promise<boolean> 
  * session's board, or the one the `board` option names, takes it when it
  * mounts the repository. Otherwise exactly one other board that mounts it and
  * enables the plans plugin must: `boardsMounting` says which boards are read.
- * Otherwise there is no place, and `none` says why and where to log it.
+ * Otherwise there is no place: `none` says why and where to log it, and
+ * `boards` names the boards when several mount the repository.
  * Throws when the lookup fails or a command does not answer in time.
  */
 async function placeOf(
   $: EngineInterface,
   board: string,
   wanted: string | undefined,
-): Promise<Place | { none: string; to: 'debug' | 'transcript' }> {
+): Promise<Place | { none: string; to: 'debug' | 'transcript'; boards?: string[] }> {
   const { own, others, read } = await boardsMounting($, board || (await $.session.cwd()), wanted)
   if (own !== undefined) return { root: undefined, mount: own.mount }
   const taking: Holder[] = []
   for (const other of others) if (await enablesPlans($, other.root)) taking.push(other)
   const [first, ...more] = taking
   if (first === undefined) return { none: "no board found from this session mounts the pull request's repository", to: read === 0 ? 'debug' : 'transcript' }
-  if (more.length > 0) return { none: `${taking.map(({ root }) => root).join(' and ')} each mount the pull request's repository`, to: 'transcript' }
+  const roots = taking.map(({ root }) => root)
+  if (more.length > 0) return { none: `${roots.join(' and ')} each mount the pull request's repository`, to: 'transcript', boards: roots }
   return first
 }
 
@@ -455,16 +457,27 @@ async function stub(
 ) {
   const what = given === undefined ? 'decision stub' : 'decision'
   const none = (why: string, to: 'debug' | 'transcript') => $.ui.log(`board: ${why}, so no ${what} was written`, { to })
+  // The row goes to the agent that opened the pull request, a subagent or the main one.
+  const tell = (text: string) =>
+    $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] }, ...(agentId === undefined ? {} : { agentId }) })
+  // True from when a pull request was found until the decision is handed to `board put`.
+  let looking = false
   try {
     const pr = pullRequest(stdout)
     if (pr === undefined) return none('gh pr create printed no single pull request URL on a line of its own', 'debug')
+    looking = true
     const view = await run($, ['gh', 'pr', 'view', pr.url, '--json', 'title,createdAt'])
     const { title = '', createdAt = '' } = view.exitCode === 0 ? (JSON.parse(view.stdout) as { title?: string; createdAt?: string }) : {}
     if (title.trim() === '') return none('gh pr view gave no title for the pull request', 'transcript')
     // GitHub gives whole seconds. Another command may have printed an older URL.
     if (!(Date.parse(createdAt) >= Math.floor(begun / 1000) * 1000)) return none('the pull request printed was opened before this command', 'debug')
     const place = await placeOf($, board, repository(pr.url.replace(/\/pull\/\d+$/, '')))
-    if ('none' in place) return none(place.none, place.to)
+    if ('none' in place) {
+      none(place.none, place.to)
+      looking = false
+      if (place.boards === undefined) return
+      return await tell(await unrecorded($, `${place.boards.join(' and ')} each mount its repository, so it cannot tell which board the decision belongs on`, '<one of those boards>'))
+    }
     const { root, mount } = place
     const now = await $.clock.now()
     const repo = segment(pr.repo)
@@ -483,9 +496,7 @@ async function stub(
     }
     const on = root === undefined ? '' : ` on the board at ${root}`
     const there = root === undefined ? 'board' : `board -C ${word(root)}`
-    // The row goes to the agent that opened the pull request, a subagent or the main one.
-    const tell = (text: string) =>
-      $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] }, ...(agentId === undefined ? {} : { agentId }) })
+    looking = false
     const refusal = await put($, root ?? board, path, decision, true)
     if (refusal !== undefined) {
       refused($, `no ${what} for ${path}`, refusal)
@@ -507,7 +518,33 @@ async function stub(
     await tell(ask)
   } catch (error) {
     $.ui.log(`board: no ${what}: ${String(error)}`)
+    if (!looking) return
+    // Only the lookup's own errors are shown: another error's text could quote the repository.
+    const message = error instanceof Error && LOOKUP_ERROR.test(error.message) ? error.message : 'an error'
+    try {
+      await tell(await unrecorded($, `its lookup of the board that mounts the repository failed: ${message}`, '<the board that mounts the repository>'))
+    } catch (failed) {
+      $.ui.log(`board: could not tell the agent that no ${what} was written: ${String(failed)}`, { to: 'debug' })
+    }
   }
+}
+
+// The errors of the lookup whose text names no repository, only a program or a board.
+const LOOKUP_ERROR = /^(?:\S+ did not answer within \d+ s|board could not list the mounts of .*)$/
+
+/**
+ * The note that tells the agent its pull request was not recorded as a
+ * decision, and why, with the `plans decide` form that records it on `board`.
+ * What would name the repository, its mount, title and URL, is left for the
+ * agent to fill in.
+ */
+async function unrecorded($: EngineInterface, why: string, board: string): Promise<string> {
+  const { session } = await actor($)
+  const form =
+    `board -C ${board} plans decide --refs <the repository's mount in that board> --decision '<the pull request's title>' ` +
+    `--why '<why this change>' --alternatives '<an alternative you weighed>' --urls <the pull request's URL> ` +
+    `--program claude-code --session ${session ?? '<your local_ session id>'} --review`
+  return `The runs mod did not record the pull request you just opened as a decision: ${why}. Record it yourself on the board that mounts its repository: ${form}`
 }
 
 export const register: Register = (on, options) => {
