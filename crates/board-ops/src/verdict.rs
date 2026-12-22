@@ -115,6 +115,9 @@ pub enum SchemaFound {
 /// Judges a classified blob by its bytes alone: its classification's code,
 /// else a schema must compile, and Board's configuration and plugin
 /// manifests must read as their Rust types. Returns a schema compiled.
+///
+/// The index stores the code and the reason by blob, so a change to what
+/// this answers needs a new `INDEX_VERSION`.
 pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
     if let Some(code) = classified.code {
         return Err(Fault::Code(code));
