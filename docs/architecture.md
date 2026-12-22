@@ -194,11 +194,12 @@ tables and views, how a refresh decides what to redo, and `board query` and
 2. drops the fields its schema does not name
    ([records/drops.md](architecture/records/drops.md)) and checks it with the codes `check` uses: size and strict parse, `$type`,
    schema, validity, and that references parse. A reference need not resolve.
-   Input that is not one JSON object is `board::put::invalid`.
+   Input that is not JSON is `board::json::parse`.
    `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1`, `board/config/v2` and `board/attachment/v1` are checked
    as their own types. A record that fails a check whose class warns, such
-   as one with no `$type` or one its schema refuses, is written anyway with
-   a warning and a task, unless the put is strict
+   as one its schema refuses, is written anyway with a warning and a task,
+   and valid JSON with no `$type` is written with a warning and no task,
+   unless the put is strict
    ([architecture/writes.md](architecture/writes.md), Warnings);
 3. resolves and checks the path, as architecture/paths.md says under Writes;
 4. with `--expect <blob>`, or `--expect none` for a new file, refuses with
@@ -228,6 +229,11 @@ file already in the tree that holds NUL is read as before.
 With a `store` in `.board/board.json`, a file over 1 MiB or not UTF-8 is
 uploaded under its digest and a `board/attachment/v1` record is written in
 its place, as [architecture/attachments.md](architecture/attachments.md)
+says.
+
+`board put <path> --as-is` stores stdin's bytes unchanged at `<path>.json`,
+with no check and one `board::put::unchecked` warning, as
+[architecture/writes.md](architecture/writes.md), Storing a file unchecked,
 says.
 
 `board put --new <folder>/` writes a record at a new name, in its type's

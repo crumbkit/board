@@ -574,6 +574,10 @@ board plugin run --name writing --capability go --json
   exits 1
   board::plugin::run_writes: the plugin queued more than its limit of 1000 writes
 
+board put --as-is /projects/u --json
+  exits 1
+  board::put::unchecked: the record for /projects/u is refused: it has a $type, so it is a record, which --as-is would store unchecked
+
 board put --batch --json
   exits 1
   board::put::invalid: the batch is refused

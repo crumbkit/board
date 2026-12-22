@@ -295,3 +295,79 @@ fn a_query_answers_from_a_warm_index_as_from_a_cold_one_after_a_change() {
         assert_eq!(warm, answered(&scenario, sql, None), "{sql}");
     }
 }
+
+/// A file `put --as-is` stored: valid JSON with no `$type`, and bytes that
+/// are not JSON, among them a mount pointer cut off part way.
+#[test]
+fn readers_of_files_stored_unchecked_read_their_bytes_and_find_no_record_in_them() {
+    use board_tree::Status;
+
+    use crate::Expect;
+
+    let scenario = board();
+    scenario.write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
+    );
+    let board = open(&scenario);
+    let stored: [(&str, &[u8]); 3] = [
+        ("/data/counts", br#"{"a": 1,  "b": [2, 3]}"#),
+        ("/data/broken", b"counts: {a: 1,\n"),
+        ("/vendor", br#"{"$type": "board/mount/v1", "repo": "#),
+    ];
+    for (at, bytes) in stored {
+        let at = at.parse().unwrap();
+        board.put_as_is(&at, Expect::Any, bytes).unwrap();
+        let got = board.get(&at).unwrap();
+        assert_eq!(got.bytes, bytes, "{at}: get gives the bytes as stored");
+        assert!(got.record.is_err(), "{at}: no record");
+    }
+    // The cut-off pointer is no mount, so nothing resolves beneath it.
+    let beneath = board.get(&"/vendor/x".parse().unwrap()).unwrap_err();
+    assert_eq!(beneath.code(), Code::PathNotFound);
+    let report = board
+        .query(
+            "SELECT path, kind, code FROM entries
+             WHERE path IN ('data/counts.json', 'data/broken.json', 'vendor.json') ORDER BY path",
+            10,
+            None,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        report.rows,
+        [
+            vec![
+                json!("data/broken.json"),
+                json!("json"),
+                json!("board::json::parse")
+            ],
+            vec![json!("data/counts.json"), json!("json"), json!(null)],
+            vec![
+                json!("vendor.json"),
+                json!("json"),
+                json!("board::json::parse")
+            ],
+        ]
+    );
+    let records = board
+        .query(
+            "SELECT path FROM records WHERE path LIKE 'data/%' OR path = 'vendor.json'",
+            10,
+            None,
+            None,
+        )
+        .unwrap();
+    assert_eq!(records.rows, Vec::<Vec<Value>>::new());
+    let checked = board.check(None, None).unwrap();
+    let status = |path: &str| {
+        (checked.entries.iter())
+            .find(|entry| entry.path == path)
+            .map(|entry| entry.status)
+    };
+    assert_eq!(status("data/counts.json"), Some(Status::Ok));
+    assert_eq!(
+        status("data/broken.json"),
+        Some(Status::Degraded(Code::JsonParse))
+    );
+}

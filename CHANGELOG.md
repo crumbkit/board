@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `board put` writes valid JSON with no `$type`, an array or a scalar
+  included, in canonical form with one `board::put::invalid` warning and no
+  task. Before, an array or a scalar was refused, and an object with no
+  `$type` also filed a task at `/tasks/board-put-invalid-untyped.md`, which
+  a board can now close. `--strict`, a batch line's `"strict": true` and a
+  `refuse` entry for `board::put::invalid` still refuse such input, so a
+  script that relied on the refusal of an array can pass `--strict`.
+- `board put <path> --as-is` stores stdin's bytes unchanged at
+  `<path>.json`, for a data file that is not a record: no parse, no dropped
+  field, no re-sorted key and no task, and one `board::put::unchecked`
+  warning. Bytes that are not JSON make `board check` report the file
+  degraded, and exit 1, until a put replaces it or `board rm` removes it.
+  An object with a `$type` is refused. The credential scan, the lock and the
+  size limit still apply, and `.board/` and paths through a mount are
+  refused. A board can refuse `--as-is` with a `refuse` entry for
+  `board::put::unchecked`.
 - The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
   decision only on a board that mounts its repository. The session's board
   takes it when it mounts the repository. Otherwise the mod reads the boards

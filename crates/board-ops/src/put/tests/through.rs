@@ -1491,10 +1491,11 @@ fn a_put_through_a_mount_shows_the_caller_the_warnings_writes_and_refusals_of_th
             "{put:?} {set:?} {config:?}: {direct:?}"
         );
         if let Ok((wrote, warnings)) = &direct.0 {
-            // An unused `--var` and a bad `--bulk` reason file no task;
-            // every other warning files one, which the put reports writing.
+            // An unused `--var`, a bad `--bulk` reason and valid JSON with
+            // no `$type` file no task; every other warning files one, which
+            // the put reports writing.
             for (code, .., task) in warnings {
-                let filed = !matches!(code, Code::PutVarUnused | Code::PutBulkReason);
+                let filed = code.files_task();
                 assert_eq!(task.is_some(), filed, "{put:?}: {warnings:?}");
                 if let Some(task) = task {
                     assert!(wrote.contains(task), "{put:?}: {wrote:?} {task}");

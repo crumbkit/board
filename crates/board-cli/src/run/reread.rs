@@ -56,7 +56,7 @@ pub(super) fn ask(
         board.scan_with(credentials);
     }
     if let Command::Put(Putting {
-        checking: Checking { strict },
+        checking: Checking { strict, .. },
         ..
     }) = command
     {

@@ -80,8 +80,7 @@ fn a_single_put_and_a_batch_put_warn_in_the_plans_words_and_no_warning_says_refu
     let bare = put(&scenario, &["put", "/notes/bare"], r#"{"title": "t"}"#);
     assert_eq!(
         warnings(&bare.stderr),
-        "warning: board::put::invalid: the record for /notes/bare: it has no $type \
-         (task /tasks/board-put-invalid-untyped.md)\n"
+        "warning: board::put::invalid: the record for /notes/bare: it has no $type\n"
     );
     let task = task(&scenario);
     for said in [
@@ -221,4 +220,88 @@ fn a_warning_shows_a_keys_control_characters_escaped_on_one_line_through_put_and
             }
         }
     }
+}
+
+#[test]
+fn an_untyped_array_is_written_with_one_warning_and_no_task_and_strict_refuses_it() {
+    let scenario = noted();
+    let written = put(&scenario, &["put", "/notes/list"], "[3, 1, 2]");
+    assert_eq!(written.code, 0, "{}", text(&written.stderr));
+    assert_eq!(
+        warnings(&written.stderr),
+        "warning: board::put::invalid: the record for /notes/list: it is not a json object\n"
+    );
+    assert!(!scenario.workdir().join("tasks").exists());
+    let refused = put(&scenario, &["put", "--strict", "/notes/other"], "[3, 1, 2]");
+    assert_eq!(refused.code, 1, "{}", text(&refused.stderr));
+    assert!(!scenario.workdir().join("notes/other.json").exists());
+}
+
+#[test]
+fn an_as_is_put_stores_stdin_unchanged_and_says_so_in_one_warning_with_no_task() {
+    let scenario = noted();
+    let broken = "counts: {a: 1,\n";
+    let stored = put(&scenario, &["put", "--as-is", "/notes/broken"], broken);
+    assert_eq!(stored.code, 0, "{}", text(&stored.stderr));
+    assert_eq!(
+        warnings(&stored.stderr),
+        "warning: board::put::unchecked: /notes/broken was stored unchecked: Board did not \
+         parse or check its bytes, which are not JSON, so `board check` reports it degraded \
+         until a put replaces it or `board rm` removes it\n"
+    );
+    let held = std::fs::read(scenario.workdir().join("notes/broken.json")).unwrap();
+    assert_eq!(held, broken.as_bytes());
+    let counts = "{\"b\": 1,   \"a\": 2}";
+    let stored = put(&scenario, &["put", "--as-is", "/notes/counts"], counts);
+    assert_eq!(stored.code, 0, "{}", text(&stored.stderr));
+    assert_eq!(
+        warnings(&stored.stderr),
+        "warning: board::put::unchecked: /notes/counts was stored unchecked: Board did not \
+         parse or check its bytes\n"
+    );
+    let held = std::fs::read(scenario.workdir().join("notes/counts.json")).unwrap();
+    assert_eq!(held, counts.as_bytes());
+    assert!(!scenario.workdir().join("tasks").exists());
+}
+
+#[test]
+fn an_as_is_put_of_a_typed_record_is_refused_and_says_to_drop_the_flag_and_its_twin_is_written() {
+    let scenario = noted();
+    let note = r#"{"$type": "demo/note/v1", "title": "t"}"#;
+    let refused = put(&scenario, &["--json", "put", "--as-is", "/notes/a"], note);
+    assert_eq!(refused.code, 1, "{}", text(&refused.stdout));
+    let document = json(&refused);
+    assert_eq!(document["code"], "board::put::unchecked", "{document}");
+    assert!(
+        document["recovery"]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("drop --as-is"),
+        "{document}"
+    );
+    assert!(!scenario.workdir().join("notes/a.json").exists());
+    let written = put(&scenario, &["put", "/notes/a"], note);
+    assert_eq!(written.code, 0, "{}", text(&written.stderr));
+}
+
+#[test]
+fn as_is_conflicts_with_strict_file_batch_and_new() {
+    let scenario = noted();
+    for arguments in [
+        &["put", "--as-is", "--strict", "/notes/a"][..],
+        &["put", "--as-is", "--file", "/notes/a.txt"],
+        &["put", "--as-is", "--batch"],
+        &["put", "--as-is", "--new", "/notes/"],
+    ] {
+        let refused = put(&scenario, arguments, "x");
+        assert_ne!(refused.code, 0, "{arguments:?}");
+        assert!(
+            text(&refused.stderr).contains("--as-is"),
+            "{arguments:?}: {}",
+            text(&refused.stderr)
+        );
+    }
+    assert!(!scenario.workdir().join("notes").exists());
+    let stored = put(&scenario, &["put", "--as-is", "/notes/a"], "x");
+    assert_eq!(stored.code, 0, "{}", text(&stored.stderr));
 }

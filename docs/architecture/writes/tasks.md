@@ -2,8 +2,10 @@
 
 Each warned write files one `tasks/task/v3` at
 `/tasks/board-<area>-<reason>-<type>.md` in the board it writes, in the same
-commit, when that board holds the `tasks/task/v3` schema. `<type>` is the
-record's type with `-` for `/`, or `untyped`. A later warned write of the
+commit, when that board holds the `tasks/task/v3` schema, unless its code is
+`board::put::var_unused`, `board::put::bulk_reason`, `board::put::invalid`
+or `board::put::unchecked`, which file none. `<type>` is the record's type
+with `-` for `/`, or `untyped`. A later warned write of the
 same code and type adds one line for its path, with no limit on how many
 paths a task lists, and opens the task again. The task's path passes every
 check a caller's path does. The task is left out, and the warning names none, when

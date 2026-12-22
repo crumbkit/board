@@ -8,7 +8,7 @@ warning, a bad `--bulk` reason and an unused `--var` included, by its own
 name each path from the root, as its refusals do. It reports each record
 and each task it wrote there, and leaves out the schemas the mounted board
 refreshed. A task it files lists the record by its path in the mounted
-board. `put --file` refuses a path
+board. `put --file` and `put --as-is` refuse a path
 through a mount with `board::put::through_mount`. A batch line writing in another board than its
 first line's is `board::put::through_mount`.
 
@@ -156,15 +156,20 @@ These checks warn:
 - a record whose type, outside the `board` namespace, has no schema that
   reads and compiles (`board::record::unknown_type`, `board::repo::unreadable`,
   `board::schema::invalid`);
-- a JSON object with no `$type` (`board::put::invalid`), or a `$type` that is
-  not a type name (`board::record::bad_type`);
+- valid JSON with no `$type`, whether an object, an array or a scalar
+  (`board::put::invalid`), or a `$type` that is not a type name
+  (`board::record::bad_type`);
 - a plugin manifest or a repository record that does not read
   (`board::plugin::bad_manifest`, the `board::repo::` record codes);
 - frontmatter that fails as a record does, and text holding NUL
   (`board::put::nul`);
 - a `--var` naming no placeholder (`board::put::var_unused`), and a `--bulk`
   reason no trailer can hold, left off the commit (`board::put::bulk_reason`);
-  neither files a task.
+- every `put --as-is` (`board::put::unchecked`), below.
+
+`board::put::var_unused`, `board::put::bulk_reason`, `board::put::invalid`
+and `board::put::unchecked` file no task: the first two change nothing
+stored, and the last two are data files that no record type governs.
 
 `board::put::var_unused` is matched against a `refuse` entry's `paths` by
 the folder the record lands in, and `board::put::bulk_reason` only by an
@@ -193,9 +198,25 @@ A plugin call beside a missing or different copy of a schema the plugin
 ships runs and warns (`board::plugin::schema_missing`,
 `board::plugin::schema_differs`).
 
+## Storing a file unchecked
+
+`board put <path> --as-is` stores stdin's bytes unchanged at the record
+file `<path>.json`. Board parses nothing, drops no field and files no task,
+and the put warns with `board::put::unchecked`, saying the file was stored
+unchecked. When the bytes are not JSON, the warning adds that `board check`
+reports the file degraded (`board::json::parse`) until a put replaces it or
+`board rm` removes it. Empty input is stored, where a record put refuses it
+as `board::json::parse`. An object with a `$type` is a record, so
+`--as-is` refuses it with `board::put::unchecked` and says to drop the flag;
+pointers, mounts and Board's own types are never stored unchecked. The
+credential scan, the lock, `--expect`, the size limit and the plugin gate
+apply as to any put, and a path under `.board/` is refused. `--as-is`
+conflicts with `--strict`, `--file`, `--batch` and `--new`. A strict put
+and a `refuse` entry for `board::put::unchecked` refuse it.
+
 ## Tasks
 
-Each warned write files one `tasks/task/v3` at
+Each warned write that files a task files one `tasks/task/v3` at
 `/tasks/board-<area>-<reason>-<type>.md` in the same commit, when the board
 holds that schema; [tasks.md](writes/tasks.md) says what it lists and when
 it is left out.

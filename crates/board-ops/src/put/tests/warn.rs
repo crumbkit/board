@@ -42,8 +42,9 @@ fn task_text(scenario: &Scenario, name: &str) -> String {
     String::from_utf8(file(scenario, &format!("tasks/{name}")).unwrap_or_default()).unwrap()
 }
 
-/// Each warn-class record, the code it warns with and the task it files.
-const WARNED: [(&str, Code, &str); 4] = [
+/// Each warn-class record that files a task, the code it warns with and
+/// the task it files.
+const WARNED: [(&str, Code, &str); 3] = [
     (
         r#"{"$type": "lr/task/v1"}"#,
         Code::RecordInvalid,
@@ -53,11 +54,6 @@ const WARNED: [(&str, Code, &str); 4] = [
         r#"{"$type": "lr/none/v1", "title": "t"}"#,
         Code::RecordUnknownType,
         "board-record-unknown-type-lr-none-v1.md",
-    ),
-    (
-        r#"{"title": "no type"}"#,
-        Code::PutInvalid,
-        "board-put-invalid-untyped.md",
     ),
     (
         r#"{"$type": "Not A Type"}"#,
@@ -114,6 +110,213 @@ fn a_strict_put_refuses_each_warn_class_record_and_writes_nothing() {
         assert_eq!(file(&scenario, "notes/a.json"), None);
         assert_eq!(file(&scenario, &format!("tasks/{name}")), None);
     }
+}
+
+/// Valid JSON with no `$type`: an object, an array and scalars.
+const UNTYPED: [&str; 5] = [
+    r#"{"title": "no type", "count": 3}"#,
+    "[1, 2, 3]",
+    r#""a string""#,
+    "42",
+    "null",
+];
+
+#[test]
+fn valid_json_with_no_type_is_written_in_canonical_form_with_one_warning_and_no_task() {
+    for untyped in UNTYPED {
+        let scenario = tasked();
+        let report = put(&scenario, "/notes/a", untyped).unwrap();
+        assert_eq!(
+            file(&scenario, "notes/a.json"),
+            Some(super::canonical(untyped)),
+            "{untyped}"
+        );
+        assert_eq!(report.writes.len(), 1, "{untyped}: no task is written");
+        let warnings = &report.writes[0].warnings;
+        assert_eq!(warnings.len(), 1, "{untyped}: {warnings:?}");
+        assert_eq!(warnings[0].code, Code::PutInvalid, "{untyped}");
+        assert_eq!(warnings[0].task, None, "{untyped}");
+        let said = if untyped.starts_with('{') {
+            "the record for /notes/a: it has no $type"
+        } else {
+            "the record for /notes/a: it is not a json object"
+        };
+        assert_eq!(warnings[0].message, said, "{untyped}");
+        assert!(
+            !scenario.workdir().join("tasks").exists(),
+            "{untyped}: no task file"
+        );
+    }
+}
+
+#[test]
+fn a_strict_put_refuses_valid_json_with_no_type_and_writes_nothing() {
+    for untyped in UNTYPED {
+        let scenario = tasked();
+        let mut board = open(&scenario);
+        board.put_strictly();
+        let refused = board
+            .put(&path("/notes/a"), Expect::Any, untyped.as_bytes())
+            .unwrap_err();
+        assert_eq!(refused.code(), Code::PutInvalid, "{untyped}");
+        assert_eq!(file(&scenario, "notes/a.json"), None, "{untyped}");
+    }
+}
+
+#[test]
+fn a_refuse_list_naming_put_invalid_refuses_an_untyped_array_and_its_twin_elsewhere_is_written() {
+    let scenario = tasked();
+    configured(
+        &scenario,
+        r#"{"$type": "board/config/v2", "commit_on_put": false,
+            "refuse": [{"code": "board::put::invalid", "paths": ["notes/*"]}]}"#,
+    );
+    let refused = put(&scenario, "/notes/a", "[1]").unwrap_err();
+    assert_eq!(refused.code(), Code::PutInvalid);
+    assert_eq!(file(&scenario, "notes/a.json"), None);
+    let elsewhere = put(&scenario, "/other/a", "[1]").unwrap();
+    assert_eq!(elsewhere.writes[0].warnings[0].code, Code::PutInvalid);
+}
+
+fn as_is(scenario: &Scenario, at: &str, bytes: &[u8]) -> Result<PutReport, PutError> {
+    open(scenario).put_as_is(&path(at), Expect::Any, bytes)
+}
+
+#[test]
+fn an_as_is_put_stores_bytes_that_are_not_json_unchanged_with_one_unchecked_warning_and_no_task() {
+    let scenario = tasked();
+    let bytes = b"counts: {a: 1,\n";
+    let report = as_is(&scenario, "/notes/a", bytes).unwrap();
+    assert_eq!(file(&scenario, "notes/a.json").as_deref(), Some(&bytes[..]));
+    assert_eq!(report.writes.len(), 1, "no task is written");
+    let warnings = &report.writes[0].warnings;
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].code, Code::PutUnchecked);
+    assert_eq!(warnings[0].task, None);
+    assert!(
+        warnings[0].message.contains("`board check`"),
+        "{}",
+        warnings[0].message
+    );
+    assert!(!scenario.workdir().join("tasks").exists());
+}
+
+#[test]
+fn an_as_is_put_keeps_every_byte_and_field_of_valid_json_and_says_nothing_of_check() {
+    let scenario = tasked();
+    let bytes = b"{\"z\": 1,   \"a\": [2, 1], \"extra\": {\"k\": true}}\n";
+    // A command-line put drops the fields a schema does not name; --as-is
+    // drops none.
+    let mut board = open(&scenario);
+    board.drop_unnamed_fields();
+    let report = board
+        .put_as_is(&path("/notes/a"), Expect::Any, bytes)
+        .unwrap();
+    assert_eq!(file(&scenario, "notes/a.json").as_deref(), Some(&bytes[..]));
+    let warnings = &report.writes[0].warnings;
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].code, Code::PutUnchecked);
+    assert!(
+        !warnings[0].message.contains("board check"),
+        "{}",
+        warnings[0].message
+    );
+    assert_eq!(report.dropped, []);
+}
+
+#[test]
+fn an_as_is_put_stores_empty_input_and_a_record_put_refuses_it() {
+    let scenario = tasked();
+    assert_eq!(
+        put(&scenario, "/notes/a", "").unwrap_err().code(),
+        Code::JsonParse
+    );
+    assert_eq!(file(&scenario, "notes/a.json"), None);
+    as_is(&scenario, "/notes/a", b"").unwrap();
+    assert_eq!(file(&scenario, "notes/a.json"), Some(Vec::new()));
+}
+
+#[test]
+fn an_as_is_put_refuses_an_object_with_a_type_and_its_untyped_twin_is_stored() {
+    let scenario = tasked();
+    for typed in [
+        r#"{"$type": "lr/task/v1", "title": "t"}"#,
+        r#"{"$type": "board/mount/v1", "repo": "/elsewhere", "follow": "main"}"#,
+    ] {
+        let refused = as_is(&scenario, "/notes/a", typed.as_bytes()).unwrap_err();
+        assert_eq!(refused.code(), Code::PutUnchecked, "{typed}");
+        assert!(refused.to_string().contains("$type"), "{refused}");
+        assert_eq!(file(&scenario, "notes/a.json"), None, "{typed}");
+    }
+    as_is(&scenario, "/notes/a", br#"{"title": "t"}"#).unwrap();
+    assert!(file(&scenario, "notes/a.json").is_some());
+}
+
+#[test]
+fn an_as_is_put_under_the_boards_own_folder_is_refused_and_its_twin_outside_is_stored() {
+    let scenario = tasked();
+    let before = file(&scenario, ".board/board.json");
+    let refused = as_is(&scenario, "/.board/board", b"{}").unwrap_err();
+    assert_eq!(refused.code(), Code::PutUnchecked);
+    assert_eq!(file(&scenario, ".board/board.json"), before);
+    assert!(crate::Board::open(scenario.workdir(), None).is_ok());
+    let refused = as_is(&scenario, "/.board/notes/a", b"x").unwrap_err();
+    assert_eq!(refused.code(), Code::PutUnchecked);
+    assert_eq!(file(&scenario, ".board/notes/a.json"), None);
+    as_is(&scenario, "/board/notes/a", b"x").unwrap();
+}
+
+#[test]
+fn a_refuse_list_naming_put_unchecked_refuses_an_as_is_put_where_its_paths_match() {
+    let scenario = tasked();
+    configured(
+        &scenario,
+        r#"{"$type": "board/config/v2", "commit_on_put": false,
+            "refuse": [{"code": "board::put::unchecked", "paths": ["notes/*"]}]}"#,
+    );
+    let refused = as_is(&scenario, "/notes/a", b"x").unwrap_err();
+    assert_eq!(refused.code(), Code::PutUnchecked);
+    assert_eq!(file(&scenario, "notes/a.json"), None);
+    as_is(&scenario, "/other/a", b"x").unwrap();
+    assert_eq!(file(&scenario, "other/a.json").as_deref(), Some(&b"x"[..]));
+}
+
+#[test]
+fn a_strict_board_refuses_an_as_is_put() {
+    let scenario = tasked();
+    let mut board = open(&scenario);
+    board.put_strictly();
+    let refused = board
+        .put_as_is(&path("/notes/a"), Expect::Any, b"x")
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::PutUnchecked);
+    assert_eq!(file(&scenario, "notes/a.json"), None);
+}
+
+#[test]
+fn an_as_is_put_over_the_size_limit_is_refused_and_one_at_it_is_stored() {
+    let scenario = tasked();
+    let over = vec![b'x'; board_model::MAX_RECORD_BYTES + 1];
+    let refused = as_is(&scenario, "/notes/a", &over).unwrap_err();
+    assert_eq!(refused.code(), Code::JsonTooLarge);
+    assert_eq!(file(&scenario, "notes/a.json"), None);
+    as_is(&scenario, "/notes/a", &over[1..]).unwrap();
+}
+
+#[test]
+fn an_as_is_put_keeps_expect() {
+    let scenario = tasked();
+    let refused = open(&scenario)
+        .put_as_is(
+            &path("/notes/a"),
+            Expect::Blob(board_model::ObjectId::Sha1([7; 20])),
+            b"x",
+        )
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::PutStale);
+    open(&scenario)
+        .put_as_is(&path("/notes/a"), Expect::Absent, b"x")
+        .unwrap();
 }
 
 #[test]
@@ -275,7 +478,7 @@ fn a_harmful_check_still_refuses_and_its_twin_is_written() {
             Code::ConfigInvalid,
         ),
         (r#"{"a": 1, "a": 2}"#, Code::JsonDuplicateKey),
-        ("[1]", Code::PutInvalid),
+        ("[1", Code::JsonParse),
     ] {
         let refused = put(&scenario, "/notes/a", record).unwrap_err();
         assert_eq!(refused.code(), code, "{record}");
@@ -457,7 +660,6 @@ fn a_warning_and_its_task_entry_state_the_fault_and_never_say_the_record_was_ref
         Some(
             "the record for /notes/a: no schema for lr/none/v1 at .board/types/lr/none/v1.schema.json",
         ),
-        Some("the record for /notes/a: it has no $type"),
         Some("the record for /notes/a: its $type is not of the form <namespace>/<kind>/v<n>"),
     ];
     for ((record, code, name), said) in WARNED.into_iter().zip(said) {

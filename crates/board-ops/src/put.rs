@@ -520,6 +520,11 @@ pub enum PutError {
     TooLarge { path: LogicalPath, bytes: usize },
     #[error("{path} cannot be written: its text holds NUL at byte offset {offset}")]
     Nul { path: LogicalPath, offset: usize },
+    /// A `put --as-is` that stores bytes no check reads, refused when the
+    /// put is strict, the board's `refuse` list names it or the file is
+    /// under `.board/`. `json` says whether the bytes parse as JSON.
+    #[error("{path} cannot be stored unchecked: --as-is would store bytes no check reads")]
+    Unchecked { path: LogicalPath, json: bool },
     #[error("the batch cannot be read: {source}")]
     Input { source: std::io::Error },
     #[error("{path} cannot be uploaded to {location}: {source}")]
@@ -601,6 +606,18 @@ impl From<EffectError> for PutError {
 }
 
 impl PutError {
+    /// Whether the class of this refusal warns (docs/architecture/errors.md).
+    pub(crate) fn warns(&self) -> bool {
+        match self {
+            Self::Record { refused, .. } => refused.warns(),
+            Self::Nul { .. }
+            | Self::Unchecked { .. }
+            | Self::VarUnused { .. }
+            | Self::BulkReason { .. } => true,
+            _ => false,
+        }
+    }
+
     pub fn code(&self) -> Code {
         match self {
             Self::Stale { .. } => Code::PutStale,
@@ -613,6 +630,7 @@ impl PutError {
             Self::TooManyLines => Code::PutInvalid,
             Self::TooLarge { .. } => Code::JsonTooLarge,
             Self::Nul { .. } => Code::PutNul,
+            Self::Unchecked { .. } => Code::PutUnchecked,
             Self::Input { .. } => Code::RepoUnreadable,
             Self::Upload { .. } => Code::PutFailed,
             Self::NotAFolder { .. } => Code::PutNotAFolder,
@@ -671,6 +689,7 @@ impl PutError {
                 ..Fields::default()
             },
             Self::TooLarge { path, .. }
+            | Self::Unchecked { path, .. }
             | Self::Upload { path, .. }
             | Self::Changed { path, .. } => Fields::at(path),
             Self::NotAFolder { folder } | Self::NameTaken { folder, .. } => Fields::at(folder),

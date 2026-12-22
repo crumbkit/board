@@ -28,7 +28,9 @@ enum At {
 
 /// `put`: a batch on stdin, or the record on stdin at a path or a new name
 /// in a folder, or with `file`, stdin as a file, read whole, since a file
-/// past the record bound may go to the store. At a Markdown path, stdin is
+/// past the record bound may go to the store, or with `as_is`, stdin's
+/// bytes unchecked at the record's file, read whole so a put over the size
+/// limit names its size. At a Markdown path, stdin is
 /// a record when it is a JSON object, such as a mount pointer `get` printed,
 /// and a file otherwise.
 pub(crate) fn put(
@@ -46,8 +48,10 @@ pub(crate) fn put(
         batch,
         file,
         wait,
+        checking,
         ..
     } = putting;
+    let as_is = checking.as_is;
     let at = match (path, new) {
         _ if batch => Ok(At::Batch),
         (Some(folder), true) => read_folder(prefix, &folder).map(At::New),
@@ -63,7 +67,7 @@ pub(crate) fn put(
         !file && matches!(&at, At::Path(path) if Role::of(path.as_str()) == Some(Role::Markdown));
     let read = match at {
         At::Batch => Ok(Vec::new()),
-        At::Path(_) if file || markdown => {
+        At::Path(_) if file || markdown || as_is => {
             let mut bytes = Vec::new();
             stdin.read_to_end(&mut bytes).map(|_| bytes)
         }
@@ -79,6 +83,7 @@ pub(crate) fn put(
         At::Batch => board.put_batch_waiting(&mut std::io::BufReader::new(stdin), wait),
         At::New(folder) => board.put_new_waiting(folder, &bytes, wait),
         At::Declared => board.put_declared_waiting(&var.into_iter().collect(), &bytes, wait),
+        At::Path(path) if as_is => board.put_as_is_waiting(path, expect, &bytes, wait),
         At::Path(path) if file => board.put_file_waiting(path, expect, &bytes, wait),
         At::Path(path) => board.put_waiting(path, expect, &bytes, wait),
     };

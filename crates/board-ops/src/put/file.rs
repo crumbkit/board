@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use board_model::{BINARY_NAME, Classified, LogicalPath, MAX_RECORD_BYTES, Role, frontmatter};
+use board_model::{
+    BINARY_NAME, Classified, LogicalPath, MAX_RECORD_BYTES, Role, frontmatter, parse_json,
+};
 use board_tree::{LOCK_WAIT, Lock, Resolver, WriteError};
 use board_validate::Reference;
 use serde_json::Value;
@@ -68,6 +70,99 @@ impl Board {
         let mut prepared = schemas.beside(&lock, &mut view, prepared)?;
         self.write_all(lock, &mut prepared, &[], &message)
             .map_err(Failure::one)
+    }
+
+    /// Takes the lock, waiting up to [`LOCK_WAIT`], and stores `bytes`
+    /// unchanged at the record file `path` names (`put --as-is`), only if
+    /// the file is what `expect` says. Nothing parses or checks the bytes,
+    /// no field is dropped and no task is filed: the write carries one
+    /// `board::put::unchecked` warning. An object with a `$type` is a
+    /// record and is refused, and the credential scan, the lock, the size
+    /// limit, `.board/` and the plugin gate apply as to any put. Like a
+    /// file, it is never sent on through a mount.
+    pub fn put_as_is(
+        &self,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+    ) -> Result<PutReport, PutError> {
+        self.put_as_is_waiting(path, expect, bytes, LOCK_WAIT)
+    }
+
+    /// [`Board::put_as_is`], waiting up to `wait` for the lock.
+    pub fn put_as_is_waiting(
+        &self,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
+        (self.put_unchecked(path, expect, bytes, wait))
+            .map_err(|error| self.echoless(self.unechoed_path(path, error)))
+    }
+
+    fn put_unchecked(
+        &self,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
+        self.repositories().writable()?;
+        let lock = self.repositories().lock(wait)?;
+        let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
+        let prepared = self.prepare_as_is(&mut view, path, expect, bytes)?;
+        let message = format!("{BINARY_NAME} put {path}");
+        self.write_all(lock, &mut vec![prepared], &[], &message)
+            .map_err(Failure::one)
+    }
+
+    /// Finds where the record file `path` names lands in `view`, for
+    /// `bytes` stored unchanged, under the lock the write will hold.
+    fn prepare_as_is(
+        &self,
+        view: &mut Resolver<'_, '_>,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+    ) -> Result<Prepared, PutError> {
+        if bytes.len() > MAX_RECORD_BYTES {
+            return Err(PutError::TooLarge {
+                path: path.clone(),
+                bytes: bytes.len(),
+            });
+        }
+        let value = parse_json(bytes).ok();
+        let typed = (value.as_ref().and_then(Value::as_object))
+            .is_some_and(|object| object.contains_key("$type"));
+        if typed {
+            return Err(PutError::Record {
+                path: path.clone(),
+                refused: Refused::Typed,
+            });
+        }
+        let target = view.target(path, false)?;
+        let unchecked = PutError::Unchecked {
+            path: path.clone(),
+            json: value.is_some(),
+        };
+        let warning = self.warned(unchecked, &target.path, None)?;
+        let admitted = Admitted {
+            value: value.unwrap_or(Value::Null),
+            pointer: false,
+            references: Vec::new(),
+        };
+        self.gate(&target, Change::Put(&admitted, Shape::Record))?;
+        Ok(Prepared {
+            path: path.clone(),
+            expect,
+            canonical: bytes.to_vec(),
+            target,
+            admitted,
+            drops: Drops::default(),
+            warnings: vec![warning],
+            filed: None,
+        })
     }
 
     /// Checks a plugin's put of the attachment `record` at `path` before

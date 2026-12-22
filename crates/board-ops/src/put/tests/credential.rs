@@ -230,6 +230,22 @@ fn a_markdown_file_holding_a_token_is_refused_and_a_board_with_no_scan_writes_it
 }
 
 #[test]
+fn an_as_is_put_holding_a_token_is_refused_and_its_twin_without_it_is_stored() {
+    let (scenario, token) = (board(), secret());
+    let bytes = format!("not json: token={token}\n");
+    let error = scanned(&scenario)
+        .put_as_is(&path("/notes/a"), Expect::Any, bytes.as_bytes())
+        .unwrap_err();
+    assert_eq!(error.code(), Code::PutCredential, "{error}");
+    assert!(!error.to_string().contains(&token), "{error}");
+    assert!(!scenario.workdir().join("notes/a.json").exists());
+    scanned(&scenario)
+        .put_as_is(&path("/notes/a"), Expect::Any, b"not json: token=none\n")
+        .unwrap();
+    assert!(scenario.workdir().join("notes/a.json").exists());
+}
+
+#[test]
 fn an_edit_to_a_record_that_head_already_holds_the_token_in_is_written_and_one_only_on_disk_is_refused()
  {
     let (scenario, token) = (board(), secret());

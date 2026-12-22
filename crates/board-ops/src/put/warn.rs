@@ -107,7 +107,7 @@ impl Refused {
     /// removed.
     pub(crate) fn warns(&self) -> bool {
         match self {
-            Self::NoType => true,
+            Self::NoType | Self::NotAnObject => true,
             // A record whose `$type` the drops removed would be stored
             // untyped, out of reach of every later check.
             Self::AfterDrops { refused, .. } => {
@@ -119,18 +119,7 @@ impl Refused {
                 Fault::Code(code) => *code == Code::RecordBadType,
                 Fault::Schema(_) => false,
             },
-            Self::Json(_) | Self::Frontmatter(_) | Self::Empty | Self::NotAnObject => false,
-        }
-    }
-}
-
-impl PutError {
-    /// Whether the class of this refusal warns (docs/architecture/errors.md).
-    pub(crate) fn warns(&self) -> bool {
-        match self {
-            Self::Record { refused, .. } => refused.warns(),
-            Self::Nul { .. } | Self::VarUnused { .. } | Self::BulkReason { .. } => true,
-            _ => false,
+            Self::Json(_) | Self::Frontmatter(_) | Self::Empty | Self::Typed => false,
         }
     }
 }
@@ -541,12 +530,10 @@ fn is_task(text: &str) -> bool {
     .is_some_and(|kind| kind.starts_with("tasks/task/"))
 }
 
-/// Where the task for `code` and `record_type` lives:
-/// `/tasks/board-<area>-<reason>-<type>.md`, with `untyped` for a record
-/// that claims no well-formed type. An unused `--var` and a `--bulk`
-/// reason no trailer holds change nothing stored, so they file no task.
+/// Where the task for `code` and `record_type` lives, `/tasks/board-<area>-<reason>-<type>.md`
+/// with `untyped` for no well-formed type, or `None` when [`Code::files_task`] says none.
 pub(crate) fn task_path(code: Code, record_type: Option<&RecordType>) -> Option<LogicalPath> {
-    if matches!(code, Code::PutVarUnused | Code::PutBulkReason) {
+    if !code.files_task() {
         return None;
     }
     let code = code.as_str().replace("::", "-").replace('_', "-");
