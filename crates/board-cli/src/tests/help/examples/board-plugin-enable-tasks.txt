@@ -1,8 +1,8 @@
-wrote /.board/types/tasks/task/v2.schema 01e0be63a85e9be3400e967928d0d9502619e095
-wrote /.board/types/tasks/task/v3.schema dc0765500158b85d2798beb6756075f3181ee823
-wrote /.board/types/notes/repo/v1.schema f3ea2e7850712c1f5ad6279c4830111d99361d44
-wrote /.board/types/tasks/focus/v1.schema efadf84c78cf753eeba602c4d7661c1693c981a1
-wrote /.board/types/tasks/queue/v1.schema 1a95386fc60c6e14a407a154bc817268478e6947
+wrote /.board/types/tasks/task/v2.schema 9ed43b453f53c11c4bf6f021b7e22529273d9271
+wrote /.board/types/tasks/task/v3.schema 30e067a19889c5aee0e1a8e66a6b80567d263b9d
+wrote /.board/types/notes/repo/v1.schema 2c06e9989d9a66d100805005db8581a6657a40dc
+wrote /.board/types/tasks/focus/v1.schema ba9ff49401eef5161bef076fa5dbda72ddce064e
+wrote /.board/types/tasks/queue/v1.schema 906c958964c17198c2661f8a75faa16b9db3c137
 wrote /.board/board 892e4294231c82127504d3cd17a6b29d09329489
-committed 6e11341be21310e716246d7bbefb0dfc4754a29f
+committed c74633555c05a5580f6c4b88ab7737aa3ef5c318
 enabled tasks
