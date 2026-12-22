@@ -47,4 +47,6 @@ When the owner says a change must land, run `board workflow approve
 on their message. `board workflow approved --stalled` lists approved changes
 that are not moving, each with its cause; fix or raise each one.
 `withdraw`, `release` and `reopen-approval` record the owner taking an
-approval back, letting a change go, or undoing a record.
+approval back, letting a change go, or undoing a record. When someone the
+workflow's releasers do not list withdraws, releases or reverses an
+approval, the change is stalled as `release_unlisted`.

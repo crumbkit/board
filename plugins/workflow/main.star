@@ -413,15 +413,15 @@ CAUSES = {
     "dropped": "it was dropped while approved",
     "simultaneous": "two of its approval records share one time; record a later one to settle it",
     "plan_changed": "its plan changed after it was approved",
-    "release_unlisted": "it was released by someone its workflow does not list as a releaser",
+    "release_unlisted": "its approval was released, withdrawn or reversed by someone its workflow does not list as a releaser",
 }
 
 def _author(input, capability):
     """Who records an approval record: the session, person and agent given,
-    else the calling session."""
+    with the calling session when Board knows it and none is given."""
     by = {key: input[key] for key in ["session", "person", "agent"] if input.get(key) != None and input[key].strip() != ""}
-    if not by:
-        by = _by() or {}
+    if "session" not in by:
+        by.update(_by() or {})
     if not by:
         _refuse(capability, "no_author", "the record names no one who acted, and Board knows no session here", "give --session with your local_ id, or --person for a person")
     return by
@@ -443,38 +443,48 @@ def _current(rows):
     """What the readable approval records `rows` of one change, sorted, say
     now: the record that decides, the approval in force, whether the one
     that decides shares its time with another record that counts, and the
-    path of each void record. Walking from the newest, a record is void when
-    a later record that counts reverses it."""
+    record that ended the approval, if one did. Walking from the newest, a
+    record is void when a later record that counts reverses it. A withdraw
+    or a release that decides ends the approval before it, and a record
+    that reverses an approval newer than the one that decides ends that
+    approval."""
     voided = {}
     void = {}
     for row in reversed(rows):
         if row["path"] in voided:
-            void[row["path"]] = True
+            void[row["path"]] = voided[row["path"]]
             continue
         reverses = row["body"].get("reverses")
         if reverses != None:
-            voided[_here(row, reverses)] = True
+            voided.setdefault(_here(row, reverses), row)
     counting = [row for row in rows if row["path"] not in void]
     decider = None
     for row in reversed(counting):
         if row["body"]["kind"] in DECIDING:
             decider = row
             break
+    for row in reversed(rows):
+        if decider != None and rows.index(row) < rows.index(decider):
+            break
+        if row["path"] in void and row["body"]["kind"] == "approve":
+            return decider, row, False, void[row["path"]]
     if decider == None:
-        return None, None, False
+        return None, None, False, None
     at = _moment(decider)
     simultaneous = len([row for row in counting if _moment(row) == at]) > 1
     approval = None
     if decider["body"]["kind"] == "approve":
         approval = decider
-    elif decider["body"]["kind"] == "release" or simultaneous:
-        for row in reversed(counting[:counting.index(decider)]):
+    else:
+        for row in reversed(rows[:rows.index(decider)]):
+            if row["path"] in void and void[row["path"]] != decider:
+                continue
             if row["body"]["kind"] == "approve":
                 approval = row
                 break
             if row["body"]["kind"] in DECIDING and _moment(row) != at:
                 break
-    return decider, approval, simultaneous
+    return decider, approval, simultaneous, None if decider == approval else decider
 
 def _new_approval(change, at, record):
     """A path under the change's approvals/ that holds nothing: the second
@@ -566,7 +576,8 @@ def _base(ref):
 
 def _asked():
     """Each path an open question's `refs` or `blocks` names, as `plans.open`
-    lists them; none when the board does not run the plans plugin."""
+    lists them; none when the board does not run the plans plugin. A caller
+    that has read the open questions passes these paths as `asked`."""
     out, err = board.call("plans.open", {"limit": 10000})
     if err != None:
         return {}
@@ -629,8 +640,8 @@ def _reached(step, through, names):
 def _judge(found, rows, workflow, now, held):
     """The approved change `found` with its approval records `rows` as
     `approved` lists it, or None when it is not approved."""
-    decider, approval, simultaneous = _current(rows)
-    if decider == None or approval == None or (decider["body"]["kind"] == "withdraw" and not simultaneous):
+    decider, approval, simultaneous, ender = _current(rows)
+    if approval == None:
         return None
     policy = (workflow["body"].get("approval") or {}) if workflow != None else {}
     change = found["body"]
@@ -639,9 +650,9 @@ def _judge(found, rows, workflow, now, held):
     state, cause = "stalled", None
     if simultaneous:
         cause = "simultaneous"
-    elif decider["body"]["kind"] == "release":
+    elif ender != None:
         releasers = policy.get("releasers")
-        if releasers == None or any([_matches(each, decider["body"]["by"]) for each in releasers]):
+        if releasers == None or any([_matches(each, ender["body"]["by"]) for each in releasers]):
             return None
         cause = "release_unlisted"
     elif change["step"] == "dropped":
@@ -700,6 +711,8 @@ def approved(input):
     rows = []
     workflows = {}
     held = {}
+    if input.get("asked") != None:
+        held["asked"] = {_base(each): True for each in input["asked"]}
     now = time.moment(_now())
     changes = {row["path"]: row for row in board.records(paths = sorted(grouped))} if grouped else {}
     for path in sorted(grouped):

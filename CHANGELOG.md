@@ -21,7 +21,11 @@
   ones and `--format markdown` as a backlog. A workflow's optional
   `approval` sets the window of activity and who may release. The plans
   waiting line adds "and N approved changes are stalled" when any are, and
-  `plans.waiting` gains `stalled` and `approvals_unreadable`.
+  `plans.waiting` gains `stalled` and `approvals_unreadable`. A withdraw,
+  release or reversed approval by someone the workflow does not list as a
+  releaser leaves the change stalled as `release_unlisted`, and each
+  approval record names the calling session beside `--person` or
+  `--agent`.
 
 ## 0.3.6 (2026-12-21)
 

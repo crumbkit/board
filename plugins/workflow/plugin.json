@@ -481,7 +481,7 @@
           "session": {
             "type": "string",
             "pattern": "^local_[0-9a-f-]+$",
-            "description": "Who acts: your session's `local_` id; the calling session when no one is given."
+            "description": "Who acts: your session's `local_` id; the calling session when none is given, also beside --person or --agent."
           },
           "person": {
             "type": "string",
@@ -578,7 +578,7 @@
           "session": {
             "type": "string",
             "pattern": "^local_[0-9a-f-]+$",
-            "description": "Who acts: your session's `local_` id; the calling session when no one is given."
+            "description": "Who acts: your session's `local_` id; the calling session when none is given, also beside --person or --agent."
           },
           "person": {
             "type": "string",
@@ -639,7 +639,7 @@
     },
     {
       "name": "release",
-      "description": "Record that an approved change may go unlanded. A release by someone the workflow's approval policy does not list leaves the change stalled as release_unlisted. Refused when --after is not the change's newest approval record.",
+      "description": "Record that an approved change may go unlanded. A release, withdraw or reversed approval by someone the workflow's approval policy does not list leaves the change stalled as release_unlisted. Refused when --after is not the change's newest approval record.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -675,7 +675,7 @@
           "session": {
             "type": "string",
             "pattern": "^local_[0-9a-f-]+$",
-            "description": "Who acts: your session's `local_` id; the calling session when no one is given."
+            "description": "Who acts: your session's `local_` id; the calling session when none is given, also beside --person or --agent."
           },
           "person": {
             "type": "string",
@@ -773,7 +773,7 @@
           "session": {
             "type": "string",
             "pattern": "^local_[0-9a-f-]+$",
-            "description": "Who acts: your session's `local_` id; the calling session when no one is given."
+            "description": "Who acts: your session's `local_` id; the calling session when none is given, also beside --person or --agent."
           },
           "person": {
             "type": "string",
@@ -852,6 +852,13 @@
             ],
             "default": "json",
             "description": "`markdown` also gives the list as Markdown in `markdown`."
+          },
+          "asked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each path an open question names in `refs` or `blocks`, from a caller that has read the open questions, such as `plans.waiting`. When it is given, the capability reads no question itself."
           }
         }
       },

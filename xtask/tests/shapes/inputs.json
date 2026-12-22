@@ -1676,6 +1676,12 @@
   "workflow.approved": {
     "additionalProperties": false,
     "properties": {
+      "asked": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
       "format": {
         "enum": [
           "json",

@@ -623,3 +623,121 @@ fn the_waiting_line_of_a_board_without_the_workflow_plugin_counts_no_stalled_cha
             "approvals_unreadable": false, "line": "No questions are waiting for you."})
     );
 }
+
+#[test]
+fn a_withdraw_by_someone_the_policy_does_not_list_is_stalled_and_one_by_a_releaser_is_not() {
+    let board = approving();
+    let approved = path(&approve(&board, "review", "none", &[]));
+    let unlisted = path(&record_kind(
+        &board,
+        "withdraw",
+        &approved,
+        &["--agent", "rogue"],
+    ));
+    assert_eq!(
+        state(&board),
+        Some(("stalled".to_owned(), json!("release_unlisted")))
+    );
+    record_kind(&board, "withdraw", &unlisted, &["--person", "ana"]);
+    assert_eq!(state(&board), None);
+}
+
+#[test]
+fn a_reopen_that_reverses_the_approval_by_someone_the_policy_does_not_list_is_stalled() {
+    let board = approving();
+    let approved = path(&approve(&board, "review", "none", &[]));
+    let reopened = path(&record_kind(
+        &board,
+        "reopen-approval",
+        &approved,
+        &["--reverses", &approved, "--agent", "rogue"],
+    ));
+    assert_eq!(
+        state(&board),
+        Some(("stalled".to_owned(), json!("release_unlisted")))
+    );
+    let withdrawn = path(&record_kind(
+        &board,
+        "withdraw",
+        &reopened,
+        &["--person", "ana"],
+    ));
+    assert_eq!(state(&board), None);
+    let listed = path(&approve(&board, "review", &withdrawn, &[]));
+    record_kind(
+        &board,
+        "reopen-approval",
+        &listed,
+        &["--reverses", &listed, "--person", "ana"],
+    );
+    assert_eq!(state(&board), None);
+}
+
+#[test]
+fn a_record_by_an_agent_or_a_person_also_names_the_calling_session() {
+    let board = approving();
+    let mut after = "none".to_owned();
+    for (flag, name) in [("--agent", "lead"), ("--person", "ana")] {
+        let called = [
+            "--json",
+            "call",
+            "workflow.withdraw",
+            "--change",
+            CHANGE,
+            "--why",
+            "Not now.",
+            "--after",
+            &after,
+            flag,
+            name,
+        ];
+        let output = board.run_inheriting(&called, "", &[SESSION]);
+        assert_eq!(output.code, 0, "{}", text(&output.stdout));
+        let written = json(&output)["data"]["output"]["path"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let record: Value =
+            serde_json::from_str(&board.read(&format!("{}.json", &written[1..]))).unwrap();
+        assert_eq!(
+            record["by"],
+            json!({&flag[2..]: name, "session": SESSION.1}),
+            "{record}"
+        );
+        after = written;
+    }
+}
+
+#[test]
+fn approved_given_the_paths_open_questions_name_reads_no_question_itself() {
+    let board = approving();
+    let blob = plan_blob(&board);
+    aged(&board, "plan");
+    board.write(
+        "changes/fix-the-sync/approvals/20200101T000000Z-0001.json",
+        &approval_at(OLD, "review", &blob),
+    );
+    board.write(
+        "questions/refs.json",
+        &json!({"$type": "plans/question/v2", "question": "Which way?", "by": {"person": "ana"},
+            "asked": OLD, "status": "open", "refs": [CHANGE]})
+        .to_string(),
+    );
+    assert_eq!(state(&board), Some(("moving".to_owned(), Value::Null)));
+    let given = |asked: &[&str]| {
+        let mut flags = vec![];
+        for each in asked {
+            flags.extend(["--asked", each]);
+        }
+        states(&board, &flags)
+            .into_iter()
+            .map(|(_, state, cause)| (state, cause))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        given(&["/projects/a"]),
+        [("stalled".to_owned(), json!("no_activity"))]
+    );
+    assert_eq!(given(&[CHANGE]), [("moving".to_owned(), Value::Null)]);
+    assert_eq!(board.call("plans.waiting", &[])["stalled"], 0);
+}

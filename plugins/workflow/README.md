@@ -105,11 +105,14 @@ change is stalled as `simultaneous` until a later record settles it.
 An approved change is `reached` when its step is at or past `through`, or is
 `done`. Otherwise it is `stalled` with a cause when it was dropped
 (`dropped`), its deciding records share a time (`simultaneous`), its plan's
-blob differs from `plan_blob` (`plan_changed`), or a releaser the policy does
-not list released it (`release_unlisted`). Else it is `moving` when its
+blob differs from `plan_blob` (`plan_changed`), or someone the policy's
+`releasers` do not list ended its approval (`release_unlisted`). A record
+ends an approval when it is the deciding `withdraw` or `release`, or when it
+reverses an `approve` newer than the deciding record. Else it is `moving` when its
 newest activity, its `started`, a note, or an approval, reopen or stop
 record, falls within the workflow's window, or when an open question's
-`refs` or `blocks` names it, as `plans.open` lists them. Anything else is
+`refs` or `blocks` names it, as `plans.open` lists them, or as the caller
+passes them in `asked`. Anything else is
 `stalled` as `no_activity`. Nothing is refused for the policy; the board's
 owner acts on what `approved` reports.
 
@@ -119,8 +122,9 @@ owner acts on what `approved` reports.
 - `withdraw`, `release` and `reopen-approval --change <path> --why <text>
   --after <record|none>` record the other kinds; `reopen-approval` also
   takes `--reverses <record>`, and the others may.
-- Every write takes `--session`, `--person` or `--agent` for who acts, the
-  calling session when none is given, and refuses
+- Every write takes `--session`, `--person` or `--agent` for who acts, and
+  `by` also names the calling session when Board knows it and `--session`
+  is not given. It refuses
   `workflow::<capability>::no_author` when no one is known. Each refuses
   `workflow::approval::moved` when `--after` does not name the change's
   newest approval record, or `none` when it has some. `at` is now, or one
@@ -129,13 +133,15 @@ owner acts on what `approved` reports.
   `no_plan`, `bad_source` and `no_source` (neither or both of `--source`
   and `--relayed_by`); `reopen-approval` refuses `no_record` when
   `--reverses` names no record of the change.
-- `approved [--stalled] [--format markdown]` lists each approved change,
+- `approved [--stalled] [--format markdown] [--asked <path>]...` lists each approved change,
   oldest approval first, with its `step`, `through`, the `approval` in
   force, `approved_at`, `active_at`, `state` and `cause`. `stalled` counts
   the stalled ones; `--stalled` lists only them. `--format markdown` also
   gives the list as Markdown in `markdown`, a backlog to read or publish.
   An approval record or change that its schema refuses is named in
-  `warnings`.
+  `warnings`. `--asked` gives the paths the open questions name, so a
+  caller that has read them, such as `plans.waiting`, spares the read of
+  `plans.open`.
 
 A mounted board's record names paths from that board's root, so its
 reference reaches the context below the board's mount, a mounted change
