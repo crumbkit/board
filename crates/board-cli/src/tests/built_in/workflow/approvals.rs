@@ -741,3 +741,33 @@ fn approved_given_the_paths_open_questions_name_reads_no_question_itself() {
     assert_eq!(given(&[CHANGE]), [("moving".to_owned(), Value::Null)]);
     assert_eq!(board.call("plans.waiting", &[])["stalled"], 0);
 }
+
+/// Approves the change through review, approves it again through done, and
+/// has `reverser` write a reopen that reverses the second approval. The
+/// first approval is then in force again, so the change reads approved
+/// through review, by the first approval, and moving.
+fn reversing_a_later_approval_leaves_the_earlier_one_in_force(reverser: &[&str]) {
+    let board = approving();
+    let first = path(&approve(&board, "review", "none", &[]));
+    let second = path(&approve(&board, "done", &first, &[]));
+    let mut flags = vec!["--reverses", second.as_str()];
+    flags.extend(reverser);
+    record_kind(&board, "reopen-approval", &second, &flags);
+    let listed = board.call("workflow.approved", &[]);
+    assert_eq!(listed["changes"].as_array().unwrap().len(), 1, "{listed}");
+    let row = &listed["changes"][0];
+    assert_eq!(row["approval"], json!(first), "{listed}");
+    assert_eq!(row["through"], json!("review"), "{listed}");
+    assert_eq!(row["state"], json!("moving"), "{listed}");
+    assert_eq!(row["cause"], Value::Null, "{listed}");
+}
+
+#[test]
+fn a_reopen_that_reverses_a_later_approval_by_a_releaser_leaves_the_earlier_one_in_force() {
+    reversing_a_later_approval_leaves_the_earlier_one_in_force(&["--person", "ana"]);
+}
+
+#[test]
+fn a_reopen_that_reverses_a_later_approval_by_someone_unlisted_leaves_the_earlier_one_in_force() {
+    reversing_a_later_approval_leaves_the_earlier_one_in_force(&["--agent", "rogue"]);
+}

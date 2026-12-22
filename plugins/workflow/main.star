@@ -445,9 +445,10 @@ def _current(rows):
     that decides shares its time with another record that counts, and the
     record that ended the approval, if one did. Walking from the newest, a
     record is void when a later record that counts reverses it. A withdraw
-    or a release that decides ends the approval before it, and a record
-    that reverses an approval newer than the one that decides ends that
-    approval."""
+    or a release that decides ends the approval before it. When no record
+    decides, or a withdraw or a release decides, a record that reverses an
+    approval newer than the one that decides ends that approval; when an
+    approve decides, it is the approval in force."""
     voided = {}
     void = {}
     for row in reversed(rows):
@@ -463,11 +464,12 @@ def _current(rows):
         if row["body"]["kind"] in DECIDING:
             decider = row
             break
-    for row in reversed(rows):
-        if decider != None and rows.index(row) < rows.index(decider):
-            break
-        if row["path"] in void and row["body"]["kind"] == "approve":
-            return decider, row, False, void[row["path"]]
+    if decider == None or decider["body"]["kind"] != "approve":
+        for row in reversed(rows):
+            if decider != None and rows.index(row) < rows.index(decider):
+                break
+            if row["path"] in void and row["body"]["kind"] == "approve":
+                return decider, row, False, void[row["path"]]
     if decider == None:
         return None, None, False, None
     at = _moment(decider)
