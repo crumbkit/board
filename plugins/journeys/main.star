@@ -144,7 +144,7 @@ def _script(commands):
         "  printf '\\036journeys status %s %s\\n' \"$1\" \"$2\"",
         "  printf '\\036journeys stdout %s\\n' \"$1\"; head -c " + cap + " \"$journeys_dir/out\"",
         "  printf '\\n\\036journeys stderr %s\\n' \"$1\"; head -c " + cap + " \"$journeys_dir/err\"",
-        "  printf '\\n\\036journeys size %s %s %s\\n' \"$1\" \"$(wc -c < \"$journeys_dir/out\")\" \"$(wc -c < \"$journeys_dir/err\")\"",
+        "  printf '\\n\\036journeys size %s %s %s\\n' \"$1\" \"$(($(wc -c < \"$journeys_dir/out\")))\" \"$(($(wc -c < \"$journeys_dir/err\")))\"",
         "}",
     ]
     for n, text in enumerate(commands):
@@ -187,6 +187,10 @@ def _run_step(step, folder, values):
     if step["commands"]:
         filled = [fill(c["text"], values)[0] for c in step["commands"]]
         ran, err = board.run(programs.bash, stdin = _script(filled))
+        if err != None and err["code"] != "board::plugin::program_timeout":
+            result["verdict"] = "blocked"
+            result["reason"] = "bash could not start: " + err["message"]
+            return result
         if err != None:
             result["checks"].append({"line": "the step's commands finish: " + err["message"], "ok": False})
         framed = _framed(ran["stdout"] if ran != None else "")
@@ -278,9 +282,16 @@ def run(input):
     problems = lint(journey)
     if problems:
         _problems_refusal(path, problems)
+    for step in journey["steps"]:
+        source = step["source"]
+        mount = _mounted(source) if source != None else None
+        if mount != None:
+            refuse("journeys::run::mounted", "%s uses %s, which is reached through the mount %s, and a mount brings data, never commands to run" % (path, source, mount), "copy the steps into a steps record in this board, or run the journey from the board that holds them", fields = {"path": source, "mount": mount})
     if input.get("stop") and input.get("continue"):
         refuse("journeys::run::both", "--stop and --continue were both given", "give one of them, or neither for the journey's own rule", fields = {})
     state = _load(folder) or {"journey": path, "changes": journey["changes"], "started": _now(), "steps": []}
+    if state["journey"] != path:
+        refuse("journeys::out::other_journey", "%s holds the run of %s, not of %s" % (folder, state["journey"], path), "give each journey a folder of its own, such as <dir>/<journey name>", fields = {"out": folder, "journey": state["journey"]})
     state["journey_blob"] = row["blob"]
     values = {"run": _hex(_seconds(), 6), "board": board.context()["root"] or ""}
     values.update(state.get("vars", {}))
@@ -323,6 +334,8 @@ def judge(input):
         refuse("journeys::judge::no_step", "%s/steps.json has no step %s" % (folder, input["step"]), "name one of: " + ", ".join([s["id"] for s in state["steps"]]), fields = {"step": input["step"], "steps": [s["id"] for s in state["steps"]]})
     step = found[0]
     verdict = input.get("verdict")
+    if verdict != None and not [c for c in step["checks"] if c.get("judge")]:
+        refuse("journeys::judge::no_expect", "step %s has no expect line to judge; it is %s" % (step["id"], step["verdict"]), "judge a step the run's summary lists under judge, or give only --cause for a failed step", fields = {"step": step["id"], "verdict": step["verdict"]})
     if verdict != None:
         for check in step["checks"]:
             if check.get("judge"):

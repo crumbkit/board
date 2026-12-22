@@ -414,3 +414,121 @@ fn notes_name_the_cause_or_the_block(run: &Value) {
         "{run}"
     );
 }
+
+#[test]
+fn run_refuses_a_journey_that_uses_a_steps_record_reached_through_a_mount_and_runs_one_that_uses_its_own()
+ {
+    let journeys = Journeys::new();
+    let steps = format!(
+        "---\n$type: journeys/steps/v1\ntitle: Shared\nsurface: cli\n---\n\n## Steps\n\n{}",
+        console("1. Say", "$ echo hi", "")
+    );
+    let (repository, commit) = repository(&["journeys"], &[("journeys/app/steps/say.md", steps)]);
+    mount(&journeys.board, "repos/other.json", &repository, commit);
+    let path = journeys.journey(
+        "j",
+        "reads",
+        "use: /repos/other/journeys/app/steps/say.md\n",
+    );
+    let refusal = journeys.board.refusal(
+        "journeys.run",
+        &["--path", &path, "--out", &journeys.out("j")],
+    );
+    assert_eq!(refusal["code"], "journeys::run::mounted", "{refusal}");
+    journeys.steps("say", &json!({}), &console("1. Say", "$ echo hi", ""));
+    let own = journeys.journey("k", "reads", "use: /journeys/app/steps/say.md\n");
+    assert_eq!(
+        journeys.run(&own, &journeys.out("k"), &[])["verdict"],
+        "pass"
+    );
+}
+
+#[test]
+fn judge_refuses_a_verdict_for_a_step_with_no_expect_line_and_takes_one_that_has_one() {
+    let journeys = Journeys::new();
+    let steps = format!(
+        "{}{}",
+        console("1. Need", "$ echo {task}", ""),
+        console("2. Look", "$ echo hi", "- expect: It says hi.\n")
+    );
+    let path = journeys.journey("j", "reads", &steps);
+    let out = journeys.out("j");
+    journeys.run(&path, &out, &[]);
+    let refusal = journeys.board.refusal(
+        "journeys.judge",
+        &["--out", &out, "--step", "need", "--verdict", "pass"],
+    );
+    assert_eq!(refusal["code"], "journeys::judge::no_expect", "{refusal}");
+    assert_eq!(verdicts(&out)[0].1, "blocked");
+    let judged = journeys.board.call(
+        "journeys.judge",
+        &[
+            "--out",
+            &out,
+            "--step",
+            "look",
+            "--verdict",
+            "pass",
+            "--why",
+            "hi",
+        ],
+    );
+    assert_eq!(judged["steps"][1]["verdict"], "pass");
+}
+
+#[test]
+fn run_refuses_a_folder_another_journey_ran_into_and_merges_into_its_own() {
+    let journeys = Journeys::new();
+    let first = journeys.journey("a", "reads", &console("1. A", "$ true", ""));
+    let second = journeys.journey("b", "reads", &console("1. B", "$ true", ""));
+    let out = journeys.out("shared");
+    journeys.run(&first, &out, &[]);
+    let refusal = journeys
+        .board
+        .refusal("journeys.run", &["--path", &second, "--out", &out]);
+    assert_eq!(refusal["code"], "journeys::out::other_journey", "{refusal}");
+    assert_eq!(journeys.run(&first, &out, &[])["verdict"], "pass");
+}
+
+#[test]
+fn output_over_64_kib_is_cut_and_marked_truncated_and_shorter_output_is_not() {
+    let journeys = Journeys::new();
+    let steps = console(
+        "1. Much",
+        "$ head -c 70000 /dev/zero | tr '\\0' a\n$ echo little",
+        "",
+    );
+    let path = journeys.journey("j", "reads", &steps);
+    let out = journeys.out("j");
+    journeys.run(&path, &out, &[]);
+    let commands = &steps_file(&out)["steps"][0]["commands"];
+    assert_eq!(commands[0]["truncated"], true);
+    assert_eq!(commands[0]["stdout"].as_str().unwrap().len(), 65_536);
+    assert_eq!(commands[1]["truncated"], false);
+}
+
+#[test]
+fn a_step_is_blocked_when_bash_cannot_start_and_runs_when_it_can() {
+    let mut journeys = Journeys::new();
+    let path = journeys.journey("j", "reads", &console("1. A", "$ true", ""));
+    journeys.board.path = journeys
+        .runs
+        .path()
+        .join("no-programs")
+        .display()
+        .to_string();
+    let summary = journeys.run(&path, &journeys.out("j"), &[]);
+    assert_eq!(summary["steps"][0]["verdict"], "blocked", "{summary}");
+    assert!(
+        summary["steps"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("bash"),
+        "{summary}"
+    );
+    journeys.board.path = "/usr/bin:/bin".to_owned();
+    assert_eq!(
+        journeys.run(&path, &journeys.out("k"), &[])["verdict"],
+        "pass"
+    );
+}

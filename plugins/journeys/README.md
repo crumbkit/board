@@ -37,14 +37,16 @@ journey never holds its own result.
 
 `run` executes the shell commands a journey holds, as the person who calls
 it, with only the variables Board passes a program. It refuses a journey
-reached through a mount (`journeys::run::mounted`), since a mount brings
-data, never commands to run. It reads and writes files only in the folder
+reached through a mount, and one that uses a steps record reached through
+a mount (`journeys::run::mounted`), since a mount brings data, never
+commands to run. A step whose bash cannot start is blocked; one that passes
+its time limit fails. It reads and writes files only in the folder
 `--out` names, through `/bin/sh`. A step's commands stop at 600 seconds,
 and the whole call at an hour.
 
 ## Codes
 
 `journeys::journey::not_found`, `wrong_type` and `invalid`;
-`journeys::run::mounted`, `both` and `bad_var`; `journeys::judge::no_step`;
+`journeys::run::mounted`, `both` and `bad_var`; `journeys::judge::no_step` and `no_expect`;
 `journeys::record::unjudged` and `bad_version`; `journeys::out::not_run`,
-`unreadable` and `unwritable`.
+`other_journey`, `unreadable` and `unwritable`.

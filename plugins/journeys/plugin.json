@@ -857,7 +857,7 @@
       "program": "/bin/sh",
       "args": [
         "-c",
-        "if [ -f \"$1\" ]; then exec cat -- \"$1\"; else exit 3; fi",
+        "if [ -f \"$1\" ]; then exec /bin/cat -- \"$1\"; else exit 3; fi",
         "sh",
         {
           "name": "file",
@@ -870,7 +870,7 @@
       "program": "/bin/sh",
       "args": [
         "-c",
-        "mkdir -p -- \"${1%/*}\" && exec cat > \"$1\"",
+        "/bin/mkdir -p -- \"${1%/*}\" && exec /bin/cat > \"$1\"",
         "sh",
         {
           "name": "file",
