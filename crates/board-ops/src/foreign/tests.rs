@@ -527,3 +527,70 @@ fn a_ref_whose_uri_names_this_board_by_its_origin_in_any_case_is_read_here_besid
     let other = foreign.read(&record("board://acme/other-board/projects/p", blob));
     assert_eq!(other.state, TargetState::Unreachable);
 }
+
+#[test]
+fn add_from_a_mount_to_another_mount_point_keeps_the_pointers_blob_and_reads_same() {
+    let Boards {
+        board,
+        library: _library,
+    } = with_id();
+    let (shelf, commit) = library(r#"{"$type": "board/config/v1"}"#);
+    board.write("shelf.json", Item::File(&mount_of(&shelf.path(), commit)));
+    let opened = open(&board);
+    let located = opened.locate(&path("/shelf")).unwrap();
+    let board_model::Object::Blob(pointer) = located.pointers.last().unwrap().object else {
+        panic!("the mount's pointer is a file");
+    };
+    let known = KnownBoards::default();
+    let added = (opened.foreign(Some(&known), None))
+        .add(&path("/shelf"), &path("/vendor/tasks/t"), time(SEEN))
+        .unwrap();
+    let uri = format!("board://~{ID}/shelf");
+    assert_eq!(
+        added.planned.path,
+        foreign_path(&uri.parse().unwrap()).unwrap()
+    );
+    let written = added.planned.write.unwrap();
+    assert_eq!(written.blob(), pointer, "the ref keeps the pointer's blob");
+    let at = path("/vendor").beneath(&added.planned.path).unwrap();
+    let here = Some(path("/shelf"));
+    assert_eq!(state(&board, &at), (TargetState::Same, here.clone()));
+    commit_in(
+        &shelf,
+        &[(
+            "projects/q.json",
+            r#"{"$type": "lr/project/v1", "title": "on"}"#,
+        )],
+    );
+    (open(&board).mount_update(&path("/shelf"), Duration::from_secs(5))).unwrap();
+    assert_eq!(state(&board, &at), (TargetState::Changed, here));
+}
+
+#[test]
+fn add_refuses_a_folder_inside_a_mount_with_a_hint_that_names_the_mount() {
+    let Boards {
+        board,
+        library: _library,
+    } = with_id();
+    let opened = open(&board);
+    let known = KnownBoards::default();
+    let refused = |target: &str| {
+        (opened.foreign(Some(&known), None))
+            .plan(&path(target), &path("/tasks/t"), time(SEEN))
+            .unwrap_err()
+    };
+    let inside = refused("/vendor/projects");
+    assert_eq!(inside.code(), Code::ForeignFolder);
+    assert!(
+        inside.to_string().contains("or a mounted repository"),
+        "{inside}"
+    );
+    let hint = inside.refusal().hint.unwrap();
+    assert!(hint.contains("or the repository /vendor"), "{hint}");
+    assert!(hint.contains("`board ls /vendor/projects`"), "{hint}");
+    let outside = refused("/notes");
+    assert_eq!(outside.code(), Code::ForeignFolder);
+    let hint = outside.refusal().hint.unwrap();
+    assert!(!hint.contains("or the repository"), "{hint}");
+    assert!(planned(&opened, "/vendor", "/tasks/t").is_ok());
+}

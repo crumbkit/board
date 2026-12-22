@@ -658,7 +658,7 @@ fn generic(code: Code) -> &'static str {
             "name a record or a file that is there; `board ls` lists a folder, and paths leave out `.json`"
         }
         Code::ForeignFolder => {
-            "name a record or a file inside the folder; a foreign ref's target is a file, whose blob it keeps"
+            "name a record or a file inside the folder, or a mounted repository such as /repos/<name>; `board ls` lists a folder"
         }
         Code::ForeignUnnamedBoard => {
             "give the board's repository an origin remote with `git remote add origin <url>`, so a URI can name the board"

@@ -268,7 +268,7 @@ board chek --json
 
 board foreign add /projects --into /vendor/tasks/t --json
   exits 1
-  board::foreign::folder: the target /projects is a folder, which has no blob for a foreign ref to keep
+  board::foreign::folder: the target /projects is a folder; a foreign ref's target is a record, a file or a mounted repository such as /repos/<name>
 
 board foreign add /projects/p --into /vendor/tasks/t --json
   exits 1
