@@ -76,6 +76,7 @@ reserved schema: board::schema::invalid is in the namespace Board reserves, boar
 #[test]
 fn what_the_index_stores_of_a_judged_blob_changes_only_with_its_format() {
     let with_no_run = MANIFEST.replace(r#""run": ["./run"], "#, "");
+    assert_ne!(with_no_run, MANIFEST);
     let samples = [
         (
             "config",
