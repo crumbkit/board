@@ -26,6 +26,22 @@
   size limit still apply, and `.board/` and paths through a mount are
   refused. A board can refuse `--as-is` with a `refuse` entry for
   `board::put::unchecked`.
+||||||| parent of c60eeda78 (Board deletes a superseded decision set when it keeps the new one, and prunes in limited steps)
+- Board deletes a mount's or the working tree's old decision when it keeps
+  a new one. Each mount move and each upgrade used to leave the old set of
+  decided rows in the index until a prune, and one mount of the owner's
+  board had 16 of them. A run that keeps a new set now deletes every older
+  set for the same mount or working tree except the one written just
+  before, in the same transaction. Two are kept because `--checkout` runs
+  and plain runs read a mount at different commits, and an old and a new
+  build alternate during an upgrade. Agents' SQL sees a new `sets` table.
+- No command runs a whole prune any more. A prune used to run inside
+  whichever writing command found the index doubled in size, and a forced
+  prune of the owner's index took 35 s. Now each writing run takes one
+  limited step of a prune under way, and the next writing run carries on
+  from where it stopped. On a copy of the owner's index a step took a
+  median of 148 ms. The index format is 42, so each board builds its index
+  again once, and the first command after the upgrade is slow.
 - The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
   decision only on a board that mounts its repository. The session's board
   takes it when it mounts the repository. Otherwise the mod reads the boards

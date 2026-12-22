@@ -5,6 +5,7 @@ use board_tree::{Entry, Status, TreeRow, TreeRows};
 use rusqlite::OptionalExtension as _;
 
 use super::*;
+use crate::prune::Limits;
 
 const TREE_MODE: u32 = 0o40_000;
 const FILE_MODE: u32 = 0o100_644;
@@ -261,21 +262,186 @@ fn state(index: &Index, key: &str) -> Option<String> {
 
 fn prune_if_doubled(index: Index) -> (Index, usize) {
     let writer = index.write().unwrap();
-    let pruned = writer.prune_if_doubled().unwrap();
+    let pruned = writer.prune_step().unwrap();
     (writer.decide(Vec::new()).unwrap().index, pruned)
 }
 
+/// The prunes `index` has counted.
+fn prunes_counted(index: &Index) -> i64 {
+    index
+        .connection
+        .query_row(crate::schema::PRUNES, [], |row| row.get(0))
+        .unwrap()
+}
+
+/// Runs one prune step within `limits` in a writer of its own, and returns
+/// the index and the rows the step deleted.
+fn step(index: Index, limits: &Limits) -> (Index, usize) {
+    let writer = index.write().unwrap();
+    let deleted = writer.prune_step_within(limits).unwrap();
+    (writer.decide(Vec::new()).unwrap().index, deleted)
+}
+
+/// Runs prune steps within `limits`, each in a writer of its own, until the
+/// prune under way ends. Returns the index, the rows the steps deleted and
+/// how many steps ran.
+fn stepped(mut index: Index, limits: &Limits) -> (Index, usize, usize) {
+    let (mut deleted, mut steps) = (0, 0);
+    while state(&index, "prune_step").is_some() {
+        let (next, rows) = step(index, limits);
+        index = next;
+        deleted += rows;
+        steps += 1;
+        assert!(steps < 10_000, "the prune ends");
+    }
+    (index, deleted, steps)
+}
+
+/// Limits of one row, page and merge step, so each step stops early.
+const ONE: Limits = Limits {
+    rows: 1,
+    pages: 1,
+    merge: 1,
+};
+
+/// `index` with a prune begun, as a writer that finds it doubled begins one.
+fn begun(index: Index) -> Index {
+    pruned_at(&index, 1);
+    let writer = index.write().unwrap();
+    writer.begin_prune().unwrap();
+    writer.decide(Vec::new()).unwrap().index
+}
+
 #[test]
-fn a_writer_prunes_once_the_index_has_doubled_since_the_last_prune() {
+fn a_prune_run_in_steps_of_one_row_deletes_what_one_whole_prune_deletes() {
     let (index, unreachable) = filled_with(memory(), true);
+    let (reached, _) = filled_with(memory(), false);
+    let (index, deleted, steps) = stepped(begun(index), &ONE);
+    assert_eq!(deleted, unreachable);
+    assert_eq!(counts(&index), counts(&reached));
+    assert_eq!(found(&index, "bodies_fts", "\"kettle\""), Vec::<i64>::new());
+    assert_eq!(matched(&index, "\"lantern\""), Vec::<i64>::new());
+    assert!(steps > unreachable, "{steps} steps");
+}
+
+#[test]
+fn a_prune_step_stops_at_its_limit_and_the_next_writing_run_continues_from_there() {
+    let (index, _) = filled_with(memory(), true);
+    let writer = index.write().unwrap();
+    for gone in 20..30 {
+        writer
+            .put_blob(blob(gone), &Reading::untyped(Role::Json), &record())
+            .unwrap();
+    }
+    let index = begun(writer.decide(Vec::new()).unwrap().index);
+    let two = Limits { rows: 2, ..ONE };
+    let mut index = index;
+    let mut seen = Vec::new();
+    while state(&index, "prune_step").is_some() {
+        let before = (state(&index, "prune_step"), state(&index, "prune_at"));
+        let (next, deleted) = step(index, &two);
+        index = next;
+        // At most the limit, and the rest of the last unit it reached with
+        // that unit's links: blob 5 is read two ways, and as Markdown it
+        // has two links.
+        assert!(deleted <= 5, "{deleted} rows");
+        let after = (state(&index, "prune_step"), state(&index, "prune_at"));
+        assert_ne!(before, after, "each step moves the prune on");
+        seen.push(after);
+    }
+    let blobs: i64 = index
+        .connection
+        .query_row("SELECT count(*) FROM main.blobs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(blobs, 4, "the reached blobs, one of them read two ways");
+    assert!(seen.len() > 6, "the blobs alone took several steps");
+}
+
+#[test]
+fn a_rolled_back_prune_step_runs_again_in_the_next_writing_run() {
+    let (index, unreachable) = filled_with(memory(), true);
+    let mut index = begun(index);
+    // Steps until one would delete rows, and rolls that one back.
+    let rows = loop {
+        let before = (state(&index, "prune_step"), state(&index, "prune_at"));
+        let rows = counts(&index);
+        let writer = index.write().unwrap();
+        if writer.prune_step_within(&ONE).unwrap() == 0 {
+            index = writer.decide(Vec::new()).unwrap().index;
+            continue;
+        }
+        index = writer.rollback().unwrap();
+        let after = (state(&index, "prune_step"), state(&index, "prune_at"));
+        assert_eq!(after, before, "the rollback undid the step's state");
+        assert_eq!(counts(&index), rows, "and its deletes");
+        break rows;
+    };
+    let (index, deleted) = step(index, &ONE);
+    assert!(deleted > 0, "the same step runs again");
+    assert_ne!(counts(&index), rows);
+    let (_, rest, _) = stepped(index, &ONE);
+    assert_eq!(deleted + rest, unreachable);
+}
+
+#[test]
+fn a_fact_written_between_two_prune_steps_survives_the_prune() {
+    let (index, _) = filled_with(memory(), true);
+    // The first step reads what the sources and working tree reach.
+    let (index, _) = step(begun(index), &ONE);
+    let writer = index.write().unwrap();
+    let files = [4, 30].map(|byte| Entry {
+        path: format!("w{byte}.json"),
+        logical: None,
+        blob: Some(blob(byte)),
+        status: Status::Ok,
+        stat: None,
+        size: None,
+        link: None,
+    });
+    let worktree = writer.worktree().unwrap();
+    writer.sync_worktree(worktree, &files).unwrap();
+    writer
+        .put_blob(blob(30), &Reading::untyped(Role::Json), &record())
+        .unwrap();
+    let index = writer.decide(Vec::new()).unwrap().index;
+    let (index, _, _) = stepped(index, &ONE);
+    let kept: i64 = index
+        .connection
+        .query_row(
+            "SELECT count(*) FROM main.blobs WHERE blob = ?1",
+            [blob(30).to_string()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 1);
+}
+
+#[test]
+fn a_writer_with_no_prune_under_way_and_an_index_short_of_double_takes_no_step() {
+    let (index, _) = filled_with(memory(), true);
+    pruned_at(&index, pages(&index));
+    let (index, pruned) = prune_if_doubled(index);
+    assert_eq!(pruned, 0);
+    assert_eq!(state(&index, "prune_step"), None);
+}
+
+#[test]
+fn a_writer_starts_a_prune_once_the_index_has_doubled_and_its_steps_finish_it() {
+    let (index, unreachable) = filled_with(memory(), true);
+    let (reached, _) = filled_with(memory(), false);
     pruned_at(&index, pages(&index) / 2);
     let (index, pruned) = prune_if_doubled(index);
-    assert_eq!(pruned, unreachable);
-    assert_eq!(state(&index, "prunes").as_deref(), Some("1"));
+    assert!(pruned <= unreachable);
+    assert!(state(&index, "prune_step").is_some(), "a prune has begun");
+    let (index, rest, _) = stepped(index, &Limits::STEP);
+    assert_eq!(pruned + rest, unreachable);
+    assert_eq!(counts(&index), counts(&reached));
+    assert!(prunes_counted(&index) >= 1);
     assert_eq!(
         state(&index, "pruned_pages"),
         Some(pages(&index).to_string())
     );
+    assert_eq!(state(&index, "prune_at"), None);
 }
 
 #[test]
@@ -355,18 +521,11 @@ fn a_prune_that_deletes_few_body_bytes_leaves_bodies_fts_unmerged_and_counts_the
 /// compares the unmerged bytes against.
 fn pages_after_the_prunes_deletes() -> i64 {
     let (index, _) = filled_with(memory(), true);
-    let writer = index.write().unwrap();
-    writer
-        .connection()
-        .execute_batch(crate::schema::KEPT)
-        .unwrap();
-    for statement in crate::schema::PRUNE {
-        writer.connection().execute(statement, []).unwrap();
+    let mut index = begun(index);
+    while state(&index, "prune_step").as_deref() != Some("merge") {
+        index = step(index, &Limits::WHOLE).0;
     }
-    writer
-        .connection()
-        .query_row("PRAGMA page_count", [], |row| row.get(0))
-        .unwrap()
+    pages(&index)
 }
 
 /// Fills an index whose earlier prunes left `earlier` bytes of deleted
@@ -506,4 +665,85 @@ fn a_new_index_vacuums_incrementally() {
         .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
         .unwrap();
     assert_eq!(mode, 2, "incremental");
+}
+
+/// The objects `temp.kept` holds.
+fn kept_objects(writer: &Writer) -> std::collections::BTreeSet<String> {
+    writer
+        .connection()
+        .prepare("SELECT object FROM temp.kept")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// The ids a fact step's deletes test against `temp.kept` for the units
+/// `first` to `last` of `table`: each unit, and for validations and refs
+/// each row's schema too.
+fn tested(writer: &Writer, table: &str, unit: &str, first: &str, last: &str) -> Vec<String> {
+    let schema = if unit == "record" {
+        format!(" UNION SELECT schema FROM main.{table} WHERE record BETWEEN ?1 AND ?2")
+    } else {
+        String::new()
+    };
+    let sql = format!("SELECT {unit} FROM main.{table} WHERE {unit} BETWEEN ?1 AND ?2{schema}");
+    writer
+        .connection()
+        .prepare(&sql)
+        .unwrap()
+        .query_map([first, last], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn each_window_s_range_keeps_what_the_whole_recompute_keeps_of_the_ids_its_deletes_test() {
+    let (index, _) = filled_with(memory(), true);
+    let writer = index.write().unwrap();
+    writer
+        .connection()
+        .execute_batch(crate::schema::KEPT)
+        .unwrap();
+    let whole = kept_objects(&writer);
+    let mut windows = 0;
+    for group in crate::schema::GROUPS
+        .iter()
+        .filter(|group| !group.kept.is_empty())
+    {
+        let table = group.name;
+        let unit = if table == "trees" {
+            "tree"
+        } else if matches!(table, "validations" | "refs") {
+            "record"
+        } else {
+            "blob"
+        };
+        let sql = format!("SELECT DISTINCT {unit} FROM main.{table} ORDER BY {unit}");
+        let units: Vec<String> = writer
+            .connection()
+            .prepare(&sql)
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for (at, first) in units.iter().enumerate() {
+            for last in &units[at..] {
+                writer.keep_range(group, first, last).unwrap();
+                let range = kept_objects(&writer);
+                for id in tested(&writer, table, unit, first, last) {
+                    assert_eq!(
+                        range.contains(&id),
+                        whole.contains(&id),
+                        "{table} from {first} to {last}: {id}"
+                    );
+                }
+                windows += 1;
+            }
+        }
+    }
+    assert!(windows > 20, "{windows} windows");
 }

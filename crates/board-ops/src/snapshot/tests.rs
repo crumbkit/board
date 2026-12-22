@@ -534,15 +534,62 @@ fn replaced_by(replacement: &str) -> (usize, i64, i64) {
     )
 }
 
+/// The value of `key` in the index's `state`, as `view` reads it.
+fn state(view: &View, key: &str) -> Option<String> {
+    let sql = format!("SELECT value FROM main.state WHERE key = '{key}'");
+    let rows = view
+        .query(&sql, 1, None, crate::query::TYPED_QUERY_TIME)
+        .unwrap();
+    rows.rows
+        .first()
+        .map(|row| row[0].as_str().unwrap().to_owned())
+}
+
 #[test]
-fn a_snapshot_that_writes_once_the_index_has_doubled_prunes_what_the_tree_left() {
-    let (deleted, prunes, extra) = replaced_by(&large_task('b', 800_000));
-    // The first task's blob, body and validation. The working tree's slot
-    // replaced its changed row in place, so no decision row is left over.
-    assert_eq!(deleted, 3);
-    // The prune, and the slot's rewrite, which counts as one.
-    assert_eq!(prunes, 2);
-    assert_eq!(extra, 0);
+fn a_snapshot_that_writes_once_the_index_has_doubled_begins_a_prune_that_later_writing_runs_finish()
+{
+    let scenario = board();
+    scenario.write("tasks/a.json", Item::File(&large_task('a', 200_000)));
+    let cache = tempfile::tempdir().unwrap();
+    let root = open(&scenario).repository().path().to_path_buf();
+    let warm = || Index::open(Some(cache.path()), &root).unwrap();
+    drop(filled(&open(&scenario), warm()));
+    scenario.write("tasks/a.json", Item::File(&large_task('b', 800_000)));
+    let second = filled(&open(&scenario), warm());
+    assert!(
+        state(&second.view, "prune_step").is_some(),
+        "a prune has begun"
+    );
+    let first_step = second.report.work.pruned;
+    assert!(first_step > 0, "the first step deletes rows");
+    drop(second);
+    // Each later run writes, so each takes the next step.
+    let (mut deleted, mut runs) = (first_step, 1);
+    let view = loop {
+        let task = format!(r#"{{"$type": "lr/task/v1", "title": "{runs}"}}"#);
+        scenario.write("tasks/c.json", Item::File(&task));
+        let run = filled(&open(&scenario), warm());
+        assert!(run.report.work.wrote);
+        deleted += run.report.work.pruned;
+        runs += 1;
+        assert!(runs < 40, "the prune ends");
+        if state(&run.view, "prune_step").is_none() {
+            break run.view;
+        }
+    };
+    assert!(runs > 2, "the prune took {runs} writing runs");
+    // The first task's blob, body and validation at least.
+    assert!(deleted >= 3, "{deleted} rows");
+    let first_task = view
+        .query(
+            "SELECT count(*) FROM main.bodies WHERE instr(body, 'aaaaaaaaaa') > 0",
+            1,
+            None,
+            crate::query::TYPED_QUERY_TIME,
+        )
+        .unwrap();
+    assert_eq!(first_task.rows[0][0].as_i64(), Some(0), "its body is gone");
+    assert!(prunes(&view) >= 2, "the steps and the slot's rewrite count");
 }
 
 #[test]

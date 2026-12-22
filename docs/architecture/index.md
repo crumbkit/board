@@ -85,10 +85,11 @@ schema that changed. `check`, `refs`, `query` and `ls` use the index; `get`
 resolves directly.
 
 Once the index has doubled in pages since its last prune or first refresh, a
-refresh that writes also prunes: it deletes the fact rows that neither the
-working tree, `HEAD`'s tree nor a mounted commit reaches, and gives the freed
-pages back. A query another process prunes under runs again, at most
-three times. A plugin call takes at most one snapshot of each kind
+prune begins. It deletes the fact rows that neither the working tree,
+`HEAD`'s tree nor a mounted commit reaches, and gives the freed pages back,
+one limited step in each refresh that writes, so no command carries the
+whole of it ([performance/warm/index.md](performance/warm/index.md)). A
+query another process prunes under runs again, at most three times. A plugin call takes at most one snapshot of each kind
 (performance/budgets.md).
 
 ## Commands that read it
