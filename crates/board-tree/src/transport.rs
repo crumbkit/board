@@ -4,7 +4,9 @@
 
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::{Command, ExitStatus, Output};
+use std::process::{Command, ExitStatus, Output, Stdio};
+use std::sync::mpsc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crumbkit_process::{Capture, Escalation, Outcome, RunError, RunOptions, Signal, Status};
@@ -16,6 +18,14 @@ use crate::write::sync::SyncError;
 /// the wait for the board lock and covers every fetch, push and replay. The
 /// time a guarded sync's `before_push` takes is not counted.
 pub const GIT_DEADLINE: Duration = Duration::from_mins(1);
+
+/// How long a sync waits for `git maintenance run --auto --detach` to
+/// detach. Before it detaches, git only takes `objects/maintenance.lock`
+/// and checks which tasks are due, which took 10 to 40 ms on a clone with
+/// 19,000 refs. Five seconds leaves room for a loaded machine, and keeps a
+/// maintenance that hangs from holding the board lock for long. When it
+/// passes, Board stops waiting and kills nothing.
+pub const MAINTENANCE_WAIT: Duration = Duration::from_secs(5);
 
 /// How long git has to exit after SIGTERM, such as to remove its lock
 /// files, before Board kills its group.
@@ -66,6 +76,14 @@ pub struct Upstream {
     pub(crate) tracking: String,
 }
 
+/// Whether git's auto-maintenance runs after a fetch, as the repository's
+/// `maintenance.auto` says. It is on unless set to false.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Maintenance {
+    Auto,
+    Off,
+}
+
 /// How git reaches a remote over ssh, as `GIT_SSH_COMMAND` gives it: the
 /// owner's command with `-o BatchMode=yes` added, so ssh asks for no
 /// passphrase or host key. git runs in a process group of its own, where a
@@ -75,6 +93,14 @@ pub struct Upstream {
 pub(crate) struct Ssh(pub(crate) String);
 
 impl Repository {
+    /// Whether a fetch here starts git's auto-maintenance afterwards.
+    pub(crate) fn maintenance(&self) -> Maintenance {
+        match self.git().config_snapshot().boolean("maintenance.auto") {
+            Some(false) => Maintenance::Off,
+            _ => Maintenance::Auto,
+        }
+    }
+
     /// The ssh command git would run, as git chooses it: `GIT_SSH_COMMAND`
     /// or `core.sshCommand`, then `GIT_SSH`, then `ssh`, with `BatchMode`
     /// added unless `ssh.variant`, or the program's name, says it is not
@@ -119,17 +145,22 @@ pub(crate) enum Pushed {
 }
 
 /// Fetches `upstream`'s branch in `workdir` into its tracking ref, checking
-/// the objects it brings.
+/// the objects it brings, then starts git's auto-maintenance unless
+/// `maintenance` is off.
 pub(crate) fn fetch(
     workdir: &Path,
     upstream: &Upstream,
     ssh: &Ssh,
+    maintenance: Maintenance,
     deadline: Deadline,
 ) -> Result<(), SyncError> {
     let arguments = fetch_arguments(upstream);
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let output = run(workdir, &arguments, "fetch", upstream, ssh, deadline)?;
     if output.status.success() {
+        if maintenance == Maintenance::Auto {
+            maintain(workdir, MAINTENANCE_WAIT.min(deadline.left()));
+        }
         return Ok(());
     }
     Err(failed("fetch", upstream, &output))
@@ -138,13 +169,38 @@ pub(crate) fn fetch(
 /// git's arguments for [`fetch`]. The `+` lets the fetch move only the
 /// remote-tracking ref, which a rewritten remote moves backwards; the
 /// rewound refusal then puts it back.
+///
+/// `maintenance.auto=false` stops git starting its auto-maintenance inside
+/// the process group that [`run`] kills when git exits: that kill can catch
+/// the maintenance between taking `objects/maintenance.lock` and leaving
+/// the group, and the lock it leaves stops every later auto-maintenance.
+/// [`maintain`] starts it instead.
+///
+/// The `fetch.hideRefs` settings make git's check of the fetched objects
+/// stop only at branches and remote-tracking refs, the refs Board reads,
+/// instead of at every ref, such as the thousands under another tool's
+/// `refs/t3`. Fewer refs can only make the check walk further.
 fn fetch_arguments(upstream: &Upstream) -> Vec<String> {
     let refspec = format!("+refs/heads/{}:{}", upstream.branch, upstream.tracking);
-    ["-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain([upstream.remote.clone(), refspec])
-        .collect()
+    [
+        "-c",
+        "fetch.fsckObjects=true",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "fetch.hideRefs=refs",
+        "-c",
+        "fetch.hideRefs=!refs/heads",
+        "-c",
+        "fetch.hideRefs=!refs/remotes",
+        "fetch",
+        "--quiet",
+        "--",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain([upstream.remote.clone(), refspec])
+    .collect()
 }
 
 /// git's arguments for [`push`]: atomic, never forced.
@@ -290,6 +346,40 @@ fn run(
         stdout,
         stderr,
     })
+}
+
+/// Starts `git maintenance run --auto --detach` in `workdir`, as `git
+/// fetch` does when auto-maintenance is on, and waits up to `wait` for it
+/// to detach. It runs in Board's own process group, with no input or
+/// output, so nothing kills it: the maintenance leaves the group in its own
+/// time and removes its lock when it finishes. When `wait` passes first,
+/// Board stops waiting and lets it run; a thread reaps it when it exits.
+/// A maintenance that fails to start or fails is ignored: the next fetch
+/// starts it again.
+fn maintain(workdir: &Path, wait: Duration) {
+    let mut command = git();
+    command
+        .arg("-C")
+        .arg(workdir)
+        .args(["maintenance", "run", "--auto", "--detach"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let Ok(mut child) = command.spawn() else {
+        return;
+    };
+    let (exited, exit) = mpsc::channel();
+    let reaper = thread::Builder::new()
+        .name("board-maintenance".to_owned())
+        .spawn(move || {
+            // The receiver may be gone once the wait has passed.
+            let _ = exited.send(child.wait());
+        });
+    if reaper.is_ok() {
+        // Either answer ends the wait: the maintenance exited, or the wait
+        // passed and it runs on.
+        let _ = exit.recv_timeout(wait);
+    }
 }
 
 /// The command that starts git.

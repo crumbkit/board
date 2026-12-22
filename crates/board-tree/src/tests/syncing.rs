@@ -652,7 +652,14 @@ fn a_fetched_commit_head_lacks_is_integrated_within_the_window_and_one_it_holds_
     let repository = clone.open();
     let upstream = repository.upstream().unwrap();
     let deadline = Deadline::after(GIT_DEADLINE);
-    crate::transport::fetch(clone.workdir(), &upstream, &repository.ssh(), deadline).unwrap();
+    crate::transport::fetch(
+        clone.workdir(),
+        &upstream,
+        &repository.ssh(),
+        repository.maintenance(),
+        deadline,
+    )
+    .unwrap();
     let third = remote.commit(&[("a.json", "{}"), ("b.json", "[]"), ("c.json", "[]")]);
     let synced = unless_fetched(&clone, false, WITHIN);
     assert_eq!(
@@ -771,4 +778,32 @@ fn a_plain_sync_admits_a_staged_blob_that_is_the_remotes_new_one() {
         std::fs::read_to_string(clone.workdir().join("a.json")).unwrap(),
         "1"
     );
+}
+
+/// Board's fetch hides every ref but branches and remote-tracking refs from
+/// git's check of the fetched objects. A fetched commit whose parent the
+/// clone holds only under another namespace, as T3 Code's `refs/t3` holds
+/// commits, still passes the check: git walks on to a branch it can see.
+#[test]
+fn a_fetch_whose_history_joins_only_a_hidden_ref_still_succeeds() {
+    let remote = Scenario::new();
+    let first = remote.commit(&[("a.json", "{}")]);
+    let second = remote.commit(&[("a.json", "{}"), ("b.json", "[]")]);
+    let clone = Scenario::clone_of(&remote);
+    // The clone holds `second`, but only `refs/t3/hidden` names it.
+    clone
+        .write(".git/refs/heads/main", Item::File(&format!("{first}\n")))
+        .write(
+            ".git/refs/remotes/origin/main",
+            Item::File(&format!("{first}\n")),
+        )
+        .write(".git/refs/t3/hidden", Item::File(&format!("{second}\n")))
+        .write("b.json", Item::Deleted)
+        .track(first);
+    let third = remote.commit(&[("a.json", "{}"), ("b.json", "[]"), ("c.json", "[]")]);
+    let synced = clone
+        .open()
+        .sync(false, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap();
+    assert_eq!((synced.fetched, synced.new), (third, third), "{synced:?}");
 }

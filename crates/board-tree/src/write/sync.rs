@@ -188,12 +188,15 @@ impl Repository {
             None => OnConflict::Record,
         };
         let ssh = self.ssh();
+        let maintenance = self.maintenance();
         let mut summary: Option<Integrated> = None;
         let mut reason = String::new();
         let mut created = false;
         for attempts in 1..=ATTEMPTS {
             let previous = self.tracking_before(&upstream)?;
-            if let Err(failed) = transport::fetch(self.path(), &upstream, &ssh, deadline) {
+            if let Err(failed) =
+                transport::fetch(self.path(), &upstream, &ssh, maintenance, deadline)
+            {
                 let head = self.start_branch(&upstream, previous, push, &ssh, deadline, failed)?;
                 Self::push_held(guard.as_deref_mut(), &mut deadline, None, head)?;
                 match transport::push(self.path(), &upstream, &head.to_string(), &ssh, deadline)? {
@@ -205,7 +208,7 @@ impl Repository {
                         continue;
                     }
                 }
-                transport::fetch(self.path(), &upstream, &ssh, deadline)?;
+                transport::fetch(self.path(), &upstream, &ssh, maintenance, deadline)?;
             }
             let fetched = self.tracking(&upstream)?;
             let before = refuse::Before {
