@@ -17,8 +17,16 @@ use sha2::{Digest, Sha256};
 use crate::query::{Clock, Time};
 use crate::schema::{INDEX_VERSION, TABLES};
 
-/// The most bytes of the index file a connection maps into memory.
-const MMAP_BYTES: i64 = 1 << 30;
+/// The most bytes of the index file a connection maps into memory: 8 GiB,
+/// three times the largest index seen. `SQLite` maps only what the file
+/// holds, and lowers this to its compiled limit, which .cargo/config.toml
+/// raises to the same 8 GiB.
+const MMAP_BYTES: i64 = 1 << 33;
+
+/// The page cache of a connection, in KiB: 64 MiB. Pages read through the
+/// map skip it, so it fills only when the map falls short or a process
+/// writes.
+const CACHE_KIB: i64 = 65_536;
 
 /// How long to wait for another process's write before working in memory.
 pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
@@ -364,6 +372,8 @@ fn prepare(connection: &mut Connection, wait: Duration) -> Result<bool, Prepared
     // index costs no system call per page. On a board of 91,000 entries
     // this took about 0.15 s off a three-word `board search`.
     connection.pragma_update(None, "mmap_size", MMAP_BYTES)?;
+    // A negative size counts KiB rather than pages.
+    connection.pragma_update(None, "cache_size", -CACHE_KIB)?;
     if confirm(&connection.transaction()?)? {
         return Ok(false);
     }
