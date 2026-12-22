@@ -782,7 +782,7 @@ fn a_plain_sync_admits_a_staged_blob_that_is_the_remotes_new_one() {
 
 /// Board's fetch hides every ref but branches and remote-tracking refs from
 /// git's check of the fetched objects. A fetched commit whose parent the
-/// clone holds only under another namespace, as T3 Code's `refs/t3` holds
+/// clone holds only under another namespace, as another tool's `refs/t3` holds
 /// commits, still passes the check: git walks on to a branch it can see.
 #[test]
 fn a_fetch_whose_history_joins_only_a_hidden_ref_still_succeeds() {
