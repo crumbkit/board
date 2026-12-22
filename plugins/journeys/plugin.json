@@ -1,0 +1,883 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "journeys",
+  "version": "0.1.0",
+  "description": "User journeys an agent runs and checks. Use it to write, run or record journeys, see the journeys of an app as a tree, or find those a change affects; start with `board journeys tree --app <app>`.",
+  "metadata": {
+    "area": "quality"
+  },
+  "types": [
+    "journeys/journey/v1",
+    "journeys/steps/v1"
+  ],
+  "needs": [
+    "runs"
+  ],
+  "capabilities": [
+    {
+      "name": "tree",
+      "title": "Draw an app's journeys",
+      "description": "An app's journeys under /journeys/<app>: grouped by entry, then by each shared steps record they use, then by step headings two or more share, with each journey's newest result from /suites/journeys-<app>/runs. With `entries`, the app's entry points, it lists those no journey starts at or names in covers.commands; a command that has subcommands and the root command are left out.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app"
+        ],
+        "properties": {
+          "app": {
+            "description": "The app: the folder name under /journeys/.",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "entries": {
+            "description": "The app's entry points, such as every command path a crumbkit tool's `commands list` prints, or the routes of a web app.",
+            "type": "array",
+            "items": {
+              "description": "A command path or a route.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app",
+          "folder",
+          "journeys",
+          "tree",
+          "gaps",
+          "problems"
+        ],
+        "properties": {
+          "app": {
+            "description": "The app, as given.",
+            "type": "string"
+          },
+          "folder": {
+            "description": "/journeys/<app>.",
+            "type": "string"
+          },
+          "journeys": {
+            "description": "How many journeys the folder holds.",
+            "type": "integer"
+          },
+          "tree": {
+            "description": "One entry node for each distinct entry, sorted by name.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Node"
+            }
+          },
+          "gaps": {
+            "description": "The given entries no journey covers; null when no entries were given.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "problems": {
+            "description": "Each journey or use: line the tree could not read fully.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "message"
+              ],
+              "properties": {
+                "path": {
+                  "description": "The journey.",
+                  "type": "string"
+                },
+                "message": {
+                  "description": "What is wrong.",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "$defs": {
+          "Node": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "name",
+              "path",
+              "title",
+              "journeys",
+              "journey",
+              "children"
+            ],
+            "properties": {
+              "kind": {
+                "description": "entry: an entry point. steps: a shared steps record. step: a step heading two or more journeys share at this place. journey: a journey.",
+                "type": "string",
+                "enum": [
+                  "entry",
+                  "steps",
+                  "step",
+                  "journey"
+                ]
+              },
+              "name": {
+                "description": "The entry; a record's file name without .md; or a step heading's slug.",
+                "type": "string"
+              },
+              "path": {
+                "description": "The board path of a steps record or a journey; null for an entry or a step.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "description": "A record's title, or a step's heading; null for an entry.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "journeys": {
+                "description": "How many journeys are at or below this node.",
+                "type": "integer"
+              },
+              "journey": {
+                "description": "On a journey node, its surface, how much it changes and its last result; null elsewhere.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "required": [
+                  "surface",
+                  "changes",
+                  "last"
+                ],
+                "properties": {
+                  "surface": {
+                    "description": "cli, web or api.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "changes": {
+                    "description": "reads, writes or destroys.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "last": {
+                    "description": "The newest result for the journey in its app's suite, or null when it never ran.",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "run",
+                      "outcome",
+                      "finished",
+                      "note",
+                      "evidence"
+                    ],
+                    "properties": {
+                      "run": {
+                        "description": "The run record's path.",
+                        "type": "string"
+                      },
+                      "outcome": {
+                        "description": "pass, fail or skipped; a blocked journey is skipped with a note that starts `blocked:`.",
+                        "type": "string"
+                      },
+                      "finished": {
+                        "description": "When the run finished, in RFC 3339.",
+                        "type": "string"
+                      },
+                      "note": {
+                        "description": "The result's note; null when it has none.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "evidence": {
+                        "description": "The path of the journey's steps.json evidence; null when there is none.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "children": {
+                "description": "Sorted by kind (steps, step, journey), then name.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Node"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "check",
+      "title": "Check a journey",
+      "description": "A journey's steps after each `use:` line is expanded, and every problem: a malformed json, keep or see line, a `use:` line that names no steps record or misses a parameter, and a reference in the frontmatter that does not resolve.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "description": "The journey, such as /journeys/app/find-a-record.md.",
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "steps",
+          "problems"
+        ],
+        "properties": {
+          "path": {
+            "description": "The journey.",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Each step with its id, heading, the steps record it came from and the kinds of line it holds.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "title",
+                "from",
+                "lines"
+              ],
+              "properties": {
+                "id": {
+                  "description": "The step's id.",
+                  "type": "string"
+                },
+                "title": {
+                  "description": "The step's heading.",
+                  "type": "string"
+                },
+                "from": {
+                  "description": "The steps record it came from; null for the journey's own step.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lines": {
+                  "description": "The kinds of line the step holds: console, json, keep, see, expect, shot.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "problems": {
+            "description": "Each problem; empty when the journey is sound.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "affected",
+      "title": "Find the journeys a change affects",
+      "description": "The journeys a change could affect: those whose covers.files names a changed path, whose covers.paths holds one, that use a changed steps record, or that changed themselves; and the changed paths no journey covers.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "paths"
+        ],
+        "properties": {
+          "paths": {
+            "description": "The changed paths, as board paths through each repository's mount, such as /repos/app/src/main.rs.",
+            "type": "array",
+            "items": {
+              "description": "One changed path.",
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            }
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "journeys",
+          "uncovered"
+        ],
+        "properties": {
+          "journeys": {
+            "description": "Each affected journey with why.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "reasons"
+              ],
+              "properties": {
+                "path": {
+                  "description": "The journey.",
+                  "type": "string"
+                },
+                "reasons": {
+                  "description": "Why it is affected.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "uncovered": {
+            "description": "The changed paths no journey covers.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "run",
+      "title": "Run a journey's commands and checks",
+      "description": "Runs one journey: each console block in bash, one bash per step, and decides each exit status, output pattern, json, keep, see and shot line, leaving expect lines for `judge`. It writes <out>/steps.json, and reads <out>/<step>.yml (the page's accessibility snapshot) for see lines and <out>/<name>.png for shot lines, which the agent saves while it drives a browser. After a failed step, a reads journey goes on and a writes or destroys journey skips the rest and runs After. Running again into the same folder merges, so a web journey runs `--parts before`, then the agent drives the browser, then `--parts steps --parts after`. It runs the shell commands the journey holds, and refuses a journey reached through a mount.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "out"
+        ],
+        "properties": {
+          "path": {
+            "description": "The journey.",
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/.*\\.md$"
+          },
+          "out": {
+            "description": "The absolute folder for steps.json, snapshots and screenshots, made when missing.",
+            "type": "string",
+            "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$"
+          },
+          "var": {
+            "description": "A value for a `{name}` the journey uses, as name=value, such as workspace=w1. `{run}` (a short unique id) and `{board}` (the board's root) are bound already.",
+            "type": "array",
+            "items": {
+              "description": "name=value.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?=.*$"
+            }
+          },
+          "parts": {
+            "description": "Which parts to run: before, steps and after; all three when left out.",
+            "type": "array",
+            "items": {
+              "description": "One part.",
+              "type": "string",
+              "enum": [
+                "before",
+                "steps",
+                "after"
+              ]
+            }
+          },
+          "continue": {
+            "description": "Run every step after a failure, even in a writes journey.",
+            "type": "boolean"
+          },
+          "stop": {
+            "description": "Skip the steps after a failure, even in a reads journey.",
+            "type": "boolean"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "journey",
+          "verdict",
+          "file",
+          "steps"
+        ],
+        "properties": {
+          "journey": {
+            "description": "The journey's path.",
+            "type": "string"
+          },
+          "verdict": {
+            "description": "The journey's verdict: fail when a step failed, else blocked, else unjudged, else pass.",
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "blocked",
+              "unjudged",
+              "skipped"
+            ]
+          },
+          "file": {
+            "description": "The steps.json the run wrote.",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Each step that ran or was skipped, in order.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "verdict",
+                "from",
+                "reason",
+                "cause",
+                "failed",
+                "judge"
+              ],
+              "properties": {
+                "id": {
+                  "description": "The step's id: its heading as a slug.",
+                  "type": "string"
+                },
+                "verdict": {
+                  "description": "pass, fail, blocked (a need or a snapshot is missing), unjudged (an expect line waits for the agent) or skipped.",
+                  "type": "string",
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "blocked",
+                    "unjudged",
+                    "skipped"
+                  ]
+                },
+                "from": {
+                  "description": "The steps record the step came from through a `use:` line; null for the journey's own step.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "description": "Why the step is blocked or skipped; null otherwise.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "cause": {
+                  "description": "The cause the agent judged for a failure: product, journey or environment; null when none is judged.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "failed": {
+                  "description": "Each line that failed.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "judge": {
+                  "description": "Each expect line that waits for the agent's judgement.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "timeout": 3600,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "judge",
+      "title": "Record the agent's verdict on a step",
+      "description": "Records the agent's verdict on a step's expect lines, with the evidence that shows it, and the cause of a failure, in <out>/steps.json.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "out",
+          "step"
+        ],
+        "properties": {
+          "out": {
+            "description": "The folder `run` wrote.",
+            "type": "string",
+            "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$"
+          },
+          "step": {
+            "description": "The step's id.",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "verdict": {
+            "description": "pass when every expect line of the step holds, else fail.",
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "why": {
+            "description": "The evidence that shows the verdict, such as which output or screenshot.",
+            "type": "string",
+            "x-board-prose": true
+          },
+          "cause": {
+            "description": "Whose fault a failure is.",
+            "type": "string",
+            "enum": [
+              "product",
+              "journey",
+              "environment"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "journey",
+          "verdict",
+          "file",
+          "steps"
+        ],
+        "properties": {
+          "journey": {
+            "description": "The journey's path.",
+            "type": "string"
+          },
+          "verdict": {
+            "description": "The journey's verdict: fail when a step failed, else blocked, else unjudged, else pass.",
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "blocked",
+              "unjudged",
+              "skipped"
+            ]
+          },
+          "file": {
+            "description": "The steps.json the run wrote.",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Each step that ran or was skipped, in order.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "verdict",
+                "from",
+                "reason",
+                "cause",
+                "failed",
+                "judge"
+              ],
+              "properties": {
+                "id": {
+                  "description": "The step's id: its heading as a slug.",
+                  "type": "string"
+                },
+                "verdict": {
+                  "description": "pass, fail, blocked (a need or a snapshot is missing), unjudged (an expect line waits for the agent) or skipped.",
+                  "type": "string",
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "blocked",
+                    "unjudged",
+                    "skipped"
+                  ]
+                },
+                "from": {
+                  "description": "The steps record the step came from through a `use:` line; null for the journey's own step.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "description": "Why the step is blocked or skipped; null otherwise.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "cause": {
+                  "description": "The cause the agent judged for a failure: product, journey or environment; null when none is judged.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "failed": {
+                  "description": "Each line that failed.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "judge": {
+                  "description": "Each expect line that waits for the agent's judgement.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "record",
+      "title": "Turn journey runs into a suite run",
+      "description": "Reads each <out>/steps.json and gives the lines of one `board put --batch`: each journey's steps.json as evidence under /suites/<suite>/evidence/<run>/<journey>/ (steps.json, and each command's stdout and stderr as its own file), and one runs/run/v1 at /suites/<suite>/runs/<run>. It writes nothing; pipe `.lines[]` to `board put --batch` once the text has passed your own checks, and put each of `shots` with its own `board put`. Refused while an expect line waits for `judge`.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outs",
+          "suite"
+        ],
+        "properties": {
+          "outs": {
+            "description": "The folders `run` wrote, one per journey.",
+            "type": "array",
+            "items": {
+              "description": "One folder.",
+              "type": "string",
+              "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$"
+            },
+            "minItems": 1
+          },
+          "suite": {
+            "description": "The app's suite, such as /suites/journeys-app.",
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "run": {
+            "description": "The run's id; a time and a short random part when left out, such as 20261222T0304Z-1a2b.",
+            "type": "string",
+            "pattern": "^[0-9A-Za-z][0-9A-Za-z_-]*$"
+          },
+          "session": {
+            "description": "The session that ran the journeys.",
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$"
+          },
+          "version": {
+            "description": "The version of each tool or checkout the run used, as name=value.",
+            "type": "array",
+            "items": {
+              "description": "name=value.",
+              "type": "string",
+              "pattern": "^[^=]+=.+$"
+            }
+          },
+          "setup": {
+            "description": "The environment the journeys ran in.",
+            "type": "string",
+            "x-board-prose": true
+          },
+          "full": {
+            "description": "The run covered every journey of the app; targeted when left out.",
+            "type": "boolean"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run",
+          "summary",
+          "lines",
+          "shots"
+        ],
+        "properties": {
+          "run": {
+            "description": "The run record's path.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Counts of passed, failed and blocked or skipped journeys.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The lines for `board put --batch`, in order: evidence, then the run.",
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "shots": {
+            "description": "Each screenshot of a failed step, with the path to put it at.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file",
+                "path"
+              ],
+              "properties": {
+                "file": {
+                  "description": "The screenshot on this machine.",
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where to put it in the board.",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "programs": {
+    "bash": {
+      "program": "bash",
+      "args": [
+        "--noprofile",
+        "--norc",
+        "-s"
+      ],
+      "timeout": 600
+    },
+    "exists": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "test -f \"$1\"",
+        "sh",
+        {
+          "name": "file",
+          "kind": "path"
+        }
+      ],
+      "timeout": 10
+    },
+    "read": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "if [ -f \"$1\" ]; then exec /bin/cat -- \"$1\"; else exit 3; fi",
+        "sh",
+        {
+          "name": "file",
+          "kind": "path"
+        }
+      ],
+      "timeout": 10
+    },
+    "write": {
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "/bin/mkdir -p -- \"${1%/*}\" && exec /bin/cat > \"$1\"",
+        "sh",
+        {
+          "name": "file",
+          "kind": "path"
+        }
+      ],
+      "timeout": 10
+    }
+  }
+}

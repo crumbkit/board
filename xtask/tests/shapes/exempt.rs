@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 137] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 144] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -60,6 +60,13 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 137] = [
     ("github/pull/v1", "/owner", Local, "a GitHub repository owner is the github plugin's own identifier"),
     ("github/pull/v1", "/repo", Local, "a GitHub repository name is the github plugin's own identifier"),
     ("github/pull/v1", "/url", UntilAdopted, "Url, when that shape lands"),
+    ("journeys/journey/v1", "/covers/commands/-", Local, "a command path of a command-line tool, as its command list prints it, which only journeys match"),
+    ("journeys/journey/v1", "/covers/endpoints/-", Local, "an HTTP method and an OpenAPI path template, which only journeys match"),
+    ("journeys/journey/v1", "/entry", Local, "a command path or a web route where a journey starts, which only the journeys tree groups by"),
+    ("journeys/journey/v1", "/needs/tools/-", Local, "a program name with an optional lowest version, which only a journey's run checks"),
+    ("journeys/journey/v1", "/needs/units/-", Local, "a service name as the journey's environment names it, which only a journey's run checks"),
+    ("journeys/steps/v1", "/covers/commands/-", Local, "a command path of a command-line tool, as its command list prints it, which only journeys match"),
+    ("journeys/steps/v1", "/covers/endpoints/-", Local, "an HTTP method and an OpenAPI path template, which only journeys match"),
     ("notes/repo/v1", "/covers/-", UntilAdopted, "RemotePattern (audit row 43)"),
     ("lint/lint/v1", "/input/{key}", Local, "a lint's input is any JSON the capability `call` names takes, which that capability's own input schema checks"),
     ("plans/answer/v1", "/answered", UntilAdopted, "Timestamp (audit row 38)"),
@@ -163,7 +170,7 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 137] = [
 /// field's pointer in an input. Each entry must still be broken, so a fix
 /// removes its entry.
 #[rustfmt::skip]
-pub(super) const INPUTS: [(&str, &str, Kind, &str); 48] = [
+pub(super) const INPUTS: [(&str, &str, Kind, &str); 52] = [
     ("artifacts.import", "/listing/artifacts/-/updatedAt", Local, "a time as the Artifact tool's listing gives it, which need not end in Z"),
     ("artifacts.import", "/listing/artifacts/-/url", Local, "a claude.ai artifact link, narrower than the shared Url shape"),
     ("artifacts.list", "/account", Local, "a filter that matches the account an artifact record holds, as any text"),
@@ -177,6 +184,10 @@ pub(super) const INPUTS: [(&str, &str, Kind, &str); 48] = [
     ("boundary.check", "/to", Local, "a destination entry names where text goes, matched only by the boundary check"),
     ("evals.about", "/mount", UntilAdopted, "BoardPath, which refuses a mount without a leading `/`"),
     ("evals.about", "/subject", Local, "a subject or a bare name, which evals matches ignoring case"),
+    ("journeys.record", "/run", Local, "a run id made of a time and a short random part, as journeys.record names runs"),
+    ("journeys.record", "/version/-", Local, "a tool or checkout and its version as name=value, which only journeys.record splits"),
+    ("journeys.run", "/var/-", Local, "a value for a journey's {name} as name=value, which only journeys.run binds"),
+    ("journeys.tree", "/entries/-", Local, "a command path or a web route, which only the journeys tree compares with each journey's entry"),
     ("lint.handoffs", "/glob", UntilAdopted, "LogicalGlob"),
     ("plans.answer", "/option", Local, "an option id as the question wrote it, or none"),
     ("plans.answer", "/written_by", UntilAdopted, "HookName (audit row 46)"),
