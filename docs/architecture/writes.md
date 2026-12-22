@@ -75,8 +75,19 @@ admits one sync per clone: a second exits at once with `board::sync::busy`.
 
 1. Fetch the branch into its remote-tracking ref by running the `git`
    executable, so git's remotes, credentials and SSH settings apply, with
-   `fetch.fsckObjects` on. A remote without the branch gets it from HEAD
-   ([first push](writes/sync/refusals.md#first-push)).
+   `fetch.fsckObjects` on. git's check of the fetched objects stops only
+   at branches and remote-tracking refs (`fetch.hideRefs`), the refs Board
+   reads. git's own auto-maintenance is off for the fetch, because Board
+   kills git's process group when git exits, which could leave
+   `objects/maintenance.lock` behind. After a fetch succeeds, Board runs
+   `git maintenance run --auto --detach` itself in a process group of the
+   maintenance's own, so a caller that kills Board's group when Board
+   exits, such as launchd for autosync, does not kill it. Board kills
+   nothing and waits at most five seconds for it to detach. A git older
+   than 2.47, which has no `--detach`, gets `git maintenance run --auto`,
+   as its own fetch would run it. A repository that sets
+   `maintenance.auto` to false gets none. A remote without the branch gets
+   it from HEAD ([first push](writes/sync/refusals.md#first-push)).
 2. Integrate ([refusals](writes/sync/refusals.md)), under the board lock.
    Merge the fetched commit into HEAD
    from their common ancestor, as [merging.md](writes/merging.md) says: a

@@ -37,6 +37,14 @@ fn a_fetch_forces_only_the_remote_tracking_ref() {
         [
             "-c",
             "fetch.fsckObjects=true",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "fetch.hideRefs=refs",
+            "-c",
+            "fetch.hideRefs=!refs/heads",
+            "-c",
+            "fetch.hideRefs=!refs/remotes",
             "fetch",
             "--quiet",
             "--",
@@ -51,4 +59,40 @@ fn a_fetch_forces_only_the_remote_tracking_ref() {
     assert_eq!(forced.len(), 1);
     let (_, destination) = forced[0].split_once(':').unwrap();
     assert!(destination.starts_with("refs/remotes/"), "{destination}");
+}
+
+/// The `-c` settings git is given before the `fetch` subcommand.
+fn settings(arguments: &[String]) -> Vec<&str> {
+    let fetch = arguments.iter().position(|word| word == "fetch").unwrap();
+    arguments[..fetch]
+        .chunks(2)
+        .map(|pair| {
+            assert_eq!(pair[0], "-c", "{arguments:?}");
+            pair[1].as_str()
+        })
+        .collect()
+}
+
+/// git's own auto-maintenance would start inside the process group Board
+/// kills when git exits; Board starts it itself after the fetch.
+#[test]
+fn a_fetch_turns_off_gits_own_auto_maintenance() {
+    let arguments = fetch_arguments(&upstream());
+    assert!(
+        settings(&arguments).contains(&"maintenance.auto=false"),
+        "{arguments:?}"
+    );
+}
+
+/// Board reads only branches and remote-tracking refs, so git's check
+/// after the fetch stops only at those; every other namespace, such as
+/// another tool's `refs/t3`, is hidden from it.
+#[test]
+fn a_fetch_hides_refs_board_does_not_read() {
+    let arguments = fetch_arguments(&upstream());
+    let hidden: Vec<&str> = settings(&arguments)
+        .into_iter()
+        .filter_map(|setting| setting.strip_prefix("fetch.hideRefs="))
+        .collect();
+    assert_eq!(hidden, ["refs", "!refs/heads", "!refs/remotes"]);
 }
