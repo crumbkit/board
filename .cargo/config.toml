@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --package xtask --quiet --"
+
+# libsqlite3-sys passes these to the bundled SQLite's compiler. Its default
+# map limit is 2 GiB; crates/board-index/src/open.rs maps up to 8 GiB.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_MAX_MMAP_SIZE=8589934592"

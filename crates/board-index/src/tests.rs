@@ -785,7 +785,14 @@ fn a_view_reads_the_index_file_through_a_memory_map() {
         .connection()
         .query_row("PRAGMA mmap_size", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(mapped, 1 << 30);
+    // `SQLite` lowers a larger limit to the one it was compiled with, which is
+    // 2 GiB unless the build reads `LIBSQLITE3_FLAGS` from .cargo/config.toml.
+    assert_eq!(
+        mapped,
+        1 << 33,
+        "the bundled SQLite was built without LIBSQLITE3_FLAGS from .cargo/config.toml; \
+         build from the repository root"
+    );
 }
 
 #[test]
@@ -1089,4 +1096,23 @@ fn an_index_keeps_temporary_tables_in_memory_when_created_reopened_or_held_in_me
     assert_eq!(temp_store(open()), 2, "created");
     assert_eq!(temp_store(open()), 2, "reopened");
     assert_eq!(temp_store(Index::fall_back().unwrap()), 2, "in memory");
+}
+
+#[test]
+fn an_index_keeps_a_64_mib_page_cache_when_created_reopened_or_held_in_memory() {
+    let cache = tempfile::tempdir().unwrap();
+    // A negative `cache_size` counts KiB; -65536 is 64 MiB.
+    let cache_size = |index: Index| -> i64 {
+        (index.connection)
+            .query_row("PRAGMA cache_size", [], |row| row.get(0))
+            .unwrap()
+    };
+    let open = || Index::open(Some(cache.path()), Path::new(ROOT)).unwrap();
+    assert_eq!(cache_size(open()), -65_536, "created");
+    assert_eq!(cache_size(open()), -65_536, "reopened");
+    assert_eq!(
+        cache_size(Index::fall_back().unwrap()),
+        -65_536,
+        "in memory"
+    );
 }
