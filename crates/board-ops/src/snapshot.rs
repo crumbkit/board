@@ -238,7 +238,7 @@ impl Board {
                 work: &mut work,
                 board: self,
             },
-            (self.build, need.reads_kept()),
+            (&self.decision_build(), need.reads_kept()),
             scope,
         )?;
         if let Some(scan) = mounts.listed {
@@ -346,7 +346,7 @@ impl Board {
                 fields.field(&[u8::from(*submodule)]);
             }
         };
-        mounts.worktree_key(self.build, self.repository(), fields)
+        mounts.worktree_key(&self.decision_build(), self.repository(), fields)
     }
 
     /// Decides the working tree, and keeps its rows in the slot when they

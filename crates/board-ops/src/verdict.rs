@@ -112,14 +112,28 @@ pub enum SchemaFound {
     Symlink(Refused),
 }
 
+/// Whether `value` is the manifest of one of the plugins `built_in`, those
+/// built into the Board that reads it: it names one of them, leaves `run`
+/// out and reads as a built-in plugin's manifest, which may ship types under
+/// a former name.
+pub(crate) fn built_in_manifest(value: &Value, built_in: &[String]) -> bool {
+    let named = value.get("name").and_then(Value::as_str);
+    named.is_some_and(|name| built_in.iter().any(|built| built == name))
+        && value.get("run").is_none()
+        && Manifest::built_in(value.clone()).is_ok()
+}
+
 /// Judges a classified blob by its bytes alone: its classification's code,
 /// else a schema must compile, and Board's configuration and plugin
-/// manifests must read as their Rust types. A manifest may leave `run` out
-/// only when it names one of the plugins `built_in`, those built into the
-/// Board that reads it. Returns a schema compiled.
+/// manifests must read as their Rust types. A manifest must name a program
+/// in `run`, unless it is the manifest of one of the plugins `built_in`.
+/// Returns a schema compiled.
 ///
 /// The index stores the code and the reason by blob, so a change to what
-/// this answers needs a new `INDEX_VERSION`.
+/// this answers needs a new `INDEX_VERSION`. It stores what `judge`
+/// answers with no plugin built in, which the bytes alone decide, and
+/// [`crate::index::facts`] admits a built-in plugin's manifest when it
+/// reads the fact.
 pub(crate) fn judge(classified: &Classified, built_in: &[String]) -> Result<Option<Schema>, Fault> {
     if let Some(code) = classified.code {
         return Err(Fault::Code(code));
@@ -134,16 +148,11 @@ pub(crate) fn judge(classified: &Classified, built_in: &[String]) -> Result<Opti
         Content::Record {
             record_type, value, ..
         } if record_type.as_str() == MANIFEST_TYPE => {
-            // A plugin built into Board has a manifest with no `run`, and
-            // may ship types under a former name. Any other plugin's
-            // manifest must name a program in `run`, as installing it does.
-            let named = value.get("name").and_then(Value::as_str);
-            let built = named.is_some_and(|name| built_in.iter().any(|built| built == name));
-            let read = match value.get("run") {
-                None if built => Manifest::built_in,
-                _ => Manifest::from_value,
-            };
-            read(value.clone())?;
+            // Any other plugin's manifest must name a program in `run`, as
+            // installing it does.
+            if !built_in_manifest(value, built_in) {
+                Manifest::from_value(value.clone())?;
+            }
             Ok(None)
         }
         Content::Record {

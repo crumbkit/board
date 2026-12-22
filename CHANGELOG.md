@@ -82,7 +82,8 @@
   in 0.3.7: `check` reports it degraded, and `put` warns or, when its puts
   are strict, refuses it. So does one that ships a type under a former name,
   which only a built-in plugin may do.
-  The message says to add `run`, the command Board starts for the plugin.
+  The message says to name the program Board starts for the plugin in
+  `run`.
   The index format is 41, so each board builds its index again once, and an
   index of format 40 no longer calls such a manifest valid.
 

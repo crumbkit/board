@@ -75,8 +75,8 @@ const STORED: &str = "\
 config: admitted
 bad config: board::config::invalid -
 manifest: admitted
-manifest with no run: board::plugin::bad_manifest is invalid: the manifest names no program in `run`: add `run`, the command Board starts for this plugin, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out
-manifest with an empty run: board::plugin::bad_manifest is invalid: the manifest names no program in `run`: add `run`, the command Board starts for this plugin, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out
+manifest with no run: board::plugin::bad_manifest is invalid: the manifest names no program in `run`: name the program Board starts for this plugin in `run`, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out
+manifest with an empty run: board::plugin::bad_manifest is invalid: the manifest names no program in `run`: name the program Board starts for this plugin in `run`, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out
 manifest with no name: board::plugin::bad_manifest is invalid: the manifest is not a plugin manifest: missing field `name`
 manifest with no run and no name: board::plugin::bad_manifest is invalid: the manifest is not a plugin manifest: missing field `name`
 bad attachment: board::record::invalid -
@@ -88,7 +88,6 @@ record: admitted
 schema: admitted
 bad schema: board::schema::invalid is invalid: schema does not compile: 5 is not valid under any of the schemas listed in the 'anyOf' keyword
 reserved schema: board::schema::invalid is in the namespace Board reserves, board, so a board cannot define a schema in it
-manifest with no run, built in: admitted
 ";
 
 #[test]
@@ -153,22 +152,10 @@ fn what_the_index_stores_of_a_judged_blob_changes_only_with_its_format() {
         ("bad schema", Role::Schema, r#"{"type": 5}"#),
         ("reserved schema", Role::ReservedSchema, TASK_SCHEMA),
     ];
-    // The same manifest, judged by a Board with the plugin `p` built in.
-    let built_in = [(
-        "manifest with no run, built in",
-        Role::Json,
-        with_no_run.as_str(),
-    )];
-    let judged = (samples.into_iter().map(|sample| (sample, false)))
-        .chain(built_in.into_iter().map(|sample| (sample, true)));
     let mut answers = String::new();
-    for ((name, role, bytes), built) in judged {
-        let names = if built {
-            vec!["p".to_owned()]
-        } else {
-            Vec::new()
-        };
-        let answer = match judge(&role.classify(Some(bytes.as_bytes())), &names) {
+    // The index stores what a Board with no plugin built in answers.
+    for (name, role, bytes) in samples {
+        let answer = match judge(&role.classify(Some(bytes.as_bytes())), &[]) {
             Ok(_) => "admitted".to_owned(),
             Err(fault) => format!(
                 "{} {}",
@@ -197,7 +184,7 @@ fn a_manifest_with_no_run_whose_name_is_not_built_in_is_refused_saying_to_add_ru
     let fault = judge(&classified, &["q".to_owned()]).unwrap_err();
     assert_eq!(fault.code(), Code::PluginBadManifest);
     let reason = fault.to_string();
-    assert!(reason.contains("add `run`"), "{reason}");
+    assert!(reason.contains("in `run`, such as"), "{reason}");
     assert_eq!(built_in_code(Role::Json, &manifest, &["p"]), None);
 }
 

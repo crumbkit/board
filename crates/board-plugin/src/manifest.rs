@@ -628,7 +628,7 @@ pub enum ManifestError {
     #[error("plugin.json names {name}, but its directory is {directory:?}")]
     Directory { name: PluginName, directory: String },
     #[error(
-        "the manifest names no program in `run`: add `run`, the command Board starts for this plugin, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out"
+        "the manifest names no program in `run`: name the program Board starts for this plugin in `run`, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out"
     )]
     EmptyRun,
     #[error("the manifest ships type {record_type}, which is outside the plugin's namespace")]

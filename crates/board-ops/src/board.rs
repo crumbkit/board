@@ -496,6 +496,18 @@ impl Board {
     pub fn built_by(&mut self, build: &'static str) {
         self.build = build;
     }
+
+    /// What a decision the index keeps depends on beyond the tree: the
+    /// build that decided it and the plugins built into it, whose manifests
+    /// alone may leave `run` out.
+    pub(crate) fn decision_build(&self) -> String {
+        let mut decider = self.build.to_owned();
+        for name in self.built_in.names() {
+            decider.push('\0');
+            decider.push_str(&name);
+        }
+        decider
+    }
 }
 
 /// A checkout of a mounted repository that a run started in, while the

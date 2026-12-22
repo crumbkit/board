@@ -71,7 +71,7 @@ pub(crate) struct Kept {
     schemas: HashMap<ObjectId, Option<Schema>>,
     compiled: usize,
     /// The names of the plugins built into the Board refreshing, whose
-    /// manifests may leave `run` out.
+    /// manifests may leave `run` out, which [`facts`] admits.
     built_in: Vec<String>,
 }
 
@@ -360,10 +360,11 @@ fn parse(blob: ObjectId, reading: Reading, bytes: Option<&[u8]>) -> Parsed {
     }
 }
 
-/// Judges `classified` by its bytes alone, with the plugins `built_in`, and
-/// says whether that compiled a schema, whether or not it compiled.
-fn judged(classified: &Classified, built_in: &[String]) -> (Result<Option<Schema>, Fault>, bool) {
-    let judged = judge(classified, built_in);
+/// Judges `classified` by its bytes alone, as a Board with no plugin built
+/// in does, so the index holds the same fact for every Board, and says
+/// whether that compiled a schema, whether or not it compiled.
+fn judged(classified: &Classified) -> (Result<Option<Schema>, Fault>, bool) {
+    let judged = judge(classified, &[]);
     let compiled = matches!(judged, Ok(Some(_)) | Err(Fault::Schema(_)));
     (judged, compiled)
 }
@@ -443,7 +444,7 @@ impl Kept {
             links,
             text,
         } = parsed;
-        let (judged, compiled) = judged(&classified, &self.built_in);
+        let (judged, compiled) = judged(&classified);
         self.compiled += usize::from(compiled);
         let fact = BlobFact {
             kind: classified.kind(),
@@ -544,6 +545,7 @@ pub(crate) fn facts(
         };
         facts.insert(entry.path.clone(), indexed(blob, key.1, fact));
     }
+    built_in::admit(&mut facts, kept, reader, source);
     Ok(facts)
 }
 
@@ -655,7 +657,7 @@ fn validate_all(
             let compiled = match reader.read(source, schema_path, schema) {
                 Ok(Some(contents)) => {
                     let classified = Role::Schema.classify(Some(&contents.bytes));
-                    let (judged, compiled) = judged(&classified, &kept.built_in);
+                    let (judged, compiled) = judged(&classified);
                     kept.compiled += usize::from(compiled);
                     judged.ok().flatten()
                 }
@@ -777,5 +779,6 @@ impl RefreshError {
     }
 }
 
+mod built_in;
 #[cfg(test)]
 mod tests;
