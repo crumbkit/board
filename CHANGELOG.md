@@ -32,6 +32,11 @@
   still returns `program_timeout`. A plugin that needs to carry on after a
   slow program declares a program `timeout` shorter than the ceiling, or
   raises its capability's `timeout`.
+- After an upgrade from 0.3.7 or earlier, `board check` no longer reports a
+  plugin manifest that leaves `run` out as degraded when it had judged that
+  manifest before the upgrade. 0.3.8 accepted such a manifest but kept the
+  old answer from the index. The index format is 40, so each board builds
+  its index again once.
 
 ## 0.3.8 (2026-12-22)
 

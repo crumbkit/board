@@ -1,11 +1,13 @@
 //! Judging a blob by its bytes alone, as a pure function.
 
-use board_model::{Code, Content, Role, parse_json};
+use board_index::INDEX_VERSION;
+use board_model::{Code, Content, Reading, Role, parse_json};
 use board_tree::Refused;
 use board_validate::Schema;
 use proptest::prelude::*;
 
 use std::cell::Cell;
+use std::fmt::Write as _;
 
 use super::{Admitted, SchemaFound, against, judge, record};
 use crate::tests::verdicts::{Case, TASK_SCHEMA_PATH, case, records, schemas};
@@ -47,6 +49,111 @@ fn a_built_in_plugin_s_manifest_with_no_run_is_admitted_and_one_with_no_name_is_
     assert_eq!(
         code(Role::Json, &manifest.to_string()),
         Some(Code::PluginBadManifest)
+    );
+}
+
+/// What the index stores of `judge`'s answer for each sample: its code, and
+/// the reason Board gives beside it.
+const STORED: &str = "\
+config: admitted
+bad config: board::config::invalid -
+manifest: admitted
+manifest with no run: admitted
+manifest with an empty run: board::plugin::bad_manifest is invalid: the manifest has an empty run
+manifest with no name: board::plugin::bad_manifest is invalid: the manifest is not a plugin manifest: missing field `name`
+manifest with no run and no name: board::plugin::bad_manifest is invalid: the manifest is not a plugin manifest: missing field `name`
+bad attachment: board::record::invalid -
+repository: admitted
+bad repository: board::repo::invalid is invalid: a board/repo/v2 record holds `$type` and `remote` and nothing else, but missing field `remote`
+bad conflict: board::record::invalid -
+bad foreign record: board::record::invalid -
+record: admitted
+schema: admitted
+bad schema: board::schema::invalid is invalid: schema does not compile: 5 is not valid under any of the schemas listed in the 'anyOf' keyword
+reserved schema: board::schema::invalid is in the namespace Board reserves, board, so a board cannot define a schema in it
+";
+
+#[test]
+fn what_the_index_stores_of_a_judged_blob_changes_only_with_its_format() {
+    let with_no_run = MANIFEST.replace(r#""run": ["./run"], "#, "");
+    let samples = [
+        (
+            "config",
+            Role::Json,
+            r#"{"$type": "board/config/v1", "commit_on_put": true}"#,
+        ),
+        (
+            "bad config",
+            Role::Json,
+            r#"{"$type": "board/config/v1", "colour": "red"}"#,
+        ),
+        ("manifest", Role::Json, MANIFEST),
+        ("manifest with no run", Role::Json, &with_no_run),
+        (
+            "manifest with an empty run",
+            Role::Json,
+            &MANIFEST.replace(r#"["./run"]"#, "[]"),
+        ),
+        (
+            "manifest with no name",
+            Role::Json,
+            &MANIFEST.replace(r#""name": "p", "#, ""),
+        ),
+        (
+            "manifest with no run and no name",
+            Role::Json,
+            &with_no_run.replace(r#""name": "p", "#, ""),
+        ),
+        (
+            "bad attachment",
+            Role::Json,
+            r#"{"$type": "board/attachment/v1"}"#,
+        ),
+        (
+            "repository",
+            Role::Json,
+            r#"{"$type": "board/repo/v2", "remote": "a/b"}"#,
+        ),
+        (
+            "bad repository",
+            Role::Json,
+            r#"{"$type": "board/repo/v2"}"#,
+        ),
+        (
+            "bad conflict",
+            Role::Json,
+            r#"{"$type": "board/conflict/v1"}"#,
+        ),
+        (
+            "bad foreign record",
+            Role::Json,
+            r#"{"$type": "board/foreign/v1"}"#,
+        ),
+        ("record", Role::Json, r#"{"$type": "lr/task/v1"}"#),
+        ("schema", Role::Schema, TASK_SCHEMA),
+        ("bad schema", Role::Schema, r#"{"type": 5}"#),
+        ("reserved schema", Role::ReservedSchema, TASK_SCHEMA),
+    ];
+    let mut answers = String::new();
+    for (name, role, bytes) in samples {
+        let answer = match judge(&role.classify(Some(bytes.as_bytes()))) {
+            Ok(_) => "admitted".to_owned(),
+            Err(fault) => format!(
+                "{} {}",
+                fault.code(),
+                fault
+                    .reason(&Reading::untyped(role), Some(bytes.as_bytes()))
+                    .unwrap_or_else(|| "-".to_owned())
+            ),
+        };
+        writeln!(answers, "{name}: {answer}").unwrap();
+    }
+    assert_eq!(
+        (answers.as_str(), INDEX_VERSION),
+        (STORED, 40),
+        "what judge answers changed: an index of the current format may hold \
+         the old answers, so bump INDEX_VERSION, then update STORED and the \
+         version here"
     );
 }
 
