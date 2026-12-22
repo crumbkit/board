@@ -17,6 +17,7 @@ BUILT_IN = [
     "boundary",
     "evals",
     "handoff",
+    "journeys",
     "lint",
     "loops",
     "plans",
