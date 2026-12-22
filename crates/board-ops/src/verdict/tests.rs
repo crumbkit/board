@@ -39,6 +39,18 @@ fn a_manifest_that_runs_nothing_is_refused_with_its_own_code_and_its_twin_is_adm
 }
 
 #[test]
+fn a_built_in_plugin_s_manifest_with_no_run_is_admitted_and_one_with_no_name_is_refused() {
+    let mut manifest = parse_json(MANIFEST.as_bytes()).unwrap();
+    manifest.as_object_mut().unwrap().remove("run").unwrap();
+    assert_eq!(code(Role::Json, &manifest.to_string()), None);
+    manifest.as_object_mut().unwrap().remove("name").unwrap();
+    assert_eq!(
+        code(Role::Json, &manifest.to_string()),
+        Some(Code::PluginBadManifest)
+    );
+}
+
+#[test]
 fn a_schema_that_does_not_compile_is_refused_and_one_that_compiles_is_returned_compiled() {
     let broken = Role::Schema.classify(Some(br#"{"type": 5}"#));
     assert_eq!(

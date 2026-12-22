@@ -129,7 +129,14 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
         Content::Record {
             record_type, value, ..
         } if record_type.as_str() == MANIFEST_TYPE => {
-            Manifest::from_value(value.clone())?;
+            // A plugin built into Board has a manifest with no `run`. Nothing
+            // here tells it from another plugin's, so any may leave `run` out.
+            // Installing a plugin refuses one with no `run`.
+            let read = match value.get("run") {
+                Some(_) => Manifest::from_value,
+                None => Manifest::built_in,
+            };
+            read(value.clone())?;
             Ok(None)
         }
         Content::Record {
