@@ -627,7 +627,9 @@ pub enum ManifestError {
     Type { found: String },
     #[error("plugin.json names {name}, but its directory is {directory:?}")]
     Directory { name: PluginName, directory: String },
-    #[error("the manifest has an empty run")]
+    #[error(
+        "the manifest names no program in `run`: add `run`, the command Board starts for this plugin, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out"
+    )]
     EmptyRun,
     #[error("the manifest ships type {record_type}, which is outside the plugin's namespace")]
     ForeignType { record_type: RecordType },

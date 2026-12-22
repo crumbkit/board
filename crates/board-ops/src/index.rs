@@ -70,6 +70,9 @@ pub(crate) struct Kept {
     /// Only a schema with no code is asked for, so it always compiles.
     schemas: HashMap<ObjectId, Option<Schema>>,
     compiled: usize,
+    /// The names of the plugins built into the Board refreshing, whose
+    /// manifests may leave `run` out.
+    built_in: Vec<String>,
 }
 
 impl std::fmt::Debug for Kept {
@@ -147,7 +150,7 @@ impl Board {
     pub(crate) fn refresh(&self, writer: &Writer) -> Result<Refresh, RefreshError> {
         let _timed = self.timed("index.refresh");
         let mut work = Refreshed::default();
-        let mut kept = Kept::default();
+        let mut kept = Kept::new(self.built_in.names());
         let (entries, listings) = self.walk(writer, &mut work, &mut kept)?;
         let timed = self.timed("index.refresh.facts");
         let source = &Source::WorkingTree;
@@ -357,15 +360,23 @@ fn parse(blob: ObjectId, reading: Reading, bytes: Option<&[u8]>) -> Parsed {
     }
 }
 
-/// Judges `classified` by its bytes alone, and says whether that compiled
-/// a schema, whether or not it compiled.
-fn judged(classified: &Classified) -> (Result<Option<Schema>, Fault>, bool) {
-    let judged = judge(classified);
+/// Judges `classified` by its bytes alone, with the plugins `built_in`, and
+/// says whether that compiled a schema, whether or not it compiled.
+fn judged(classified: &Classified, built_in: &[String]) -> (Result<Option<Schema>, Fault>, bool) {
+    let judged = judge(classified, built_in);
     let compiled = matches!(judged, Ok(Some(_)) | Err(Fault::Schema(_)));
     (judged, compiled)
 }
 
 impl Kept {
+    /// Nothing learnt yet, by a Board with the plugins named `built_in`.
+    pub(crate) fn new(built_in: Vec<String>) -> Self {
+        Self {
+            built_in,
+            ..Self::default()
+        }
+    }
+
     /// Keeps what `parsed` says: its fact from the index when that holds
     /// the blob in its role, else judged and stored now. A record's value is
     /// kept either way, so validating it does not read the file again.
@@ -432,7 +443,7 @@ impl Kept {
             links,
             text,
         } = parsed;
-        let (judged, compiled) = judged(&classified);
+        let (judged, compiled) = judged(&classified, &self.built_in);
         self.compiled += usize::from(compiled);
         let fact = BlobFact {
             kind: classified.kind(),
@@ -644,7 +655,7 @@ fn validate_all(
             let compiled = match reader.read(source, schema_path, schema) {
                 Ok(Some(contents)) => {
                     let classified = Role::Schema.classify(Some(&contents.bytes));
-                    let (judged, compiled) = judged(&classified);
+                    let (judged, compiled) = judged(&classified, &kept.built_in);
                     kept.compiled += usize::from(compiled);
                     judged.ok().flatten()
                 }

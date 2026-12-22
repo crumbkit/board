@@ -383,7 +383,7 @@ impl Board {
     ) -> Result<Admitted, Fault> {
         // Moving the borrow in makes this `FnOnce`, so it can lend the schema.
         let find = move |record_type: &RecordType| { schemas }.schema(self, record_type);
-        verdict::record(classified, find)
+        verdict::record(classified, &self.built_in.names(), find)
     }
 
     /// Reads and compiles the schema of `record_type` from the working tree.
@@ -407,7 +407,8 @@ impl Board {
             }
             Err(_) => return Err(SchemaFound::Unreadable),
         };
-        verdict::judge(&classify(&schema_path, schema_bytes.as_deref()))
+        // A schema is never a manifest, so no plugin's name is asked for.
+        verdict::judge(&classify(&schema_path, schema_bytes.as_deref()), &[])
             .ok()
             .flatten()
             .ok_or(SchemaFound::Unusable)

@@ -442,8 +442,8 @@ impl Host for Hosted<'_> {
                 known::entered(self.root, &[directory.as_os_str().to_owned()])?
             }
         };
-        let (mut board, _) = known::open(&start, home, self.plugins.cache, || Ok(known))?;
-        board.build_in(self.board.built_in.0);
+        let built_in = self.board.built_in;
+        let (mut board, _) = known::open(&start, home, self.plugins.cache, || Ok(known), built_in)?;
         board.built_by(self.board.build);
         board.running_as(self.board.running.clone());
         board.scan_like(&self.board);

@@ -18,6 +18,15 @@ impl fmt::Debug for BuiltIn {
     }
 }
 
+impl BuiltIn {
+    /// The name of each plugin built in.
+    pub(crate) fn names(&self) -> Vec<String> {
+        (self.0.iter())
+            .map(|plugin| plugin.manifest().name.to_string())
+            .collect()
+    }
+}
+
 impl Board {
     /// Builds `plugins` into this board's calls, ahead of installed ones.
     pub const fn build_in(&mut self, plugins: &'static [&'static dyn Plugin]) {

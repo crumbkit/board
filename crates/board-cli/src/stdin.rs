@@ -318,7 +318,7 @@ fn elsewhere(
         Target::Named { capability, .. } | Target::Capability(capability) => capability,
     };
     let (home, cache) = (context.home.as_deref(), context.cache.as_deref());
-    let roots = board_ops::enabling(known, opened, start, plugin, home, cache);
+    let roots = board_ops::enabling(known, opened, start, plugin, home, cache, context.built_in);
     // A directory that cannot print as one word leaves out the hint.
     let named: Vec<String> = (roots.iter())
         .map(|root| word(&root.display().to_string()).map(Cow::into_owned))

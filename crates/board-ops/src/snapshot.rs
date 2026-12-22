@@ -721,7 +721,7 @@ impl Cache for Indexing<'_> {
     ) -> Result<Facts, RefreshError> {
         // Each walk asks for its facts once.
         self.work.walked += 1;
-        let mut kept = Kept::default();
+        let mut kept = Kept::new(self.board.built_in.names());
         let types = self.board.types_listed(repository, source, entries);
         let mut facts = facts(
             self.writer,

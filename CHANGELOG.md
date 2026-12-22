@@ -76,6 +76,15 @@
   manifest before the upgrade. 0.3.8 accepted such a manifest but kept the
   old answer from the index. The index format is 40, so each board builds
   its index again once.
+- `board check` and `board put` accept a plugin manifest that leaves `run`
+  out only when its `name` is one of the plugins built into that Board.
+  Every other manifest with no `run` gets `board::plugin::bad_manifest`, as
+  in 0.3.7: `check` reports it degraded, and `put` warns or, when its puts
+  are strict, refuses it. So does one that ships a type under a former name,
+  which only a built-in plugin may do.
+  The message says to add `run`, the command Board starts for the plugin.
+  The index format is 41, so each board builds its index again once, and an
+  index of format 40 no longer calls such a manifest valid.
 
 ## 0.3.8 (2026-12-22)
 

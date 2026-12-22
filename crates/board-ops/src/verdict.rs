@@ -114,11 +114,13 @@ pub enum SchemaFound {
 
 /// Judges a classified blob by its bytes alone: its classification's code,
 /// else a schema must compile, and Board's configuration and plugin
-/// manifests must read as their Rust types. Returns a schema compiled.
+/// manifests must read as their Rust types. A manifest may leave `run` out
+/// only when it names one of the plugins `built_in`, those built into the
+/// Board that reads it. Returns a schema compiled.
 ///
 /// The index stores the code and the reason by blob, so a change to what
 /// this answers needs a new `INDEX_VERSION`.
-pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
+pub(crate) fn judge(classified: &Classified, built_in: &[String]) -> Result<Option<Schema>, Fault> {
     if let Some(code) = classified.code {
         return Err(Fault::Code(code));
     }
@@ -132,12 +134,14 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
         Content::Record {
             record_type, value, ..
         } if record_type.as_str() == MANIFEST_TYPE => {
-            // A plugin built into Board has a manifest with no `run`. Nothing
-            // here tells it from another plugin's, so any may leave `run` out.
-            // Installing a plugin refuses one with no `run`.
+            // A plugin built into Board has a manifest with no `run`, and
+            // may ship types under a former name. Any other plugin's
+            // manifest must name a program in `run`, as installing it does.
+            let named = value.get("name").and_then(Value::as_str);
+            let built = named.is_some_and(|name| built_in.iter().any(|built| built == name));
             let read = match value.get("run") {
-                Some(_) => Manifest::from_value,
-                None => Manifest::built_in,
+                None if built => Manifest::built_in,
+                _ => Manifest::from_value,
             };
             read(value.clone())?;
             Ok(None)
@@ -182,15 +186,16 @@ pub(crate) struct Admitted {
     pub(crate) references: Vec<Reference>,
 }
 
-/// Judges a classified record by its bytes, then a record of a user's type
-/// against the schema `find` gives for its type, listing each fault of a
-/// refused one ([`Schema::listed`]). Board's own types that
-/// pass `judge` need no schema.
+/// Judges a classified record by its bytes, with the plugins `built_in`,
+/// then a record of a user's type against the schema `find` gives for its
+/// type, listing each fault of a refused one ([`Schema::listed`]). Board's
+/// own types that pass `judge` need no schema.
 pub(crate) fn record<'s>(
     classified: Classified,
+    built_in: &[String],
     find: impl FnOnce(&RecordType) -> Result<&'s Schema, SchemaFound>,
 ) -> Result<Admitted, Fault> {
-    judge(&classified)?;
+    judge(&classified, built_in)?;
     let admitted = |value, pointer| Admitted {
         value,
         pointer,
