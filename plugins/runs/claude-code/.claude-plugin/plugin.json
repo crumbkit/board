@@ -1,6 +1,6 @@
 {
   "name": "board-runs",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Records what a Claude Code session delegates as Board runs, and each pull request it opens as a decision with the reason the agent gives as BOARD_WHY.",
   "types": "./types/index.d.ts",
   "author": {
@@ -10,7 +10,7 @@
     "board": {
       "type": "string",
       "title": "Board",
-      "description": "The directory of the board to write in; the session's working directory when empty. A pull request's stub goes to another board when only that one, mounted here, mounts the repository.",
+      "description": "The directory of the board to write in; the session's working directory when empty. A pull request's decision goes there only when that board mounts the repository, and otherwise to the one other board that does.",
       "default": ""
     },
     "suite": {

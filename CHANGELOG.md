@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
+  decision only on a board that mounts its repository. The session's board
+  takes it when it mounts the repository. Otherwise the mod reads the boards
+  that Board's `config.json` lists and every board they mount, to any depth,
+  and exactly one of them that enables the plans plugin must mount it. When
+  none does, when several do, or when the lookup fails, it writes nothing and
+  the transcript says so. When several boards mount it or the lookup fails,
+  the agent is also told, with the `plans decide` command that records the
+  decision. Before, such a decision went to the session's board,
+  and the first of several boards took it. A clone of a fork no longer stands
+  for the original repository. Each `git`, `board` and `gh` call of the lookup
+  and of the plans check has 5 seconds. Only a URL alone on a line of the
+  output, of a pull request created after the command began, counts.
+  `gh pr create` inside a command substitution or after `if`, `then` or `env`
+  counts, and `--web` opens nothing. New runs no longer hold a `summary`, and
+  old runs keep theirs.
+
 ## 0.3.8 (2026-12-22)
 
 - A mounted repository that holds nothing under `.board/` is no board, so
