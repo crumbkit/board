@@ -181,6 +181,27 @@ fn handoffs_says_a_handoff_of_unknown_size_is_not_checked_and_still_finds_the_ot
     assert_eq!(ran["lints"][0]["findings"], findings);
 }
 
+/// Files `put --as-is` stored under /lints/, valid JSON with no `$type`
+/// and bytes that are not JSON, are no lint records, so lint.run skips
+/// them and runs the lint record beside them.
+#[test]
+fn run_skips_files_stored_unchecked_under_lints_and_runs_the_lint_beside_them() {
+    let board = board();
+    for (at, stdin) in [
+        ("/lints/counts", r#"{"call": "lint.handoffs", "count": 2}"#),
+        ("/lints/broken", "{\"call\": \"lint.handoffs\""),
+    ] {
+        let stored = board.real(&["put", "--as-is", at], stdin);
+        assert_eq!(stored.code, 0, "{}", text(&stored.stderr));
+    }
+    board.write("lints/handoffs.json", &lint("lint.handoffs", &json!({})));
+    let ran = board.linted("lint.run", &[]);
+    assert_eq!(ran["failed"], 0, "{ran}");
+    let lints: Vec<&Value> = ran["lints"].as_array().unwrap().iter().collect();
+    assert_eq!(lints.len(), 1, "{ran}");
+    assert_eq!(lints[0]["lint"], "/lints/handoffs", "{ran}");
+}
+
 /// The input sets the glob and both limits, and a handoff found on both
 /// counts gives one finding for each.
 #[test]

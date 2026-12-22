@@ -511,6 +511,31 @@ fn a_write_through_a_mount_is_refused_and_one_beside_it_is_admitted() {
 }
 
 #[test]
+fn an_as_is_put_through_a_mount_is_refused_and_one_beside_it_is_stored() {
+    let library = Scenario::new();
+    let commit = library.commit(&[("x.json", "{}")]);
+    let scenario = board();
+    scenario.write(
+        "vendor.json",
+        Item::File(&format!(
+            r#"{{"$type": "board/mount/v1", "repo": "{}", "follow": "main", "commit": "{commit}"}}"#,
+            library.path()
+        )),
+    );
+    let refused = open(&scenario)
+        .put_as_is(&path("/vendor/x"), Expect::Any, b"x")
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::PutThroughMount);
+    open(&scenario)
+        .put_as_is(&path("/vendors/x"), Expect::Any, b"x")
+        .unwrap();
+    assert_eq!(
+        file(&scenario, "vendors/x.json").as_deref(),
+        Some(&b"x"[..])
+    );
+}
+
+#[test]
 fn a_write_beneath_a_mount_whose_commit_is_missing_names_the_mount_and_its_twin_is_admitted() {
     let library = Scenario::new();
     let commit = library.commit(&[("x.json", "{}")]);

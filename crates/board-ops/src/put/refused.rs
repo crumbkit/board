@@ -22,6 +22,10 @@ pub enum Refused {
     NotAnObject,
     #[error("it has no $type")]
     NoType,
+    /// An object with a `$type` that `put --as-is` was asked to store
+    /// unchecked: a record, which Board checks.
+    #[error("it has a $type, so it is a record, which --as-is would store unchecked")]
+    Typed,
     /// A record still refused after a command-line put dropped the fields
     /// its type does not name, or kept one.
     #[error("{}", noted(refused, notes))]
@@ -41,6 +45,7 @@ impl Refused {
             Self::AfterDrops { refused, .. } => refused.code(),
             Self::Empty => Code::JsonParse,
             Self::NotAnObject | Self::NoType => Code::PutInvalid,
+            Self::Typed => Code::PutUnchecked,
         }
     }
 
@@ -54,7 +59,8 @@ impl Refused {
             | Self::Frontmatter(_)
             | Self::Empty
             | Self::NotAnObject
-            | Self::NoType => Fields::default(),
+            | Self::NoType
+            | Self::Typed => Fields::default(),
         }
     }
 }
@@ -196,6 +202,16 @@ impl PutError {
                 format!("the record for {path}{}", stated(refused, listing))
             }
             Self::Nul { path, offset } => format!("{path} holds NUL at byte offset {offset}"),
+            Self::Unchecked { path, json } => {
+                let unparsed = if *json {
+                    ""
+                } else {
+                    ", which are not JSON, so `board check` reports it degraded until a put replaces it or `board rm` removes it"
+                };
+                format!(
+                    "{path} was stored unchecked: Board did not parse or check its bytes{unparsed}"
+                )
+            }
             _ => self.to_string(),
         }
     }

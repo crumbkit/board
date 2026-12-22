@@ -403,6 +403,15 @@ fn refusals(starts: &mut Starts, fixture: &RuntimePlace) {
 const QUESTION_SCHEMA: &str =
     r#"{"type": "object", "x-board-folder": "/projects/{project}/questions/"}"#;
 
+/// `put --as-is` of a record, refused as `board::put::unchecked`, and its
+/// twin without the flag, which writes the record.
+fn unchecked(starts: &mut Starts, fixture: &RuntimePlace) {
+    let typed = fixture.clone().stdin(r#"{"$type": "lr/project/v1"}"#);
+    let line = "put --as-is /projects/u";
+    starts.add(&typed, Code::PutUnchecked, line);
+    starts.pair(&typed, Code::PutUnchecked, line, "put /projects/u");
+}
+
 /// Errors whose hints lead to a command that changes the seed, and twins
 /// whose admitted lines change it, each on a seed of its own.
 fn writing(starts: &mut Starts, fixture: &RuntimePlace) {
@@ -415,6 +424,7 @@ fn writing(starts: &mut Starts, fixture: &RuntimePlace) {
         "put --strict /projects/p",
         PUT_INVALID,
     );
+    unchecked(starts, fixture);
     let nul = fixture.clone().stdin("a\0b");
     starts.untwinned(
         &nul,

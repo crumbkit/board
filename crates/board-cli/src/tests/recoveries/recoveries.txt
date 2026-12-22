@@ -601,6 +601,10 @@ board plugin enable tasks (with BOARD_PLUGIN=tasks)
   fails with board::settings::from_plugin
   hint
 
+board put --as-is /projects/u
+  fails with board::put::unchecked
+  hint
+
 board put --new
   fails with board::put::folder_unfilled
   hint
