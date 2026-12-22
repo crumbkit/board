@@ -170,7 +170,7 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 144] = [
 /// field's pointer in an input. Each entry must still be broken, so a fix
 /// removes its entry.
 #[rustfmt::skip]
-pub(super) const INPUTS: [(&str, &str, Kind, &str); 53] = [
+pub(super) const INPUTS: [(&str, &str, Kind, &str); 57] = [
     ("artifacts.import", "/listing/artifacts/-/updatedAt", Local, "a time as the Artifact tool's listing gives it, which need not end in Z"),
     ("artifacts.import", "/listing/artifacts/-/url", Local, "a claude.ai artifact link, narrower than the shared Url shape"),
     ("artifacts.list", "/account", Local, "a filter that matches the account an artifact record holds, as any text"),
