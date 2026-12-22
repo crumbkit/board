@@ -84,6 +84,8 @@ built-in plugin, a former name), never `board`. `board schemas show`
 prints each built-in plugin's type schemas in any directory. The manifest refuses
 unknown fields. An installed plugin's `name` equals its directory's name, and
 ships each type's schema; `check` and `put` check only the content.
+They accept a manifest with no `run`, as each built-in plugin has;
+installing a plugin refuses it.
 `version` is `MAJOR.MINOR.PATCH` in digits. The optional `alias` is one
 word of lowercase ASCII letters, described under Plugin commands, as are the
 optional `former_names` of a renamed plugin. The optional `check` names

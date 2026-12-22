@@ -8,6 +8,10 @@
   its files with a `$type` are no longer in the `records` view. `board refs`
   still lists its links, and `check` still reports a mount, a symlink, a
   submodule or a file it cannot read there.
+- `board check` and `board put` accept a plugin manifest that leaves `run`
+  out, as the manifest of each plugin built into Board does. One with an
+  empty `run` is still degraded, and installing a plugin still refuses a
+  manifest with no `run`.
 
 ## 0.3.7 (2026-12-22)
 
