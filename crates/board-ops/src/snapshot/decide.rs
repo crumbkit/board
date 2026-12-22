@@ -127,12 +127,18 @@ impl Decisions {
         let fact = decide.facts.get(&entry.path);
         let role = Role::of(&entry.path);
         let typed = fact.and_then(|indexed| indexed.reading.typed.clone());
+        let plain = decide.plain();
         let kind = match (role, fact) {
             (None, _) | (Some(Role::Markdown), None) => Kind::File,
+            // A typed file of a repository that is no board is no record.
+            (Some(role), Some(fact)) if plain && fact.fact.kind == Kind::Record => match role {
+                Role::Markdown => Kind::File,
+                _ => Kind::Json,
+            },
             (Some(_), Some(fact)) => fact.fact.kind,
             (Some(_), None) => Kind::Json,
         };
-        let wanted = fact.and_then(schema_type);
+        let wanted = fact.filter(|_| !plain).and_then(schema_type);
         let schema =
             wanted.map(|record_type| (record_type, decide.found(&record_type.schema_path())));
         let judged = match entry.status {
@@ -276,6 +282,11 @@ impl Decide<'_> {
             };
             return Ok(Ok(Some((Code::RepoUnreadable, Some(detail)))));
         };
+        if self.plain() && fact.fact.kind != Kind::Pointer {
+            // Follows the links for `refs`, which reports each one.
+            self.links(entry, &fact.fact.links, reached);
+            return Ok(Ok(None));
+        }
         if let Some(code) = fact.fact.code {
             let detail = fact.fact.reason.clone().map(|reason| Detail {
                 reason,
@@ -540,6 +551,16 @@ impl Decide<'_> {
                 SchemaFound::Missing
             }
         })
+    }
+
+    /// Whether the source is a mounted repository that holds nothing under
+    /// `.board/`: it is no board, so its files are judged as no records.
+    fn plain(&self) -> bool {
+        let board = || {
+            let after = (self.listed).partition_point(|entry| entry.path.as_str() < ".board/");
+            (self.listed.get(after)).is_some_and(|entry| entry.path.starts_with(".board/"))
+        };
+        self.mounted.is_some() && !board()
     }
 
     /// The entry the walk listed at `path`.

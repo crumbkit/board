@@ -92,7 +92,8 @@ kind and a status.
 | json | any other `.json` file |
 | file | anything else: Markdown, images, code |
 
-An entry's status is `ok` or `degraded` with exactly one code (see Codes).
+A mounted repository with nothing under `.board/` holds no records
+([architecture/paths.md](architecture/paths.md)). An entry's status is `ok` or `degraded` with exactly one code (see Codes).
 Board never refuses to index a file; the worst it says is a path and a code.
 A file or directory that cannot be read is `board::repo::unreadable`. A
 degraded directory passes its code to every entry beneath it. Working-tree

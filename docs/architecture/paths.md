@@ -102,6 +102,11 @@ through it. Only a plain `.json` record file is a pointer; a schema under
   snapshot, however many files lie beside them. A
   mounted board is read from committed objects at `commit`, so a commit fully
   determines everything under its mounts.
+- A mounted repository that holds nothing under `.board/` is no board, so its
+  JSON and Markdown files are plain files: none is a record, and none is
+  degraded for its text, its type or its links. `refs` still lists its links.
+  A mount in it, a symlink that leads nowhere, a submodule and a file that
+  cannot be read are reported as in a board.
 - Mounting brings data and schemas, never code. A mounted board's plugin list
   is ignored.
 

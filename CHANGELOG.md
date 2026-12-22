@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A mounted repository that holds nothing under `.board/` is no board, so
+  `board check` no longer reports its JSON and Markdown files as degraded
+  for a repeated key, a type it has no schema for or a link to nothing, and
+  its files with a `$type` are no longer in the `records` view. `board refs`
+  still lists its links, and `check` still reports a mount, a symlink, a
+  submodule or a file it cannot read there.
+
 ## 0.3.7 (2026-12-22)
 
 - The built-in `journeys` plugin keeps user journeys as

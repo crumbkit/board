@@ -449,7 +449,7 @@ fn an_entry_looks_up_only_the_rows_its_kind_role_and_source_can_have() {
     let sql = statement("budget").sql(None, None);
     for key in [
         "o.blob = CASE WHEN e.role IS NOT NULL THEN e.blob END",
-        "b.blob = CASE WHEN e.kind = 'record' THEN e.blob END",
+        "b.blob = CASE WHEN e.type IS NOT NULL AND e.kind <> 'pointer' THEN e.blob END",
         "w.path = CASE WHEN e.source = 'worktree' THEN e.physical END",
     ] {
         assert!(sql.contains(key), "{key}: {sql}");
@@ -1014,4 +1014,24 @@ fn a_word_most_bodies_hold_does_not_narrow_and_a_rare_one_does() {
     assert_eq!(narrowed.narrowed, ["passkey"]);
     let plain = (board.narrowed(&view, &statement("type:task"), &deadline)).unwrap();
     assert_eq!(plain, statement("type:task"));
+}
+
+#[test]
+fn a_typed_file_of_a_mounted_repository_is_found_by_its_text_whether_or_not_it_is_a_board() {
+    let note = (
+        "note.json",
+        r#"{"$type": "other/note/v1", "title": "Zebra"}"#,
+    );
+    for extra in [&[(".board/README.md", "A board.")][..], &[]] {
+        let other = Scenario::new();
+        let commit = other.commit(&[&[note], extra].concat());
+        let scenario = fixture();
+        let mount = format!(
+            r#"{{"$type": "board/mount/v1", "repo": "{}", "follow": "main", "commit": "{commit}"}}"#,
+            other.path()
+        );
+        scenario.write("m.json", Item::File(&mount));
+        let found = search(&open(&scenario), "zebra", 10, None);
+        assert_eq!(paths(&found.results), ["/m/note"], "{extra:?}");
+    }
 }
