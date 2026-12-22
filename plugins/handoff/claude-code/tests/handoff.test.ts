@@ -264,6 +264,23 @@ test('/handoff-compacts lists the session in compacts/, so a session told nothin
   expect(submitted).toEqual([])
 })
 
+test('a session told about its context that then runs /handoff-compacts is still told about the seven_day window', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { submitted } = host(on, 's1')
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('command.run', () => ({}))
+  await start($)
+
+  await $.session.measure(usage(300_000))
+  expect(submitted).toHaveLength(1)
+  await $.command.run({ command: 'handoff-compacts', args: '', origin: { kind: 'composer' } } as never)
+  await $.session.measure(usage(120_000))
+  await $.session.measure(usage(120_000, 10, 97))
+  expect(submitted).toHaveLength(2)
+  expect(submitted[1]).toContain(CONFIRMED)
+})
+
 test('a session that reloads does not get the prompt again for a crossing it was already asked', async ($, on) => {
   mock.clock(on, { now: NOW })
   const disk = new Map([[`${STATE}/sessions/s1.json`, JSON.stringify({ cwd: '/work/a', asked: ['context-tokens'], status: 'asked' })]])

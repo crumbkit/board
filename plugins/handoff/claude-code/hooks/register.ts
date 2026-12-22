@@ -326,8 +326,11 @@ export const register: Register = (on) => {
     for (const w of e.rateLimits) mem.usage.set(w.kind, { percent: w.percentUsed, at: now })
     // Claude Code leaves `context.tokens` out only before the session has used any input tokens, such as just after
     // /clear; such a payload is no reading, so it makes no context check and re-arms nothing.
-    const tokens = (await compacts($, mem.id)) ? undefined : e.context.tokens
+    const compacting = await compacts($, mem.id)
+    const tokens = compacting ? undefined : e.context.tokens
     const reading: Reading = { context: tokens === undefined ? {} : { tokens }, rateLimits: e.rateLimits }
+    // A session that opted out after it was told about its context drops that crossing, so a usage crossing tells it.
+    if (compacting && mem.asked.delete(CONTEXT)) await save($, mem)
     // A count back under the limit (after /compact) re-arms the context prompt.
     if (mem.asked.has(CONTEXT) && tokens !== undefined && tokens < limits.contextTokens) mem.asked.delete(CONTEXT)
     await rearm($, mem, reading, limits)
