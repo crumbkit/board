@@ -2,6 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { Started } from '../types'
+import { boardsMounting, repository, run } from './boards'
+import type { Holder } from './boards'
 
 // Each hook writes one record through `board put` and reports it, after the
 // engine has answered, and a failure is logged, never thrown. One check runs
@@ -21,23 +23,26 @@ const PR_CREATE = /\bgh\s+pr\s+create\b/
 export const PLANS =
   "SELECT EXISTS (SELECT 1 FROM records r, json_each(r.body, '$.plugins') p " +
   "WHERE r.source = 'worktree' AND r.path = '.board/board.json' AND p.value = 'plans')"
-// The flags with which `gh pr create` opens no pull request.
-const NO_PR = ['--help', '-h', '--dry-run']
+// The flags with which `gh pr create` opens no pull request itself.
+const NO_PR = ['--help', '-h', '--dry-run', '--web', '-w']
+// Words that may stand before a command's name.
+const BEFORE = ['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', 'time', 'command', 'exec', 'env']
 const FORM = "BOARD_WHY='<why this change>' BOARD_ALTERNATIVE='<an alternative you weighed>' gh pr create …"
 // Each repository mount under /repos, here and in the boards mounted here, with
 // its clone and whether that is a board that enables the plans plugin. An
-// alias of a mount in another board is not in `mounts`.
+// alias of a mount in another board is not in `mounts`. Only to tell whether
+// `gh pr create` needs its reason; `boardsMounting` finds where it goes.
 const MOUNTS =
   "SELECT e.logical, s.repository, EXISTS (SELECT 1 FROM records r, json_each(r.body, '$.plugins') p " +
   "WHERE r.source = m.target AND r.path = '.board/board.json' AND p.value = 'plans') " +
   'FROM mounts m JOIN entries e ON e.source = m.source AND e.path = m.path ' +
   "JOIN sources s ON s.source = m.target WHERE e.logical GLOB '/repos/*' ORDER BY e.logical"
-const PR_URL = /https:\/\/[^\s/]+\/[^\s/]+\/([^\s/]+)\/pull\/(\d+)/g
+const PR_URL = /^https:\/\/[^\s/]+\/[^\s/]+\/([^\s/]+)\/pull\/(\d+)$/
 
 type Config = { board: string; suite: string; decisionsTemplate: string }
-/** The board that mounts a pull request's repository: `root` as `-C` takes it, or none for the configured board. */
-type Place = { root: string | undefined; mount: string; others: string[] }
-type Unit = { kind: 'agent' | 'task'; id: string; agent: string | undefined; summary: string | undefined; noun: string }
+/** The board that mounts a pull request's repository: `root` as `-C` takes it, or none for the session's board, and the mount there. */
+type Place = { root: string | undefined; mount: string }
+type Unit = { kind: 'agent' | 'task'; id: string; agent: string | undefined; noun: string }
 const HOOK = { agent: 'subagent-stop', task: 'task-completed' }
 type Refused = { code: string; message: string }
 /** The reason and the alternatives a `gh pr create` gives before `gh`. */
@@ -56,9 +61,9 @@ type Word = { text: string; quoted: number; expands: boolean }
 
 /**
  * Reads a Bash command as far as this hook needs: its simple commands, each
- * as its words. A quote, a here-document's body, a comment and a command
- * substitution are no command of their own. Throws on an unterminated quote
- * or substitution.
+ * as its words, those inside a command substitution included. A quote, a
+ * here-document's body and a comment are no command of their own. Throws on
+ * an unterminated quote or substitution.
  */
 class Shell {
   private i = 0
@@ -66,14 +71,14 @@ class Shell {
   readonly commands: Word[][] = []
   constructor(private readonly s: string) {}
 
-  /** Reads a list of commands to the end, or to the `)` that closes a substitution when `nested`; records them unless nested. */
+  /** Reads a list of commands to the end, or to the `)` that closes a substitution when `nested`, and records them. */
   list(nested = false) {
     const s = this.s
     let words: Word[] = []
     let depth = 0
     let target = false
     const end = () => {
-      if (!nested && words.length > 0) this.commands.push(words)
+      if (words.length > 0) this.commands.push(words)
       words = []
     }
     for (;;) {
@@ -196,8 +201,13 @@ class Shell {
       }
       this.i++
     }
-    if (s[this.i] === '`') skip('`', 'backquote')
-    else if (s.startsWith('$((', this.i)) {
+    if (s[this.i] === '`') {
+      skip('`', 'backquote')
+      // The text between backquotes, with its escapes undone, is a command list.
+      const inner = new Shell(s.slice(from + 1, this.i - 1).replace(/\\([$`\\])/g, '$1'))
+      inner.list()
+      this.commands.push(...inner.commands)
+    } else if (s.startsWith('$((', this.i)) {
       let depth = 0
       for (this.i++; ; this.i++) {
         if (this.i >= s.length) throw new Error('unterminated arithmetic expansion')
@@ -234,6 +244,7 @@ export function prCreates(command: string): PrCreate[] {
     let at = 0
     for (; at < words.length; at++) {
       const { text, quoted, expands } = words[at]!
+      if (BEFORE.includes(text) && quoted === Infinity && !expands) continue
       const name = /^([A-Za-z_]\w*)=/.exec(text)
       if (name === null || name[0].length > quoted) break
       ;(assigned[name[1]!] ??= []).push(text.slice(name[0].length))
@@ -244,6 +255,11 @@ export function prCreates(command: string): PrCreate[] {
     if (plain(gh, 'gh') && plain(pr, 'pr') && plain(create, 'create')) found.push({ assigned, unexpanded, args: rest.map(word => word.text) })
   }
   return found
+}
+
+/** The first simple command in `command` that runs `gh pr create` and opens a pull request itself. Throws when `command` cannot be read. */
+export function prCreate(command: string): PrCreate | undefined {
+  return prCreates(command).find(found => !found.args.some(arg => NO_PR.includes(arg)))
 }
 
 /** The reason and alternatives `create` gives, or what is wrong with them. */
@@ -277,15 +293,16 @@ async function actor($: EngineInterface): Promise<Actor> {
   return { program: 'claude-code', agent: await $.session.id() }
 }
 
-/** The last line of `text` that holds anything but spaces, trimmed. */
-export function finalLine(text: string | undefined): string | undefined {
-  return text?.split('\n').map(line => line.trim()).filter(line => line !== '').at(-1)
-}
-
-/** The last pull request URL in `stdout`, with its repository's name and its number. */
+/**
+ * The pull request whose URL stands alone on a line of `stdout`, as
+ * `gh pr create` prints it, with its repository's name and its number.
+ * Undefined when there is none, or when lines name several.
+ */
 export function pullRequest(stdout: string): { url: string; repo: string; number: string } | undefined {
-  const match = [...stdout.matchAll(PR_URL)].at(-1)
-  return match === undefined ? undefined : { url: match[0], repo: match[1]!, number: match[2]! }
+  const urls = new Set(stdout.split('\n').map(line => line.trim()).filter(line => PR_URL.test(line)))
+  const [url = ''] = urls
+  const match = PR_URL.exec(url)
+  return match === null || urls.size > 1 ? undefined : { url, repo: match[1]!, number: match[2]! }
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
@@ -301,56 +318,49 @@ const config = (options: PluginOptions): Config => ({
 
 const command = (board: string) => ['board', ...(board === '' ? [] : ['-C', board])]
 
-/** The owner and name that end `url`, a remote in its HTTPS or SSH form, in lower case. */
-const ownerAndName = (url: string) => /([^/:]+\/[^/:]+?)(\.git)?\/*$/.exec(url.trim())?.[1]?.toLowerCase()
-
 /** `text` as a shell reads it back as one word. */
 const word = (text: string) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`)
 
+/** Whether the board at `root` enables the plans plugin, without which it has no type for a decision. */
+async function enablesPlans($: EngineInterface, root: string): Promise<boolean> {
+  const ran = await run($, ['board', '-C', root, '--json', 'query', PLANS, '--all'])
+  return ran.exitCode === 0 && (JSON.parse(ran.stdout) as { data: number[][] }).data[0]?.[0] === 1
+}
+
 /**
- * Where the repository of the pull request `url` is mounted: in the board
- * itself, or else in the first board it mounts at `/repos/<name>` that has it
- * at its own `/repos/<name>` and enables the plans plugin, without which it
- * has no type for the stub. None when neither does, or on any failure.
+ * Where the decision for a pull request in the repository `wanted` goes. The
+ * session's board, or the one the `board` option names, takes it when it
+ * mounts the repository. Otherwise exactly one other board that mounts it and
+ * enables the plans plugin must: `boardsMounting` says which boards are read.
+ * Otherwise there is no place, and `none` says why and where to log it.
+ * Throws when the lookup fails or a command does not answer in time.
  */
-async function placeOf($: EngineInterface, board: string, url: string): Promise<Place | undefined> {
-  try {
-    const listed = await $.process.run([...command(board), '--json', 'query', MOUNTS, '--all'])
-    if (listed.exitCode !== 0) return undefined
-    const rows = (JSON.parse(listed.stdout) as { data: [string, string, number][] }).data
-    const clones = new Map(rows.map(([path, clone]) => [path, clone]))
-    const boards = new Set(rows.filter(([, , plans]) => plans === 1).map(([path]) => path))
-    const wanted = ownerAndName(url.replace(/\/pull\/\d+$/, ''))
-    const matches = new Map<string, boolean>()
-    for (const clone of new Set(clones.values())) {
-      const origin = await $.process.run(['git', '-C', clone, 'remote', 'get-url', 'origin'])
-      matches.set(clone, origin.exitCode === 0 && ownerAndName(origin.stdout) === wanted)
-    }
-    const held = [...clones].filter(([, clone]) => matches.get(clone)).map(([path]) => path)
-    const own = held.filter(path => /^\/repos\/[^/]+$/.test(path))
-    const inner = held.filter(path => boards.has(/^(\/repos\/[^/]+)\/repos\/[^/]+$/.exec(path)?.[1] ?? ''))
-    const [first, ...others] = [...own, ...inner]
-    if (first === undefined) return undefined
-    if (own.length > 0) return { root: undefined, mount: first, others }
-    const [, , name, ...rest] = first.split('/')
-    const root = clones.get(`/repos/${name}`)
-    return root === undefined ? undefined : { root, mount: `/${rest.join('/')}`, others }
-  } catch {
-    return undefined
-  }
+async function placeOf(
+  $: EngineInterface,
+  board: string,
+  wanted: string | undefined,
+): Promise<Place | { none: string; to: 'debug' | 'transcript' }> {
+  const { own, others, read } = await boardsMounting($, board || (await $.session.cwd()), wanted)
+  if (own !== undefined) return { root: undefined, mount: own.mount }
+  const taking: Holder[] = []
+  for (const other of others) if (await enablesPlans($, other.root)) taking.push(other)
+  const [first, ...more] = taking
+  if (first === undefined) return { none: "no board found from this session mounts the pull request's repository", to: read === 0 ? 'debug' : 'transcript' }
+  if (more.length > 0) return { none: `${taking.map(({ root }) => root).join(' and ')} each mount the pull request's repository`, to: 'transcript' }
+  return first
 }
 
 /**
  * Whether `gh pr create` needs its reason here: the board enables the plans
  * plugin, or mounts at `/repos/<name>` a board that does. False on any
- * failure, such as no board.
+ * failure, such as no board or a query that does not answer in time.
  */
 async function usesPlans($: EngineInterface, board: string): Promise<boolean> {
   try {
-    const own = await $.process.run([...command(board), '--json', 'query', PLANS, '--all'])
+    const own = await run($, [...command(board), '--json', 'query', PLANS, '--all'])
     if (own.exitCode !== 0) return false
     if ((JSON.parse(own.stdout) as { data: number[][] }).data[0]?.[0] === 1) return true
-    const listed = await $.process.run([...command(board), '--json', 'query', MOUNTS, '--all'])
+    const listed = await run($, [...command(board), '--json', 'query', MOUNTS, '--all'])
     if (listed.exitCode !== 0) return false
     const rows = (JSON.parse(listed.stdout) as { data: [string, string, number][] }).data
     return rows.some(([path, , plans]) => plans === 1 && /^\/repos\/[^/]+$/.test(path))
@@ -391,7 +401,11 @@ async function begin($: EngineInterface, key: string) {
   await update($, started, map => ({ ...map, [key]: now }))
 }
 
-/** Writes the run of a delegated unit that stopped. A failure is logged, never thrown. */
+/**
+ * Writes the run of a delegated unit that stopped. The run has no `summary`,
+ * because what the unit says can name a repository that this board does not
+ * mount. A failure is logged, never thrown.
+ */
 async function writeRun($: EngineInterface, { board, suite }: Config, unit: Unit) {
   try {
     const finished = await $.clock.now()
@@ -405,7 +419,7 @@ async function writeRun($: EngineInterface, { board, suite }: Config, unit: Unit
       suiteReady = true
     }
     const path = `${suite}/runs/${stamp(since ?? finished)}-${segment(unit.id)}`
-    const run = {
+    const record = {
       $type: 'runs/run/v1',
       suite,
       by: { ...(await actor($)), ...(unit.agent ? { agent: unit.agent } : {}) },
@@ -414,10 +428,9 @@ async function writeRun($: EngineInterface, { board, suite }: Config, unit: Unit
       scope: 'full',
       results: [],
       ...(since === undefined ? {} : { measures: { duration_s: Math.round((finished - since) / 1000) } }),
-      ...(unit.summary === undefined ? {} : { summary: unit.summary }),
       written_by: `runs/${HOOK[unit.kind]}`,
     }
-    const refusal = await put($, board, path, run)
+    const refusal = await put($, board, path, record)
     if (refusal === undefined) await counted($, `recorded the ${unit.noun} as ${path}`)
     else refused($, `no run for the ${unit.noun}`, refusal)
   } catch (error) {
@@ -426,36 +439,48 @@ async function writeRun($: EngineInterface, { board, suite }: Config, unit: Unit
 }
 
 /**
- * Writes the decision for the pull request `gh pr create` printed, with the
- * reason and alternatives `given`, or as a stub with an empty `why` whose
- * reason the agent is asked for. A failure is logged, never thrown.
+ * Writes the decision for the pull request that the `gh pr create` begun at
+ * `begun` printed, with the reason and alternatives `given`, or as a stub with
+ * an empty `why` whose reason the agent is asked for. It goes to the board
+ * `placeOf` finds, and nowhere when there is none. A failure is logged, never
+ * thrown.
  */
-async function stub($: EngineInterface, { board, decisionsTemplate }: Config, stdout: string, agentId: string | undefined, given: Inputs | undefined) {
+async function stub(
+  $: EngineInterface,
+  { board, decisionsTemplate }: Config,
+  stdout: string,
+  begun: number,
+  agentId: string | undefined,
+  given: Inputs | undefined,
+) {
+  const what = given === undefined ? 'decision stub' : 'decision'
+  const none = (why: string, to: 'debug' | 'transcript') => $.ui.log(`board: ${why}, so no ${what} was written`, { to })
   try {
     const pr = pullRequest(stdout)
-    if (pr === undefined) return $.ui.log('board: gh pr create printed no pull request URL, so no decision stub was written', { to: 'debug' })
-    const view = await $.process.run(['gh', 'pr', 'view', pr.url, '--json', 'title', '--jq', '.title'])
-    const title = view.stdout.trim()
-    if (view.exitCode !== 0 || title === '') return $.ui.log(`board: gh pr view ${pr.url} gave no title, so no decision stub was written`)
+    if (pr === undefined) return none('gh pr create printed no single pull request URL on a line of its own', 'debug')
+    const view = await run($, ['gh', 'pr', 'view', pr.url, '--json', 'title,createdAt'])
+    const { title = '', createdAt = '' } = view.exitCode === 0 ? (JSON.parse(view.stdout) as { title?: string; createdAt?: string }) : {}
+    if (title.trim() === '') return none('gh pr view gave no title for the pull request', 'transcript')
+    // GitHub gives whole seconds. Another command may have printed an older URL.
+    if (!(Date.parse(createdAt) >= Math.floor(begun / 1000) * 1000)) return none('the pull request printed was opened before this command', 'debug')
+    const place = await placeOf($, board, repository(pr.url.replace(/\/pull\/\d+$/, '')))
+    if ('none' in place) return none(place.none, place.to)
+    const { root, mount } = place
     const now = await $.clock.now()
     const repo = segment(pr.repo)
     const path = `${decisionsTemplate.replaceAll('{repo}', repo)}/${stamp(now)}-${repo}-${pr.number}`
-    const place = await placeOf($, board, pr.url)
-    for (const other of place?.others ?? []) $.ui.log(`board: ${pr.url} is also of ${other}, which gets no stub`, { to: 'debug' })
-    const root = place?.root
     const decision = {
       $type: 'plans/decision/v1',
-      decision: title,
+      decision: title.trim(),
       why: given?.why ?? '',
       ...(given === undefined || given.alternatives.length === 0 ? {} : { alternatives: given.alternatives }),
       by: await actor($),
       decided: iso(now),
-      ...(place === undefined ? {} : { refs: [place.mount] }),
+      refs: [mount],
       urls: [pr.url],
       review: 'wanted',
       written_by: 'runs/pr-create',
     }
-    const what = given === undefined ? 'decision stub' : 'decision'
     const on = root === undefined ? '' : ` on the board at ${root}`
     const there = root === undefined ? 'board' : `board -C ${word(root)}`
     // The row goes to the agent that opened the pull request, a subagent or the main one.
@@ -481,7 +506,7 @@ async function stub($: EngineInterface, { board, decisionsTemplate }: Config, st
       `Its why is empty. Fill in why and alternatives: ${how}`
     await tell(ask)
   } catch (error) {
-    $.ui.log(`board: no decision stub: ${String(error)}`)
+    $.ui.log(`board: no ${what}: ${String(error)}`)
   }
 }
 
@@ -497,7 +522,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     if (result.block !== undefined) return result
     const noun = `${e.agent_type} subagent`
-    const unit = { kind: 'agent', id: e.agent_id, agent: e.agent_type, summary: finalLine(e.last_assistant_message), noun } as const
+    const unit = { kind: 'agent', id: e.agent_id, agent: e.agent_type, noun } as const
     await writeRun($, cfg, unit)
     return result
   })
@@ -510,7 +535,7 @@ export const register: Register = (on, options) => {
   on('classic.TaskCompleted', async ($, e, next) => {
     const result = await next(e)
     if (result.block !== undefined) return result
-    const unit = { kind: 'task', id: e.task_id, agent: e.teammate_name, summary: e.task_subject, noun: `task ${e.task_id}` } as const
+    const unit = { kind: 'task', id: e.task_id, agent: e.teammate_name, noun: `task ${e.task_id}` } as const
     await writeRun($, cfg, unit)
     return result
   })
@@ -518,7 +543,7 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     let create: PrCreate | undefined
     try {
-      create = prCreates(e.command).find(found => !found.args.some(arg => NO_PR.includes(arg)))
+      create = prCreate(e.command)
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error)
       if (PR_CREATE.test(e.command)) $.ui.log(`board: could not read the command as shell, so it is taken to open no pull request: ${why}`, { to: 'debug' })
@@ -526,8 +551,9 @@ export const register: Register = (on, options) => {
     if (create === undefined) return next(e)
     const given = inputs(create)
     if (typeof given === 'string' && (await usesPlans($, cfg.board))) return { deny: refusal(given) }
+    const begun = await $.clock.now()
     const ran = await next(e)
-    if (ran.deny === undefined && ran.isError !== true) await stub($, cfg, ran.result.stdout, e.agentId, typeof given === 'string' ? undefined : given)
+    if (ran.deny === undefined && ran.isError !== true) await stub($, cfg, ran.result.stdout, begun, e.agentId, typeof given === 'string' ? undefined : given)
     return ran
   })
 }
