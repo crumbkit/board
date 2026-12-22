@@ -97,13 +97,40 @@ fn records_select_by_type_folder_and_glob_with_each_value_quoted() {
     assert_eq!(
         served::records_sql(Some("a/b/v1"), Some("/x/"), Some("/x/*'y"), None),
         "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL \
-         AND type = 'a/b/v1' AND logical GLOB '/x/*' AND logical GLOB '/x/*''y' ORDER BY logical"
+         AND type = 'a/b/v1' AND likelihood(logical GLOB '/x/*', 0.0001) \
+         AND logical GLOB '/x/*''y' ORDER BY logical"
     );
     assert_eq!(
         served::records_sql(None, None, None, None),
         "SELECT logical, type, source, code, body, blob, path FROM records \
          WHERE logical IS NOT NULL ORDER BY logical"
     );
+}
+
+/// `/`, `/repos` and one whole mount hold many rows, so the hint that a
+/// folder holds few would mislead SQLite there; a folder inside a mount
+/// keeps it.
+#[test]
+fn records_under_the_root_repos_or_one_whole_mount_carry_no_hint_and_a_folder_inside_a_mount_does()
+{
+    for under in ["/", "/repos", "/repos/", "/repos/x", "/repos/x/"] {
+        let sql = served::records_sql(Some("a/b/v1"), Some(under), None, None);
+        assert!(!sql.contains("likelihood"), "{under}: {sql}");
+        let folder = under.trim_end_matches('/');
+        assert!(
+            sql.contains(&format!(" AND logical GLOB '{folder}/*' ")),
+            "{under}: {sql}"
+        );
+    }
+    for under in ["/repos/x/tasks", "/tasks", "/reposx"] {
+        let sql = served::records_sql(Some("a/b/v1"), Some(under), None, None);
+        assert!(
+            sql.contains(&format!(
+                " AND likelihood(logical GLOB '{under}/*', 0.0001) "
+            )),
+            "{under}: {sql}"
+        );
+    }
 }
 
 #[test]

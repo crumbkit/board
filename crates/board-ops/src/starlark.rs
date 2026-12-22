@@ -26,6 +26,8 @@ pub use load::{
 pub use record::{Capability as CodeCapability, PluginRecord};
 pub(crate) use run::MOUNTS;
 pub use run::{Offered, Ran, run, run_shipped};
+#[cfg(test)]
+pub(crate) use served::records_sql;
 
 #[cfg(test)]
 mod tests;
