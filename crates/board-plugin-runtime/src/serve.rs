@@ -128,6 +128,15 @@ pub enum Ask {
         arguments: serde_json::Map<String, Value>,
         stdin: Option<String>,
     },
+    /// `board.run_each`: the declared program whose attribute is `program`,
+    /// once for each map of placeholders in `inputs`, with no stdin.
+    /// Answered with one `[out, err]` per input, in their order, as `Run`
+    /// answers one. A refusal of any input ends the run before any program
+    /// starts.
+    RunEach {
+        program: String,
+        inputs: Vec<serde_json::Map<String, Value>>,
+    },
     /// `board.foreign`: what a record at `into` stores to name `target`.
     /// Answered with `{path, foreign, written, line}`, where `line` is the
     /// `put --batch` line of the foreign ref to write, or null.

@@ -247,3 +247,63 @@ fn add_finds_a_parent_once_a_sync_pulled_it() {
     let output = tasks.call("add", &flags).unwrap();
     assert_eq!(output["path"], "/repos/work/tasks/child.md");
 }
+
+#[test]
+fn sync_lists_two_gone_remotes_with_their_codes_and_still_syncs_the_third() {
+    let tasks = Tasks::new();
+    tasks.mounted();
+    let zoo = tasks.notes_repo("zoo", Some(json!({"covers": ["zoo/*"]})), &[]);
+    write_file(&zoo.join("tasks/feed.md"), &open("Feed", json!({})));
+    git(&zoo, &["add", "."]);
+    git(&zoo, &["commit", "-qm", "in the clone"]);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the fixture takes the remotes away, as a network outage would"
+    )]
+    let moved = |from: &Path, to: &Path| std::fs::rename(from, to).unwrap();
+    for name in ["personal", "work"] {
+        let remote = tasks.beside.path().join(format!("{name}.git"));
+        moved(
+            &remote,
+            &tasks.beside.path().join(format!("{name}-away.git")),
+        );
+    }
+    let refused = tasks.refused("sync", &[]);
+    assert_eq!(refused["code"], "tasks::sync::failed", "{refused}");
+    assert_eq!(
+        refused["fields"]["synced"],
+        json!(["/repos/zoo"]),
+        "{refused}"
+    );
+    let gone = "board::sync::failed";
+    let expected = json!([
+        {"repo": "/repos/personal", "code": gone},
+        {"repo": "/repos/work", "code": gone},
+    ]);
+    assert_eq!(refused["fields"]["failed"], expected, "{refused}");
+    let head = git(&zoo, &["rev-parse", "HEAD"]);
+    let remote = tasks.beside.path().join("zoo.git");
+    assert_eq!(git(&remote, &["rev-parse", "main"]), head);
+    assert_eq!(pinned(&tasks, "zoo"), head);
+}
+
+#[test]
+fn a_second_sync_within_30_s_fetches_no_clone_it_just_fetched_and_still_pushes_a_task_added_between()
+ {
+    let tasks = Tasks::new();
+    let work = tasks.mounted();
+    let every = json!(["/repos/personal", "/repos/work"]);
+    let first = tasks.call("sync", &[]).unwrap();
+    assert_eq!((&first["repos"], &first["fresh"]), (&every, &json!([])));
+    let again = tasks.call("sync", &[]).unwrap();
+    assert_eq!((&again["repos"], &again["fresh"]), (&every, &every));
+    let flags = ["--title", "Buy milk", "--repo", "/repos/work"];
+    tasks.call("add", &flags).unwrap();
+    let added = tasks.call("sync", &[]).unwrap();
+    assert_eq!(added["repos"], every);
+    assert_eq!(added["fresh"], json!(["/repos/personal"]));
+    let remote = tasks.beside.path().join("work.git");
+    let head = git(&work, &["rev-parse", "HEAD"]);
+    assert_eq!(git(&remote, &["rev-parse", "main"]), head);
+    assert_eq!(pinned(&tasks, "work"), head);
+}

@@ -195,13 +195,16 @@ const RUNNER_MANIFEST: &str = r#"{
     {"name": "stall", "description": "Sleep 40 s.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}},
     {"name": "read", "description": "Read a record through Board.", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}, "outputSchema": {"type": "object"}},
     {"name": "env", "description": "Print the variables.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "env": ["BOARD_TEST_LISTED", "GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"]},
-    {"name": "start", "description": "Start a program.", "inputSchema": {"type": "object", "properties": {"program": {"type": "string"}}}, "outputSchema": {"type": "object"}}
+    {"name": "start", "description": "Start a program.", "inputSchema": {"type": "object", "properties": {"program": {"type": "string"}}}, "outputSchema": {"type": "object"}},
+    {"name": "dozes", "description": "Sleep four times together.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}},
+    {"name": "misdozes", "description": "Sleep with one bad input.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}}
   ],
   "programs": {
     "board": {"program": "board", "args": ["--version"]},
     "gitleaks": {"program": "gitleaks", "args": ["--probe"]},
     "agent": {"agent": "BOARD_TEST_AGENT"},
     "nap": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}], "timeout": 1},
+    "doze": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}], "timeout": 3},
     "sleep": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}]},
     "read": {"program": "board", "args": ["get", {"name": "path", "kind": "path"}]},
     "env": {"program": "env"},
@@ -246,6 +249,14 @@ def start(input):
     else:
         out, err = board.run(programs.absent)
     return {'out': out, 'err': err}
+
+def dozes(input):
+    pairs = board.run_each(programs.doze, [{'seconds': 2}, {'seconds': 2}, {'seconds': 20}, {'seconds': 2}])
+    return {'pairs': [{'out': out, 'err': err} for out, err in pairs]}
+
+def misdozes(input):
+    board.run_each(programs.doze, [{'seconds': 2}, {'bad': 2}])
+    return {}
 ";
 
 static RUNNER_CODE: Shipped = Shipped {
@@ -254,11 +265,11 @@ static RUNNER_CODE: Shipped = Shipped {
     modules: &[],
     summary: "Runs declared programs.",
     capabilities: &[
-        "which", "ask", "nap", "wait", "stall", "read", "env", "start",
+        "which", "ask", "nap", "wait", "stall", "read", "env", "start", "dozes", "misdozes",
     ],
     types: &[],
     programs: &[
-        "absent", "agent", "board", "env", "gitleaks", "nap", "read", "sleep",
+        "absent", "agent", "board", "doze", "env", "gitleaks", "nap", "read", "sleep",
     ],
 };
 
@@ -1324,6 +1335,50 @@ fn a_program_past_its_timeout_is_stopped_and_returns_an_error_and_one_within_it_
         .json(&["call", "runner.nap", "--seconds", "0"])
         .unwrap();
     assert_eq!(quick["output"]["out"]["exit"], 0);
+}
+
+#[test]
+fn run_each_runs_its_programs_together_each_under_its_own_timeout_in_input_order() {
+    let code = Code::runner(false);
+    let started = std::time::Instant::now();
+    let dozed = code.json(&["call", "runner.dozes"]).unwrap();
+    let elapsed = started.elapsed();
+    // In turn, three 2 s sleeps and one stopped at 3 s take 9 s; together,
+    // about 3 s.
+    assert!(elapsed < std::time::Duration::from_secs(6), "{elapsed:?}");
+    let pairs = dozed["output"]["pairs"].as_array().unwrap();
+    let codes: Vec<&Value> = (pairs.iter())
+        .map(|pair| match &pair["out"] {
+            Value::Null => &pair["err"]["code"],
+            out => &out["exit"],
+        })
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            &json!(0),
+            &json!(0),
+            &json!("board::plugin::program_timeout"),
+            &json!(0)
+        ]
+    );
+}
+
+#[test]
+fn run_each_with_an_input_that_does_not_fill_the_program_is_refused_before_any_program_starts() {
+    let code = Code::runner(false);
+    let started = std::time::Instant::now();
+    assert_eq!(
+        code.refused(&["call", "runner.misdozes"]),
+        (
+            "runner::board::refused".to_owned(),
+            Some("board::plugin::program_input".to_owned())
+        )
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "the 2 s sleep ran"
+    );
 }
 
 #[test]

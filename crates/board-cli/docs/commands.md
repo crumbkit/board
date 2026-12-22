@@ -219,6 +219,11 @@ Merge the remote branch and push
 
   It refuses HEAD on another branch than --branch, a staged change or a git operation in progress before the fetch, and a merge with a conflict, a failing record or a rewritten remote before HEAD moves.
 - `--branch <name>`: The branch HEAD must be on, with --guarded
+- `--unless-fetched-within <seconds>`: Skip the fetch when the clone was fetched less than this many seconds ago and nothing is left to do.
+
+  Nothing is left to do when that fetch named the remote-tracking commit and HEAD is it, or without push holds it. The report then has attempts 0.
+
+  `board tasks sync` passes it; `board sync -h` leaves it out.
 
 Effects: additive, not idempotent, open-world.
 

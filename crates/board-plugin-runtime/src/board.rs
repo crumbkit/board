@@ -15,7 +15,7 @@ use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::values::Value;
-use starlark::values::list::UnpackList;
+use starlark::values::list::{AllocList, UnpackList};
 use starlark::values::none::{NoneOr, NoneType};
 
 use crate::run::host;
@@ -67,6 +67,27 @@ fn reachable(bridge: &Bridge, records: Json) -> Json {
                 .collect(),
         ),
         other => other,
+    }
+}
+
+/// The name of the declared program `program`, or the run ended because
+/// `builtin` was given something that is no program the plugin declares.
+fn declared(bridge: &Bridge, program: Value, builtin: &str) -> starlark::Result<String> {
+    let declared = (program.unpack_str()).filter(|name| bridge.programs.iter().any(|p| p == name));
+    match declared {
+        Some(declared) => Ok(declared.to_owned()),
+        None => Err(bridge.end(Ended::Refused(Refusal {
+            code: Code::PluginUndeclaredProgram.as_str().to_owned(),
+            message: format!(
+                "{builtin} was given {}, which is no program the plugin declares",
+                program.to_repr()
+            ),
+            hint: Some(
+                "pass programs.<name> for a program the plugin's plugin.json declares in programs"
+                    .to_owned(),
+            ),
+            ..Refusal::default()
+        }))),
     }
 }
 
@@ -271,34 +292,56 @@ fn board(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge>(eval)?;
-        let declared =
-            (program.unpack_str()).filter(|name| bridge.programs.iter().any(|p| p == name));
-        let Some(declared) = declared else {
-            return Err(bridge.end(Ended::Refused(Refusal {
-                code: Code::PluginUndeclaredProgram.as_str().to_owned(),
-                message: format!(
-                    "board.run was given {}, which is no program the plugin declares",
-                    program.to_repr()
-                ),
-                hint: Some(
-                    "pass programs.<name> for a program the plugin's plugin.json declares in programs"
-                        .to_owned(),
-                ),
-                ..Refusal::default()
-            })));
-        };
+        let declared = declared(bridge, program, "board.run")?;
         let mut filled = serde_json::Map::new();
         for (name, value) in arguments {
             filled.insert(name.to_owned(), json_of(value, "a program's placeholder")?);
         }
         let ask = Ask::Run {
-            program: declared.to_owned(),
+            program: declared,
             arguments: filled,
             stdin: stdin.into_option().map(str::to_owned),
         };
         let pair = answered(bridge, bridge.ask(ask)?)?;
         let (out, error) = (frozen(eval, &pair[0]), frozen(eval, &pair[1]));
         Ok(eval.heap().alloc((out, error)))
+    }
+
+    /// Runs the declared program `program` once for each dict of
+    /// placeholders in `inputs`, at most 8 at a time, each under its own
+    /// timeout, and returns one `(out, error)` pair per input, in their
+    /// order, as `board.run` returns one. A placeholder that does not fill
+    /// the program refuses the call before any program starts.
+    fn run_each<'v>(
+        #[starlark(require = pos)] program: Value<'v>,
+        #[starlark(require = pos)] inputs: UnpackList<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let bridge = host::<Bridge>(eval)?;
+        let declared = declared(bridge, program, "board.run_each")?;
+        let mut each = Vec::with_capacity(inputs.items.len());
+        for input in inputs.items {
+            match json_of(input, "a program's placeholders")? {
+                Json::Object(placeholders) => each.push(placeholders),
+                _ => {
+                    return Err(misused(
+                        "board.run_each takes a list of dicts of placeholders".to_owned(),
+                    ));
+                }
+            }
+        }
+        let ask = Ask::RunEach {
+            program: declared,
+            inputs: each,
+        };
+        let pairs = answered(bridge, bridge.ask(ask)?)?;
+        let pairs: Vec<Value<'v>> = (pairs.as_array().into_iter().flatten())
+            .map(|pair| {
+                let (out, error) = (frozen(eval, &pair[0]), frozen(eval, &pair[1]));
+                eval.heap().alloc((out, error))
+            })
+            .collect();
+        Ok(eval.heap().alloc(AllocList(pairs)))
     }
 
     /// `text` as sh, bash, zsh and fish each read it back as one word, to

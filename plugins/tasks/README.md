@@ -84,6 +84,12 @@ fetches or pushes. A write commits in the repo's clone and moves the pin.
   go on, and `sync` is then refused with `tasks::sync::failed`, whose fields
   list the repos in `failed`, with Board's code, and in `synced`. `--push
   false` fetches and merges alone.
+- The clones sync at the same time, up to 8 at once, and the mounts then
+  move one by one. A clone whose last fetch was under 30 seconds ago, named
+  the remote-tracking commit and left nothing to push is not fetched again,
+  and `fresh` lists it. A task pushed from elsewhere in those 30 seconds is
+  read by the next `sync` after them; `board sync` in the clone fetches at
+  once.
 - A clone that lacks the commit its mount names is synced too. That is the
   state when another computer wrote a task and this board arrived here before
   the notes did. The mount moves once the clone holds the commit. While the

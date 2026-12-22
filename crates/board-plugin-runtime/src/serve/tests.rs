@@ -63,6 +63,20 @@ impl Serve for Memory {
                 {"exit": 0, "stdout": format!("ran {program}"), "stderr": ""},
                 null
             ])),
+            Ask::RunEach { program, inputs } if inputs.iter().any(|each| each.contains_key("bad")) => {
+                Err(Refusal {
+                    code: "board::plugin::program_input".to_owned(),
+                    message: format!("{program} has no placeholder bad"),
+                    ..Refusal::default()
+                })
+            }
+            Ask::RunEach { program, inputs } => Ok(Value::Array(
+                (inputs.iter())
+                    .map(|each| {
+                        json!([{"exit": 0, "stdout": format!("ran {program} {}", each["n"]), "stderr": ""}, null])
+                    })
+                    .collect(),
+            )),
         }
     }
 }

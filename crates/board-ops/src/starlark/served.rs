@@ -385,6 +385,12 @@ impl Serve for Served<'_> {
                 (self.plugin, self.programs),
                 (&program, &arguments, stdin.as_deref()),
             ),
+            Ask::RunEach { program, inputs } => super::programs::ran_each(
+                self.host,
+                (self.plugin, self.programs),
+                &program,
+                &inputs,
+            ),
         }
     }
 }

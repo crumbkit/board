@@ -665,11 +665,92 @@ fn a_fetched_commit_head_lacks_is_integrated_within_the_window_and_one_it_holds_
 }
 
 #[test]
-fn a_sync_that_pushes_always_fetches_and_one_that_does_not_skips_within_the_window() {
-    let (_remote, clone, first, second) = fetched_then_moved();
-    assert_eq!(unless_fetched(&clone, false, WITHIN).new, first);
+fn a_sync_that_pushes_skips_a_fresh_fetch_of_head_and_syncs_once_head_is_ahead_or_the_window_passed()
+ {
+    let (remote, clone, first, second) = fetched_then_moved();
+    let skipped = unless_fetched(&clone, true, WITHIN);
+    assert_eq!(
+        (skipped.new, skipped.pushed, skipped.attempts),
+        (first, false, 0),
+        "{skipped:?}"
+    );
+    redated(&clone, false);
+    let synced = unless_fetched(&clone, true, WITHIN);
+    assert_eq!((synced.new, synced.attempts), (second, 1), "{synced:?}");
+    // A commit to push puts HEAD ahead of the fresh fetch, so it is pushed.
+    remote.accepting_pushes();
+    clone.identified();
+    let ours = clone.commit(&[("a.json", "{}"), ("b.json", "[]"), ("c.json", "[]")]);
+    clone.write("c.json", Item::File("[]"));
     let pushed = unless_fetched(&clone, true, WITHIN);
-    assert_eq!((pushed.new, pushed.attempts), (second, 1), "{pushed:?}");
+    assert_eq!(
+        (pushed.new, pushed.pushed, pushed.attempts),
+        (ours, true, 1),
+        "{pushed:?}"
+    );
+    assert_eq!(remote.head().unwrap().id, ours);
+    // The push moved the tracking ref past the commit FETCH_HEAD names, so
+    // the next sync fetches; without push, HEAD ahead of that fresh fetch
+    // then has nothing to fetch.
+    let fetched = unless_fetched(&clone, false, WITHIN);
+    assert_eq!((fetched.new, fetched.attempts), (ours, 1), "{fetched:?}");
+    let ahead = clone.commit(&[
+        ("a.json", "{}"),
+        ("b.json", "[]"),
+        ("c.json", "[]"),
+        ("d.json", "[]"),
+    ]);
+    clone.write("d.json", Item::File("[]"));
+    let kept = unless_fetched(&clone, false, WITHIN);
+    assert_eq!((kept.new, kept.attempts), (ahead, 0), "{kept:?}");
+}
+
+#[test]
+fn a_sync_refused_as_rewound_is_refused_again_within_the_window_with_or_without_push() {
+    for push in [false, true] {
+        let (remote, clone, first, _) = fetched_then_moved();
+        clone.identified();
+        remote.write(".git/refs/heads/main", Item::Deleted);
+        let rewritten = remote.commit(&[("a.json", "{\"rewritten\": true}")]);
+        let refused = clone
+            .open()
+            .sync(push, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+            .unwrap_err();
+        assert_eq!(refused.code(), Code::SyncRewound, "{refused}");
+        // The refusal put the tracking ref back and left FETCH_HEAD naming
+        // the rewritten commit, written a moment ago.
+        let fetch_head = std::fs::read_to_string(clone.workdir().join(".git/FETCH_HEAD")).unwrap();
+        assert!(
+            fetch_head.starts_with(&rewritten.to_string()),
+            "{fetch_head}"
+        );
+        let again = clone
+            .open()
+            .sync_unless_fetched(push, WITHIN, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+            .unwrap_err();
+        assert_eq!(again.code(), Code::SyncRewound, "push {push}: {again}");
+        assert_eq!(clone.head().unwrap().id, first);
+    }
+}
+
+#[test]
+fn a_fetch_that_failed_is_never_counted_as_fresh_and_one_that_succeeded_is() {
+    let (_remote, clone, first, second) = fetched_then_moved();
+    // git cannot move the tracking ref while its lock file is there, so the
+    // fetch fails after it reached the remote.
+    let lock = ".git/refs/remotes/origin/main.lock";
+    clone.write(lock, Item::Fresh(""));
+    let failed = clone
+        .open()
+        .sync(false, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap_err();
+    assert_eq!(failed.code(), Code::SyncFailed, "{failed}");
+    clone.write(lock, Item::Deleted);
+    let synced = unless_fetched(&clone, false, WITHIN);
+    assert_eq!((synced.new, synced.attempts), (second, 1), "{synced:?}");
+    let skipped = unless_fetched(&clone, false, WITHIN);
+    assert_eq!((skipped.new, skipped.attempts), (second, 0), "{skipped:?}");
+    assert_ne!(first, second);
 }
 
 #[test]

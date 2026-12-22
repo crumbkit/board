@@ -46,6 +46,13 @@ pub struct Settings {
     pub cache_home: Option<PathBuf>,
 }
 
+// Board's host runs `board.run_each`'s programs on scoped threads that
+// share one `Settings`, so it must stay `Sync`.
+const _: fn() = || {
+    fn shared<T: Sync>() {}
+    shared::<Settings>();
+};
+
 /// Variables by name and value. Its `Debug` shows only the names, since the
 /// values may be secrets.
 #[derive(Clone, Default)]

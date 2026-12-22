@@ -2234,7 +2234,7 @@
     },
     {
       "name": "sync",
-      "description": "Merge each notes repo with its remote and push it, then move this board's mount to it, also when the clone lacks the commit that the mount names: every notes repo this board mounts, or those --repo or --remote chooses. When one fails the others go on, and the call is then refused, naming each. No other call fetches or pushes.",
+      "description": "Merge each notes repo with its remote and push it, then move this board's mount to it, also when the clone lacks the commit that the mount names: every notes repo this board mounts, or those --repo or --remote chooses. When one fails the others go on, and the call is then refused, naming each. A clone fetched under 30 s ago with nothing to push is not fetched again. No other call fetches or pushes.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2271,6 +2271,15 @@
             },
             "description": "Each one synced, by path."
           },
+          "fresh": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            },
+            "description": "Each one synced whose clone was fetched under 30 s ago with nothing to push, so it was not fetched again, by path."
+          },
           "unreadable_repos": {
             "type": "array",
             "items": {
@@ -2303,6 +2312,7 @@
         },
         "required": [
           "repos",
+          "fresh",
           "unreadable_repos"
         ]
       },
@@ -2476,7 +2486,12 @@
       "program": "board",
       "args": [
         "sync",
-        "--json"
+        "--json",
+        "--unless-fetched-within",
+        {
+          "name": "within",
+          "kind": "integer"
+        }
       ],
       "directory": "clone",
       "timeout": 10
@@ -2486,7 +2501,12 @@
       "args": [
         "sync",
         "--no-push",
-        "--json"
+        "--json",
+        "--unless-fetched-within",
+        {
+          "name": "within",
+          "kind": "integer"
+        }
       ],
       "directory": "clone",
       "timeout": 10
