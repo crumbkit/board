@@ -119,8 +119,9 @@ and a board that already lists the plugin keeps the entry it lists.
 that lists only former names, writes the current name in place of the
 first former entry, at the same position, and drops any other former
 entries, so the board lists the plugin once and the warning stops. A board that lists both names keeps both.
-A manifest's `removed` lists capabilities that a former name offered and no
-plugin offers now. Each entry holds `former`, a list of `capabilities`, the
+A manifest's `removed` lists capabilities that a former name offered and the
+plugin does not offer now; a capability the plugin offers again under the
+same word, such as `changes.approve`, runs and is never refused this way. Each entry holds `former`, a list of `capabilities`, the
 `release` that removed them and `instead`, what replaces them. A call of
 `board call <former>.<capability>` that matches an entry is refused with
 `board::plugin::no_capability`, as for any capability the plugin lacks, but its

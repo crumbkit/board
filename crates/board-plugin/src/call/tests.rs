@@ -853,7 +853,7 @@ fn a_capability_removed_from_a_former_name_is_refused_saying_what_replaces_it() 
             &target.parse().unwrap(),
         )
         .map(|chosen| chosen.capability().name.to_string())
-        .map_err(|error| error.refusal())
+        .map_err(|error| Box::new(error.refusal()))
     };
     assert_eq!(call("controls.check").unwrap(), "check");
     let removed = call("controls.push").unwrap_err();

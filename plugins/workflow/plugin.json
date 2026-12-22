@@ -75,7 +75,6 @@
     {
       "former": "changes",
       "capabilities": [
-        "approve",
         "attach",
         "drop",
         "lifecycle",
@@ -98,7 +97,7 @@
         "verdict"
       ],
       "release": "0.2.0",
-      "instead": "nothing replaces them; the workflow plugin has no flows, phases, gates, land checks, runs or mods, and offers `start`, `brief`, `next` and `list`"
+      "instead": "nothing replaces them; the workflow plugin has no flows, phases, gates, land checks, runs or mods"
     }
   ],
   "version": "0.2.0",

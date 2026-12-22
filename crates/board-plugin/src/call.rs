@@ -666,18 +666,6 @@ impl CallError {
     /// plugin's own refusal keeps its code and fields, with `plugin` and
     /// `stderr` added, and the plugin's own hint when it gave one.
     pub fn refusal(&self) -> Refusal {
-        let refusal = self.refused();
-        match self {
-            // A removed capability's manifest says what replaces it.
-            Self::Removed { gone, .. } => Refusal {
-                hint: Some(gone.instead.clone()),
-                ..refusal
-            },
-            _ => refusal,
-        }
-    }
-
-    fn refused(&self) -> Refusal {
         let stderr = self.stderr();
         let (mut extra, mut first, mut at) = (Map::new(), None, None);
         let (mut faults, mut lines) = (Vec::new(), None);
@@ -687,17 +675,7 @@ impl CallError {
         let (code, plugin, capability) = match self {
             Self::Plugin {
                 plugin, failure, ..
-            } => {
-                let mut fields = failure.fields.clone();
-                fields.insert("plugin".to_owned(), json!(plugin));
-                fields.extend(extra);
-                let (code, message) = (failure.code.clone(), failure.message.clone());
-                return Refusal {
-                    hint: failure.hint.clone(),
-                    stderr: stderr.map(|stderr| stderr.as_slice().into()),
-                    ..Refusal::plugin(code, message, fields)
-                };
-            }
+            } => return own_refusal(plugin, failure, extra, stderr),
             Self::Discovery { source } => (source.code(), None, None),
             Self::BadDepth { .. } | Self::TooDeep { .. } => (Code::PluginTooDeep, None, None),
             Self::NotInstalled { plugin } => (Code::PluginNotInstalled, Some(plugin), None),
@@ -777,15 +755,38 @@ impl CallError {
             plugin: first.cloned().or(fields.plugin),
             ..fields
         };
-        let refusal = Refusal {
+        let mut refusal = Refusal {
             fields: json,
             stderr: stderr.map(|stderr| stderr.as_slice().into()),
             ..Refusal::new(code, self, &hinted)
         };
+        // A removed capability's manifest says what replaces it.
+        if let Self::Removed { gone, .. } = self {
+            refusal.hint = Some(gone.instead.clone());
+        }
         match lines {
             Some((said, rest)) => refusal.with_lines(said, rest),
             None => refusal,
         }
+    }
+}
+
+/// A plugin's own refusal: its code, message, hint and fields, with
+/// `plugin` and Board's `extra` fields added.
+fn own_refusal(
+    plugin: &PluginName,
+    failure: &PluginFailure,
+    extra: Map<String, Value>,
+    stderr: Option<&Vec<u8>>,
+) -> Refusal {
+    let mut fields = failure.fields.clone();
+    fields.insert("plugin".to_owned(), json!(plugin));
+    fields.extend(extra);
+    let (code, message) = (failure.code.clone(), failure.message.clone());
+    Refusal {
+        hint: failure.hint.clone(),
+        stderr: stderr.map(|stderr| stderr.as_slice().into()),
+        ..Refusal::plugin(code, message, fields)
     }
 }
 

@@ -1170,6 +1170,37 @@ fn a_github_capability_that_no_longer_exists_is_refused_saying_it_was_removed_an
     );
 }
 
+#[test]
+fn every_capability_the_workflow_manifest_lists_as_removed_is_refused_saying_it_was_removed() {
+    let board = Fixture::enabling(&[]);
+    board.write(
+        ".board/board.json",
+        r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["changes", "github"]}"#,
+    );
+    for (path, schema) in shipped("workflow") {
+        board.write(&path, &schema);
+    }
+    let manifest = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/workflow/plugin.json"
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(manifest).unwrap()).unwrap();
+    for gone in manifest["removed"].as_array().unwrap() {
+        let former = gone["former"].as_str().unwrap();
+        for capability in gone["capabilities"].as_array().unwrap() {
+            let called = format!("{former}.{}", capability.as_str().unwrap());
+            let refused = board.refusal(&called, &[]);
+            assert!(
+                refused["message"]
+                    .as_str()
+                    .is_some_and(|message| message.starts_with(&format!("{called} was removed"))),
+                "{called}: {refused}"
+            );
+        }
+    }
+}
+
 /// The SHA-256 of each schema file Board shipped before the workflow and
 /// rules plugins replaced the Rust changes, github and rules plugins: the
 /// committed goldens that those plugins' tests held equal to what their

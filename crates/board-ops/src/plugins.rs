@@ -132,7 +132,7 @@ impl SchemaProblem {
 
 #[derive(Debug)]
 pub enum PluginState {
-    Installed(Manifest),
+    Installed(Box<Manifest>),
     BadManifest(ManifestError),
     NotInstalled,
     /// A board's own plugin, which has starlark code and no manifest.
@@ -217,7 +217,7 @@ fn entry(installed: Installed, enabled: bool, schemas: Vec<SchemaProblem>) -> Pl
         name: installed.name,
         shadows: installed.origin.shadows().map(Path::to_path_buf),
         state: match installed.manifest {
-            Ok(manifest) => PluginState::Installed(manifest),
+            Ok(manifest) => PluginState::Installed(Box::new(manifest)),
             Err(error) => PluginState::BadManifest(error),
         },
         schemas,
@@ -239,7 +239,7 @@ fn found(
             PluginState::Installed(mut manifest) => {
                 manifest.retain(capability, filters);
                 (!manifest.capabilities.is_empty()).then_some(Found {
-                    manifest,
+                    manifest: *manifest,
                     enabled: plugin.enabled,
                 })
             }
