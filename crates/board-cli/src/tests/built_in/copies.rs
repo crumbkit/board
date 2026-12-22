@@ -100,5 +100,8 @@ fn every_built_in_plugin_runs_its_built_in_code_beside_a_copy_and_warns_once() {
             fixture.board.write("plugins", Item::Deleted);
         }
     }
-    assert_eq!(untested, ["boundary", "journeys", "review", "rules", "runs"]);
+    assert_eq!(
+        untested,
+        ["boundary", "journeys", "review", "rules", "runs"]
+    );
 }
