@@ -246,7 +246,7 @@ test('a session listed in compacts/ is never told about its context, and is stil
   expect(submitted).toEqual([])
   await $.session.measure(usage(300_000, 10, 97))
   expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toMatch(/the seven_day usage limit is 97% used/)
+  expect(submitted[0]).toContain(CONFIRMED)
 })
 
 test('/handoff-compacts lists the session in compacts/, so a session told nothing yet is not told about its context', async ($, on) => {
