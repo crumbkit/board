@@ -72,8 +72,8 @@ def sync(input):
 
     # Each clone syncs at once beside the others, since each mostly waits on
     # its remote; each mount then moves in turn, since that takes the
-    # board's lock.
-    # A clone that lacks the commit its mount names always fetches.
+    # board's lock. A clone that lacks the commit its mount names always
+    # fetches.
     program = programs.sync if push else programs.fetch
     inputs = [{"clone": clone, "within": 0 if at in behind else FRESH} for at, clone in repos]
     runs = board.run_each(program, inputs)
