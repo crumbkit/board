@@ -446,3 +446,34 @@ fn guarded_needs_a_branch_and_a_branch_needs_guarded_and_both_together_are_admit
     }
     assert_eq!(guarded(&a).code, 0);
 }
+
+#[test]
+fn unless_fetched_within_skips_a_fresh_fetch_and_conflicts_with_guarded_and_accept_rewrite() {
+    let (remote, a, _) = clones();
+    let base = remote.head().unwrap().id.to_string();
+    let within = ["sync", "--json", "--unless-fetched-within", "30"];
+    let first = json(&board_in(a.workdir(), &within));
+    assert_eq!(first["data"]["attempts"], 1, "{first}");
+    let again = json(&board_in(a.workdir(), &within));
+    assert_eq!(
+        (&again["data"]["attempts"], &again["data"]["new"]),
+        (&json!(0), &json!(base)),
+        "{again}"
+    );
+    let plain = json(&board_in(a.workdir(), &["sync", "--json"]));
+    assert_eq!(plain["data"]["attempts"], 1, "{plain}");
+    for arguments in [
+        &["sync", "--unless-fetched-within", "30", "--accept-rewrite"][..],
+        &[
+            "sync",
+            "--unless-fetched-within",
+            "30",
+            "--guarded",
+            "--branch",
+            "main",
+        ][..],
+    ] {
+        let output = board_in(a.workdir(), arguments);
+        assert_eq!(output.code, 2, "{arguments:?}: {}", text(&output.stderr));
+    }
+}

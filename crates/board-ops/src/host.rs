@@ -33,6 +33,10 @@ pub(crate) use memo::Memo;
 use settings::cache_place;
 pub use settings::{Run, Settings, Variables};
 
+/// How many programs [`Host::run_each_hiding`] runs at a time on Board's
+/// host.
+pub(crate) const RUN_EACH_AT_ONCE: usize = 8;
+
 /// A plugin compiled into Board, which runs in Board's own process.
 pub trait Plugin: Sync {
     /// Its manifest, which `Manifest::built_in` reads.
@@ -250,6 +254,18 @@ pub trait Host {
     /// variables are kept.
     fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {
         self.settings().run_hidden(run, hidden)
+    }
+    /// Runs each of `runs` as [`Host::run_hiding`] does and gives what each
+    /// did, in their order. By default they run in turn, as a test's host
+    /// needs; Board's host runs up to 8 at a time.
+    fn run_each_hiding(
+        &self,
+        runs: &[Run<'_>],
+        hidden: &[&str],
+    ) -> Vec<Result<Exited, ProcessError>> {
+        (runs.iter())
+            .map(|run| self.run_hiding(run, hidden))
+            .collect()
     }
     /// The absolute path of the gitleaks a plugin's secret scan runs,
     /// never one found on `PATH`: [`crate::gitleaks::TRUSTED`], or a test's
@@ -498,6 +514,34 @@ impl Host for Hosted<'_> {
     fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {
         (self.memo).forget_running(&self.board, run.directory);
         self.settings.run_hidden(run, hidden)
+    }
+
+    /// Forgets what each run may change, as [`Host::run_hiding`] does, then
+    /// runs them on scoped threads, up to [`RUN_EACH_AT_ONCE`] at a time,
+    /// each under its own deadline.
+    fn run_each_hiding(
+        &self,
+        runs: &[Run<'_>],
+        hidden: &[&str],
+    ) -> Vec<Result<Exited, ProcessError>> {
+        for run in runs {
+            (self.memo).forget_running(&self.board, run.directory);
+        }
+        let settings = &self.settings;
+        let mut exited = Vec::with_capacity(runs.len());
+        for batch in runs.chunks(RUN_EACH_AT_ONCE) {
+            std::thread::scope(|scope| {
+                let started: Vec<_> = (batch.iter())
+                    .map(|run| scope.spawn(move || settings.run_hidden(run, hidden)))
+                    .collect();
+                for thread in started {
+                    exited.push(thread.join().unwrap_or_else(|panic| {
+                        std::panic::resume_unwind(panic);
+                    }));
+                }
+            });
+        }
+        exited
     }
 
     fn gitleaks(&self) -> Option<String> {

@@ -25,6 +25,18 @@ pub(crate) struct Syncing {
     /// The branch HEAD must be on, with --guarded.
     #[arg(long, requires = "guarded", value_name = "name")]
     branch: Option<String>,
+    /// Skip the fetch when the clone was fetched less than this many seconds ago and nothing is left to do.
+    ///
+    /// Nothing is left to do when that fetch named the remote-tracking commit and HEAD is it, or without push holds it. The report then has attempts 0.
+    ///
+    /// `board tasks sync` passes it; `board sync -h` leaves it out.
+    #[arg(
+        long,
+        value_name = "seconds",
+        hide_short_help = true,
+        conflicts_with_all = ["guarded", "accept_rewrite"]
+    )]
+    unless_fetched_within: Option<u64>,
 }
 
 /// Syncs the board as `asked`.
@@ -46,7 +58,13 @@ pub(super) fn run(board: &Board, printer: Printer, asked: &Syncing) -> Output {
         _ if asked.accept_rewrite => SyncMode::AcceptRewrite,
         _ => SyncMode::Plain,
     };
-    let synced = board.sync_in(mode, push, deadline);
+    let synced = match asked.unless_fetched_within {
+        Some(seconds) => {
+            let within = std::time::Duration::from_secs(seconds);
+            board.sync_unless_fetched(push, within, deadline, std::time::Duration::ZERO)
+        }
+        None => board.sync_in(mode, push, deadline),
+    };
     match synced {
         Ok(report) => render::sync(printer, &report),
         Err(error) => render::refused(printer, error.refusal()),

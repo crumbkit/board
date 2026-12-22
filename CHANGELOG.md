@@ -31,6 +31,17 @@
   out, as the manifest of each plugin built into Board does. One with an
   empty `run` is still degraded, and installing a plugin still refuses a
   manifest with no `run`.
+- `board tasks sync` syncs its notes repositories at the same time and then
+  moves each mount in turn, and it does not fetch a clone again when that
+  clone was fetched under 30 seconds ago and has nothing to push. Its output
+  gains `fresh`, the repositories it did not fetch again.
+- `board sync --unless-fetched-within <seconds>` skips the fetch when the
+  clone was fetched less than that ago, the fetch named the remote-tracking
+  commit and nothing is left to do. A sync refused as rewound is refused
+  again inside the window.
+- Starlark plugins gain `board.run_each(program, inputs)`, which runs a
+  declared program once per dict of placeholders, up to 8 at a time, and
+  returns the `(out, error)` pairs in input order.
 
 ## 0.3.7 (2026-12-22)
 

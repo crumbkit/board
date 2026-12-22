@@ -112,6 +112,14 @@ A capability's `timeout` in its manifest is its call's ceiling, up to an
 hour; evaluation still stops at 30 s. A program stops at the earlier of its
 own `timeout` and the call's ceiling.
 
+`pairs = board.run_each(programs.<name>, [{placeholder: value}, ...])` runs
+the program once per dict, with no stdin, and gives one `(out, err)` per dict
+in the same order. Board fills every dict before it starts any program, so a
+dict that fails as the table says ends the run before any process starts.
+Board's host runs up to 8 of them at a time, each under its own timeout, so
+programs that mostly wait, such as fetches, take about as long as the
+slowest one. An agent runs once per dict, one after another.
+
 ## Modules
 
 A module may `load("<file>.star", ...)` another `.star` file of its own

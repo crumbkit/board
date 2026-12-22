@@ -1,23 +1,32 @@
 # Syncs the clone of each notes repo with its remote and moves this board's
-# mount to it. It is the one call that reaches a network: every other call
+# mount to it. A clone fetched under 30 s ago with nothing to push is not
+# fetched again. It is the one call that reaches a network: every other call
 # reads a repo at the commit its mount pins.
 
 load("mounts.star", "BEHIND", "said", "scope", "suits", "unread")
 load("repos.star", "located", "logical", "notes", "once")
 
+# How many seconds a clone's last fetch stays fresh enough to skip.
+FRESH = 30
+
+def reported(out, err):
+    """The report a command of the running Board printed, and Board's code
+    for why it failed, or None."""
+    if err != None:
+        return None, err["code"]
+    report = json.decode(out["stdout"], default = None)
+    if type(report) != "dict":
+        return None, "board::plugin::program_failed"
+    if out["exit"] != 0:
+        failures = report.get("failures") or [report]
+        return report, failures[0].get("code") or "board::plugin::program_failed"
+    return report, None
+
 def ran(program, **inputs):
     """Board's code for why a command of the running Board failed, or
     None."""
     out, err = board.run(program, **inputs)
-    if err != None:
-        return err["code"]
-    report = json.decode(out["stdout"], default = None)
-    if type(report) != "dict":
-        return "board::plugin::program_failed"
-    if out["exit"] != 0:
-        failures = report.get("failures") or [report]
-        return failures[0].get("code") or "board::plugin::program_failed"
-    return None
+    return reported(out, err)[1]
 
 def clone_of(at):
     return located(logical(at, "/notes-repo"))
@@ -54,12 +63,24 @@ def chosen(input, found, behind):
 def sync(input):
     synced = []
     failed = []
+    fresh = []
     push = input.get("push") != False
     found = notes()
     lost = unread(found)
     behind = {at: each for at, each in lost.items() if each["body"] != None and each["board"] == "/"}
-    for at, clone in chosen(input, found, behind):
-        code = ran(programs.sync if push else programs.fetch, clone = clone)
+    repos = chosen(input, found, behind)
+
+    # Each clone syncs at once beside the others, since each mostly waits on
+    # its remote; each mount then moves in turn, since that takes the
+    # board's lock. A clone that lacks the commit its mount names always
+    # fetches.
+    program = programs.sync if push else programs.fetch
+    inputs = [{"clone": clone, "within": 0 if at in behind else FRESH} for at, clone in repos]
+    runs = board.run_each(program, inputs)
+    for (at, clone), (out, err) in zip(repos, runs):
+        report, code = reported(out, err)
+        if code == None and (report.get("data") or {}).get("attempts") == 0:
+            fresh.append(at)
 
         # A mount never moves back from a commit that this computer lacks,
         # which another one wrote, so it moves once the clone holds that one.
@@ -89,4 +110,4 @@ def sync(input):
             hint,
             fields = {"failed": failed, "synced": synced, "unreadable_repos": left},
         )
-    return {"repos": synced, "unreadable_repos": left}
+    return {"repos": synced, "fresh": [at for at in fresh if at in synced], "unreadable_repos": left}

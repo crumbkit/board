@@ -108,3 +108,52 @@ fn code_with_no_programs_declared_still_loads_and_naming_one_fails_at_load() {
     let named = "def f(input):\n    board.run(programs.echo)\n    return {}\n";
     assert_eq!(code(named), "board::plugin::code_invalid");
 }
+
+#[test]
+fn run_each_asks_the_host_once_for_every_input_and_returns_its_pairs_in_input_order() {
+    let source = "\
+def f(input):
+    pairs = board.run_each(programs.echo, [{'n': 3}, {'n': 1}, {'n': 2}])
+    return {'stdout': [out['stdout'] for out, err in pairs], 'errs': [err for out, err in pairs]}
+";
+    let (finished, asked) = declared(source);
+    assert_eq!(
+        finished.expect("returns").output,
+        json!({"stdout": ["ran echo 3", "ran echo 1", "ran echo 2"], "errs": [null, null, null]})
+    );
+    let inputs = [3, 1, 2].map(|n| json!({"n": n}).as_object().unwrap().clone());
+    assert_eq!(
+        asked,
+        [Ask::RunEach {
+            program: "echo".to_owned(),
+            inputs: inputs.to_vec(),
+        }]
+    );
+}
+
+#[test]
+fn run_each_refuses_an_undeclared_program_or_a_bad_input_before_anything_runs_and_runs_none_for_no_inputs()
+ {
+    let undeclared = "def f(input):\n    board.run_each('nope', [{'n': 1}])\n    return {}\n";
+    let (ended, asked) = declared(undeclared);
+    assert_eq!(
+        ended.expect_err("refused").code(),
+        "board::plugin::undeclared_program"
+    );
+    assert_eq!(asked, []);
+    let bad = "def f(input):\n    board.run_each(programs.echo, [{'n': 1}, {'bad': 'x'}])\n    return {}\n";
+    let (ended, asked) = declared(bad);
+    let ended = ended.expect_err("refused");
+    assert_eq!(ended.code(), "board::plugin::program_input");
+    assert_eq!(ended.line(), Some(2));
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let not_dicts = "def f(input):\n    board.run_each(programs.echo, ['x'])\n    return {}\n";
+    let (ended, asked) = declared(not_dicts);
+    assert_eq!(ended.expect_err("refused").line(), Some(2));
+    assert_eq!(asked, []);
+    let none = "def f(input):\n    return {'pairs': board.run_each(programs.echo, [])}\n";
+    assert_eq!(
+        declared(none).0.expect("returns").output,
+        json!({"pairs": []})
+    );
+}

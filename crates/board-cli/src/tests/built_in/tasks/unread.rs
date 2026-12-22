@@ -428,7 +428,7 @@ fn a_mount_without_a_clone_is_named_by_each_listing_and_by_sync_which_syncs_the_
     let output = tasks.call("sync", &["--repo", "/repos/personal"]).unwrap();
     assert_eq!(
         output,
-        json!({"repos": ["/repos/personal"], "unreadable_repos": []})
+        json!({"repos": ["/repos/personal"], "fresh": ["/repos/personal"], "unreadable_repos": []})
     );
 }
 
