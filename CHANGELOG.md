@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.7 (2026-12-22)
+
 - The built-in `journeys` plugin keeps user journeys as
   `journeys/journey/v1` Markdown records at `/journeys/<app>/<name>.md`, and
   shared step sequences as `journeys/steps/v1`, which a journey includes
