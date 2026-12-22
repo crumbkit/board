@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `board foreign add` and `board.foreign` take a mounted repository, such
+  as `/repos/<name>`, as a target, so `tasks add --context /repos/<name>`
+  writes its task. The ref keeps the blob of the mount's pointer record, so
+  it reads `changed` after each `board mount update`, which fails no
+  command. A Board release before this one reads such a ref as `missing`,
+  and its `board foreign list` exits 1, until it is upgraded. Any other
+  folder is still `board::foreign::folder`, whose message now names
+  mounted repositories and whose hint names the mount a folder is in.
 - `board put` writes valid JSON with no `$type`, an array or a scalar
   included, in canonical form with one `board::put::invalid` warning and no
   task. Before, an array or a scalar was refused, and an object with no
