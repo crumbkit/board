@@ -14,4 +14,4 @@ ok review 0.4.0 disabled offers run, post, covered, rounds
 ok rules 0.2.0 disabled offers for-path
 ok runs 0.1.0 disabled offers latest, trend
 ok tasks 0.8.0 disabled offers available, dated, next, tree, add, edit, claim, done, defer, drop, reviewed, move, ref, sync, migrate
-ok workflow 0.2.0 disabled offers start, brief, next, list
+ok workflow 0.2.0 disabled offers start, brief, next, list, approve, withdraw, release, reopen-approval, approved

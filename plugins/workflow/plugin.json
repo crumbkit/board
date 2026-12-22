@@ -13,6 +13,7 @@
   "types": [
     "workflow/workflow/v1",
     "changes/change/v3",
+    "changes/approval/v1",
     "changes/amendment/v1",
     "changes/attempt/v1",
     "changes/change/v1",
@@ -386,6 +387,569 @@
           "warnings": {
             "type": "array",
             "description": "Each change or workflow left out because its schema refuses it.",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "message"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "approve",
+      "description": "Record that the owner approved a change to land through a step of its workflow, or done, with the plan they approved, its blob now, their words and where the words are: an answer or decision with --source, or a message another session passed on with --relayed_by. Refused when --after is not the change's newest approval record, the step is not the workflow's, the plan or source is missing, or both or neither of --source and --relayed_by are given.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "change",
+          "plan",
+          "through",
+          "words",
+          "after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "The change, such as /changes/fix-sync."
+          },
+          "plan": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "The plan the owner approved, such as /changes/fix-sync/plan.md, or the task when its body is the plan."
+          },
+          "through": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "The step the approval runs through, or done."
+          },
+          "words": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The owner's words.",
+            "x-board-prose": true
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "The answer or decision that holds the owner's words."
+          },
+          "relayed_by": {
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$",
+            "description": "The `local_` id of the session that passed on the owner's message, when no answer or decision holds the words."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why.",
+            "x-board-prose": true
+          },
+          "reverses": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "An earlier approval record of the change that this one voids, to correct it."
+          },
+          "after": {
+            "type": "string",
+            "description": "The newest approval record of the change as you read it, or `none` when it has none. The write is refused when a newer one exists.",
+            "pattern": "^(none|/\\S*)$"
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$",
+            "description": "Who acts: your session's `local_` id; the calling session when no one is given."
+          },
+          "person": {
+            "type": "string",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "description": "Who acts, when a person does, such as `ana`."
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name the acting agent was given, such as `lead`.",
+            "x-board-prose": true
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "path",
+          "change",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The approval record written."
+          },
+          "change": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "withdraw",
+              "release",
+              "reopen"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "env": [
+        "BOARD_SESSION",
+        "CLAUDE_CODE_HOST_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID"
+      ],
+      "_meta": {
+        "writes": [
+          "changes/approval/v1"
+        ]
+      }
+    },
+    {
+      "name": "withdraw",
+      "description": "Record that the owner took back the approval of a change. Refused when --after is not the change's newest approval record.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "change",
+          "why",
+          "after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "The change, such as /changes/fix-sync."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why.",
+            "x-board-prose": true
+          },
+          "reverses": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "An earlier approval record of the change that this one voids, to correct it."
+          },
+          "after": {
+            "type": "string",
+            "description": "The newest approval record of the change as you read it, or `none` when it has none. The write is refused when a newer one exists.",
+            "pattern": "^(none|/\\S*)$"
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$",
+            "description": "Who acts: your session's `local_` id; the calling session when no one is given."
+          },
+          "person": {
+            "type": "string",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "description": "Who acts, when a person does, such as `ana`."
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name the acting agent was given, such as `lead`.",
+            "x-board-prose": true
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "path",
+          "change",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The approval record written."
+          },
+          "change": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "withdraw",
+              "release",
+              "reopen"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "env": [
+        "BOARD_SESSION",
+        "CLAUDE_CODE_HOST_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID"
+      ],
+      "_meta": {
+        "writes": [
+          "changes/approval/v1"
+        ]
+      }
+    },
+    {
+      "name": "release",
+      "description": "Record that an approved change may go unlanded. A release by someone the workflow's approval policy does not list leaves the change stalled as release_unlisted. Refused when --after is not the change's newest approval record.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "change",
+          "why",
+          "after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "The change, such as /changes/fix-sync."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why.",
+            "x-board-prose": true
+          },
+          "reverses": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "An earlier approval record of the change that this one voids, to correct it."
+          },
+          "after": {
+            "type": "string",
+            "description": "The newest approval record of the change as you read it, or `none` when it has none. The write is refused when a newer one exists.",
+            "pattern": "^(none|/\\S*)$"
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$",
+            "description": "Who acts: your session's `local_` id; the calling session when no one is given."
+          },
+          "person": {
+            "type": "string",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "description": "Who acts, when a person does, such as `ana`."
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name the acting agent was given, such as `lead`.",
+            "x-board-prose": true
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "path",
+          "change",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The approval record written."
+          },
+          "change": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "withdraw",
+              "release",
+              "reopen"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "env": [
+        "BOARD_SESSION",
+        "CLAUDE_CODE_HOST_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID"
+      ],
+      "_meta": {
+        "writes": [
+          "changes/approval/v1"
+        ]
+      }
+    },
+    {
+      "name": "reopen-approval",
+      "description": "Record that undoes an earlier approval record of a change, such as a release, so the approval before it counts again. Refused when --after is not the change's newest approval record or --reverses names no record of the change.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "change",
+          "reverses",
+          "why",
+          "after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "The change, such as /changes/fix-sync."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why.",
+            "x-board-prose": true
+          },
+          "reverses": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "An earlier approval record of the change that this one voids, to correct it."
+          },
+          "after": {
+            "type": "string",
+            "description": "The newest approval record of the change as you read it, or `none` when it has none. The write is refused when a newer one exists.",
+            "pattern": "^(none|/\\S*)$"
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^local_[0-9a-f-]+$",
+            "description": "Who acts: your session's `local_` id; the calling session when no one is given."
+          },
+          "person": {
+            "type": "string",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "description": "Who acts, when a person does, such as `ana`."
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name the acting agent was given, such as `lead`.",
+            "x-board-prose": true
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "path",
+          "change",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The approval record written."
+          },
+          "change": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "withdraw",
+              "release",
+              "reopen"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "env": [
+        "BOARD_SESSION",
+        "CLAUDE_CODE_HOST_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID"
+      ],
+      "_meta": {
+        "writes": [
+          "changes/approval/v1"
+        ]
+      }
+    },
+    {
+      "name": "approved",
+      "description": "Each change the owner approved to land, oldest approval first, with its state: reached, moving or stalled, and a stalled change's cause. --stalled keeps only the stalled ones; --format markdown also gives the list as Markdown, the backlog. The approval is derived from the change's approval records on every read.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "stalled": {
+            "type": "boolean",
+            "default": false,
+            "description": "Only the stalled changes."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "markdown"
+            ],
+            "default": "json",
+            "description": "`markdown` also gives the list as Markdown in `markdown`."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "changes",
+          "stalled",
+          "markdown",
+          "warnings"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "change",
+                "title",
+                "step",
+                "through",
+                "approval",
+                "approved_at",
+                "active_at",
+                "state",
+                "cause"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "change": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "step": {
+                  "type": "string",
+                  "description": "The step the change is at."
+                },
+                "through": {
+                  "type": "string",
+                  "description": "The step the approval runs through, or done."
+                },
+                "approval": {
+                  "type": "string",
+                  "description": "The approve record in force."
+                },
+                "approved_at": {
+                  "type": "string",
+                  "description": "When it was approved."
+                },
+                "active_at": {
+                  "type": "string",
+                  "description": "The newest activity on the change: its start, a note, an approval, reopen or stop record."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "reached",
+                    "moving",
+                    "stalled"
+                  ],
+                  "description": "`reached` when its step is at or past `through`; `moving` when an open question names it or its newest activity is within its workflow's window; else `stalled`."
+                },
+                "cause": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "no_activity",
+                    "dropped",
+                    "simultaneous",
+                    "plan_changed",
+                    "release_unlisted",
+                    null
+                  ],
+                  "description": "Why it is stalled; null when it is not."
+                }
+              }
+            }
+          },
+          "stalled": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many approved changes are stalled."
+          },
+          "markdown": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The list as Markdown with --format markdown; null otherwise."
+          },
+          "warnings": {
+            "type": "array",
+            "description": "Each approval record or change left out because its schema refuses it.",
             "items": {
               "type": "object",
               "required": [

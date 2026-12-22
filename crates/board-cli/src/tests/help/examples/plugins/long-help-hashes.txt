@@ -29,7 +29,7 @@ loops.findings c601a3306c238673
 plans.open caf8abaac4153d40
 plans.answer 1dd09259e0cf5939
 plans.withdraw afea15b1bdeafbd7
-plans.waiting d7fe1de1f7cd73bd
+plans.waiting 52f8d9e98d5f90cd
 plans.sweep 19f7eae0e384ca91
 plans.ask c23b0c5c9514302a
 plans.decide 86303f1e899f5d40
@@ -67,3 +67,8 @@ workflow.start 9a7f69679416bbbb
 workflow.brief 892cfc2cac6a1069
 workflow.next 30929349ed88e66b
 workflow.list 03d14d4997602808
+workflow.approve a68032711b83535c
+workflow.withdraw add407ca2a2543a6
+workflow.release a8736171c9fec785
+workflow.reopen-approval df26e91985b1f665
+workflow.approved a491d19dd2e35347

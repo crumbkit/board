@@ -1608,6 +1608,87 @@
     },
     "type": "object"
   },
+  "workflow.approve": {
+    "additionalProperties": false,
+    "properties": {
+      "after": {
+        "pattern": "^(none|/\\S*)$",
+        "type": "string"
+      },
+      "agent": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "change": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "plan": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "relayed_by": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "reverses": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "source": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "through": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "why": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "words": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "change",
+      "plan",
+      "through",
+      "words",
+      "after"
+    ],
+    "type": "object"
+  },
+  "workflow.approved": {
+    "additionalProperties": false,
+    "properties": {
+      "format": {
+        "enum": [
+          "json",
+          "markdown"
+        ],
+        "type": "string"
+      },
+      "stalled": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
   "workflow.brief": {
     "additionalProperties": false,
     "properties": {
@@ -1668,6 +1749,89 @@
     ],
     "type": "object"
   },
+  "workflow.release": {
+    "additionalProperties": false,
+    "properties": {
+      "after": {
+        "pattern": "^(none|/\\S*)$",
+        "type": "string"
+      },
+      "agent": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "change": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "reverses": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "why": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "change",
+      "why",
+      "after"
+    ],
+    "type": "object"
+  },
+  "workflow.reopen-approval": {
+    "additionalProperties": false,
+    "properties": {
+      "after": {
+        "pattern": "^(none|/\\S*)$",
+        "type": "string"
+      },
+      "agent": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "change": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "reverses": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "why": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "change",
+      "reverses",
+      "why",
+      "after"
+    ],
+    "type": "object"
+  },
   "workflow.start": {
     "additionalProperties": false,
     "properties": {
@@ -1693,6 +1857,47 @@
     "required": [
       "task",
       "workflow"
+    ],
+    "type": "object"
+  },
+  "workflow.withdraw": {
+    "additionalProperties": false,
+    "properties": {
+      "after": {
+        "pattern": "^(none|/\\S*)$",
+        "type": "string"
+      },
+      "agent": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "change": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "reverses": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "why": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "change",
+      "why",
+      "after"
     ],
     "type": "object"
   }

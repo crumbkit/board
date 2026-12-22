@@ -391,3 +391,337 @@ def list(input):
         return {"changes": None, "workflows": workflows, "warnings": warnings}
     changes, warnings = _changes(context)
     return {"changes": changes, "workflows": None, "warnings": warnings}
+
+# Approvals: records at /changes/<name>/approvals/<stamp>-<hex> that say the
+# owner approved a change to land through a step, and the state each read
+# derives from them (plugins/workflow/README.md, Approvals).
+
+APPROVAL = "changes/approval/v1"
+REOPEN = "changes/reopen/v1"
+STOP = "changes/stop/v1"
+DECIDING = ["approve", "withdraw", "release"]
+SOURCES = ["plans/answer/v1", "plans/answer/v2", "plans/decision/v1"]
+HOUR = 3600
+
+# The codes of a call to another plugin that mean the board does not run
+# it, so there is nothing of it to read.
+ABSENT = ["board::plugin::not_enabled", "board::plugin::not_installed", "board::plugin::no_capability"]
+
+# What each cause of a stalled change means, for the backlog.
+CAUSES = {
+    "no_activity": "nothing has happened on it within its workflow's window",
+    "dropped": "it was dropped while approved",
+    "simultaneous": "two of its approval records share one time; record a later one to settle it",
+    "plan_changed": "its plan changed after it was approved",
+    "release_unlisted": "it was released by someone its workflow does not list as a releaser",
+}
+
+def _author(input, capability):
+    """Who records an approval record: the session, person and agent given,
+    else the calling session."""
+    by = {key: input[key] for key in ["session", "person", "agent"] if input.get(key) != None and input[key].strip() != ""}
+    if not by:
+        by = _by() or {}
+    if not by:
+        _refuse(capability, "no_author", "the record names no one who acted, and Board knows no session here", "give --session with your local_ id, or --person for a person")
+    return by
+
+def _moment(row):
+    """The Unix second of the approval record `row`'s `at`, 0 when it has none."""
+    at = (row["body"] or {}).get("at") if type(row["body"]) == "dict" else None
+    return (time.moment(at) if type(at) == "string" else None) or 0
+
+def _sorted(rows):
+    """The approval records `rows` by `at`, then path."""
+    return sorted(rows, key = lambda row: (_moment(row), row["path"]))
+
+def _of_change(path):
+    """Every approval record of the change at `path`, by `at`, then path."""
+    return _sorted(board.records(type = APPROVAL, under = path + "/approvals"))
+
+def _current(rows):
+    """What the readable approval records `rows` of one change, sorted, say
+    now: the record that decides, the approval in force, whether the one
+    that decides shares its time with another record that counts, and the
+    path of each void record. Walking from the newest, a record is void when
+    a later record that counts reverses it."""
+    voided = {}
+    void = {}
+    for row in reversed(rows):
+        if row["path"] in voided:
+            void[row["path"]] = True
+            continue
+        reverses = row["body"].get("reverses")
+        if reverses != None:
+            voided[_here(row, reverses)] = True
+    counting = [row for row in rows if row["path"] not in void]
+    decider = None
+    for row in reversed(counting):
+        if row["body"]["kind"] in DECIDING:
+            decider = row
+            break
+    if decider == None:
+        return None, None, False
+    at = _moment(decider)
+    simultaneous = len([row for row in counting if _moment(row) == at]) > 1
+    approval = None
+    if decider["body"]["kind"] == "approve":
+        approval = decider
+    elif decider["body"]["kind"] == "release" or simultaneous:
+        for row in reversed(counting[:counting.index(decider)]):
+            if row["body"]["kind"] == "approve":
+                approval = row
+                break
+            if row["body"]["kind"] in DECIDING and _moment(row) != at:
+                break
+    return decider, approval, simultaneous
+
+def _new_approval(change, at, record):
+    """A path under the change's approvals/ that holds nothing: the second
+    of `at` and four hexadecimal digits taken from `record`."""
+    stamp = at[:19].replace("-", "").replace(":", "") + "Z-"
+    folder = change + "/approvals/"
+    seed = hash(json.encode(record) + at)
+    path = folder + stamp
+    for step in range(0x10000):
+        number = (seed + step) % 0x10000
+        path = folder + stamp + "".join(["0123456789abcdef"[(number >> shift) & 15] for shift in (12, 8, 4, 0)])
+        if board.get(path) == None:
+            return path
+    return path
+
+def _record(input, capability, kind, fields):
+    """Writes an approval record of `kind` with `fields` for the change
+    `input` names, once `input`'s `after` names the change's newest record.
+    Its `at` is now, or a second after the newest record when that is not
+    earlier, so records written in turn never share a time."""
+    found = _read_change(input["change"], capability)
+    path = found["path"]
+    rows = _of_change(path)
+    newest = rows[-1]["path"] if rows else "none"
+    if input["after"] != newest:
+        refuse(
+            "workflow::approval::moved",
+            "the newest approval record of %s is %s, not %s" % (path, newest, input["after"]),
+            "read it with `board get %s`, then run the command again with --after %s if it still holds" % (board.quote(newest) or "<record>", board.quote(newest) or "<record>"),
+            fields = {"change": path, "newest": newest},
+        )
+    reverses = input.get("reverses")
+    if reverses != None and reverses not in [row["path"] for row in rows]:
+        _refuse(capability, "no_record", "%s is no approval record of %s" % (reverses, path), "name one of the records under %s/approvals/" % path, fields = {"change": path, "reverses": reverses})
+    now = time.moment(_now())
+    if rows and _moment(rows[-1]) >= now:
+        now = _moment(rows[-1]) + 1
+    at = time.utc(now)
+    record = {"$type": APPROVAL, "kind": kind, "at": at, "by": _author(input, capability)}
+    if input.get("why"):
+        record["why"] = input["why"]
+    if reverses != None:
+        record["reverses"] = reverses
+    record.update(fields)
+    target = _new_approval(path, at, record)
+    board.put(target, record, expect = "none")
+    return {"path": target, "change": path, "kind": kind}
+
+def approve(input):
+    found = _read_change(input["change"], "approve")
+    workflow = _workflow(_here(found, found["body"]["workflow"]), "approve")
+    names = _step_names(workflow)
+    through = input["through"]
+    if through not in names and through != "done":
+        _refuse("approve", "no_step", "%s has no step %s; give %s" % (workflow["path"], through, _named(names + ["done"])), "name one of the workflow's steps, or done, with --through", fields = {"change": found["path"], "through": through})
+    plan = board.get(input["plan"])
+    if plan == None:
+        _refuse("approve", "no_plan", "no record is at %s" % input["plan"], "name the plan the owner approved, such as /changes/<name>/plan.md", fields = {"plan": input["plan"]})
+    fields = {"plan": plan["path"], "plan_blob": plan["blob"], "through": through, "words": input["words"]}
+    source = input.get("source")
+    relayed = input.get("relayed_by")
+    if (source == None) == (relayed == None):
+        _refuse("approve", "no_source", "give the owner's words' source: --source for an answer or decision, or --relayed_by for a message, and not both", "pass --source <answer or decision>, or --relayed_by <local_ id> of the session that passed the message on")
+    if source != None:
+        held = board.get(source)
+        if held == None or held["type"] not in SOURCES:
+            _refuse("approve", "bad_source", "%s is no answer or decision" % source, "name the plans/answer or plans/decision record that holds the owner's words", fields = {"source": source})
+        fields["source"] = held["path"]
+    else:
+        fields["relayed_by"] = {"session": relayed}
+    return _record(input, "approve", "approve", fields)
+
+def withdraw(input):
+    return _record(input, "withdraw", "withdraw", {})
+
+def release(input):
+    return _record(input, "release", "release", {})
+
+def reopen_approval(input):
+    return _record(input, "reopen_approval", "reopen", {})
+
+def _base(ref):
+    """`ref` without a fragment, a final `/` or a `.md` or `.json` ending."""
+    at = ref.partition("#")[0].rstrip("/")
+    for extension in [".md", ".json"]:
+        if at.endswith(extension):
+            return at[:-len(extension)]
+    return at
+
+def _asked():
+    """Each path an open question's `refs` or `blocks` names, as `plans.open`
+    lists them; none when the board does not run the plans plugin."""
+    out, err = board.call("plans.open", {"limit": 10000})
+    if err != None:
+        return {}
+    named = {}
+    for question in out["questions"]:
+        mount = question.get("mount") or ""
+        for ref in (question.get("refs") or []) + ([question["blocks"]] if question.get("blocks") else []):
+            named[_base(ref)] = True
+            named[mount + _base(ref)] = True
+    return named
+
+def _stamped(path):
+    """The Unix second the name of the record at `path` starts with, as
+    `20261221T2125Z` or `20261221T212500Z`, or None."""
+    name = path.rpartition("/")[2]
+    if len(name) >= 16 and name[8] == "T" and name[15] == "Z":
+        seconds = name[13:15]
+    elif len(name) >= 14 and name[8] == "T" and name[13] == "Z":
+        seconds = "00"
+    else:
+        return None
+    return time.moment("%s-%s-%sT%s:%s:%sZ" % (name[0:4], name[4:6], name[6:8], name[9:11], name[11:13], seconds))
+
+def _by_change(kind, folder):
+    """The Unix seconds of the records of `kind` under each change's
+    `folder`, by the change's path."""
+    found = {}
+    for row in board.records(type = kind):
+        change, sep, _ = row["path"].rpartition("/" + folder + "/")
+        when = _stamped(row["path"]) if sep else None
+        if when != None:
+            found.setdefault(change, []).append(when)
+    return found
+
+def _activity(found, rows, held):
+    """The newest Unix second of activity on the change `found`: when it
+    started, its notes, its approval records `rows`, and its reopen and stop
+    records, which `held` reads once."""
+    change = found["body"]
+    times = [time.moment(change["started"]) or 0]
+    times.extend([time.moment(note["at"]) or 0 for note in change.get("notes", [])])
+    times.extend([_moment(row) for row in rows])
+    if "records" not in held:
+        held["records"] = [_by_change(REOPEN, "reopens"), _by_change(STOP, "stops")]
+    for each in held["records"]:
+        times.extend(each.get(found["path"], []))
+    return max(times)
+
+def _matches(pattern, actor):
+    """Whether `actor` holds every field the Actor `pattern` gives."""
+    return all([actor.get(key) == value for key, value in pattern.items()])
+
+def _reached(step, through, names):
+    if step == "done":
+        return True
+    if through == "done" or step not in names or through not in names:
+        return False
+    return names.index(step) >= names.index(through)
+
+def _judge(found, rows, workflow, now, held):
+    """The approved change `found` with its approval records `rows` as
+    `approved` lists it, or None when it is not approved."""
+    decider, approval, simultaneous = _current(rows)
+    if decider == None or approval == None or (decider["body"]["kind"] == "withdraw" and not simultaneous):
+        return None
+    policy = (workflow["body"].get("approval") or {}) if workflow != None else {}
+    change = found["body"]
+    body = approval["body"]
+    names = _step_names(workflow) if workflow != None else []
+    state, cause = "stalled", None
+    if simultaneous:
+        cause = "simultaneous"
+    elif decider["body"]["kind"] == "release":
+        releasers = policy.get("releasers")
+        if releasers == None or any([_matches(each, decider["body"]["by"]) for each in releasers]):
+            return None
+        cause = "release_unlisted"
+    elif change["step"] == "dropped":
+        cause = "dropped"
+    elif _reached(change["step"], body["through"], names):
+        state = "reached"
+    else:
+        plan = board.get(_here(approval, body["plan"]))
+        if plan == None or plan["blob"] != body["plan_blob"]:
+            cause = "plan_changed"
+    active = _activity(found, rows, held)
+    if state == "stalled" and cause == None:
+        window = policy.get("window_hours")
+        if window == None or now - active <= window * HOUR:
+            state = "moving"
+        else:
+            if "asked" not in held:
+                held["asked"] = _asked()
+            if found["path"] in held["asked"]:
+                state = "moving"
+            else:
+                cause = "no_activity"
+    return {
+        "change": found["path"],
+        "title": change["title"],
+        "step": change["step"],
+        "through": body["through"],
+        "approval": approval["path"],
+        "approved_at": body["at"],
+        "active_at": time.utc(active),
+        "state": state,
+        "cause": cause,
+    }
+
+def _backlog(rows):
+    """The approved changes `rows` as Markdown, oldest approval first."""
+    lines = ["# Approved changes", "", "Each change the owner approved to land, oldest approval first, from `board workflow approved --format markdown`.", ""]
+    if not rows:
+        lines.append("No change is approved.")
+    for row in rows:
+        said = {"reached": "Reached.", "moving": "Moving."}.get(row["state"]) or "Stalled: %s." % CAUSES[row["cause"]]
+        lines.append("- %s, %s: at %s, approved through %s on %s. %s" % (row["change"], row["title"], row["step"], row["through"], row["approved_at"][:10], said))
+    return "\n".join(lines) + "\n"
+
+def approved(input):
+    grouped = {}
+    refused = []
+    for row in board.records(type = APPROVAL):
+        change, sep, _ = row["path"].rpartition("/approvals/")
+        if not sep:
+            continue
+        if _refused(row):
+            refused.append(row)
+            continue
+        grouped.setdefault(change, []).append(row)
+    rows = []
+    workflows = {}
+    held = {}
+    now = time.moment(_now())
+    changes = {row["path"]: row for row in board.records(paths = sorted(grouped))} if grouped else {}
+    for path in sorted(grouped):
+        found = changes.get(path)
+        if found == None or found["type"] != CHANGE or _refused(found):
+            if found != None:
+                refused.append(found)
+            continue
+        at = _here(found, found["body"]["workflow"])
+        if at not in workflows:
+            workflow = _row(at)
+            workflows[at] = workflow if workflow != None and not _refused(workflow) else None
+        judged = _judge(found, _sorted(grouped[path]), workflows[at], now, held)
+        if judged != None:
+            rows.append(judged)
+    rows = sorted(rows, key = lambda row: (time.moment(row["approved_at"]) or 0, row["change"]))
+    stalled = len([row for row in rows if row["state"] == "stalled"])
+    if input.get("stalled", False):
+        rows = [row for row in rows if row["state"] == "stalled"]
+    return {
+        "changes": rows,
+        "stalled": stalled,
+        "markdown": _backlog(rows) if input.get("format") == "markdown" else None,
+        "warnings": _warnings(refused),
+    }

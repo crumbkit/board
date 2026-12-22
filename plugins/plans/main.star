@@ -27,14 +27,30 @@ def open(input):
         "unreadable": unreadable,
     }
 
+# The codes of a call to another plugin that mean the board does not run
+# that plugin or capability, so it has nothing to count.
+ABSENT = ["board::plugin::not_enabled", "board::plugin::not_installed", "board::plugin::no_capability"]
+
+def stalled():
+    """How many approved changes `workflow.approved` finds stalled, and
+    whether it could not be read: 0 and False when the board does not run
+    it."""
+    out, err = board.call("workflow.approved", {"stalled": True})
+    if err != None:
+        return 0, err["code"] not in ABSENT
+    return out["stalled"], False
+
 def waiting(input):
     found, unreadable = waits(input.get("context"))
     blocking = len([each for each in found if each.listed["critical"]])
+    count, unknown = stalled()
     return {
         "total": len(found),
         "blocking": blocking,
         "unreadable": unreadable,
-        "line": line(len(found), blocking, unreadable),
+        "stalled": count,
+        "approvals_unreadable": unknown,
+        "line": line(len(found), blocking, unreadable, count, unknown),
     }
 
 def ask(input):
