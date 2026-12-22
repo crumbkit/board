@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.8 (2026-12-22)
+
 - A mounted repository that holds nothing under `.board/` is no board, so
   `board check` no longer reports its JSON and Markdown files as degraded
   for a repeated key, a type it has no schema for or a link to nothing, and
