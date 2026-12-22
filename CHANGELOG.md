@@ -18,6 +18,10 @@
   `gh pr create` inside a command substitution or after `if`, `then` or `env`
   counts, and `--web` opens nothing. New runs no longer hold a `summary`, and
   old runs keep theirs.
+- Board again maps at most 1 GiB of its index into memory and keeps
+  SQLite's default page cache, undoing the 8 GiB map, the 64 MiB page cache
+  and the `LIBSQLITE3_FLAGS` build setting that 0.3.8 added. A measurement
+  found no CPU saving from them.
 
 ## 0.3.8 (2026-12-22)
 

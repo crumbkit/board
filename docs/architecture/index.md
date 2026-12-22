@@ -59,16 +59,6 @@ shortest display path, then the first lexically.
 separately, so a query that filters on a logical path, a blob or a record
 type reads those rows through an index and never every entry.
 
-Each connection maps up to 8 GiB of the index file into memory and keeps a
-64 MiB page cache. SQLite maps only what the file holds, so a warm read costs
-no system call per page, and processes share the mapped pages through the
-file cache. The bundled SQLite's own map limit is 2 GiB, so
-`.cargo/config.toml` raises it to 8 GiB through `LIBSQLITE3_FLAGS`, which only
-a build run from the repository root reads; the map test fails in a build
-without it. Pages read through the map skip the page cache, so the cache
-fills only when the map falls short, for example when `mmap` fails and SQLite
-reads every page with `pread`, or when a process writes.
-
 ## Refresh
 
 Each command refreshes the index first, doing work in proportion to what
