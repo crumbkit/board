@@ -287,3 +287,87 @@ fn available_names_the_open_tasks_without_a_context_and_not_the_finished_ones() 
         json!({"path": "/tasks/bare-00.md", "title": "Bare 00"})
     );
 }
+
+/// [`projects`], with a repository that is not a notes repo mounted at
+/// `/repos/library` and committed: its clone.
+fn with_library(tasks: &Tasks) -> PathBuf {
+    let library = tasks.notes_repo("library", None, &[]);
+    git(tasks.board.workdir(), &["add", "."]);
+    git(tasks.board.workdir(), &["commit", "-qm", "library"]);
+    library
+}
+
+#[test]
+fn add_takes_a_mounted_repository_as_its_context_and_available_finds_it() {
+    let (tasks, clone) = projects();
+    let library = with_library(&tasks);
+    let added = |title: &str| {
+        let flags = ["--title", title, "--context", "/repos/library"];
+        tasks.call("add", &flags).unwrap()
+    };
+    let first = added("Tidy the library");
+    let refs = foreign(&clone);
+    assert_eq!(refs.len(), 1, "{refs:?}");
+    let record: Value =
+        serde_json::from_str(&git(&clone, &["show", &format!("HEAD:{}", refs[0])])).unwrap();
+    assert_eq!(
+        record["target"],
+        json!(format!("board://~{ID}/repos/library"))
+    );
+    let second = added("Index the library");
+    assert_eq!(second["context"], first["context"]);
+    assert_eq!(foreign(&clone), refs, "the second task wrote no ref");
+    let kept = || {
+        let found = tasks.call("available", &["--context", "/repos/library"]);
+        let mut titles = shown(&found.unwrap());
+        titles.sort();
+        titles
+    };
+    assert_eq!(kept(), ["Index the library", "Tidy the library"]);
+    // A mount update moves the pointer the ref keeps, so the ref reads
+    // `changed`, and no check or listing fails because of it.
+    write_file(&library.join("shelf.txt"), "A shelf.\n");
+    git(&library, &["add", "."]);
+    git(&library, &["commit", "-qm", "shelf"]);
+    let ran = |words: &[&str]| {
+        let output = tasks.run(words, 0, None, "");
+        assert_eq!(output.code, 0, "{words:?}: {}", text(&output.stderr));
+        output
+    };
+    ran(&["mount", "update", "/repos/library"]);
+    let listed = json(&ran(&["--json", "foreign", "list"]));
+    let rows: Vec<(&Value, &Value)> = (listed["data"].as_array().unwrap().iter())
+        .map(|row| (&row["state"], &row["at"]))
+        .collect();
+    assert_eq!(
+        rows,
+        [(&json!("changed"), &json!("/repos/library"))],
+        "{listed}"
+    );
+    ran(&["check"]);
+    ran(&["plugin", "enable", "lint"]);
+    ran(&["call", "lint.run"]);
+    assert_eq!(kept(), ["Index the library", "Tidy the library"]);
+}
+
+#[test]
+fn add_refuses_the_json_spelling_of_a_mount_and_its_hint_names_the_form_that_is_admitted() {
+    let (tasks, clone) = projects();
+    with_library(&tasks);
+    let before = git(&clone, &["rev-parse", "HEAD"]);
+    let flags = ["--title", "Tidy", "--context", "/repos/library.json"];
+    let refused = tasks.refused("add", &flags);
+    assert_eq!(
+        refused["fields"]["code"], "board::foreign::not_found",
+        "{refused}"
+    );
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(hint.contains("leaves out .json"), "{hint}");
+    assert!(
+        hint.contains("`board foreign add /repos/library`"),
+        "{hint}"
+    );
+    assert_eq!(git(&clone, &["rev-parse", "HEAD"]), before);
+    let flags = ["--title", "Tidy", "--context", "/repos/library"];
+    tasks.call("add", &flags).unwrap();
+}

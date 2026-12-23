@@ -432,7 +432,10 @@ fn foreign_and_repo_hints_hold_each_path_as_one_word() {
                 uri: uri("x"),
                 found: None,
             },
-            ForeignError::Folder { target: at(value) },
+            ForeignError::Folder {
+                target: at(value),
+                mount: Some(at(value)),
+            },
             ForeignError::NotForeign { path: at(value) },
         ]
         .iter()

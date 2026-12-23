@@ -9,9 +9,11 @@ mod directories;
 mod findings;
 mod mark;
 mod open;
+mod prune;
 mod query;
 mod resolutions;
 mod schema;
+mod sets;
 mod slots;
 mod state;
 mod store;
@@ -24,6 +26,7 @@ pub use crate::open::{Fallback, Index, IndexError, Storage, location};
 pub use crate::query::{Budget, Clock, Deadline, Rows, Time};
 pub use crate::resolutions::{KeptReferences, Reached, kept_reached};
 pub use crate::schema::INDEX_VERSION;
+pub use crate::sets::Place;
 pub use crate::slots::{Input, Slot};
 pub use crate::state::{
     append_state, empty_directory, lock_state, remove_scratch, remove_scratch_older, remove_state,

@@ -8,8 +8,8 @@ use std::time::SystemTime;
 
 use board_model::command::word;
 use board_model::{
-    BoardUri, Code, Fields, ForeignRecord, LogicalPath, Object, ObjectId, PathError, Refusal,
-    UriError, canonical_json, foreign_path,
+    BoardUri, Code, Fields, ForeignRecord, Location, LogicalPath, Object, ObjectId, PathError,
+    Refusal, UriError, canonical_json, foreign_path,
 };
 use board_tree::ResolveError;
 use board_types::BatchLine;
@@ -117,9 +117,10 @@ impl Foreign<'_> {
         seen: SystemTime,
     ) -> Result<Planned, ForeignError> {
         let location = (self.board.locate(target)).map_err(|error| refused(target, error))?;
-        let Object::Blob(blob) = location.object else {
+        let Some(blob) = kept(&location) else {
             return Err(ForeignError::Folder {
                 target: target.clone(),
+                mount: location.mounts().pop(),
             });
         };
         let shown = location.display_path().unwrap_or_else(|| target.clone());
@@ -213,6 +214,21 @@ impl Foreign<'_> {
     }
 }
 
+/// The blob a foreign ref to `location` keeps: a file's own, or, for the
+/// root of a mounted board, the blob of the mount's pointer record, which
+/// changes when the mount is updated. Any other folder keeps none.
+pub(crate) fn kept(location: &Location) -> Option<ObjectId> {
+    if let Object::Blob(blob) = location.object {
+        return Some(blob);
+    }
+    let pointer = location.pointers.last()?;
+    let root = location.path.is_empty() && pointer.board != location.board;
+    match pointer.object {
+        Object::Blob(blob) if root => Some(blob),
+        _ => None,
+    }
+}
+
 /// `path` as the tree mounted at `tree` names it, when it is in that tree.
 fn within(path: &LogicalPath, tree: &LogicalPath) -> Option<LogicalPath> {
     let rest = path.as_str().strip_prefix(tree.as_str())?;
@@ -247,8 +263,14 @@ pub enum ForeignError {
         target: LogicalPath,
         hint: Option<String>,
     },
-    #[error("the target {target} is a folder, which has no blob for a foreign ref to keep")]
-    Folder { target: LogicalPath },
+    #[error(
+        "the target {target} is a folder; a foreign ref's target is a record, a file or a mounted repository such as /repos/<name>"
+    )]
+    Folder {
+        target: LogicalPath,
+        /// The deepest mount the folder is in, when it is in one.
+        mount: Option<LogicalPath>,
+    },
     #[error(
         "the board has no board id and its repository has no origin remote, so no URI names {target}"
     )]
@@ -316,9 +338,11 @@ impl ForeignError {
                     "look at the record with `board get {path}`; if it is not needed, remove it with `board rm {path}` and run foreign add again"
                 )
             }),
-            Self::Folder { target } => hinted(target, &|target| {
+            Self::Folder { target, mount } => hinted(target, &|target| {
+                let repository =
+                    (mount.as_ref()).map_or_default(|mount| format!(", or the repository {mount}"));
                 format!(
-                    "name a record or a file inside the folder, whose blob a foreign ref keeps; `board ls {target}` lists it"
+                    "name a record or a file inside the folder{repository}; `board ls {target}` lists it"
                 )
             }),
             Self::NotForeign { path } => hinted(path, &|path| {

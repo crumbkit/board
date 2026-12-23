@@ -10,7 +10,7 @@ use board_model::{
 use board_tree::ResolveError;
 use serde_json::Value;
 
-use super::Foreign;
+use super::{Foreign, kept};
 use crate::board::Board;
 use crate::known::KnownBoards;
 use crate::query::{INNER_QUERY_TIME, retried};
@@ -244,16 +244,13 @@ fn after(uri: &str, remote: &str) -> Option<LogicalPath> {
         .flatten()
 }
 
-/// The blob at a location found, none when the board was read and nothing
-/// is there, or the code when it could not be read.
+/// The blob a foreign ref keeps at a location found, none when the board
+/// was read and nothing is there or a folder is, or the code when it could
+/// not be read.
 fn blob(found: Result<Location, ReadError>) -> Result<Option<ObjectId>, Code> {
     match found {
-        Ok(Location {
-            object: Object::Blob(blob),
-            ..
-        }) => Ok(Some(blob)),
-        Ok(_)
-        | Err(
+        Ok(location) => Ok(kept(&location)),
+        Err(
             ReadError::Resolve {
                 source: ResolveError::NotFound { .. } | ResolveError::Dangling { .. },
             }

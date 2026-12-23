@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `board foreign add` and `board.foreign` take a mounted repository, such
+  as `/repos/<name>`, as a target, so `tasks add --context /repos/<name>`
+  writes its task. The ref keeps the blob of the mount's pointer record, so
+  it reads `changed` after each `board mount update`, which fails no
+  command. A Board release before this one reads such a ref as `missing`,
+  and its `board foreign list` exits 1, until it is upgraded. Any other
+  folder is still `board::foreign::folder`, whose message now names
+  mounted repositories and whose hint names the mount a folder is in.
 - `board put` writes valid JSON with no `$type`, an array or a scalar
   included, in canonical form with one `board::put::invalid` warning and no
   task. Before, an array or a scalar was refused, and an object with no
@@ -24,6 +32,21 @@
   Such a session, one that runs through compaction, is still told to hand
   off for the account's seven-day usage. `/handoff-compacts` writes the file
   for the session it runs in.
+- Board deletes a mount's or the working tree's old decision when it keeps
+  a new one. Each mount move and each upgrade used to leave the old set of
+  decided rows in the index until a prune, and one mount of the owner's
+  board had 16 of them. A run that keeps a new set now deletes every older
+  set for the same mount or working tree except the one written just
+  before, in the same transaction. Two are kept because `--checkout` runs
+  and plain runs read a mount at different commits, and an old and a new
+  build alternate during an upgrade. Agents' SQL sees a new `sets` table.
+- No command runs a whole prune any more. A prune used to run inside
+  whichever writing command found the index doubled in size, and a forced
+  prune of the owner's index took 35 s. Now each writing run takes one
+  limited step of a prune under way, and the next writing run carries on
+  from where it stopped. On a copy of the owner's index a step took a
+  median of 148 ms. The index format is 42, so each board builds its index
+  again once, and the first command after the upgrade is slow.
 - The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
   decision only on a board that mounts its repository. The session's board
   takes it when it mounts the repository. Otherwise the mod reads the boards

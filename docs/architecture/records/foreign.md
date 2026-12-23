@@ -14,8 +14,8 @@ Rust type `ForeignRecord` in crates/board-model/src/foreign.rs.
 
 | Field | Meaning | Shape |
 | --- | --- | --- |
-| `target` | The record or file referred to, as a board and a path in it | `BoardUri`, `board://~<id>/<path>`, or `board://<origin>/<path>` when the board has no id |
-| `blob` | The target's git blob when the ref was made or last marked seen | `ObjectId` |
+| `target` | The record, file or mounted repository referred to, as a board and a path in it | `BoardUri`, `board://~<id>/<path>`, or `board://<origin>/<path>` when the board has no id |
+| `blob` | The target's git blob when the ref was made or last marked seen; for a mounted repository, its pointer record's blob | `ObjectId` |
 | `seen` | When `blob` was recorded, in UTC | `Timestamp` |
 
 The slug is the target's last path segment without its extension, `-`,
@@ -35,10 +35,16 @@ names it, and no ref is written. The Starlark builtin queues the write with
 the plugin's other writes, and the reach check admits it whatever the
 plugin declares, because Board made it.
 
+A mount point, such as `/repos/<name>`, is a target too. Its ref keeps the
+blob of the mount's pointer record, `repos/<name>.json` in the tree that
+holds the mount, and its `at` is the mount point. Each `board mount update`
+rewrites that record, so the ref reads `changed` after it; `changed` fails
+no command. Any other folder is refused.
+
 | Code | When |
 | --- | --- |
 | `board::foreign::not_found` | nothing is at the target |
-| `board::foreign::folder` | the target is a folder, which has no blob |
+| `board::foreign::folder` | the target is a folder that is not a mount point; the hint names the mount the folder is in, when it is in one |
 | `board::foreign::unnamed_board` | the board has no board id and its repository no origin, so no URI names the target |
 | `board::foreign::taken` | the slug's path holds a ref to another target, or something else |
 
@@ -51,7 +57,7 @@ computed on every read and never stored.
 | --- | --- |
 | `same` | The target holds the blob the ref keeps |
 | `changed` | The target holds another blob |
-| `missing` | The target's board was read and nothing is there, or a folder is |
+| `missing` | The target's board was read and nothing is there, or a folder that is not a mount point is |
 | `unreachable` | No board read is the one the URI names, or it could not be read; `why` holds Board's code |
 
 A URI that names this board, by its id or its origin, is read through this

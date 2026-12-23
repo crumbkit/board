@@ -11,6 +11,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::open::{IndexError, Storage};
 use crate::schema::RESOLVED;
+use crate::sets::Place;
 use crate::store::{Decided, Resolved, View, Writer, source_name};
 
 /// The columns `fresh` and `decided` share, after the source's.
@@ -225,14 +226,17 @@ impl Writer {
     }
 
     /// Keeps `entries`, one source's whole decision, under `key`, each with
-    /// its `detail`. Their source is not kept: a key names a tree, not a
-    /// commit. A working-tree entry's change is kept; a mounted entry is
-    /// committed.
+    /// its `detail`, as the newest set for `place`, and deletes the sets of
+    /// `place` older than the one before it (`Writer::supersede`). Their
+    /// source is not kept: a key names a tree, not a commit. A working-tree
+    /// entry's change is kept; a mounted entry is committed.
     pub fn put_decision<'e>(
         &self,
         key: &Digest,
+        place: Place<'_>,
         entries: impl IntoIterator<Item = (&'e Resolved, Option<String>)>,
     ) -> Result<(), IndexError> {
+        self.supersede(key, place)?;
         let key = key.hex();
         let mut statement = self.connection().prepare_cached(
             "INSERT OR REPLACE INTO main.decided

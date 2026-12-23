@@ -106,3 +106,25 @@ These sources are decided on every run:
   answers alike warm and cold.
 - A prune deletes kept rows and pointer lists the run did not reach, and
   keeps the working tree's pointer list the run read or kept.
+
+## Superseded sets
+
+A mount's key changes with the build and the commit, and the working
+tree's slot with the build, so every mount move and every upgrade leaves
+the old rows behind. Before the `sets` table, only a prune deleted them,
+and on a copy of the owner's index one mount held 16 sets of about 4,560
+rows each.
+
+- `sets` names, for each kept key, its place: `worktree` for the working
+  tree's slot, or the mount's route. `written` counts up within the place.
+- A run that keeps a set for a place (`Writer::put_decision`) deletes,
+  in the same transaction, every set of that place except the new one and
+  the one written just before it, with their references, and for a slot
+  its inputs. Two are kept because `--checkout` runs and plain runs read a
+  mount at different commits, and an old and a new build alternate during
+  an upgrade. Deleting one set took 60 to 80 ms on the copy.
+- The same transaction counts a prune, so a reader whose views were filled
+  from a deleted set ends with `IndexError::Pruned` and runs again.
+- SQLite's write lock takes two writers for one place in turn. Each deletes
+  only sets older than the two newest, so neither deletes the set the
+  other just wrote.
