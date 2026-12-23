@@ -190,6 +190,7 @@ dependencies = [
 name = "board-cli"
 version = "0.4.0"
 dependencies = [
+ "board-index",
  "board-model",
  "board-ops",
  "board-plugin",
@@ -206,7 +207,6 @@ dependencies = [
  "jiff 0.2.37",
  "mimalloc",
  "proptest",
- "rusqlite",
  "schemars",
  "serde",
  "serde_json",

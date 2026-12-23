@@ -515,11 +515,16 @@ fn locked_line(fixture: &Fixture, hold: Duration) -> Value {
     assert_eq!(plain.get("lock_ms"), None, "{plain}");
     assert_eq!(plain.get("facts"), None, "{plain}");
     fixture.board.write("notes/new.json", Item::Fresh("{}"));
-    let holder = rusqlite::Connection::open(index_file(fixture)).unwrap();
-    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let cache = fixture.data.workdir().join("cache");
+    let root = fixture.board.workdir().canonicalize().unwrap();
+    assert_eq!(board_index::location(&cache, &root), index_file(fixture));
+    let holder = board_index::Index::open(Some(&cache), &root)
+        .unwrap()
+        .write()
+        .unwrap();
     let released = std::thread::spawn(move || {
         std::thread::sleep(hold);
-        holder.execute_batch("COMMIT").unwrap();
+        holder.decide(Vec::new()).unwrap();
     });
     let output = fixture.run(&["ls", "/"], &[], "");
     released.join().unwrap();

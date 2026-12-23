@@ -49,12 +49,12 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# The usage-log tests hold the index's write lock from another connection.
+board-index.workspace = true
 board-scenario.workspace = true
 board-validate.workspace = true
 crumbkit-test.workspace = true
 proptest.workspace = true
-# The usage-log tests hold the index's write lock from another process.
-rusqlite.workspace = true
 tempfile.workspace = true
 unicode-general-category.workspace = true
 
