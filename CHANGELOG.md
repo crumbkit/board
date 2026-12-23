@@ -53,6 +53,14 @@
   differing screenshot with no ratio file reads `not measured`, with a note
   that its look was not checked and how to write the file. The plugin now
   needs plans.
+- `plans decide` takes `--agent`, and records a decision whose flags name
+  only a program and an agent's name, as `plans ask` does. With no session,
+  person or agent among its flags, `plans decide` names the session from
+  `BOARD_SESSION`, `CLAUDE_CODE_HOST_SESSION_ID` or `CLAUDE_CODE_SESSION_ID`.
+  Unlike `plans ask`, it does not read them when `--agent` is given. When
+  none is set, the `plans::ask::no_author` and `plans::decide::no_author`
+  refusals give the flags to add, such as
+  `--program claude-code --agent 'release checker'`.
 
 ## 0.3.9 (2026-12-23)
 

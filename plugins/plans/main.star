@@ -12,7 +12,7 @@ load("ask.star", "file")
 load("digest.star", "digest", "line", "readable", "waits")
 load("read.star", "answers", "of_context", "questions", "unanswered", "without_why")
 load("sweep.star", "clear")
-load("write.star", "author", "new", "own_context", "resolved")
+load("write.star", "NO_AUTHOR", "author", "new", "own_context", "resolved")
 
 def open(input):
     limit = int(input.get("limit", 100))
@@ -86,13 +86,23 @@ def withdraw(input):
 def sweep(input):
     return clear(input)
 
+def decider(input):
+    """Who decided: the session, person or agent the flags name, else the
+    session the environment names, with the program the flags name."""
+    by = author(input, ["session", "person", "program", "agent"])
+    if by.get("session") == None and by.get("person") == None and by.get("agent") == None:
+        session = board.context()["session"]
+        if session == None:
+            refuse(
+                "plans::decide::no_author",
+                "the decision names no author: give the deciding session, person or agent",
+                NO_AUTHOR,
+            )
+        by["session"] = session
+    return by
+
 def decide(input):
-    if input.get("session") == None and input.get("person") == None:
-        refuse(
-            "plans::decide::no_author",
-            "the decision names no author: give the deciding session or person",
-            "give --session with your local_ id, or --person for a decision a person made",
-        )
+    by = decider(input)
     refs = resolved(input["refs"])
     own_context(refs)
     now = board.clock()["now"]
@@ -100,7 +110,7 @@ def decide(input):
         "$type": "plans/decision/v1",
         "decision": input["decision"],
         "why": input["why"],
-        "by": author(input, ["session", "person", "program"]),
+        "by": by,
         "decided": now,
         "refs": refs,
     }
