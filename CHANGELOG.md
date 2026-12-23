@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- `board get` answers a path that ends in `.json` when nothing is there but the
+  record without `.json` is, and names the record by its logical path. An
+  entry at the exact path still wins, and `ls`, `log` and `rm` still refuse
+  such a path. A plugin's `board.get` still finds nothing at such a path, so
+  `plans ask --refs <path>.json` still stores the path without `.json`.
+- `board read`, `board cat` and `board show` are refused with "did you mean
+  `get`?", as are `list` (`ls`), `write` (`put`), `delete` and `remove`
+  (`rm`). They are not aliases and still run nothing.
+- A call of a capability that the former plugin names `changes` and `github`
+  offered before 0.2.0 and that the `workflow` plugin does not offer, such as
+  `github.push`, `github.pr-create`, `github.issue-create`, `github.ref` or
+  `changes.round`, is still refused with `board::plugin::no_capability`.
+  The message now says the capability was removed in release 0.2.0, and the
+  hint says what replaces it: plain `git push`, the forge's own CLI such as
+  `gh pr create`, the boundary plugin's example hook and wrapper,
+  `board workflow next` with the flags that drop, reopen or link a change,
+  `board workflow list`, `board plans ask`, `board put` of a plan, or that
+  nothing does. A plugin manifest can list such capabilities in `removed`;
+  an entry that names no former name, or a capability the plugin offers, is
+  `board::plugin::bad_manifest`.
 - `board check --json` adds `folders` to its `summary` when any entry is
   degraded: the count of degraded entries under each top-level folder, such
   as `{"/tasks": 166, "/changes": 78}`, with `/` for files at the root. When

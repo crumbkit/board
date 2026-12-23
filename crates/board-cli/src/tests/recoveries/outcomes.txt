@@ -374,10 +374,6 @@ board get /projects /projects/p --json
   exits 1
   board::record::not_a_record: /projects is not a record
 
-board get /projects/p.json --json
-  exits 1
-  board::path::not_found: nothing is at /projects/p.json
-
 board get /repo/nested --json
   exits 1
   board::repo::submodule: /repo/nested reaches a submodule, which is not descended
@@ -497,6 +493,10 @@ board ls /path/x --json
 board ls /path/x --json
   exits 1
   board::path::shadowed: "x" in /path/x names more than one entry
+
+board ls /projects/p.json --json
+  exits 1
+  board::path::not_found: nothing is at /projects/p.json
 
 board ls /projects/p/x/y --json
   exits 1
