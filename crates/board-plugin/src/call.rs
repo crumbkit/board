@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use crate::choose::Chosen;
 use crate::installed::DiscoveryError;
-use crate::manifest::{Manifest, ManifestError, VariableName};
+use crate::manifest::{Manifest, ManifestError, Removed, VariableName};
 use crate::process::{self, Limits, Scope, Spawned, Stopped};
 use crate::protocol::{self, BadOutput, CALL_RESULT_TYPE, PluginFailure, RawCallResult, Reply};
 
@@ -546,6 +546,16 @@ pub enum CallError {
         offered: Vec<CapabilityName>,
     },
     #[error(
+        "{}.{capability} was removed in release {}; plugin {plugin} has no capability {capability}",
+        gone.former, gone.release
+    )]
+    Removed {
+        plugin: PluginName,
+        capability: CapabilityName,
+        gone: Box<Removed>,
+        offered: Vec<CapabilityName>,
+    },
+    #[error(
         "no installed plugin offers capability {capability}{}",
         nearest.as_ref().map_or_else(String::new, |nearest| format!("; the nearest is {nearest}"))
     )]
@@ -665,17 +675,7 @@ impl CallError {
         let (code, plugin, capability) = match self {
             Self::Plugin {
                 plugin, failure, ..
-            } => {
-                let mut fields = failure.fields.clone();
-                fields.insert("plugin".to_owned(), json!(plugin));
-                fields.extend(extra);
-                let (code, message) = (failure.code.clone(), failure.message.clone());
-                return Refusal {
-                    hint: failure.hint.clone(),
-                    stderr: stderr.map(|stderr| stderr.as_slice().into()),
-                    ..Refusal::plugin(code, message, fields)
-                };
-            }
+            } => return own_refusal(plugin, failure, extra, stderr),
             Self::Discovery { source } => (source.code(), None, None),
             Self::BadDepth { .. } | Self::TooDeep { .. } => (Code::PluginTooDeep, None, None),
             Self::NotInstalled { plugin } => (Code::PluginNotInstalled, Some(plugin), None),
@@ -683,6 +683,12 @@ impl CallError {
                 plugin,
                 capability,
                 offered,
+            }
+            | Self::Removed {
+                plugin,
+                capability,
+                offered,
+                ..
             } => {
                 extra.insert("offered".to_owned(), json!(offered));
                 (Code::PluginNoCapability, Some(plugin), Some(capability))
@@ -749,15 +755,38 @@ impl CallError {
             plugin: first.cloned().or(fields.plugin),
             ..fields
         };
-        let refusal = Refusal {
+        let mut refusal = Refusal {
             fields: json,
             stderr: stderr.map(|stderr| stderr.as_slice().into()),
             ..Refusal::new(code, self, &hinted)
         };
+        // A removed capability's manifest says what replaces it.
+        if let Self::Removed { gone, .. } = self {
+            refusal.hint = Some(gone.instead.clone());
+        }
         match lines {
             Some((said, rest)) => refusal.with_lines(said, rest),
             None => refusal,
         }
+    }
+}
+
+/// A plugin's own refusal: its code, message, hint and fields, with
+/// `plugin` and Board's `extra` fields added.
+fn own_refusal(
+    plugin: &PluginName,
+    failure: &PluginFailure,
+    extra: Map<String, Value>,
+    stderr: Option<&Vec<u8>>,
+) -> Refusal {
+    let mut fields = failure.fields.clone();
+    fields.insert("plugin".to_owned(), json!(plugin));
+    fields.extend(extra);
+    let (code, message) = (failure.code.clone(), failure.message.clone());
+    Refusal {
+        hint: failure.hint.clone(),
+        stderr: stderr.map(|stderr| stderr.as_slice().into()),
+        ..Refusal::plugin(code, message, fields)
     }
 }
 

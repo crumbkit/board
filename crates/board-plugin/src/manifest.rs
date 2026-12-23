@@ -225,6 +225,8 @@ struct RawManifest {
     #[serde(default)]
     former_names: Vec<PluginName>,
     #[serde(default)]
+    removed: Vec<Removed>,
+    #[serde(default)]
     run: Vec<String>,
     #[serde(default)]
     metadata: Map<String, Value>,
@@ -259,6 +261,27 @@ pub struct Check {
     pub capability: CapabilityName,
     pub codes: BTreeMap<String, String>,
     pub types: Vec<RecordType>,
+}
+
+/// Refuses a `removed` entry that names no former name, or a capability
+/// the plugin still offers, which a call would reach first.
+fn removed_of(
+    removed: &[Removed],
+    former_names: &[PluginName],
+    capabilities: &[Capability],
+) -> Result<(), ManifestError> {
+    for gone in removed {
+        if !former_names.contains(&gone.former) {
+            let name = gone.former.clone();
+            return Err(ManifestError::RemovedFormer { name });
+        }
+        let offered = |name: &&CapabilityName| capabilities.iter().any(|c| c.name == **name);
+        if let Some(name) = gone.capabilities.iter().find(offered) {
+            let name = name.clone();
+            return Err(ManifestError::RemovedOffered { name });
+        }
+    }
+    Ok(())
 }
 
 /// `raw` read against `capabilities`: it names one of them whose
@@ -333,6 +356,19 @@ pub struct Annotations {
     pub open_world_hint: Option<bool>,
 }
 
+/// Capabilities that a plugin's former name offered and no plugin offers
+/// now, with the release that removed them and what to do instead.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Removed {
+    /// The former name the capabilities were called through.
+    pub former: PluginName,
+    pub capabilities: Vec<CapabilityName>,
+    pub release: String,
+    /// What replaces them, as the hint of the refusal.
+    pub instead: String,
+}
+
 /// A plugin's manifest, its schemas compiled.
 #[derive(Debug)]
 pub struct Manifest {
@@ -344,6 +380,8 @@ pub struct Manifest {
     /// The names the plugin had before it was renamed, which `board call`,
     /// the plugin's word and a board's `plugins` still reach it by.
     pub former_names: Vec<PluginName>,
+    /// The capabilities a former name once offered that no plugin offers now.
+    pub removed: Vec<Removed>,
     /// The program and its arguments; empty only for a built-in plugin.
     pub run: Vec<String>,
     pub metadata: Map<String, Value>,
@@ -520,6 +558,7 @@ impl Manifest {
         let check = (raw.check)
             .map(|check| check_of(check, &raw.name, &capabilities))
             .transpose()?;
+        removed_of(&raw.removed, &raw.former_names, &capabilities)?;
         Ok(Self {
             check,
             name: raw.name,
@@ -527,6 +566,7 @@ impl Manifest {
             description: raw.description,
             alias: raw.alias,
             former_names: raw.former_names,
+            removed: raw.removed,
             run: raw.run,
             metadata: raw.metadata,
             types: raw.types,
@@ -641,6 +681,10 @@ pub enum ManifestError {
     DuplicateCapability { name: CapabilityName },
     #[error("the manifest lists its own name {name} among its former_names")]
     FormerName { name: PluginName },
+    #[error("the manifest's removed entry names {name}, which is not among its former_names")]
+    RemovedFormer { name: PluginName },
+    #[error("the manifest's removed entry names capability {name}, which the plugin still offers")]
+    RemovedOffered { name: CapabilityName },
     #[error("the manifest declares the program {name}, which cannot run: {why}")]
     Program { name: CapabilityName, why: String },
     #[error(
@@ -722,6 +766,8 @@ impl ManifestError {
             | Self::DuplicateType { .. }
             | Self::DuplicateCapability { .. }
             | Self::FormerName { .. }
+            | Self::RemovedFormer { .. }
+            | Self::RemovedOffered { .. }
             | Self::Program { .. }
             | Self::WritesShape { .. }
             | Self::WritesType { .. }
