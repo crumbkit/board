@@ -383,7 +383,7 @@ impl Board {
     ) -> Result<Admitted, Fault> {
         // Moving the borrow in makes this `FnOnce`, so it can lend the schema.
         let find = move |record_type: &RecordType| { schemas }.schema(self, record_type);
-        verdict::record(classified, &self.built_in.names(), find)
+        verdict::record(classified, self.built_in_names(), find)
     }
 
     /// Reads and compiles the schema of `record_type` from the working tree.

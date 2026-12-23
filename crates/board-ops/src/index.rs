@@ -150,7 +150,7 @@ impl Board {
     pub(crate) fn refresh(&self, writer: &Writer) -> Result<Refresh, RefreshError> {
         let _timed = self.timed("index.refresh");
         let mut work = Refreshed::default();
-        let mut kept = Kept::new(self.built_in.names());
+        let mut kept = Kept::new(self.built_in_names().to_vec());
         let (entries, listings) = self.walk(writer, &mut work, &mut kept)?;
         let timed = self.timed("index.refresh.facts");
         let source = &Source::WorkingTree;
