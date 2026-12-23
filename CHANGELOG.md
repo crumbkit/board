@@ -17,7 +17,15 @@
   and marks a screenshot that differs past the pin's threshold "looks
   different" without failing it. `journeys.affected --approver` lists the
   approved journeys a change edits. `run` now records `uses` and each
-  command's and step's `ms` in steps.json. The plugin now needs plans.
+  command's and step's `ms` in steps.json. The question names the pin's
+  blob, and an approval counts only for that blob; a later edit to the pin
+  or to a pinned file reads `approval_stale`, and `run --pin` blocks a step
+  whose pinned file changed. `record` now puts each step's accessibility
+  snapshot in the evidence, as a diff from the step before or whole for a
+  failed step, named by the step's new `snapshot` field in steps.json. A
+  differing screenshot with no ratio file reads `not measured`, with a note
+  that its look was not checked and how to write the file. The plugin now
+  needs plans.
 
 ## 0.3.9 (2026-12-23)
 

@@ -471,7 +471,7 @@
             "type": "boolean"
           },
           "pin": {
-            "description": "A pin of the journey, such as /journeys/app/pins/<journey>/<pin-id>.md, to compare each web step with: a node of the pinned accessibility snapshot that the step's snapshot lacks fails the step, and a screenshot whose blob differs is compared with the ratio in <out>/<shot>.diff.json, which the agent's browser tool writes; past the pin's threshold the step looks different and still passes.",
+            "description": "A pin of the journey, such as /journeys/app/pins/<journey>/<pin-id>.md, to compare each web step with: a node of the pinned accessibility snapshot that the step's snapshot lacks fails the step, a pinned file whose blob is not the one the pin holds blocks the step, and a screenshot whose blob differs is compared with the ratio in <out>/<shot>.diff.json, which the author writes as {\"ratio\": <share of pixels that differ>} beside <shot>.diff.png (README, Pins); past the pin's threshold the step looks different and still passes.",
             "format": "board-path",
             "pattern": "^/",
             "type": "string"
@@ -561,7 +561,7 @@
                   ]
                 },
                 "looks": {
-                  "description": "With a pin: different when a screenshot differs past the pin's threshold, not measured when a differing screenshot has no measured ratio, else null. Neither fails the step.",
+                  "description": "With a pin: different when a screenshot differs past the pin's threshold, not measured when a differing screenshot has no ratio file, which means its look was not checked, else null. Neither fails the step.",
                   "type": [
                     "string",
                     "null"
@@ -728,7 +728,7 @@
                   ]
                 },
                 "looks": {
-                  "description": "With a pin: different when a screenshot differs past the pin's threshold, not measured when a differing screenshot has no measured ratio, else null. Neither fails the step.",
+                  "description": "With a pin: different when a screenshot differs past the pin's threshold, not measured when a differing screenshot has no ratio file, which means its look was not checked, else null. Neither fails the step.",
                   "type": [
                     "string",
                     "null"
@@ -768,7 +768,7 @@
     {
       "name": "record",
       "title": "Turn journey runs into a suite run",
-      "description": "Reads each <out>/steps.json and gives the lines of one `board put --batch`: each journey's steps.json as evidence under /suites/<suite>/evidence/<run>/<journey>/ (steps.json, and each command's stdout and stderr as its own file), and one runs/run/v1 at /suites/<suite>/runs/<run>. It writes nothing; pipe `.lines[]` to `board put --batch` once the text has passed your own checks, and put each of `shots` with its own `board put`. Refused while an expect line waits for `judge`.",
+      "description": "Reads each <out>/steps.json and gives the lines of one `board put --batch`: each journey's steps.json as evidence under /suites/<suite>/evidence/<run>/<journey>/ (steps.json, each command's stdout and stderr as its own file, and each web step's accessibility snapshot as <step>.aria.diff, a diff from the step before, or whole as <step>.yml for a failed step, which the step's `snapshot` field names), and one runs/run/v1 at /suites/<suite>/runs/<run>. It writes nothing; pipe `.lines[]` to `board put --batch` once the text has passed your own checks, and put each of `shots` with its own `board put`. Refused while an expect line waits for `judge`.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1077,7 +1077,7 @@
     {
       "name": "status",
       "title": "Show each journey's review state",
-      "description": "Each journey of an app with its review state, from its pins, their questions and the answers: unreviewed (no pin has a question), awaiting_review (the newest asked pin has no answer from the approver), approved, approval_stale (approved, but the journey or a steps record it uses changed since; `changed` names them) or changes_asked. Only an answer whose by.person is the approver counts; an agent's own answer never does.",
+      "description": "Each journey of an app with its review state, from its pins, their questions and the answers: unreviewed (no pin has a question), awaiting_review (the newest asked pin has no answer from the approver), approved, approval_stale (approved, but the journey, a steps record it uses, the pin or a pinned snapshot or screenshot changed since; `changed` names them) or changes_asked. Only an answer whose by.person is the approver counts; an agent's own answer never does.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

@@ -59,3 +59,36 @@ def hashed(file):
     if blob == None:
         refuse("journeys::out::unreadable", "%s could not be hashed with git hash-object" % file, "check that git is installed and the file can be read", fields = {"file": file})
     return blob
+
+def _lines(text):
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines = lines[:-1]
+    return lines
+
+def snapshot_diff(before, after, old, new):
+    """A unified diff with no context lines from the snapshot `before`,
+    named `old`, to `after`, named `new`, as one hunk that replaces the
+    lines between their common start and their common end; None when they
+    are the same."""
+    a = _lines(before)
+    b = _lines(after)
+    if a == b:
+        return None
+    start = 0
+    for n in range(min(len(a), len(b))):
+        if a[n] != b[n]:
+            break
+        start = n + 1
+    end = 0
+    for n in range(min(len(a), len(b)) - start):
+        if a[len(a) - 1 - n] != b[len(b) - 1 - n]:
+            break
+        end = n + 1
+    removed = a[start:len(a) - end]
+    added = b[start:len(b) - end]
+    first = [start if len(part) == 0 else start + 1 for part in (removed, added)]
+    lines = ["--- " + old, "+++ " + new, "@@ -%d,%d +%d,%d @@" % (first[0], len(removed), first[1], len(added))]
+    lines.extend(["-" + line for line in removed])
+    lines.extend(["+" + line for line in added])
+    return "\n".join(lines) + "\n"

@@ -50,6 +50,19 @@ impl Journeys {
         pinned["pin"].as_str().unwrap().to_owned()
     }
 
+    /// The text the board gives for `path`.
+    fn get(&self, path: &str) -> String {
+        let got = self.board.run_with(&["get", path], "");
+        assert_eq!(got.code, 0, "{}", text(&got.stderr));
+        text(&got.stdout)
+    }
+
+    /// Puts `text` at `path` through `board put`.
+    fn put(&self, path: &str, body: &str) {
+        let put = self.board.run_with(&["put", path], body);
+        assert_eq!(put.code, 0, "{}", text(&put.stderr));
+    }
+
     /// Files the approval question for `pin`, returning its path.
     fn ask(&self, pin: &str) -> String {
         let asked = self
@@ -500,4 +513,147 @@ fn tidy_lists_an_old_unapproved_pin_and_its_files_and_never_an_approved_one() {
     let put = journeys.board.run_with(&["put", "--batch"], &batch);
     assert_eq!(put.code, 0, "{}", text(&put.stderr));
     assert_eq!(journeys.state(&path), "approved");
+}
+
+#[test]
+fn an_approval_goes_stale_when_the_pin_or_a_pinned_file_changes_and_run_blocks_a_changed_file() {
+    let journeys = Journeys::pinning();
+    let path = web(&journeys);
+    web_pin(&journeys, &path);
+    let question = journeys.ask("/journeys/app/pins/w/p1.md");
+    journeys.answer(&question, "approve", &["--person", APPROVER]);
+    assert_eq!(journeys.state(&path), "approved");
+    let file = "/journeys/app/pins/w/p1/open-the-app.aria.md";
+    let kept = journeys.get(file);
+    journeys.put(file, &kept.replace("  - link \"Help\" [ref=e2]\n", ""));
+    assert_eq!(journeys.state(&path), "approval_stale");
+    assert_eq!(journeys.status()["journeys"][0]["changed"], json!([file]));
+    let missing = b"- banner:\n  - button \"Sign in\" [ref=e1]\n";
+    let pin = ["--pin", "/journeys/app/pins/w/p1.md"];
+    let (_, blocked) = web_run(
+        &journeys,
+        &path,
+        "edited",
+        missing,
+        b"image-one",
+        None,
+        &pin,
+    );
+    assert_eq!(blocked["steps"][0]["verdict"], "blocked", "{blocked}");
+    assert!(
+        (blocked["steps"][0]["reason"].as_str().unwrap()).contains("open-the-app.aria.md"),
+        "{blocked}"
+    );
+    journeys.put(file, &kept);
+    assert_eq!(journeys.state(&path), "approved");
+    let record = journeys.get("/journeys/app/pins/w/p1.md");
+    assert!(record.contains("\"threshold\": 0.01"), "{record}");
+    journeys.put(
+        "/journeys/app/pins/w/p1.md",
+        &record.replace("\"threshold\": 0.01", "\"threshold\": 1"),
+    );
+    assert_eq!(journeys.state(&path), "approval_stale");
+    assert_eq!(
+        journeys.status()["journeys"][0]["changed"],
+        json!(["/journeys/app/pins/w/p1.md"])
+    );
+}
+
+#[test]
+fn an_approve_answer_to_a_question_that_names_no_pin_blob_never_approves() {
+    let journeys = Journeys::pinning();
+    let path = journeys.journey("j", "reads", &console("1. Say", "$ echo hi\n? 0\nhi", ""));
+    let pin = journeys.pinned(&path, "j", "p1");
+    let asked = journeys.board.call(
+        "plans.ask",
+        &[
+            "--question",
+            "Is this journey right?",
+            "--refs",
+            &path,
+            "--refs",
+            &pin,
+            "--option",
+            "approve=Yes.",
+            "--option",
+            "changes=No.",
+            "--person",
+            "ana",
+        ],
+    );
+    let question = asked["path"].as_str().unwrap();
+    journeys.answer(question, "approve", &["--person", APPROVER]);
+    assert_eq!(journeys.state(&path), "awaiting_review");
+    let named = journeys.ask(&pin);
+    let got = text(&journeys.board.run(&["get", &named]).stdout);
+    assert!(got.contains("at blob "), "{got}");
+}
+
+#[test]
+fn record_keeps_a_snapshot_diff_for_each_step_and_the_whole_snapshot_of_a_failed_step() {
+    let journeys = Journeys::pinning();
+    let steps = "### 1. Open\n\nOpen.\n\n- see: button \"A\"\n\n### 2. Next\n\nNext.\n\n- see: button \"B\"\n\n### 3. Last\n\nLast.\n\n- see: button \"Z\"\n";
+    let path = journeys.journey("j", "reads", steps);
+    let out = journeys.out("j");
+    let two = "- button \"A\" [ref=e1]\n- button \"B\" [ref=e2]\n";
+    save(&out, "open.yml", b"- button \"A\" [ref=e1]\n");
+    save(&out, "next.yml", two.as_bytes());
+    save(&out, "last.yml", two.as_bytes());
+    assert_eq!(journeys.run(&path, &out, &[])["verdict"], "fail");
+    let recorded = journeys.board.call(
+        "journeys.record",
+        &[
+            "--outs",
+            &out,
+            "--suite",
+            "/suites/journeys-app",
+            "--run",
+            "r1",
+        ],
+    );
+    let base = "/suites/journeys-app/evidence/r1/j";
+    let texts: Vec<(String, String)> = (recorded["lines"].as_array().unwrap().iter())
+        .filter(|line| line.get("text").is_some())
+        .map(|line| {
+            (
+                line["path"].as_str().unwrap().to_owned(),
+                line["text"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            (
+                format!("{base}/open.aria.diff"),
+                "--- /dev/null\n+++ open.yml\n@@ -0,0 +1,1 @@\n+- button \"A\" [ref=e1]\n"
+                    .to_owned()
+            ),
+            (
+                format!("{base}/next.aria.diff"),
+                "--- open.yml\n+++ next.yml\n@@ -1,0 +2,1 @@\n+- button \"B\" [ref=e2]\n"
+                    .to_owned()
+            ),
+            (format!("{base}/last.yml"), two.to_owned()),
+        ]
+    );
+    let evidence = &recorded["lines"].as_array().unwrap()[3]["record"];
+    assert_eq!(
+        evidence["steps"][2]["snapshot"],
+        json!({"kind": "full", "file": format!("{base}/last.yml"), "against": null})
+    );
+    assert_eq!(
+        evidence["steps"][1]["snapshot"],
+        json!({"kind": "diff", "file": format!("{base}/next.aria.diff"), "against": "open"})
+    );
+    let batch: String = (recorded["lines"].as_array().unwrap().iter())
+        .map(|line| line.to_string() + "\n")
+        .collect();
+    journeys.board.write(
+        "suites/journeys-app.json",
+        &json!({"$type": "runs/suite/v1", "kind": "test", "method": "Run each journey."})
+            .to_string(),
+    );
+    let put = journeys.board.run_with(&["put", "--batch"], &batch);
+    assert_eq!(put.code, 0, "{}", text(&put.stderr));
 }

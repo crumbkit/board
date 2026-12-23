@@ -31,7 +31,7 @@ journey never holds its own result.
 | `check --path <journey>` | nothing | The journey's steps after `use:` lines expand, and each problem: a malformed `json:`, `keep:` or `see:` line, a `use:` line that names no steps record, misses a parameter or names an unknown one, a steps record that uses another, and a frontmatter reference that does not resolve. |
 | `run --path <journey> --out <dir>` | `<dir>/steps.json` | Runs Before, Steps and After. Each step's console commands run in one `bash --noprofile --norc`, with `set -o pipefail`, each with stdin from `/dev/null`, its stdout and stderr kept to 64 KiB each. A step fails on any failed line, is blocked on an unbound `{name}` or a missing snapshot or screenshot, and waits as `unjudged` on an `expect:` line. After a failed step a `reads` journey goes on; a `writes` or `destroys` one skips the rest and runs After. Running into the same `<dir>` merges, so `--parts` splits a web journey around the agent's browser work. |
 | `judge --out <dir> --step <id>` | `<dir>/steps.json` | Records `--verdict` on the step's `expect:` lines with `--why`, and `--cause` (product, journey or environment) for a failure. |
-| `record --outs <dir>... --suite <suite>` | nothing | The lines of one `board put --batch`: each journey's steps.json, then the run record. Each screenshot of a failed step is in `shots`. Refused while an `expect:` line is unjudged. |
+| `record --outs <dir>... --suite <suite>` | nothing | The lines of one `board put --batch`: each journey's evidence files and steps.json, then the run record. A step's accessibility snapshot goes in as `<step>.aria.diff`, a diff from the step before that has one, or as the whole `<step>.yml` when the step failed, and its `snapshot` field in steps.json names that file. Each screenshot of a failed step is in `shots`. Refused while an `expect:` line is unjudged. |
 | `tree --app <app>` | nothing | The app's journeys by `entry`, then by each steps record they use (always a branch), then by step headings two or more share at the same place; a run of headings only one journey has is left out. Each journey carries its newest result. With `--entries`, `gaps` lists the entry points no journey has as `entry` or names in `covers.commands`, leaving out the root command and each command with subcommands. |
 | `affected --paths <path>...` | nothing | The journeys whose `covers.files` name a changed path, whose `covers.paths` hold one, that use a changed steps record or that changed themselves, and the changed paths none covers. With `--approver`, `reapprove` lists each journey the approver approved whose own text or used steps record the change edits. |
 | `pin --out <dir>` | nothing | The lines that save the run in `<dir>` as a pin, and its screenshots in `shots` (Pins, below). |
@@ -79,12 +79,30 @@ newest pin the approver approved.
 `run --pin <pin>` compares each web step with the pin. A node of the
 pinned snapshot, its role and name without the `[ref=…]`, that the step's
 snapshot lacks fails the step as `pin: <role> "<name>"`. A missing pin
-file blocks the step. Starlark cannot decode images, so a screenshot whose
-blob equals the pin's is the same, and one that differs is judged by the
-ratio in `<out>/<shot>.diff.json`, which the agent's browser tool writes
-with `<shot>.diff.png`. Past the threshold the step `looks` different and
-`record` gives the new image and the difference image in `shots`; with no
-ratio it looks `not measured`. Neither fails the step.
+file blocks the step, and so does a pinned snapshot or screenshot whose
+blob is not the one the pin holds, since that file was edited after the
+pin was taken.
+
+Starlark cannot decode images, so a screenshot whose blob equals the
+pin's is the same, and one that differs is judged by the ratio in
+`<out>/<shot>.diff.json`. Neither the plugin nor the browser tool writes
+that file: the author writes it, with the difference image
+`<out>/<shot>.diff.png`, before running again. The file holds one number,
+`{"ratio": <the share of the screenshot's pixels that differ, 0 to 1>}`.
+With ImageMagick 7, for the pin `<pin>` and the shot `home`:
+
+```bash
+board get <pin-folder>/home.png > pinned.png   # <pin-folder> is the pin's path without .md
+differ=$(magick compare -metric AE pinned.png "$out/home.png" "$out/home.diff.png" 2>&1 >/dev/null | awk '{print $1}')
+total=$(magick identify -format '%[fx:w*h]' "$out/home.png")
+jq -n --argjson d "$differ" --argjson t "$total" '{ratio: ($d / $t)}' > "$out/home.diff.json"
+```
+
+Past the threshold the step `looks` different and `record` gives the new
+image and the difference image in `shots`. With no ratio file the step
+`looks` `not measured`, and its check's `note` says the look was not
+checked and how to write the file: `not measured` never means the look
+passed. Neither fails the step.
 
 ## Approval
 
@@ -92,8 +110,11 @@ ratio it looks `not measured`. Neither fails the step.
 that has a question: `unreviewed` when no pin has one, `awaiting_review`
 while that question has no answer from the approver, `approved`,
 `changes_asked`, and `approval_stale` when the approved pin's journey blob
-or a used steps record's blob differs from the board's now, with `changed`
-naming each. Only a `plans/answer` whose `by.person` equals `--approver`
+or a used steps record's blob differs from the board's now, or the pin or
+one of its snapshots or screenshots is no longer the blob it was when
+approved, with `changed` naming each. The question names the pin's blob,
+and an approval counts only for that blob: an answer to a question that
+names no blob never approves. Only a `plans/answer` whose `by.person` equals `--approver`
 counts, so an agent's own answer, with a session and no person, never
 approves. The plugin names no approver. Any caller can write `by.person`
 with `plans.answer --person`, as for the owner-approval rule; signed

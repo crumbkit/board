@@ -5,8 +5,8 @@
 load("parse.star", "fill", "keep_line", "lint", "parse")
 load("checks.star", "check_json", "check_see", "output_matches", "pointer_values")
 load("tree.star", "build", "groups_left_out")
-load("outs.star", "NOT_JSON", "blob_of", "file_exists", "hashed", "load_run", "read_file", "write_file")
-load("pin.star", "PIN", "approvals", "looks", "pin_checks", "questions", "review", "rewrite", "stale", "tidy_lines")
+load("outs.star", "NOT_JSON", "blob_of", "file_exists", "hashed", "load_run", "read_file", "snapshot_diff", "write_file")
+load("pin.star", "PIN", "approvals", "looks", "pin_changed", "pin_checks", "questions", "review", "rewrite", "stale", "tidy_lines")
 
 JOURNEY = "journeys/journey/v1"
 STEPS = "journeys/steps/v1"
@@ -362,12 +362,35 @@ def _note(state):
     prefix = "blocked: " if state["verdict"] == "blocked" else "%s defect " % first.get("cause", "unclassified")
     return prefix + "at step %s: " % first["id"] + "; ".join(lines)
 
-def _evidence(state, base):
+def _snapshot(step, folder, base, previous, lines):
+    """Adds the step's accessibility snapshot to the evidence lines: the
+    whole snapshot for a failed step, else a diff from the snapshot of the
+    step before it that has one. Gives the step's `snapshot` field and the
+    snapshot it read, as the next step's `previous`."""
+    text = read_file("%s/%s.yml" % (folder, step["id"]))
+    if text == None:
+        return None, previous
+    against = previous[0] if previous != None else None
+    if step["verdict"] == "fail":
+        path = "%s/%s.yml" % (base, step["id"])
+        lines.append({"path": path, "text": text})
+        return {"kind": "full", "file": path, "against": None}, (step["id"], text)
+    diff = snapshot_diff(previous[1] if previous != None else "", text, against + ".yml" if against != None else "/dev/null", step["id"] + ".yml")
+    if diff == None:
+        return {"kind": "same", "file": None, "against": against}, (step["id"], text)
+    path = "%s/%s.aria.diff" % (base, step["id"])
+    lines.append({"path": path, "text": diff})
+    return {"kind": "diff", "file": path, "against": against}, (step["id"], text)
+
+def _evidence(state, base, folder):
     """The batch lines of one journey's evidence: each command's stdout and
-    stderr as its own file, `<step>/<n>.stdout` and `.stderr`, then the
-    steps.json that names them in place of their text."""
+    stderr as its own file, `<step>/<n>.stdout` and `.stderr`, each step's
+    accessibility snapshot as a diff from the step before, or whole for a
+    failed step, then the steps.json that names them in place of their
+    text."""
     lines = []
     steps = []
+    previous = None
     for step in state["steps"]:
         commands = []
         for n, command in enumerate(step.get("commands", [])):
@@ -383,6 +406,9 @@ def _evidence(state, base):
         copy = dict(step)
         if "commands" in step:
             copy["commands"] = commands
+        snapshot, previous = _snapshot(step, folder, base, previous, lines)
+        if snapshot != None:
+            copy["snapshot"] = snapshot
         steps.append(copy)
     written = dict(state)
     written["steps"] = steps
@@ -407,7 +433,7 @@ def record(input):
             refuse("journeys::record::unjudged", "%s has expect lines no one judged, in %s" % (folder, ", ".join(waiting)), "run `board call journeys.judge --out %s --step <step> --verdict pass|fail --why '<evidence>'` for each" % (board.quote(folder) or "<folder>"), fields = {"out": folder, "steps": waiting})
         case = _stem(state["journey"])
         base = "%s/evidence/%s/%s" % (suite, run_id, case)
-        lines.extend(_evidence(state, base))
+        lines.extend(_evidence(state, base, folder))
         failed = [s["id"] for s in state["steps"] if s["verdict"] == "fail"]
         for step in state["steps"]:
             for check in step["checks"]:
@@ -656,11 +682,12 @@ def request_approval(input):
     path = input["pin"]
     row = _get(path, PIN)
     journey = row["body"]["journey"]["record"]
-    asked = questions({path: True})
-    if path in asked:
+    named = {}
+    asked = questions({path: True}, named)
+    if path in asked and named.get(asked[path]) == row["blob"]:
         refuse("journeys::approval::asked", "%s already has the question %s" % (path, asked[path]), "wait for its answer; pin a new run to ask again", fields = {"pin": path, "question": asked[path]})
     ask = {
-        "question": "Do the steps of %s and the run pinned as %s show the journey working as you expect?" % (journey, path),
+        "question": "Do the steps of %s and the run pinned as %s at blob %s show the journey working as you expect?" % (journey, path, row["blob"]),
         "refs": [journey, path],
         "option": ["approve=Approve: these are the journey's expected results.", "changes=Ask for changes, in your words."],
         "context_path": path,
@@ -684,7 +711,7 @@ def status(input):
         changed = []
         if state == "approved":
             journey, uses = _current(path)
-            changed = stale(pin["body"], journey, uses)
+            changed = pin_changed(pin) + stale(pin["body"], journey, uses)
             if changed:
                 state = "approval_stale"
         answer = answer or {}

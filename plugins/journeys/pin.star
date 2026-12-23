@@ -9,6 +9,8 @@ load("outs.star", "blob_of", "file_exists", "ratio_of", "read_file")
 PIN = "journeys/pin/v1"
 QUESTIONS = ["plans/question/v2", "plans/question/v1"]
 ANSWERS = ["plans/answer/v2", "plans/answer/v1"]
+CHANGED = "%s as pinned: its blob is not the one the pin holds, so the pin was edited after it was taken"
+UNMEASURED = "the screenshot's bytes differ from the pin's and no ratio was measured, so its look was not checked: write <out>/%s.diff.json as {\"ratio\": <share of pixels that differ>} and <out>/%s.diff.png yourself, then run again (plugins/journeys/README.md, Pins, gives a command)"
 
 def _output(command):
     """A command's stdout and stderr as the lines the checker compares."""
@@ -142,16 +144,37 @@ def stale(pin, journey, uses):
             changed.append(record)
     return changed
 
+def pin_changed(pin):
+    """The pin and each pinned file whose blob differs from the one the
+    approval rests on: the pin's against the blob its question named, and
+    each file's against the blob the pin holds for it."""
+    changed = []
+    if pin.get("named") != pin["blob"]:
+        changed.append(pin["path"])
+    for step in pin["body"].get("steps") or []:
+        for kept in [step.get("aria"), (step.get("shot") or {}).get("file")]:
+            if kept != None:
+                row = board.get(kept["record"])
+                if row == None or row["blob"] != kept["blob"]:
+                    changed.append(kept["record"])
+    return changed
+
+def _approves(pin, answer, approver):
+    """Whether `answer` approves `pin`: the approver chose approve, on a
+    question that named a pin blob."""
+    return answer != None and _by(answer, approver) and answer.get("choice") == "approve" and pin.get("named") != None
+
 def review(pins, asked, answers, approver):
     """The review of one journey: `pins` newest first, each a dict with
-    `path` and `body`; `asked`, each pin's question; `answers`, each
-    question's answer body. Gives the state and the pin it rests on, before
-    the staleness check: unreviewed, awaiting_review, approved or
-    changes_asked, and the newest approved pin."""
+    `path`, `body`, `blob` and `named`, the blob its question named;
+    `asked`, each pin's question; `answers`, each question's answer body.
+    Gives the state and the pin it rests on, before the staleness check:
+    unreviewed, awaiting_review, approved or changes_asked, and the newest
+    approved pin. An approve answer on a question that named no pin blob
+    approves nothing."""
     approved = None
     for pin in pins:
-        answer = answers.get(asked.get(pin["path"], ""))
-        if answer != None and _by(answer, approver) and answer.get("choice") == "approve":
+        if _approves(pin, answers.get(asked.get(pin["path"], "")), approver):
             approved = pin
             break
     for pin in pins:
@@ -161,7 +184,7 @@ def review(pins, asked, answers, approver):
         answer = answers.get(question)
         if answer == None or not _by(answer, approver):
             return "awaiting_review", pin, question, answer, approved
-        if answer.get("choice") == "approve":
+        if _approves(pin, answer, approver):
             return "approved", pin, question, answer, approved
         if answer.get("choice") == "changes":
             return "changes_asked", pin, question, answer, approved
@@ -171,9 +194,22 @@ def review(pins, asked, answers, approver):
 def _by(answer, approver):
     return (answer.get("by") or {}).get("person") == approver
 
-def questions(pins):
+def named_blob(text):
+    """The pin blob a question's text names after `at blob `, or None."""
+    _, found, rest = text.partition(" at blob ")
+    if not found:
+        return None
+    blob = ""
+    for c in rest.elems():
+        if c not in "0123456789abcdef":
+            break
+        blob += c
+    return blob if len(blob) in (40, 64) else None
+
+def questions(pins, named = None):
     """Each pin's question, of those in `pins`: the newest question that
-    names the pin in its refs and is not withdrawn."""
+    names the pin in its refs and is not withdrawn. With `named`, it keeps
+    the pin blob each question's text names, by question."""
     asked = {}
     for kind in QUESTIONS:
         for row in board.records(type = kind):
@@ -184,6 +220,8 @@ def questions(pins):
             for ref in body.get("refs") or []:
                 if ref in pins and (ref not in asked or asked[ref][1] < when):
                     asked[ref] = (row["path"], when)
+                    if named != None:
+                        named[row["path"]] = named_blob(body.get("question") or "")
     return {pin: found[0] for pin, found in asked.items()}
 
 def answers(questions):
@@ -204,13 +242,17 @@ def approvals(under = None):
         body = row["body"] or {}
         journey = (body.get("journey") or {}).get("record")
         if journey != None:
-            pins.setdefault(journey, []).append({"path": row["path"], "body": body})
+            pins.setdefault(journey, []).append({"path": row["path"], "body": body, "blob": row["blob"]})
     paths = {}
     for journey in list(pins):
         pins[journey] = sorted(pins[journey], key = lambda p: (p["body"].get("taken") or "", p["path"]), reverse = True)
         for p in pins[journey]:
             paths[p["path"]] = True
-    asked = questions(paths)
+    named = {}
+    asked = questions(paths, named)
+    for journey in pins:
+        for p in pins[journey]:
+            p["named"] = named.get(asked.get(p["path"], ""))
     return pins, asked, answers({q: True for q in asked.values()})
 
 def pin_checks(result, pinned, folder):
@@ -223,6 +265,8 @@ def pin_checks(result, pinned, folder):
         snapshot = read_file("%s/%s.yml" % (folder, result["id"]))
         if kept == None or kept.get("text") == None:
             result["checks"].append({"line": "pin: " + aria["record"], "ok": None, "missing": aria["record"]})
+        elif kept["blob"] != aria["blob"]:
+            result["checks"].append({"line": "pin: " + aria["record"], "ok": None, "missing": CHANGED % aria["record"]})
         elif snapshot == None:
             result["checks"].append({"line": "pin: " + aria["record"], "ok": None, "missing": "%s/%s.yml" % (folder, result["id"])})
         else:
@@ -232,7 +276,10 @@ def pin_checks(result, pinned, folder):
             if not lost:
                 result["checks"].append({"line": "pin: " + aria["record"], "ok": True})
     shot = pinned.get("shot")
-    if shot != None:
+    kept = board.get(shot["file"]["record"]) if shot != None else None
+    if shot != None and (kept == None or kept["blob"] != shot["file"]["blob"]):
+        result["checks"].append({"line": "pin shot: " + shot["name"], "ok": None, "missing": shot["file"]["record"] if kept == None else CHANGED % shot["file"]["record"]})
+    elif shot != None:
         name = shot["name"]
         blob = blob_of("%s/%s.png" % (folder, name))
         check = {"line": "pin shot: " + name, "ok": True, "pinned": shot["file"]["record"]}
@@ -245,6 +292,7 @@ def pin_checks(result, pinned, folder):
             check["ratio"] = ratio
             if ratio == None:
                 check["look"] = "not measured"
+                check["note"] = UNMEASURED % (name, name)
             elif ratio > shot["threshold"]:
                 check["look"] = "different"
                 check["file"] = name + ".png"
