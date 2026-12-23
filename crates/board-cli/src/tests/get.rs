@@ -107,6 +107,27 @@ fn get_of_several_paths_answers_each_as_alone_and_one_that_names_nothing_fails_t
 }
 
 #[test]
+fn get_of_a_record_path_ending_json_answers_the_record_by_its_logical_path() {
+    let scenario = files();
+    let cache = tempfile::tempdir().unwrap();
+    let run = |arguments: &[&str]| board_cached(scenario.workdir(), Some(cache.path()), arguments);
+    let plain = got(&run(&["get", "/projects/p", "--json"]));
+    let admitted = got(&run(&["get", "/projects/p.json", "--json"]));
+    assert_eq!(admitted, plain);
+    assert_eq!(admitted["location"]["display"], "/projects/p");
+    let refused = run(&["get", "/projects/q.json"]);
+    assert_eq!(
+        (refused.code, refused.error.as_deref()),
+        (1, Some("board::path::not_found"))
+    );
+    let folder = run(&["get", "/projects.json"]);
+    assert_eq!(
+        (folder.code, folder.error.as_deref()),
+        (1, Some("board::path::not_found"))
+    );
+}
+
+#[test]
 fn get_answers_at_most_max_limit_paths_and_refuses_one_more() {
     let scenario = board();
     let cache = tempfile::tempdir().unwrap();
