@@ -216,11 +216,14 @@ const PLANTED_VARIABLES: [(&str, &str); 4] = [
     ("TRACEPARENT", "00-PLANTED-PLANTED-01"),
 ];
 
-/// Every command line `board commands list` gives in `fixture`'s board
-/// with one flag that takes a value spelled `--flag=PLANTED`, one line for
-/// each pair of a command and such a flag. A flag of the root goes before
-/// `ls /`.
-fn each_flag_planted(fixture: &Fixture) -> Vec<Vec<String>> {
+/// A command line for each place a caller can type a value into a command
+/// that `board commands list` gives in `fixture`'s board, so a new command
+/// or flag is covered without a change here: each flag that takes a value,
+/// spelled `--flag=PLANTED`; every positional word of a command as
+/// `PLANTED`; an unknown flag name on each command; and an unknown
+/// subcommand below the root and each command group. A flag of the root
+/// goes before `ls /`.
+fn each_place_planted(fixture: &Fixture) -> Vec<Vec<String>> {
     let listed = fixture.run(
         &["commands", "list", "--json", "--full", "--all"],
         &[("BOARD_USAGE_LOG", Path::new("off"))],
@@ -228,25 +231,42 @@ fn each_flag_planted(fixture: &Fixture) -> Vec<Vec<String>> {
     );
     assert!(listed.status.success(), "{listed:?}");
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
-    let mut runs = Vec::new();
+    let below = |words: &[String], more: &[&str]| -> Vec<String> {
+        let more = more.iter().map(|word| (*word).to_owned());
+        words.iter().cloned().chain(more).collect()
+    };
+    let mut runs = vec![vec!["PLANTED-subcommand".to_owned()]];
     for command in listed["data"].as_array().unwrap() {
         let path = command["path"].as_str().unwrap();
         let words: Vec<String> = path.split(' ').skip(1).map(str::to_owned).collect();
-        for argument in command["arguments"].as_array().unwrap() {
+        let arguments = command["arguments"].as_array().unwrap();
+        if command["form"].is_null() && !words.is_empty() {
+            // A command group: a word below it that names no command.
+            runs.push(below(&words, &["PLANTED-subcommand"]));
+            continue;
+        }
+        let root = words.is_empty();
+        let positional = (arguments.iter())
+            .filter(|argument| !argument["name"].as_str().unwrap().starts_with('-'))
+            .count();
+        if !root {
+            runs.push(below(&words, &["--PLANTED-flag=PLANTED"]));
+            if positional > 0 {
+                runs.push(below(&words, &vec!["PLANTED"; positional]));
+            }
+        }
+        for argument in arguments {
             let name = argument["name"].as_str().unwrap();
             let takes_value = !argument["value_names"].as_array().unwrap().is_empty();
             if !name.starts_with("--") || !takes_value {
                 continue;
             }
             let planted = format!("{name}=PLANTED");
-            let run = if words.is_empty() {
+            runs.push(if root {
                 vec![planted, "ls".to_owned(), "/".to_owned()]
             } else {
-                let mut run = words.clone();
-                run.push(planted);
-                run
-            };
-            runs.push(run);
+                below(&words, &[&planted])
+            });
         }
     }
     runs
@@ -282,15 +302,19 @@ fn no_line_holds_a_value_the_caller_typed() {
             )
         })
         .collect();
-    let flagged = each_flag_planted(&fixture);
-    assert!(
-        flagged.iter().any(|run| run[..2] == ["self", "usage"]),
-        "{flagged:?}"
-    );
-    assert!(
-        flagged.iter().any(|run| run[..2] == ["call", "chores.due"]),
-        "{flagged:?}"
-    );
+    let flagged = each_place_planted(&fixture);
+    for covered in [
+        &["self", "usage", "--since=PLANTED"][..],
+        &["call", "chores.due", "--before=PLANTED"],
+        &["get", "PLANTED"],
+        &["mount", "PLANTED-subcommand"],
+        &["ls", "--PLANTED-flag=PLANTED"],
+    ] {
+        assert!(
+            flagged.iter().any(|run| run == covered),
+            "{covered:?}: {flagged:?}"
+        );
+    }
     runs.extend(flagged.into_iter().map(|run| (run, "")));
     for (arguments, input) in &runs {
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
