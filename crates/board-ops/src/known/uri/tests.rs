@@ -11,6 +11,7 @@ use board_scenario::{Item, Scenario};
 use serde_json::json;
 
 use super::super::KnownBoards;
+use crate::BuiltIn;
 use crate::tests::board;
 
 const URI: &str = "board://acme/team-board/tasks/a";
@@ -54,7 +55,12 @@ fn by_uri(
     start: Option<&Path>,
 ) -> Result<(PathBuf, String), Box<Refusal>> {
     let cache = Scenario::new();
-    let (root, path) = known.by_uri_from(uri, None, start, Some(cache.workdir()))?;
+    let (root, path) = known.by_uri_from(
+        uri,
+        (None, BuiltIn::default()),
+        start,
+        Some(cache.workdir()),
+    )?;
     Ok((root, path.to_string()))
 }
 

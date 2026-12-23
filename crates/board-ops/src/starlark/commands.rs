@@ -215,13 +215,6 @@ impl Board {
             .collect()
     }
 
-    /// The name of each built-in plugin.
-    fn built_in_names(&self) -> Vec<String> {
-        (self.built_in.0.iter())
-            .map(|plugin| plugin.manifest().name.to_string())
-            .collect()
-    }
-
     /// The blob git gives `bytes` in this board.
     fn blob_of(&self, bytes: &[u8]) -> ObjectId {
         self.repository().blob_id(bytes)
@@ -234,7 +227,7 @@ impl Board {
         plugins: &Plugins<'_>,
     ) -> Result<Vec<StarlarkPlugin>, Box<Refusal>> {
         let shipped = self.shipped();
-        let built_in = self.built_in_names();
+        let built_in = self.built_in.names();
         let listing = |host: &dyn Host| {
             let report =
                 (host.query(PLUGIN_ROWS, Limit::ALL)).map_err(|error| Box::new(error.refusal()))?;
@@ -355,7 +348,7 @@ impl Board {
         name: &PluginName,
     ) -> Result<CodeChecked, Box<Refusal>> {
         let shipped = self.shipped();
-        let built_in = self.built_in_names();
+        let built_in = self.built_in.names();
         let checking = |host: &dyn Host| {
             let code = found((&shipped, &built_in), host, name.as_str())?;
             let wanted = functions(&shipped, &code)?;
@@ -404,7 +397,7 @@ impl Board {
         input: &Value,
     ) -> Result<Hosting<CodeRan>, Box<Refusal>> {
         let shipped = self.shipped();
-        let built_in = self.built_in_names();
+        let built_in = self.built_in.names();
         let running = |host: &dyn Host| {
             let code = held(host, name.as_str(), &built_in)?;
             if let Some(customised) = &code.record.customises {

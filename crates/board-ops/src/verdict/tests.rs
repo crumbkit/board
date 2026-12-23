@@ -13,11 +13,26 @@ use super::{Admitted, SchemaFound, against, judge, record};
 use crate::tests::verdicts::{Case, TASK_SCHEMA_PATH, case, records, schemas};
 use crate::tests::{MANIFEST, TASK_SCHEMA, task};
 
-/// The code `judge` gives `bytes` read in `role`, or `None` when it admits them.
+/// The code `judge` gives `bytes` read in `role`, with no plugin built
+/// in, or `None` when it admits them.
 fn code(role: Role, bytes: &str) -> Option<Code> {
-    judge(&role.classify(Some(bytes.as_bytes())))
+    built_in_code(role, bytes, &[])
+}
+
+/// The code `judge` gives `bytes` read in `role` by a Board with the plugins
+/// named `built_in` built in, or `None` when it admits them.
+fn built_in_code(role: Role, bytes: &str, built_in: &[&str]) -> Option<Code> {
+    let built_in: Vec<String> = built_in.iter().map(|name| (*name).to_owned()).collect();
+    judge(&role.classify(Some(bytes.as_bytes())), &built_in)
         .err()
         .map(|fault| fault.code())
+}
+
+/// `manifest` with no `run` key.
+fn without_run(manifest: &str) -> serde_json::Value {
+    let mut manifest = parse_json(manifest.as_bytes()).unwrap();
+    manifest.as_object_mut().unwrap().remove("run");
+    manifest
 }
 
 #[test]
@@ -42,12 +57,14 @@ fn a_manifest_that_runs_nothing_is_refused_with_its_own_code_and_its_twin_is_adm
 
 #[test]
 fn a_built_in_plugin_s_manifest_with_no_run_is_admitted_and_one_with_no_name_is_refused() {
-    let mut manifest = parse_json(MANIFEST.as_bytes()).unwrap();
-    manifest.as_object_mut().unwrap().remove("run").unwrap();
-    assert_eq!(code(Role::Json, &manifest.to_string()), None);
+    let mut manifest = without_run(MANIFEST);
+    assert_eq!(
+        built_in_code(Role::Json, &manifest.to_string(), &["p"]),
+        None
+    );
     manifest.as_object_mut().unwrap().remove("name").unwrap();
     assert_eq!(
-        code(Role::Json, &manifest.to_string()),
+        built_in_code(Role::Json, &manifest.to_string(), &["p"]),
         Some(Code::PluginBadManifest)
     );
 }
@@ -58,8 +75,8 @@ const STORED: &str = "\
 config: admitted
 bad config: board::config::invalid -
 manifest: admitted
-manifest with no run: admitted
-manifest with an empty run: board::plugin::bad_manifest is invalid: the manifest has an empty run
+manifest with no run: board::plugin::bad_manifest is invalid: the manifest names no program in `run`: name the program Board starts for this plugin in `run`, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out
+manifest with an empty run: board::plugin::bad_manifest is invalid: the manifest names no program in `run`: name the program Board starts for this plugin in `run`, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out
 manifest with no name: board::plugin::bad_manifest is invalid: the manifest is not a plugin manifest: missing field `name`
 manifest with no run and no name: board::plugin::bad_manifest is invalid: the manifest is not a plugin manifest: missing field `name`
 bad attachment: board::record::invalid -
@@ -136,8 +153,9 @@ fn what_the_index_stores_of_a_judged_blob_changes_only_with_its_format() {
         ("reserved schema", Role::ReservedSchema, TASK_SCHEMA),
     ];
     let mut answers = String::new();
+    // The index stores what a Board with no plugin built in answers.
     for (name, role, bytes) in samples {
-        let answer = match judge(&role.classify(Some(bytes.as_bytes()))) {
+        let answer = match judge(&role.classify(Some(bytes.as_bytes())), &[]) {
             Ok(_) => "admitted".to_owned(),
             Err(fault) => format!(
                 "{} {}",
@@ -151,7 +169,7 @@ fn what_the_index_stores_of_a_judged_blob_changes_only_with_its_format() {
     }
     assert_eq!(
         (answers.as_str(), INDEX_VERSION),
-        (STORED, 42),
+        (STORED, 43),
         "what judge answers changed: an index of the current format may hold \
          the old answers, so bump INDEX_VERSION, then update STORED and the \
          version here"
@@ -159,14 +177,53 @@ fn what_the_index_stores_of_a_judged_blob_changes_only_with_its_format() {
 }
 
 #[test]
+fn a_manifest_with_no_run_whose_name_is_not_built_in_is_refused_saying_to_add_run_and_its_built_in_twin_is_admitted()
+ {
+    let manifest = without_run(MANIFEST).to_string();
+    let classified = Role::Json.classify(Some(manifest.as_bytes()));
+    let fault = judge(&classified, &["q".to_owned()]).unwrap_err();
+    assert_eq!(fault.code(), Code::PluginBadManifest);
+    let reason = fault.to_string();
+    assert!(reason.contains("in `run`, such as"), "{reason}");
+    assert_eq!(built_in_code(Role::Json, &manifest, &["p"]), None);
+}
+
+/// A manifest named `chores` that lists `tasks` as a former name and ships
+/// `tasks/task/v1`, with `run` when `run` is given.
+fn chores(run: Option<&str>) -> String {
+    let mut manifest = without_run(MANIFEST);
+    let object = manifest.as_object_mut().unwrap();
+    object.insert("name".to_owned(), "chores".into());
+    object.insert("former_names".to_owned(), serde_json::json!(["tasks"]));
+    object.insert("types".to_owned(), serde_json::json!(["tasks/task/v1"]));
+    if let Some(run) = run {
+        object.insert("run".to_owned(), serde_json::json!([run]));
+    }
+    manifest.to_string()
+}
+
+#[test]
+fn a_manifest_shipping_a_type_in_a_former_name_s_namespace_is_refused_with_or_without_run_unless_it_is_built_in()
+ {
+    for manifest in [chores(None), chores(Some("./run"))] {
+        assert_eq!(
+            code(Role::Json, &manifest),
+            Some(Code::PluginBadManifest),
+            "{manifest}"
+        );
+    }
+    assert_eq!(built_in_code(Role::Json, &chores(None), &["chores"]), None);
+}
+
+#[test]
 fn a_schema_that_does_not_compile_is_refused_and_one_that_compiles_is_returned_compiled() {
     let broken = Role::Schema.classify(Some(br#"{"type": 5}"#));
     assert_eq!(
-        judge(&broken).err().map(|fault| fault.code()),
+        judge(&broken, &[]).err().map(|fault| fault.code()),
         Some(Code::SchemaInvalid)
     );
     let task = Role::Schema.classify(Some(TASK_SCHEMA.as_bytes()));
-    assert!(matches!(judge(&task), Ok(Some(_))));
+    assert!(matches!(judge(&task, &[]), Ok(Some(_))));
 }
 
 #[test]
@@ -181,7 +238,10 @@ fn a_schema_in_the_reserved_namespace_is_refused_and_the_same_bytes_elsewhere_ar
 #[test]
 fn a_record_of_a_users_type_waits_for_its_schema_and_bytes_that_do_not_parse_are_refused() {
     assert!(matches!(
-        judge(&Role::Json.classify(Some(br#"{"$type": "lr/task/v1"}"#))),
+        judge(
+            &Role::Json.classify(Some(br#"{"$type": "lr/task/v1"}"#)),
+            &[]
+        ),
         Ok(None)
     ));
     assert_eq!(code(Role::Json, "{"), Some(Code::JsonParse));
@@ -192,7 +252,7 @@ fn a_record_of_a_users_type_waits_for_its_schema_and_bytes_that_do_not_parse_are
 /// compiles exactly the schemas.
 fn keeps_the_rule(role: Role, bytes: &str) -> bool {
     let classified = role.classify(Some(bytes.as_bytes()));
-    let judged = judge(&classified);
+    let judged = judge(&classified, &[]);
     if let Some(code) = classified.code {
         return judged.err().map(|fault| fault.code()) == Some(code);
     }
@@ -240,7 +300,7 @@ fn task_schema() -> Schema {
 fn recorded(bytes: &str, found: Option<SchemaFound>) -> Result<Admitted, Code> {
     let schema = task_schema();
     let find = |_: &_| found.map_or(Ok(&schema), Err);
-    record(Role::Json.classify(Some(bytes.as_bytes())), find).map_err(|fault| fault.code())
+    record(Role::Json.classify(Some(bytes.as_bytes())), &[], find).map_err(|fault| fault.code())
 }
 
 #[test]
@@ -282,7 +342,7 @@ fn a_record_without_a_usable_schema_is_refused_naming_its_type_and_schema_file()
         ),
     ] {
         let classified = Role::Json.classify(Some(task("").as_bytes()));
-        let fault = record(classified, |_| Err(found.clone())).unwrap_err();
+        let fault = record(classified, &[], |_| Err(found.clone())).unwrap_err();
         assert_eq!(fault.to_string(), message);
         let fields = fault.fields();
         assert_eq!(fields.schema.as_deref(), Some(TASK_SCHEMA_PATH));
@@ -318,7 +378,7 @@ fn a_pointer_and_boards_own_types_are_admitted_without_a_schema_and_their_broken
     let mount = r#"{"$type": "board/mount/v1", "path": "/projects/p"}"#;
     let config = r#"{"$type": "board/config/v1"}"#;
     for (bytes, pointer) in [(mount, true), (config, false), (MANIFEST, false)] {
-        let admitted = record(Role::Json.classify(Some(bytes.as_bytes())), unasked).unwrap();
+        let admitted = record(Role::Json.classify(Some(bytes.as_bytes())), &[], unasked).unwrap();
         assert_eq!(admitted.pointer, pointer, "{bytes}");
         assert_eq!(admitted.references, Vec::new());
         assert_eq!(admitted.value, parse_json(bytes.as_bytes()).unwrap());
@@ -334,7 +394,7 @@ fn a_pointer_and_boards_own_types_are_admitted_without_a_schema_and_their_broken
             Code::PluginBadManifest,
         ),
     ] {
-        let refused = record(Role::Json.classify(Some(bytes.as_bytes())), unasked);
+        let refused = record(Role::Json.classify(Some(bytes.as_bytes())), &[], unasked);
         assert_eq!(
             refused.err().map(|fault| fault.code()),
             Some(code),
@@ -345,7 +405,7 @@ fn a_pointer_and_boards_own_types_are_admitted_without_a_schema_and_their_broken
 
 #[test]
 fn plain_json_is_not_a_record_and_its_typed_twin_is_admitted() {
-    let plain = record(Role::Json.classify(Some(b"{}")), |_| {
+    let plain = record(Role::Json.classify(Some(b"{}")), &[], |_| {
         Err(SchemaFound::Missing)
     });
     assert_eq!(
@@ -380,7 +440,7 @@ proptest! {
             for (found, its) in states.clone() {
                 let asked = Cell::new(false);
                 let classified = Role::Json.classify(Some(bytes.as_bytes()));
-                let refused = record(classified, |_| {
+                let refused = record(classified, &[], |_| {
                     asked.set(true);
                     Err(found.clone())
                 })
