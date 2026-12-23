@@ -168,9 +168,10 @@ alter, and the states of each.
 A prune used to run whole inside whichever writing command found the index
 doubled; on a copy of the owner's index a forced prune took 35.1 s. Now a
 writing run that finds the index doubled, or a prune under way, takes one
-step (`Writer::prune_step` in `crates/board-index/src/store.rs`) in its own
-transaction and records the next in `state`, under `prune_step` and
-`prune_at`. No command runs the whole prune, and no background process
+step (`Writer::prune_step` in `crates/board-index/src/prune.rs`) inside
+the run's own write transaction and records the next in `state`, under
+`prune_step` and `prune_at`, so a step that fails rolls back the run's
+writes too. No command runs the whole prune, and no background process
 runs it.
 
 - Each table group in `GROUPS` (`crates/board-index/src/schema.rs`) is one
@@ -179,8 +180,8 @@ runs it.
   order, and deletes the unreached rows of each unit the window names. A
   unit's rows go together, so a reader never finds a tree, a blob's links,
   a validation's references or a kept decision in part.
-- Each step works out what is reached again in its own transaction, so it
-  never deletes a fact written or reached after an earlier step. It works
+- Each step works out what is reached again in the transaction that
+  deletes, so it never deletes a fact written or reached after an earlier step. It works
   out only what its window can touch: it walks the trees every source
   reaches (`WALKED`), and keeps those trees, the objects they hold and the
   working-tree blobs whose id lies between the window's first and last

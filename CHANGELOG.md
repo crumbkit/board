@@ -26,7 +26,6 @@
   size limit still apply, and `.board/` and paths through a mount are
   refused. A board can refuse `--as-is` with a `refuse` entry for
   `board::put::unchecked`.
-||||||| parent of c60eeda78 (Board deletes a superseded decision set when it keeps the new one, and prunes in limited steps)
 - Board deletes a mount's or the working tree's old decision when it keeps
   a new one. Each mount move and each upgrade used to leave the old set of
   decided rows in the index until a prune, and one mount of the owner's
