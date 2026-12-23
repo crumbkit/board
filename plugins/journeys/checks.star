@@ -97,14 +97,51 @@ def check_json(line, doc):
         return any(results), values
     return all(results), values
 
+def _unquote(text):
+    """`(plain, rest)` of `text`, which starts with a YAML single-quoted
+    scalar: its words with each `''` as `'`, and what follows its closing
+    quote. An unclosed quote takes the rest of the line."""
+    rest = text[1:]
+    plain = ""
+    for _ in range(len(rest) + 1):
+        head, sep, rest = rest.partition("'")
+        plain += head
+        if not sep:
+            break
+        if not rest.startswith("'"):
+            break
+        plain += "'"
+        rest = rest[1:]
+    return plain, rest
+
+def _plain(text):
+    """A snapshot line as Playwright meant it. An entry whose name holds a
+    colon or an apostrophe is written in single quotes, as
+    `- 'heading "Re: It''s here"': value`, and a `text:` value may be too;
+    each loses its quotes and has `''` read as `'`. Any other line is only
+    stripped."""
+    line = text.strip()
+    if not line.startswith("- "):
+        return line
+    rest = line[2:]
+    if rest.startswith("'"):
+        key, after = _unquote(rest)
+    else:
+        key, sep, value = rest.partition(": ")
+        after = sep + value
+    if after.startswith(": '"):
+        value, tail = _unquote(after[2:])
+        after = ": " + value + tail
+    return "- " + key + after
+
 def check_see(line, snapshot):
     """Whether a `see:` line's role and name, or `text`, is in the snapshot."""
     parsed = see_line(line)
     if parsed == None:
         return False
     role, name = parsed
-    lines = [text.replace("\\\"", "\"") for text in snapshot.split("\n")]
+    lines = [_plain(text.replace("\\\"", "\"")) for text in snapshot.split("\n")]
     if role == "text":
         return any([name in text for text in lines])
     want = "- %s \"%s\"" % (role, name)
-    return any([text.strip().startswith(want) for text in lines])
+    return any([text.startswith(want) for text in lines])
