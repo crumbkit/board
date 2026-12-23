@@ -176,8 +176,8 @@ jobs:
   # tests only, which rebuilds and tests far less. The second tests the
   # mutants the first missed or timed out with the whole workspace's tests,
   # because board-cli's tests catch mutants in the crates it calls. A mutant
-  # missed or timed out there fails nothing; the missed-mutants job files it
-  # as a GitHub issue. Together the passes catch what one whole-workspace pass
+  # missed or timed out there fails nothing; the missed-mutants job lists it
+  # in the one "Missed mutants" issue. Together the passes catch what one whole-workspace pass
   # catches, in fewer runner minutes.
   #
   # cargo-mutants sets each mutant's test timeout to five times its baseline,
@@ -349,7 +349,7 @@ jobs:
       # run of the whole workspace's tests takes about 530 s, so the floor is
       # 900 s; at 180 s a mutant only a late test catches timed out undecided.
       # Exit code 2 means a mutant was missed and 3 that one timed out. The
-      # missed-mutants job files both, so neither fails this one.
+      # missed-mutants job lists both, so neither fails this one.
       - run: |
           git diff --end-of-options "$BASE...HEAD" -- '*.rs' > changes.diff
           status=0
@@ -368,20 +368,54 @@ jobs:
           path: mutants.out/
           if-no-files-found: ignore
 
-  # Files the mutants the second pass missed or timed out as GitHub issues,
-  # one for each source file, titled "Mutants missed in <file>". It comments
-  # on that file's issue while one is open, and opens one otherwise. Scheduled
-  # runs and hand-runs file.
+  # Keeps one open issue, titled "Missed mutants" and labelled missed-mutants,
+  # whose body lists the mutants the second pass missed or timed out, grouped
+  # by file. It edits that body and never comments, and it opens the issue
+  # only when none with the label is open. bin/missed-mutants writes the
+  # body: it keeps an entry this run did not test, updates one this run
+  # missed or timed out again, and removes one this run caught or found
+  # unviable, or whose code is gone because `cargo mutants --list` at this
+  # run's commit no longer names it. The job also runs when the first pass
+  # caught everything and the second pass is skipped. Scheduled runs and
+  # hand-runs file.
+  #
+  # Anyone may comment on a public issue, so the job reads only issue bodies
+  # and comments that GitHub's Actions bot wrote, and passes their text
+  # through files to awk, so no shell evaluates it. A body over 65,000 bytes
+  # fails the job and leaves the issue as it was; the run's missed-mutants
+  # artifact then holds the whole list. The concurrency group stops a
+  # hand-run and the nightly run editing the body at once. A run whose commit
+  # is an ancestor of the commit the body names edits nothing, so re-running
+  # an older run cannot bring back entries a later run removed.
+  #
+  # While any old issue titled "Mutants missed in <file>" is open, the job
+  # merges its entries in as earlier entries and, once the body is saved,
+  # closes it with a comment that links to the one issue.
   # The base job moves the nightly base only past a run whose missed-mutants
   # job passed, so a night whose filing failed is mutated again.
   missed-mutants:
-    needs: [base, mutants-workspace]
-    if: ${{ !cancelled() && needs.mutants-workspace.result != 'skipped' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    needs: [base, mutants-misses, mutants-workspace]
+    if: ${{ !cancelled() && needs.mutants-misses.result == 'success' && (needs.mutants-workspace.result != 'skipped' || needs.mutants-misses.outputs.total == '0') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
+      contents: read
       issues: write
+    concurrency:
+      group: missed-mutants
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
+        with:
+          tool: cargo-mutants@27.1.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mutants-crate-*
+          path: crate
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: mutants-workspace-*
@@ -394,32 +428,63 @@ jobs:
           BASE: ${{ needs.base.outputs.base }}
         run: |
           shopt -s nullglob
-          # Each line of missed.txt and timeout.txt is <file>:<line>:<column>: <mutant>.
-          for kind in missed timeout; do
-            for found in workspace/*/"$kind.txt"; do
-              awk -v kind="$kind" '{ split($0, part, ":"); print part[1] "\t" kind "\t" $0 }' "$found"
-            done
-          done | sort -u > found.tsv
-          echo "The second pass left $(wc -l < found.tsv) mutants missed or timed out." >> "$GITHUB_STEP_SUMMARY"
-          [ -s found.tsv ] || exit 0
-          gh issue list --state open --search '"Mutants missed in" in:title' --limit 1000 --json number,title > open.json
-          cut -f1 found.tsv | sort -u > files.txt
-          while IFS= read -r file; do
-            title="Mutants missed in $file"
-            list=$(awk -F '\t' -v file="$file" '$1 == file { print "- " ($2 == "missed" ? "missed" : "timed out") ": `" $3 "`" }' found.tsv)
-            body="Slow lane run $RUN, at $SHA, mutated the changes since $BASE. The whole workspace's tests did not catch these mutants in \`$file\`:
-
-          $list
-
-          A missed mutant needs a test that fails when the code changes as it says. A timed-out mutant needs a test that finishes, or a note on why the mutant hangs. Close this issue when every mutant listed on it is caught."
-            number=$(jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty' open.json)
-            if [ -n "$number" ]; then
-              url=$(gh issue comment "$number" --body "$body" < /dev/null)
-            else
-              url=$(gh issue create --title "$title" --body "$body" < /dev/null)
+          mkdir -p in/legacy
+          # The first pass's misses and time-outs went to the second pass, so
+          # only its caught and unviable mutants count.
+          cat /dev/null crate/*/caught.txt workspace/*/caught.txt > in/caught.txt
+          cat /dev/null crate/*/unviable.txt workspace/*/unviable.txt > in/unviable.txt
+          cat /dev/null workspace/*/missed.txt > in/missed.txt
+          cat /dev/null workspace/*/timeout.txt > in/timeout.txt
+          cargo mutants --list --exclude 'crates/board-scenario/**' > in/list.txt
+          gh api --paginate "repos/$GH_REPO/issues?state=open&labels=missed-mutants&per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]" and .pull_request == null) | .number' > issue.txt
+          gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]" and .pull_request == null and (.title | startswith("Mutants missed in "))) | .number' > legacy.txt
+          number=$(head -n 1 issue.txt)
+          if [ -n "$number" ]; then
+            gh api "repos/$GH_REPO/issues/$number" --jq 'select(.user.login == "github-actions[bot]") | .body // ""' > in/body.md
+            commit=$(bin/missed-mutants commit in/body.md)
+            if [ -n "$commit" ] && [ "$commit" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$commit" 2> /dev/null; then
+              echo "#$number names a run at $commit, which already holds this run's commit $SHA, so this run edits nothing." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
-            echo "- \`$file\`: $url" >> "$GITHUB_STEP_SUMMARY"
-          done < files.txt
+          fi
+          while IFS= read -r old; do
+            name=$(printf '%08d' "$old")
+            gh api "repos/$GH_REPO/issues/$old" --jq 'select(.user.login == "github-actions[bot]") | .body // ""' > "in/legacy/$name-0000.md"
+            gh api --paginate "repos/$GH_REPO/issues/$old/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body | @json' > comments.jsonl
+            i=0
+            while IFS= read -r comment; do
+              i=$((i + 1))
+              jq -r . <<< "$comment" > "in/legacy/$name-$(printf '%04d' "$i").md"
+            done < comments.jsonl
+          done < legacy.txt
+          status=0
+          bin/missed-mutants body in > body.md || status=$?
+          cat in/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
+          if [ "$status" != 0 ]; then
+            echo "The list did not fit in an issue body, so the issue is unchanged; the missed-mutants artifact holds it." >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+          if [ -z "$number" ]; then
+            if ! grep -q '^- ' body.md && [ ! -s legacy.txt ]; then
+              echo "No mutant is listed and no issue is open, so this run opens none." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            gh label create missed-mutants --force --color FBCA04 --description "The slow lane's list of mutants its tests did not catch" < /dev/null
+            url=$(gh issue create --title "Missed mutants" --label missed-mutants --body-file body.md < /dev/null)
+            number=${url##*/}
+          else
+            gh issue edit "$number" --body-file body.md < /dev/null
+          fi
+          echo "The list is in #$number." >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r old; do
+            gh issue close "$old" --comment "Its entries are now in #$number, which the slow lane keeps up to date." < /dev/null
+          done < legacy.txt
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: missed-mutants
+          path: in/full.md
+          if-no-files-found: ignore
 
   # A nightly failure shows nowhere else, so each job that failed or ran past
   # its timeout gets its own issue, titled "Slow lane job <job> failed" and

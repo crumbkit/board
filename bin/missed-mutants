@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# Writes the body of the slow lane's "Missed mutants" issue. STANDARDS.md 21.
+#
+#   bin/missed-mutants body <dir>    prints the new body
+#   bin/missed-mutants commit <file> prints the commit a body's last run names
+#
+# `body` reads these files of <dir>, each optional unless marked:
+#
+#   list.txt      required: `cargo mutants --list` over the whole workspace at
+#                 this run's commit, with the runs' --exclude
+#   caught.txt, unviable.txt, missed.txt, timeout.txt
+#                 this run's outcomes, from both passes
+#   body.md       the issue's body now
+#   legacy/*      texts of the old "Mutants missed in <file>" issues, a body
+#                 or a comment each, oldest first by name
+#
+# A line of the lists is `<file>:<line>:<column>: <mutant>`. An entry's key is
+# its file, its mutant without the line and column, and an ordinal that tells
+# apart identical mutants of one file by their position. An earlier entry, in
+# body.md or a legacy text, is updated when this run missed it or it timed
+# out, removed when this run caught it or found it unviable, removed when
+# list.txt no longer names its key, and kept otherwise. This run's other
+# misses and time-outs are added. RUN, SHA and BASE name the run, its commit
+# and the commit it mutated the changes since.
+#
+# `body` also writes <dir>/full.md, the whole body, and <dir>/summary.md,
+# which counts the entries and lists each one removed with the reason. When
+# the body is over LIMIT bytes, which is under GitHub's 65,536 characters
+# for an issue body, it prints nothing and fails. The texts it reads are
+# data: awk parses them and nothing evaluates them. It needs awk and sort.
+set -euo pipefail
+
+LIMIT=65000
+
+commit() {
+  awk '/^Last run: / && match($0, /, at commit [0-9a-f]+,/) {
+    sha = substr($0, RSTART + 12, RLENGTH - 13)
+    if (length(sha) == 40) { print sha; exit }
+  }' "$1"
+}
+
+body() {
+  local dir=$1
+  if [ ! -s "$dir/list.txt" ]; then
+    echo "missed-mutants: $dir/list.txt is missing or empty, so no entry can be judged gone" >&2
+    exit 1
+  fi
+  : "${RUN:?RUN names the run}" "${SHA:?SHA names its commit}" "${BASE:?BASE names the commit it mutated since}"
+  local files=()
+  for name in caught unviable missed timeout; do
+    if [ -f "$dir/$name.txt" ]; then files+=("$dir/$name.txt"); fi
+  done
+  local legacy=()
+  if [ -d "$dir/legacy" ]; then
+    while IFS= read -r text; do legacy+=("$text"); done < <(find "$dir/legacy" -type f | LC_ALL=C sort)
+  fi
+  local current=()
+  if [ -f "$dir/body.md" ]; then current=("$dir/body.md"); fi
+
+  # Pass 1 writes one line per entry, `<file>\t<line>\t<column>\t<kind>\t<mutant>`,
+  # and the summary.
+  awk -v summary="$dir/summary.md" '
+    # Splits `<file>:<line>:<column>: <mutant>` into P; fails on any other text.
+    function parse(text) {
+      if (!match(text, /^[^:`]+:[0-9]+:[0-9]+: /)) return 0
+      split(substr(text, 1, RLENGTH - 2), part, ":")
+      P["file"] = part[1]; P["line"] = part[2] + 0; P["col"] = part[3] + 0
+      P["mutant"] = substr(text, RLENGTH + 1)
+      return P["mutant"] != ""
+    }
+    function before(l1, c1, l2, c2) { return l1 < l2 || (l1 == l2 && c1 < c2) }
+    # The ordinal of a mutant at this run`s commit, by its position in list.txt.
+    function ordinal(file, mutant, line, col,    id, n, i) {
+      id = file SUBSEP mutant
+      n = 1
+      for (i = 1; i <= listed[id]; i++) if (before(lline[id, i], lcol[id, i], line, col)) n++
+      return n
+    }
+    # Records an earlier entry of source S; ordinals come at the end.
+    function earlier(file, line, col, kind, mutant) {
+      e++
+      esrc[e] = source; efile[e] = file; eline[e] = line; ecol[e] = col; ekind[e] = kind; emut[e] = mutant
+    }
+    # The text of an entry line `- <kind>: \x60<item>\x60`, or "".
+    function entry(line) {
+      if (line ~ /^- missed: `.*`$/) { K = "missed"; return substr(line, 12, length(line) - 12) }
+      if (line ~ /^- timed out: `.*`$/) { K = "timed out"; return substr(line, 15, length(line) - 15) }
+      return ""
+    }
+    FNR == 1 {
+      source++
+      name = FILENAME; sub(/.*\//, "", name)
+      role = FILENAME == list ? "list" : FILENAME == body ? "body" : index(FILENAME, dir "/legacy/") == 1 ? "legacy" : FILENAME == dir "/" name ? name : "unknown"
+      heading = ""
+    }
+    role == "list" {
+      if (parse($0)) { id = P["file"] SUBSEP P["mutant"]; n = ++listed[id]; lline[id, n] = P["line"]; lcol[id, n] = P["col"] }
+      next
+    }
+    role == "caught.txt" || role == "unviable.txt" || role == "missed.txt" || role == "timeout.txt" {
+      if (!parse($0)) next
+      key = P["file"] SUBSEP P["mutant"] SUBSEP ordinal(P["file"], P["mutant"], P["line"], P["col"])
+      if (role == "caught.txt") outcome[key] = "caught"
+      else if (role == "unviable.txt") { if (outcome[key] != "caught") outcome[key] = "unviable" }
+      else {
+        kind = role == "missed.txt" ? "missed" : "timed out"
+        if (!(key in found) || kind == "missed") { found[key] = kind; fline[key] = P["line"]; fcol[key] = P["col"] }
+      }
+      next
+    }
+    role == "legacy" {
+      item = entry($0)
+      if (item != "" && parse(item)) earlier(P["file"], P["line"], P["col"], K, P["mutant"])
+      next
+    }
+    role == "body" {
+      if ($0 ~ /^### /) { heading = substr($0, 5); gsub(/`/, "", heading); next }
+      item = entry($0)
+      if (heading != "" && item != "" && parse(heading ":" item)) earlier(P["file"], P["line"], P["col"], K, P["mutant"])
+      next
+    }
+    END {
+      # Earlier entries: each source numbers its identical mutants by
+      # position, and a later source replaces an earlier one`s entry.
+      for (i = 1; i <= e; i++) {
+        n = 1
+        for (j = 1; j <= e; j++)
+          if (j != i && esrc[j] == esrc[i] && efile[j] == efile[i] && emut[j] == emut[i] && (before(eline[j], ecol[j], eline[i], ecol[i]) || (j < i && eline[j] == eline[i] && ecol[j] == ecol[i]))) n++
+        key = efile[i] SUBSEP emut[i] SUBSEP n
+        if (!(key in prior)) order[++keys] = key
+        prior[key] = i
+      }
+      added = updated = kept = removed = 0
+      removals = ""
+      for (k = 1; k <= keys; k++) {
+        key = order[k]; i = prior[key]
+        split(key, kp, SUBSEP)
+        if (key in found) {
+          print efile[i] "\t" fline[key] "\t" fcol[key] "\t" found[key] "\t" emut[i]
+          updated++
+          done[key] = 1
+        } else if (key in outcome || listed[efile[i] SUBSEP emut[i]] < kp[3]) {
+          why = key in outcome ? outcome[key] : "gone"
+          removals = removals "- " why ": `" efile[i] ":" eline[i] ":" ecol[i] ": " emut[i] "`\n"
+          removed++
+        } else {
+          print efile[i] "\t" eline[i] "\t" ecol[i] "\t" ekind[i] "\t" emut[i]
+          kept++
+        }
+      }
+      for (key in found) {
+        if (key in done) continue
+        split(key, kp, SUBSEP)
+        print kp[1] "\t" fline[key] "\t" fcol[key] "\t" found[key] "\t" kp[2]
+        added++
+      }
+      printf "This run added %d entries, updated %d, kept %d it did not test and removed %d.\n", added, updated, kept, removed > summary
+      if (removed) printf "\nRemoved, with the reason: caught or unviable in this run, or gone from the code.\n\n%s", removals > summary
+    }
+  ' dir="$dir" list="$dir/list.txt" body="${current[0]:-}" "$dir/list.txt" ${files[@]+"${files[@]}"} ${legacy[@]+"${legacy[@]}"} ${current[@]+"${current[@]}"} \
+    | LC_ALL=C sort -u -t "$(printf '\t')" -k1,1 -k2,2n -k3,3n -k5,5 \
+    | awk -F '\t' -v run="$RUN" -v sha="$SHA" -v base="$BASE" '
+      { file[NR] = $1; text[NR] = "- " $4 ": `" $2 ":" $3 ": " $5 "`"; if ($4 == "missed") missed++; else late++ }
+      END {
+        print "The slow lane keeps this list of the mutants that the whole workspace'"'"'s tests did not catch, grouped by file. Each night it mutates the Rust lines changed since the previous night, adds what it misses, updates what it tests again and removes an entry when it catches the mutant or finds it unviable, or when the mutant'"'"'s code is gone. It keeps an entry that it did not test again."
+        print ""
+        print "Last run: " run ", at commit " sha ", mutated the changes since " base "."
+        print ""
+        printf "%d mutants are listed: %d missed and %d timed out. A missed mutant needs a test that fails when the code changes as it says. A timed-out mutant needs a test that finishes, or a note on why the mutant hangs.\n", NR, missed, late
+        for (i = 1; i <= NR; i++) {
+          if (file[i] != file[i - 1]) { print ""; print "### `" file[i] "`"; print "" }
+          print text[i]
+        }
+      }
+    ' > "$dir/full.md"
+
+  local size
+  size=$(wc -c < "$dir/full.md" | tr -d ' ')
+  if [ "$size" -gt "$LIMIT" ]; then
+    echo "missed-mutants: the body takes $size bytes, over the limit of $LIMIT; GitHub refuses an issue body over 65,536 characters. $dir/full.md holds it." >&2
+    exit 1
+  fi
+  cat "$dir/full.md"
+}
+
+case "${1:-}" in
+  body) [ $# = 2 ] || { echo "usage: bin/missed-mutants body <dir>" >&2; exit 2; }; body "$2" ;;
+  commit) [ $# = 2 ] || { echo "usage: bin/missed-mutants commit <file>" >&2; exit 2; }; commit "$2" ;;
+  *) echo "usage: bin/missed-mutants body <dir> | commit <file>" >&2; exit 2 ;;
+esac
