@@ -805,6 +805,59 @@ fn a_plugin_inherits_the_usage_log_s_state_directory_trace_and_switch() {
     );
 }
 
+#[test]
+fn a_plugin_inherits_every_tool_s_usage_log_variable_and_no_other_unnamed_variable() {
+    let inherited = Environment {
+        inherited: [
+            ("FOO_USAGE_LOG", "off"),
+            ("MY_TOOL_USAGE_LOG", "no"),
+            ("_7ZIP_USAGE_LOG", "off"),
+            ("FOO_TOKEN", "secret"),
+            ("foo_USAGE_LOG", "off"),
+            ("_USAGE_LOG", "off"),
+            ("USAGE_LOG", "off"),
+            ("FOO-BAR_USAGE_LOG", "off"),
+            ("FOO_USAGE_LOG_DIR", "off"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+        .collect(),
+        ..Environment::default()
+    };
+    let given = environment(&inherited, &[], 1, &tasks());
+    for (name, value) in [
+        ("FOO_USAGE_LOG", "off"),
+        ("MY_TOOL_USAGE_LOG", "no"),
+        ("_7ZIP_USAGE_LOG", "off"),
+    ] {
+        assert!(
+            given.contains(&(name, OsString::from(value))),
+            "{name}: {given:?}"
+        );
+    }
+    for name in [
+        "FOO_TOKEN",
+        "foo_USAGE_LOG",
+        "_USAGE_LOG",
+        "USAGE_LOG",
+        "FOO-BAR_USAGE_LOG",
+        "FOO_USAGE_LOG_DIR",
+    ] {
+        assert!(!given.iter().any(|(given, _)| *given == name), "{name}");
+    }
+    // A capability's env naming a tool's variable passes it once.
+    let named: Vec<VariableName> = vec!["FOO_USAGE_LOG".to_owned().try_into().unwrap()];
+    let given = environment(&inherited, &named, 1, &tasks());
+    assert_eq!(
+        given
+            .iter()
+            .filter(|(name, _)| *name == "FOO_USAGE_LOG")
+            .count(),
+        1,
+        "{given:?}"
+    );
+}
+
 /// An install of `name`, formerly `former`, offering `check`.
 fn renamed(name: &str, former: &str) -> Installed {
     let mut installed = plugin(name, &["check"], &json!({"type": "object"}));

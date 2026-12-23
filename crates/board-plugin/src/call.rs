@@ -20,6 +20,8 @@ use crate::manifest::{Manifest, ManifestError, Removed, VariableName};
 use crate::process::{self, Limits, Scope, Spawned, Stopped};
 use crate::protocol::{self, BadOutput, CALL_RESULT_TYPE, PluginFailure, RawCallResult, Reply};
 
+mod switch;
+
 /// The deepest nesting of calls: a call that arrives at this depth is refused.
 pub const MAX_DEPTH: u32 = 8;
 
@@ -392,16 +394,14 @@ pub(crate) struct Child<'a> {
 
 /// The variables of the usage log (docs/architecture/usage-log.md) that a
 /// plugin inherits when Board did, so a Board the plugin runs writes its
-/// line to the same log, or none when the log is off.
-const USAGE_LOG: [&str; 4] = [
-    "XDG_STATE_HOME",
-    "TRACEPARENT",
-    "TRACESTATE",
-    "BOARD_USAGE_LOG",
-];
+/// line to the same log. `BOARD_USAGE_LOG`, which turns it off, is passed
+/// with every other tool's switch ([`switch::is_usage_log_switch`]).
+const USAGE_LOG: [&str; 3] = ["XDG_STATE_HOME", "TRACEPARENT", "TRACESTATE"];
 
-/// The only variables a plugin sees. Board's own come last, so a name in
-/// `pass` cannot replace one. `BOARD_PLUGIN` names the plugin, so a Board it
+/// The only variables a plugin sees: those `pass` names, Board's own, and
+/// every tool's usage-log switch ([`switch::is_usage_log_switch`]), once.
+/// Board's own come last, so a name in `pass` cannot replace one.
+/// `BOARD_PLUGIN` names the plugin, so a Board it
 /// runs knows who asks, or keeps naming the outer plugin when this Board
 /// already runs inside one, so a plugin cannot shed its name by calling
 /// another. When this run is recorded, the trace variables name it as the
@@ -412,10 +412,12 @@ fn environment<'a>(
     depth: u32,
     plugin: &PluginName,
 ) -> Vec<(&'a str, OsString)> {
-    let passed = pass.iter().filter_map(|name| {
-        let value = inherited.inherited.0.get(name.as_str())?;
-        Some((name.as_str(), value.clone()))
-    });
+    let passed = (pass.iter())
+        .filter(|name| !switch::is_usage_log_switch(name.as_str()))
+        .filter_map(|name| {
+            let value = inherited.inherited.0.get(name.as_str())?;
+            Some((name.as_str(), value.clone()))
+        });
     let own = [
         ("PATH", &inherited.path),
         ("HOME", &inherited.home),
@@ -436,11 +438,15 @@ fn environment<'a>(
         let value = inherited.inherited.0.get(name)?;
         Some((name, value.clone()))
     });
+    let switches = (inherited.inherited.0.iter())
+        .filter(|(name, _)| switch::is_usage_log_switch(name))
+        .map(|(name, value)| (name.as_str(), value.clone()));
     let trace = (crumbkit::trace::child_env().into_iter())
         .map(|(name, value)| (name, OsString::from(value)));
     passed
         .chain(own)
         .chain(usage_log)
+        .chain(switches)
         .chain(trace)
         .chain([
             (DEPTH_VARIABLE, OsString::from(depth.to_string())),
