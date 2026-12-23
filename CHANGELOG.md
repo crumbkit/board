@@ -33,8 +33,11 @@
   The message now says the capability was removed in release 0.2.0, and the
   hint says what replaces it: plain `git push`, the forge's own CLI such as
   `gh pr create`, the boundary plugin's example hook and wrapper,
-  `board workflow next`, `board workflow list`, `board plans ask`, or that
-  nothing does. A plugin manifest can list such capabilities in `removed`.
+  `board workflow next` with the flags that drop, reopen or link a change,
+  `board workflow list`, `board plans ask`, `board put` of a plan, or that
+  nothing does. A plugin manifest can list such capabilities in `removed`;
+  an entry that names no former name, or a capability the plugin offers, is
+  `board::plugin::bad_manifest`.
 - The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
   decision only on a board that mounts its repository. The session's board
   takes it when it mounts the repository. Otherwise the mod reads the boards

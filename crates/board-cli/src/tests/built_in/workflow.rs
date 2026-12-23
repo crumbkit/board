@@ -1159,6 +1159,17 @@ fn a_github_capability_that_no_longer_exists_is_refused_saying_it_was_removed_an
             .contains("gh pr create"),
         "{pr}"
     );
+    let dropped = board.refusal("changes.drop", &[]);
+    assert!(
+        dropped["recovery"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("board workflow next --change <change> --to dropped"),
+        "{dropped}"
+    );
+    // The plugin offers approve again, so changes.approve runs it.
+    let approve = board.refusal("changes.approve", &[]);
+    assert_eq!(approve["code"], "board::plugin::bad_input", "{approve}");
     let never_had = board.refusal("workflow.push", &[]);
     assert_eq!(
         never_had["code"], "board::plugin::no_capability",
@@ -1186,7 +1197,9 @@ fn every_capability_the_workflow_manifest_lists_as_removed_is_refused_saying_it_
     );
     let manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(manifest).unwrap()).unwrap();
-    for gone in manifest["removed"].as_array().unwrap() {
+    let removed = manifest["removed"].as_array().unwrap();
+    assert!(!removed.is_empty(), "{manifest}");
+    for gone in removed {
         let former = gone["former"].as_str().unwrap();
         for capability in gone["capabilities"].as_array().unwrap() {
             let called = format!("{former}.{}", capability.as_str().unwrap());

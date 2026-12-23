@@ -75,19 +75,47 @@
     {
       "former": "changes",
       "capabilities": [
-        "attach",
-        "drop",
+        "drop"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board workflow next --change <change> --to dropped --note '<reason>'`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "reopen"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board workflow next --change <change> --to <step>`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "attach"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board workflow next --change <change> --stay --link pr=<url>`, with `--link branch=<branch>` for a branch"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "plan"
+      ],
+      "release": "0.2.0",
+      "instead": "write the plan with `board put /changes/<name>/plan.md`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
         "lifecycle",
         "migrate",
         "owed",
         "pause",
-        "plan",
         "plan-amend",
         "pr",
         "prototype",
         "ready",
         "reflow",
-        "reopen",
         "resume",
         "round",
         "run",

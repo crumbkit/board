@@ -263,6 +263,27 @@ pub struct Check {
     pub types: Vec<RecordType>,
 }
 
+/// Refuses a `removed` entry that names no former name, or a capability
+/// the plugin still offers, which a call would reach first.
+fn removed_of(
+    removed: &[Removed],
+    former_names: &[PluginName],
+    capabilities: &[Capability],
+) -> Result<(), ManifestError> {
+    for gone in removed {
+        if !former_names.contains(&gone.former) {
+            let name = gone.former.clone();
+            return Err(ManifestError::RemovedFormer { name });
+        }
+        let offered = |name: &&CapabilityName| capabilities.iter().any(|c| c.name == **name);
+        if let Some(name) = gone.capabilities.iter().find(offered) {
+            let name = name.clone();
+            return Err(ManifestError::RemovedOffered { name });
+        }
+    }
+    Ok(())
+}
+
 /// `raw` read against `capabilities`: it names one of them whose
 /// `readOnlyHint` is true, and each code is the plugin's own.
 fn check_of(
@@ -537,6 +558,7 @@ impl Manifest {
         let check = (raw.check)
             .map(|check| check_of(check, &raw.name, &capabilities))
             .transpose()?;
+        removed_of(&raw.removed, &raw.former_names, &capabilities)?;
         Ok(Self {
             check,
             name: raw.name,
@@ -657,6 +679,10 @@ pub enum ManifestError {
     DuplicateCapability { name: CapabilityName },
     #[error("the manifest lists its own name {name} among its former_names")]
     FormerName { name: PluginName },
+    #[error("the manifest's removed entry names {name}, which is not among its former_names")]
+    RemovedFormer { name: PluginName },
+    #[error("the manifest's removed entry names capability {name}, which the plugin still offers")]
+    RemovedOffered { name: CapabilityName },
     #[error("the manifest declares the program {name}, which cannot run: {why}")]
     Program { name: CapabilityName, why: String },
     #[error(
@@ -738,6 +764,8 @@ impl ManifestError {
             | Self::DuplicateType { .. }
             | Self::DuplicateCapability { .. }
             | Self::FormerName { .. }
+            | Self::RemovedFormer { .. }
+            | Self::RemovedOffered { .. }
             | Self::Program { .. }
             | Self::WritesShape { .. }
             | Self::WritesType { .. }

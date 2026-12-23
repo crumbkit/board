@@ -842,7 +842,7 @@ fn a_capability_removed_from_a_former_name_is_refused_saying_what_replaces_it() 
         let mut manifest = installed.manifest.unwrap();
         manifest.removed = vec![Removed {
             former: "controls".parse().unwrap(),
-            capabilities: names(&["push"]),
+            capabilities: names(&["push", "check"]),
             release: "0.2.0".to_owned(),
             instead: "run `git push`".to_owned(),
         }];
