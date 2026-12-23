@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-23)
 
-- `BOARD_USAGE_LOG=off` now turns Board's usage log off, with the same
-  values as before: any non-empty value other than `1`, `on`, `true` or
-  `yes`, in any letter case. `CRUMBKIT_USAGE_LOG` no longer turns it off,
+- `BOARD_USAGE_LOG=off` now turns Board's usage log off. It takes the
+  values `CRUMBKIT_USAGE_LOG` took before: any non-empty value other than
+  `1`, `on`, `true` or `yes`, in any letter case. `CRUMBKIT_USAGE_LOG` no longer turns it off,
   so a user who set it gets the log back on upgrade until they set
   `BOARD_USAGE_LOG` too. Process plugins see `BOARD_USAGE_LOG` in its
   place, and every variable Board inherited whose name has the shape of
@@ -16,7 +16,8 @@
   where callers waste effort, each command's figures, each run grouped by
   session, and every stored record. They run in any directory, and the
   help of `self usage` names the log's file and `BOARD_USAGE_LOG`.
-
+- `board schemas show` rows gain `full_schema`, as crumbkit's `schemas show`
+  row does since crumbkit 0.6.17.
 - `board get` answers a path that ends in `.json` when nothing is there but the
   record without `.json` is, and names the record by its logical path. An
   entry at the exact path still wins, and `ls`, `log` and `rm` still refuse
