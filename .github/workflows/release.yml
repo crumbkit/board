@@ -166,5 +166,5 @@ jobs:
         with:
           subject-path: dist/*.tar.gz
       - run: |
-          notes="board $VERSION for aarch64-apple-darwin, x86_64-apple-darwin, aarch64-unknown-linux-gnu and x86_64-unknown-linux-gnu, with SHA256SUMS. Install it with Homebrew or the Board dmg, as https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guide/getting-started.md says."
+          notes="board $VERSION for aarch64-apple-darwin, x86_64-apple-darwin, aarch64-unknown-linux-gnu and x86_64-unknown-linux-gnu, with SHA256SUMS. Install it with Homebrew, as https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guide/getting-started.md says."
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "$notes" dist/*

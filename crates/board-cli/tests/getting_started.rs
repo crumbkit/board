@@ -1,12 +1,14 @@
-//! The shell blocks of docs/guide/getting-started.md run as written, in
-//! order, against the `board` this commit builds, in a fresh home. The tests
-//! run every `sh` block under "Make your board", "Write a first record",
-//! "Plan a project" and "Test something", and refuse any other fence tag
-//! under those sections.
+//! The shell blocks of README.md and docs/guide/getting-started.md run as
+//! written, in order, against the `board` this commit builds, one fresh home
+//! per page. The tests run every block under the README's "Try it" and the
+//! guide's "Make your board", "Your first decision" and "More plugins". A
+//! block tagged `sh` must exit 0. A block tagged `sh exit=1` must exit 1 and
+//! name, as a dangling reference, the decision that `plans decide` printed.
+//! Any other fence tag under those sections is refused.
 #![cfg(test)]
 #![expect(
     clippy::disallowed_methods,
-    reason = "the tests run the page's shell blocks as child processes and write the home's git config"
+    reason = "the tests run the pages' shell blocks as child processes and write the home's git config"
 )]
 
 use std::path::{Path, PathBuf};
@@ -15,26 +17,63 @@ use std::process::{Command, Output};
 use serde_json::Value;
 use tempfile::TempDir;
 
-/// The page, read from the repository root.
-fn page() -> String {
+/// The sentence that says what Board is for, which opens the README.
+const PURPOSE: &str = "Board keeps the decisions your coding agents work from in git, links each one to the code and docs it is about, and tells you when a link breaks.";
+
+/// A file of the repository, read from its root.
+fn read(name: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    std::fs::read_to_string(root.join("docs/guide/getting-started.md")).unwrap()
+    std::fs::read_to_string(root.join(name)).unwrap()
 }
 
-/// Every fenced block under the `## <section>` heading, in order. Each must
-/// be tagged `sh`, so that no block in a tested section goes untested.
-fn blocks(page: &str, section: &str) -> Vec<String> {
-    let heading = format!("## {section}");
+/// The getting-started page.
+fn page() -> String {
+    read("docs/guide/getting-started.md")
+}
+
+/// How a block must exit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Exit {
+    /// Tagged `sh`: the block exits 0.
+    Zero,
+    /// Tagged `sh exit=1`: the block exits 1 and names a dangling reference.
+    Dangling,
+}
+
+/// One fenced block and how it must exit.
+struct Block {
+    body: String,
+    exit: Exit,
+}
+
+/// The number of `#` that open a Markdown heading line, if it is one.
+fn heading_level(line: &str) -> Option<usize> {
+    let level = line.chars().take_while(|c| *c == '#').count();
+    (level > 0 && line[level..].starts_with(' ')).then_some(level)
+}
+
+/// Every fenced block under `heading`, such as `## Try it`, up to the next
+/// heading of the same or a higher level, in order. Each must be tagged `sh`
+/// or `sh exit=1`, so that no block in a tested section goes untested.
+fn blocks(page: &str, heading: &str) -> Vec<Block> {
+    let level = heading_level(heading).unwrap();
     let mut lines = page.lines().skip_while(|line| *line != heading).skip(1);
     let mut found = Vec::new();
     while let Some(line) = lines.next() {
-        if line.starts_with("## ") {
+        if heading_level(line).is_some_and(|other| other <= level) {
             break;
         }
         if let Some(tag) = line.strip_prefix("```") {
-            assert_eq!(tag, "sh", "a block under {heading} is not tagged sh");
+            let exit = match tag {
+                "sh" => Exit::Zero,
+                "sh exit=1" => Exit::Dangling,
+                other => panic!("a block under {heading} is tagged {other:?}"),
+            };
             let body: Vec<&str> = lines.by_ref().take_while(|line| *line != "```").collect();
-            found.push(body.join("\n"));
+            found.push(Block {
+                body: body.join("\n"),
+                exit,
+            });
         }
     }
     assert!(!found.is_empty(), "no sh block under {heading}");
@@ -66,26 +105,85 @@ fn command(home: &Path, program: &str) -> Command {
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("GIT_CONFIG_GLOBAL", home.join(".gitconfig"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("PATH", format!("{}:/usr/bin:/bin", bin().display()));
     command
 }
 
-/// Runs one block with `sh -e` and asserts it exits 0.
-fn run(home: &Path, block: &str) -> Output {
-    let output = command(home, "sh")
+/// Runs one block with `sh -e`.
+fn output(home: &Path, block: &str) -> Output {
+    command(home, "sh")
         .args(["-e", "-c", block])
         .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{block}\nexited {}\n{}{}",
-        output.status,
+        .unwrap()
+}
+
+/// What a run printed, stdout then stderr.
+fn said(output: &Output) -> String {
+    format!(
+        "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// Runs one block with `sh -e` and asserts it exits 0.
+fn run(home: &Path, block: &str) -> Output {
+    let output = output(home, block);
+    assert!(
+        output.status.success(),
+        "{block}\nexited {}\n{}",
+        output.status,
+        said(&output)
     );
     output
+}
+
+/// The first `/decisions/<id>` path in `text`.
+fn decision_path(text: &str) -> Option<String> {
+    let start = text.find("/decisions/")?;
+    let path: String = text[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_'))
+        .collect();
+    (path.len() > "/decisions/".len()).then_some(path)
+}
+
+/// Runs every block under each of `headings` of `page`, in order, in one
+/// fresh home, and returns that home. A block tagged `sh exit=1` must exit 1
+/// and print `board::ref::dangling` with the path of the decision that the
+/// last `plans decide` before it printed.
+fn walk(page: &str, headings: &[&str]) -> TempDir {
+    let home = home();
+    let mut decision = None;
+    for heading in headings {
+        for block in blocks(page, heading) {
+            match block.exit {
+                Exit::Zero => {
+                    let ran = run(home.path(), &block.body);
+                    if block.body.contains("plans decide") {
+                        let said = said(&ran);
+                        let path = decision_path(&said);
+                        decision = Some(path.unwrap_or_else(|| {
+                            panic!("{}\nprinted no decision path\n{said}", block.body)
+                        }));
+                    }
+                }
+                Exit::Dangling => {
+                    let ran = output(home.path(), &block.body);
+                    let said = said(&ran);
+                    assert_eq!(ran.status.code(), Some(1), "{}\n{said}", block.body);
+                    assert!(said.contains("board::ref::dangling"), "{said}");
+                    let decision = decision.as_deref().expect("no plans decide before it");
+                    assert!(said.contains(decision), "{decision} is not named\n{said}");
+                }
+            }
+        }
+    }
+    home
 }
 
 /// `board --personal --json <arguments>`, which must exit 0.
@@ -104,20 +202,23 @@ fn board(home: &Path, arguments: &[&str]) -> Value {
 }
 
 #[test]
-fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_and_an_eval() {
-    let page = page();
-    let home = home();
-    let sections = [
-        "Make your board",
-        "Write a first record",
-        "Plan a project",
-        "Test something",
-    ];
-    for section in sections {
-        for block in blocks(&page, section) {
-            run(home.path(), &block);
-        }
-    }
+fn the_readme_blocks_record_a_decision_that_check_names_once_its_file_is_deleted() {
+    let readme = read("README.md");
+    let home = walk(&readme, &["## Try it"]);
+    assert!(home.path().join("board/.git").is_dir());
+}
+
+#[test]
+fn the_pages_blocks_make_a_board_check_a_decision_and_add_a_project_a_task_a_question_and_an_eval()
+{
+    let home = walk(
+        &page(),
+        &[
+            "## Make your board",
+            "## Your first decision",
+            "## More plugins",
+        ],
+    );
 
     let plugins = board(home.path(), &["plugin", "list", "--fields", "name,enabled"]);
     let mut enabled: Vec<&str> = plugins["data"]
@@ -130,9 +231,10 @@ fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_an
     enabled.sort_unstable();
     assert_eq!(
         enabled,
-        ["evals", "plans", "projects", "rules", "runs", "tasks"]
+        [
+            "evals", "plans", "projects", "rules", "runs", "tasks", "workflow"
+        ]
     );
-    board(home.path(), &["check"]);
 
     let shown = board(
         home.path(),
@@ -148,7 +250,6 @@ fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_an
     let tasks = output["tasks"].as_array().unwrap();
     assert_eq!(tasks.len(), 1, "{shown}");
     assert_eq!(tasks[0]["title"], "My first task");
-    assert_eq!(output["decisions"].as_array().unwrap().len(), 1, "{shown}");
 
     let open = board(
         home.path(),
@@ -201,6 +302,22 @@ fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_an
     assert_eq!(eval["runs"], serde_json::json!([path]), "{eval}");
 }
 
+/// A block tagged `sh exit=1` that exits 0 fails the walk, so the tag is
+/// checked and not only read.
+#[test]
+#[should_panic(expected = "Some(1)")]
+fn a_block_tagged_exit_1_that_exits_0_fails() {
+    let page = "## Steps\n\n```sh\necho plans decide /decisions/20260101T0000Z-abcd\n```\n\n```sh exit=1\ntrue\n```\n";
+    walk(page, &["## Steps"]);
+}
+
+/// A fence tag other than `sh` and `sh exit=1` is refused.
+#[test]
+#[should_panic(expected = "is tagged")]
+fn a_block_with_another_tag_is_refused() {
+    blocks("## Steps\n\n```bash\ntrue\n```\n", "## Steps");
+}
+
 /// Whether any entry `board ls` printed, at any depth of its JSON, is the
 /// directory whose logical path is `/repos`.
 fn lists_repos(listed: &Value) -> bool {
@@ -216,12 +333,7 @@ fn lists_repos(listed: &Value) -> bool {
 
 /// A home with the board the page's "Make your board" blocks make.
 fn made_board() -> TempDir {
-    let page = page();
-    let home = home();
-    for block in blocks(&page, "Make your board") {
-        run(home.path(), &block);
-    }
-    home
+    walk(&page(), &["## Make your board"])
 }
 
 /// The evals skill tells an agent that a board whose top level lists no
@@ -258,60 +370,25 @@ fn board_ls_of_the_root_lists_the_repos_directory_once_the_board_mounts_a_reposi
     assert!(lists_repos(&listed), "{listed}");
 }
 
-/// The text under `heading` in the page, up to the next heading of any
-/// level.
-fn section<'page>(page: &'page str, heading: &str) -> &'page str {
-    let start = page.find(&format!("\n{heading}\n")).unwrap() + heading.len() + 2;
-    let rest = &page[start..];
-    let end = rest.find("\n#").map_or(rest.len(), |end| end + 1);
-    &rest[..end]
-}
-
+/// No page names a dmg or Board.app until one is published, and the README
+/// opens with the sentence that says what Board is for.
 #[test]
-fn the_release_folder_subsection_names_its_installer_and_the_hooks_board_app_runs() {
-    let page = page();
-    let release = section(&page, "### Install from a release folder");
-    let release = release.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(release.contains("`<release folder>/install`"), "{release}");
-    assert!(
-        release.contains("`<release folder>/install --hooks`"),
-        "{release}"
+fn no_page_names_the_dmg_and_the_readme_opens_with_what_board_is_for() {
+    for name in ["README.md", "docs/guide/getting-started.md", "DOCS.md"] {
+        let text = read(name);
+        assert!(!text.to_lowercase().contains("dmg"), "{name} names the dmg");
+        assert!(!text.contains("Board.app"), "{name} names Board.app");
+    }
+    let readme = read("README.md");
+    let first = readme
+        .split("\n\n")
+        .map(str::trim)
+        .find(|paragraph| !paragraph.starts_with('#'))
+        .unwrap();
+    assert_eq!(
+        first.split_whitespace().collect::<Vec<_>>().join(" "),
+        PURPOSE
     );
-    assert!(
-        release.contains("Board.app always runs `install --hooks`"),
-        "{release}"
-    );
-    assert!(
-        page.lines()
-            .take(4)
-            .any(|line| line.contains("release folder"))
-    );
-}
-
-#[test]
-fn the_install_section_still_takes_a_reader_through_the_dmg_and_board_app() {
-    let page = page();
-    let dmg = section(&page, "## Install");
-    assert!(dmg.contains("Open the dmg"), "{dmg}");
-    assert!(dmg.contains("run Board.app"), "{dmg}");
-    assert!(!dmg.contains("release folder"), "{dmg}");
-}
-
-#[test]
-fn the_page_says_which_of_the_dmg_and_the_formula_to_install_and_never_both() {
-    let page = page();
-    let choose = section(&page, "## Choose how to install");
-    let choose = choose.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        choose.contains("On an Apple silicon Mac, use the Board dmg"),
-        "{choose}"
-    );
-    assert!(
-        choose.contains("On an Intel Mac or on Linux, run `brew install crumbkit/tap/board`"),
-        "{choose}"
-    );
-    assert!(choose.contains("never both"), "{choose}");
-    assert!(choose.contains("`board skills install`"), "{choose}");
 }
 
 /// A failed `put --new` prints no path, so the block must stop before it
@@ -319,8 +396,8 @@ fn the_page_says_which_of_the_dmg_and_the_formula_to_install_and_never_both() {
 #[test]
 fn the_test_something_block_stops_when_the_run_has_no_path() {
     let page = page();
-    let blocks = blocks(&page, "Test something");
-    let lines: Vec<&str> = blocks.iter().flat_map(|block| block.lines()).collect();
+    let blocks = blocks(&page, "### Test something");
+    let lines: Vec<&str> = blocks.iter().flat_map(|block| block.body.lines()).collect();
     let at = lines
         .iter()
         .position(|line| line.starts_with("run=$("))
@@ -329,31 +406,7 @@ fn the_test_something_block_stops_when_the_run_has_no_path() {
 }
 
 #[test]
-fn the_config_block_leaves_an_existing_config_file_unchanged_and_says_it_exists() {
-    let page = page();
-    let home = home();
-    let config = home.path().join(".config/board/config.json");
-    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    let other = "{\"boards\": [\"/elsewhere\"]}\n";
-    std::fs::write(&config, other).unwrap();
-
-    let make = blocks(&page, "Make your board");
-    let writes_config = |block: &&String| block.contains("config.json");
-    let config_block = make.iter().find(writes_config).unwrap();
-    for block in make.iter().take_while(|block| !writes_config(block)) {
-        run(home.path(), block);
-    }
-    let output = run(home.path(), config_block);
-
-    assert_eq!(std::fs::read_to_string(&config).unwrap(), other);
-    let said = String::from_utf8_lossy(&output.stdout);
-    assert!(said.contains("exists"), "{said}");
-}
-
-#[test]
 fn the_readme_links_the_page_and_the_docs_map_names_it() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
     assert!(read("README.md").contains("](docs/guide/getting-started.md)"));
     assert!(read("DOCS.md").contains("`docs/guide/getting-started.md`"));
 }

@@ -1,63 +1,29 @@
 # Getting started
 
-This page takes you from the Board dmg, Homebrew or a release folder to a
-project, a task, a question and an eval in your own board.
-
-## Choose how to install
-
-- On an Apple silicon Mac, use the Board dmg. It installs `board`, Board's
-  skills and its Claude Code mods.
-- On an Intel Mac or on Linux, run `brew install crumbkit/tap/board`.
-- The formula also works on an Apple silicon Mac when you want only the
-  `board` command.
-- The formula installs only `board`. Run `board skills install` after it to
-  write Board's skills.
-- Install one of the two, never both. Each puts a `board` on your PATH, the
-  dmg's in `~/.local/bin` and the formula's in Homebrew's `bin`, and the
-  first on PATH runs, possibly an older version.
-- Do not unpack a release archive by hand on a Mac. A browser quarantines
-  the download, and macOS then blocks the unsigned `board` inside it.
-  Homebrew does not quarantine it, and the dmg is notarised.
-
-## Before you install
-
-- The installer refuses unless `~/.local/bin` is on the PATH your login shell
-  sets.
-- Run `echo $PATH` to check it.
-- If `~/.local/bin` is missing, run
-  `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile` and open a new
-  terminal.
-- Install Claude Code first, so that `claude` is on PATH.
-- The skills Board installs are for Claude Code.
-- The installer adds Board's Claude Code mods only when it finds `claude`.
+This page takes you from `brew install` to a decision Board checks against
+your code, and then to the other plugins.
 
 ## Install
 
-- Get the dmg from the person who shared Board with you.
-- Open the dmg, run Board.app and let it finish.
-- Board.app runs Board's installer.
-- The installer writes `board` in `~/.local/bin`.
-- It keeps the release in `~/.local/share/board`.
-- It writes every skill Board ships in `~/.claude/skills`.
-- It installs Board's Claude Code mods when `claude` is on PATH.
-- It ends with the warning "Enabled no plugins, because ... does not name a
-  personal board".
-- That warning is expected on a fresh home.
-- The next section makes the board and enables its plugins.
-- `board plugin list` lists the plugins Board ships, with none enabled,
-  until you make a board.
+On macOS and Linux, install Board with Homebrew, then write the skills Board
+ships for Claude Code:
 
-### Install from a release folder
+```sh
+brew install crumbkit/tap/board
+board skills install
+```
 
-- A release shared as a folder, with no dmg, holds the same installer that
-  Board.app runs.
-- Run `<release folder>/install --hooks`, where `<release folder>` is the
-  folder's path. It installs what Board.app installs, because Board.app
-  always runs `install --hooks`.
-- `--hooks` installs Board's Claude Code mods, which changes Claude Code's
-  settings.
-- `<release folder>/install` without `--hooks` writes `board`
-  and the skills, and no mods.
+- `board skills install` writes every skill Board ships in
+  `~/.claude/skills`. For an agent that reads `~/.agents/skills`, run
+  `board skills install --dir ~/.agents/skills` too.
+- Run `board skills install` again after each upgrade, so the skills match
+  the binary.
+- Board needs git 2.39 or later on PATH.
+- On Linux without Homebrew, install a release archive as "Installing a
+  release" in the README says.
+- Do not unpack a release archive by hand on a Mac. A browser quarantines
+  the download, and macOS then blocks the unsigned `board` inside it.
+  Homebrew does not quarantine it.
 
 ## Make your board
 
@@ -75,65 +41,125 @@ git config --global user.email
 - Board refuses a write with `board::put::no_identity` when git has no name
   or email.
 
-Make the board in `~/board` and enable the six plugins it needs:
+Make the board in `~/board`:
 
 ```sh
 mkdir -p ~/board
 cd ~/board
 git init -b main
-board init
-board plugin enable tasks
-board plugin enable runs
-board plugin enable evals
-board plugin enable rules
-board plugin enable plans
-board plugin enable projects
-```
-
-- `projects` keeps projects.
-- `tasks` keeps tasks.
-- `plans` keeps decisions, questions and answers.
-- `runs` and `evals` keep tests and their results.
-- `rules` keeps requirements on files.
-- Each enable is a commit.
-- Running the block again changes nothing.
-
-Name `~/board` as your personal board in `~/.config/board/config.json`:
-
-```sh
-config="$HOME/.config/board/config.json"
-if [ -e "$config" ]; then
-  echo "$config exists, so add \"personal\" and \"boards\" to it by hand"
-else
-  mkdir -p "$HOME/.config/board"
-  printf '{"personal": "%s/board", "boards": ["%s/board"]}\n' "$HOME" "$HOME" > "$config"
-fi
-```
-
-- When the file exists, the block leaves it unchanged.
-- In that case, add `"personal": "/Users/<you>/board"` and add
-  `"/Users/<you>/board"` to the `"boards"` list.
-- `board --personal` then finds the board from any directory.
-
-Check that the board opens:
-
-```sh
+board init --personal
 board --personal check
 ```
 
-## Write a first record
+- `board init --personal` enables the tasks, runs, evals, rules, plans and
+  workflow plugins, and names the board as your personal board in
+  `~/.config/board/config.json`, so `board --personal` finds it from any
+  directory.
+- It refuses when `config.json` already names another personal board. In
+  that case run `board init` instead, and run the commands on this page from
+  `~/board` without `--personal`.
+- `board --personal check` checks that the board opens.
 
-A project is a record at `/projects/<name>.md` that lists its root tasks.
-Add a project, a task that belongs to it, and list the task in the project:
+## Your first decision
+
+A decision can refer to a file in another repository once the board mounts
+that repository. Make a small repository with one file:
+
+```sh
+mkdir -p ~/board-example
+cd ~/board-example
+git init -b main
+printf '# Retries\n\nA failed upload is tried three times.\n' > retries.md
+git add retries.md
+git commit -m 'Describe retries'
+```
+
+Mount it in the board at `/repos/example`:
 
 ```sh
 cd ~/board
+board mount add /repos/example ~/board-example
+```
+
+- `mount add` writes a mount record at `/repos/example` that names the
+  repository and the commit it reads.
+
+Record a decision that refers to the file:
+
+```sh
+cd ~/board
+board plans decide --refs /repos/example/retries.md --decision 'A failed upload is tried three times, then reported.' --why 'Most failures clear within three tries.' --person "$(git config user.email)"
+```
+
+- `plans decide` prints the path of the decision it wrote,
+  `/decisions/<id>`.
+- `--refs` names what the decision is about, and `--person` names who
+  decided, as a lowercase name or an email.
+
+Ask Board what refers to the file, and find the decision by its words:
+
+```sh
+cd ~/board
+board refs /repos/example/retries.md
+board search 'type:decision upload'
+```
+
+- `board refs` prints one row, `to /decisions/<id> /refs/0`: the decision
+  refers to the file in its first `refs` entry.
+- `board search` lists the decision.
+
+Delete the file and move the mount to the new commit:
+
+```sh
+cd ~/board-example
+git rm retries.md
+git commit -m 'Remove the retries page'
+cd ~/board
+board mount update /repos/example
+```
+
+- A mount reads its repository at one commit, so `board mount update` is
+  what lets the board see the deletion.
+
+Check the board:
+
+```sh exit=1
+cd ~/board
+board check
+```
+
+- `board check` exits 1 on purpose here, and names the decision:
+  `degraded board::ref::dangling /decisions/<id> holds a reference at "/refs/0": nothing is at /repos/example/retries.md`.
+
+`~/board` is the board you keep. Remove the example repository with
+`rm -rf ~/board-example` when you no longer want it.
+
+## More plugins
+
+Each plugin `board init --personal` enabled keeps one kind of record:
+`tasks` keeps tasks, `plans` keeps decisions, questions and answers, `runs`
+and `evals` keep tests and their results, `rules` keeps requirements on
+files, and `workflow` keeps workflows and the changes that move through
+them. The sections below add `projects`, which keeps projects, and use it
+with tasks, questions and evals.
+
+### Write a first record
+
+A project is a record at `/projects/<name>.md` that lists its root tasks.
+Enable the projects plugin, then add a project, a task that belongs to it,
+and list the task in the project:
+
+```sh
+cd ~/board
+board --personal plugin enable projects
 board --personal projects new --name my-first-project --title 'My first project'
 board --personal tasks add --title 'My first task' --context /projects/my-first-project.md
 board --personal projects edit --path /projects/my-first-project.md --tasks /tasks/my-first-task.md
 board --personal projects show --path /projects/my-first-project.md
 ```
 
+- `board init --personal` does not enable `projects` yet, so the block
+  enables it. The enable is a commit, and running it again changes nothing.
 - `projects new` writes `/projects/my-first-project.md` and a README in
   each folder under `/projects/my-first-project/`.
 - `tasks add` prints the task it wrote, with its path
@@ -143,22 +169,20 @@ board --personal projects show --path /projects/my-first-project.md
   called My first project to my board, with a task called My first task
   under it."
 
-## Plan a project
+### Plan a project
 
 - The project's plan goes in the body of its record.
 - To write it, type in Claude Code: "Write this plan in the body of
   /projects/my-first-project.md: ..."
-- A decision is a `plans/decision/v1` under `/decisions/`.
 - A question waiting on a person is a `plans/question/v2` under `/questions/`.
-- `--refs` names what each one concerns, such as the project.
-- `--person` names who decided or asked, as a lowercase name or an email.
+- `--refs` names what it concerns, such as the project.
+- `--person` names who asked, as a lowercase name or an email.
 
-Record a decision, ask a question and answer it:
+Ask a question and answer it:
 
 ```sh
 cd ~/board
 me=$(git config --global user.email)
-board --personal plans decide --refs /projects/my-first-project --decision 'The project keeps one list.' --why 'One list is easier to review.' --person "$me"
 question=$(board --personal --json plans ask --refs /projects/my-first-project --question 'Who reviews the list each month?' --option 'a=Me' --option 'b=The team' --person "$me" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
 board --personal plans open --context /projects/my-first-project
 board --personal plans answer --path "$question" --option a --words 'Me, on the first Monday.'
@@ -170,7 +194,7 @@ board --personal plans open --context /projects/my-first-project
 - `plans answer` records the option you chose and your words.
 - After the answer, `plans open` lists no question.
 
-## Test something
+### Test something
 
 - An eval asks a question about a subject: a repository as `owner/name`, or
   a board path such as `/projects/my-first-project.md`, the project above,
@@ -194,7 +218,7 @@ board --personal evals about --subject /projects/my-first-project.md
 ```
 
 - The suite goes first, so that the eval's `suites` names a record that
-  exists and `board check` reports no `board::ref::dangling`.
+  exists and `board check` reports no `board::ref::dangling` for it.
 - `put --new --var suite=wc-last-line` names the run by the time and a
   random suffix, and the block reads its path from the JSON it prints.
 - `[ -n "$run" ]` stops the block when that `put` printed no path.
@@ -204,7 +228,7 @@ board --personal evals about --subject /projects/my-first-project.md
   to record a test of whether `wc -l` counts a last line that has no
   newline."
 
-## Push your board to a remote
+### Push your board to a remote
 
 - Make an empty repository on your git host.
 - In `~/board`, run `git remote add origin <url>` with that repository's URL.
@@ -216,13 +240,7 @@ board --personal evals about --subject /projects/my-first-project.md
 
 ## What does not work yet
 
-- Running Board.app again after `config.json` names your board enables every
-  built-in plugin in it, not only the six.
-- Each of those enables is a commit that adds the plugin's schemas.
-- Nothing else needs doing about them.
 - The tasks commands do not push your board.
 - Once the board has a remote, as "Push your board to a remote" says, run
   `board sync` in `~/board` after you write.
 - This page does not cover a shared board yet.
-- `claude plugin list` lists Board's mods as `board-<name>@board`.
-- Remove one with `claude plugin uninstall board-<name>@board`.

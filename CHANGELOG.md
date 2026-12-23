@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- README.md and docs/guide/getting-started.md say what Board is for,
+  install Board with Homebrew on macOS and Linux, and start with one
+  decision that `board check` reports when the file it refers to is
+  deleted. The pages no longer name the dmg, because none is published; a
+  dmg you already have still installs Board.
+
 ## 0.4.0 (2026-12-23)
 
 - `BOARD_USAGE_LOG=off` now turns Board's usage log off. It takes the
