@@ -84,8 +84,8 @@
   which only a built-in plugin may do.
   The message says to name the program Board starts for the plugin in
   `run`.
-  The index format is 41, so each board builds its index again once, and an
-  index of format 40 no longer calls such a manifest valid.
+  The index format is 43, so each board builds its index again once, and an
+  index of format 40 or 42 no longer calls such a manifest valid.
 
 ## 0.3.8 (2026-12-22)
 

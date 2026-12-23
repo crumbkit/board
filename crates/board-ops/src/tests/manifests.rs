@@ -164,7 +164,7 @@ fn as_format(file: &Path, format: u32) {
 
 /// Whether a Board with `p` built in, whose index of `format` kept the
 /// wrong verdict on a built-in manifest with no `run` (bad, as 0.3.7 kept
-/// it) and on a third-party one (valid, as 0.3.8 and format 40 kept it),
+/// it) and on a third-party one (valid, as 0.3.8 and formats 40 and 42 kept it),
 /// gives each its right verdict after the upgrade.
 fn upgraded_from(format: u32) {
     let scenario = board();
@@ -201,8 +201,9 @@ fn upgraded_from(format: u32) {
 }
 
 #[test]
-fn a_board_whose_index_of_format_39_or_40_kept_stale_manifest_verdicts_gets_the_right_ones_after_the_upgrade()
+fn a_board_whose_index_of_format_39_40_or_42_kept_stale_manifest_verdicts_gets_the_right_ones_after_the_upgrade()
  {
     upgraded_from(39);
     upgraded_from(40);
+    upgraded_from(42);
 }
