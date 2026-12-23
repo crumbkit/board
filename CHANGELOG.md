@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The journeys plugin pins a journey's expected results and reports whether
+  the approver approved them. `journeys.pin` reads a passing run and gives
+  the lines that save it as a `journeys/pin/v1` record, with the journey's
+  blob, each used steps record's blob, and each web step's accessibility
+  snapshot and screenshot. For a CLI journey whose console blocks lack the
+  run's output, it gives the journey's text with that output written in
+  first. `journeys.request-approval` files the approval question through
+  `plans.ask`. `journeys.status` gives each journey unreviewed,
+  awaiting_review, approved, approval_stale or changes_asked; only an
+  answer whose `by.person` is the `--approver` approves. `journeys.tidy`
+  gives the lines that remove old pins the approver never approved.
+  `journeys.run --pin` fails a web step whose snapshot lacks a pinned node
+  and marks a screenshot that differs past the pin's threshold "looks
+  different" without failing it. `journeys.affected --approver` lists the
+  approved journeys a change edits. `run` now records `uses` and each
+  command's and step's `ms` in steps.json. The plugin now needs plans.
+
 ## 0.3.9 (2026-12-23)
 
 - The index format changes from 39 to 43, so each board builds its index

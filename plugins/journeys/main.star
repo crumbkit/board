@@ -5,6 +5,8 @@
 load("parse.star", "fill", "keep_line", "lint", "parse")
 load("checks.star", "check_json", "check_see", "output_matches", "pointer_values")
 load("tree.star", "build", "groups_left_out")
+load("outs.star", "NOT_JSON", "blob_of", "file_exists", "hashed", "load_run", "read_file", "write_file")
+load("pin.star", "PIN", "approvals", "looks", "pin_checks", "questions", "review", "rewrite", "stale", "tidy_lines")
 
 JOURNEY = "journeys/journey/v1"
 STEPS = "journeys/steps/v1"
@@ -12,7 +14,6 @@ RUN = "runs/run/v1"
 MARK = "\x1ejourneys "
 CAP = 65536
 BAD = ("fail", "blocked")
-NOT_JSON = {"journeys": "not json"}
 
 # Reading records.
 
@@ -25,7 +26,9 @@ def _get(path, kind):
         refuse("journeys::journey::wrong_type", "%s is not a %s but a %s" % (path, kind, row["type"] or "file with no type"), "name a %s record" % kind, fields = {"path": path, "type": row["type"]})
     return row
 
-def _resolver():
+def _resolver(blobs = None):
+    """A function that reads a steps record for `parse`, keeping each
+    record's blob in `blobs` when given."""
     seen = {}
 
     def resolve(path):
@@ -37,47 +40,24 @@ def _resolver():
                 seen[path] = "%s is not a %s" % (path, STEPS)
             else:
                 seen[path] = (row["prose"] or "", row["body"] or {})
+                if blobs != None:
+                    blobs[path] = row["blob"]
         return seen[path]
 
     return resolve
 
-def _parsed(row):
+def _parsed(row, blobs = None):
     body = row["body"] or {}
-    return parse(row["prose"] or "", body.get("changes", "reads"), _resolver())
+    return parse(row["prose"] or "", body.get("changes", "reads"), _resolver(blobs))
 
-# The caller's out folder, through the programs plugin.json declares.
-
-def _read(file):
-    """The file's text, or None when there is none."""
-    out, err = board.run(programs.read, file = file)
-    if err != None:
-        refuse("journeys::out::unreadable", "%s could not be read: %s" % (file, err["message"]), err["hint"], fields = {"file": file})
-    if out["exit"] == 3:
-        return None
-    if out["exit"] != 0:
-        refuse("journeys::out::unreadable", "%s could not be read: %s" % (file, out["stderr"].strip()), "check the folder's permissions", fields = {"file": file})
-    return out["stdout"]
-
-def _exists(file):
-    out, err = board.run(programs.exists, file = file)
-    return err == None and out["exit"] == 0
-
-def _write(file, text):
-    out, err = board.run(programs.write, file = file, stdin = text)
-    if err != None or out["exit"] != 0:
-        why = err["message"] if err != None else out["stderr"].strip()
-        refuse("journeys::out::unwritable", "%s could not be written: %s" % (file, why), "check that the folder can be written", fields = {"file": file})
-
-def _load(folder, needed = False):
-    text = _read(folder + "/steps.json")
-    if text == None:
-        if needed:
-            refuse("journeys::out::not_run", "no journey has run into %s: it holds no steps.json" % folder, "run `board call journeys.run --path <journey> --out %s` first" % (board.quote(folder) or "<folder>"), fields = {"out": folder})
-        return None
-    state = json.decode(text, default = NOT_JSON)
-    if state == NOT_JSON or type(state) != "dict" or "steps" not in state or "journey" not in state:
-        refuse("journeys::out::not_run", "%s/steps.json is not a journey run's" % folder, "give the folder a journeys run wrote", fields = {"out": folder})
-    return state
+def _uses(journey, blobs):
+    """Each steps record the journey uses, in order, with its blob."""
+    found = []
+    for step in journey["steps"]:
+        source = step["source"]
+        if source != None and source in blobs and source not in [u["record"] for u in found]:
+            found.append({"record": source, "blob": blobs[source]})
+    return found
 
 def _seconds():
     """The call's start, in Unix seconds."""
@@ -121,6 +101,7 @@ def _summary(state, folder):
             "from": step.get("from"),
             "reason": step.get("reason"),
             "cause": step.get("cause"),
+            "looks": step.get("looks"),
             "failed": [c["line"] for c in step["checks"] if c["ok"] == False],
             "judge": [c["line"] for c in step["checks"] if c.get("judge") and c["ok"] == None],
         })
@@ -128,7 +109,7 @@ def _summary(state, folder):
 
 def _save(folder, state):
     state["verdict"] = _journey_verdict(state["steps"])
-    _write(folder + "/steps.json", json.encode(state) + "\n")
+    write_file(folder + "/steps.json", json.encode(state) + "\n")
 
 # Running one step.
 
@@ -140,15 +121,20 @@ def _script(commands):
         "set -o pipefail",
         "journeys_dir=$(mktemp -d) || exit 97",
         "trap 'rm -rf \"$journeys_dir\"' EXIT",
+        "journeys_ms() { perl -MTime::HiRes=time -e 'printf \"%d\", time()*1000' 2>/dev/null; }",
+        "journeys_lap() { journeys_now=$(journeys_ms); if [ -n \"$1\" ] && [ -n \"$journeys_now\" ]; then printf '%s' $((journeys_now - $1)); fi; }",
+        "journeys_start=$(journeys_ms)",
         "journeys_emit() {",
         "  printf '\\036journeys status %s %s\\n' \"$1\" \"$2\"",
+        "  printf '\\036journeys ms %s %s\\n' \"$1\" \"$(journeys_lap \"$journeys_t\")\"",
         "  printf '\\036journeys stdout %s\\n' \"$1\"; head -c " + cap + " \"$journeys_dir/out\"",
         "  printf '\\n\\036journeys stderr %s\\n' \"$1\"; head -c " + cap + " \"$journeys_dir/err\"",
         "  printf '\\n\\036journeys size %s %s %s\\n' \"$1\" \"$(($(wc -c < \"$journeys_dir/out\")))\" \"$(($(wc -c < \"$journeys_dir/err\")))\"",
         "}",
     ]
     for n, text in enumerate(commands):
-        lines.append("{ " + text + "\n} >\"$journeys_dir/out\" 2>\"$journeys_dir/err\" </dev/null; journeys_emit " + str(n + 1) + " $?")
+        lines.append("journeys_t=$(journeys_ms); { " + text + "\n} >\"$journeys_dir/out\" 2>\"$journeys_dir/err\" </dev/null; journeys_emit " + str(n + 1) + " $?")
+    lines.append("printf '\\036journeys ms 0 %s\\n' \"$(journeys_lap \"$journeys_start\")\"")
     return "\n".join(lines) + "\n"
 
 def _framed(stdout):
@@ -159,8 +145,10 @@ def _framed(stdout):
         words = header.split(" ")
         if len(words) < 2 or not words[1].isdigit():
             continue
-        entry = found.setdefault(int(words[1]), {"status": None, "stdout": "", "stderr": "", "truncated": False})
-        if words[0] == "status" and len(words) == 3 and words[2].isdigit():
+        entry = found.setdefault(int(words[1]), {"status": None, "stdout": "", "stderr": "", "truncated": False, "ms": None})
+        if words[0] == "ms":
+            entry["ms"] = int(words[2]) if len(words) == 3 and words[2].isdigit() else None
+        elif words[0] == "status" and len(words) == 3 and words[2].isdigit():
             entry["status"] = int(words[2])
         elif words[0] in ("stdout", "stderr"):
             entry[words[0]] = body[:-1] if body.endswith("\n") else body
@@ -169,7 +157,7 @@ def _framed(stdout):
             entry["truncated"] = len([s for s in sizes if s > CAP]) > 0
     return found
 
-def _run_step(step, folder, values):
+def _run_step(step, folder, values, pinned = None):
     result = {"id": step["id"], "checks": []}
     if step["source"] != None:
         result["from"] = step["source"]
@@ -194,12 +182,13 @@ def _run_step(step, folder, values):
         if err != None:
             result["checks"].append({"line": "the step's commands finish: " + err["message"], "ok": False})
         framed = _framed(ran["stdout"] if ran != None else "")
+        result["ms"] = framed.get(0, {}).get("ms")
         result["commands"] = []
         for n, command in enumerate(step["commands"]):
-            got = framed.get(n + 1, {"status": None, "stdout": "", "stderr": "", "truncated": False})
+            got = framed.get(n + 1, {"status": None, "stdout": "", "stderr": "", "truncated": False, "ms": None})
             status = got["status"]
             stdout = got["stdout"]
-            result["commands"].append({"command": filled[n], "status": status, "stdout": stdout, "stderr": got["stderr"], "truncated": got["truncated"]})
+            result["commands"].append({"command": filled[n], "status": status, "stdout": stdout, "stderr": got["stderr"], "truncated": got["truncated"], "ms": got["ms"]})
             want = command["status"]
             ok = status != None and (status != 0 if want == "failed" else str(status) == want)
             result["checks"].append({"line": "%d: ? %s" % (n + 1, want), "ok": ok, "got": status})
@@ -232,7 +221,7 @@ def _run_step(step, folder, values):
                 if len(got) == 1:
                     values[name] = got[0] if type(got[0]) == "string" else json.encode(got[0])
         elif line["kind"] == "see":
-            snapshot = _read("%s/%s.yml" % (folder, step["id"]))
+            snapshot = read_file("%s/%s.yml" % (folder, step["id"]))
             if snapshot == None:
                 check["ok"] = None
                 check["missing"] = "%s/%s.yml" % (folder, step["id"])
@@ -240,7 +229,7 @@ def _run_step(step, folder, values):
                 check["ok"] = check_see(text, snapshot)
         elif line["kind"] == "shot":
             shot = "%s/%s.png" % (folder, text)
-            if _exists(shot):
+            if file_exists(shot):
                 check["ok"] = True
                 check["file"] = text + ".png"
             else:
@@ -250,6 +239,9 @@ def _run_step(step, folder, values):
             check["ok"] = None
             check["judge"] = True
         result["checks"].append(check)
+    if pinned != None:
+        pin_checks(result, pinned, folder)
+        result["looks"] = looks(result["checks"])
     result["verdict"] = _step_verdict(result)
     if result["verdict"] == "blocked":
         result["reason"] = "missing " + ", ".join([c["missing"] for c in result["checks"] if c.get("missing")])
@@ -278,10 +270,17 @@ def run(input):
     if mount != None:
         refuse("journeys::run::mounted", "%s is reached through the mount %s, and a mount brings data, never commands to run" % (path, mount), "run the journey from the board that holds it, with `board -C <that board> call journeys.run`", fields = {"path": path, "mount": mount})
     row = _get(path, JOURNEY)
-    journey = _parsed(row)
+    blobs = {}
+    journey = _parsed(row, blobs)
     problems = lint(journey)
     if problems:
         _problems_refusal(path, problems)
+    pinned = {}
+    if input.get("pin"):
+        pin = _get(input["pin"], PIN)
+        if pin["body"]["journey"]["record"] != path:
+            refuse("journeys::run::other_pin", "%s pins %s, not %s" % (input["pin"], pin["body"]["journey"]["record"], path), "give a pin of this journey, from `board ls %s`" % (board.quote(_pins_folder(path)) or "<pins folder>"), fields = {"pin": input["pin"], "journey": pin["body"]["journey"]["record"]})
+        pinned = {s["step"]: s for s in pin["body"].get("steps") or []}
     for step in journey["steps"]:
         source = step["source"]
         mount = _mounted(source) if source != None else None
@@ -289,10 +288,13 @@ def run(input):
             refuse("journeys::run::mounted", "%s uses %s, which is reached through the mount %s, and a mount brings data, never commands to run" % (path, source, mount), "copy the steps into a steps record in this board, or run the journey from the board that holds them", fields = {"path": source, "mount": mount})
     if input.get("stop") and input.get("continue"):
         refuse("journeys::run::both", "--stop and --continue were both given", "give one of them, or neither for the journey's own rule", fields = {})
-    state = _load(folder) or {"journey": path, "changes": journey["changes"], "started": _now(), "steps": []}
+    state = load_run(folder) or {"journey": path, "changes": journey["changes"], "started": _now(), "steps": []}
     if state["journey"] != path:
         refuse("journeys::out::other_journey", "%s holds the run of %s, not of %s" % (folder, state["journey"], path), "give each journey a folder of its own, such as <dir>/<journey name>", fields = {"out": folder, "journey": state["journey"]})
     state["journey_blob"] = row["blob"]
+    state["uses"] = _uses(journey, blobs)
+    if input.get("pin"):
+        state["pin"] = input["pin"]
     values = {"run": _hex(_seconds(), 6), "board": board.context()["root"] or ""}
     values.update(state.get("vars", {}))
     for pair in input.get("var", []):
@@ -315,7 +317,7 @@ def run(input):
                 if step["source"] != None:
                     done[step["id"]]["from"] = step["source"]
                 continue
-            done[step["id"]] = _run_step(step, folder, values)
+            done[step["id"]] = _run_step(step, folder, values, pinned.get(step["id"]))
             failed = failed or done[step["id"]]["verdict"] in BAD
     if "after" in parts and (journey["after"]["commands"] or journey["after"]["lines"]):
         done["after"] = _run_step(journey["after"], folder, values)
@@ -328,7 +330,7 @@ def run(input):
 
 def judge(input):
     folder = input["out"].rstrip("/")
-    state = _load(folder, needed = True)
+    state = load_run(folder, needed = True)
     found = [s for s in state["steps"] if s["id"] == input["step"]]
     if not found:
         refuse("journeys::judge::no_step", "%s/steps.json has no step %s" % (folder, input["step"]), "name one of: " + ", ".join([s["id"] for s in state["steps"]]), fields = {"step": input["step"], "steps": [s["id"] for s in state["steps"]]})
@@ -399,7 +401,7 @@ def record(input):
     finished = []
     for given in input["outs"]:
         folder = given.rstrip("/")
-        state = _load(folder, needed = True)
+        state = load_run(folder, needed = True)
         if state["verdict"] == "unjudged":
             waiting = [s["id"] for s in state["steps"] if s["verdict"] == "unjudged"]
             refuse("journeys::record::unjudged", "%s has expect lines no one judged, in %s" % (folder, ", ".join(waiting)), "run `board call journeys.judge --out %s --step <step> --verdict pass|fail --why '<evidence>'` for each" % (board.quote(folder) or "<folder>"), fields = {"out": folder, "steps": waiting})
@@ -408,10 +410,16 @@ def record(input):
         lines.extend(_evidence(state, base))
         failed = [s["id"] for s in state["steps"] if s["verdict"] == "fail"]
         for step in state["steps"]:
-            if step["id"] in failed:
-                for check in step["checks"]:
-                    if check.get("file"):
-                        shots.append({"file": folder + "/" + check["file"], "path": base + "/" + check["file"]})
+            for check in step["checks"]:
+                kept = []
+                if step["id"] in failed and check.get("file") and not check.get("look"):
+                    kept.append(check["file"])
+                if check.get("look") == "different":
+                    kept.extend([f for f in [check.get("file"), check.get("diff")] if f])
+                for file in kept:
+                    shot = {"file": folder + "/" + file, "path": base + "/" + file}
+                    if shot not in shots:
+                        shots.append(shot)
         outcome = {"pass": "pass", "fail": "fail"}.get(state["verdict"], "skipped")
         result = {"case": case, "outcome": outcome, "evidence": [base + "/steps"]}
         note = _note(state)
@@ -542,5 +550,156 @@ def affected(input):
                 if path not in covered:
                     covered.append(path)
         if reasons:
-            found.append({"path": row["path"], "reasons": reasons})
-    return {"journeys": found, "uncovered": [p for p in changed if p not in covered]}
+            found.append({"path": row["path"], "reasons": reasons, "edited": _edited(row["path"], used, changed)})
+    reapprove = None
+    if input.get("approver"):
+        pins, asked, answers = approvals()
+        reapprove = sorted([j["path"] for j in found if j["edited"] and review(pins.get(j["path"], []), asked, answers, input["approver"])[4] != None])
+    return {"journeys": [{"path": j["path"], "reasons": j["reasons"]} for j in found], "uncovered": [p for p in changed if p not in covered], "reapprove": reapprove}
+
+def _edited(path, used, changed):
+    """Whether a change edits the journey's own text or a steps record it uses."""
+    return path in changed or len([u for u in used if u in changed]) > 0
+
+# Pins and their approval.
+
+def _pins_folder(path):
+    """Where a journey's pins live: `<folder>/pins/<journey name>`."""
+    return "%s/pins/%s" % (path.rpartition("/")[0], _stem(path))
+
+def _actor(session):
+    session = session or board.context()["session"]
+    if session and session.startswith("local_") and len(session) > 6:
+        return {"session": session}
+    return {"program": "board"}
+
+def _current(path):
+    """The journey's blob and the steps records it uses now, with theirs."""
+    row = board.get(path)
+    blobs = {}
+    journey = _parsed(row, blobs)
+    return {"record": path, "blob": row["blob"]}, _uses(journey, blobs)
+
+def _run_id(now):
+    stamp = time.utc(now)
+    return "%sT%sZ-%s" % (stamp[0:10].replace("-", ""), stamp[11:16].replace(":", ""), _hex(now, 4))
+
+def pin(input):
+    folder = input["out"].rstrip("/")
+    state = load_run(folder, needed = True)
+    path = state["journey"]
+    row = _get(path, JOURNEY)
+    blobs = {}
+    journey = _parsed(row, blobs)
+    uses = _uses(journey, blobs)
+    if state.get("journey_blob") != row["blob"] or (state.get("uses") or []) != uses:
+        refuse("journeys::pin::stale_run", "%s holds a run of %s or of a steps record it uses as they were before they changed" % (folder, path), "run the journey again with `board call journeys.run --path %s --out <new folder>`, then pin that run" % (board.quote(path) or "<journey>"), fields = {"out": folder, "journey": path})
+    prose = row["prose"] or ""
+    results = {s["id"]: s for s in state["steps"]}
+    own = [s["id"] for s in journey["steps"] if s["source"] == None]
+    text = rewrite(prose, own, results, (state.get("vars") or {}).get("run", ""))
+    if text != prose:
+        whole = row["text"] or ""
+        head = whole[:len(whole) - len(prose)] if whole.endswith(prose) else whole
+        return {"journey": path, "pin": None, "rewrite": {"path": path, "text": head + text}, "lines": [], "shots": []}
+    if state["verdict"] != "pass":
+        refuse("journeys::pin::not_passing", "%s holds a run of %s whose verdict is %s, and only a passing run is pinned" % (folder, path, state["verdict"]), "fix what failed, run the journey again and pin that run", fields = {"out": folder, "verdict": state["verdict"]})
+    id = input.get("id") or _run_id(_seconds())
+    base = "%s/%s" % (_pins_folder(path), id)
+    masks = {}
+    for pair in input.get("mask", []):
+        name, _, locator = pair.partition("=")
+        masks.setdefault(name, []).append(locator)
+    lines = []
+    shots = []
+    steps = []
+    for step in state["steps"]:
+        entry = {"step": step["id"]}
+        if [c for c in step["checks"] if c["line"].startswith("see: ")]:
+            file = "%s/%s.yml" % (folder, step["id"])
+            snapshot = read_file(file)
+            if snapshot != None:
+                kept = "%s/%s.aria.md" % (base, step["id"])
+                lines.append({"path": kept, "expect": "none", "text": snapshot})
+                entry["aria"] = {"record": kept, "blob": hashed(file)}
+        for check in step["checks"]:
+            if check["line"].startswith("shot: ") and check.get("file") and "shot" not in entry:
+                name = check["file"][:-len(".png")]
+                kept = base + "/" + check["file"]
+                shots.append({"file": folder + "/" + check["file"], "path": kept})
+                entry["shot"] = {"name": name, "file": {"record": kept, "blob": hashed(folder + "/" + check["file"])}, "threshold": input.get("threshold", 0.002), "mask": masks.get(name, [])}
+        if len(entry) > 1:
+            steps.append(entry)
+    record = {
+        "$type": PIN,
+        "journey": {"record": path, "blob": row["blob"]},
+        "uses": uses,
+        "from_out": {"started": state["started"], "run": (state.get("vars") or {}).get("run", "")},
+        "taken": _now(),
+        "by": _actor(input.get("session")),
+        "steps": steps,
+    }
+    if input.get("run"):
+        _get(input["run"], RUN)
+        record["from_run"] = input["run"]
+    if input.get("platform"):
+        record["platform"] = input["platform"]
+    if input.get("approver"):
+        pins, asked, answers = approvals(_pins_folder(path))
+        approved = review(pins.get(path, []), asked, answers, input["approver"])[4]
+        if approved != None:
+            record["supersedes"] = approved["path"]
+    lines.append({"path": base + ".md", "expect": "none", "record": record})
+    return {"journey": path, "pin": base + ".md", "rewrite": None, "lines": lines, "shots": shots}
+
+def request_approval(input):
+    path = input["pin"]
+    row = _get(path, PIN)
+    journey = row["body"]["journey"]["record"]
+    asked = questions({path: True})
+    if path in asked:
+        refuse("journeys::approval::asked", "%s already has the question %s" % (path, asked[path]), "wait for its answer; pin a new run to ask again", fields = {"pin": path, "question": asked[path]})
+    ask = {
+        "question": "Do the steps of %s and the run pinned as %s show the journey working as you expect?" % (journey, path),
+        "refs": [journey, path],
+        "option": ["approve=Approve: these are the journey's expected results.", "changes=Ask for changes, in your words."],
+        "context_path": path,
+        "agent": "journeys",
+    }
+    session = input.get("session") or board.context()["session"]
+    if session and session.startswith("local_") and len(session) > 6:
+        ask["session"] = session
+    out, err = board.call("plans.ask", ask)
+    if err != None:
+        refuse("journeys::approval::refused", "plans.ask refused the question: " + err["message"], err["hint"], fields = {"code": err["code"]})
+    return {"pin": path, "journey": journey, "question": out["path"]}
+
+def status(input):
+    folder = "/journeys/" + input["app"]
+    pins, asked, answers = approvals(folder)
+    journeys = []
+    for row in board.records(type = JOURNEY, under = folder):
+        path = row["path"]
+        state, pin, question, answer, approved = review(pins.get(path, []), asked, answers, input["approver"])
+        changed = []
+        if state == "approved":
+            journey, uses = _current(path)
+            changed = stale(pin["body"], journey, uses)
+            if changed:
+                state = "approval_stale"
+        answer = answer or {}
+        journeys.append({
+            "path": path,
+            "state": state,
+            "pin": pin["path"] if pin != None else None,
+            "question": question,
+            "answered": answer.get("answered"),
+            "by": (answer.get("by") or {}).get("person"),
+            "words": answer.get("words"),
+            "approved": approved["path"] if approved != None else None,
+            "changed": changed,
+        })
+    return {"app": input["app"], "journeys": sorted(journeys, key = lambda j: j["path"])}
+
+def tidy(input):
+    return tidy_lines(input, _seconds())

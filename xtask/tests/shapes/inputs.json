@@ -441,6 +441,10 @@
   "journeys.affected": {
     "additionalProperties": false,
     "properties": {
+      "approver": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
       "paths": {
         "items": {
           "format": "board-path",
@@ -505,6 +509,52 @@
     ],
     "type": "object"
   },
+  "journeys.pin": {
+    "additionalProperties": false,
+    "properties": {
+      "approver": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "id": {
+        "pattern": "^[0-9A-Za-z][0-9A-Za-z_-]*$",
+        "type": "string"
+      },
+      "mask": {
+        "items": {
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*=[a-z]+ \".*\"$",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "out": {
+        "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$",
+        "type": "string"
+      },
+      "platform": {
+        "pattern": "^[a-z0-9]+-[a-z0-9_]+ [a-z0-9._-]+ [0-9]+x[0-9]+$",
+        "type": "string"
+      },
+      "run": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "threshold": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number"
+      }
+    },
+    "required": [
+      "out"
+    ],
+    "type": "object"
+  },
   "journeys.record": {
     "additionalProperties": false,
     "properties": {
@@ -549,6 +599,24 @@
     ],
     "type": "object"
   },
+  "journeys.request-approval": {
+    "additionalProperties": false,
+    "properties": {
+      "pin": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pin"
+    ],
+    "type": "object"
+  },
   "journeys.run": {
     "additionalProperties": false,
     "properties": {
@@ -575,6 +643,11 @@
         "pattern": "^/.*\\.md$",
         "type": "string"
       },
+      "pin": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
       "stop": {
         "type": "boolean"
       },
@@ -589,6 +662,46 @@
     "required": [
       "path",
       "out"
+    ],
+    "type": "object"
+  },
+  "journeys.status": {
+    "additionalProperties": false,
+    "properties": {
+      "app": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "approver": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "app",
+      "approver"
+    ],
+    "type": "object"
+  },
+  "journeys.tidy": {
+    "additionalProperties": false,
+    "properties": {
+      "app": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "approver": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "days": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "app",
+      "approver"
     ],
     "type": "object"
   },
