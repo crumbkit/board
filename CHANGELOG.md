@@ -10,6 +10,18 @@
 - `board read`, `board cat` and `board show` are refused with "did you mean
   `get`?", as are `list` (`ls`), `write` (`put`), `delete` and `remove`
   (`rm`). They are not aliases and still run nothing.
+- A call of a capability that the former plugin names `changes` and `github`
+  offered before 0.2.0 and that the `workflow` plugin does not offer, such as
+  `github.push`, `github.pr-create`, `github.issue-create`, `github.ref` or
+  `changes.round`, is still refused with `board::plugin::no_capability`.
+  The message now says the capability was removed in release 0.2.0, and the
+  hint says what replaces it: plain `git push`, the forge's own CLI such as
+  `gh pr create`, the boundary plugin's example hook and wrapper,
+  `board workflow next` with the flags that drop, reopen or link a change,
+  `board workflow list`, `board plans ask`, `board put` of a plan, or that
+  nothing does. A plugin manifest can list such capabilities in `removed`;
+  an entry that names no former name, or a capability the plugin offers, is
+  `board::plugin::bad_manifest`.
 
 ## 0.3.9 (2026-12-23)
 

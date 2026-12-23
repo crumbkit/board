@@ -5,6 +5,129 @@
     "changes",
     "github"
   ],
+  "removed": [
+    {
+      "former": "github",
+      "capabilities": [
+        "push",
+        "tag"
+      ],
+      "release": "0.2.0",
+      "instead": "run plain git: `git push`, or `git tag <name>` then `git push <remote> <name>`"
+    },
+    {
+      "former": "github",
+      "capabilities": [
+        "pr-create",
+        "pr-edit",
+        "issue-create",
+        "comment",
+        "merge",
+        "ci",
+        "release-create"
+      ],
+      "release": "0.2.0",
+      "instead": "use the forge's own CLI, such as `gh pr create`, `gh pr edit`, `gh issue create`, `gh pr comment`, `gh pr merge`, `gh pr checks` or `gh release create`"
+    },
+    {
+      "former": "github",
+      "capabilities": [
+        "covers",
+        "install-hook",
+        "pre-push"
+      ],
+      "release": "0.2.0",
+      "instead": "install the example pre-push hook and gh wrapper in the boundary plugin's examples folder, and check text before it is sent with `board call boundary.check`"
+    },
+    {
+      "former": "github",
+      "capabilities": [
+        "ref",
+        "migrate"
+      ],
+      "release": "0.2.0",
+      "instead": "nothing replaces them; nothing writes or refreshes `github/pull` and `github/issue` records now, and stored ones stay readable"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "advance"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board workflow next`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "open"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board workflow list`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "ask"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board plans ask`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "drop"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board workflow next --change <change> --to dropped --note '<reason>'`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "reopen"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board workflow next --change <change> --to <step>`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "attach"
+      ],
+      "release": "0.2.0",
+      "instead": "run `board workflow next --change <change> --stay --link pr=<url>`, with `--link branch=<branch>` for a branch"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "plan"
+      ],
+      "release": "0.2.0",
+      "instead": "write the plan with `board put /changes/<name>/plan.md`"
+    },
+    {
+      "former": "changes",
+      "capabilities": [
+        "lifecycle",
+        "migrate",
+        "owed",
+        "pause",
+        "plan-amend",
+        "pr",
+        "prototype",
+        "ready",
+        "reflow",
+        "resume",
+        "round",
+        "run",
+        "signed-rounds",
+        "stop",
+        "sync",
+        "verdict"
+      ],
+      "release": "0.2.0",
+      "instead": "nothing replaces them; the workflow plugin has no flows, phases, gates, land checks, runs or mods"
+    }
+  ],
   "version": "0.2.0",
   "description": "Workflows written as records at /workflows/<name>, each a list of steps with the brief an agent gets, and changes that move through them. Use it to start a change on a task, to get the brief for a change's step, to move a change to its next step, or to list open changes and workflows.",
   "metadata": {
