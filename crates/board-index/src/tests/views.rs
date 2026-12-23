@@ -89,7 +89,7 @@ fn view(kept: &[bool]) -> View {
         let entries = entries(&source);
         if kept {
             let rows = entries.iter().map(|entry| (entry, None));
-            writer.put_decision(&key, rows).unwrap();
+            writer.put_decision(&key, Place::WorkingTree, rows).unwrap();
             writer.reach(&source, Some(&key), None).unwrap();
         } else {
             writer.reach(&source, None, None).unwrap();

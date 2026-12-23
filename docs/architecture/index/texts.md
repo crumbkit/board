@@ -36,13 +36,17 @@ deletes a body's trigrams leaves them in place beside a mark that they are
 deleted, and a body has no size cap, so their pages stay in use until FTS5
 merges the two. A prune counts the bytes of the bodies it deletes. Once the
 bytes deleted since the last merge reach a tenth of the index file, the
-prune merges `bodies_fts` into one segment, which drops them and frees
-their pages. The merge rewrites the whole table: on copies of a board of
-61,000 bodies, 74 MB of them, it took 1.3 to 3.5 s, while the prune holds
-the index's write lock. A prune that deletes fewer bytes skips it. Each
-deleted byte leaves about two bytes of trigrams, so they stay under a fifth
-of the file. A bounded `merge` frees almost none of the pages, and the
-`secure-delete` option took 578 s to delete a third of those bodies.
+prune merges `bodies_fts` towards one segment, which drops them and frees
+their pages. A whole merge rewrites the table: on copies of a board of
+61,000 bodies, 74 MB of them, `optimize` took 1.3 to 3.5 s. So the prune's
+merge step runs FTS5's `merge` with a negative page count, which merges
+every level as `optimize` does but writes at most that many pages, and the
+step repeats in later refreshes until nothing is left to merge. A prune
+that deletes fewer bytes skips it. Each deleted byte leaves about two bytes
+of trigrams, so they stay under a fifth of the file. A `merge` with a
+positive count merges only segments of one level and freed almost none of
+the pages, and the `secure-delete` option took 578 s to delete a third of
+those bodies.
 
 `board search` scans every entry but looks a text up only for a Markdown
 file or an untyped JSON file, and a body only for a record. Before it looks

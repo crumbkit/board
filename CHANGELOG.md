@@ -38,6 +38,27 @@
   nothing does. A plugin manifest can list such capabilities in `removed`;
   an entry that names no former name, or a capability the plugin offers, is
   `board::plugin::bad_manifest`.
+- The `board-handoff` mod, at 0.1.10, no longer tells a session to hand off
+  for its context when the session's id names a file in
+  `board-handoff/compacts/` under the account's Claude config directory.
+  Such a session, one that runs through compaction, is still told to hand
+  off for the account's seven-day usage. `/handoff-compacts` writes the file
+  for the session it runs in.
+- Board deletes a mount's or the working tree's old decision when it keeps
+  a new one. Each mount move and each upgrade used to leave the old set of
+  decided rows in the index until a prune, and one mount of the owner's
+  board had 16 of them. A run that keeps a new set now deletes every older
+  set for the same mount or working tree except the one written just
+  before, in the same transaction. Two are kept because `--checkout` runs
+  and plain runs read a mount at different commits, and an old and a new
+  build alternate during an upgrade. Agents' SQL sees a new `sets` table.
+- No command runs a whole prune any more. A prune used to run inside
+  whichever writing command found the index doubled in size, and a forced
+  prune of the owner's index took 35 s. Now each writing run takes one
+  limited step of a prune under way, and the next writing run carries on
+  from where it stopped. On a copy of the owner's index a step took a
+  median of 148 ms. The index format is 42, so each board builds its index
+  again once, and the first command after the upgrade is slow.
 - The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
   decision only on a board that mounts its repository. The session's board
   takes it when it mounts the repository. Otherwise the mod reads the boards
@@ -73,6 +94,16 @@
   manifest before the upgrade. 0.3.8 accepted such a manifest but kept the
   old answer from the index. The index format is 40, so each board builds
   its index again once.
+- `board check` and `board put` accept a plugin manifest that leaves `run`
+  out only when its `name` is one of the plugins built into that Board.
+  Every other manifest with no `run` gets `board::plugin::bad_manifest`, as
+  in 0.3.7: `check` reports it degraded, and `put` warns or, when its puts
+  are strict, refuses it. So does one that ships a type under a former name,
+  which only a built-in plugin may do.
+  The message says to name the program Board starts for the plugin in
+  `run`.
+  The index format is 43, so each board builds its index again once, and an
+  index of format 40 or 42 no longer calls such a manifest valid.
 
 ## 0.3.8 (2026-12-22)
 

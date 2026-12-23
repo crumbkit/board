@@ -1124,3 +1124,56 @@ fn with_personal_naming_no_board_the_refusal_does_not_say_to_add_personal() {
     let hint = json(&listed)["recovery"]["text"].to_string();
     assert!(hint.contains("config.json"), "{hint}");
 }
+
+/// Each shipped `plugins/<name>/plugin.json` of this repository, by its
+/// path in a board.
+fn shipped_manifests() -> Vec<(String, String)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    let mut manifests: Vec<(String, String)> = (std::fs::read_dir(folder).unwrap())
+        .map(|entry| entry.unwrap().path().join("plugin.json"))
+        .filter(|path| path.is_file())
+        .map(|path| {
+            let name = path.parent().unwrap().file_name().unwrap();
+            let at = format!("plugins/{}/plugin.json", name.to_str().unwrap());
+            (at, std::fs::read_to_string(path).unwrap())
+        })
+        .collect();
+    manifests.sort();
+    manifests
+}
+
+#[test]
+fn check_and_put_admit_every_shipped_plugin_manifest_with_the_plugins_built_in() {
+    let manifests = shipped_manifests();
+    assert!(manifests.len() > 5, "{manifests:?}");
+    let held = board();
+    for (at, bytes) in &manifests {
+        held.write(at, Item::File(bytes));
+    }
+    let arguments = ["--json", "check", "--healthy", "--all"];
+    let (checked, _) = built_in(held.workdir(), None, &arguments);
+    let report = json(&checked);
+    for (at, _) in &manifests {
+        let entry = (report["data"].as_array().unwrap().iter())
+            .find(|entry| entry["path"] == at.as_str())
+            .unwrap_or_else(|| panic!("{at} is not checked: {report}"));
+        assert_eq!(entry["code"], Value::Null, "{entry}");
+    }
+    let written = committing();
+    for (at, bytes) in &manifests {
+        let logical = format!("/{}", at.trim_end_matches(".json"));
+        let arguments = ["--json", "put", &logical];
+        let (output, _) = cached_with(
+            written.workdir(),
+            None,
+            None,
+            PATH,
+            &[],
+            &arguments,
+            bytes.as_bytes(),
+        );
+        assert_eq!(output.code, 0, "{at}: {}", text(&output.stdout));
+        let warned = text(&output.stderr);
+        assert!(!warned.contains("bad_manifest"), "{at}: {warned}");
+    }
+}

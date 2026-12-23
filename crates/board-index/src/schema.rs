@@ -3,7 +3,7 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 40;
+pub const INDEX_VERSION: u32 = 43;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A blob's
@@ -219,6 +219,16 @@ CREATE TABLE resolutions (
     reached TEXT NOT NULL,
     UNIQUE (key, path)
 );
+-- Which place each kept decision's rows describe: `place` is `worktree` for
+-- the working tree's slot, or a mounted source's route, and `written` counts
+-- up within the place, so a run that keeps a new set deletes all but the two
+-- newest (docs/architecture/performance/warm/decisions.md).
+CREATE TABLE sets (
+    key TEXT PRIMARY KEY,
+    place TEXT NOT NULL,
+    written INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX sets_place ON sets (place, written);
 -- The findings each plugin's check last returned, for `board check` alone
 -- (docs/plugins.md, Checks): `version` is the plugin's, `digest` a digest
 -- of the plugin's code, the Board build, `HEAD`, and the path and blob of
@@ -251,41 +261,187 @@ CREATE TEMP TABLE IF NOT EXISTS probed (stamp TEXT PRIMARY KEY) WITHOUT ROWID;
 DELETE FROM temp.probed;
 ";
 
-/// Deletes the facts nothing current reaches: each tree beneath a source's
-/// root, each object those trees hold, and each working-tree blob. A
-/// validation and its references go unless both blobs are reached, a
-/// decision with its references or a slot unless this run reached its key,
-/// and a probe unless this run used it. [`PRUNE_POINTERS`] prunes pointer
-/// lists.
-pub(crate) const PRUNE: [&str; 12] = [
-    "DELETE FROM main.trees WHERE tree NOT IN temp.kept",
-    "DELETE FROM main.blobs WHERE blob NOT IN temp.kept",
-    "DELETE FROM main.links WHERE blob NOT IN temp.kept",
-    "DELETE FROM main.bodies WHERE blob NOT IN temp.kept",
-    "DELETE FROM main.texts WHERE blob NOT IN temp.kept",
-    "DELETE FROM main.validations
-     WHERE record NOT IN temp.kept OR schema NOT IN temp.kept",
-    "DELETE FROM main.refs WHERE record NOT IN temp.kept OR schema NOT IN temp.kept",
-    "DELETE FROM main.decided
-     WHERE key NOT IN (SELECT key FROM temp.reached WHERE key IS NOT NULL)",
-    "DELETE FROM main.resolutions
-     WHERE key NOT IN (SELECT key FROM temp.reached WHERE key IS NOT NULL)",
-    "DELETE FROM main.probes WHERE stamp NOT IN temp.probed",
-    "DELETE FROM main.slots
-     WHERE slot NOT IN (SELECT key FROM temp.reached WHERE key IS NOT NULL)",
-    "DELETE FROM main.inputs
-     WHERE slot NOT IN (SELECT key FROM temp.reached WHERE key IS NOT NULL)",
+/// Fills `temp.walked` with every tree a source reaches, and empties
+/// `temp.kept`, for a step whose [`Group::kept`] then fills `temp.kept`
+/// with the reached objects in its window's range alone. Each step walks
+/// again in its own transaction, so it never deletes a fact that became
+/// reached after an earlier step. Collecting every object the reached trees
+/// hold took about 250 ms on a board of 650,000 tree rows; a range costs
+/// one pass over the reached trees' rows with nothing to store for most of
+/// them.
+pub(crate) const WALKED: &str = "
+CREATE TEMP TABLE IF NOT EXISTS kept (object TEXT PRIMARY KEY) WITHOUT ROWID;
+DELETE FROM temp.kept;
+CREATE TEMP TABLE IF NOT EXISTS walked (tree TEXT PRIMARY KEY) WITHOUT ROWID;
+DELETE FROM temp.walked;
+WITH RECURSIVE reached (tree) AS (
+    SELECT tree FROM main.sources WHERE tree IS NOT NULL
+    UNION
+    SELECT t.object FROM main.trees AS t JOIN reached ON t.tree = reached.tree
+    WHERE t.mode = 16384
+)
+INSERT INTO temp.walked SELECT tree FROM reached;
+";
+
+/// Keeps the reached trees from `?1` to `?2`. A root tree is held by no
+/// other tree, so the walk itself names it.
+pub(crate) const KEPT_TREES: &str =
+    "INSERT OR IGNORE INTO temp.kept SELECT tree FROM temp.walked WHERE tree BETWEEN ?1 AND ?2";
+
+/// Keeps the reached trees, the objects they hold and the working-tree
+/// blobs from `?1` to `?2`: what the whole of `KEPT` keeps in that range.
+pub(crate) const KEPT_OBJECTS: &[&str] = &[
+    KEPT_TREES,
+    "INSERT OR IGNORE INTO temp.kept SELECT t.object
+     FROM temp.walked AS w CROSS JOIN main.trees AS t ON t.tree = w.tree
+     WHERE t.object BETWEEN ?1 AND ?2",
+    "INSERT OR IGNORE INTO temp.kept SELECT blob FROM main.worktree WHERE blob BETWEEN ?1 AND ?2",
 ];
 
-/// Deletes each pointer list this run neither reached nor read as the
-/// working tree's, whose key is `?1`.
-pub(crate) const PRUNE_POINTERS: &str = "DELETE FROM main.pointers
-     WHERE scan NOT IN (SELECT scan FROM temp.reached WHERE scan IS NOT NULL)
-     AND scan IS NOT ?1";
+/// [`KEPT_OBJECTS`], and the schemas the rows of `table` from record `?1`
+/// to `?2` name, which lie outside that range.
+macro_rules! kept_with_schemas {
+    ($table:literal) => {
+        [
+            KEPT_TREES,
+            concat!(
+                "INSERT OR IGNORE INTO temp.kept SELECT t.object
+                 FROM temp.walked AS w CROSS JOIN main.trees AS t ON t.tree = w.tree
+                 WHERE t.object BETWEEN ?1 AND ?2
+                 OR t.object IN (SELECT schema FROM main.",
+                $table,
+                " WHERE record BETWEEN ?1 AND ?2)"
+            ),
+            concat!(
+                "INSERT OR IGNORE INTO temp.kept SELECT blob FROM main.worktree
+                 WHERE blob BETWEEN ?1 AND ?2
+                 OR blob IN (SELECT schema FROM main.",
+                $table,
+                " WHERE record BETWEEN ?1 AND ?2)"
+            ),
+        ]
+    };
+}
 
-/// The bytes of the bodies [`PRUNE`] is about to delete.
-pub(crate) const UNKEPT_BODY_BYTES: &str =
-    "SELECT coalesce(sum(octet_length(body)), 0) FROM main.bodies WHERE blob NOT IN temp.kept";
+/// One step of a prune: the rows of one table group that nothing current
+/// reaches. Each step reads a window of at most `?2` of its table's rows
+/// after the unit `?1`, in order, and deletes the unreached rows of every
+/// unit from the window's first to its last. A unit's rows are deleted
+/// together, so a reader never finds a tree, a blob's links, a validation's
+/// references or a kept decision in part.
+pub(crate) struct Group {
+    /// The name `state` records for the step.
+    pub name: &'static str,
+    /// What a window's rows are divided by: deleting a row of a kept
+    /// decision, with its two indexes, or a text, with its trigrams, costs
+    /// several times what deleting a tree row does.
+    pub share: i64,
+    /// The first and last units of the window's rows, and how many rows it
+    /// holds.
+    pub window: &'static str,
+    /// Fill `temp.kept` with what the window can touch, after [`WALKED`],
+    /// from the window's first unit `?1` to its last `?2`; empty when its
+    /// deletes do not read `temp.kept`.
+    pub kept: &'static [&'static str],
+    /// Deletes the unreached rows of the units from `?1` to `?2`, in one
+    /// statement for each table. Pointer lists also keep the working tree's
+    /// list, whose key is `?3`.
+    pub deletes: &'static [&'static str],
+}
+
+macro_rules! group {
+    ($name:literal, $table:literal, $unit:literal, kept: $kept:expr, [$($delete:expr),+ $(,)?]) => {
+        group!($name, $table, $unit, share: 1, kept: $kept, [$($delete),+])
+    };
+    ($name:literal, $table:literal, $unit:literal, share: $share:literal, kept: $kept:expr, [$($delete:expr),+ $(,)?]) => {
+        Group {
+            name: $name,
+            share: $share,
+            window: concat!(
+                "SELECT min(unit), max(unit), count(*) FROM (SELECT ", $unit,
+                " AS unit FROM main.", $table, " WHERE ", $unit, " > ?1 ORDER BY ", $unit,
+                " LIMIT ?2)"
+            ),
+            kept: $kept,
+            deletes: &[$($delete),+],
+        }
+    };
+}
+
+/// The fact steps, in order: each tree beneath a source's root, each object
+/// those trees hold, and each working-tree blob are kept. A validation and
+/// its references go unless both blobs are reached, a decision with its
+/// references, set and slot unless this run reached its key, a probe unless
+/// this run used it, and a pointer list unless this run reached it or read
+/// it as the working tree's. A table deleted with another, such as `links`
+/// with `blobs`, has a step of its own for rows the other no longer names.
+pub(crate) const GROUPS: [Group; 14] = [
+    group!("trees", "trees", "tree", kept: &[KEPT_TREES], [
+        "DELETE FROM main.trees WHERE tree BETWEEN ?1 AND ?2 AND tree NOT IN temp.kept",
+    ]),
+    group!("blobs", "blobs", "blob", kept: KEPT_OBJECTS, [
+        "DELETE FROM main.blobs WHERE blob BETWEEN ?1 AND ?2 AND blob NOT IN temp.kept",
+        "DELETE FROM main.links WHERE blob BETWEEN ?1 AND ?2 AND blob NOT IN temp.kept",
+    ]),
+    group!("links", "links", "blob", kept: KEPT_OBJECTS, [
+        "DELETE FROM main.links WHERE blob BETWEEN ?1 AND ?2 AND blob NOT IN temp.kept",
+    ]),
+    group!("bodies", "bodies", "blob", kept: KEPT_OBJECTS, [
+        "DELETE FROM main.bodies WHERE blob BETWEEN ?1 AND ?2 AND blob NOT IN temp.kept",
+    ]),
+    group!("texts", "texts", "blob", share: 2, kept: KEPT_OBJECTS, [
+        "DELETE FROM main.texts WHERE blob BETWEEN ?1 AND ?2 AND blob NOT IN temp.kept",
+    ]),
+    group!("validations", "validations", "record", kept: &kept_with_schemas!("validations"), [
+        "DELETE FROM main.refs
+         WHERE record BETWEEN ?1 AND ?2 AND (record NOT IN temp.kept OR schema NOT IN temp.kept)",
+        "DELETE FROM main.validations
+         WHERE record BETWEEN ?1 AND ?2 AND (record NOT IN temp.kept OR schema NOT IN temp.kept)",
+    ]),
+    group!("refs", "refs", "record", kept: &kept_with_schemas!("refs"), [
+        "DELETE FROM main.refs
+         WHERE record BETWEEN ?1 AND ?2 AND (record NOT IN temp.kept OR schema NOT IN temp.kept)",
+    ]),
+    group!("decided", "decided", "key", share: 4, kept: &[], [
+        concat!("DELETE FROM main.resolutions WHERE key BETWEEN ?1 AND ?2 AND key NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+        concat!("DELETE FROM main.decided WHERE key BETWEEN ?1 AND ?2 AND key NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+        concat!("DELETE FROM main.sets WHERE key BETWEEN ?1 AND ?2 AND key NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+    ]),
+    group!("resolutions", "resolutions", "key", share: 4, kept: &[], [
+        concat!("DELETE FROM main.resolutions WHERE key BETWEEN ?1 AND ?2 AND key NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+    ]),
+    group!("sets", "sets", "key", kept: &[], [
+        concat!("DELETE FROM main.sets WHERE key BETWEEN ?1 AND ?2 AND key NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+    ]),
+    group!("probes", "probes", "stamp", kept: &[], [
+        "DELETE FROM main.probes WHERE stamp BETWEEN ?1 AND ?2 AND stamp NOT IN temp.probed",
+    ]),
+    group!("slots", "slots", "slot", kept: &[], [
+        concat!("DELETE FROM main.inputs WHERE slot BETWEEN ?1 AND ?2 AND slot NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+        concat!("DELETE FROM main.slots WHERE slot BETWEEN ?1 AND ?2 AND slot NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+    ]),
+    group!("inputs", "inputs", "slot", kept: &[], [
+        concat!("DELETE FROM main.inputs WHERE slot BETWEEN ?1 AND ?2 AND slot NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+    ]),
+    group!("pointers", "pointers", "scan", kept: &[], [
+        "DELETE FROM main.pointers WHERE scan BETWEEN ?1 AND ?2
+         AND scan NOT IN (SELECT scan FROM temp.reached WHERE scan IS NOT NULL)
+         AND scan IS NOT ?3",
+    ]),
+];
+
+/// The bytes of the bodies of the blobs from `?1` to `?2` that the bodies
+/// step is about to delete.
+pub(crate) const UNKEPT_BODY_BYTES: &str = "SELECT coalesce(sum(octet_length(body)), 0)
+     FROM main.bodies WHERE blob BETWEEN ?1 AND ?2 AND blob NOT IN temp.kept";
 
 /// Adds `?1` to the bytes of the bodies deleted since `bodies_fts` was last
 /// merged, and returns the new total.
@@ -294,14 +450,17 @@ pub(crate) const UNMERGED: &str = "INSERT INTO main.state (key, value)
      ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + ?1
      RETURNING CAST(value AS INTEGER)";
 
-/// Merges `bodies_fts` into one segment. The trigger that deletes a body's
-/// trigrams writes a delete marker beside them, so their pages stay in use
-/// until a merge drops both; a body has no size cap, so they can be most of
-/// the file. The merge rewrites the whole table, about 3 s on a board of
-/// 61,000 bodies, so a prune runs it only once the bodies deleted since the
-/// last one reach [`MERGE_SHARE`] of the file.
+/// Merges segments of `bodies_fts`, writing at most `?1` pages, towards one
+/// segment: FTS5's merge with a negative count merges every level, as its
+/// `optimize` does, a bounded piece at a time. The trigger that deletes a
+/// body's trigrams writes a delete marker beside them, so their pages stay
+/// in use until a merge drops both; a body has no size cap, so they can be
+/// most of the file. A whole merge rewrites the table, about 3 s on a board
+/// of 61,000 bodies, so a prune merges only once the bodies deleted since
+/// the last merge reach [`MERGE_SHARE`] of the file, and each step merges a
+/// piece.
 pub(crate) const MERGE_BODIES_FTS: &str =
-    "INSERT INTO main.bodies_fts (bodies_fts) VALUES ('optimize')";
+    "INSERT INTO main.bodies_fts (bodies_fts, rank) VALUES ('merge', -?1)";
 
 /// Marks `bodies_fts` merged.
 pub(crate) const MERGED: &str = "UPDATE main.state SET value = 0 WHERE key = 'unmerged_body_bytes'";
@@ -322,7 +481,9 @@ pub(crate) const PRUNES: &str =
     "SELECT CAST(coalesce(max(value), 0) AS INTEGER) FROM main.state WHERE key = 'prunes'";
 
 /// Fills `temp.kept` with every object a source or the working tree
-/// reaches, for [`PRUNE`].
+/// reaches, as one prune did before it ran in steps. Tests compare each
+/// step's range against it.
+#[cfg(test)]
 pub(crate) const KEPT: &str = "
 CREATE TEMP TABLE IF NOT EXISTS kept (object TEXT PRIMARY KEY) WITHOUT ROWID;
 DELETE FROM temp.kept;

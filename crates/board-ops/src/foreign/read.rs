@@ -177,7 +177,8 @@ impl Foreign<'_> {
         let known = self.known.unwrap_or(&fallback);
         let home = self.board.repositories().home();
         let start = Some(self.board.repository().path());
-        let (root, path) = (known.by_uri_from(text, home, start, self.cache)).map_err(
+        let opening = (home, self.board.built_in);
+        let (root, path) = (known.by_uri_from(text, opening, start, self.cache)).map_err(
             |refusal| match refusal.code {
                 RefusalCode::Board(code) => code,
                 RefusalCode::Plugin(_) => Code::UriNotFound,
@@ -191,9 +192,10 @@ impl Foreign<'_> {
 
     /// The board at `root`, opened once.
     fn opened(&mut self, root: &Path) -> Result<&Board, Code> {
-        let home = self.board.repositories().home().map(Path::to_path_buf);
-        let opened = (self.opened.entry(root.to_path_buf()))
-            .or_insert_with(|| Board::open(root, home).map_err(|error| error.code()));
+        let (home, built_in) = (self.board.repositories().home(), self.board.built_in);
+        let opened = (self.opened.entry(root.to_path_buf())).or_insert_with(|| {
+            crate::known::open_built(root, home, built_in).map_err(|e| e.code())
+        });
         opened.as_ref().map_err(|code| *code)
     }
 

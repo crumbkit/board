@@ -238,7 +238,7 @@ impl Board {
                 work: &mut work,
                 board: self,
             },
-            (self.build, need.reads_kept()),
+            (&self.decision_build(), need.reads_kept()),
             scope,
         )?;
         if let Some(scan) = mounts.listed {
@@ -302,7 +302,7 @@ impl Board {
         record(&mounts, writer, self.repository())?;
         // Every source is now stored, so a prune keeps what this run reached.
         if writer.wrote()? {
-            work.pruned = writer.prune_if_doubled()?;
+            work.pruned = writer.prune_step()?;
         }
         release((listings, facts, kept));
         work.decided = decided.decided;
@@ -346,7 +346,7 @@ impl Board {
                 fields.field(&[u8::from(*submodule)]);
             }
         };
-        mounts.worktree_key(self.build, self.repository(), fields)
+        mounts.worktree_key(&self.decision_build(), self.repository(), fields)
     }
 
     /// Decides the working tree, and keeps its rows in the slot when they
@@ -603,7 +603,8 @@ impl Board {
             (Some(key), _) if mounted.kept => Some(key),
             (Some(_), Some(key)) => {
                 let details = decided.checked[checked..].iter().map(crate::check::to_kept);
-                writer.put_decision(key, rows.iter().zip(details))?;
+                let place = board_index::Place::Mount(&mounted.route);
+                writer.put_decision(key, place, rows.iter().zip(details))?;
                 let references = decided.references[first_reference..].iter();
                 let each = references.map(|referenced| (&referenced.path[..], &referenced.reached));
                 writer.put_references(key, &decide::board(mounted), each)?;
@@ -720,7 +721,7 @@ impl Cache for Indexing<'_> {
     ) -> Result<Facts, RefreshError> {
         // Each walk asks for its facts once.
         self.work.walked += 1;
-        let mut kept = Kept::default();
+        let mut kept = Kept::new(self.board.built_in_names().to_vec());
         let types = self.board.types_listed(repository, source, entries);
         let mut facts = facts(
             self.writer,

@@ -28,7 +28,9 @@ fn kept_with(column: &str, value: &str) -> Result<Vec<KeptRow>, (Code, String)> 
     let open = || Index::open(Some(cache.path()), Path::new(ROOT)).unwrap();
     let writer = open().write().unwrap();
     let entry = row("tasks/a", Some(Code::RefDangling));
-    writer.put_decision(&key, [(&entry, None)]).unwrap();
+    writer
+        .put_decision(&key, Place::WorkingTree, [(&entry, None)])
+        .unwrap();
     writer.decide(Vec::new()).unwrap();
     let file = Connection::open(location(cache.path(), Path::new(ROOT))).unwrap();
     let sql = format!("UPDATE decided SET {column} = ?1");
@@ -79,7 +81,11 @@ fn kept_rows_come_back_by_path_with_their_detail() {
     let key = board_model::Digest::of(b"key");
     let (b, a) = (row("b", None), row("a", Some(Code::JsonParse)));
     writer
-        .put_decision(&key, [(&b, None), (&a, Some("{}".to_owned()))])
+        .put_decision(
+            &key,
+            Place::WorkingTree,
+            [(&b, None), (&a, Some("{}".to_owned()))],
+        )
         .unwrap();
     let rows = writer.decision(&key).unwrap();
     let read: Vec<(&str, Option<Code>, Option<&str>)> = (rows.iter())
@@ -108,7 +114,9 @@ fn a_working_tree_row_keeps_its_change_and_a_mounted_row_reads_as_committed() {
         (worktree, board_model::Change::Uncommitted),
         (mounted, board_model::Change::Committed),
     ] {
-        writer.put_decision(&key, [(&entry, None)]).unwrap();
+        writer
+            .put_decision(&key, Place::WorkingTree, [(&entry, None)])
+            .unwrap();
         assert_eq!(
             writer.decision(&key).unwrap()[0].change,
             change,

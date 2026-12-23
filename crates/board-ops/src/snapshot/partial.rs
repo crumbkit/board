@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use board_index::{IndexError, Input, Slot, Writer};
+use board_index::{IndexError, Input, Place, Slot, Writer};
 use board_model::{Change, Digest, FieldHasher, LogicalPath, ObjectId, Source};
 use board_tree::reads::{ANY, changed};
 use board_tree::{Crossing, Entry, Listings, Status, TreeRow};
@@ -227,7 +227,7 @@ impl Board {
         };
         let root = self.repository().path().as_os_str().as_encoded_bytes();
         let mut bytes = b"slot\0".to_vec();
-        bytes.extend_from_slice(self.build.as_bytes());
+        bytes.extend_from_slice(self.decision_build().as_bytes());
         bytes.push(0);
         bytes.extend_from_slice(root);
         let slot = Digest::of(&bytes);
@@ -390,7 +390,8 @@ impl Board {
         let slot = &slotted.slot;
         writer.forget(slot, gone)?;
         let details = decided.checked.iter().map(crate::check::to_kept);
-        writer.put_decision(slot, decided.resolved.iter().zip(details))?;
+        let place = Place::WorkingTree;
+        writer.put_decision(slot, place, decided.resolved.iter().zip(details))?;
         let references = decided.references.iter();
         let each = references.map(|referenced| (&referenced.path[..], &referenced.reached));
         writer.put_references(slot, &slotted.board, each)?;

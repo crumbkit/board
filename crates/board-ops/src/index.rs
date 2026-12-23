@@ -70,6 +70,9 @@ pub(crate) struct Kept {
     /// Only a schema with no code is asked for, so it always compiles.
     schemas: HashMap<ObjectId, Option<Schema>>,
     compiled: usize,
+    /// The names of the plugins built into the Board refreshing, whose
+    /// manifests may leave `run` out, which [`facts`] admits.
+    built_in: Vec<String>,
 }
 
 impl std::fmt::Debug for Kept {
@@ -147,7 +150,7 @@ impl Board {
     pub(crate) fn refresh(&self, writer: &Writer) -> Result<Refresh, RefreshError> {
         let _timed = self.timed("index.refresh");
         let mut work = Refreshed::default();
-        let mut kept = Kept::default();
+        let mut kept = Kept::new(self.built_in_names().to_vec());
         let (entries, listings) = self.walk(writer, &mut work, &mut kept)?;
         let timed = self.timed("index.refresh.facts");
         let source = &Source::WorkingTree;
@@ -357,15 +360,24 @@ fn parse(blob: ObjectId, reading: Reading, bytes: Option<&[u8]>) -> Parsed {
     }
 }
 
-/// Judges `classified` by its bytes alone, and says whether that compiled
-/// a schema, whether or not it compiled.
+/// Judges `classified` by its bytes alone, as a Board with no plugin built
+/// in does, so the index holds the same fact for every Board, and says
+/// whether that compiled a schema, whether or not it compiled.
 fn judged(classified: &Classified) -> (Result<Option<Schema>, Fault>, bool) {
-    let judged = judge(classified);
+    let judged = judge(classified, &[]);
     let compiled = matches!(judged, Ok(Some(_)) | Err(Fault::Schema(_)));
     (judged, compiled)
 }
 
 impl Kept {
+    /// Nothing learnt yet, by a Board with the plugins named `built_in`.
+    pub(crate) fn new(built_in: Vec<String>) -> Self {
+        Self {
+            built_in,
+            ..Self::default()
+        }
+    }
+
     /// Keeps what `parsed` says: its fact from the index when that holds
     /// the blob in its role, else judged and stored now. A record's value is
     /// kept either way, so validating it does not read the file again.
@@ -533,6 +545,7 @@ pub(crate) fn facts(
         };
         facts.insert(entry.path.clone(), indexed(blob, key.1, fact));
     }
+    built_in::admit(&mut facts, kept, reader, source);
     Ok(facts)
 }
 
@@ -766,5 +779,6 @@ impl RefreshError {
     }
 }
 
+mod built_in;
 #[cfg(test)]
 mod tests;
