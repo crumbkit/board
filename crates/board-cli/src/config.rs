@@ -119,7 +119,8 @@ impl Context {
     ) -> Result<(Board, Option<Prefix>), Box<Refusal>> {
         let (home, cache) = (self.home.as_deref(), self.cache.as_deref());
         let known = || self.known();
-        let (mut board, prefix) = board_ops::open_at(start, home, cache, known, at, through)?;
+        let (mut board, prefix) =
+            board_ops::open_at(start, home, cache, known, at, through, self.built_in)?;
         board.built_by(crate::version::DECIDER);
         Ok((board, prefix))
     }

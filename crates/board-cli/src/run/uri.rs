@@ -51,7 +51,8 @@ pub(super) fn chosen(cli: &mut Cli, context: &Context) -> Result<Option<PathBuf>
             None => known.insert(context.known()?),
         };
         let (home, cache) = (context.home.as_deref(), context.cache.as_deref());
-        let (root, path) = known.by_uri_from(&given.0, home, Some(&context.start), cache)?;
+        let opening = (home, context.built_in);
+        let (root, path) = known.by_uri_from(&given.0, opening, Some(&context.start), cache)?;
         if let Some((first, named)) = &chosen
             && *first != root
         {

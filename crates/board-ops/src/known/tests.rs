@@ -10,6 +10,7 @@ use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::BuiltIn;
 use crate::tests::board;
 
 /// A repository with a commit and a `docs` directory, to mount.
@@ -64,7 +65,7 @@ fn known(xdg: &Scenario) -> Result<KnownBoards, Box<Refusal>> {
 /// Opens the board for `start` with `xdg`'s known boards and `cache`, and
 /// gives the logical path it starts at, or the refusal.
 fn opened(start: &Path, xdg: &Scenario, cache: Option<&Path>) -> Result<String, Box<Refusal>> {
-    let (_, prefix) = open(start, None, cache, || known(xdg))?;
+    let (_, prefix) = open(start, None, cache, || known(xdg), BuiltIn::default())?;
     Ok(match prefix {
         Some(Ok(path)) => path.to_string(),
         other => format!("{other:?}"),
@@ -179,9 +180,13 @@ fn a_known_boards_file_that_is_not_a_list_is_refused_and_a_list_is_admitted() {
 fn outside_a_repository_the_known_boards_are_not_read_and_inside_one_they_are() {
     let library = library();
     let outside = tempfile::tempdir().unwrap();
-    let unread = open(outside.path(), None, None, || {
-        panic!("read the known boards")
-    });
+    let unread = open(
+        outside.path(),
+        None,
+        None,
+        || panic!("read the known boards"),
+        BuiltIn::default(),
+    );
     let lost = *unread.unwrap_err();
     assert_eq!(lost.code.as_str(), "board::config::not_found");
     assert!(lost.hint.unwrap().starts_with("run `git init` first"));
@@ -496,7 +501,7 @@ fn a_clone_one_board_mounts_runs_there_though_another_has_its_repo_record() {
     let recorded = recording("example-org/lib", "repos/lib.json");
     let both = listing(&[&recorded, &mounted]);
     let docs = library.workdir().join("docs");
-    let (_, prefix) = open(&docs, None, None, || known(&both)).unwrap();
+    let (_, prefix) = open(&docs, None, None, || known(&both), BuiltIn::default()).unwrap();
     assert_eq!(prefix.unwrap().unwrap().as_str(), "/repos/lib/docs");
 }
 
@@ -566,7 +571,14 @@ fn a_mount_of_the_directorys_own_repository_wins_over_another_boards_mount_of_a_
         Item::File(&mount_of(&other.path(), second)),
     );
     let docs = library.workdir().join("docs");
-    let (board, prefix) = open(&docs, None, None, || known(&listing(&[&cloned, &own]))).unwrap();
+    let (board, prefix) = open(
+        &docs,
+        None,
+        None,
+        || known(&listing(&[&cloned, &own])),
+        BuiltIn::default(),
+    )
+    .unwrap();
     assert_eq!(prefix.unwrap().unwrap().as_str(), "/repos/lib/docs");
     assert_eq!(
         board.repository().path(),
@@ -586,8 +598,14 @@ fn two_boards_mounting_clones_of_one_origin_open_the_one_whose_commit_the_clone_
     a.write("repos/lib.json", Item::File(&mount_of(&one.path(), first)));
     b.write("repos/lib.json", Item::File(&mount_of(&two.path(), second)));
     let (holding, _) = committed(url, &[("y.json", "2")]);
-    let (board, prefix) =
-        open(holding.workdir(), None, None, || known(&listing(&[&a, &b]))).unwrap();
+    let (board, prefix) = open(
+        holding.workdir(),
+        None,
+        None,
+        || known(&listing(&[&a, &b])),
+        BuiltIn::default(),
+    )
+    .unwrap();
     assert_eq!(prefix.unwrap().unwrap().as_str(), "/repos/lib");
     assert_eq!(
         board.repository().path(),
@@ -629,7 +647,14 @@ fn a_checkout_one_board_mounts_beneath_a_done_change_runs_as_the_board_with_a_st
         Item::File(&mount_of(&library.path(), commit)),
     );
     let both = listing(&[&b, &a]);
-    let (board, prefix) = open(library.workdir(), None, None, || known(&both)).unwrap();
+    let (board, prefix) = open(
+        library.workdir(),
+        None,
+        None,
+        || known(&both),
+        BuiltIn::default(),
+    )
+    .unwrap();
     assert_eq!(prefix.unwrap().unwrap().as_str(), "/repos/lib");
     assert_eq!(
         board.repository().path(),
@@ -652,7 +677,7 @@ fn originated(url: &str) -> Scenario {
 /// The board a URI names among `xdg`'s known boards, and the record's path,
 /// or the refusal.
 fn by_uri(uri: &str, xdg: &Scenario) -> Result<(PathBuf, String), Box<Refusal>> {
-    let (root, path) = known(xdg)?.by_uri_from(uri, None, None, None)?;
+    let (root, path) = known(xdg)?.by_uri_from(uri, (None, BuiltIn::default()), None, None)?;
     Ok((root, path.to_string()))
 }
 
@@ -818,7 +843,15 @@ fn through(
     at: MountsAt,
     board: Option<&Path>,
 ) -> Result<(PathBuf, String), Box<Refusal>> {
-    let (opened, prefix) = open_at(start, None, None, || known(xdg), at, board)?;
+    let (opened, prefix) = open_at(
+        start,
+        None,
+        None,
+        || known(xdg),
+        at,
+        board,
+        BuiltIn::default(),
+    )?;
     let prefix = match prefix {
         Some(Ok(path)) => path.to_string(),
         other => format!("{other:?}"),
@@ -966,7 +999,15 @@ fn linked_board(repository: &Scenario) -> PathBuf {
 /// `start` and enable plans.
 fn plans_enabled_elsewhere(xdg: &Scenario, opened: &Path, start: &Path) -> Vec<PathBuf> {
     let plans: PluginName = "plans".parse().unwrap();
-    enabling(&known(xdg).unwrap(), opened, start, &plans, None, None)
+    enabling(
+        &known(xdg).unwrap(),
+        opened,
+        start,
+        &plans,
+        None,
+        None,
+        BuiltIn::default(),
+    )
 }
 
 #[test]
@@ -975,7 +1016,14 @@ fn the_known_board_that_mounts_a_linked_worktree_of_a_boards_own_tree_and_enable
     let own = board();
     let linked = linked_board(&own);
     let mounts = enabling_plans(&own);
-    let (opened, _) = open(&linked, None, None, || known(&listing(&[&mounts]))).unwrap();
+    let (opened, _) = open(
+        &linked,
+        None,
+        None,
+        || known(&listing(&[&mounts])),
+        BuiltIn::default(),
+    )
+    .unwrap();
     let opened = opened.repository().path().to_path_buf();
     assert_eq!(opened, linked);
     let xdg = listing(&[&mounts]);

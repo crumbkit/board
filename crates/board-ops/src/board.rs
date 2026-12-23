@@ -1,6 +1,6 @@
 //! Finding and opening a board (docs/architecture.md, Boards and entries).
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -152,6 +152,9 @@ pub struct Board {
     pub(crate) trace: RefCell<Trace>,
     pub(crate) asker: Asker,
     pub(crate) built_in: BuiltIn,
+    /// The names of the plugins in `built_in`, read from their manifests
+    /// once: see [`Board::built_in_names`].
+    pub(crate) built_in_names: OnceCell<Vec<String>>,
     /// What built the code that decides, which keys the decisions the index
     /// keeps.
     pub(crate) build: &'static str,
@@ -280,6 +283,7 @@ impl Board {
             trace: RefCell::default(),
             asker: Asker::default(),
             built_in: BuiltIn::default(),
+            built_in_names: OnceCell::new(),
             build: "",
             running: crate::version::declared(),
             started: None,
@@ -495,6 +499,29 @@ impl Board {
     /// version, so the index keeps no decision across builds.
     pub fn built_by(&mut self, build: &'static str) {
         self.build = build;
+    }
+
+    /// What a decision the index keeps depends on beyond the tree: the
+    /// build that decided it and the plugins built into it, whose manifests
+    /// alone may leave `run` out. Empty when the build is unnamed, which
+    /// keeps no decision.
+    pub(crate) fn decision_build(&self) -> String {
+        if self.build.is_empty() {
+            return String::new();
+        }
+        let mut decider = self.build.to_owned();
+        for name in self.built_in_names() {
+            decider.push('\0');
+            decider.push_str(name);
+        }
+        decider
+    }
+
+    /// The name of each plugin built into this Board. Each name comes from
+    /// parsing the plugin's manifest, so this parses them on the first call
+    /// only.
+    pub(crate) fn built_in_names(&self) -> &[String] {
+        self.built_in_names.get_or_init(|| self.built_in.names())
     }
 }
 

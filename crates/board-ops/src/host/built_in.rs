@@ -1,5 +1,6 @@
 //! The plugins built into a Board, and how a board takes them.
 
+use std::cell::OnceCell;
 use std::fmt;
 
 use super::Plugin;
@@ -18,9 +19,19 @@ impl fmt::Debug for BuiltIn {
     }
 }
 
+impl BuiltIn {
+    /// The name of each plugin built in.
+    pub(crate) fn names(&self) -> Vec<String> {
+        (self.0.iter())
+            .map(|plugin| plugin.manifest().name.to_string())
+            .collect()
+    }
+}
+
 impl Board {
     /// Builds `plugins` into this board's calls, ahead of installed ones.
-    pub const fn build_in(&mut self, plugins: &'static [&'static dyn Plugin]) {
+    pub fn build_in(&mut self, plugins: &'static [&'static dyn Plugin]) {
         self.built_in = BuiltIn(plugins);
+        self.built_in_names = OnceCell::new();
     }
 }

@@ -9,6 +9,7 @@ use crate::{Board, CheckReport, OpenError};
 
 mod complete;
 mod frontmatter;
+mod manifests;
 mod markdown;
 mod renamed;
 mod repos;

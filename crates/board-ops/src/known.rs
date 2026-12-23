@@ -15,7 +15,7 @@ use board_tree::{Checkout, Matched, Place, lexical};
 use crate::checkout::Refused;
 use serde::{Deserialize, Serialize};
 
-use crate::{Board, OpenError};
+use crate::{Board, BuiltIn, OpenError};
 
 mod personal;
 mod uri;
@@ -194,8 +194,9 @@ pub fn open(
     home: Option<&Path>,
     cache: Option<&Path>,
     known: impl FnOnce() -> Result<KnownBoards, Box<Refusal>>,
+    built_in: BuiltIn,
 ) -> Result<(Board, Option<Prefix>), Box<Refusal>> {
-    open_at(start, home, cache, known, MountsAt::Pins, None)
+    open_at(start, home, cache, known, MountsAt::Pins, None, built_in)
 }
 
 /// [`open`], reading the mount holding `start` at `at`, through the board
@@ -217,6 +218,8 @@ pub fn open(
 ///
 /// The board's puts read the index kept under `cache`, as its queries do,
 /// when a put must find the records that need a plugin's older schemas.
+/// Every board it opens has the plugins `built_in` built in, so the index
+/// it refreshes judges their manifests as the board's own runs do.
 pub fn open_at(
     start: &Path,
     home: Option<&Path>,
@@ -224,8 +227,10 @@ pub fn open_at(
     known: impl FnOnce() -> Result<KnownBoards, Box<Refusal>>,
     at: MountsAt,
     through: Option<&Path>,
+    built_in: BuiltIn,
 ) -> Result<(Board, Option<Prefix>), Box<Refusal>> {
-    let (mut board, prefix) = opened_at(start, home, cache, known, at, through)?;
+    let opening = (home, built_in);
+    let (mut board, prefix) = opened_at(start, opening, cache, known, at, through)?;
     board.index_in(cache.map(Path::to_path_buf));
     Ok((board, prefix))
 }
@@ -233,7 +238,7 @@ pub fn open_at(
 /// [`open_at`], before the board learns its cache.
 fn opened_at(
     start: &Path,
-    home: Option<&Path>,
+    (home, built_in): (Option<&Path>, BuiltIn),
     cache: Option<&Path>,
     known: impl FnOnce() -> Result<KnownBoards, Box<Refusal>>,
     at: MountsAt,
@@ -245,7 +250,7 @@ fn opened_at(
         (through.map(|given| root_of(given, home).map(|root| (root, given)))).transpose()?;
     // `lost` is the refusal when no board holds `start`; `None` means a
     // board's own tree holds it.
-    let lost = match Board::open(start, home.map(Path::to_path_buf)) {
+    let lost = match open_built(start, home, built_in) {
         Ok(board)
             if !checkout
                 && (chosen.as_ref()).is_none_or(|(root, _)| root == board.repository().path()) =>
@@ -263,11 +268,15 @@ fn opened_at(
         }
     };
     let found = if let Some((root, given)) = chosen {
-        find(&[root], None, start, home, cache)?.map_err(|_| not_through(start, given))
+        let opening = (home, built_in);
+        find(&[root], None, start, opening, cache)?.map_err(|_| not_through(start, given))
     } else {
         let known = known()?;
         let file = known.file.as_deref();
-        match (find(&known.boards(), file, start, home, cache)?, lost) {
+        match (
+            find(&known.boards(), file, start, (home, built_in), cache)?,
+            lost,
+        ) {
             (Ok(found), _) => Ok(found),
             (Err(_), None) => return Err(Refused::OwnTree(start).refusal()),
             (Err(skipped), Some(lost)) => {
@@ -307,6 +316,7 @@ pub fn enabling(
     plugin: &PluginName,
     home: Option<&Path>,
     cache: Option<&Path>,
+    built_in: BuiltIn,
 ) -> Vec<PathBuf> {
     if board_tree::repository_root(start).is_none() {
         return Vec::new();
@@ -315,7 +325,7 @@ pub fn enabling(
     // board never counts.
     let mut seen = HashSet::from([opened.to_path_buf()]);
     let enables = |root: &PathBuf, seen: &mut HashSet<PathBuf>| {
-        let Ok(board) = Board::open(root, home.map(Path::to_path_buf)) else {
+        let Ok(board) = open_built(root, home, built_in) else {
             return false;
         };
         if !seen.insert(board.repository().path().to_path_buf())
@@ -335,6 +345,18 @@ pub fn enabling(
     (known.boards().into_iter())
         .filter(|root| enables(root, &mut seen))
         .collect()
+}
+
+/// The board holding `root`, with the plugins `built_in` built in, so a
+/// refresh of its index judges their manifests as its own runs do.
+pub(crate) fn open_built(
+    root: &Path,
+    home: Option<&Path>,
+    built_in: BuiltIn,
+) -> Result<Board, OpenError> {
+    let mut board = Board::open(root, home.map(Path::to_path_buf))?;
+    board.build_in(built_in.0);
+    Ok(board)
 }
 
 /// The root of the board at `root`, as an opened board names it, or the
@@ -469,14 +491,14 @@ fn find(
     roots: &[PathBuf],
     file: Option<&Path>,
     start: &Path,
-    home: Option<&Path>,
+    (home, built_in): (Option<&Path>, BuiltIn),
     cache: Option<&Path>,
 ) -> Result<Found, Box<Refusal>> {
     let shown = shown(file);
     let (mut seen, mut skipped, mut matches) = (HashSet::new(), vec![], vec![]);
     let mut unopenable = None;
     for root in roots {
-        let board = match Board::open(root, home.map(Path::to_path_buf)) {
+        let board = match open_built(root, home, built_in) {
             Ok(board) => board,
             // A listed directory that is no board any more is passed over.
             Err(OpenError::NotFound { .. } | OpenError::NoRepository { .. }) => {

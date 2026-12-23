@@ -10,6 +10,19 @@
 - `board read`, `board cat` and `board show` are refused with "did you mean
   `get`?", as are `list` (`ls`), `write` (`put`), `delete` and `remove`
   (`rm`). They are not aliases and still run nothing.
+
+## 0.3.9 (2026-12-23)
+
+- The index format changes from 39 to 43, so each board builds its index
+  again once, on the first command after the upgrade, and that command is
+  slow. The repository and its records do not change. Upgrades to 0.3.9
+  from 0.3.7 and from 0.3.8 were checked: on a board whose index each of
+  those releases wrote, 0.3.9 built a format-43 index, removed the old one,
+  read the notes and tasks the older release wrote, wrote a new note, and
+  `board check` reported nothing degraded.
+- A journey's `see:` line now matches a page name that holds a colon or
+  an apostrophe. Playwright writes such snapshot entries in single quotes,
+  and the check now reads them as plain text.
 - `board foreign add` and `board.foreign` take a mounted repository, such
   as `/repos/<name>`, as a target, so `tasks add --context /repos/<name>`
   writes its task. The ref keeps the blob of the mount's pointer record, so
@@ -34,6 +47,12 @@
   size limit still apply, and `.board/` and paths through a mount are
   refused. A board can refuse `--as-is` with a `refuse` entry for
   `board::put::unchecked`.
+- The `board-handoff` mod, at 0.1.10, no longer tells a session to hand off
+  for its context when the session's id names a file in
+  `board-handoff/compacts/` under the account's Claude config directory.
+  Such a session, one that runs through compaction, is still told to hand
+  off for the account's seven-day usage. `/handoff-compacts` writes the file
+  for the session it runs in.
 - Board deletes a mount's or the working tree's old decision when it keeps
   a new one. Each mount move and each upgrade used to leave the old set of
   decided rows in the index until a prune, and one mount of the owner's
@@ -47,8 +66,7 @@
   prune of the owner's index took 35 s. Now each writing run takes one
   limited step of a prune under way, and the next writing run carries on
   from where it stopped. On a copy of the owner's index a step took a
-  median of 148 ms. The index format is 42, so each board builds its index
-  again once, and the first command after the upgrade is slow.
+  median of 148 ms.
 - The runs mod for Claude Code, `board-runs` 0.1.5, writes a pull request's
   decision only on a board that mounts its repository. The session's board
   takes it when it mounts the repository. Otherwise the mod reads the boards
@@ -82,8 +100,37 @@
 - After an upgrade from 0.3.7 or earlier, `board check` no longer reports a
   plugin manifest that leaves `run` out as degraded when it had judged that
   manifest before the upgrade. 0.3.8 accepted such a manifest but kept the
-  old answer from the index. The index format is 40, so each board builds
-  its index again once.
+  old answer from the index.
+- `board check` and `board put` accept a plugin manifest that leaves `run`
+  out only when its `name` is one of the plugins built into that Board.
+  Every other manifest with no `run` gets `board::plugin::bad_manifest`, as
+  in 0.3.7: `check` reports it degraded, and `put` warns or, when its puts
+  are strict, refuses it. So does one that ships a type under a former name,
+  which only a built-in plugin may do.
+  The message says to name the program Board starts for the plugin in
+  `run`.
+  An index that an earlier build wrote no longer calls such a manifest
+  valid, because each board builds its index again.
+- `board sync` and each command that fetches no longer leave a stale
+  `objects/maintenance.lock` in a clone, which stopped git's automatic
+  maintenance so that loose objects piled up. Board turns off the
+  maintenance that `git fetch` starts, runs it in its own process group
+  after a successful fetch, and waits for it at most 5 seconds. git's check
+  of fetched objects now stops only at branches and remote-tracking refs.
+- A plugin's `board.records(type, under)` reads only the rows under the
+  folder it names, so autosync's lookup of the open tasks under `/tasks` no
+  longer comes near the 5-second limit on a plugin query.
+- `board tasks sync` syncs its notes repositories at the same time and then
+  moves each mount in turn, and it does not fetch a clone again when that
+  clone was fetched under 30 seconds ago and has nothing to push. Its output
+  gains `fresh`, the repositories it did not fetch again.
+- `board sync --unless-fetched-within <seconds>` skips the fetch when the
+  clone was fetched less than that ago, the fetch named the remote-tracking
+  commit and nothing is left to do. A sync refused as rewound is refused
+  again inside the window.
+- Starlark plugins gain `board.run_each(program, inputs)`, which runs a
+  declared program once per dict of placeholders, up to 8 at a time, and
+  returns the `(out, error)` pairs in input order.
 
 ## 0.3.8 (2026-12-22)
 
@@ -97,17 +144,6 @@
   out, as the manifest of each plugin built into Board does. One with an
   empty `run` is still degraded, and installing a plugin still refuses a
   manifest with no `run`.
-- `board tasks sync` syncs its notes repositories at the same time and then
-  moves each mount in turn, and it does not fetch a clone again when that
-  clone was fetched under 30 seconds ago and has nothing to push. Its output
-  gains `fresh`, the repositories it did not fetch again.
-- `board sync --unless-fetched-within <seconds>` skips the fetch when the
-  clone was fetched less than that ago, the fetch named the remote-tracking
-  commit and nothing is left to do. A sync refused as rewound is refused
-  again inside the window.
-- Starlark plugins gain `board.run_each(program, inputs)`, which runs a
-  declared program once per dict of placeholders, up to 8 at a time, and
-  returns the `(out, error)` pairs in input order.
 
 ## 0.3.7 (2026-12-22)
 
