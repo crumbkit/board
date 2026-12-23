@@ -1512,3 +1512,18 @@ fn ask_finds_the_question_in_its_words_beside_many_long_ones_about_the_same_proj
     let filed = ask(&board, "Ship it later?", "/projects/a", &SESSION);
     assert_eq!(filed["outcome"], "filed");
 }
+
+/// `board get` answers a record's path typed with `.json`, but a plugin's
+/// `board.get` does not, so plans still stores the record's own path.
+#[test]
+fn ask_stores_a_ref_typed_with_json_as_the_records_path_and_open_takes_either_spelling() {
+    let board = asked_board();
+    board.write("things/p.json", r#"{"name": "p"}"#);
+    let output = ask(&board, "Keep p?", "/things/p.json", &SESSION);
+    let asked = path(&output).to_owned();
+    assert_eq!(stored(&board, &asked)["refs"], json!(["/things/p"]));
+    for context in ["/things/p.json", "/things/p"] {
+        let (paths, _) = listed(&board, &["--context", context]);
+        assert_eq!(paths, std::slice::from_ref(&asked), "{context}");
+    }
+}

@@ -458,9 +458,9 @@ board refs /taks/t1
   run board ls /
     exits 0
 
-board get /projects/p.json
+board ls /projects/p.json
   fails with board::path::not_found
-  run board get /projects/p
+  run board ls /projects/p
     exits 0
 
 board get /projects /projects/p
