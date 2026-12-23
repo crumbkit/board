@@ -56,8 +56,12 @@ query text or anything read from stdin.
   its own line. That line's `parent` is the outer line's `run`, and both
   have the same `trace`. Board passes `XDG_STATE_HOME`, `TRACEPARENT`,
   `TRACESTATE` and `BOARD_USAGE_LOG` to a process plugin for this, so the
-  nested Board writes to the same log, or to none when the log is off. A
-  plugin that is a tool of its own reads its own variable.
+  nested Board writes to the same log, or to none when the log is off.
+  Board also passes every variable whose name is ASCII capital letters,
+  digits and underscores ending in `_USAGE_LOG`, such as `TREW_USAGE_LOG`,
+  so a plugin that is a tool of its own reads its own switch without its
+  capability's `env` naming it. Board passes no other variable for the
+  log.
 - A run that SIGINT, SIGTERM or SIGHUP ends writes its line with
   `"interrupted": true`. SIGKILL ends a run with no line. A signal that was
   ignored when Board started, such as SIGHUP under `nohup`, stays ignored,

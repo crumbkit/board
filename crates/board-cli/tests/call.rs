@@ -83,6 +83,17 @@ fn board_call(board: &Scenario, data: &Scenario, arguments: &[&str], input: &str
 /// `input` to its stdin. Board leads a new process group, as it does when a
 /// shell starts it as a job, so Ctrl-C can be sent to that group.
 fn start(board: &Scenario, data: &Scenario, arguments: &[&str], input: &str) -> Child {
+    start_with(board, data, arguments, input, &[])
+}
+
+/// [`start`] with `variables` added to Board's environment.
+fn start_with(
+    board: &Scenario,
+    data: &Scenario,
+    arguments: &[&str],
+    input: &str,
+    variables: &[(&str, &str)],
+) -> Child {
     let binary = Path::new(env!("CARGO_BIN_EXE_board"));
     let path = format!("{}:/usr/bin:/bin", binary.parent().unwrap().display());
     let mut child = Command::new(binary)
@@ -95,6 +106,7 @@ fn start(board: &Scenario, data: &Scenario, arguments: &[&str], input: &str) -> 
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
         .env("XDG_STATE_HOME", data.workdir().join("state"))
+        .envs(variables.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -227,6 +239,36 @@ printf '{{"$type": "board/call-result/v1", "output": {{"due": %s}}}}' "$due"
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["data"]["output"], json!({"due": {"count": 2}}));
+}
+
+#[test]
+fn a_plugin_sees_a_tools_usage_log_variable_its_manifest_does_not_name_and_no_other() {
+    let (board, data) = fixture(&["teller"]);
+    install_for_sh(
+        &data,
+        "teller",
+        "tell",
+        "cat > /dev/null\nprintf '{\"$type\": \"board/call-result/v1\", \"output\": {\"log\": \"%s\", \"token\": \"%s\"}}' \"${FOO_USAGE_LOG-unset}\" \"${FOO_TOKEN-unset}\"\n",
+    );
+    let output = start_with(
+        &board,
+        &data,
+        &["call", "teller.tell", "--json"],
+        "{}",
+        &[("FOO_USAGE_LOG", "off"), ("FOO_TOKEN", "secret")],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["data"]["output"],
+        json!({"log": "off", "token": "unset"})
+    );
 }
 
 #[test]

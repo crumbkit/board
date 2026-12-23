@@ -268,7 +268,10 @@ Then Board:
    `BOARD_CALLER_DIR`, `BOARD_DAY_START`, `XDG_STATE_HOME`, `TRACEPARENT`,
    `TRACESTATE` and `BOARD_USAGE_LOG` when set, the last four so that a
    Board the plugin runs writes to the same usage log, or to none when it
-   is off; a plugin that is a tool of its own reads its own variable
+   is off; every variable whose name is ASCII capital letters, digits
+   and underscores ending in `_USAGE_LOG`, such as `TREW_USAGE_LOG`, so a
+   plugin that is a tool of its own reads its own usage-log switch
+   without its capability's `env` naming it
    ([architecture/usage-log.md](architecture/usage-log.md)); `BOARD_CHECK`, set
    to `1`, in a call that `board check` makes (Checks, above); and those its
    capability's `env` names;
