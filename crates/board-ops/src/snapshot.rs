@@ -302,7 +302,7 @@ impl Board {
         record(&mounts, writer, self.repository())?;
         // Every source is now stored, so a prune keeps what this run reached.
         if writer.wrote()? {
-            work.pruned = writer.prune_if_doubled()?;
+            work.pruned = writer.prune_step()?;
         }
         release((listings, facts, kept));
         work.decided = decided.decided;
@@ -603,7 +603,8 @@ impl Board {
             (Some(key), _) if mounted.kept => Some(key),
             (Some(_), Some(key)) => {
                 let details = decided.checked[checked..].iter().map(crate::check::to_kept);
-                writer.put_decision(key, rows.iter().zip(details))?;
+                let place = board_index::Place::Mount(&mounted.route);
+                writer.put_decision(key, place, rows.iter().zip(details))?;
                 let references = decided.references[first_reference..].iter();
                 let each = references.map(|referenced| (&referenced.path[..], &referenced.reached));
                 writer.put_references(key, &decide::board(mounted), each)?;

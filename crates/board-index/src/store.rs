@@ -14,10 +14,7 @@ use rusqlite::types::{ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, TransactionState, params};
 
 use crate::open::{Index, IndexError, Storage};
-use crate::schema::{
-    COUNTED, KEPT, MERGE_BODIES_FTS, MERGE_SHARE, MERGED, PRUNE, PRUNE_POINTERS, PRUNES, REACHED,
-    UNKEPT_BODY_BYTES, UNMERGED,
-};
+use crate::schema::{PRUNES, REACHED};
 
 /// What parsing one blob in one reading found. For a schema, the code includes
 /// whether it compiles.
@@ -103,7 +100,7 @@ pub struct Writer {
     blobs_read: Cell<usize>,
     /// The key of the working tree's pointer list this run read or kept,
     /// which a prune keeps though no view shows it.
-    listed: Cell<Option<Digest>>,
+    pub(crate) listed: Cell<Option<Digest>>,
 }
 
 /// The index once a run has committed what it decided. It holds the entries
@@ -510,84 +507,6 @@ impl Writer {
     /// list kept under `scan`, or kept it there, so a prune keeps it.
     pub fn list(&self, scan: Digest) {
         self.listed.set(Some(scan));
-    }
-
-    /// Prunes when the index has at least doubled in pages since the last
-    /// prune, so pruning costs work in proportion to growth. A new index
-    /// records its size instead, so it does not prune what it just built.
-    /// Returns the rows it deleted.
-    pub fn prune_if_doubled(&self) -> Result<usize, IndexError> {
-        let recorded: Option<String> = self
-            .connection()
-            .prepare_cached("SELECT value FROM main.state WHERE key = 'pruned_pages'")?
-            .query_row([], |row| row.get(0))
-            .optional()?;
-        let pages = self.pages()?;
-        match recorded.and_then(|value| value.parse::<i64>().ok()) {
-            Some(recorded) if pages < 2 * recorded => Ok(0),
-            Some(_) => self.prune(),
-            None => {
-                self.record(pages)?;
-                Ok(0)
-            }
-        }
-    }
-
-    /// Deletes every fact that no source's tree and no working-tree file
-    /// reaches, merges `bodies_fts` when enough body bytes have gone since
-    /// its last merge, gives the freed pages back to the file, and records
-    /// its size. Returns the rows it deleted.
-    pub fn prune(&self) -> Result<usize, IndexError> {
-        self.connection().execute_batch(KEPT)?;
-        let gone: i64 = self
-            .connection()
-            .query_row(UNKEPT_BODY_BYTES, [], |row| row.get(0))?;
-        let mut deleted = 0;
-        for statement in PRUNE {
-            deleted += self.connection().execute(statement, [])?;
-        }
-        let listed = self.listed.get().map(|scan| scan.hex());
-        deleted += self.connection().execute(PRUNE_POINTERS, [listed])?;
-        let unmerged: i64 = self
-            .connection()
-            .query_row(UNMERGED, [gone], |row| row.get(0))?;
-        if unmerged > 0 && unmerged.saturating_mul(MERGE_SHARE) >= self.bytes()? {
-            self.connection().execute(MERGE_BODIES_FTS, [])?;
-            self.connection().execute(MERGED, [])?;
-        }
-        self.connection().execute(COUNTED, [])?;
-        // Each step frees one page, so it runs to the end.
-        let mut vacuum = self
-            .connection()
-            .prepare("PRAGMA main.incremental_vacuum")?;
-        let mut freed = vacuum.query([])?;
-        while freed.next()?.is_some() {}
-        self.record(self.pages()?)?;
-        Ok(deleted)
-    }
-
-    /// Records `pages` as the index's size after the last prune.
-    fn record(&self, pages: i64) -> Result<(), IndexError> {
-        self.connection().execute(
-            "INSERT OR REPLACE INTO main.state (key, value) VALUES ('pruned_pages', ?1)",
-            [pages.to_string()],
-        )?;
-        Ok(())
-    }
-
-    /// The index's size in bytes.
-    fn bytes(&self) -> Result<i64, IndexError> {
-        let size: i64 = self
-            .connection()
-            .query_row("PRAGMA main.page_size", [], |row| row.get(0))?;
-        Ok(self.pages()?.saturating_mul(size))
-    }
-
-    /// The index's size in pages.
-    fn pages(&self) -> Result<i64, IndexError> {
-        Ok(self
-            .connection()
-            .query_row("PRAGMA main.page_count", [], |row| row.get(0))?)
     }
 
     /// Whether this transaction has written, and so holds the write lock.

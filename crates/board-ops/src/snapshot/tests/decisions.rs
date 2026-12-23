@@ -663,3 +663,100 @@ fn a_warm_check_of_kept_sources_reports_every_detail_as_a_cold_one_scoped_or_not
         "a path too long to name"
     );
 }
+
+/// How many sets of decided rows the index in `cache` keeps for `place`:
+/// `worktree` or a mount's route.
+fn sets(scenario: &Scenario, cache: &Path, place: &str) -> i64 {
+    let board = open(scenario);
+    let index = Index::open(Some(cache), board.repository().path()).unwrap();
+    let rows = filled(&board, index)
+        .view
+        .query(
+            &format!("SELECT count(*) FROM main.sets WHERE place = '{place}'"),
+            1,
+            None,
+            crate::query::TYPED_QUERY_TIME,
+        )
+        .unwrap()
+        .rows;
+    rows[0][0].as_i64().unwrap()
+}
+
+/// A library holding a task whose title is each of `titles` in turn, one
+/// commit each, and the commits.
+fn titled(titles: &[&str]) -> (Scenario, Vec<ObjectId>) {
+    let library = Scenario::new();
+    let commits = (titles.iter())
+        .map(|title| {
+            let task = format!(r#"{{"$type": "lr/task/v1", "title": "{title}"}}"#);
+            library.commit(&[
+                (".board/types/lr/task/v1.schema.json", TASK_SCHEMA),
+                ("tasks/t.json", &task),
+            ])
+        })
+        .collect();
+    (library, commits)
+}
+
+#[test]
+fn two_builds_alternating_on_one_index_answer_as_cold_and_keep_two_sets_for_each_place() {
+    let scenario = board();
+    let _vendor = Library::mounted(&scenario);
+    let cache = tempfile::tempdir().unwrap();
+    for build in ["a", "b", "a", "b", "c", "a", "b"] {
+        // query_as requires the warm answer to be the cold one.
+        query_as(&scenario, cache.path(), build);
+        for place in ["worktree", "/vendor"] {
+            let kept = sets(&scenario, cache.path(), place);
+            assert!(kept <= 2, "{place} keeps {kept} sets after build {build}");
+        }
+    }
+}
+
+#[test]
+fn a_reader_whose_set_a_writer_deletes_is_refused_as_pruned_and_answers_for_the_new_commit_again() {
+    let (library, commits) = titled(&["first", "second", "third"]);
+    let scenario = board();
+    let cache = tempfile::tempdir().unwrap();
+    let pointer = |commit| mount(&library.path(), commit);
+    scenario.write("vendor.json", Item::File(&pointer(commits[0])));
+    query_as(&scenario, cache.path(), BUILD);
+    let board = open(&scenario);
+    let index = Index::open(Some(cache.path()), board.repository().path()).unwrap();
+    let reader = filled(&board, index);
+    let titles = "SELECT json_extract(body, '$.title') FROM records WHERE path = 'tasks/t.json' AND source <> 'worktree'";
+    let read = |filled: &super::Filled| {
+        filled
+            .view
+            .query(titles, 1, None, crate::query::TYPED_QUERY_TIME)
+    };
+    assert_eq!(read(&reader).unwrap().rows, [["first"]]);
+    // Two moves: the second deletes the reader's set.
+    for commit in &commits[1..] {
+        scenario.write("vendor.json", Item::File(&pointer(*commit)));
+        query_as(&scenario, cache.path(), BUILD);
+    }
+    assert_eq!(sets(&scenario, cache.path(), "/vendor"), 2);
+    let refused = read(&reader).unwrap_err();
+    assert!(
+        matches!(refused, board_index::IndexError::Pruned),
+        "{refused:?}"
+    );
+    drop(reader);
+    let board = open(&scenario);
+    let index = Index::open(Some(cache.path()), board.repository().path()).unwrap();
+    assert_eq!(read(&filled(&board, index)).unwrap().rows, [["third"]]);
+}
+
+#[test]
+fn a_mount_moved_back_and_forth_between_three_commits_answers_as_cold_and_keeps_two_sets() {
+    let (library, commits) = titled(&["first", "second", "third"]);
+    let scenario = board();
+    let cache = tempfile::tempdir().unwrap();
+    for at in [0, 1, 0, 2, 1, 0, 2] {
+        let pointer = mount(&library.path(), commits[at]);
+        scenario.write("vendor.json", Item::File(&pointer));
+        query_as(&scenario, cache.path(), BUILD);
+        assert!(sets(&scenario, cache.path(), "/vendor") <= 2, "at {at}");
+    }
+}
