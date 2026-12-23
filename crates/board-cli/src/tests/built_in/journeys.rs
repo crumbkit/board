@@ -7,6 +7,7 @@
 use super::*;
 
 mod lines;
+mod pins;
 mod running;
 mod tree;
 
@@ -84,7 +85,7 @@ fn console(title: &str, block: &str, lines: &str) -> String {
 }
 
 #[test]
-fn enabling_the_plugin_writes_both_schemas_and_journeys_check_against_them() {
+fn enabling_the_plugin_writes_its_schemas_and_journeys_check_against_them() {
     let journeys = Journeys::new();
     let shipped = shipped("journeys");
     let paths: Vec<&str> = shipped.iter().map(|(path, _)| path.as_str()).collect();
@@ -92,6 +93,7 @@ fn enabling_the_plugin_writes_both_schemas_and_journeys_check_against_them() {
         paths,
         [
             ".board/types/journeys/journey/v1.schema.json",
+            ".board/types/journeys/pin/v1.schema.json",
             ".board/types/journeys/steps/v1.schema.json"
         ]
     );

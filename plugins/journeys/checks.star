@@ -5,7 +5,7 @@ load("parse.star", "json_line", "see_line")
 
 TYPES = {"array": "list", "object": "dict", "string": "string", "boolean": "bool", "null": "NoneType"}
 
-def _line_matches(pattern, line):
+def line_matches(pattern, line):
     """trycmd's `[..]`: any part of one line."""
     parts = pattern.split("[..]")
     if len(parts) == 1:
@@ -37,7 +37,7 @@ def output_matches(expected, actual):
             if pattern == None:
                 ok[i][j] = ok[i + 1][j] or (j < m and ok[i][j + 1])
             else:
-                ok[i][j] = j < m and ok[i + 1][j + 1] and _line_matches(pattern, actual[j])
+                ok[i][j] = j < m and ok[i + 1][j + 1] and line_matches(pattern, actual[j])
     return ok[0][0]
 
 def pointer_values(doc, pointer):

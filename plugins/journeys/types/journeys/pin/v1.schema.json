@@ -1,0 +1,199 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Pinned": {
+      "additionalProperties": false,
+      "description": "A reference to a record pinned to the git blob it was read at, such as\nthe brief a review read.",
+      "properties": {
+        "blob": {
+          "description": "The git blob id of the record as it was read.",
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        },
+        "record": {
+          "description": "The record.",
+          "format": "board-ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record",
+        "blob"
+      ],
+      "type": "object"
+    },
+    "Shot": {
+      "additionalProperties": false,
+      "description": "A screenshot a `shot:` line took, which a later run compares by pixels.",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/Pinned",
+          "description": "The screenshot in the pin's folder, at its git blob."
+        },
+        "mask": {
+          "description": "Locators of regions the comparison leaves out, such as `text \"12:00\"`.",
+          "items": {
+            "description": "A role and a quoted name, as a `see:` line writes them.",
+            "pattern": "^[a-z]+ \".*\"$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The `shot:` line's name, the file name without `.png`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "threshold": {
+          "description": "The share of pixels that may differ before a run marks the step \"looks different\".",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "file",
+        "threshold",
+        "mask"
+      ],
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "description": "What one web step showed when the journey was pinned.",
+      "properties": {
+        "aria": {
+          "$ref": "#/$defs/Pinned",
+          "description": "The accessibility snapshot after the step, as `<step>.aria.md` in the pin's folder, at its git blob. The file holds the snapshot's YAML as the browser tool gave it; its name ends `.md` because Board gives a plugin the text of a Markdown file."
+        },
+        "shot": {
+          "$ref": "#/$defs/Shot",
+          "description": "The step's screenshot, when it has a `shot:` line."
+        },
+        "step": {
+          "description": "The step's id, its heading as a slug.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`journeys/pin/v1`: the frontmatter of a Markdown pin at `/journeys/<app>/pins/<journey>/<pin-id>.md`, what one run of a journey showed, kept as the journey's expected results. Its snapshot and screenshot files are in `<pin-id>/` beside it. A pin never changes and holds no approval: the approver approves it by answering the question `journeys.request-approval` files, and `journeys.status` reads that answer. An approval goes stale when the journey's blob or the blob of a steps record it uses differs from the pin's.",
+  "properties": {
+    "$type": {
+      "const": "journeys/pin/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who pinned."
+    },
+    "from_out": {
+      "additionalProperties": false,
+      "description": "The run folder the pin was taken from.",
+      "properties": {
+        "run": {
+          "description": "The run's `{run}` id.",
+          "pattern": "^[0-9A-Za-z_-]+$",
+          "type": "string"
+        },
+        "started": {
+          "description": "When the run started.",
+          "format": "date-time",
+          "pattern": "Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "started",
+        "run"
+      ],
+      "type": "object"
+    },
+    "from_run": {
+      "description": "The recorded run the pin was taken from, when it was recorded.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": "runs/run/v1"
+    },
+    "journey": {
+      "$ref": "#/$defs/Pinned",
+      "description": "The journey, at the blob the pinned run ran."
+    },
+    "platform": {
+      "description": "For a web journey, the operating system and architecture, the browser build and the viewport, such as `darwin-arm64 chromium-1255 1280x800`. Screenshots compare only on the same platform.",
+      "pattern": "^[a-z0-9]+-[a-z0-9_]+ [a-z0-9._-]+ [0-9]+x[0-9]+$",
+      "type": "string"
+    },
+    "steps": {
+      "description": "Each web step with a snapshot or a screenshot; empty for a CLI journey, whose expected output is in its own text.",
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "type": "array"
+    },
+    "supersedes": {
+      "description": "The journey's newest approved pin when this one was taken, whose approval this pin asks to replace.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": "journeys/pin/v1"
+    },
+    "taken": {
+      "description": "When the pin was taken.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "uses": {
+      "description": "Each steps record the journey used, at the blob the pinned run ran.",
+      "items": {
+        "$ref": "#/$defs/Pinned"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "$type",
+    "journey",
+    "uses",
+    "from_out",
+    "taken",
+    "by",
+    "steps"
+  ],
+  "type": "object"
+}
