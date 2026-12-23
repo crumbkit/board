@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A journey's `see:` line now matches a snapshot entry that Playwright
+  wrote in single quotes, which it does when a name or a `text` value holds
+  a colon or an apostrophe, such as `- 'heading "Re: It''s here"'`. The
+  check reads such an entry without its outer quotes and with each `''` as
+  `'`, so `see: heading "Re: It's here"` passes. Before, the step failed
+  although the page showed the name.
 - `board foreign add` and `board.foreign` take a mounted repository, such
   as `/repos/<name>`, as a target, so `tasks add --context /repos/<name>`
   writes its task. The ref keeps the blob of the mount's pointer record, so
