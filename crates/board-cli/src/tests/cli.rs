@@ -294,6 +294,8 @@ fn every_listing_command_takes_limit_and_all() {
         "schemas list",
         "skills install",
         "skills list",
+        "self figures list",
+        "self runs list",
     ];
     let other = [
         "init",
@@ -312,6 +314,8 @@ fn every_listing_command_takes_limit_and_all() {
         "call",
         "sync",
         "schemas show",
+        "self usage",
+        "self runs export",
     ];
     for (name, command) in leaves() {
         let takes = |flag: &str| {

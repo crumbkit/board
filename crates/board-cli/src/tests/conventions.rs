@@ -63,7 +63,7 @@ const ROOT_VERBS: &[&str] = &[
 
 /// The verbs below a resource that crumbkit's own list does not hold.
 const VERBS: &[&str] = &[
-    "update", "find", "enable", "add", "install", "check", "copy", "run", "seen",
+    "update", "find", "enable", "add", "install", "check", "copy", "run", "seen", "usage", "export",
 ];
 
 /// Why an option takes repeats but not commas.
@@ -93,3 +93,26 @@ fn suite() -> Suite<'static> {
 }
 
 crumbkit_test::conventions!(suite());
+
+/// The four commands that read Board's usage log sit at the paths where
+/// programs that read a tool's usage look for them. `check_mounts` alone
+/// passes a tree that mounts none of them, so the test first finds each.
+#[test]
+fn the_self_commands_are_mounted_at_their_fixed_paths() {
+    let tool = crate::render::TOOL;
+    let mounted: Vec<String> = (tool.get_help().get_leaves().iter())
+        .map(|leaf| leaf.path().join(" "))
+        .collect();
+    for path in [
+        "self usage",
+        "self figures list",
+        "self runs list",
+        "self runs export",
+    ] {
+        assert!(
+            mounted.iter().any(|leaf| leaf == path),
+            "{path}: {mounted:?}"
+        );
+    }
+    crumbkit_test::check_mounts(&Cli::command(), &tool);
+}

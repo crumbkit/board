@@ -569,6 +569,11 @@
       "declaration": "document-name",
       "applies_to": "board skills list",
       "declares": "The command prints board/skills-list-report/v2, where its path gives the name skills-list."
+    },
+    {
+      "declaration": "text-line",
+      "applies_to": "board self runs export",
+      "declares": "The text prints each row as the line <RUN>  <COMMAND>  <EXIT>  [after a gap] in place of a table row."
     }
   ]
 }

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `BOARD_USAGE_LOG=off` now turns Board's usage log off, with the same
+  values as before: any non-empty value other than `1`, `on`, `true` or
+  `yes`, in any letter case. `CRUMBKIT_USAGE_LOG` no longer turns it off,
+  so a user who set it gets the log back on upgrade until they set
+  `BOARD_USAGE_LOG` too. Process plugins see `BOARD_USAGE_LOG` in its
+  place; a plugin that is a tool of its own reads its own variable.
+- `board self usage`, `board self figures list`, `board self runs list`
+  and `board self runs export` read Board's usage log back: the patterns
+  where callers waste effort, each command's figures, each run grouped by
+  session, and every stored record. They run in any directory, and the
+  help of `self usage` names the log's file and `BOARD_USAGE_LOG`.
+
 - `board get` answers a path that ends in `.json` when nothing is there but the
   record without `.json` is, and names the record by its logical path. An
   entry at the exact path still wins, and `ls`, `log` and `rm` still refuse

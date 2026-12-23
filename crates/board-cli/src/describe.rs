@@ -205,6 +205,8 @@ fn show(
     let mut batch = Batch::new(SHOW_PATH, "ids", &args.ids);
     for id in &args.ids {
         let document = served.iter().find(|document| document.id() == *id);
+        let full_schema =
+            document.and_then(|document| document.full_schema().map(Schema::to_value));
         let schema = document.map(|document| document.schema().to_value());
         let schema = schema.or_else(|| {
             let record_type = id.parse::<RecordType>().ok()?;
@@ -221,6 +223,7 @@ fn show(
             Some(schema) => Ok(Shown {
                 id: id.clone(),
                 schema,
+                full_schema,
             }),
             None => Err(NotFound { id: id.clone() }.into()),
         });
@@ -228,11 +231,15 @@ fn show(
     batch
 }
 
-/// The JSON Schema of one id, as crumbkit's `SchemaShowRow` prints it.
+/// The JSON Schema of one id, as crumbkit's `SchemaShowRow` prints it:
+/// `full_schema` is the schema of what `--json --full` of the document's
+/// command prints, and null for a record type or when `schema` already
+/// describes it.
 #[derive(Serialize)]
 pub(crate) struct Shown {
     id: String,
     schema: Value,
+    full_schema: Option<Value>,
 }
 
 impl Row for Shown {
@@ -265,8 +272,12 @@ impl JsonSchema for Shown {
                     "description": "The document's 2020-12 JSON Schema.",
                     "type": ["object", "boolean"],
                 },
+                "full_schema": {
+                    "description": "The 2020-12 JSON Schema of the document that --json --full prints, which requires every field that the document always holds. It is null when schema already describes that document.",
+                    "type": ["object", "boolean", "null"],
+                },
             },
-            "required": ["id", "schema"],
+            "required": ["id", "schema", "full_schema"],
         })
     }
 }

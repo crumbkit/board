@@ -592,7 +592,7 @@ fn a_nested_board_call_with_the_log_off_writes_no_line_either() {
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
         .env("XDG_STATE_HOME", data.workdir().join("state"))
-        .env("CRUMBKIT_USAGE_LOG", "off")
+        .env("BOARD_USAGE_LOG", "off")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

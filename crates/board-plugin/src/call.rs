@@ -397,7 +397,7 @@ const USAGE_LOG: [&str; 4] = [
     "XDG_STATE_HOME",
     "TRACEPARENT",
     "TRACESTATE",
-    "CRUMBKIT_USAGE_LOG",
+    "BOARD_USAGE_LOG",
 ];
 
 /// The only variables a plugin sees. Board's own come last, so a name in

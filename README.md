@@ -28,6 +28,26 @@ into `~/.claude/skills`. For an agent that reads `~/.agents/skills`, run
 `board skills install --dir ~/.agents/skills` too. Run them again after each
 upgrade, so the skills match the binary.
 
+## Usage log
+
+Each run of `board` appends one line to `usage.jsonl` in Board's folder of
+the state directory: `$XDG_STATE_HOME/board/usage.jsonl` when
+`XDG_STATE_HOME` is set, and `~/.local/state/board/usage.jsonl` otherwise.
+A line holds the command, the names of the flags it was given, the exit
+and failure codes, how long the run took, how many bytes it printed, the
+program that ran Board, such as a coding agent, Board's version, trace
+ids, and keyed hashes of the session and of the whole argument list. It
+never holds an argument's value, a path, a record, query text or stdin.
+The folder and its files are readable only by your account, and nothing
+uploads them. Past 10 MB, the next run keeps the newest 5 MB.
+
+`board self usage`, `board self figures list`, `board self runs list` and
+`board self runs export` read the log back.
+
+`BOARD_USAGE_LOG=off` turns the log off, and so does any non-empty value
+other than `1`, `on`, `true` or `yes`, in any letter case. Board then
+writes no line and creates no folder.
+
 ## Reading Board's output from Rust
 
 A program that reads the JSON Board prints with `--json`, or writes Board

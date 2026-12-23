@@ -38,7 +38,7 @@ pub(crate) const PASSED: [&str; 18] = [
     "XDG_STATE_HOME",
     "TRACEPARENT",
     "TRACESTATE",
-    "CRUMBKIT_USAGE_LOG",
+    "BOARD_USAGE_LOG",
 ];
 
 /// An environment variable's name: ASCII letters, digits and underscores,

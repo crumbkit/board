@@ -18,9 +18,21 @@ the directory is read-only or another run holds the lock for more than
 100 ms, drops the line and keeps its output and exit code. Deleting the
 directory is safe: the next run creates it again with a new key.
 
-Setting `CRUMBKIT_USAGE_LOG=off` turns the log off for every tool built with
-crumbkit: any value other than `1`, `on`, `true` or `yes` does. A run with
-the log off writes nothing and creates no directory.
+Setting `BOARD_USAGE_LOG=off` turns Board's log off, and so does any
+non-empty value other than `1`, `on`, `true` or `yes`, in any letter case.
+A run with the log off writes nothing and creates no directory. The
+variable is Board's own: no variable turns off the logs of other tools.
+
+## Reading it back
+
+`board self usage` reports the patterns in the log where callers waste
+effort, `board self figures list` gives each command's figures,
+`board self runs list` lists each run grouped by session, and
+`board self runs export` prints every stored record, or those after the
+run that `--after` names. They run in any directory and open no board.
+The help of `self usage` names the log's file and `BOARD_USAGE_LOG`.
+`self runs export` streams to stdout as it reads, so its line records no
+stdout size.
 
 ## What a line holds
 
@@ -43,8 +55,9 @@ query text or anything read from stdin.
 - A process plugin that runs `board call` starts another Board, which writes
   its own line. That line's `parent` is the outer line's `run`, and both
   have the same `trace`. Board passes `XDG_STATE_HOME`, `TRACEPARENT`,
-  `TRACESTATE` and `CRUMBKIT_USAGE_LOG` to a process plugin for this, so the
-  nested Board writes to the same log, or to none when the log is off.
+  `TRACESTATE` and `BOARD_USAGE_LOG` to a process plugin for this, so the
+  nested Board writes to the same log, or to none when the log is off. A
+  plugin that is a tool of its own reads its own variable.
 - A run that SIGINT, SIGTERM or SIGHUP ends writes its line with
   `"interrupted": true`. SIGKILL ends a run with no line. A signal that was
   ignored when Board started, such as SIGHUP under `nohup`, stays ignored,

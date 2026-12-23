@@ -10,7 +10,7 @@ use board_model::{Code, Fields, Location, LogicalPath, Refusal, escaped};
 use board_ops::MAX_LIMIT;
 use board_ops::{
     Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Finding, Listed, LsReport,
-    MAX_FINDINGS, MountUpdateReport, QueryReport, source_name,
+    MAX_FINDINGS, MountUpdateReport, source_name,
 };
 use board_tree::{Status, Synced};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
@@ -32,6 +32,7 @@ mod log;
 mod page;
 mod plugins;
 mod put;
+mod query;
 mod refs;
 mod starlark;
 
@@ -42,8 +43,24 @@ use page::Shown;
 pub(crate) use plugins::{CALL_REPORT, call, plugin_find, plugin_list};
 pub(crate) use put::{mount_add, put};
 use put::{put_data, put_text};
+pub(crate) use query::{QUERY_EXAMPLES, query};
 pub(crate) use refs::{REFS_HELP, refs};
 pub(crate) use starlark::{plugin_check, plugin_copy, plugin_run};
+
+/// `board --help` after its commands: the commands a newcomer runs first.
+pub(crate) const ROOT_EXAMPLES: &str = "\
+Start here:
+  board init                        make this git repository a board
+  board check                       list degraded entries; exit 1 if any
+  board ls /                        list the board's root
+  board get /projects/p             print the record in projects/p.json
+  board put /tasks/a < task.json    write the record and commit it
+  board query 'SELECT logical, status FROM entries LIMIT 5'
+
+A path is logical and omits .json; without a leading / it is relative to
+the current directory.
+A record is a JSON object whose `$type`, such as runs/suite/v1, names its
+schema at .board/types/runs/suite/v1.schema.json.";
 
 /// The leaf of each command, with the document it prints and its effects.
 /// `call` may write and may reach other systems, as the capability it runs
@@ -77,7 +94,7 @@ pub(crate) const LEAVES: &[Leaf] = &[
     starlark::CHECK.effects(READS),
     starlark::RUN.effects(CHANGES),
     plugins::CALL.effects(CHANGES.open_world()),
-    Leaf::new(&["query"]).document(QUERY).effects(READS),
+    Leaf::new(&["query"]).document(query::QUERY).effects(READS),
     (Leaf::new(&["search"]).document(crate::run::SEARCH)).effects(READS),
     crate::skills::INSTALL.effects(CHANGES.idempotent()),
     crate::skills::LIST.effects(READS),
@@ -90,25 +107,11 @@ pub(crate) const LEAVES: &[Leaf] = &[
     Leaf::new(&["schemas", "show"])
         .document(SCHEMAS_SHOW)
         .effects(READS),
+    crate::self_commands::USAGE,
+    crate::self_commands::FIGURES,
+    crate::self_commands::RUNS,
+    crate::self_commands::EXPORT,
 ];
-
-/// `board query -h`'s tables, budget and examples.
-pub(crate) const QUERY_EXAMPLES: &str = "\
-Tables and views:
-  entries   one row per entry: source, path, logical, blob, size, kind, type,
-            status, code, change, role, schema, id
-  records   entries of kind record, with body, the record as JSON, and id
-  refs, links, validations, blobs, trees, worktree, mounts, sources,
-  state
-
-Rows stop at 64 MiB of output, even with --all; --json then sets `truncated`
-and `cut.code`, board::output::over_budget, and the text notes it. A first
-row past 64 MiB is refused with that code.
-
-Examples:
-  board query \"SELECT logical, code FROM entries WHERE status = 'degraded'\"
-  board query \"SELECT logical FROM records WHERE type = 'tasks/task/v3'\" --limit 20
-  board query 'SELECT name, sql FROM sqlite_master'";
 
 /// A command that changes nothing.
 const READS: Effects = Effects::read_only();
@@ -142,6 +145,10 @@ pub(crate) const GOALS: Group = Group::new(
         Goal::new(
             "These commands describe Board's commands and documents",
             &["commands", "schemas"],
+        ),
+        Goal::new(
+            "These commands read Board's record of its own runs",
+            &["self"],
         ),
     ],
 );
@@ -417,37 +424,6 @@ pub(crate) fn rows_budget(bytes: usize) -> Budget {
         value: |value| serde_json::to_string(value).map_or(0, |text| text.len()) + 1,
     }
 }
-
-/// `query`'s rows: as text, the columns, then one JSON array per row.
-pub(crate) fn query(printer: Printer, report: &QueryReport) -> Output {
-    let rows: Vec<Whole> = report
-        .rows
-        .iter()
-        .map(|row| Whole::new(json!(row)))
-        .collect();
-    let listing = Listing::uncounted(rows, report.truncated)
-        .bounded(MAX_LIMIT)
-        .described("rows");
-    let columns = json!(report.columns);
-    let mut summary = json!({"columns": columns});
-    // Glue: crumbkit cannot tell a cut at the budget, which the index made,
-    // from one at the limit, so Board names the budget's code itself.
-    let over = Code::OutputOverBudget;
-    let mut lines = Vec::new();
-    if report.over_budget {
-        summary["code"] = json!(over.as_str());
-        let hint = over.hint(&Fields::default());
-        lines.push(format!(
-            "note: the next row would take the output past its budget ({over}); {hint}"
-        ));
-    }
-    let listing = listing.summary(Said::new(summary, columns.to_string()));
-    printer.noted(QUERY, listing, notes(report.memory, lines))
-}
-
-/// `query`'s document: the rows, with the columns under `summary`.
-const QUERY: Document<Listing<Whole, Said>> =
-    Document::new("board", "query-report", 2, "The rows a query returned.");
 
 /// The notes for a reader beside a listing: that the index was in memory,
 /// then each of `notes`, which say only what the document holds.
