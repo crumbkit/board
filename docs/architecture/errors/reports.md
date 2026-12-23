@@ -7,7 +7,10 @@ of an error, of its recovery, and what a report says about a degraded entry.
 `board/<command>-report/v2`, the report as `data`, and `failures`, one failure
 document for each path refused. A listing adds `total`, `truncated` and
 `summary`, which holds what describes the whole listing, such as `query`'s
-`columns`. The envelope has no field for notes, so they go to stderr. Text
+`columns`. `check`'s `summary` counts the entries checked and degraded, and,
+when any is degraded, `folders`: the degraded entries under each top-level
+folder (`/` for files at the root). Text prints the folders in parentheses
+after the degraded count only when the limit leaves degraded entries out. The envelope has no field for notes, so they go to stderr. Text
 prints a note before any failure.
 
 Board prints an error in crumbkit's `board/failure/v1` shape: `code`,

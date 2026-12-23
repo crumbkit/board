@@ -22,6 +22,13 @@
   nothing does. A plugin manifest can list such capabilities in `removed`;
   an entry that names no former name, or a capability the plugin offers, is
   `board::plugin::bad_manifest`.
+- `board check --json` adds `folders` to its `summary` when any entry is
+  degraded: the count of degraded entries under each top-level folder, such
+  as `{"/tasks": 166, "/changes": 78}`, with `/` for files at the root. When
+  `--limit` leaves degraded entries out, the text summary line gives the
+  same counts in parentheses after the degraded count, such as
+  `412 entries checked, 244 degraded (/tasks 166, /changes 78)`, so a long
+  list no longer hides which folders it covers.
 
 ## 0.3.9 (2026-12-23)
 
