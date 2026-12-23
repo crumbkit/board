@@ -2,12 +2,6 @@
 
 ## Unreleased
 
-- `plans decide` takes `--agent`, and records a decision whose flags name
-  only a program and an agent's name, as `plans ask` does. With no session,
-  person or agent, it names the session that `BOARD_SESSION` or Claude Code
-  names, as `plans ask` does. When none is set, the `plans::ask::no_author`
-  and `plans::decide::no_author` refusals give the flags to add, such as
-  `--program claude-code --agent 'release checker'`.
 - `board get` answers a path that ends in `.json` when nothing is there but the
   record without `.json` is, and names the record by its logical path. An
   entry at the exact path still wins, and `ls`, `log` and `rm` still refuse
@@ -16,6 +10,57 @@
 - `board read`, `board cat` and `board show` are refused with "did you mean
   `get`?", as are `list` (`ls`), `write` (`put`), `delete` and `remove`
   (`rm`). They are not aliases and still run nothing.
+- A call of a capability that the former plugin names `changes` and `github`
+  offered before 0.2.0 and that the `workflow` plugin does not offer, such as
+  `github.push`, `github.pr-create`, `github.issue-create`, `github.ref` or
+  `changes.round`, is still refused with `board::plugin::no_capability`.
+  The message now says the capability was removed in release 0.2.0, and the
+  hint says what replaces it: plain `git push`, the forge's own CLI such as
+  `gh pr create`, the boundary plugin's example hook and wrapper,
+  `board workflow next` with the flags that drop, reopen or link a change,
+  `board workflow list`, `board plans ask`, `board put` of a plan, or that
+  nothing does. A plugin manifest can list such capabilities in `removed`;
+  an entry that names no former name, or a capability the plugin offers, is
+  `board::plugin::bad_manifest`.
+- `board check --json` adds `folders` to its `summary` when any entry is
+  degraded: the count of degraded entries under each top-level folder, such
+  as `{"/tasks": 166, "/changes": 78}`, with `/` for files at the root. When
+  `--limit` leaves degraded entries out, the text summary line gives the
+  same counts in parentheses after the degraded count, such as
+  `412 entries checked, 244 degraded (/tasks 166, /changes 78)`, so a long
+  list no longer hides which folders it covers.
+- The journeys plugin pins a journey's expected results and reports whether
+  the approver approved them. `journeys.pin` reads a passing run and gives
+  the lines that save it as a `journeys/pin/v1` record, with the journey's
+  blob, each used steps record's blob, and each web step's accessibility
+  snapshot and screenshot. For a CLI journey whose console blocks lack the
+  run's output, it gives the journey's text with that output written in
+  first. `journeys.request-approval` files the approval question through
+  `plans.ask`. `journeys.status` gives each journey unreviewed,
+  awaiting_review, approved, approval_stale or changes_asked; only an
+  answer whose `by.person` is the `--approver` approves. `journeys.tidy`
+  gives the lines that remove old pins the approver never approved.
+  `journeys.run --pin` fails a web step whose snapshot lacks a pinned node
+  and marks a screenshot that differs past the pin's threshold "looks
+  different" without failing it. `journeys.affected --approver` lists the
+  approved journeys a change edits. `run` now records `uses` and each
+  command's and step's `ms` in steps.json. The question names the pin's
+  blob, and an approval counts only for that blob; a later edit to the pin
+  or to a pinned file reads `approval_stale`, and `run --pin` blocks a step
+  whose pinned file changed. `record` now puts each step's accessibility
+  snapshot in the evidence, as a diff from the step before or whole for a
+  failed step, named by the step's new `snapshot` field in steps.json. A
+  differing screenshot with no ratio file reads `not measured`, with a note
+  that its look was not checked and how to write the file. The plugin now
+  needs plans.
+- `plans decide` takes `--agent`, and records a decision whose flags name
+  only a program and an agent's name, as `plans ask` does. With no session,
+  person or agent among its flags, `plans decide` names the session from
+  `BOARD_SESSION`, `CLAUDE_CODE_HOST_SESSION_ID` or `CLAUDE_CODE_SESSION_ID`.
+  Unlike `plans ask`, it does not read them when `--agent` is given. When
+  none is set, the `plans::ask::no_author` and `plans::decide::no_author`
+  refusals give the flags to add, such as
+  `--program claude-code --agent 'release checker'`.
 
 ## 0.3.9 (2026-12-23)
 

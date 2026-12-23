@@ -102,10 +102,11 @@ everything is answered, the same `ask` gives every answer.
 It records a decision. `--refs` works as in `ask`. `--alternatives`, `--refs`
 and `--urls` are repeated, `--decides` names one record, and `--review` asks
 the owner to look. `by` comes from `--session`, `--person`, `--program` and
-`--agent`. With no session, person or agent, it names the session as `ask`
-does: the one in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`, else
-`local_` and Claude Code's own `CLAUDE_CODE_SESSION_ID`. A repeat records a
-second decision.
+`--agent`. With no session, person or agent among its flags, it names the
+session the environment names: the one in `BOARD_SESSION` or
+`CLAUDE_CODE_HOST_SESSION_ID`, else `local_` and Claude Code's own
+`CLAUDE_CODE_SESSION_ID`. Unlike `ask`, it does not read them when
+`--agent` is given. A repeat records a second decision.
 
 A decision approves a change's plan when its `--decides` is the plan revision
 and its `--refs` name the change. An agent that records an approval the owner

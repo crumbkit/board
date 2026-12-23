@@ -272,7 +272,7 @@ fn check_lists_only_the_degraded_entry_by_default_and_every_entry_with_healthy()
     let report = json(&board_in(scenario.workdir(), &["check", "--json"]));
     assert_eq!(
         report["summary"],
-        json!({"checked": 5, "degraded": 1, "findings": 0, "plugins_failed": 0})
+        json!({"checked": 5, "degraded": 1, "findings": 0, "plugins_failed": 0, "folders": {"/": 1}})
     );
     assert_eq!(
         (report["total"].clone(), report["truncated"].clone()),
@@ -343,7 +343,7 @@ fn check_all_pages_every_degraded_entry_and_with_healthy_every_entry() {
     );
     assert_eq!(
         first["summary"],
-        json!({"checked": 6, "degraded": 2, "findings": 0, "plugins_failed": 0})
+        json!({"checked": 6, "degraded": 2, "findings": 0, "plugins_failed": 0, "folders": {"/": 2}})
     );
 }
 

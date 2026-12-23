@@ -354,6 +354,7 @@ fn affected_lists_the_journeys_a_changed_path_touches_and_the_paths_none_covers(
                 {"path": "/journeys/app/uses.md", "reasons": ["it uses the steps record /journeys/app/steps/quiet.md"]},
             ],
             "uncovered": ["/repos/app/README.md"],
+            "reapprove": null,
         })
     );
 }

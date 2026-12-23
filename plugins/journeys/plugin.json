@@ -8,10 +8,12 @@
   },
   "types": [
     "journeys/journey/v1",
+    "journeys/pin/v1",
     "journeys/steps/v1"
   ],
   "needs": [
-    "runs"
+    "runs",
+    "plans"
   ],
   "capabilities": [
     {
@@ -330,7 +332,7 @@
     {
       "name": "affected",
       "title": "Find the journeys a change affects",
-      "description": "The journeys a change could affect: those whose covers.files names a changed path, whose covers.paths holds one, that use a changed steps record, or that changed themselves; and the changed paths no journey covers.",
+      "description": "The journeys a change could affect: those whose covers.files names a changed path, whose covers.paths holds one, that use a changed steps record, or that changed themselves; and the changed paths no journey covers. With `approver`, it also lists the approved journeys the change edits, whose approval it makes stale.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -347,6 +349,11 @@
               "format": "board-path",
               "pattern": "^/"
             }
+          },
+          "approver": {
+            "description": "The person whose answers approve pins, such as the owner. With it, `reapprove` lists each affected journey the approver approved whose own text or used steps record the change edits.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
           }
         }
       },
@@ -355,7 +362,8 @@
         "additionalProperties": false,
         "required": [
           "journeys",
-          "uncovered"
+          "uncovered",
+          "reapprove"
         ],
         "properties": {
           "journeys": {
@@ -389,6 +397,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "reapprove": {
+            "description": "Each journey with an approved pin whose own text or a steps record it uses the change edits, so its approval goes stale; null without `approver`.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -402,7 +420,7 @@
     {
       "name": "run",
       "title": "Run a journey's commands and checks",
-      "description": "Runs one journey: each console block in bash, one bash per step, and decides each exit status, output pattern, json, keep, see and shot line, leaving expect lines for `judge`. It writes <out>/steps.json, and reads <out>/<step>.yml (the page's accessibility snapshot) for see lines and <out>/<name>.png for shot lines, which the agent saves while it drives a browser. After a failed step, a reads journey goes on and a writes or destroys journey skips the rest and runs After. Running again into the same folder merges, so a web journey runs `--parts before`, then the agent drives the browser, then `--parts steps --parts after`. It runs the shell commands the journey holds, and refuses a journey reached through a mount.",
+      "description": "Runs one journey: each console block in bash, one bash per step, and decides each exit status, output pattern, json, keep, see and shot line, leaving expect lines for `judge`. It writes <out>/steps.json, and reads <out>/<step>.yml (the page's accessibility snapshot) for see lines and <out>/<name>.png for shot lines, which the agent saves while it drives a browser. After a failed step, a reads journey goes on and a writes or destroys journey skips the rest and runs After. Running again into the same folder merges, so a web journey runs `--parts before`, then the agent drives the browser, then `--parts steps --parts after`. It runs the shell commands the journey holds, and refuses a journey reached through a mount. With `pin`, each web step is also compared with the pin. steps.json records each steps record the journey used, with its blob, in `uses`, and each command's and step's duration in `ms`, null when perl is missing.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -451,6 +469,12 @@
           "stop": {
             "description": "Skip the steps after a failure, even in a reads journey.",
             "type": "boolean"
+          },
+          "pin": {
+            "description": "A pin of the journey, such as /journeys/app/pins/<journey>/<pin-id>.md, to compare each web step with: a node of the pinned accessibility snapshot that the step's snapshot lacks fails the step, a pinned file whose blob is not the one the pin holds blocks the step, and a screenshot whose blob differs is compared with the ratio in <out>/<shot>.diff.json, which the author writes as {\"ratio\": <share of pixels that differ>} beside <shot>.diff.png (README, Pins); past the pin's threshold the step looks different and still passes.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
           }
         }
       },
@@ -495,6 +519,7 @@
                 "from",
                 "reason",
                 "cause",
+                "looks",
                 "failed",
                 "judge"
               ],
@@ -533,6 +558,18 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "looks": {
+                  "description": "With a pin: different when a screenshot differs past the pin's threshold, not measured when a differing screenshot has no ratio file, which means its look was not checked, else null. Neither fails the step.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "different",
+                    "not measured",
+                    null
                   ]
                 },
                 "failed": {
@@ -649,6 +686,7 @@
                 "from",
                 "reason",
                 "cause",
+                "looks",
                 "failed",
                 "judge"
               ],
@@ -689,6 +727,18 @@
                     "null"
                   ]
                 },
+                "looks": {
+                  "description": "With a pin: different when a screenshot differs past the pin's threshold, not measured when a differing screenshot has no ratio file, which means its look was not checked, else null. Neither fails the step.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "different",
+                    "not measured",
+                    null
+                  ]
+                },
                 "failed": {
                   "description": "Each line that failed.",
                   "type": "array",
@@ -718,7 +768,7 @@
     {
       "name": "record",
       "title": "Turn journey runs into a suite run",
-      "description": "Reads each <out>/steps.json and gives the lines of one `board put --batch`: each journey's steps.json as evidence under /suites/<suite>/evidence/<run>/<journey>/ (steps.json, and each command's stdout and stderr as its own file), and one runs/run/v1 at /suites/<suite>/runs/<run>. It writes nothing; pipe `.lines[]` to `board put --batch` once the text has passed your own checks, and put each of `shots` with its own `board put`. Refused while an expect line waits for `judge`.",
+      "description": "Reads each <out>/steps.json and gives the lines of one `board put --batch`: each journey's steps.json as evidence under /suites/<suite>/evidence/<run>/<journey>/ (steps.json, each command's stdout and stderr as its own file, and each web step's accessibility snapshot as <step>.aria.diff, a diff from the step before, or whole as <step>.yml for a failed step, which the step's `snapshot` field names), and one runs/run/v1 at /suites/<suite>/runs/<run>. It writes nothing; pipe `.lines[]` to `board put --batch` once the text has passed your own checks, and put each of `shots` with its own `board put`. Refused while an expect line waits for `judge`.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -828,6 +878,388 @@
         "idempotentHint": true,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "pin",
+      "title": "Pin a journey's run as its expected results",
+      "description": "Reads a passing run in <out> and gives the lines that save it as a journeys/pin/v1 at /journeys/<app>/pins/<journey>/<pin-id>.md: the journey's and each used steps record's blob, and for each web step its accessibility snapshot and screenshot in <pin-id>/. It writes nothing: put each of `shots` with `board put --file`, then pipe `.lines[]` to `board put --batch`. For a journey whose console blocks do not hold the run's output yet, it gives `rewrite` instead: the journey's text with each of its own console commands' output written from the run, the run's id as `[..]`; put it, run again and pin that run. Refused when the journey or a steps record it uses changed since the run (`journeys::pin::stale_run`) or the run did not pass.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "out"
+        ],
+        "properties": {
+          "out": {
+            "description": "The folder `run` wrote.",
+            "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The pin's id; a time and a short part from the clock when left out, such as 20261222T1015Z-1a2b.",
+            "type": "string",
+            "pattern": "^[0-9A-Za-z][0-9A-Za-z_-]*$"
+          },
+          "run": {
+            "description": "The runs/run/v1 the run was recorded in, when it was.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "platform": {
+            "description": "For a web journey, the operating system and architecture, the browser build and the viewport, such as `darwin-arm64 chromium-1255 1280x800`.",
+            "type": "string",
+            "pattern": "^[a-z0-9]+-[a-z0-9_]+ [a-z0-9._-]+ [0-9]+x[0-9]+$"
+          },
+          "threshold": {
+            "description": "The share of a screenshot's pixels that may differ before a run marks the step \"looks different\"; 0.002 when left out.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mask": {
+            "description": "A region a screenshot's comparison leaves out, as <shot>=<role> \"<name>\", such as start=text \"12:00\".",
+            "type": "array",
+            "items": {
+              "description": "<shot>=<role> \"<name>\".",
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*=[a-z]+ \".*\"$"
+            }
+          },
+          "approver": {
+            "description": "The person whose answers approve pins; with it, the pin's `supersedes` names the journey's newest approved pin.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          },
+          "session": {
+            "description": "The session that pins, by its local_ id; the calling session when left out.",
+            "pattern": "^local_[0-9a-f-]+$",
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "journey",
+          "pin",
+          "rewrite",
+          "lines",
+          "shots"
+        ],
+        "properties": {
+          "journey": {
+            "description": "The journey the run ran.",
+            "type": "string"
+          },
+          "pin": {
+            "description": "The pin's path; null when `rewrite` is given.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rewrite": {
+            "description": "The journey's whole text with its console output written from the run, to put before pinning; null when the journey already holds it.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "text"
+            ],
+            "properties": {
+              "path": {
+                "description": "The journey.",
+                "type": "string"
+              },
+              "text": {
+                "description": "Its new text.",
+                "type": "string"
+              }
+            }
+          },
+          "lines": {
+            "description": "The lines for `board put --batch`: each accessibility snapshot, then the pin record. Empty when `rewrite` is given.",
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "shots": {
+            "description": "Each screenshot to put with `board put --file` before the lines.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file",
+                "path"
+              ],
+              "properties": {
+                "file": {
+                  "description": "The screenshot on this machine.",
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Where to put it in the board.",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "request-approval",
+      "title": "Ask the approver to approve a pin",
+      "description": "Files a question through plans.ask whose refs name the journey and the pin, with the options approve and changes. Only an answer whose by.person is the approver approves the pin, which `status` reads. Refused when the pin already has a question.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pin"
+        ],
+        "properties": {
+          "pin": {
+            "description": "The pin, such as /journeys/app/pins/<journey>/<pin-id>.md.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "session": {
+            "description": "The asking session, by its local_ id; the calling session when left out.",
+            "pattern": "^local_[0-9a-f-]+$",
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pin",
+          "journey",
+          "question"
+        ],
+        "properties": {
+          "pin": {
+            "description": "The pin.",
+            "type": "string"
+          },
+          "journey": {
+            "description": "The journey it pins.",
+            "type": "string"
+          },
+          "question": {
+            "description": "The question's path.",
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "status",
+      "title": "Show each journey's review state",
+      "description": "Each journey of an app with its review state, from its pins, their questions and the answers: unreviewed (no pin has a question), awaiting_review (the newest asked pin has no answer from the approver), approved, approval_stale (approved, but the journey, a steps record it uses, the pin or a pinned snapshot or screenshot changed since; `changed` names them) or changes_asked. Only an answer whose by.person is the approver counts; an agent's own answer never does.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app",
+          "approver"
+        ],
+        "properties": {
+          "app": {
+            "description": "The app: the folder name under /journeys/.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "approver": {
+            "description": "The person whose answers approve pins, such as the owner.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app",
+          "journeys"
+        ],
+        "properties": {
+          "app": {
+            "description": "The app, as given.",
+            "type": "string"
+          },
+          "journeys": {
+            "description": "Each journey, by path.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "state",
+                "pin",
+                "question",
+                "answered",
+                "by",
+                "words",
+                "approved",
+                "changed"
+              ],
+              "properties": {
+                "path": {
+                  "description": "The journey.",
+                  "type": "string"
+                },
+                "state": {
+                  "description": "The review state.",
+                  "type": "string",
+                  "enum": [
+                    "unreviewed",
+                    "awaiting_review",
+                    "approved",
+                    "approval_stale",
+                    "changes_asked"
+                  ]
+                },
+                "pin": {
+                  "description": "The pin the state rests on: the newest pin with a question; null when unreviewed.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "question": {
+                  "description": "That pin's question.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "answered": {
+                  "description": "When its answer was given.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "by": {
+                  "description": "The person who answered.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "words": {
+                  "description": "The answer's words.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "approved": {
+                  "description": "The newest pin the approver approved, which may be older than `pin`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "changed": {
+                  "description": "When the approval is stale, the journey and each steps record whose blob differs from the pin's.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "tidy",
+      "title": "List old unapproved pins to remove",
+      "description": "Gives the lines of one `board put --batch` that remove each pin of an app, with its files, that the approver never approved and that was taken `days` ago or earlier. A pin whose question waits for an answer stays. It writes nothing; git history keeps what the lines remove.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app",
+          "approver"
+        ],
+        "properties": {
+          "app": {
+            "description": "The app: the folder name under /journeys/.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "approver": {
+            "description": "The person whose answers approve pins, such as the owner.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          },
+          "days": {
+            "description": "How old an unapproved pin is before it goes, in days; 14 when left out.",
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app",
+          "lines"
+        ],
+        "properties": {
+          "app": {
+            "description": "The app, as given.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The removal lines for `board put --batch`.",
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
     }
   ],
   "programs": {
@@ -872,6 +1304,18 @@
         "-c",
         "/bin/mkdir -p -- \"${1%/*}\" && exec /bin/cat > \"$1\"",
         "sh",
+        {
+          "name": "file",
+          "kind": "path"
+        }
+      ],
+      "timeout": 10
+    },
+    "hash": {
+      "program": "git",
+      "args": [
+        "hash-object",
+        "--",
         {
           "name": "file",
           "kind": "path"

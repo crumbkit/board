@@ -500,6 +500,29 @@ fn a_former_name_that_is_the_plugins_own_is_refused_and_another_admitted() {
 }
 
 #[test]
+fn a_removed_entry_must_name_a_former_name_and_a_capability_the_plugin_lacks() {
+    let removing = |former: &str, capability: &str| {
+        let mut manifest = set("former_names", json!(["chores"]));
+        manifest["removed"] = json!([{
+            "former": former,
+            "capabilities": [capability],
+            "release": "0.2.0",
+            "instead": "run `board tasks due`",
+        }]);
+        manifest
+    };
+    assert_eq!(parse(&removing("chores", "late")).unwrap().removed.len(), 1);
+    assert_eq!(
+        refused(&removing("tasks", "late")).to_string(),
+        "the manifest's removed entry names tasks, which is not among its former_names"
+    );
+    assert_eq!(
+        refused(&removing("chores", "due")).to_string(),
+        "the manifest's removed entry names capability due, which the plugin still offers"
+    );
+}
+
+#[test]
 fn a_board_enables_a_plugin_by_its_name_first_and_else_by_a_former_name() {
     let manifest = parse(&set("former_names", json!(["chores"]))).unwrap();
     let names = |names: &[&str]| -> Vec<PluginName> {
