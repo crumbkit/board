@@ -1,5 +1,7 @@
 //! Building the index from real repositories, counting the work done.
 
+mod lock;
+
 use board_index::{BlobFact, Index, Storage};
 use board_model::{Code, Kind, Reading, Role, Source, Types};
 use board_scenario::{Item, Scenario};
@@ -518,7 +520,7 @@ fn retried(interfere: bool) -> (usize, bool, bool) {
     };
     let index = Index::open(Some(cache.path()), root).unwrap();
     let mut runs = 0;
-    let ((), wrote, decided) = transact(index, |writer| {
+    let ((), wrote, decided) = transact(index, crate::index::short_wait, |writer| {
         runs += 1;
         writer.blob(blob(1), &Reading::untyped(Role::Json))?;
         if interfere && runs == 1 {
@@ -574,22 +576,23 @@ fn a_file_changed_after_the_walk_is_stored_under_its_new_blob_and_left_out_while
     let board = open(&scenario);
     let cache = tempfile::tempdir().unwrap();
     let index = Index::open(Some(cache.path()), board.repository().path()).unwrap();
-    let ((facts, under_new, under_old), _, _) = transact(index, |writer| {
-        let entries = unkept(&board)?;
-        scenario.write("tasks/a.json", Item::File(&new));
-        let mut work = Refreshed::default();
-        let facts = facts(
-            writer,
-            (board.repository(), &Source::WorkingTree, &Types::default()),
-            &entries,
-            &mut work,
-            &mut Kept::default(),
-        )?;
-        let under_new = writer.blob(scenario.blob(&new), &Reading::untyped(Role::Json))?;
-        let under_old = writer.blob(scenario.blob(&old), &Reading::untyped(Role::Json))?;
-        Ok(((facts, under_new, under_old), Vec::new()))
-    })
-    .unwrap();
+    let ((facts, under_new, under_old), _, _) =
+        transact(index, crate::index::short_wait, |writer| {
+            let entries = unkept(&board)?;
+            scenario.write("tasks/a.json", Item::File(&new));
+            let mut work = Refreshed::default();
+            let facts = facts(
+                writer,
+                (board.repository(), &Source::WorkingTree, &Types::default()),
+                &entries,
+                &mut work,
+                &mut Kept::default(),
+            )?;
+            let under_new = writer.blob(scenario.blob(&new), &Reading::untyped(Role::Json))?;
+            let under_old = writer.blob(scenario.blob(&old), &Reading::untyped(Role::Json))?;
+            Ok(((facts, under_new, under_old), Vec::new()))
+        })
+        .unwrap();
     assert!(!facts.contains_key("tasks/a.json"), "left out of this run");
     assert_eq!(facts["tasks/b.json"].blob, scenario.blob(&twin));
     assert_eq!(under_new.map(|fact| fact.kind), Some(Kind::Record));
@@ -608,7 +611,7 @@ fn too_large_after(walked: usize, read: usize) -> Option<BlobFact> {
     let board = open(&scenario);
     let cache = tempfile::tempdir().unwrap();
     let index = Index::open(Some(cache.path()), board.repository().path()).unwrap();
-    let (facts, _, _) = transact(index, |writer| {
+    let (facts, _, _) = transact(index, crate::index::short_wait, |writer| {
         let entries = unkept(&board)?;
         if read != walked {
             scenario.write("big.json", Item::File(&"b".repeat(read)));

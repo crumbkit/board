@@ -34,6 +34,7 @@ pub mod starlark;
 mod sync;
 mod trace;
 mod types;
+mod usage;
 mod verdict;
 mod version;
 

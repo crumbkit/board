@@ -44,6 +44,17 @@ version, random trace ids, and keyed hashes of the session and of the
 arguments. It never holds an argument's value, a path, a record's content,
 query text or anything read from stdin.
 
+Two fields describe Board's index, and each is left out when it has
+nothing to say:
+
+- `lock_ms` is the time in milliseconds that the run waited for the
+  index's write lock after another process held it, written when it is
+  at least 1 ([index.md](index.md#a-busy-index)).
+- `facts.labels.index_fallback` names why the run used an index in
+  memory: `busy` when another process held the lock past the wait,
+  `no_cache` when there is no cache directory, and `unusable` when the
+  index file could not be used. Each label appears at most once.
+
 ## How runs are recorded
 
 - `board call plans.waiting` records `"command": "call plans.waiting"`,

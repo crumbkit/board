@@ -485,6 +485,90 @@ fn crumbkit_usage_log_and_another_tools_variable_leave_boards_log_on() {
     }
 }
 
+/// The index file of `fixture`'s board, once a run has made it.
+fn index_file(fixture: &Fixture) -> PathBuf {
+    let boards = fixture.data.workdir().join("cache/board");
+    let mut files = Vec::new();
+    for board in std::fs::read_dir(boards).unwrap() {
+        let board = board.unwrap().path();
+        if !board.is_dir() {
+            continue;
+        }
+        for file in std::fs::read_dir(board).unwrap() {
+            let path = file.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if name.starts_with("index-") && name.ends_with(".sqlite") {
+                files.push(path);
+            }
+        }
+    }
+    assert_eq!(files.len(), 1, "{files:?}");
+    files.remove(0)
+}
+
+/// Runs `ls /` in `fixture` after a task changed, while another process
+/// holds the write lock of the board's index for `hold`, and returns the
+/// run's line. A first run fills the index, and its line has neither field.
+fn locked_line(fixture: &Fixture, hold: Duration) -> Value {
+    let first = fixture.run(&["ls", "/"], &[], "");
+    let plain = only(fixture, &first);
+    assert_eq!(plain.get("lock_ms"), None, "{plain}");
+    assert_eq!(plain.get("facts"), None, "{plain}");
+    fixture.board.write("notes/new.json", Item::Fresh("{}"));
+    let holder = rusqlite::Connection::open(index_file(fixture)).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let released = std::thread::spawn(move || {
+        std::thread::sleep(hold);
+        holder.execute_batch("COMMIT").unwrap();
+    });
+    let output = fixture.run(&["ls", "/"], &[], "");
+    released.join().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let lines = fixture.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    lines.into_iter().next_back().unwrap()
+}
+
+#[test]
+fn a_run_that_waited_for_the_index_lock_records_the_wait_as_lock_ms() {
+    let fixture = Fixture::new();
+    let line = locked_line(&fixture, Duration::from_secs(1));
+    let waited = line["lock_ms"].as_u64().unwrap_or_default();
+    assert!((800..5_000).contains(&waited), "{line}");
+    assert_eq!(line.get("facts"), None, "{line}");
+}
+
+#[test]
+fn a_run_that_fell_back_from_a_busy_index_records_busy_and_the_wait() {
+    let fixture = Fixture::new();
+    let line = locked_line(&fixture, Duration::from_secs(7));
+    assert_eq!(
+        line["facts"]["labels"]["index_fallback"],
+        json!(["busy"]),
+        "{line}"
+    );
+    let waited = line["lock_ms"].as_u64().unwrap_or_default();
+    assert!(waited >= 4_900, "{line}");
+}
+
+#[test]
+fn a_run_whose_cache_cannot_hold_an_index_records_unusable() {
+    let fixture = Fixture::new();
+    // A file where the cache directory should be, so no index file can be
+    // made under it.
+    fixture.data.write("cache-file", Item::File(""));
+    let cache = fixture.data.workdir().join("cache-file");
+    let output = fixture.run(&["ls", "/"], &[("XDG_CACHE_HOME", &cache)], "");
+    assert!(output.status.success(), "{output:?}");
+    let line = only(&fixture, &output);
+    assert_eq!(
+        line["facts"]["labels"]["index_fallback"],
+        json!(["unusable"]),
+        "{line}"
+    );
+    assert_eq!(line.get("lock_ms"), None, "{line}");
+}
+
 /// The JSON lines that `board` prints with `arguments`, `--json` and
 /// `--no-input` in `fixture`, failing unless it exits 0.
 fn self_command(fixture: &Fixture, arguments: &[&str]) -> Vec<Value> {

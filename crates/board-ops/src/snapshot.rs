@@ -29,8 +29,8 @@ use board_tree::{
 use crate::board::Board;
 use crate::check::{CheckError, CheckReport};
 use crate::index::{
-    Facts, Kept, Refresh, RefreshError, Refreshed, Run, Validating, attempt, facts, plain,
-    transact, unvalidated, validated,
+    Facts, Kept, Refresh, RefreshError, Refreshed, Run, Validating, facts, plain, unvalidated,
+    validated,
 };
 
 mod decide;
@@ -138,7 +138,7 @@ impl Board {
                 .map_err(|source| CheckError::Scope { source })?;
         }
         let ((mut report, references, walked, kept), wrote, writer, entries) =
-            attempt(index, |writer| self.decide(writer, scope, need))?;
+            self.attempt(index, |writer| self.decide(writer, scope, need))?;
         let timed = self.timed("snapshot.commit");
         let decided = writer.decide(entries)?;
         drop(timed);
@@ -186,7 +186,7 @@ impl Board {
         cache: Option<&Path>,
     ) -> Result<Vec<Place>, RefreshError> {
         let index = self.index(cache)?;
-        let (places, _, _) = transact(index, |writer| {
+        let (places, _, _) = self.transact(index, |writer| {
             let refresh = self.refresh(writer)?;
             let is_pointer = |path: &str| Indexing::is_pointer(&refresh.facts, path);
             let is_repo = |path: &str| is_repo(&refresh.facts, path);
@@ -203,7 +203,7 @@ impl Board {
     /// read from the index after a refresh, which is all this decides.
     pub fn mounted_repositories(&self, cache: Option<&Path>) -> Result<Vec<PathBuf>, RefreshError> {
         let index = self.index(cache)?;
-        let (mounted, _, _) = transact(index, |writer| {
+        let (mounted, _, _) = self.transact(index, |writer| {
             let refresh = self.refresh(writer)?;
             let is_pointer = |path: &str| Indexing::is_pointer(&refresh.facts, path);
             let mounted = (self.repositories()).mounted_repositories(&refresh.entries, &is_pointer);

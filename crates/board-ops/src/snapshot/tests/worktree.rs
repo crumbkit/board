@@ -316,7 +316,7 @@ fn a_warm_check_and_a_warm_query_of_an_unchanged_board_read_no_validation() {
     let board = open(&scenario);
     for need in [Need::VIEW, Need::CHECK] {
         let index = Index::open(Some(cache.path()), board.repository().path()).unwrap();
-        let (read, _, _) = crate::index::transact(index, |writer| {
+        let (read, _, _) = crate::index::transact(index, crate::index::short_wait, |writer| {
             let (_, entries) = board.decide(writer, None, need)?;
             Ok((writer.validations_read(), entries))
         })
@@ -335,7 +335,7 @@ fn after_one_record_changes_a_warm_query_reads_only_its_validation_and_a_cold_on
     let board = open(&scenario);
     for (cache, most) in [(Some(cache.path()), 1), (None, usize::MAX)] {
         let index = Index::open(cache, board.repository().path()).unwrap();
-        let (read, _, _) = crate::index::transact(index, |writer| {
+        let (read, _, _) = crate::index::transact(index, crate::index::short_wait, |writer| {
             let (_, entries) = board.decide(writer, None, Need::VIEW)?;
             Ok((writer.validations_read(), entries))
         })
@@ -356,7 +356,7 @@ fn a_warm_check_and_a_warm_query_of_an_unchanged_board_write_nothing_and_a_cold_
     let board = open(&scenario);
     let wrote = |need| {
         let index = Index::open(Some(cache.path()), board.repository().path()).unwrap();
-        let (wrote, _, _) = crate::index::transact(index, |writer| {
+        let (wrote, _, _) = crate::index::transact(index, crate::index::short_wait, |writer| {
             let (_, entries) = board.decide(writer, None, need)?;
             Ok((writer.wrote()?, entries))
         })
@@ -520,7 +520,7 @@ fn reads(scenario: &Scenario, cache: &Path) -> (usize, usize) {
     let board = open(scenario);
     let index = Index::open(Some(cache), board.repository().path()).unwrap();
     let before = board.repository().files_opened();
-    let (looked_up, _, _) = crate::index::transact(index, |writer| {
+    let (looked_up, _, _) = crate::index::transact(index, crate::index::short_wait, |writer| {
         let (_, entries) = board.decide(writer, None, Need::REPORT)?;
         Ok((writer.blobs_read(), entries))
     })

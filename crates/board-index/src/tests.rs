@@ -489,6 +489,72 @@ fn an_index_another_process_holds_past_the_wait_is_replaced_by_one_in_memory() {
     assert!(!has_fact(index), "the index in memory starts empty");
 }
 
+/// Holds the write lock of the index in `cache` from another connection
+/// for `hold`, on a thread that commits once the hold is over. Returns once
+/// the lock is held.
+fn hold_lock(cache: &Path, hold: Duration) -> std::thread::JoinHandle<()> {
+    let holder = Connection::open(location(cache, Path::new(ROOT))).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    std::thread::spawn(move || {
+        std::thread::sleep(hold);
+        holder.execute_batch("COMMIT").unwrap();
+    })
+}
+
+#[test]
+fn a_write_waiting_past_the_short_wait_takes_the_lock_once_it_is_free_and_says_how_long_it_waited()
+{
+    let cache = tempfile::tempdir().unwrap();
+    drop(filled(cache.path()));
+    let index = Index::open(Some(cache.path()), Path::new(ROOT)).unwrap();
+    let hold = Duration::from_millis(400);
+    let released = hold_lock(cache.path(), hold);
+    let started = Instant::now();
+    let (writer, waited) = index.write_waiting(Duration::from_secs(20));
+    let elapsed = started.elapsed();
+    let writer = writer.unwrap();
+    released.join().unwrap();
+    assert!(waited >= Duration::from_millis(300), "it waited {waited:?}");
+    assert!(waited <= elapsed, "it waited {waited:?} of {elapsed:?}");
+    assert!(matches!(writer.storage(), Storage::File(_)));
+    writer
+        .put_blob(blob(2), &Reading::untyped(Role::Json), &record())
+        .unwrap();
+    writer.decide(Vec::new()).unwrap();
+}
+
+#[test]
+fn a_write_waiting_gives_up_busy_at_its_limit_and_says_how_long_it_waited() {
+    let cache = tempfile::tempdir().unwrap();
+    drop(filled(cache.path()));
+    let index = Index::open(Some(cache.path()), Path::new(ROOT)).unwrap();
+    let released = hold_lock(cache.path(), Duration::from_secs(2));
+    let limit = Duration::from_millis(300);
+    let (writer, waited) = index.write_waiting(limit);
+    assert!(matches!(writer, Err(IndexError::Busy { .. })));
+    assert!(waited >= limit, "it waited {waited:?}");
+    assert!(waited < Duration::from_secs(2), "it waited {waited:?}");
+    released.join().unwrap();
+}
+
+#[test]
+fn a_write_waiting_on_a_free_index_waits_for_nothing_and_its_writer_waits_the_short_wait_again() {
+    let cache = tempfile::tempdir().unwrap();
+    drop(filled(cache.path()));
+    let index = Index::open(Some(cache.path()), Path::new(ROOT)).unwrap();
+    let (writer, waited) = index.write_waiting(Duration::from_secs(90));
+    let writer = writer.unwrap();
+    assert!(waited < Duration::from_secs(1), "it waited {waited:?}");
+    let timeout: i64 = writer
+        .connection()
+        .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        timeout,
+        i64::try_from(crate::open::BUSY_WAIT.as_millis()).unwrap()
+    );
+}
+
 #[test]
 fn an_index_another_process_is_writing_is_used_without_waiting_for_it() {
     let cache = tempfile::tempdir().unwrap();

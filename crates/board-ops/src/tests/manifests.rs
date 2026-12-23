@@ -137,7 +137,7 @@ fn put_refuses_a_manifest_with_no_run_whose_name_is_not_built_in_and_writes_its_
 fn keep_verdict(board: &Board, cache: &Path, blob: ObjectId, code: Option<Code>) {
     let index = board.index(Some(cache)).unwrap();
     let reading = Reading::untyped(Role::Json);
-    transact(index, |writer| {
+    transact(index, crate::index::short_wait, |writer| {
         let mut fact = writer.blob(blob, &reading)?.unwrap();
         fact.code = code;
         fact.reason = code.map(|_| "is invalid: the manifest has an empty run".to_owned());

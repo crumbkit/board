@@ -126,7 +126,7 @@ pub(crate) fn stand_in(board: &Board, cache: &std::path::Path, path: &str, blob:
 /// at `path`.
 fn restage(board: &Board, cache: &std::path::Path, path: &str, change: impl Fn(&mut Entry)) {
     let index = board_index::Index::open(Some(cache), board.repository().path()).unwrap();
-    crate::index::transact(index, |writer| {
+    crate::index::transact(index, crate::index::short_wait, |writer| {
         let mut worktree = writer.worktree()?;
         let known = &mut |path: &str, stat: &_| worktree.known(path, stat);
         let (mut entries, _) = board.repository().walk_working_tree(
