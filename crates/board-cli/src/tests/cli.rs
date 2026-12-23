@@ -648,7 +648,7 @@ fn a_limited_check_lists_degraded_entries_and_counts_every_entry_checked() {
     assert_eq!(output.code, 1);
     assert_eq!(
         text(&output.stdout),
-        "9 entries checked, 2 degraded: /zz 2\ndegraded board::json::parse /zz/bad \
+        "9 entries checked, 2 degraded (/zz 2)\ndegraded board::json::parse /zz/bad \
          is invalid: json does not parse: EOF while parsing an object at line 1 column 1\n"
     );
     let stderr = text(&output.stderr);
@@ -703,7 +703,10 @@ fn a_check_counts_degraded_entries_under_each_top_level_folder() {
 fn a_check_of_a_board_with_no_degraded_entry_counts_no_folders() {
     let scenario = notes(3);
     let report = json(&board_in(scenario.workdir(), &["check", "--json"]));
-    assert_eq!(report["summary"], json!({"checked": 7, "degraded": 0, "findings": 0, "plugins_failed": 0}));
+    assert_eq!(
+        report["summary"],
+        json!({"checked": 7, "degraded": 0, "findings": 0, "plugins_failed": 0})
+    );
 }
 
 /// A limited check prints, as text and as JSON, exactly the first entries
@@ -737,7 +740,7 @@ fn a_limited_check_prints_the_first_entries_of_the_whole_listing() {
         assert_eq!(cut.code, 1, "--limit {limit}");
         // The cut leaves one degraded entry out, so the summary names the folders.
         let heading = if shown < entries.len() {
-            format!("{summary}: /notes 1, /zz 1")
+            format!("{summary} (/notes 1, /zz 1)")
         } else {
             summary.clone()
         };
