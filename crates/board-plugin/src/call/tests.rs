@@ -776,7 +776,7 @@ fn a_plugin_inherits_the_usage_log_s_state_directory_trace_and_switch() {
         "XDG_STATE_HOME",
         "TRACEPARENT",
         "TRACESTATE",
-        "CRUMBKIT_USAGE_LOG",
+        "BOARD_USAGE_LOG",
     ];
     let inherited = Environment {
         inherited: (variables.iter())

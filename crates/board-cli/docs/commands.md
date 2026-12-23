@@ -27,6 +27,7 @@ Board: a fast, validated view of a git tree.
 - [`board skills`](#board-skills): Install or list the skills Board ships
 - [`board commands`](#board-commands): Describe Board's commands
 - [`board schemas`](#board-schemas): Describe the JSON documents that Board prints
+- [`board self`](#board-self): Review Board's own use, from its usage log
 
 ### Arguments
 
@@ -613,3 +614,180 @@ It also prints the schema of each record type a built-in plugin ships, as `board
 - `schema`: The document's 2020-12 JSON Schema.
 
 Effects: read-only, closed-world.
+
+## `board self`
+
+Review Board's own use, from its usage log
+
+### Commands
+
+- [`board self usage`](#board-self-usage): Report the patterns in Board's usage log where callers waste effort
+- [`board self figures`](#board-self-figures): Work with the figures of each command in Board's usage log
+- [`board self runs`](#board-self-runs): Work with each run in Board's usage log
+
+## `board self usage`
+
+Report the patterns in Board's usage log where callers waste effort
+
+### Arguments
+
+- `--since <DURATION>`: How far back to read the usage log, such as 12h, 7d or 2w. Default: `7d`.
+- `--log <FILE>`: Read this usage log instead of the tool's own
+- `--exclude-program <NAME>`: Leave out the runs that a program with this name marked, such as a test runner. Takes more than one value.
+
+### Examples
+
+Report the findings of the last 7 days.
+
+```sh
+board self usage
+```
+
+Report the findings of the last day.
+
+```sh
+board self usage --since 1d
+```
+
+### Columns
+
+- `finding`: What the pattern is.
+- `runs`: The runs that show the pattern.
+- `command`: The command path below the tool's name, such as `books show`, or the tool's name for its root command.
+- `suggestion`: What the pattern suggests, or the figure that raised it.
+
+Effects: read-only, closed-world.
+
+## `board self figures`
+
+Work with the figures of each command in Board's usage log
+
+### Commands
+
+- [`board self figures list`](#board-self-figures-list): List the figures of each command in Board's usage log
+
+## `board self figures list`
+
+List the figures of each command in Board's usage log
+
+### Arguments
+
+- `--since <DURATION>`: How far back to read the usage log, such as 12h, 7d or 2w. Default: `7d`.
+- `--log <FILE>`: Read this usage log instead of the tool's own
+- `--exclude-program <NAME>`: Leave out the runs that a program with this name marked, such as a test runner. Takes more than one value.
+- `--context <LABEL>`: Keep only the runs that reported this context, such as project. Takes more than one value.
+- `--limit <N>`: Print at most this many rows. Default: `25`.
+- `--all`: Print every row
+
+### Examples
+
+Print the figures of each command over the last 7 days.
+
+```sh
+board self figures list
+```
+
+### Columns
+
+- `command`: The command path below the tool's name, such as `books show`, or the tool's name for its root command.
+- `runs`: The runs that did not print a help page.
+- `help_pages`: The runs that printed the command's help page.
+- `help_before`: The help pages that each run's session read since its last run that printed no help page, summed over the runs.
+- `failed`: The runs that failed.
+- `p50_out_bytes`: The median of the bytes that the runs wrote to standard output, by the nearest-rank method, or null when no run printed a result.
+- `p95_out_bytes`: The 95th percentile of the bytes that the runs wrote to standard output, or null when no run printed a result.
+
+### Columns that `--long` adds
+
+- `refused`: The runs whose command line was refused.
+- `p50_ms`: The median of the runs' wall time in milliseconds, by the nearest-rank method, or null when every run printed help.
+- `p95_ms`: The 95th percentile of the runs' wall time in milliseconds, or null when every run printed help.
+- `cut_short`: The runs whose output a listing or stream cut short, because it showed fewer rows than its total or the output budget stopped it.
+- `typed_full`: The runs that typed `--full`.
+- `typed_all`: The runs that typed `--all`.
+- `typed_long`: The runs that typed `--long`.
+
+Effects: read-only, closed-world.
+
+## `board self runs`
+
+Work with each run in Board's usage log
+
+### Commands
+
+- [`board self runs list`](#board-self-runs-list): List each run in Board's usage log, grouped by session
+- [`board self runs export`](#board-self-runs-export): Print the records of Board's usage log after a run, oldest first
+
+## `board self runs list`
+
+List each run in Board's usage log, grouped by session
+
+### Arguments
+
+- `--since <DURATION>`: How far back to read the usage log, such as 12h, 7d or 2w. Default: `7d`.
+- `--log <FILE>`: Read this usage log instead of the tool's own
+- `--exclude-program <NAME>`: Leave out the runs that a program with this name marked, such as a test runner. Takes more than one value.
+- `--context <LABEL>`: Keep only the runs that reported this context, such as project. Takes more than one value.
+- `--limit <N>`: Print at most this many rows. Default: `25`.
+- `--all`: Print every row
+
+### Examples
+
+Print each run of the last 7 days, grouped by session.
+
+```sh
+board self runs list
+```
+
+### Columns
+
+- `session`: The run's session, numbered from 1 in the order of each session's first run in the listing's window.
+- `step`: The run's place in its session, from 1.
+- `command`: The command path below the tool's name, such as `books show`, or the tool's name for its root command.
+- `exit`: The run's exit code, or null when the run ended before it exited.
+- `code`: The code of the run's failure or refusal, such as `shelf::books::not_found`, or null when the run recorded none.
+- `ms`: The run's wall time in milliseconds.
+- `out_bytes`: The bytes that the run wrote to standard output, or null when the run did not reach `finish`.
+
+### Columns that `--long` adds
+
+- `at`: When the run ended, in RFC 3339 to the second in UTC, such as `2026-10-11T11:56:40Z`.
+- `caller`: The coding agent's id, such as claude-code, person or unknown.
+- `flags`: The names of the flags that the caller typed, never their values.
+- `help`: Whether the run printed a help page.
+- `truncated`: Whether a listing or stream cut the run's output short.
+- `trace`: The id of the W3C trace that the run belongs to, as 32 lowercase hex digits.
+- `run`: The run's own span id, as 16 lowercase hex digits, which its child runs name as their parent.
+- `parent`: The span id of the run's caller, as 16 lowercase hex digits, or null when the run started a new trace.
+- `lock_ms`: The milliseconds that the run spent waiting to take locks, or 0 when the tool reported none.
+- `context`: The label of the place where the run took place, or null when the tool reported none.
+
+Effects: read-only, closed-world.
+
+## `board self runs export`
+
+Print the records of Board's usage log after a run, oldest first
+
+### Arguments
+
+- `--after <RUN>`: Print only the records after the run with this span id, the `run` of the last record an earlier export printed
+- `--log <FILE>`: Read this usage log instead of the tool's own
+
+### Examples
+
+Print every line of the usage log as JSON.
+
+```sh
+board self runs export --json
+```
+
+### Columns
+
+- `gap`: Whether records may be missing before this one, because the run that `--after` named is no longer in the log, so the export printed every record the log holds. Only the first line of an export can be true.
+- `record`: The record with every field and value that the usage log stores, including the run's span id under `run`, which `--after` takes, and the keyed hashes of the run's session and command line.
+
+Effects: read-only, closed-world.
+
+Output: one row per line as each arrives, and --json prints one JSON document per line.
+
+Text: one line per row, `<RUN>  <COMMAND>  <EXIT>  [after a gap]`; --fields prints a table.

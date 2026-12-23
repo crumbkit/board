@@ -46,3 +46,34 @@ pub(crate) fn emit(output: &Output) {
     let _ = std::io::stdout().lock().write_all(&output.stdout);
     let _ = std::io::stderr().lock().write_all(&output.stderr);
 }
+
+/// Whether this run's output went straight to stdout as a stream, so its
+/// [`Output`] holds no stdout to count.
+static STREAMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `board self runs export`, which prints each record of the usage log to
+/// stdout as it reads it, through crumbkit's stream, and returns an
+/// [`Output`] with nothing more to print and the stream's exit code.
+///
+/// Glue: crumbkit-usage prints the export only to the process's stdout, so
+/// this module, the owner of stdout, runs it.
+pub(crate) fn export(view: crumbkit::Run, args: &crumbkit_usage::SelfRunsExport) -> Output {
+    STREAMED.store(true, std::sync::atomic::Ordering::Relaxed);
+    let exited = crumbkit_usage::export(view, args);
+    let code = (0..=u8::MAX)
+        .find(|code| std::process::ExitCode::from(*code) == exited)
+        .unwrap_or(1);
+    Output {
+        code,
+        ..Output::default()
+    }
+}
+
+/// The bytes `output` printed to stdout, for the usage log, or none when
+/// a stream printed them and they were not counted.
+pub(crate) fn stdout_bytes(output: &Output) -> Option<u64> {
+    if STREAMED.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    u64::try_from(output.stdout.len()).ok()
+}

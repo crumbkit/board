@@ -1,6 +1,6 @@
 # Standards
 
-Rules 1 to 29 cover the Rust workspace, built-in plugins included. Each
+Rules 1 to 30 cover the Rust workspace, built-in plugins included. Each
 rule says what enforces it. A rule without a gate is still a rule.
 
 ## The rules in AGENTS.md
@@ -169,6 +169,12 @@ make it concrete. Rule 17 already fixes the report, the exit codes and `--json`.
     input, and does not read stdin for a capability whose schema admits only
     flag properties, or for a target nobody offers, so it does not wait for input nobody will type. The report goes to stdout. Notes, hints and text errors go to
     stderr.
+30. **Board keeps a record of its own runs and can read it back.** Each run
+    appends one line describing its shape to the usage log, and never a
+    value the caller typed. `board self usage`, `board self figures list`,
+    `board self runs list` and `board self runs export` read that log.
+    Gate: a CLI test runs board against a temporary state directory and
+    reads the line back through each command.
 
 ## Call order
 

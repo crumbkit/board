@@ -359,5 +359,5 @@ The index keeps each source's decision under a key of what it
 depends on, so a warm query reads it instead of deciding again
 ([architecture/performance/warm/decisions.md](architecture/performance/warm/decisions.md)).
 Each run appends one line saying what it ran and how long it took to a
-usage log in the user's state directory
-([architecture/usage-log.md](architecture/usage-log.md)).
+usage log in the user's state directory, which `board self usage` and the
+other `self` commands read back ([architecture/usage-log.md](architecture/usage-log.md)).

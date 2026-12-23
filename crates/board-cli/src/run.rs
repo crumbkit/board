@@ -53,26 +53,12 @@ use repo::RepoCommand;
 use reread::{ask, reread};
 pub(crate) use traced::Traced;
 
-const ROOT_EXAMPLES: &str = "\
-Start here:
-  board init                        make this git repository a board
-  board check                       list degraded entries; exit 1 if any
-  board ls /                        list the board's root
-  board get /projects/p             print the record in projects/p.json
-  board put /tasks/a < task.json    write the record and commit it
-  board query 'SELECT logical, status FROM entries LIMIT 5'
-
-A path is logical and omits .json; without a leading / it is relative to
-the current directory.
-A record is a JSON object whose `$type`, such as runs/suite/v1, names its
-schema at .board/types/runs/suite/v1.schema.json.";
-
 #[derive(Debug, Parser)]
 #[command(
     name = BINARY_NAME,
     version = crate::version::BUILD,
     about = format!("{DISPLAY_NAME}: a fast, validated view of a git tree."),
-    after_help = ROOT_EXAMPLES,
+    after_help = render::ROOT_EXAMPLES,
 )]
 pub(crate) struct Cli {
     /// Run as if Board started in this directory, as `git -C` does.
@@ -313,6 +299,9 @@ Examples:
     /// Describe the JSON documents that Board prints.
     #[command(subcommand, after_help = crate::describe::SCHEMAS_HELP)]
     Schemas(crate::describe::SchemasCommand),
+    /// Review Board's own use, from its usage log.
+    #[command(name = "self", subcommand, after_help = crate::self_commands::HELP)]
+    SelfCommand(crate::self_commands::SelfCommand),
 }
 
 impl Command {
@@ -519,6 +508,9 @@ fn run_command(
     if let Command::Skills(_) = cli.command {
         return unopened(&cli, context, printer, None);
     }
+    if let Command::SelfCommand(command) = &cli.command {
+        return crate::self_commands::run(command, printer);
+    }
     let base = cli.personal.then(|| context.personal());
     let base = base.unwrap_or_else(|| Ok(context.start.clone()));
     let start = base.and_then(|base| entered(&base, &cli.directories));
@@ -633,7 +625,11 @@ fn command(
     }
     match command {
         // `run` takes these before this match: init and skills open no board.
-        Command::Init(_) | Command::Commands(_) | Command::Schemas(_) | Command::Skills(_) => {
+        Command::Init(_)
+        | Command::Commands(_)
+        | Command::Schemas(_)
+        | Command::Skills(_)
+        | Command::SelfCommand(_) => {
             unreachable!()
         }
         Command::Check {

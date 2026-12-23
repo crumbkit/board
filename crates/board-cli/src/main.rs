@@ -12,6 +12,7 @@ mod plugin;
 mod render;
 mod report;
 mod run;
+mod self_commands;
 mod skills;
 mod stdin;
 mod values;
@@ -37,5 +38,5 @@ fn main() -> ExitCode {
     report::emit(&output);
     // Board never calls crumbkit's `finish`, so it gives the usage log the
     // exit code and stdout's size itself.
-    crumbkit::events::ended(output.code, u64::try_from(output.stdout.len()).ok())
+    crumbkit::events::ended(output.code, report::stdout_bytes(&output))
 }

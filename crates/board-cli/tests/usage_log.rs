@@ -202,6 +202,56 @@ fn a_refused_command_line_records_exit_2_and_board_cli_usage() {
     assert_eq!(line["code"], "board::cli::usage", "{line}");
 }
 
+/// The variables that each run of the planted test is given, each holding
+/// `PLANTED`. Three fields of a line copy an environment value on purpose,
+/// and these plants are values those fields refuse: `program` holds
+/// `BOARD_PROGRAM` only when it is a valid program name (1 to 32 lower-case
+/// letters, digits, `-` and `_`), so the upper-case `PLANTED` is refused,
+/// and `trace` and `parent` hold the trace id and parent span id of a valid
+/// `TRACEPARENT`, so the malformed one here is refused.
+const PLANTED_VARIABLES: [(&str, &str); 4] = [
+    ("PLANTED_UNRELATED", "PLANTED"),
+    ("TRACESTATE", "vendor=PLANTED"),
+    ("BOARD_PROGRAM", "PLANTED"),
+    ("TRACEPARENT", "00-PLANTED-PLANTED-01"),
+];
+
+/// Every command line `board commands list` gives in `fixture`'s board
+/// with one flag that takes a value spelled `--flag=PLANTED`, one line for
+/// each pair of a command and such a flag. A flag of the root goes before
+/// `ls /`.
+fn each_flag_planted(fixture: &Fixture) -> Vec<Vec<String>> {
+    let listed = fixture.run(
+        &["commands", "list", "--json", "--full", "--all"],
+        &[("BOARD_USAGE_LOG", Path::new("off"))],
+        "",
+    );
+    assert!(listed.status.success(), "{listed:?}");
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let mut runs = Vec::new();
+    for command in listed["data"].as_array().unwrap() {
+        let path = command["path"].as_str().unwrap();
+        let words: Vec<String> = path.split(' ').skip(1).map(str::to_owned).collect();
+        for argument in command["arguments"].as_array().unwrap() {
+            let name = argument["name"].as_str().unwrap();
+            let takes_value = !argument["value_names"].as_array().unwrap().is_empty();
+            if !name.starts_with("--") || !takes_value {
+                continue;
+            }
+            let planted = format!("{name}=PLANTED");
+            let run = if words.is_empty() {
+                vec![planted, "ls".to_owned(), "/".to_owned()]
+            } else {
+                let mut run = words.clone();
+                run.push(planted);
+                run
+            };
+            runs.push(run);
+        }
+    }
+    runs
+}
+
 #[test]
 fn no_line_holds_a_value_the_caller_typed() {
     let fixture = Fixture::new();
@@ -215,16 +265,41 @@ fn no_line_holds_a_value_the_caller_typed() {
     let elsewhere = elsewhere.to_str().unwrap();
     let path = format!("/{PLANTED}.json");
     let record = format!(r#"{{"$type": "lr/note/v1", "text": "{PLANTED}"}}"#);
-    let runs: [(&[&str], &str); 6] = [
+    let typed: [(&[&str], &str); 7] = [
         (&["ls", &format!("/{PLANTED}")], ""),
         (&["-C", elsewhere, "ls", "/"], ""),
         (&["search", PLANTED], ""),
         (&["call", "chores.due", "--before", PLANTED], ""),
+        (&["chores", "due", "--before", PLANTED], ""),
         (&["put", &path, "--json"], &record),
         (&["get", &path], ""),
     ];
-    for (arguments, input) in runs {
-        fixture.run(arguments, &[], input);
+    let mut runs: Vec<(Vec<String>, &str)> = (typed.iter())
+        .map(|(arguments, input)| {
+            (
+                arguments.iter().map(|word| (*word).to_owned()).collect(),
+                *input,
+            )
+        })
+        .collect();
+    let flagged = each_flag_planted(&fixture);
+    assert!(
+        flagged.iter().any(|run| run[..2] == ["self", "usage"]),
+        "{flagged:?}"
+    );
+    assert!(
+        flagged.iter().any(|run| run[..2] == ["call", "chores.due"]),
+        "{flagged:?}"
+    );
+    runs.extend(flagged.into_iter().map(|run| (run, "")));
+    for (arguments, input) in &runs {
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        let mut child = fixture.command(&arguments, &[]);
+        child.envs(PLANTED_VARIABLES);
+        let mut child = child.spawn().unwrap();
+        // A closed pipe only means board exited before it read stdin.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().unwrap();
     }
     let text = std::fs::read_to_string(fixture.state().join("board/usage.jsonl")).unwrap();
     assert_eq!(text.lines().count(), runs.len(), "{text}");
@@ -363,19 +438,115 @@ fn an_unwritable_state_directory_changes_neither_output_nor_exit() {
 }
 
 #[test]
-fn a_run_with_crumbkit_usage_log_off_writes_no_line_and_creates_no_state_directory() {
+fn a_run_with_board_usage_log_off_writes_no_line_and_creates_no_state_directory() {
     // The same run with the log on writes a line, so the run below would
     // show one if the switch did nothing.
     let on = Fixture::new();
-    let output = on.run(&["ls", "/"], &[("CRUMBKIT_USAGE_LOG", Path::new("on"))], "");
+    let output = on.run(&["ls", "/"], &[("BOARD_USAGE_LOG", Path::new("on"))], "");
     assert_eq!(on.lines().len(), 1, "{output:?}");
 
     let off = Fixture::new();
-    let output = off.run(
-        &["ls", "/"],
-        &[("CRUMBKIT_USAGE_LOG", Path::new("off"))],
-        "",
-    );
+    let output = off.run(&["ls", "/"], &[("BOARD_USAGE_LOG", Path::new("off"))], "");
     assert!(output.status.success(), "{output:?}");
     assert!(!off.state().exists(), "{:?}", off.lines());
+}
+
+#[test]
+fn crumbkit_usage_log_and_another_tools_variable_leave_boards_log_on() {
+    for variable in ["CRUMBKIT_USAGE_LOG", "TREW_USAGE_LOG"] {
+        let fixture = Fixture::new();
+        let output = fixture.run(&["ls", "/"], &[(variable, Path::new("off"))], "");
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fixture.lines().len(), 1, "{variable}: {output:?}");
+    }
+}
+
+/// The JSON lines that `board` prints with `arguments`, `--json` and
+/// `--no-input` in `fixture`, failing unless it exits 0.
+fn self_command(fixture: &Fixture, arguments: &[&str]) -> Vec<Value> {
+    let mut arguments = arguments.to_vec();
+    arguments.extend(["--json", "--no-input"]);
+    let output = fixture.run(&arguments, &[], "");
+    assert_eq!(output.status.code(), Some(0), "{arguments:?}: {output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn each_self_command_reads_the_line_of_an_earlier_run_back_and_exits_0() {
+    let fixture = Fixture::new();
+    let output = fixture.run(&["ls", "/"], &[], "");
+    assert!(output.status.success(), "{output:?}");
+    let ran = only(&fixture, &output);
+
+    let exported = self_command(&fixture, &["self", "runs", "export"]);
+    assert_eq!(exported.len(), 1, "{exported:?}");
+    assert_eq!(
+        exported[0]["data"]["record"]["run"], ran["run"],
+        "{exported:?}"
+    );
+    assert_eq!(exported[0]["data"]["record"]["command"], "ls");
+
+    // The export streams, so its own line has its exit code and no size.
+    let exporting = fixture.lines().pop().unwrap();
+    assert_eq!(exporting["command"], "self runs export");
+    assert_eq!(exporting["exit"], 0, "{exporting}");
+    assert_eq!(exporting.get("out_bytes"), None, "{exporting}");
+
+    let runs = self_command(&fixture, &["self", "runs", "list"]);
+    let rows = runs[0]["data"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["command"] == "ls"), "{runs:?}");
+
+    let figures = self_command(&fixture, &["self", "figures", "list"]);
+    let rows = figures[0]["data"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["command"] == "ls"), "{figures:?}");
+
+    let usage = self_command(&fixture, &["self", "usage"]);
+    assert_eq!(usage.len(), 1, "{usage:?}");
+
+    // `ls` and each self command before the last wrote a line.
+    assert_eq!(fixture.lines().len(), 5);
+}
+
+#[test]
+fn self_usage_help_names_the_log_file_and_boards_own_variable() {
+    let fixture = Fixture::new();
+    let output = fixture.run(&["self", "usage", "--help"], &[], "");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains("board/usage.jsonl"), "{help}");
+    assert!(help.contains("BOARD_USAGE_LOG=off"), "{help}");
+    assert!(!help.to_lowercase().contains("crumbkit"), "{help}");
+}
+
+/// Fills `log` with whole lines of about 1 KiB until it holds more than
+/// `bytes`.
+fn fill(log: &Path, bytes: usize) {
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let line = format!(
+        "{{\"schema\":\"board/usage/v1\",\"command\":\"ls\",\"pad\":\"{}\"}}\n",
+        "x".repeat(1000)
+    );
+    let mut file = std::fs::File::create(log).unwrap();
+    let mut written = 0;
+    while written <= bytes {
+        file.write_all(line.as_bytes()).unwrap();
+        written += line.len();
+    }
+}
+
+#[test]
+fn a_log_past_10_mb_keeps_its_newest_5_mb_after_the_next_run() {
+    let fixture = Fixture::new();
+    let log = fixture.state().join("board/usage.jsonl");
+    fill(&log, 10_000_000);
+    let output = fixture.run(&["get", "/missing.json"], &[], "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let size = std::fs::metadata(&log).unwrap().len();
+    // The trim keeps the newest whole lines that fit in 5 MB, and this
+    // run's line of at most 1 KiB may follow them.
+    assert!(size <= 5_000_000 + 1024, "{size}");
+    assert_eq!(fixture.lines().last().unwrap()["command"], "get");
 }

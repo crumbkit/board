@@ -47,6 +47,10 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("commands list", &[], &[]),
     ("schemas list", &[], &[]),
     ("schemas show", &[], &["board/check-report/v3"]),
+    ("self usage", &[], &[]),
+    ("self figures list", &[], &[]),
+    ("self runs list", &[], &[]),
+    ("self runs export", &[], &[]),
 ];
 
 /// The leaves whose JSON already holds every field, because they print

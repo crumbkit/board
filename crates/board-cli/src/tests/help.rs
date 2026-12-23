@@ -80,7 +80,16 @@ const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its or
 /// it differs on each run; tests/foreign.rs runs these on a board with a
 /// mount.
 const STAMPED: &str = "a foreign ref holds the time it was written, so the commit the run prints differs on each run and no golden output can pin it; tests/foreign.rs runs it on a board with a mount";
+/// The summary of a `self` listing names the first day it reads, a week
+/// or a day before today, and `tests/usage_log.rs` reads each command back.
+const DATED: &str = "the summary names the day the window starts, which moves each day, so no golden output can pin it; tests/usage_log.rs runs each self command against a log it wrote";
 const ALLOW: &[Allow] = &[
+    Allow::example("self usage", &[], DATED),
+    Allow::example("self usage", &["--since", "1d"], DATED),
+    Allow::example("self figures list", &[], DATED),
+    Allow::example("self figures list", &["--json"], DATED),
+    Allow::example("self runs list", &[], DATED),
+    Allow::example("self runs list", &["--json"], DATED),
     Allow::example(
         "foreign add",
         &["/projects/board", "--into", "/notes/tasks/fix"],
