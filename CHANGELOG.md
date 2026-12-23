@@ -7,6 +7,15 @@
   decision that `board check` reports when the file it refers to is
   deleted. The pages no longer name the dmg, because none is published; a
   dmg you already have still installs Board.
+- A run that finds another process writing to the index of a board whose
+  git index tracks 48,000 files or more now waits up to 90 s for the
+  index's write lock and answers from the index file. It used to wait 5 s
+  and then index the whole board again in memory, which took about a minute
+  and 2 GB on such a board. A smaller board still waits 5 s. When the 90 s
+  run out, the run falls back to memory as before, with the same note.
+- Board's usage-log line records `lock_ms`, the time a run waited for the
+  index's write lock, and `facts.labels.index_fallback`, which names why the
+  run used an index in memory: `busy`, `no_cache` or `unusable`.
 
 ## 0.4.0 (2026-12-23)
 

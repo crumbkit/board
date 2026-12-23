@@ -65,7 +65,7 @@ mod worktree;
 fn looked_up(scenario: &Scenario, cache: &std::path::Path) -> (usize, usize) {
     let board = open(scenario);
     let index = Index::open(Some(cache), board.repository().path()).unwrap();
-    let (read, _, _) = crate::index::transact(index, |writer| {
+    let (read, _, _) = crate::index::transact(index, crate::index::short_wait, |writer| {
         let (_, entries) = board.decide(writer, None, Need::REPORT)?;
         Ok(((writer.validations_read(), writer.blobs_read()), entries))
     })

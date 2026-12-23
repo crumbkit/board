@@ -6,9 +6,7 @@
 
 use std::collections::HashMap;
 
-use board_index::{
-    BlobFact, Decided, Index, IndexError, RefFact, Resolved, StoredFacts, ValidationFact, Writer,
-};
+use board_index::{BlobFact, IndexError, RefFact, StoredFacts, ValidationFact, Writer};
 use board_model::{
     BlobSet, Canonical, Classified, Code, Content, FastMap, FastState, MAX_RECORD_BYTES, ObjectId,
     Reading, RecordType, Role, Source, Text, Types, canonical_json,
@@ -254,58 +252,6 @@ impl Board {
         }
         Ok((entries, listings))
     }
-}
-
-/// What a run in a transaction returns: its value, and the entries to decide.
-pub(crate) type Run<T> = Result<(T, Vec<Resolved>), RefreshError>;
-
-/// Runs `run` in a transaction that takes the write lock only when it
-/// writes, so that runs finding nothing changed do not wait on each other,
-/// then commits. Returns what it returned, whether it wrote, and the index
-/// decided, holding the entries it decided. If another process holds the lock or
-/// wrote first, it runs again in a transaction that waits for the lock, or
-/// in an index in memory if the wait runs out, as opening does. The second
-/// run cannot be busy: it holds the write lock from its start, and in WAL
-/// mode, which opening requires of a file, nothing else blocks it.
-pub(crate) fn transact<T>(
-    index: Index,
-    run: impl FnMut(&Writer) -> Run<T>,
-) -> Result<(T, bool, Decided), RefreshError> {
-    let (value, wrote, writer, entries) = attempt(index, run)?;
-    Ok((value, wrote, writer.decide(entries)?))
-}
-
-/// [`transact`] up to its commit: what `run` returned, whether it wrote, and
-/// the writer and entries to commit.
-pub(crate) fn attempt<T>(
-    index: Index,
-    mut run: impl FnMut(&Writer) -> Run<T>,
-) -> Result<(T, bool, Writer, Vec<Resolved>), RefreshError> {
-    let writer = index.deferred()?;
-    let first = run(&writer);
-    let (writer, result) = if busy(&first) {
-        let writer = match writer.rollback()?.write() {
-            Err(IndexError::Busy { .. }) => Index::fall_back()?.write()?,
-            writer => writer?,
-        };
-        let second = run(&writer);
-        (writer, second)
-    } else {
-        (writer, first)
-    };
-    let (value, entries) = result?;
-    let wrote = writer.wrote()?;
-    Ok((value, wrote, writer, entries))
-}
-
-/// Whether `result` failed because another process held the index.
-fn busy<T>(result: &Result<T, RefreshError>) -> bool {
-    matches!(
-        result,
-        Err(RefreshError::Index {
-            source: IndexError::Busy { .. }
-        })
-    )
 }
 
 /// What a blob's bytes say about it before it is judged, parsed on any
@@ -782,3 +728,8 @@ impl RefreshError {
 mod built_in;
 #[cfg(test)]
 mod tests;
+mod transaction;
+
+pub(crate) use transaction::{LockWait, Run};
+#[cfg(test)]
+pub(crate) use transaction::{short_wait, transact};

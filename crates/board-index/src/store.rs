@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use board_model::{
     Canonical, Change, Code, Digest, Kind, LogicalPath, ObjectId, Reading, RecordType, Role,
@@ -13,7 +14,7 @@ use board_tree::{MountPoint, TreeRow, TreeRows};
 use rusqlite::types::{ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, TransactionState, params};
 
-use crate::open::{Index, IndexError, Storage};
+use crate::open::{BUSY_WAIT, Index, IndexError, Storage};
 use crate::schema::{PRUNES, REACHED};
 
 /// What parsing one blob in one reading found. For a schema, the code includes
@@ -140,6 +141,23 @@ impl Index {
         self.begin("BEGIN IMMEDIATE")
     }
 
+    /// [`Index::write`], waiting up to `wait` for another process's write
+    /// in place of the short wait opening set, and how long it waited. The
+    /// writer it gives waits the short wait again on each later statement.
+    pub fn write_waiting(self, wait: Duration) -> (Result<Writer, IndexError>, Duration) {
+        let started = Instant::now();
+        if let Err(error) = self.connection.busy_timeout(wait) {
+            return (Err(error.into()), started.elapsed());
+        }
+        let writer = self.write();
+        let waited = started.elapsed();
+        let writer = writer.and_then(|writer| {
+            writer.connection().busy_timeout(BUSY_WAIT)?;
+            Ok(writer)
+        });
+        (writer, waited)
+    }
+
     /// A transaction that takes the write lock at its first write, as
     /// `BEGIN DEFERRED` does. That write fails at once with
     /// [`IndexError::Busy`] if another process holds the lock or has written
@@ -177,6 +195,11 @@ impl View {
 impl Writer {
     pub(crate) fn connection(&self) -> &Connection {
         &self.index.connection
+    }
+
+    /// Where the index this transaction writes is kept.
+    pub fn storage(&self) -> &Storage {
+        self.index.storage()
     }
 
     pub fn blob(&self, blob: ObjectId, reading: &Reading) -> Result<Option<BlobFact>, IndexError> {

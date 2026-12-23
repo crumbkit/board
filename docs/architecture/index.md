@@ -70,9 +70,8 @@ stays the same. A file is hashed again if its mtime falls in or after the
 second in which the last refresh that hashed or recorded a file began. A
 refresh that finds nothing changed, including a file it still cannot read,
 writes nothing, so it neither waits for nor blocks another process. If another
-process holds the lock or wrote first, the refresh runs again, waiting up to 5
-seconds for the lock. If the wait runs out, it runs in an index in memory, so
-the index lock never refuses a `query` or a `call`. A
+process holds the lock or wrote first, the refresh runs again, waiting for
+the lock as [A busy index](#a-busy-index) says. A
 file of up to 16 MiB is parsed from the bytes hashed, so a cold refresh
 opens each file once. The walk reads each entry's stat on up to four
 threads, never listing an ignored directory, then hashes the files whose
@@ -91,6 +90,42 @@ one limited step in each refresh that writes, so no command carries the
 whole of it ([performance/warm/index.md](performance/warm/index.md)). A
 query another process prunes under runs again, at most three times. A plugin call takes at most one snapshot of each kind
 (performance/budgets.md).
+
+## A busy index
+
+A refresh whose first attempt finds another process holding the write
+lock runs again in a transaction that waits for the lock. How long it
+waits depends on how many files the board's git index tracks, which
+board-tree reads from the entry count in the index's 12-byte header
+(`board_tree::Repository::tracked_files`), only on this path. For a linked
+worktree that is the index in its own git directory.
+
+| Files git tracks | Wait |
+| --- | --- |
+| under 48,000 | 5 s |
+| 48,000 or more | 90 s |
+
+If the wait runs out, the refresh runs in an index in memory, which it
+indexes whole and then throws away, so the index lock never refuses a
+`query` or a `call`. The command's output then notes that the index is in
+memory because another process held it past the wait.
+
+Indexing a board again in memory took 0.69 to 1.10 ms for each tracked file
+when measured, so a large board pays about a minute for a fallback and
+about 2 GB of memory, while a writer that refreshes after a put or a mount
+move holds the lock for 1.6 to 2.7 s. A cold build of a new index file
+holds the lock in one stretch and commits once: 61.5 s on a board of
+55,130 tracked files. Readers see no rows until it commits, which is why
+the count comes from git's index and not from Board's. 90 s covers that
+build one and a half times. At 48,000 files a fallback takes over 30 s,
+longer than the stop of any hook that runs Board, so a hook that the long
+wait stops would have stopped anyway; a smaller board keeps the 5 s wait.
+An index git cannot read counts 0 files, so it waits 5 s.
+
+The run's usage-log line records the wait as `lock_ms`, and a fallback as
+the label `busy` under `facts.labels.index_fallback`
+([usage-log.md](usage-log.md)). Opening is unchanged: with no cache
+directory, or a file that cannot be used, the index is in memory at once.
 
 ## Commands that read it
 

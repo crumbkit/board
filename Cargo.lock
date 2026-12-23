@@ -190,6 +190,7 @@ dependencies = [
 name = "board-cli"
 version = "0.4.0"
 dependencies = [
+ "board-index",
  "board-model",
  "board-ops",
  "board-plugin",
@@ -262,6 +263,7 @@ dependencies = [
  "board-tree",
  "board-types",
  "board-validate",
+ "crumbkit-usage",
  "getrandom 0.3.4",
  "jiff 0.2.37",
  "proptest",

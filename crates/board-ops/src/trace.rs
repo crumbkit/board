@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use board_index::{Index, IndexError};
+use board_index::{Index, IndexError, Storage};
 use board_plugin::Spawned;
 
 use crate::board::Board;
@@ -123,7 +123,11 @@ impl Board {
     /// Opens the index kept under `cache`, timed as `index.open`.
     pub(crate) fn index(&self, cache: Option<&Path>) -> Result<Index, IndexError> {
         let _timed = self.timed("index.open");
-        Index::open(cache, self.repository().path())
+        let index = Index::open(cache, self.repository().path())?;
+        if let Storage::Memory(fallback) = index.storage() {
+            crate::usage::fell_back(*fallback);
+        }
+        Ok(index)
     }
 
     /// Takes what this board's operations have traced so far.

@@ -177,6 +177,9 @@ pub struct Board {
     /// The `types` of the working tree, under `None`, and of each commit a
     /// run has read them in: see [`Board::types_of`].
     types: RefCell<HashMap<Option<ObjectId>, Arc<Types>>>,
+    /// How long a run waits for a busy index's write lock: see
+    /// [`Board::lock_limit`]. A test shortens it.
+    pub(crate) lock_wait: crate::index::LockWait,
 }
 
 /// How a run's puts write: what marks their commits, what they drop and
@@ -292,6 +295,7 @@ impl Board {
             cache: None,
             credentials: None,
             types: RefCell::default(),
+            lock_wait: crate::index::LockWait::DEFAULT,
         };
         board.gate_writes();
         Ok(board)

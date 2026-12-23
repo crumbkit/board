@@ -26,6 +26,7 @@ mod repo_mounts;
 mod scoped;
 mod symlinks;
 mod syncing;
+mod tracked;
 mod trees;
 mod walking_mounts;
 mod working_tree;
