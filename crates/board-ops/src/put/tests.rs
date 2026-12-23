@@ -1155,7 +1155,10 @@ fn put_refuses_a_broken_plugin_manifest_and_writes_a_valid_one() {
         .put(&path("/plugins/p/plugin"), Expect::Any, broken.as_bytes())
         .unwrap_err();
     assert_eq!(refused.code(), Code::PluginBadManifest);
-    assert!(refused.to_string().contains("empty run"), "{refused}");
+    assert!(
+        refused.to_string().contains("no program in `run`"),
+        "{refused}"
+    );
     assert!(put(&scenario, "/plugins/p/plugin", Expect::Any, MANIFEST).is_ok());
 }
 

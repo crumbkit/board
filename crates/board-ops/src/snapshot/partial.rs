@@ -227,7 +227,7 @@ impl Board {
         };
         let root = self.repository().path().as_os_str().as_encoded_bytes();
         let mut bytes = b"slot\0".to_vec();
-        bytes.extend_from_slice(self.build.as_bytes());
+        bytes.extend_from_slice(self.decision_build().as_bytes());
         bytes.push(0);
         bytes.extend_from_slice(root);
         let slot = Digest::of(&bytes);

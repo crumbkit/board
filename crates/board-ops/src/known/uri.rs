@@ -10,7 +10,7 @@ use board_model::command::word;
 use board_model::{BoardId, Code, Fields, LogicalPath, Refusal, URI_SCHEME, github_remote};
 
 use super::{KnownBoards, against, shown};
-use crate::Board;
+use crate::{Board, BuiltIn};
 
 /// What follows `remote` in `rest` when `rest` begins with it and then a
 /// `/`. A GitHub remote, `owner/name`, matches in any case, as GitHub does.
@@ -36,8 +36,9 @@ struct Lookup<'a> {
     /// The board id a `~` URI names, which a board matches in place of its
     /// origin.
     id: Option<BoardId>,
-    /// What a mount's `~/` means.
-    home: Option<&'a Path>,
+    /// What a mount's `~/` means, and the plugins built into each board
+    /// read.
+    opening: (Option<&'a Path>, BuiltIn),
     /// The repository path of each board read.
     seen: HashSet<PathBuf>,
     /// The boards that could not be opened, or whose mounts could not be read.
@@ -58,7 +59,7 @@ impl Lookup<'_> {
     /// board and no path; otherwise the board's repository path, if it
     /// opened.
     fn read(&mut self, root: PathBuf, named: bool) -> Result<Option<PathBuf>, ()> {
-        let Ok(board) = Board::open(&root, self.home.map(Path::to_path_buf)) else {
+        let Ok(board) = super::open_built(&root, self.opening.0, self.opening.1) else {
             if named {
                 self.skipped.push(root.display().to_string());
             }
@@ -113,11 +114,12 @@ impl KnownBoards {
     /// personal board, the board holding `start` and each board that one of
     /// these or a listed board mounts are read, their index in `cache`, and
     /// the board holding `start` wins over the others with that origin.
-    /// `home` is what a mount's `~/` means.
+    /// `opening` is what a mount's `~/` means, and the plugins built into
+    /// each board read.
     pub fn by_uri_from(
         &self,
         uri: &str,
-        home: Option<&Path>,
+        opening: (Option<&Path>, BuiltIn),
         start: Option<&Path>,
         cache: Option<&Path>,
     ) -> Result<(PathBuf, LogicalPath), Box<Refusal>> {
@@ -144,7 +146,7 @@ impl KnownBoards {
         let mut lookup = Lookup {
             rest,
             id: id.clone(),
-            home,
+            opening,
             seen: HashSet::new(),
             skipped: Vec::new(),
             origins: Vec::new(),

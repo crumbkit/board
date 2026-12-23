@@ -249,3 +249,72 @@ fn see_lines_match_role_and_name_or_any_visible_text_in_the_snapshot() {
         assert_eq!(verdicts(&out)[0].1, *want, "{line}");
     }
 }
+
+/// The verdict of a one-step journey whose only line is `- see: {line}`,
+/// against `snapshot`.
+fn see_verdict(journeys: &Journeys, name: &str, snapshot: &str, line: &str) -> String {
+    let path = journeys.journey(
+        name,
+        "reads",
+        &format!("### 1. Look\n\nLook.\n\n- see: {line}\n"),
+    );
+    let out = journeys.out(name);
+    save(&out, "look.yml", snapshot.as_bytes());
+    journeys.run(&path, &out, &[]);
+    verdicts(&out)[0].1.clone()
+}
+
+/// Playwright writes an entry in single quotes when its name holds a colon
+/// or an apostrophe, and doubles each apostrophe inside.
+const QUOTED: &str = "- main [ref=e1]:\n  - 'heading \"Topic: Spring fair\" [level=3]' [ref=e2]\n  - 'heading \"Re: We''ll see you there\" [level=1]' [ref=e3]\n  - 'button \"Note: bring a hat\"': Bring\n  - text: 'It''s on: Saturday'\n  - button \"Save\" [ref=e5]\n";
+
+#[test]
+fn see_lines_match_a_name_with_a_colon_in_a_single_quoted_entry() {
+    let journeys = Journeys::new();
+    let line = "heading \"Topic: Spring fair\"";
+    assert_eq!(see_verdict(&journeys, "j", QUOTED, line), "pass");
+}
+
+#[test]
+fn see_lines_match_a_name_with_an_apostrophe_in_a_single_quoted_entry() {
+    let journeys = Journeys::new();
+    let line = "heading \"Re: We'll see you there\"";
+    assert_eq!(see_verdict(&journeys, "j", QUOTED, line), "pass");
+    let text = "text \"It's on: Saturday\"";
+    assert_eq!(see_verdict(&journeys, "k", QUOTED, text), "pass");
+}
+
+#[test]
+fn see_lines_match_a_quoted_role_entry_with_a_value_after_its_colon() {
+    let journeys = Journeys::new();
+    let line = "button \"Note: bring a hat\"";
+    assert_eq!(see_verdict(&journeys, "j", QUOTED, line), "pass");
+}
+
+#[test]
+fn see_lines_still_match_a_plain_entry_beside_quoted_ones() {
+    let journeys = Journeys::new();
+    assert_eq!(
+        see_verdict(&journeys, "j", QUOTED, "button \"Save\""),
+        "pass"
+    );
+}
+
+#[test]
+fn see_lines_fail_for_a_name_that_is_not_in_a_quoted_snapshot() {
+    let journeys = Journeys::new();
+    let cases = [
+        "heading \"Topic: Autumn fair\"",
+        "heading \"Re: We''ll see you there\"",
+        "link \"Note: bring a hat\"",
+        "text \"It''s on\"",
+    ];
+    for (n, line) in cases.iter().enumerate() {
+        let name = format!("j{n}");
+        assert_eq!(
+            see_verdict(&journeys, &name, QUOTED, line),
+            "fail",
+            "{line}"
+        );
+    }
+}
