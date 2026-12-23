@@ -34,7 +34,7 @@ def own_context(refs):
     )
 
 # What to add when nothing names who wrote a record, in words an agent can
-# copy: an agent in a terminal has no desktop session id.
+# copy: an agent outside Claude Code has no local_ session id.
 NO_AUTHOR = "add --program and --agent, such as --program claude-code --agent 'release checker', or --person with your name; a session with a local_ id gives --session, or sets BOARD_SESSION"
 
 def author(input, names):
