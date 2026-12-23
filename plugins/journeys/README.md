@@ -89,7 +89,9 @@ pin's is the same, and one that differs is judged by the ratio in
 that file: the author writes it, with the difference image
 `<out>/<shot>.diff.png`, before running again. The file holds one number,
 `{"ratio": <the share of the screenshot's pixels that differ, 0 to 1>}`.
-With ImageMagick 7, for the pin `<pin>` and the shot `home`:
+With ImageMagick 7, for the pin `<pin>` and the shot `home`, these commands
+write both files; they were checked with ImageMagick 7.1.2 on Alpine Linux,
+for two identical images (ratio 0) and for two that differ (ratio 0.01):
 
 ```bash
 board get <pin-folder>/home.png > pinned.png   # <pin-folder> is the pin's path without .md
