@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `board get` answers a path that ends in `.json` when nothing is there but the
+  record without `.json` is, and names the record by its logical path. An
+  entry at the exact path still wins, and `ls`, `log` and `rm` still refuse
+  such a path. A plugin's `board.get` still finds nothing at such a path, so
+  `plans ask --refs <path>.json` still stores the path without `.json`.
+- `board read`, `board cat` and `board show` are refused with "did you mean
+  `get`?", as are `list` (`ls`), `write` (`put`), `delete` and `remove`
+  (`rm`). They are not aliases and still run nothing.
 - The journeys plugin pins a journey's expected results and reports whether
   the approver approved them. `journeys.pin` reads a passing run and gives
   the lines that save it as a `journeys/pin/v1` record, with the journey's

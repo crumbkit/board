@@ -15,7 +15,8 @@ use crate::render::{self, Printer};
 use crate::report::Output;
 
 /// The output of a refused command line that Board reads again: one that
-/// gives too many paths or starts with an alias.
+/// gives too many paths, starts with an alias or starts with a guess at a
+/// built-in command.
 pub(super) fn reread(
     arguments: &[OsString],
     context: &Context,
@@ -26,7 +27,9 @@ pub(super) fn reread(
     if let Some(output) = render::too_many_paths(refused) {
         return Some(output);
     }
-    let resolved = crate::alias::after(arguments, context, refused)?;
+    let Some(resolved) = crate::alias::after(arguments, context, refused) else {
+        return render::guessed(refused);
+    };
     Some(match resolved {
         Ok(called) => {
             // The usage log records the command `called` runs, marked as
