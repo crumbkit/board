@@ -779,6 +779,10 @@
   "plans.decide": {
     "additionalProperties": false,
     "properties": {
+      "agent": {
+        "minLength": 1,
+        "type": "string"
+      },
       "alternatives": {
         "items": {
           "type": "string"
