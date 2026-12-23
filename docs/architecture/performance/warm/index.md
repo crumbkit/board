@@ -69,8 +69,9 @@ alter, and the states of each.
   only with the working tree. Those tables also hold the blobs of mounted
   sources and of HEAD's trees, and those rows survive every prune, because a
   prune keeps every blob that a current source tree or working-tree file
-  reaches. A prune, which runs once the index has doubled in pages since the
-  last one, deletes only the blobs nothing reaches any more. In the bench index
+  reaches. A prune, which begins once the index has doubled in pages since
+  the last one and runs in limited steps (Pruning in steps, below), deletes
+  only the blobs nothing reaches any more. In the bench index
   of the live board, the blobs table held 54,257 rows and the links table
   6,439, while the 35,738 working-tree rows wanted 30,749 blob and role
   pairs. The blobs scan read about 1.8 rows for each one it kept, and the
@@ -162,6 +163,52 @@ alter, and the states of each.
   deletes the rows of removed entries. The order of rows read from the slot
   is the order of a cold decision.
 
+## Pruning in steps
+
+A prune used to run whole inside whichever writing command found the index
+doubled; on a copy of the owner's index a forced prune took 35.1 s. Now a
+writing run that finds the index doubled, or a prune under way, takes one
+step (`Writer::prune_step` in `crates/board-index/src/prune.rs`) inside
+the run's own write transaction and records the next in `state`, under
+`prune_step` and `prune_at`, so a step that fails rolls back the run's
+writes too. No command runs the whole prune, and no background process
+runs it.
+
+- Each table group in `GROUPS` (`crates/board-index/src/schema.rs`) is one
+  step, then the `bodies_fts` merge, then the vacuum. A fact step reads a
+  window of at most `Limits::STEP.rows` rows after `prune_at`, in key
+  order, and deletes the unreached rows of each unit the window names. A
+  unit's rows go together, so a reader never finds a tree, a blob's links,
+  a validation's references or a kept decision in part.
+- Each step works out what is reached again in the transaction that
+  deletes, so it never deletes a fact written or reached after an earlier step. It works
+  out only what its window can touch: it walks the trees every source
+  reaches (`WALKED`), and keeps those trees, the objects they hold and the
+  working-tree blobs whose id lies between the window's first and last
+  unit. The validations and refs steps also keep the schemas the window's
+  rows name, which lie outside that range. The trees step needs the walk
+  alone. Keeping every reached object once per prune instead is declined,
+  because a fact that became reached between two steps could then be
+  deleted.
+- The merge step writes at most `Limits::STEP.merge` pages, and the vacuum
+  step frees at most `Limits::STEP.pages` pages, so no step's time grows
+  with the number of dead rows.
+- A step that rolls back leaves `state` as it was, and the next writing run
+  takes the same step again.
+- Each step that deletes rows counts a prune, so a reader whose views name
+  a deleted key builds them again.
+
+`Limits::STEP` reads at most 10,000 rows a step. `Group::share` divides
+that for the tables whose rows cost more to delete: a kept decision's rows,
+with their two indexes, and a text, with its trigrams. On a copy of the
+owner's index (2.4 GB, 813,000 decided rows, at a five-minute load of 13 to
+18 under memory pressure), a whole prune took 288 steps, with a median of
+148 ms and 68 s in all. Each fact step spends about 70 ms on the walk and
+the range. The slowest step, 1.9 s, deleted one working-tree decision of
+54,000 rows with its references; that delete took 0.33 s once its pages
+were in memory, and the rest was reading them from disk. A unit is never
+split, so a step can take as long as the largest decision.
+
 ## Lifecycle
 
 ### Directory listing
@@ -197,6 +244,7 @@ alter, and the states of each.
 | holds key K | a run computes K2, and more is decided | every row, reference and input replaced; holds K2; a prune counted | board-ops snapshot |
 | holds key K | the new rows may not be kept | the slot keeps key K, its rows and its inputs; no prune counted | board-ops snapshot |
 | holds key K | a scoped run | not read and not written | board-ops snapshot |
+| any | a run keeps a third set for the working tree | the oldest set, its rows, references and inputs deleted; a prune counted | board-index sets |
 | any | a prune in a run that did not reach the slot | slot, rows, references and inputs deleted | board-index prune |
 
 ## Crash points

@@ -16,6 +16,7 @@ mod glob;
 mod kept;
 mod prune;
 mod resolutions;
+mod sets;
 mod texts;
 mod time;
 mod views;
