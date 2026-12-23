@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `board get` answers a path that ends in `.json` when nothing is there but the
+  record without `.json` is, and names the record by its logical path. An
+  entry at the exact path still wins, and `ls`, `log` and `rm` still refuse
+  such a path. A plugin's `board.get` still finds nothing at such a path, so
+  `plans ask --refs <path>.json` still stores the path without `.json`.
+- `board read`, `board cat` and `board show` are refused with "did you mean
+  `get`?", as are `list` (`ls`), `write` (`put`), `delete` and `remove`
+  (`rm`). They are not aliases and still run nothing.
 - A call of a capability that the former plugin names `changes` and `github`
   offered before 0.2.0 and that the `workflow` plugin does not offer, such as
   `github.push`, `github.pr-create`, `github.issue-create`, `github.ref` or

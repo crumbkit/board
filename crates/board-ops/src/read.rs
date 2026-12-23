@@ -65,9 +65,7 @@ impl Board {
     /// `record::not_a_record`, and a file over 16 MiB is `json::too_large`.
     pub fn get(&self, path: &LogicalPath) -> Result<GetReport, ReadError> {
         let mut view = self.working_view()?;
-        let location = self.locate_record_in(&mut view, path)?;
-        let types = self.types_of(&location.board);
-        read_at(&mut view, (location, &types), path, true)
+        self.get_typed(&mut view, path)
     }
 
     /// Each of `paths` as [`Board::get`] gives it, in order, read as the
@@ -79,10 +77,37 @@ impl Board {
         paths: &'a [LogicalPath],
     ) -> Result<impl Iterator<Item = Result<GetReport, ReadError>> + 'a, ReadError> {
         let mut view = self.working_view()?;
-        Ok((paths.iter()).map(move |path| self.get_in(&mut view, path)))
+        Ok((paths.iter()).map(move |path| self.get_typed(&mut view, path)))
     }
 
-    /// `path` as [`Board::get`] gives it, resolved and read in `view`.
+    /// `path` as a command line types it, read in `view`. When nothing is at
+    /// a path that ends `.json` but the record file of its stem is, the
+    /// record is read and named by the stem, its logical path. A plugin's
+    /// `board.get` reads through [`Board::get_in`], which does not, so a
+    /// plugin can tell the two spellings apart.
+    fn get_typed(
+        &self,
+        view: &mut Resolver<'_, '_>,
+        path: &LogicalPath,
+    ) -> Result<GetReport, ReadError> {
+        let (location, named) = match self.locate_record_in(view, path) {
+            Err(ReadError::ByFile { source, stem }) => match view.resolve_record(&stem) {
+                Ok(location)
+                    if matches!(location.object, Object::Blob(_))
+                        && location.path.strip_suffix(".json").is_some() =>
+                {
+                    (location, stem)
+                }
+                _ => return Err(ReadError::ByFile { source, stem }),
+            },
+            found => (found?, path.clone()),
+        };
+        let types = self.types_of(&location.board);
+        read_at(view, (location, &types), &named, true)
+    }
+
+    /// `path` resolved and read in `view`, as a plugin's `board.get` reads
+    /// it: a path that ends `.json` names only an entry at that path.
     pub(crate) fn get_in(
         &self,
         view: &mut Resolver<'_, '_>,
