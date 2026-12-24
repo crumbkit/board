@@ -497,7 +497,7 @@ fn generic(code: Code) -> &'static str {
             "when the message says gitleaks is missing, too old or did not run, install gitleaks 8.27.0 or later with Homebrew (`brew install gitleaks`), which puts it where Board looks; when it says Board could not make a scratch folder, make the folder it names writable or set XDG_CACHE_HOME to one that is; when it says gitleaks skipped the input, change the first lines of the written file or the commit message so they no longer look like a file type, such as an archive or a disk image; when it says gitleaks ran past its deadline, which already grows with the input's size, run the put again once the machine is less busy; nothing was written"
         }
         Code::PutUnchecked => {
-            "drop --as-is so Board checks the input as a record; a board whose `refuse` list names board::put::unchecked refuses --as-is at the paths it lists"
+            "drop --as-is so Board checks the input as a record; --as-is is refused under `.board/`, in a strict put, and at the paths a board's `refuse` list names for board::put::unchecked, and the message says which applied"
         }
         Code::PutBulkReason => {
             "give --bulk one line of 1 to 80 characters that says why the commit touches many files, such as `--bulk 'migrate flows'`"

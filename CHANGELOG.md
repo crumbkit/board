@@ -15,6 +15,9 @@
 - `plans sweep` keeps a question whose blocked change or task is still
   open, even when every session that asked it is archived. Such a question
   used to be withdrawn as `archived`.
+- `board put --as-is` refused with `board::put::unchecked` now says why:
+  the path is under `.board/`, the put is strict, or the board's `refuse`
+  list names the code for that path.
 - A plugin run that only evaluated, under a timeout that makes its
   evaluation deadline equal its ceiling, is now always refused for the
   deadline. It was sometimes refused for the ceiling when the thread

@@ -27,6 +27,7 @@ mod commit;
 mod credential;
 pub(crate) mod drops;
 mod echo;
+mod kept;
 mod refreshing;
 mod report;
 mod schemas;
@@ -38,6 +39,7 @@ pub use credential::{Credential, Credentials, try_shown_output};
 pub use drops::Dropped;
 pub(crate) use drops::Drops;
 pub use echo::Redacted;
+pub use kept::KeptRefusal;
 pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
 pub(crate) use schemas::Schemas;
@@ -522,10 +524,17 @@ pub enum PutError {
     #[error("{path} cannot be written: its text holds NUL at byte offset {offset}")]
     Nul { path: LogicalPath, offset: usize },
     /// A `put --as-is` that stores bytes no check reads, refused when the
-    /// put is strict, the board's `refuse` list names it or the file is
-    /// under `.board/`. `json` says whether the bytes parse as JSON.
-    #[error("{path} cannot be stored unchecked: --as-is would store bytes no check reads")]
-    Unchecked { path: LogicalPath, json: bool },
+    /// file is under `.board/`, the put is strict or the board's `refuse`
+    /// list names it: `kept` says which, and is none while the put may
+    /// still store it with a warning. `json` says whether the bytes parse
+    /// as JSON.
+    #[error("{path} cannot be stored unchecked: {}", kept.map_or(
+        "--as-is would store bytes no check reads", KeptRefusal::said))]
+    Unchecked {
+        path: LogicalPath,
+        json: bool,
+        kept: Option<KeptRefusal>,
+    },
     #[error("the batch cannot be read: {source}")]
     Input { source: std::io::Error },
     #[error("{path} cannot be uploaded to {location}: {source}")]

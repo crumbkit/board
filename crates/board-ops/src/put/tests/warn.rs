@@ -252,16 +252,32 @@ fn an_as_is_put_refuses_an_object_with_a_type_and_its_untyped_twin_is_stored() {
     assert!(file(&scenario, "notes/a.json").is_some());
 }
 
+/// What a refused `put --as-is` says of each reason it can be refused for:
+/// under `.board/`, a strict put, and the board's `refuse` list.
+const OWN: &str = "Board's own folder .board/ takes only checked records";
+const STRICT: &str = "a strict put stores nothing unchecked";
+const LISTED: &str = "the board's `refuse` list names board::put::unchecked for this path";
+
+/// Asserts that `refused` names `reason` and neither other reason.
+fn assert_reason(refused: &PutError, reason: &str) {
+    let message = refused.to_string();
+    for each in [OWN, STRICT, LISTED] {
+        assert_eq!(message.contains(each), each == reason, "{message}");
+    }
+}
+
 #[test]
 fn an_as_is_put_under_the_boards_own_folder_is_refused_and_its_twin_outside_is_stored() {
     let scenario = tasked();
     let before = file(&scenario, ".board/board.json");
     let refused = as_is(&scenario, "/.board/board", b"{}").unwrap_err();
     assert_eq!(refused.code(), Code::PutUnchecked);
+    assert_reason(&refused, OWN);
     assert_eq!(file(&scenario, ".board/board.json"), before);
     assert!(crate::Board::open(scenario.workdir(), None).is_ok());
     let refused = as_is(&scenario, "/.board/notes/a", b"x").unwrap_err();
     assert_eq!(refused.code(), Code::PutUnchecked);
+    assert_reason(&refused, OWN);
     assert_eq!(file(&scenario, ".board/notes/a.json"), None);
     as_is(&scenario, "/board/notes/a", b"x").unwrap();
 }
@@ -276,6 +292,7 @@ fn a_refuse_list_naming_put_unchecked_refuses_an_as_is_put_where_its_paths_match
     );
     let refused = as_is(&scenario, "/notes/a", b"x").unwrap_err();
     assert_eq!(refused.code(), Code::PutUnchecked);
+    assert_reason(&refused, LISTED);
     assert_eq!(file(&scenario, "notes/a.json"), None);
     as_is(&scenario, "/other/a", b"x").unwrap();
     assert_eq!(file(&scenario, "other/a.json").as_deref(), Some(&b"x"[..]));
@@ -290,6 +307,7 @@ fn a_strict_board_refuses_an_as_is_put() {
         .put_as_is(&path("/notes/a"), Expect::Any, b"x")
         .unwrap_err();
     assert_eq!(refused.code(), Code::PutUnchecked);
+    assert_reason(&refused, STRICT);
     assert_eq!(file(&scenario, "notes/a.json"), None);
 }
 

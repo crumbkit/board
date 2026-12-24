@@ -202,7 +202,7 @@ impl PutError {
                 format!("the record for {path}{}", stated(refused, listing))
             }
             Self::Nul { path, offset } => format!("{path} holds NUL at byte offset {offset}"),
-            Self::Unchecked { path, json } => {
+            Self::Unchecked { path, json, .. } => {
                 let unparsed = if *json {
                     ""
                 } else {
