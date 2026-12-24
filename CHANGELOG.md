@@ -36,14 +36,14 @@
   run `board skills install --force`, which moves it to
   `<dir>/.board-backups/lead-<time>` and installs Board's copy.
 - Board's credential scan also reads each double-quoted string in a
-  written file decoded once: escaped newlines, tabs, returns, backspaces,
+  written file decoded: escaped newlines, tabs, returns, backspaces,
   form feeds and control characters read as spaces, and escaped
   backslashes, quotes, slashes and `\u` escapes read as the characters
   they stand for. A write whose decoded text holds a credential is
   refused. When the masker finds a credential in a decoded string, a
   refusal, warning or failed command's output shows that whole string as
   `*`. Each line of such output that holds a backslash is also read with
-  its escapes decoded once, and a line that holds a credential there is
+  its escapes decoded, and a line that holds a credential there is
   replaced whole by `(this line is withheld because it holds a
   credential)`.
 - The reason the index stores for a record that fails its schema holds
