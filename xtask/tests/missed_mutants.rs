@@ -535,3 +535,112 @@ fn a_job_that_reads_text_anyone_wrote_or_holds_more_permissions_is_refused() {
         );
     }
 }
+
+/// The list at tonight's commit holds two identical mutants in `A`, at lines
+/// 10 and 20.
+fn two_in_a() -> String {
+    format!("{A}:10:5: replace == with != in f\n{A}:20:5: replace == with != in f\n")
+}
+
+#[test]
+fn an_entry_stays_when_this_run_catches_only_an_identical_mutant_elsewhere_in_its_file() {
+    let dir = fixture(&[
+        ("list.txt", &two_in_a()),
+        (
+            "body.md",
+            &earlier(&[(A, &["- missed: `20:5: replace == with != in f`"])]),
+        ),
+        (
+            "caught.txt",
+            &format!("{A}:10:5: replace == with != in f\n"),
+        ),
+    ]);
+    assert_eq!(
+        entries(&body(&dir)),
+        [format!("{A} - missed: `20:5: replace == with != in f`")]
+    );
+    let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
+    assert!(summary.contains("removed 0."), "{summary}");
+}
+
+#[test]
+fn an_old_issue_whose_comment_lists_only_the_second_identical_mutant_keeps_both() {
+    let dir = fixture(&[
+        ("list.txt", &two_in_a()),
+        (
+            "legacy/00000101-0000.md",
+            &legacy(
+                A,
+                &[&format!("- missed: `{A}:10:5: replace == with != in f`")],
+            ),
+        ),
+        (
+            "legacy/00000101-0001.md",
+            &legacy(
+                A,
+                &[&format!("- timed out: `{A}:20:5: replace == with != in f`")],
+            ),
+        ),
+    ]);
+    assert_eq!(
+        entries(&body(&dir)),
+        [
+            format!("{A} - missed: `10:5: replace == with != in f`"),
+            format!("{A} - timed out: `20:5: replace == with != in f`"),
+        ]
+    );
+}
+
+#[test]
+fn the_gone_rule_removes_only_the_identical_mutant_the_list_no_longer_has() {
+    let dir = fixture(&[
+        ("list.txt", &format!("{A}:20:5: replace == with != in f\n")),
+        (
+            "body.md",
+            &earlier(&[(
+                A,
+                &[
+                    "- missed: `10:5: replace == with != in f`",
+                    "- timed out: `20:5: replace == with != in f`",
+                ],
+            )]),
+        ),
+    ]);
+    assert_eq!(
+        entries(&body(&dir)),
+        [format!("{A} - timed out: `20:5: replace == with != in f`")]
+    );
+    let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
+    assert!(
+        summary.contains(&format!("- gone: `{A}:10:5: replace == with != in f`")),
+        "{summary}"
+    );
+}
+
+#[test]
+fn identical_mutants_whose_lines_moved_are_kept_when_this_run_did_not_test_them() {
+    let dir = fixture(&[
+        (
+            "list.txt",
+            &format!("{A}:13:5: replace == with != in f\n{A}:23:5: replace == with != in f\n"),
+        ),
+        (
+            "body.md",
+            &earlier(&[(
+                A,
+                &[
+                    "- missed: `10:5: replace == with != in f`",
+                    "- missed: `20:5: replace == with != in f`",
+                ],
+            )]),
+        ),
+        (
+            "caught.txt",
+            &format!("{A}:13:5: replace == with != in f\n"),
+        ),
+    ]);
+    assert_eq!(
+        entries(&body(&dir)),
+        [format!("{A} - missed: `20:5: replace == with != in f`")]
+    );
+}

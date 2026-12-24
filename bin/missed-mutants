@@ -14,14 +14,19 @@
 #   legacy/*      texts of the old "Mutants missed in <file>" issues, a body
 #                 or a comment each, oldest first by name
 #
-# A line of the lists is `<file>:<line>:<column>: <mutant>`. An entry's key is
-# its file, its mutant without the line and column, and an ordinal that tells
-# apart identical mutants of one file by their position. An earlier entry, in
-# body.md or a legacy text, is updated when this run missed it or it timed
-# out, removed when this run caught it or found it unviable, removed when
-# list.txt no longer names its key, and kept otherwise. This run's other
-# misses and time-outs are added. RUN, SHA and BASE name the run, its commit
-# and the commit it mutated the changes since.
+# A line of the lists is `<file>:<line>:<column>: <mutant>`. This run's
+# outcomes sit at positions that list.txt names. An earlier entry, in body.md
+# or a legacy text, is matched to one of list.txt's positions of the same
+# file and mutant: within each text, its entries of one file and mutant are
+# matched in order to the nearest positions, so an entry follows its code
+# when lines move and identical mutants of one file stay apart. An earlier
+# entry is updated when this run missed or timed out its position, removed
+# when this run caught it or found it unviable, removed as gone when list.txt
+# has fewer positions of its file and mutant than the text has entries and it
+# is the one left over, and kept unchanged otherwise. Where two texts match
+# the same position, the later one wins. This run's other misses and
+# time-outs are added. RUN, SHA and BASE name the run, its commit and the
+# commit it mutated the changes since.
 #
 # `body` also writes <dir>/full.md, the whole body, and <dir>/summary.md,
 # which counts the entries and lists each one removed with the reason. When
@@ -69,14 +74,7 @@ body() {
       return P["mutant"] != ""
     }
     function before(l1, c1, l2, c2) { return l1 < l2 || (l1 == l2 && c1 < c2) }
-    # The ordinal of a mutant at this run`s commit, by its position in list.txt.
-    function ordinal(file, mutant, line, col,    id, n, i) {
-      id = file SUBSEP mutant
-      n = 1
-      for (i = 1; i <= listed[id]; i++) if (before(lline[id, i], lcol[id, i], line, col)) n++
-      return n
-    }
-    # Records an earlier entry of source S; ordinals come at the end.
+    # Records an earlier entry; it is matched to a position at the end.
     function earlier(file, line, col, kind, mutant) {
       e++
       esrc[e] = source; efile[e] = file; eline[e] = line; ecol[e] = col; ekind[e] = kind; emut[e] = mutant
@@ -87,6 +85,40 @@ body() {
       if (line ~ /^- timed out: `.*`$/) { K = "timed out"; return substr(line, 15, length(line) - 15) }
       return ""
     }
+    function distance(i, id, j,    d, c) {
+      d = eline[i] - lline[id, j]; if (d < 0) d = -d
+      c = ecol[i] - lcol[id, j]; if (c < 0) c = -c
+      return d * 1000 + c
+    }
+    # Matches the entries of group g, sorted by position, to the positions of
+    # their file and mutant in list.txt, keeping their order. Leaving an entry
+    # unmatched costs more than any distance, so as many match as can, and
+    # then the total distance is least. at[i] is the position matched, or 0.
+    function align(g,    n, m, id, a, j, best, how, cost, SKIP) {
+      SKIP = 1e12
+      n = gn[g]; id = efile[gi[g, 1]] SUBSEP emut[gi[g, 1]]; m = listed[id] + 0
+      for (j = 0; j <= m; j++) C[0, j] = 0
+      for (a = 1; a <= n; a++) {
+        C[a, 0] = a * SKIP
+        for (j = 1; j <= m; j++) {
+          best = C[a, j - 1]; how = "position"
+          if (C[a - 1, j] + SKIP < best) { best = C[a - 1, j] + SKIP; how = "entry" }
+          cost = C[a - 1, j - 1] + distance(gi[g, a], id, j)
+          if (cost < best) { best = cost; how = "match" }
+          C[a, j] = best; H[a, j] = how
+        }
+      }
+      a = n; j = m
+      while (a > 0) {
+        if (j == 0 || H[a, j] == "entry") { at[gi[g, a]] = 0; a-- }
+        else if (H[a, j] == "match") { at[gi[g, a]] = j; a--; j-- }
+        else j--
+      }
+    }
+    function removal(why, i,    text) {
+      text = "- " why ": `" efile[i] ":" eline[i] ":" ecol[i] ": " emut[i] "`"
+      if (!(text in said)) { said[text] = 1; removals = removals text "\n"; removed++ }
+    }
     FNR == 1 {
       source++
       name = FILENAME; sub(/.*\//, "", name)
@@ -94,17 +126,23 @@ body() {
       heading = ""
     }
     role == "list" {
-      if (parse($0)) { id = P["file"] SUBSEP P["mutant"]; n = ++listed[id]; lline[id, n] = P["line"]; lcol[id, n] = P["col"] }
+      if (!parse($0)) next
+      # Each file and mutant keeps its positions in order.
+      id = P["file"] SUBSEP P["mutant"]; n = ++listed[id]
+      while (n > 1 && before(P["line"], P["col"], lline[id, n - 1], lcol[id, n - 1])) {
+        lline[id, n] = lline[id, n - 1]; lcol[id, n] = lcol[id, n - 1]; n--
+      }
+      lline[id, n] = P["line"]; lcol[id, n] = P["col"]
       next
     }
     role == "caught.txt" || role == "unviable.txt" || role == "missed.txt" || role == "timeout.txt" {
       if (!parse($0)) next
-      key = P["file"] SUBSEP P["mutant"] SUBSEP ordinal(P["file"], P["mutant"], P["line"], P["col"])
+      key = P["file"] SUBSEP P["mutant"] SUBSEP P["line"] SUBSEP P["col"]
       if (role == "caught.txt") outcome[key] = "caught"
       else if (role == "unviable.txt") { if (outcome[key] != "caught") outcome[key] = "unviable" }
       else {
         kind = role == "missed.txt" ? "missed" : "timed out"
-        if (!(key in found) || kind == "missed") { found[key] = kind; fline[key] = P["line"]; fcol[key] = P["col"] }
+        if (!(key in found) || kind == "missed") found[key] = kind
       }
       next
     }
@@ -120,29 +158,39 @@ body() {
       next
     }
     END {
-      # Earlier entries: each source numbers its identical mutants by
-      # position, and a later source replaces an earlier one`s entry.
+      # Groups the earlier entries by text, file and mutant, each sorted by
+      # position, and matches each group to list.txt.
       for (i = 1; i <= e; i++) {
-        n = 1
-        for (j = 1; j <= e; j++)
-          if (j != i && esrc[j] == esrc[i] && efile[j] == efile[i] && emut[j] == emut[i] && (before(eline[j], ecol[j], eline[i], ecol[i]) || (j < i && eline[j] == eline[i] && ecol[j] == ecol[i]))) n++
-        key = efile[i] SUBSEP emut[i] SUBSEP n
+        g = esrc[i] SUBSEP efile[i] SUBSEP emut[i]
+        if (!(g in gn)) group[++groups] = g
+        n = ++gn[g]
+        while (n > 1 && before(eline[i], ecol[i], eline[gi[g, n - 1]], ecol[gi[g, n - 1]])) { gi[g, n] = gi[g, n - 1]; n-- }
+        gi[g, n] = i
+      }
+      for (q = 1; q <= groups; q++) align(group[q])
+      added = updated = kept = removed = 0
+      removals = ""
+      # Texts come in order, oldest first, so a later one wins a position.
+      for (i = 1; i <= e; i++) {
+        if (!at[i]) continue
+        id = efile[i] SUBSEP emut[i]
+        key = id SUBSEP lline[id, at[i]] SUBSEP lcol[id, at[i]]
         if (!(key in prior)) order[++keys] = key
         prior[key] = i
       }
-      added = updated = kept = removed = 0
-      removals = ""
+      # An entry left over is gone, unless another text matched the same entry.
+      for (i = 1; i <= e; i++) if (at[i]) matched[efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]] = 1
+      for (i = 1; i <= e; i++)
+        if (!at[i] && !((efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]) in matched)) removal("gone", i)
       for (k = 1; k <= keys; k++) {
         key = order[k]; i = prior[key]
         split(key, kp, SUBSEP)
         if (key in found) {
-          print efile[i] "\t" fline[key] "\t" fcol[key] "\t" found[key] "\t" emut[i]
+          print efile[i] "\t" kp[3] "\t" kp[4] "\t" found[key] "\t" emut[i]
           updated++
           done[key] = 1
-        } else if (key in outcome || listed[efile[i] SUBSEP emut[i]] < kp[3]) {
-          why = key in outcome ? outcome[key] : "gone"
-          removals = removals "- " why ": `" efile[i] ":" eline[i] ":" ecol[i] ": " emut[i] "`\n"
-          removed++
+        } else if (key in outcome) {
+          removal(outcome[key], i)
         } else {
           print efile[i] "\t" eline[i] "\t" ecol[i] "\t" ekind[i] "\t" emut[i]
           kept++
@@ -151,7 +199,7 @@ body() {
       for (key in found) {
         if (key in done) continue
         split(key, kp, SUBSEP)
-        print kp[1] "\t" fline[key] "\t" fcol[key] "\t" found[key] "\t" kp[2]
+        print kp[1] "\t" kp[3] "\t" kp[4] "\t" found[key] "\t" kp[2]
         added++
       }
       printf "This run added %d entries, updated %d, kept %d it did not test and removed %d.\n", added, updated, kept, removed > summary
