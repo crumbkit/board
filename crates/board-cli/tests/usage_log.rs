@@ -272,6 +272,116 @@ fn each_place_planted(fixture: &Fixture) -> Vec<Vec<String>> {
     runs
 }
 
+/// How many tests share the runs of `each_place_planted`, so that no one of
+/// them runs Board for every place.
+const PARTS: usize = 4;
+
+/// Part `index` of `PARTS` of `runs`: the runs at positions `index`,
+/// `index + PARTS`, `index + 2 * PARTS` and so on.
+fn part<T>(runs: Vec<T>, index: usize) -> Vec<T> {
+    assert!(index < PARTS, "part {index} of {PARTS}");
+    (runs.into_iter())
+        .enumerate()
+        .filter(|(position, _)| position % PARTS == index)
+        .map(|(_, run)| run)
+        .collect()
+}
+
+/// The planted run that lasts until Board's 30-second limit on a plugin
+/// call ends it, because the fixture's `wait` capability sleeps until it is
+/// stopped. It runs in a test of its own, so that no part waits for it.
+const WAITS_FOR_THE_CALL_LIMIT: [&str; 3] = ["call", "chores.wait", "--before=PLANTED"];
+
+/// `runs` divided into the runs that are `WAITS_FOR_THE_CALL_LIMIT` and the
+/// rest, each in the order of `runs`.
+fn waiting(runs: Vec<Vec<String>>) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
+    (runs.into_iter()).partition(|run| run == &WAITS_FOR_THE_CALL_LIMIT)
+}
+
+#[test]
+fn the_waiting_run_and_the_parts_of_the_planted_places_together_hold_each_place_once() {
+    let waits: Vec<String> = WAITS_FOR_THE_CALL_LIMIT.map(str::to_owned).to_vec();
+    for length in 0..=3 * PARTS + 1 {
+        for at in 0..=length {
+            let mut whole: Vec<Vec<String>> = (0..length).map(|n| vec![n.to_string()]).collect();
+            whole.insert(at, waits.clone());
+            let (waiting, rest) = waiting(whole.clone());
+            assert_eq!(
+                waiting,
+                [WAITS_FOR_THE_CALL_LIMIT],
+                "{length} runs, waiting at {at}"
+            );
+            let mut together: Vec<Vec<String>> = (waiting.into_iter())
+                .chain((0..PARTS).flat_map(|index| part(rest.clone(), index)))
+                .collect();
+            together.sort_unstable();
+            whole.sort_unstable();
+            assert_eq!(together, whole, "{length} runs, waiting at {at}");
+        }
+    }
+}
+
+/// Runs `board` once for each of `runs`, its arguments with its input on
+/// stdin, with each of `PLANTED_VARIABLES` set, and checks that the log has
+/// one line for each run and that no line holds `PLANTED` or the scratch
+/// directory.
+fn no_line_holds_a_planted_value(fixture: &Fixture, runs: &[(Vec<String>, &str)]) {
+    for (arguments, input) in runs {
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        let mut child = fixture.command(&arguments, &[]);
+        child.envs(PLANTED_VARIABLES);
+        let mut child = child.spawn().unwrap();
+        // A closed pipe only means board exited before it read stdin.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().unwrap();
+    }
+    let text = std::fs::read_to_string(fixture.state().join("board/usage.jsonl")).unwrap();
+    assert_eq!(text.lines().count(), runs.len(), "{text}");
+    assert!(!text.contains("s3cr3t"), "{text}");
+    assert!(!text.contains("PLANTED"), "{text}");
+    let scratch = fixture.data.workdir().to_str().unwrap();
+    assert!(!text.contains(scratch), "{text}");
+}
+
+/// Checks part `index` of the runs of `each_place_planted` other than
+/// `WAITS_FOR_THE_CALL_LIMIT`, in a fixture of its own.
+fn no_line_holds_a_value_planted_in_part(index: usize) {
+    let fixture = Fixture::new();
+    let (_, rest) = waiting(each_place_planted(&fixture));
+    let runs: Vec<(Vec<String>, &str)> =
+        part(rest, index).into_iter().map(|run| (run, "")).collect();
+    no_line_holds_a_planted_value(&fixture, &runs);
+}
+
+#[test]
+fn no_line_holds_a_value_planted_in_a_call_that_waits_for_the_plugin_call_limit() {
+    let fixture = Fixture::new();
+    let (waits, _) = waiting(each_place_planted(&fixture));
+    assert_eq!(waits, [WAITS_FOR_THE_CALL_LIMIT], "the planted places");
+    let runs: Vec<(Vec<String>, &str)> = waits.into_iter().map(|run| (run, "")).collect();
+    no_line_holds_a_planted_value(&fixture, &runs);
+}
+
+#[test]
+fn no_line_holds_a_value_planted_in_every_fourth_place_from_the_first() {
+    no_line_holds_a_value_planted_in_part(0);
+}
+
+#[test]
+fn no_line_holds_a_value_planted_in_every_fourth_place_from_the_second() {
+    no_line_holds_a_value_planted_in_part(1);
+}
+
+#[test]
+fn no_line_holds_a_value_planted_in_every_fourth_place_from_the_third() {
+    no_line_holds_a_value_planted_in_part(2);
+}
+
+#[test]
+fn no_line_holds_a_value_planted_in_every_fourth_place_from_the_fourth() {
+    no_line_holds_a_value_planted_in_part(3);
+}
+
 #[test]
 fn no_line_holds_a_value_the_caller_typed() {
     let fixture = Fixture::new();
@@ -294,7 +404,7 @@ fn no_line_holds_a_value_the_caller_typed() {
         (&["put", &path, "--json"], &record),
         (&["get", &path], ""),
     ];
-    let mut runs: Vec<(Vec<String>, &str)> = (typed.iter())
+    let runs: Vec<(Vec<String>, &str)> = (typed.iter())
         .map(|(arguments, input)| {
             (
                 arguments.iter().map(|word| (*word).to_owned()).collect(),
@@ -302,6 +412,7 @@ fn no_line_holds_a_value_the_caller_typed() {
             )
         })
         .collect();
+    // The places that the four parts above plant a value in include these.
     let flagged = each_place_planted(&fixture);
     for covered in [
         &["self", "usage", "--since=PLANTED"][..],
@@ -315,22 +426,7 @@ fn no_line_holds_a_value_the_caller_typed() {
             "{covered:?}: {flagged:?}"
         );
     }
-    runs.extend(flagged.into_iter().map(|run| (run, "")));
-    for (arguments, input) in &runs {
-        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-        let mut child = fixture.command(&arguments, &[]);
-        child.envs(PLANTED_VARIABLES);
-        let mut child = child.spawn().unwrap();
-        // A closed pipe only means board exited before it read stdin.
-        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
-        child.wait_with_output().unwrap();
-    }
-    let text = std::fs::read_to_string(fixture.state().join("board/usage.jsonl")).unwrap();
-    assert_eq!(text.lines().count(), runs.len(), "{text}");
-    assert!(!text.contains("s3cr3t"), "{text}");
-    assert!(!text.contains("PLANTED"), "{text}");
-    let scratch = fixture.data.workdir().to_str().unwrap();
-    assert!(!text.contains(scratch), "{text}");
+    no_line_holds_a_planted_value(&fixture, &runs);
 }
 
 /// The pid that `chores.wait` wrote, once the whole line is there. It fails
