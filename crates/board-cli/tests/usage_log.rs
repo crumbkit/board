@@ -287,15 +287,37 @@ fn part<T>(runs: Vec<T>, index: usize) -> Vec<T> {
         .collect()
 }
 
+/// The planted run that lasts until Board's 30-second limit on a plugin
+/// call ends it, because the fixture's `wait` capability sleeps until it is
+/// stopped. It runs in a test of its own, so that no part waits for it.
+const WAITS_FOR_THE_CALL_LIMIT: [&str; 3] = ["call", "chores.wait", "--before=PLANTED"];
+
+/// `runs` divided into the runs that are `WAITS_FOR_THE_CALL_LIMIT` and the
+/// rest, each in the order of `runs`.
+fn waiting(runs: Vec<Vec<String>>) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
+    (runs.into_iter()).partition(|run| run == &WAITS_FOR_THE_CALL_LIMIT)
+}
+
 #[test]
-fn the_parts_of_the_planted_places_together_hold_each_place_once() {
+fn the_waiting_run_and_the_parts_of_the_planted_places_together_hold_each_place_once() {
+    let waits: Vec<String> = WAITS_FOR_THE_CALL_LIMIT.map(str::to_owned).to_vec();
     for length in 0..=3 * PARTS + 1 {
-        let whole: Vec<usize> = (0..length).collect();
-        let mut together: Vec<usize> = (0..PARTS)
-            .flat_map(|index| part(whole.clone(), index))
-            .collect();
-        together.sort_unstable();
-        assert_eq!(together, whole, "{length} runs");
+        for at in 0..=length {
+            let mut whole: Vec<Vec<String>> = (0..length).map(|n| vec![n.to_string()]).collect();
+            whole.insert(at, waits.clone());
+            let (waiting, rest) = waiting(whole.clone());
+            assert_eq!(
+                waiting,
+                [WAITS_FOR_THE_CALL_LIMIT],
+                "{length} runs, waiting at {at}"
+            );
+            let mut together: Vec<Vec<String>> = (waiting.into_iter())
+                .chain((0..PARTS).flat_map(|index| part(rest.clone(), index)))
+                .collect();
+            together.sort_unstable();
+            whole.sort_unstable();
+            assert_eq!(together, whole, "{length} runs, waiting at {at}");
+        }
     }
 }
 
@@ -321,14 +343,22 @@ fn no_line_holds_a_planted_value(fixture: &Fixture, runs: &[(Vec<String>, &str)]
     assert!(!text.contains(scratch), "{text}");
 }
 
-/// Checks part `index` of the runs of `each_place_planted`, in a fixture of
-/// its own.
+/// Checks part `index` of the runs of `each_place_planted` other than
+/// `WAITS_FOR_THE_CALL_LIMIT`, in a fixture of its own.
 fn no_line_holds_a_value_planted_in_part(index: usize) {
     let fixture = Fixture::new();
-    let runs: Vec<(Vec<String>, &str)> = part(each_place_planted(&fixture), index)
-        .into_iter()
-        .map(|run| (run, ""))
-        .collect();
+    let (_, rest) = waiting(each_place_planted(&fixture));
+    let runs: Vec<(Vec<String>, &str)> =
+        part(rest, index).into_iter().map(|run| (run, "")).collect();
+    no_line_holds_a_planted_value(&fixture, &runs);
+}
+
+#[test]
+fn no_line_holds_a_value_planted_in_a_call_that_waits_for_the_plugin_call_limit() {
+    let fixture = Fixture::new();
+    let (waits, _) = waiting(each_place_planted(&fixture));
+    assert_eq!(waits, [WAITS_FOR_THE_CALL_LIMIT], "the planted places");
+    let runs: Vec<(Vec<String>, &str)> = waits.into_iter().map(|run| (run, "")).collect();
     no_line_holds_a_planted_value(&fixture, &runs);
 }
 
