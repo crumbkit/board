@@ -537,9 +537,14 @@ fn locked_line(fixture: &Fixture, hold: Duration) -> Value {
 #[test]
 fn a_run_that_waited_for_the_index_lock_records_the_wait_as_lock_ms() {
     let fixture = Fixture::new();
-    let line = locked_line(&fixture, Duration::from_secs(1));
+    // The hold starts before `board` does, so the wait is the hold less
+    // however long `board` took to start and reach the lock. A hold of 3
+    // seconds and a floor of 1 second leave 2 seconds for that start, and a
+    // wait no longer than the hold stays clear of the 5-second fallback.
+    let line = locked_line(&fixture, Duration::from_secs(3));
     let waited = line["lock_ms"].as_u64().unwrap_or_default();
-    assert!((800..5_000).contains(&waited), "{line}");
+    assert!((1_000..5_000).contains(&waited), "{line}");
+    assert!(waited <= line["ms"].as_u64().unwrap_or_default(), "{line}");
     assert_eq!(line.get("facts"), None, "{line}");
 }
 
