@@ -3,13 +3,14 @@
 //! for a single put and for a batch, says to reduce the escaping and
 //! names no credential.
 
-use board_model::{Code, parse_json};
+use board_model::{Code, canonical_json, parse_json};
 use serde_json::json;
 
 use super::super::{board, scanned};
 use super::{deep, put};
 use crate::gitleaks::WITHHELD;
 use crate::put::PutError;
+use crate::put::credential::line_pointers;
 
 /// A note whose second property's name is still escaped after four
 /// decodes; canonical JSON puts that name on line 3.
@@ -72,4 +73,21 @@ fn a_batch_refused_only_for_a_property_name_still_escaped_gets_the_escaping_hint
     );
     assert!(!message.contains("plain words"), "{message}");
     assert!(!scenario.workdir().join("notes/a.json").exists());
+}
+
+#[test]
+fn each_line_of_canonical_json_maps_to_the_pointer_of_its_value() {
+    let value = json!({"a": {"b": [1, {}], "c/d": "x"}, "e": [], "f~": null});
+    let canonical = canonical_json(&value).into_bytes();
+    let text = String::from_utf8(canonical).unwrap();
+    let pointers = line_pointers(&value, &|_, _| false);
+    assert_eq!(pointers.len(), text.lines().count(), "{text}");
+    let at = |needle: &str| {
+        let line = text.lines().position(|line| line.contains(needle)).unwrap();
+        pointers[line].clone()
+    };
+    assert_eq!(at("\"x\""), "/a/c~1d");
+    assert_eq!(at("1,"), "/a/b/0");
+    assert_eq!(at("\"e\""), "/e");
+    assert_eq!(at("null"), "/f~0");
 }

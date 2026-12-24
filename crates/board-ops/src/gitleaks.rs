@@ -340,8 +340,7 @@ impl Gitleaks {
 pub const REDACTED: &str = "*";
 
 /// What a redacted text shows in place of a line in which gitleaks finds a
-/// credential when the line is read with its escapes decoded up to
-/// `DECODE_LIMIT` times, or that is still escaped after that.
+/// credential in any decoded layer of it, or a line still escaped after them.
 pub const WITHHELD: &str = "(this line is withheld because it holds a credential)";
 
 /// `text` with each run that holds a JSON pointer's escapes, `~1` for `/`
