@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 (2026-12-24)
 
 - README.md and docs/guide/getting-started.md say what Board is for,
   install Board with Homebrew on macOS and Linux, and start with one
