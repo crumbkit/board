@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A plugin run that only evaluated, under a timeout that makes its
+  evaluation deadline equal its ceiling, is now always refused for the
+  deadline. It was sometimes refused for the ceiling when the thread
+  paused while Board read the clock.
+
 ## 0.4.1 (2026-12-24)
 
 - README.md and docs/guide/getting-started.md say what Board is for,

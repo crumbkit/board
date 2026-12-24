@@ -61,13 +61,16 @@ thread_local! {
 }
 
 impl Budget {
+    /// A budget whose deadline clock and ceiling both start now, read
+    /// from the clock once so that neither starts ahead of the other.
     pub(crate) fn new(limits: &Limits) -> Rc<Self> {
+        let now = Instant::now();
         Rc::new(Self {
             deadline: limits.deadline,
             wall: limits.wall,
-            started: Instant::now(),
+            started: now,
             spent: Cell::new(Duration::ZERO),
-            since: Cell::new(Some(Instant::now())),
+            since: Cell::new(Some(now)),
             late: Cell::new(None),
             deep: Cell::new(false),
         })
@@ -94,13 +97,21 @@ impl Budget {
     /// makes the deadline equal the ceiling, a run that only evaluated
     /// reaches both at once and is reported for its evaluation.
     pub(crate) fn passed(&self) -> bool {
+        self.passed_at(Instant::now())
+    }
+
+    /// [`Budget::passed`] at `now`. Both clocks are measured to the same
+    /// instant, so a thread paused during the check cannot see the ceiling
+    /// pass while the evaluation time is still short of an equal deadline.
+    fn passed_at(&self, now: Instant) -> bool {
         if self.late.get().is_some() {
             return true;
         }
-        let running = (self.since.get()).map_or(Duration::ZERO, |since| since.elapsed());
+        let running =
+            (self.since.get()).map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
         let late = if self.spent.get() + running >= self.deadline {
             Some(Late::Deadline)
-        } else if self.started.elapsed() >= self.wall {
+        } else if now.saturating_duration_since(self.started) >= self.wall {
             Some(Late::Wall)
         } else {
             None
@@ -263,4 +274,68 @@ pub(crate) fn converted(value: Value) -> Result<Result<serde_json::Value, String
 /// [`converted`] for a builtin, whose refusal ends the run.
 pub(crate) fn json_value(value: Value) -> starlark::Result<Result<serde_json::Value, String>> {
     converted(value).map_err(starlark::Error::new_other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_millis(300);
+
+    /// A budget whose deadline equals its ceiling, as a capability timeout
+    /// makes them, started one limit ago, so that a check that read the
+    /// real clock in place of the instant it is given would find the
+    /// ceiling already passed.
+    fn equal_limits() -> (Budget, Instant) {
+        let limits = Limits {
+            deadline: LIMIT,
+            wall: LIMIT,
+            ..Limits::default()
+        };
+        let start = Instant::now()
+            .checked_sub(LIMIT)
+            .expect("the clock has run for longer than the limit");
+        let budget = Budget {
+            deadline: limits.deadline,
+            wall: limits.wall,
+            started: start,
+            spent: Cell::new(Duration::ZERO),
+            since: Cell::new(Some(start)),
+            late: Cell::new(None),
+            deep: Cell::new(false),
+        };
+        (budget, start)
+    }
+
+    #[test]
+    fn a_run_that_only_evaluated_reaches_an_equal_ceiling_for_its_deadline() {
+        let (at, start) = equal_limits();
+        assert!(at.passed_at(start + LIMIT));
+        assert_eq!(at.late(), Some(Late::Deadline));
+        let (after, start) = equal_limits();
+        assert!(after.passed_at(start + LIMIT * 2));
+        assert_eq!(after.late(), Some(Late::Deadline));
+    }
+
+    #[test]
+    fn a_run_that_waited_on_the_host_reaches_the_ceiling_before_its_deadline() {
+        let (budget, start) = equal_limits();
+        budget.since.set(None);
+        budget.spent.set(Duration::from_millis(100));
+        assert!(budget.passed_at(start + LIMIT));
+        assert_eq!(budget.late(), Some(Late::Wall));
+    }
+
+    #[test]
+    fn a_run_just_short_of_both_limits_is_not_late() {
+        let (budget, start) = equal_limits();
+        assert!(!budget.passed_at(start + LIMIT.saturating_sub(Duration::from_nanos(1))));
+        assert_eq!(budget.late(), None);
+    }
+
+    #[test]
+    fn a_new_budget_starts_both_clocks_at_one_instant() {
+        let budget = Budget::new(&Limits::default());
+        assert_eq!(budget.since.get(), Some(budget.started));
+    }
 }
