@@ -111,6 +111,27 @@ opened in a test that names no gitleaks checks nothing.
   decoded the same way, and a finding the file and its copy both report
   counts once. The decoding has no size or depth limit, and the file
   itself is always scanned as it is.
+- Each file whose text holds a backslash is also sent as each layer of
+  `board_ops::gitleaks::decoded_layers`. The first layer holds each line
+  that holds a backslash with each escape decoded once, wherever it sits,
+  as a string is decoded above, and every other line empty. Each later
+  layer decodes again the lines the decode before it changed, and leaves
+  every other line empty, up to four decodes (`DECODE_LIMIT`). Each layer
+  of escaping doubles a line's backslashes: canonical JSON is one layer, a
+  JSON text kept in a record two, and a transcript that holds a tool's
+  JSON result three or four. A layer is held against the same layer of
+  HEAD's blob. Nothing is padded, and each line keeps its place.
+- A line that a fifth decode would still change is refused with
+  `board::put::credential` and the rule `board-escape-depth`, unless
+  HEAD's blob holds that line. A line without a credential reaches that
+  limit only with 16 or more backslashes before an escape letter, or 32
+  or more before any other character. Its message and hint name no
+  credential, since the line may hold none, and the hint says to write
+  the value with fewer layers of escaping.
+- Each decode is one pass over the lines it reads, and a layer holds only
+  the lines its decode changed, so one file is sent as at most the file,
+  its strings copy and four layers. A large text attachment full of deep
+  escapes is the slowest case, and it slows only its own write.
 - A finding is ignored only when HEAD's blob holds its lines from
   StartLine to EndLine consecutively and in the same order, so a key whose
   END line a later put adds, or whose lines HEAD held in another order,
@@ -143,12 +164,12 @@ with each run of them decoded and padded to its length, and a finding in a
 run cuts the whole run. A text with a backslash in a double-quoted string
 is also scanned with each such string decoded as a write's files are. The
 first quote of each line opens a string, and a finding in a decoded
-string cuts the whole string. The second scan also reads each line of the
-cut text that holds a backslash with its escapes decoded once, wherever
-each escape sits (`board_ops::gitleaks::decoded_lines`). A line in which
-gitleaks finds a credential there is replaced whole by the text `(this
-line is withheld because it holds a credential)`, and every other line is
-kept as it is. The texts are sent in the
+string cuts the whole string. The second scan also reads the cut text as
+each layer of `board_ops::gitleaks::decoded_layers`, as a write's files
+are read. A line in which gitleaks finds a credential in a layer, and a
+line still escaped after the last layer, is replaced whole by the text
+`(this line is withheld because it holds a credential)`, and every other
+line is kept as it is. The texts are sent in the
 same windows as every scan, so a token is cut wherever it sits in a long
 text. gitleaks 8.30.1 gives byte columns from 1 on a fragment's first line
 and from 2 on later lines, and a window can start a fragment, so the span

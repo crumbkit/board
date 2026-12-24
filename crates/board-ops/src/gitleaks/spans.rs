@@ -3,7 +3,7 @@
 //! each finding covers, and the cutting itself.
 
 use super::{
-    Gitleaks, REDACTED, Reported, Unscanned, WITHHELD, decoded_lines, decoded_pointers,
+    Gitleaks, REDACTED, Reported, Unscanned, WITHHELD, decoded_layers, decoded_pointers,
     decoded_strings,
 };
 
@@ -12,8 +12,8 @@ enum Copy {
     /// The text, or a copy whose byte ranges, its decoded runs or strings,
     /// each widen a cut that touches them.
     Spans(Vec<(usize, usize)>),
-    /// The text's [`decoded_lines`], in which a span withholds each line it
-    /// covers.
+    /// A layer of the text's [`decoded_layers`], in which a span withholds
+    /// each line it covers.
     Lines,
 }
 
@@ -26,15 +26,18 @@ impl Gitleaks {
     /// found in one of those strings cuts the whole string.
     ///
     /// A second scan reads the cut texts, and each text with a backslash
-    /// also as [`decoded_lines`] gives it. A span found there replaces
-    /// each line it covers with [`WITHHELD`], and a span found anywhere
-    /// else shows the whole text as `*`.
+    /// also as each layer [`decoded_layers`] gives. A span found in a layer
+    /// replaces each line it covers with [`WITHHELD`], and a span found
+    /// anywhere else shows the whole text as `*`. Each line still escaped
+    /// after the last layer is replaced with [`WITHHELD`] too, whatever
+    /// gitleaks finds, since no scan read it decoded.
     pub(super) fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
         let mut changed = false;
         for round in 0..2 {
             let mut scanned: Vec<String> = texts.to_vec();
             let mut owner: Vec<usize> = (0..texts.len()).collect();
             let mut copies: Vec<Copy> = texts.iter().map(|_| Copy::Spans(Vec::new())).collect();
+            let mut unsettled: Vec<Vec<usize>> = vec![Vec::new(); texts.len()];
             for (at, text) in texts.iter().enumerate() {
                 let decoded = [decoded_pointers(text), decoded_strings(text)];
                 for (decoded, decoded_runs) in decoded.into_iter().flatten() {
@@ -42,10 +45,13 @@ impl Gitleaks {
                     owner.push(at);
                     copies.push(Copy::Spans(decoded_runs));
                 }
-                if let Some(lines) = decoded_lines(text) {
-                    scanned.push(lines);
-                    owner.push(at);
-                    copies.push(Copy::Lines);
+                if let Some(layers) = decoded_layers(text) {
+                    for layer in layers.layers {
+                        scanned.push(layer);
+                        owner.push(at);
+                        copies.push(Copy::Lines);
+                    }
+                    unsettled[at] = layers.unsettled;
                 }
             }
             let (input, starts) = joined(&scanned);
@@ -54,12 +60,25 @@ impl Gitleaks {
             }
             let found = self.stdin(input.as_bytes())?;
             if found.is_empty() {
+                // The texts are final, so their unsettled lines go now.
+                for (text, lines) in texts.iter_mut().zip(unsettled) {
+                    if !lines.is_empty() {
+                        *text = withheld_lines(text, &lines);
+                        changed = true;
+                    }
+                }
                 return Ok(changed);
             }
             changed = true;
             let lines = line_starts(&input);
             let mut cuts: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
-            let mut withheld: Vec<Vec<usize>> = vec![Vec::new(); texts.len()];
+            // The first scan's cuts can change a line, so the second scan
+            // decides which lines are unsettled.
+            let mut withheld: Vec<Vec<usize>> = if round == 0 {
+                vec![Vec::new(); texts.len()]
+            } else {
+                unsettled
+            };
             for finding in &found {
                 let (start, end) = span(&input, &lines, finding);
                 for (((from, to), at), copy) in starts.iter().zip(&owner).zip(&copies) {

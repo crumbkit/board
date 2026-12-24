@@ -8,11 +8,44 @@ use board_model::{LogicalPath, parse_json};
 
 use super::{Failure, Prepared, PutError, Warning, WriteError};
 use crate::board::Board;
-use crate::gitleaks::{Gitleaks, decoded_strings};
+use crate::gitleaks::{Gitleaks, decoded_layers, decoded_strings};
 
 mod shown;
 pub use shown::try_shown_output;
 pub(crate) use shown::{field_texts, line_pointers, lined_texts, refusal_texts};
+
+/// The rule a finding names when a line a write adds is still escaped
+/// after [`crate::gitleaks::DECODE_LIMIT`] decodes, so no scan read it
+/// decoded.
+pub(crate) const ESCAPE_DEPTH: &str = "board-escape-depth";
+
+/// What the message of an [`ESCAPE_DEPTH`] finding says of its line,
+/// before the number of decodes.
+pub(crate) const STILL_ESCAPED: &str = "is still escaped after Board decodes its escapes";
+
+/// What to do about a line still escaped after the last decode.
+pub(crate) const ESCAPE_DEPTH_HINT: &str = "write the value with fewer layers of escaping, such as by decoding a JSON text that was escaped again before it was put, or shorten the run of backslashes on the line the message names; nothing was written";
+
+/// What a [`PutError::Credential`] says. A line still escaped after the
+/// last decode may hold no credential, so its message names none.
+pub(super) fn message(found: &Credential) -> String {
+    let at =
+        (found.pointer.as_ref()).map_or_else(String::new, |pointer| format!(" at `{pointer}`"));
+    if found.rule == ESCAPE_DEPTH {
+        format!(
+            "{} holds text on line {}{at} that {} {} times, so nothing is written",
+            found.path,
+            found.line,
+            STILL_ESCAPED,
+            crate::gitleaks::DECODE_LIMIT
+        )
+    } else {
+        format!(
+            "{} holds a credential that gitleaks's {} rule finds, on line {}{at}, so nothing is written",
+            found.path, found.rule, found.line
+        )
+    }
+}
 
 /// What a put's credential scan needs: gitleaks. Every finding refuses
 /// the write; nothing admits one.
@@ -136,14 +169,57 @@ struct Scanning<'a> {
     old: Option<Vec<u8>>,
 }
 
+impl Input {
+    /// Adds the file at index `at` of a scan: as it is, with each quoted
+    /// string decoded once, and as each layer of [`decoded_layers`], each
+    /// against HEAD's blob read the same way. Returns each line, from 1,
+    /// still escaped after the last layer that HEAD's blob does not hold.
+    fn add_file(&mut self, at: usize, file: &Scanning<'_>) -> Vec<u64> {
+        let text = String::from_utf8_lossy(file.bytes);
+        let old = file.old.as_deref().map(String::from_utf8_lossy);
+        self.add(Holds::File(at), &text, old.as_deref());
+        // The file again with each quoted string decoded, which keeps every
+        // line in its place, against HEAD's blob decoded the same way.
+        if let Some((decoded, _)) = decoded_strings(&text) {
+            let old = (old.as_deref())
+                .map(|old| decoded_strings(old).map_or_else(|| old.to_owned(), |(old, _)| old));
+            self.add(Holds::File(at), &decoded, old.as_deref());
+        }
+        let Some(layers) = decoded_layers(&text) else {
+            return Vec::new();
+        };
+        // Each layer of the file decoded line by line, against the same
+        // layer of HEAD's blob.
+        let old_layers = (old.as_deref()).and_then(decoded_layers);
+        for (depth, layer) in layers.layers.iter().enumerate() {
+            let held = old.as_ref().map(|_| {
+                (old_layers.as_ref())
+                    .and_then(|old| old.layers.get(depth))
+                    .map_or("", String::as_str)
+            });
+            self.add(Holds::File(at), layer, held);
+        }
+        let old_lines: Vec<&str> =
+            (old.as_deref()).map_or_else(Vec::new, |old| old.split('\n').collect());
+        let lines: Vec<&str> = text.split('\n').collect();
+        (layers.unsettled.into_iter())
+            .filter(|line| !old_lines.contains(&lines[*line]))
+            .map(|line| u64::try_from(line + 1).unwrap_or(u64::MAX))
+            .collect()
+    }
+}
+
 /// What [`scan`] finds: each credential with the index of its file, and
 /// the index of each task whose new paths hold one.
 type Found = (Vec<(usize, Credential)>, Vec<usize>);
 
 /// Scans `files`, `names`, the new paths and commit message, and each of
-/// `tasks`, a new task's paths, with one gitleaks process. A finding
-/// counts unless HEAD's blob held every line it spans, consecutive and in
-/// order. A finding in `names` refuses at once, naming only its rule; one
+/// `tasks`, a new task's paths, with one gitleaks process. Each file is
+/// read as it is, with each quoted string decoded once, and as each layer
+/// of [`decoded_layers`]. A finding counts unless HEAD's blob held every
+/// line it spans, consecutive and in order. A line of a file still escaped
+/// after the last layer counts as a finding of [`ESCAPE_DEPTH`] unless
+/// HEAD's blob holds that line. A finding in `names` refuses at once, naming only its rule; one
 /// in a task's paths is returned by the task's index; and one gitleaks
 /// puts on a line Board did not send refuses as unscanned.
 fn scan(
@@ -153,16 +229,12 @@ fn scan(
     tasks: &[String],
 ) -> Result<Found, PutError> {
     let mut input = Input::default();
+    // Each line of a file still escaped after the last layer that HEAD's
+    // blob does not hold: the file's index and the line, from 1.
+    let mut unsettled: Vec<(usize, u64)> = Vec::new();
     for (at, file) in files.iter().enumerate() {
-        let text = String::from_utf8_lossy(file.bytes);
-        let old = file.old.as_deref().map(String::from_utf8_lossy);
-        input.add(Holds::File(at), &text, old.as_deref());
-        // The file again with each quoted string decoded, which keeps every
-        // line in its place, against HEAD's blob decoded the same way.
-        if let Some((decoded, _)) = decoded_strings(&text) {
-            let old = old.map(|old| decoded_strings(&old).map_or(old.into_owned(), |(old, _)| old));
-            input.add(Holds::File(at), &decoded, old.as_deref());
-        }
+        let lines = input.add_file(at, file);
+        unsettled.extend(lines.into_iter().map(|line| (at, line)));
     }
     input.add(Holds::Names, names, None);
     for (at, paths) in tasks.iter().enumerate() {
@@ -210,6 +282,9 @@ fn scan(
         if !counted.contains(&counting) {
             counted.push(counting);
         }
+    }
+    for (at, line) in unsettled {
+        counted.push((at, ESCAPE_DEPTH.to_owned(), line, line));
     }
     let found = (counted.iter())
         .map(|(at, rule, line, _)| {

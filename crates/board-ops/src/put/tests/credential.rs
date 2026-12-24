@@ -598,6 +598,7 @@ mod decoded;
 mod echo;
 mod fallback;
 mod fragments;
+mod layered;
 mod shapes;
 mod sniffed;
 mod warned;

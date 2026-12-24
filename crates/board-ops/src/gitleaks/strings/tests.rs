@@ -1,7 +1,7 @@
 //! What the decoded copy of a text holds, where each string lies in it,
 //! and that it keeps the text's length and lines.
 
-use super::{decoded_lines, decoded_strings};
+use super::{DECODE_LIMIT, Layers, decoded_layers, decoded_strings};
 
 #[test]
 fn each_escape_is_decoded_once_and_padded_after_the_decoded_text() {
@@ -68,8 +68,55 @@ fn a_long_or_deep_string_is_decoded_whole() {
 #[test]
 fn each_line_with_a_backslash_is_decoded_once_and_every_other_line_is_empty() {
     let text = "say 12\" then \"q\\\"x\" 12\" \"y\\nK\" end\nno escape here\n\\u0041B";
-    let copy = decoded_lines(text).expect("a line holds a backslash");
+    let layers = decoded_layers(text).expect("a line holds a backslash");
+    let copy = &layers.layers[0];
     assert_eq!(copy, "say 12\" then \"q\"x\" 12\" \"y K\" end\n\nAB");
     assert_eq!(copy.lines().count(), text.lines().count());
-    assert_eq!(decoded_lines("no escape\nanywhere"), None);
+    assert_eq!(layers.layers.len(), 1, "no line is escaped twice");
+    assert_eq!(decoded_layers("no escape\nanywhere"), None);
+}
+
+#[test]
+fn the_first_layer_decodes_a_line_whose_decode_changes_nothing() {
+    let layers = decoded_layers("a \\q b\nplain").unwrap();
+    assert_eq!(
+        layers,
+        Layers {
+            layers: vec!["a \\q b\n".to_owned()],
+            unsettled: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn each_later_layer_holds_only_the_lines_the_decode_before_it_changed() {
+    // A literal `\n` written into a JSON string, a doubled `\t` and a
+    // line escaped once.
+    let text = "x\\\\nK\nkept\ny\\\\\\\\tK\nz\\nK";
+    let layers = decoded_layers(text).unwrap();
+    assert_eq!(
+        layers.layers,
+        ["x\\nK\n\ny\\\\tK\nz K", "x K\n\ny\\tK\n", "\n\ny K\n",]
+    );
+    assert_eq!(layers.unsettled, Vec::<usize>::new());
+    for layer in &layers.layers {
+        assert_eq!(layer.split('\n').count(), text.split('\n').count());
+    }
+}
+
+#[test]
+fn a_line_escaped_past_the_limit_is_unsettled_and_one_inside_it_is_not() {
+    let backslashes = |count: usize| "\\".repeat(count);
+    let deep = format!("keep\nx{}nK\nx{}nK", backslashes(16), backslashes(8));
+    let layers = decoded_layers(&deep).unwrap();
+    assert_eq!(layers.unsettled, [1]);
+    assert_eq!(layers.layers.len(), DECODE_LIMIT);
+    assert_eq!(layers.layers[3], "\nx\\nK\nx K");
+    let other = format!("x{}q", backslashes(32));
+    assert_eq!(decoded_layers(&other).unwrap().unsettled, [0]);
+    let settled = format!("x{}q", backslashes(16));
+    assert_eq!(
+        decoded_layers(&settled).unwrap().unsettled,
+        Vec::<usize>::new()
+    );
 }

@@ -587,8 +587,10 @@ pub enum PutError {
     /// The board a built-in plugin's put opens again cannot be opened.
     #[error(transparent)]
     Open(Box<OpenError>),
-    /// A line the write adds holds what gitleaks finds as a credential.
-    #[error("{} holds a credential that gitleaks's {} rule finds, on line {}{}, so nothing is written", .0.path, .0.rule, .0.line, .0.pointer.as_ref().map_or_else(String::new, |pointer| format!(" at `{pointer}`")))]
+    /// A line the write adds holds what gitleaks finds as a credential, or
+    /// is still escaped after Board decodes it as often as it does
+    /// (the rule `board-escape-depth`).
+    #[error("{}", credential::message(.0))]
     Credential(Box<Credential>),
     /// A new path or the commit message holds what gitleaks finds as a
     /// credential; the refusal names neither.
