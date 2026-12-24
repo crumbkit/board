@@ -25,6 +25,16 @@
 
 ## 0.4.1 (2026-12-24)
 
+- A new plugin, `lead`, ships the `lead` skill, which leads one context (a
+  board, a project, a repository or any other record), gives each step of
+  its work to whoever acts on it, records choices and questions, and hands
+  off at the context. It needs the tasks, plans, handoff and workflow
+  plugins, and adds no command. A skills directory that already holds a
+  folder named `lead` without Board's `.board-skill` marker, such as a
+  home's own lead skill, makes `board skills install` refuse every skill
+  with `board::skills::not_board`. To get past it, rename that folder, or
+  run `board skills install --force`, which moves it to
+  `<dir>/.board-backups/lead-<time>` and installs Board's copy.
 - README.md and docs/guide/getting-started.md say what Board is for,
   install Board with Homebrew on macOS and Linux, and start with one
   decision that `board check` reports when the file it refers to is
