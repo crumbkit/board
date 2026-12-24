@@ -1,6 +1,6 @@
 ---
 name: lint
-description: 'Reports what in a board needs tidying, such as an oversized handoff, and refuses nothing. Use it when you tidy a board or turn on a lint a plugin ships.'
+description: 'Reports what in a board needs tidying, such as an oversized handoff or a stray file at the board root, and refuses nothing. Use it when you tidy a board or turn on a lint a plugin ships.'
 ---
 
 # lint
@@ -63,3 +63,13 @@ written as dated history reads. `glob` chooses the handoffs, an SQLite GLOB
 of logical paths, `/projects/*/handoff.md` by default. A handoff whose size
 Board does not know, such as a broken link, gets a finding that says it was
 not checked.
+
+## lint.root-files
+
+`lint.root-files` finds each file directly at the board root whose file
+name `allow` does not name, such as a scratch file left there. `allow` is
+required; an empty list finds every root file. Name a record by its file
+name, such as `queue.json`. Folders are not looked at. Turn it on with:
+
+    echo '{"$type": "lint/lint/v1", "call": "lint.root-files", "input": {"allow": ["AGENTS.md", ".gitignore"]}, "says": "A file at the board root that no one listed is probably left over."}' \
+      | board -C <board> put /lints/root-files

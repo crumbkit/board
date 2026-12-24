@@ -468,3 +468,94 @@ fn handoffs_quotes_a_glob_holding_a_quote() {
     let output = board.linted("lint.handoffs", &["--glob", "/projects/o'neil/*"]);
     assert_eq!(output["findings"][0]["path"], "/projects/o'neil/handoff.md");
 }
+
+/// The input `lint.root-files` is called with, allowing `names`.
+fn allowing(names: &[&str]) -> String {
+    json!({"allow": names}).to_string()
+}
+
+/// Of a root file the allow list names, a stray root file, a stray record
+/// at the root and a stray file in a folder, the stray root file and the
+/// stray record are found, each by the name the allow list would take.
+#[test]
+fn root_files_finds_each_root_file_the_allow_list_does_not_name_and_nothing_in_a_folder() {
+    let board = board();
+    board
+        .write("AGENTS.md", "# Agents\n")
+        .write("x.go", "package main\n")
+        .write(
+            "queue.json",
+            &json!({"$type": "lint/lint/v1", "call": "lint.handoffs", "says": "A record."})
+                .to_string(),
+        )
+        .write("notes/stray.go", "package notes\n");
+    assert_eq!(
+        board.linted_with("lint.root-files", &["--stdin"], &allowing(&["AGENTS.md"])),
+        json!({"findings": [
+            {
+                "path": "/queue",
+                "says": "queue.json is at the board root, and the allow list does not name it",
+            },
+            {
+                "path": "/x.go",
+                "says": "x.go is at the board root, and the allow list does not name it",
+            },
+        ]})
+    );
+}
+
+/// An empty allow list finds every file at the root.
+#[test]
+fn root_files_with_an_empty_allow_list_finds_every_root_file() {
+    let board = board();
+    board
+        .write("AGENTS.md", "# Agents\n")
+        .write("x.go", "package main\n");
+    let output = board.linted_with("lint.root-files", &["--stdin"], &allowing(&[]));
+    let paths: Vec<&str> = (output["findings"].as_array().unwrap().iter())
+        .map(|finding| finding["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["/AGENTS.md", "/x.go"], "{output}");
+}
+
+/// An `allow` that is not a list of names is refused with Board's input
+/// code before the lint runs, and its twin, a list of names, is admitted.
+#[test]
+fn root_files_refuses_an_allow_that_is_not_a_list_of_names_and_admits_its_twin() {
+    let board = board();
+    board.write("x.go", "package main\n");
+    for refused in [json!({"allow": "x.go"}), json!({"allow": [1]}), json!({})] {
+        let failure = board.unlinted("lint.root-files", &["--stdin"], &refused.to_string());
+        assert_eq!(
+            failure["code"], "board::plugin::bad_input",
+            "{refused}: {failure}"
+        );
+    }
+    assert_eq!(
+        board.linted_with("lint.root-files", &["--stdin"], &allowing(&["x.go"])),
+        json!({"findings": []})
+    );
+}
+
+/// A lint record naming `lint.root-files` makes lint.run list its finding.
+#[test]
+fn run_lists_the_finding_of_a_root_files_lint_record() {
+    let board = board();
+    board
+        .write("AGENTS.md", "# Agents\n")
+        .write("sample.jsonl", "{}\n")
+        .write(
+            "lints/root-files.json",
+            &lint("lint.root-files", &json!({"allow": ["AGENTS.md"]})),
+        );
+    let ran = board.linted("lint.run", &[]);
+    assert_eq!(ran["failed"], 0, "{ran}");
+    assert_eq!(
+        ran["lints"][0]["findings"],
+        json!([{
+            "path": "/sample.jsonl",
+            "says": "sample.jsonl is at the board root, and the allow list does not name it",
+        }]),
+        "{ran}"
+    );
+}

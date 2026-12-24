@@ -173,7 +173,7 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 147] = [
 /// field's pointer in an input. Each entry must still be broken, so a fix
 /// removes its entry.
 #[rustfmt::skip]
-pub(super) const INPUTS: [(&str, &str, Kind, &str); 60] = [
+pub(super) const INPUTS: [(&str, &str, Kind, &str); 61] = [
     ("artifacts.import", "/listing/artifacts/-/updatedAt", Local, "a time as the Artifact tool's listing gives it, which need not end in Z"),
     ("artifacts.import", "/listing/artifacts/-/url", Local, "a claude.ai artifact link, narrower than the shared Url shape"),
     ("artifacts.list", "/account", Local, "a filter that matches the account an artifact record holds, as any text"),
@@ -195,6 +195,7 @@ pub(super) const INPUTS: [(&str, &str, Kind, &str); 60] = [
     ("journeys.run", "/var/-", Local, "a value for a journey's {name} as name=value, which only journeys.run binds"),
     ("journeys.tree", "/entries/-", Local, "a command path or a web route, which only the journeys tree compares with each journey's entry"),
     ("lint.handoffs", "/glob", UntilAdopted, "LogicalGlob"),
+    ("lint.root-files", "/allow/-", Local, "a file name as it sits in a board root's folder, which only lint.root-files compares"),
     ("plans.answer", "/option", Local, "an option id as the question wrote it, or none"),
     ("plans.answer", "/written_by", UntilAdopted, "HookName (audit row 46)"),
     ("plans.ask", "/option/-", Local, "an option as `<id>=<text>`, which only plans splits"),

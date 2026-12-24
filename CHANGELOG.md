@@ -18,6 +18,10 @@
 - `board put --as-is` refused with `board::put::unchecked` now says why:
   the path is under `.board/`, the put is strict, or the board's `refuse`
   list names the code for that path.
+- The lint plugin has a second lint, `lint.root-files`. It takes `allow`, a
+  list of file names, and finds each file directly at the board root whose
+  name the list does not name, such as a scratch file left there. A board
+  turns it on with a `lint/lint/v1` record that names it.
 - A plugin run that only evaluated, under a timeout that makes its
   evaluation deadline equal its ceiling, is now always refused for the
   deadline. It was sometimes refused for the ceiling when the thread

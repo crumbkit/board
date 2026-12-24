@@ -2,7 +2,7 @@
   "$type": "board/plugin-manifest/v1",
   "name": "lint",
   "version": "0.1.0",
-  "description": "Lints a board and reports what needs tidying, refusing nothing. Each lint is a capability a lint/lint/v1 record under /lints/ names; `board call lint.run` calls each one and lists its findings. lint.handoffs finds a handoff over its byte budget or written as dated history. SKILL.md in the plugin's directory says how to add a lint.",
+  "description": "Lints a board and reports what needs tidying, refusing nothing. Each lint is a capability a lint/lint/v1 record under /lints/ names; `board call lint.run` calls each one and lists its findings. lint.handoffs finds a handoff over its byte budget or written as dated history, and lint.root-files a file at the board root that its allow list does not name. SKILL.md in the plugin's directory says how to add a lint.",
   "metadata": {"area": "governance"},
   "types": ["lint/lint/v1"],
   "capabilities": [
@@ -114,6 +114,47 @@
               "required": ["path", "says"],
               "properties": {
                 "path": {"description": "The handoff.", "type": "string"},
+                "says": {"description": "What is wrong with it.", "type": "string"}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "root-files",
+      "description": "Find each file directly at the board root whose file name the allow list does not name, such as a scratch file left there. Folders and the files in them are not looked at.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["allow"],
+        "properties": {
+          "allow": {
+            "description": "The file names a board root may hold, such as AGENTS.md; a record is named with its extension, such as queue.json.",
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["findings"],
+        "properties": {
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["path", "says"],
+              "properties": {
+                "path": {"description": "The root file, as Board lists it.", "type": "string"},
                 "says": {"description": "What is wrong with it.", "type": "string"}
               },
               "additionalProperties": false
