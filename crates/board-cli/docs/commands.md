@@ -464,7 +464,7 @@ Call a plugin's capability
 - `<TARGET>`: `<plugin>.<capability>`, such as tasks.available. Required, or give `--capability` in its place.
 - `--capability <CAPABILITY>`: The capability of the one enabled plugin that offers it. Required, or give `<TARGET>` in its place.
 
-Effects: destructive, not idempotent, open-world.
+Effects: destructive, not idempotent, open-world, runs a program the caller names.
 
 ## `board query`
 

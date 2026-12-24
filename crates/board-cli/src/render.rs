@@ -63,8 +63,8 @@ A record is a JSON object whose `$type`, such as runs/suite/v1, names its
 schema at .board/types/runs/suite/v1.schema.json.";
 
 /// The leaf of each command, with the document it prints and its effects.
-/// `call` may write and may reach other systems, as the capability it runs
-/// decides, so it declares the most a capability can do.
+/// `call` runs the program a plugin's manifest names, which may write and
+/// reach other systems, so it declares the most a capability can do.
 pub(crate) const LEAVES: &[Leaf] = &[
     Leaf::new(&["init"])
         .document(INIT)
@@ -74,9 +74,7 @@ pub(crate) const LEAVES: &[Leaf] = &[
     Leaf::new(&["ls"]).document(LS).effects(READS),
     log::LEAF.effects(READS),
     refs::LEAF.effects(READS),
-    Leaf::new(&["put"])
-        .document(PUT)
-        .effects(CHANGES.open_world()),
+    (Leaf::new(&["put"]).document(PUT)).effects(CHANGES.open_world()),
     Leaf::new(&["rm"]).document(PUT).effects(CHANGES),
     Leaf::new(&["sync"])
         .document(SYNC)
@@ -93,7 +91,7 @@ pub(crate) const LEAVES: &[Leaf] = &[
     starlark::COPY.effects(ADDS),
     starlark::CHECK.effects(READS),
     starlark::RUN.effects(CHANGES),
-    plugins::CALL.effects(CHANGES.open_world()),
+    plugins::CALL.effects(CHANGES.runs_program()),
     Leaf::new(&["query"]).document(query::QUERY).effects(READS),
     (Leaf::new(&["search"]).document(crate::run::SEARCH)).effects(READS),
     crate::skills::INSTALL.effects(CHANGES.idempotent()),
@@ -279,10 +277,11 @@ pub(crate) fn check(
 fn degraded_folders(entries: &[Checked]) -> Vec<(String, usize)> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for entry in entries.iter().filter(|entry| entry.status != Status::Ok) {
-        let path = entry
-            .logical
-            .as_ref()
-            .map_or_else(|| format!("/{}", entry.path), ToString::to_string);
+        // A path too long from the root has none, so it counts under its mount.
+        let mount = (entry.detail.as_ref()).and_then(|detail| detail.mount.as_ref());
+        let root = mount.map_or("", LogicalPath::as_str);
+        let path = (entry.logical.as_ref())
+            .map_or_else(|| format!("{root}/{}", entry.path), ToString::to_string);
         let folder = match path.trim_start_matches('/').split_once('/') {
             Some((first, _)) => format!("/{first}"),
             None => "/".to_owned(),

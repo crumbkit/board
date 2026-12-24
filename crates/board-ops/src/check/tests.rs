@@ -13,6 +13,7 @@ use crate::tests::{PROJECT_SCHEMA, TASK_SCHEMA, board, open, stand_in, task};
 use crate::{CheckReport, Checked, Detail, Refreshed};
 
 mod kept;
+mod malformed;
 mod plugins;
 
 fn changes(scenario: &Scenario) -> Vec<(String, Change)> {

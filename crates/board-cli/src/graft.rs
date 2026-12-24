@@ -364,7 +364,7 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
         rest => format!("{STDIN}\n\n{}", stdin::listed(rest, properties)),
     };
     // MCP's hints, with MCP's defaults: a capability that declares none
-    // is destructive and open-world, as the `call` leaf declares.
+    // is destructive and open-world, as the `call` leaf is too.
     let hints = offered.annotations.clone().unwrap_or_default();
     let effects = match (hints.read_only_hint, hints.destructive_hint) {
         (Some(true), _) => Effects::read_only(),

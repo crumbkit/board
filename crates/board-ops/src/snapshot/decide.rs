@@ -15,7 +15,7 @@ use board_tree::{
 };
 
 use super::{Facts, Need};
-use crate::check::{Checked, Detail, Failure, Tally, follow, unresolved};
+use crate::check::{Checked, Detail, Failure, Tally, follow, too_long, unresolved};
 use crate::index::{Indexed, schema_of, schema_type};
 use crate::verdict::{Fault, SchemaFound};
 
@@ -144,7 +144,7 @@ impl Decisions {
         let judged = match entry.status {
             Status::Degraded(code) => Ok(Some((code, symlink(entry, code)))),
             // Only a path too long under its mount point fails here.
-            Status::Ok if logical.is_none() => Ok(Some((Code::PathMalformed, None))),
+            Status::Ok if logical.is_none() => Ok(Some((Code::PathMalformed, Some(too_long())))),
             Status::Ok => {
                 let mut reached = Vec::new();
                 let judged = decide.code(entry, &mut reached, role, fact, schema.clone())?;

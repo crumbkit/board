@@ -6,7 +6,9 @@
 use std::path::Path;
 
 use board_index::{Fallback, IndexError, KeptRow};
-use board_model::{Change, Code, Fields, Kind, Location, LogicalPath, RecordType, Refusal, Source};
+use board_model::{
+    Change, Code, Fields, Kind, Location, LogicalPath, MAX_PATH_BYTES, RecordType, Refusal, Source,
+};
 use board_tree::{ResolveError, Status};
 use serde::{Deserialize, Serialize};
 
@@ -124,6 +126,16 @@ pub(crate) fn from_kept(source: &Source, row: KeptRow) -> Result<Checked, IndexE
 
 /// An entry's code, with its detail when Board knows one.
 pub(crate) type Failure = (Code, Option<Detail>);
+
+/// Why a mounted board's file is malformed when its path fits in its own
+/// board but not from the root. The decider adds the mount it is in.
+pub(crate) fn too_long() -> Detail {
+    Detail {
+        reason: format!("is over {MAX_PATH_BYTES} bytes as a path from the root"),
+        failures: 1,
+        ..Detail::default()
+    }
+}
 
 /// The first failing reference of a record, and how many fail.
 #[derive(Default)]

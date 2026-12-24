@@ -4,6 +4,10 @@
 
 - An agent name can no longer be blank, start or end with a space, or contain
   invisible characters.
+- `board commands list` says that `board call` runs a program, the one a
+  plugin's manifest names.
+- `board check` counts a mounted board's file whose path is too long under
+  the mount point's folder, and says why the path is malformed.
 - The `board-runs` Claude Code mod no longer writes a run each time a
   subagent stops or a task is completed. It logs each stop in a small file
   in the Claude Code config folder, under `board-runs/stops/`, and the first
