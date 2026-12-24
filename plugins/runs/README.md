@@ -164,8 +164,9 @@ labels or flags. Such a run counts in `unreadable`.
 
 ## The Claude Code mod
 
-`claude-code/` holds a Claude Code mod that records each subagent and task a
-session delegates as a run, and each pull request it opens as a decision on
+`claude-code/` holds a Claude Code mod that counts the subagents and tasks
+sessions delegate, in one run per board, machine and day, and records each
+pull request a session opens as a decision on
 the board that mounts the pull request's repository. In a board with the
 plans plugin it refuses `gh pr create` until the command
 gives the reason as `BOARD_WHY`. docs/plugins/claude-code.md says what it

@@ -67,16 +67,42 @@ Three options, set in the `/config` menu or in settings under
   stands for the name of the pull request's repository, lowercased.
   `/projects/{repo}/decisions` by default.
 
-When a subagent stops, or a task is completed, the mod writes a
-`runs/run/v1` at `<suite>/runs/<started>-<id>`, where `<id>` is the agent or
-task id. Its `by` is `{"program": "claude-code"}` with the subagent type or
-teammate as `agent`, and the session's `local_` id in the desktop app.
-`measures.duration_s` is the seconds since it started. The run has no
+When a subagent stops, or a task is completed, the mod writes no board
+record. It writes one small file for the stop under
+`<config>/board-runs/stops/<board>/<YYYY-MM-DD>/`, where `<config>` is
+`CLAUDE_CONFIG_DIR` or `~/.claude`, `<board>` is made from the board's root
+folder and the suite, and the day is the stop's UTC day. The file holds
+whether a subagent stopped or a task was completed, the subagent type or
+teammate, when it started and finished, and its duration in seconds. Each
+stop has a file of its own, named by the session and the agent or task id,
+so two sessions never rewrite the same file. A stop that another hook blocks
+writes nothing, because the subagent goes on. When the mod did not see the
+unit start, as when it loaded after the unit started or the session was
+resumed, the file has no start and no duration. A stop outside a board is
+noted only in the debug log.
+
+The first stop of a later day writes, for each earlier day of the same board
+that has stops and no count yet, one `runs/run/v1` at
+`<suite>/runs/<YYYYMMDD>T000000Z-daily-<mac>` with `board put --expect none`.
+`<mac>` is the first 8 hex digits of the SHA-256 of the host name, so two
+machines that share a board write separate runs and the host name is not
+published. The run spans the day, has `scope: "full"`, `results: []`,
+`by: {"program": "claude-code"}` and `written_by: "runs/daily-count"`, and
+its `measures` are `subagent_stops`, `task_completions` and `duration_s`,
+the sum of the known durations. A day's count therefore reaches the board
+on the first stop of a later day, however much later. The run has no
 `summary`, because the subagent's text or the task's subject can name a
-repository that the board does not mount. A stop that another hook blocks
-writes nothing, because the subagent goes on. When the mod did not see the unit start, as when it
-loaded after the unit started or the session was resumed, the run has no
-duration.
+repository that the board does not mount, and the stop files hold none of
+that text either. When the put succeeds, or Board answers that the run
+exists because another session wrote it first, the day folder gains a
+`recorded` file. Any other refusal is logged and the day is tried again at
+the next stop.
+
+A recorded day's folder is deleted once the day is more than 14 days old,
+so the stop files, about 200 bytes each, keep per-stop durations for two
+weeks. A day that has not been recorded on the board is never deleted,
+whatever its age. Before version 0.1.6 the mod wrote one run for each stop,
+under `<suite>/runs/<started>-<id>`; those runs stay on the board.
 
 An agent gives a pull request's reason, and each alternative it weighed,
 as assignments before `gh`, which ignores them:
