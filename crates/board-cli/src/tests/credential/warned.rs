@@ -755,3 +755,49 @@ fn a_key_after_a_description_with_one_quote_shows_in_no_message_line_or_reason()
         );
     }
 }
+
+/// A type whose integer `a` is described with an inch mark, then an
+/// integer `n`.
+const INCHES: &str = r#"{"type": "object", "properties": {"a": {"type": "integer", "description": "size as 12\""}, "n": {"type": "integer"}}}"#;
+
+#[test]
+fn a_key_after_a_value_and_a_description_with_inch_marks_shows_in_no_refusal_or_warning() {
+    let key = board_scenario::credentials::aws();
+    let scenario = Scenario::board();
+    let record = json!({"$type": "lr/count/v1", "a": "12\" screen", "n": format!("x\n{key}")});
+    let held = String::from_utf8(canonical_json(&record).into_bytes()).unwrap();
+    let files = [
+        (".board/types/lr/count/v1.schema.json", INCHES),
+        ("notes/a.json", held.as_str()),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    scenario.identified();
+    let line = json!({"path": "/notes/a", "record": record}).to_string() + "\n";
+    for (arguments, stdin, code) in [
+        (&["put", "--strict", "/notes/a"][..], held.as_str(), 1),
+        (
+            &["--json", "put", "--strict", "--batch"][..],
+            line.as_str(),
+            1,
+        ),
+        (&["--json", "put", "/notes/a"][..], held.as_str(), 0),
+        (&["put", "--batch"][..], line.as_str(), 0),
+    ] {
+        let ran = scanned(
+            scenario.workdir(),
+            gitleaks(),
+            None,
+            arguments,
+            stdin.as_bytes(),
+        );
+        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+        assert_eq!(ran.code, code, "{arguments:?}: {stdout}{stderr}");
+        assert!(
+            !stdout.contains(&key) && !stderr.contains(&key),
+            "{arguments:?}: {stdout}{stderr}"
+        );
+    }
+}

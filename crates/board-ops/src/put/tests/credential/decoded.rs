@@ -114,7 +114,7 @@ fn the_masker_cuts_each_decoded_string_whole_and_leaves_the_rest() {
 }
 
 #[test]
-fn a_key_in_a_long_or_deeply_nested_string_is_refused_as_it_is_found() {
+fn a_key_in_a_long_or_deeply_nested_string_is_refused() {
     let scenario = board();
     let board = scanned(&scenario);
     let long = format!("{}{}", "x\n".repeat(400_000), aws());
@@ -127,4 +127,29 @@ fn a_key_in_a_long_or_deeply_nested_string_is_refused_as_it_is_found() {
     let error = put(&board, "/notes/a", &note(&deep)).unwrap_err();
     refused(&error, "a deep string");
     assert!(!scenario.workdir().join("notes/a.json").exists());
+}
+
+#[test]
+fn the_masker_withholds_a_line_whose_decoded_escapes_hold_a_key_and_keeps_every_other_line() {
+    let state = tempfile::tempdir().unwrap();
+    let scan = Gitleaks::new(
+        gitleaks(),
+        Vec::new(),
+        state.path().to_path_buf(),
+        Duration::from_secs(30),
+    );
+    let key = aws();
+    let withheld = "(this line is withheld because it holds a credential)";
+    let inch = r#"at "/a": "12\" screen" is a string; give an integer: size as 12""#;
+    let mut texts = [
+        format!("{inch}\n{inch}; at \"/n\": \"x\\n{key}\" is a string\nnext line"),
+        format!(r#""q\"x" 12" "y\n{key}""#),
+        inch.to_owned(),
+        format!(r#"at "/n": "x\n{key}" is a string"#),
+    ];
+    assert!(scan.redact(&mut texts).unwrap());
+    assert_eq!(texts[0], format!("{inch}\n{withheld}\nnext line"));
+    assert_eq!(texts[1], withheld);
+    assert_eq!(texts[2], inch);
+    assert_eq!(texts[3], r#"at "/n": "*" is a string"#);
 }

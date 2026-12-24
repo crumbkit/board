@@ -141,11 +141,14 @@ together, each is redacted alone, and a text it still skips alone shows as
 pointer's `~1` or `~0` escapes, as a refusal names a key, is also scanned
 with each run of them decoded and padded to its length, and a finding in a
 run cuts the whole run. A text with a backslash in a double-quoted string
-is also scanned with each such string decoded as a write's files are,
-once with the first quote of each line opening a string and once with the
-second, so every later string is read whole in one of the two readings,
-whatever quote stands outside a string before it, as in a schema's
-description. A finding in a decoded string cuts the whole string. The texts are sent in the
+is also scanned with each such string decoded as a write's files are. The
+first quote of each line opens a string, and a finding in a decoded
+string cuts the whole string. The second scan also reads each line of the
+cut text that holds a backslash with its escapes decoded once, wherever
+each escape sits (`board_ops::gitleaks::decoded_lines`). A line in which
+gitleaks finds a credential there is replaced whole by the text `(this
+line is withheld because it holds a credential)`, and every other line is
+kept as it is. The texts are sent in the
 same windows as every scan, so a token is cut wherever it sits in a long
 text. gitleaks 8.30.1 gives byte columns from 1 on a fragment's first line
 and from 2 on later lines, and a window can start a fragment, so the span

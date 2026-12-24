@@ -8,7 +8,7 @@ use board_model::{LogicalPath, parse_json};
 
 use super::{Failure, Prepared, PutError, Warning, WriteError};
 use crate::board::Board;
-use crate::gitleaks::{Gitleaks, Pairing, decoded_strings};
+use crate::gitleaks::{Gitleaks, decoded_strings};
 
 mod shown;
 pub use shown::try_shown_output;
@@ -159,10 +159,8 @@ fn scan(
         input.add(Holds::File(at), &text, old.as_deref());
         // The file again with each quoted string decoded, which keeps every
         // line in its place, against HEAD's blob decoded the same way.
-        if let Some((decoded, _)) = decoded_strings(&text, Pairing::First) {
-            let old = old.map(|old| {
-                decoded_strings(&old, Pairing::First).map_or(old.into_owned(), |(old, _)| old)
-            });
+        if let Some((decoded, _)) = decoded_strings(&text) {
+            let old = old.map(|old| decoded_strings(&old).map_or(old.into_owned(), |(old, _)| old));
             input.add(Holds::File(at), &decoded, old.as_deref());
         }
     }

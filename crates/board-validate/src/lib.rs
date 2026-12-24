@@ -238,7 +238,7 @@ impl RecordError {
     /// shorter form that fits: the first fault whole, then the first fault
     /// with its value given only by type and size, then only its place,
     /// then only how many faults there are. A reason is never cut, so it
-    /// never holds part of a value.
+    /// never holds a value cut partway.
     pub fn reason(&self) -> String {
         let fits = |text: &String| text.chars().count() <= MAX_REASON;
         let whole = self.to_string();

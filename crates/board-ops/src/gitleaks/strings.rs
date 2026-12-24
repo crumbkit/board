@@ -1,22 +1,12 @@
 //! Each double-quoted JSON string of a text, decoded once, for the scan
-//! and the masker (docs/architecture/writes/credentials/scan.md).
-
-/// Which double quote of each line opens the line's first string.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Pairing {
-    /// The first quote of each line opens a string, as in JSON.
-    First,
-    /// The first quote of each line is read as text and the second opens a
-    /// string, so a text with one quote outside any string, such as `12"`,
-    /// has its later strings read whole in one of the two pairings.
-    Second,
-}
+//! and the masker, and each line of a text with its escapes decoded once,
+//! for the masker (docs/architecture/writes/credentials/scan.md).
 
 /// `text` with the content of every double-quoted string that holds a
 /// backslash decoded once and padded with spaces after the decoded text to
 /// its escaped length, and the byte range of each such content; `None`
-/// when no string holds a backslash. `pairing` says which quote of each
-/// line opens its first string.
+/// when no string holds a backslash. The first quote of each line opens a
+/// string, as in JSON.
 ///
 /// The decoded copy reads `\n`, `\t`, `\r`, `\b`, `\f` and a `\u` escape of
 /// a control character as a space, `\\` as `\`, `\"` as `"` and `\/` as
@@ -31,16 +21,11 @@ pub(crate) enum Pairing {
 /// key that an escape splits is whole in the copy. A span found in the
 /// copy may sit anywhere in its string, so the caller cuts the whole
 /// string; every byte outside the strings keeps its place.
-pub(crate) fn decoded_strings(
-    text: &str,
-    pairing: Pairing,
-) -> Option<(String, Vec<(usize, usize)>)> {
+pub(crate) fn decoded_strings(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut ranges = Vec::new();
     let mut at = 0;
-    // Whether a quote has been read on the current line.
-    let mut quoted = false;
     while at < bytes.len() {
         let Some(next) = (bytes[at..].iter()).position(|byte| matches!(byte, b'"' | b'\n')) else {
             out.push_str(&text[at..]);
@@ -49,17 +34,33 @@ pub(crate) fn decoded_strings(
         let found = at + next;
         out.push_str(&text[at..=found]);
         at = found + 1;
-        if bytes[found] == b'\n' {
-            quoted = false;
-            continue;
-        }
-        let opens = quoted || pairing == Pairing::First;
-        quoted = true;
-        if opens {
+        if bytes[found] == b'"' {
             at = decode_one(text, at, &mut out, &mut ranges);
         }
     }
     (!ranges.is_empty()).then_some((out, ranges))
+}
+
+/// `text` with each backslash escape of each line that holds a backslash
+/// decoded once, as [`decoded_strings`] decodes a string's, wherever it
+/// sits, and with each other line empty; `None` when no line holds a
+/// backslash. Each line of the copy comes from the same line of `text`, so
+/// a span found in the copy names the lines of `text` it covers. Nothing
+/// is padded, so a key that an escape splits is whole in the copy.
+pub(crate) fn decoded_lines(text: &str) -> Option<String> {
+    if !text.contains('\\') {
+        return None;
+    }
+    let lines: Vec<String> = (text.split('\n'))
+        .map(|line| {
+            if line.contains('\\') {
+                decoded(line)
+            } else {
+                String::new()
+            }
+        })
+        .collect();
+    Some(lines.join("\n"))
 }
 
 /// Decodes the string whose content starts at `start` of `text` into

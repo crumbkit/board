@@ -766,8 +766,7 @@ fn a_key_right_after_an_escaped_control_character_shows_as_a_star_in_each_warnin
 const QUOTED: &str = r#"{"type": "object", "properties": {"a": {"type": "integer", "description": "a 12\" pipe"}, "b": {"type": "integer"}}, "x-board-folder": "/notes/"}"#;
 
 #[test]
-fn a_key_after_a_description_with_one_quote_shows_as_a_star_in_the_strict_refusal_and_the_warning()
-{
+fn a_key_after_a_description_with_one_quote_is_withheld_from_the_strict_refusal_and_the_warning() {
     let key = board_scenario::credentials::aws();
     let scenario = board();
     let record = json!({"$type": "lr/count/v1", "a": "s", "b": format!("x\n{key}")}).to_string();
@@ -792,15 +791,72 @@ fn a_key_after_a_description_with_one_quote_shows_as_a_star_in_the_strict_refusa
         ..refused.fields()
     };
     let shown = format!("{refused} {fields:?}");
-    assert!(
-        shown.contains("12\\\" pipe") || shown.contains("12\" pipe"),
-        "{shown}"
-    );
+    assert!(shown.contains(crate::gitleaks::WITHHELD), "{shown}");
     assert!(!shown.contains(&key), "{shown}");
     let report = (scanned(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap();
     let warning = &report.writes[0].warnings[0];
     assert!(!warning.refusal.contains(&key), "{}", warning.refusal);
     for text in texts(warning) {
         assert!(!text.contains(&key), "{text}");
+    }
+}
+
+/// A type whose integers `a` and `b` are each described with an inch mark,
+/// then an integer `n`, filed under `/notes/`.
+const INCHES: &str = r#"{"type": "object", "properties": {"a": {"type": "integer", "description": "size as 12\""}, "b": {"type": "integer", "description": "size as 12\""}, "n": {"type": "integer"}}, "x-board-folder": "/notes/"}"#;
+
+#[test]
+fn a_key_after_values_and_descriptions_with_inch_marks_shows_in_no_strict_refusal_or_warning() {
+    for inches in [&["a"][..], &["a", "b"][..]] {
+        let key = board_scenario::credentials::aws();
+        let mut record = json!({"$type": "lr/count/v1", "n": format!("x\n{key}")});
+        for field in inches {
+            record[*field] = json!("12\" screen");
+        }
+        let held = String::from_utf8(canonical_json(&record).into_bytes()).unwrap();
+        let scenario = board();
+        let files = [
+            (".board/board.json", CONFIG),
+            (".board/types/lr/count/v1.schema.json", INCHES),
+            (".board/types/tasks/task/v3.schema.json", TASK_V3),
+            ("notes/a.json", held.as_str()),
+        ];
+        for (at, text) in files {
+            scenario.write(at, Item::File(text));
+        }
+        scenario.commit(&files);
+        let mut strict = scanned(&scenario);
+        strict.put_strictly();
+        let refused = (strict.put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
+        let fields = board_model::Fields {
+            faults: Vec::new(),
+            ..refused.fields()
+        };
+        let shown = format!("{refused} {fields:?}");
+        assert!(!shown.contains(&key), "{inches:?}: {shown}");
+        let board = scanned(&scenario);
+        let report = (board.put(&path("/notes/a"), Expect::Any, held.as_bytes()))
+            .unwrap_or_else(|error| panic!("{inches:?}: {error}"));
+        let warning = &report.writes[0].warnings[0];
+        assert!(
+            !warning.refusal.contains(&key),
+            "{inches:?}: {}",
+            warning.refusal
+        );
+        for text in texts(warning) {
+            assert!(!text.contains(&key), "{inches:?}: {text}");
+        }
+        let line = json!({"path": "/notes/a", "record": record}).to_string() + "\n";
+        let report = (board.put_batch(&mut line.as_bytes()))
+            .unwrap_or_else(|error| panic!("{inches:?}: {error}"));
+        let warning = &report.writes[0].warnings[0];
+        assert!(
+            !warning.refusal.contains(&key),
+            "{inches:?}: {}",
+            warning.refusal
+        );
+        for text in texts(warning) {
+            assert!(!text.contains(&key), "{inches:?}: {text}");
+        }
     }
 }
