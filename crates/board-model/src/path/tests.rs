@@ -245,6 +245,19 @@ fn json_text_shows_a_zero_width_joiner_as_an_escape_that_reads_back_to_the_same_
     );
 }
 
+/// The default-ignorable table holds exactly the characters that the regex
+/// crate's `\p{Default_Ignorable_Code_Point}` matches, over every Unicode
+/// scalar value.
+#[test]
+fn the_default_ignorable_table_is_the_unicode_property_over_every_character() {
+    let property = regex::Regex::new(r"^\p{Default_Ignorable_Code_Point}$").unwrap();
+    let differing: Vec<char> = (0..=u32::from(char::MAX))
+        .filter_map(char::from_u32)
+        .filter(|char| property.is_match(&char.to_string()) != is_default_ignorable(*char))
+        .collect();
+    assert_eq!(differing, Vec::<char>::new());
+}
+
 #[test]
 fn a_hidden_character_is_named_by_its_code_point() {
     let error = "/notes/a\u{202e}b".parse::<LogicalPath>().unwrap_err();

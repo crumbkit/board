@@ -23,6 +23,7 @@ unicode-general-category.workspace = true
 [dev-dependencies]
 bolero.workspace = true
 proptest.workspace = true
+regex.workspace = true
 
 [lints]
 workspace = true

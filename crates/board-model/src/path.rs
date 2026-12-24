@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::fmt::{self, Write as _};
+use std::ops::RangeInclusive;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -193,6 +194,39 @@ pub fn is_hidden(char: char) -> bool {
         }
     }
 }
+
+/// Whether an agent name refuses `char`: each character [`is_hidden`]
+/// names, and each character that Unicode lists as
+/// `Default_Ignorable_Code_Point`, such as the zero-width joiner (U+200D) or
+/// a variation selector (U+FE0F).
+pub fn is_refused_in_a_name(char: char) -> bool {
+    is_hidden(char) || is_default_ignorable(char)
+}
+
+fn is_default_ignorable(char: char) -> bool {
+    !char.is_ascii() && DEFAULT_IGNORABLE.iter().any(|range| range.contains(&char))
+}
+
+/// Unicode's `Default_Ignorable_Code_Point` property, as ranges.
+const DEFAULT_IGNORABLE: [RangeInclusive<char>; 17] = [
+    '\u{ad}'..='\u{ad}',
+    '\u{34f}'..='\u{34f}',
+    '\u{61c}'..='\u{61c}',
+    '\u{115f}'..='\u{1160}',
+    '\u{17b4}'..='\u{17b5}',
+    '\u{180b}'..='\u{180f}',
+    '\u{200b}'..='\u{200f}',
+    '\u{202a}'..='\u{202e}',
+    '\u{2060}'..='\u{206f}',
+    '\u{3164}'..='\u{3164}',
+    '\u{fe00}'..='\u{fe0f}',
+    '\u{feff}'..='\u{feff}',
+    '\u{ffa0}'..='\u{ffa0}',
+    '\u{fff0}'..='\u{fff8}',
+    '\u{1bca0}'..='\u{1bca3}',
+    '\u{1d173}'..='\u{1d17a}',
+    '\u{e0000}'..='\u{e0fff}',
+];
 
 /// `text` with each character that [`is_hidden`] names escaped, as
 /// `\u{202e}`, so that printing it cannot hide or reorder what it says.

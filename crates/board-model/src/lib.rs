@@ -45,7 +45,7 @@ pub use crate::markdown::{TEXT_BYTES, Text, links, reached, text};
 pub use crate::name::{CapabilityName, NameError, PluginCode, PluginCodeError, PluginName};
 pub use crate::path::{
     LogicalPath, MAX_PATH_BYTES, MAX_SEGMENT_BYTES, MAX_SYMLINKS, Malformation, PathError, escaped,
-    is_hidden, json_shown,
+    is_hidden, is_refused_in_a_name, json_shown,
 };
 pub use crate::pointer::{
     MAX_RECORD_BYTES, Mount, POINTER_TYPE, Pointer, PointerError, can_hold_pointer,

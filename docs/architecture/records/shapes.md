@@ -177,10 +177,12 @@ Built-in plugins generate schemas from structs with schemars, through
   lint admits them in a capability's input and refuses them in a record,
   where a path is a reference.
 - `AgentName` is the name an agent was given, as a capability's `agent`
-  input takes it: 1 to 4,096 characters, refusing control characters,
-  format characters, Hangul fillers, line and paragraph separators, and
-  the zero-width joiners U+200C and U+200D. It is an input shape too. A
-  record keeps the name as `Prose` in its `Actor`.
+  input takes it: 1 to 4,096 characters that do not start or end with white
+  space, refusing control characters, format characters, line and paragraph
+  separators, and every character that Unicode lists as default-ignorable,
+  such as Hangul fillers, the zero-width joiner U+200D and non-joiner
+  U+200C, and variation selectors. It is an input shape too. A record
+  keeps the name as `Prose` in its `Actor`.
 - A reader wraps a stored enum field in `Open<E>`: `Known(E)` for a value
   `E` reads, or `Other` holding a value this Board does not know, such as
   one an edited copy of the schema admits, as written. It writes back what
