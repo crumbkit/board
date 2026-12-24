@@ -22,10 +22,16 @@ from a record.
 
 `board put <path> --file` with a store uploads a file over 1 MiB, or one that
 is not UTF-8, under its SHA-256 digest: the `directory` backend writes
-`<location>/<hex digest>` through a temporary file and a rename, before the
-put takes the board's lock. Then the put writes a `board/attachment/v1` record
-at `<path>.json` in the file's place, with the ordinary checks, `--expect` and
-commit:
+`<location>/<hex digest>` before the put takes the board's lock.
+`board_tree::store_outside` writes it: each upload creates its own temporary
+file `.<hex digest>.<pid>.<n>.tmp` beside the target, never one another
+upload is filling, syncs it, renames it over the target and syncs the
+directory. Uploads of one digest at once hold the same bytes, so whichever
+rename lands last leaves the file whole, and a killed upload leaves it absent
+or whole. A failed upload removes only its own temporary file; a killed one
+leaves its temporary file behind. Then the put writes a `board/attachment/v1`
+record at `<path>.json` in the file's place, with the ordinary checks,
+`--expect` and commit:
 
 ```json
 {

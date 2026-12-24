@@ -42,7 +42,7 @@ pub use crate::worktree::{
     Directories, Directory, DirectoryListing, Item, ItemType, Judged, Known, Listings, Prepare,
     Reader, Working, discover, is_repository_root, repository_root, uncommitted,
 };
-pub use crate::write::outside::write_outside;
+pub use crate::write::outside::{store_outside, write_outside};
 pub use crate::write::sync::{
     ATTEMPTS, BeforePush, Conflicted, Guard, PinBasis, PinResolution, Pushing, SyncError, SyncMode,
     Synced,

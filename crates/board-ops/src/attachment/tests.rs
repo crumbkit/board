@@ -339,3 +339,42 @@ fn a_file_put_while_a_mount_is_read_at_a_checkout_uploads_nothing_and_without_on
     put_file(&scenario, "/files/big.bin", &big()).unwrap();
     assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), 1);
 }
+
+/// The two uploads write one stored file at once, before either put takes
+/// the board's lock.
+#[test]
+fn two_concurrent_puts_of_one_attachment_both_fetch_its_bytes() {
+    use std::sync::{Arc, Barrier};
+    let store = tempfile::tempdir().unwrap();
+    let scenario = stored(store.path());
+    let bytes = Arc::new(big());
+    let barrier = Arc::new(Barrier::new(2));
+    let puts: Vec<_> = ["/files/one.bin", "/files/two.bin"]
+        .into_iter()
+        .map(|at| {
+            let (root, bytes, barrier) = (
+                scenario.workdir().to_path_buf(),
+                Arc::clone(&bytes),
+                Arc::clone(&barrier),
+            );
+            std::thread::spawn(move || {
+                let mut board = Board::open(&root, None).unwrap();
+                board.built_by("test");
+                barrier.wait();
+                board.put_file(&path(at), Expect::Any, &bytes).map(drop)
+            })
+        })
+        .collect();
+    for put in puts {
+        put.join().unwrap().unwrap();
+    }
+    let board = open(&scenario);
+    for at in ["/files/one.bin", "/files/two.bin"] {
+        assert!(fetched(&board, at).unwrap() == *bytes, "{at}");
+    }
+    let names: Vec<_> = std::fs::read_dir(store.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, [Digest::of(&bytes).hex()]);
+}
