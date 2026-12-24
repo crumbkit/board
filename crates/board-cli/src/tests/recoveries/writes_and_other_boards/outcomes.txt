@@ -1,0 +1,99 @@
+board check --json
+  exits 1
+  board::config::invalid: the board at "<tmp>/<dir>" has a .board/board.json that is not a valid board/config/v1: unknown field `x`, expected one of `$type`, `commit_on_put`, `plugins`, `store`, `min_board`, `types`, `refuse`
+
+board check --json
+  exits 1
+  board::config::not_found: no board at or above "<tmp>/<dir>": no .board/board.json at a repository root
+
+board check --json
+  exits 1
+  board::config::not_found: no board at or above "<tmp>/<dir>": no .board/board.json at a repository root
+
+board check --json
+  exits 1
+  board::config::not_found: no board at or above "<tmp>/<dir>": no git repository holds it
+
+board get --at 1111111111111111111111111111111111111111 /projects/p --json
+  exits 1
+  board::commit::not_found: 1111111111111111111111111111111111111111 names no commit in "<tmp>/<dir>"
+
+board get /large --json
+  exits 1
+  board::json::too_large: /large cannot be read: board::json::too_large
+
+board get /mount/commit/x --json
+  exits 1
+  board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold
+
+board init --json
+  exits 1
+  board::config::invalid: <tmp>/<dir> has a .board/board.json that is not a valid board/config/v1
+
+board init --json
+  exits 1
+  board::config::not_found: no git repository with a working tree holds <tmp>/<dir>; run `git init` there first
+
+board init --json
+  exits 1
+  board::put::failed: "<tmp>/<dir>/.board/board.json" could not be written
+
+board log /projects/nowhere --json
+  exits 1
+  board::path::not_found: nothing is at /projects/nowhere
+
+board put --as-is /projects/u --json
+  exits 1
+  board::put::unchecked: the record for /projects/u is refused: it has a $type, so it is a record, which --as-is would store unchecked
+
+board put --batch --strict --bulk xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx --json
+  exits 1
+  board::put::bulk_reason: --bulk "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" is not a reason a trailer can hold: it must be one line of 1 to 80 characters
+
+board put --new --json
+  exits 1
+  board::put::folder_unfilled: lr/question/v1 files records under /projects/{project}/questions/, and no --var gives {project}
+
+board put --new --json
+  exits 1
+  board::put::no_folder: lr/project/v1 declares no folder, so `put --new` needs one
+
+board put --new --strict --var project=board --var=team=a --json
+  exits 1
+  board::put::var_unused: --var team names no placeholder of the folder /projects/{project}/questions/
+
+board put --new /projects --json
+  exits 1
+  board::put::not_a_folder: --new takes a folder, and /projects does not end in /
+
+board put /mount/m/new --json
+  exits 1
+  board::put::through_mount: /mount/m/new cannot be written: it is in the board mounted at /mount/m, whose repository has no working tree with a .board/board.json
+
+board put /projects/l --json
+  exits 1
+  board::put::locked: git is in the middle of a merge; finish or abort it before a put commits
+
+board put /projects/p --expect none --json
+  exits 1
+  board::put::stale: /projects/p is not what --expect says: it holds 350ab0b8b289baeaf217fc2914e660f59ee25faf
+
+board put /projects/q --expect 1111111111111111111111111111111111111111 --json
+  exits 1
+  board::put::stale: /projects/q is not what --expect says: it holds nothing
+
+board put /vendor/projects/p --json
+  exits 1
+  board::mount::not_ancestor: /vendor/projects/p cannot be written: it is in the board mounted at /vendor, whose HEAD ab4fcffe3432719dea152b555b94c6e0cacca9b9 does not descend from the mount's commit e4f432550d56058908141f309c5b7589c3aecd8e
+
+board put /vendor/projects/p --json
+  exits 1
+  board::mount::stale: /vendor/projects/p cannot be written: it is in the board mounted at /vendor, whose projects/p.json has changed since the mount's commit
+
+board rm /projects --json
+  exits 1
+  board::rm::directory: /projects cannot be removed: it is a directory
+
+board rm /projects/p --json
+  exits 1
+  board::rm::referenced: rm removed nothing: /projects/p is named by 3 records it does not remove: /record/ok at /project, /record/ok.md at /project, /ref/local at /see

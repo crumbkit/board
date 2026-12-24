@@ -1,0 +1,59 @@
+board call --capability due --json
+  exits 1
+  board::plugin::ambiguous: capability due is offered by more than one enabled plugin: bad, chores, fails, huge, journal, missing, strict
+
+board call bad.due --json
+  exits 1
+  board::plugin::bad_output: plugin bad gave a bad answer: its stdout is not one strict JSON document: json does not parse: expected ident at line 1 column 2
+
+board call broken.due --json
+  exits 1
+  board::plugin::bad_manifest: plugin broken has a bad manifest: the manifest is not a plugin manifest: missing field `$type`
+
+board call chores.dew --json
+  exits 1
+  board::plugin::no_capability: plugin chores has no capability dew; it offers due
+
+board call chores.due --json
+  exits 1
+  board::plugin::bad_input: the input to capability due fails its schema at its root: [] is an array; give an object; smallest input: {}
+
+board call chores.due --json
+  exits 1
+  board::plugin::too_deep: this call is nested 8 deep, and calls nest at most 8 deep
+
+board call fails.due --json
+  exits 1
+  board::plugin::failed: plugin fails failed with exit 3 and no error document
+
+board call huge.due --json
+  exits 1
+  board::plugin::too_large: plugin huge wrote more stdout than its limit and was stopped
+
+board call journal.due --json
+  exits 1
+  board::plugin::not_enabled: plugin journal is installed but this board does not enable it
+
+board call journal.due --json
+  exits 1
+  board::plugin::schema_differs: the journal plugin ships journal/note/v1 at <tmp>/crumbkit-test-<n>-recoveries/data/board/plugins/journal/types/journal/note/v1.schema.json, and the board does not hold the same schema at .board/types/journal/note/v1.schema.json
+
+board call missing.due --json
+  exits 1
+  board::plugin::not_started: plugin missing cannot be run: No such file or directory (os error 2)
+
+board call nowhere.due --json
+  exits 1
+  board::plugin::not_installed: plugin nowhere is not installed
+
+board call plans.open --json
+  exits 1
+  board::plugin::duplicate: plugin plans is built into Board and also installed at <tmp>/crumbkit-test-<n>-recoveries/data/board/plugins/plans
+
+board plugin list --json
+  exits 1
+  board::plugin::schema_missing: 
+
+board tk due --json
+  exits 1
+  board::plugin::alias_conflict: the alias tk is declared by both the chores and todo plugins, which the board enables

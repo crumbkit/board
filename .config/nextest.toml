@@ -11,33 +11,35 @@ fail-fast = false
 filter = 'binary_id(board-cli::kill)'
 slow-timeout = { period = "60s", terminate-after = 2 }
 
-# The hint-walk test starts first in its shard, as the override below says,
-# and runs each step under crumbkit-test's fixed 10-second limit. Beside three
-# other test threads for its whole run it took 445 seconds and missed that
-# limit once in December 2026, so it reserves two of the runner's four
-# threads. Its shard took 6.2 minutes of tests with it running beside three,
-# so the two threads left for the rest keep the shard well inside its limit;
-# reserving three would leave one. Nextest applies the first override that
-# sets a value, so this one also sets the test's priority. Because it sits in
+# The hint-walk tests, one for each part of the starts, start first in their
+# shard, as the override below says, and run each step under crumbkit-test's
+# fixed 10-second limit. Beside three other test threads for its whole run
+# the single hint-walk test they replaced took 445 seconds and missed that
+# limit once in December 2026, so each reserves two of the runner's four
+# threads. That test's shard took 6.2 minutes of tests with it running beside
+# three, so the two threads left for the rest keep the shard well inside its
+# limit; reserving three would leave one. Nextest applies the first override
+# that sets a value, so this one also sets the tests' priority. Because it sits in
 # the default profile, the reservation also applies under the mutants profile,
 # which reads these overrides after its own, and in local runs. The
 # reservation changes no test's order: under the mutants profile a mutants
 # override still sets this test's priority first, and a local run orders tests
 # as CI does.
 [[profile.default.overrides]]
-filter = 'binary_id(board-cli::bin/board) & test(=tests::recoveries::every_hint_leads_within_three_hops_to_success_or_advice_and_changes_no_shared_board)'
+filter = 'binary_id(board-cli::bin/board) & test(/^tests::recoveries::hints::hints_from_/)'
 priority = 50
 threads-required = 2
 
 # The tests that took over a minute in CI (47 to 261 seconds in December
 # 2026) start first in their shard, so one of them started late does not
-# extend the shard's end. A renamed test no longer matches and runs at the
-# default priority.
+# extend the shard's end. The hint walk and the twins are now divided into
+# parts, which keep this priority. A renamed test no longer matches and runs
+# at the default priority.
 [[profile.default.overrides]]
 filter = '''
 (binary_id(board-cli::bin/board) & (
-    test(=tests::recoveries::every_hint_leads_within_three_hops_to_success_or_advice_and_changes_no_shared_board)
-  | test(=tests::recoveries::every_refusal_has_a_twin_one_word_apart_that_succeeds)
+    test(/^tests::recoveries::hints::hints_from_/)
+  | test(/^tests::recoveries::twins::each_/)
   | test(=tests::consistency::a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_a_sequence)))
 | (binary_id(xtask::bench) & test(=bench_hot_times_each_budgeted_command_on_a_board_with_open_changes_and_prints_a_ci_run))
 '''
@@ -101,8 +103,8 @@ priority = -50
 [[profile.mutants.overrides]]
 filter = '''
 (binary_id(board-cli::bin/board) & (
-    test(=tests::recoveries::every_hint_leads_within_three_hops_to_success_or_advice_and_changes_no_shared_board)
-  | test(=tests::recoveries::every_refusal_has_a_twin_one_word_apart_that_succeeds)
+    test(/^tests::recoveries::hints::hints_from_/)
+  | test(/^tests::recoveries::twins::each_/)
   | test(=tests::consistency::a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_a_sequence)))
 | (binary_id(xtask::bench) & test(=bench_hot_times_each_budgeted_command_on_a_board_with_open_changes_and_prints_a_ci_run))
 '''

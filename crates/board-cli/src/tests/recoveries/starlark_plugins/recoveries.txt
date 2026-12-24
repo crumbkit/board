@@ -1,0 +1,47 @@
+board plugin check --name absent
+  fails with board::plugin::code_missing
+  run board plugin list
+    fails with board::plugin::code_invalid
+
+board plugin check --name broken
+  fails with board::plugin::code_invalid
+  run board plugin check --name broken
+    not run, because the chain ran it already
+
+board plugin run --name failing --capability go
+  fails with board::plugin::run_failed
+  run board plugin check --name failing
+    exits 0
+
+board plugin run --name output --capability go
+  fails with board::plugin::run_output
+  hint
+
+board plugin run --name protecting --capability go
+  fails with board::plugin::protected
+  hint
+
+board plugin run --name undeclared --capability go
+  fails with board::plugin::undeclared_write
+  run board get /plugins/undeclared/plugin
+    exits 0
+
+board plugin run --name heavy --capability go
+  fails with board::plugin::run_memory
+  hint
+
+board plugin run --name looping --capability go
+  fails with board::plugin::run_deadline
+  hint
+
+board plugin run --name writing --capability go
+  fails with board::plugin::run_writes
+  hint
+
+board plugin run --name deep --capability go
+  fails with board::plugin::run_depth
+  hint
+
+codes that no start provokes:
+
+codes whose recoveries the check did not follow, because no declared code spells them: 0

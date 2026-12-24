@@ -1,0 +1,199 @@
+board check /mount/remote --json
+  exits 1
+  board::mount::remote_unsupported: /mount/remote reaches the invalid pointer "remote.json": pointer repo "https://example.com/b.git" is remote, and only local repositories mount
+
+board check /mount/repo --json
+  exits 1
+  board::mount::repo_missing: /mount/repo mounts the repository "<tmp>/<dir>/nowhere", which cannot be opened
+
+board check /mount/unfollowed --json
+  exits 1
+  board::mount::commit_missing: /mount/unfollowed mounts commit 0101010101010101010101010101010101010101, which its repository does not hold
+
+board check /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board check /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board check /plugins/broken/plugin --json
+  exits 1
+  board::plugin::bad_manifest: 
+
+board check /record/bad-type --json
+  exits 1
+  board::record::bad_type: 
+
+board check /record/broken --json
+  exits 1
+  board::schema::invalid: 
+
+board check /record/invalid --json
+  exits 1
+  board::record::invalid: 
+
+board check /record/sealed --json
+  exits 1
+  board::repo::unreadable: 
+
+board check /record/unknown --json
+  exits 1
+  board::record::unknown_type: 
+
+board check /ref/dangling --json
+  exits 1
+  board::ref::dangling: 
+
+board check /ref/malformed --json
+  exits 1
+  board::ref::malformed: 
+
+board check /ref/through --json
+  exits 1
+  board::ref::through_mount: 
+
+board check /ref/unreadable --json
+  exits 1
+  board::ref::unreadable: 
+
+board check /ref/wrong --json
+  exits 1
+  board::ref::wrong_type: 
+
+board check /repo/nested --json
+  exits 1
+  board::repo::submodule: /repo/nested reaches a submodule, which is not descended
+
+board check /repos/a --json
+  exits 1
+  board::repo::duplicate_remote: 
+
+board check /repos/again --json
+  exits 1
+  board::repo::duplicate_remote: 
+
+board check /repositories/example-org/d --json
+  exits 1
+  board::repo::invalid: 
+
+board check /repositories/example-org/elsewhere --json
+  exits 1
+  board::repo::path_mismatch: 
+
+board check /symlink/dangling --json
+  exits 1
+  board::symlink::dangling: /symlink/dangling is a symlink to "nowhere.json", which names nothing
+
+board check /symlink/loop --json
+  exits 1
+  board::symlink::loop: /symlink/loop is a symlink to "loop.json", which loops or passes through more than 32 symlinks
+
+board check /symlink/outside --json
+  exits 1
+  board::symlink::outside: /symlink/outside is a symlink to "../../outside.json", which is absolute or leaves the repository
+
+board check /symlinked --json
+  exits 1
+  board::json::parse: 
+
+board get /mount/remote --json
+  exits 1
+  board::mount::remote_unsupported: /mount/remote reaches the invalid pointer "remote.json": pointer repo "https://example.com/b.git" is remote, and only local repositories mount
+
+board get /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board get /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board get /repo/nested --json
+  exits 1
+  board::repo::submodule: /repo/nested reaches a submodule, which is not descended
+
+board get /symlink/dangling --json
+  exits 1
+  board::symlink::dangling: /symlink/dangling is a symlink to "nowhere.json", which names nothing
+
+board get /symlink/loop --json
+  exits 1
+  board::symlink::loop: /symlink/loop is a symlink to "loop.json", which loops or passes through more than 32 symlinks
+
+board get /symlink/outside --json
+  exits 1
+  board::symlink::outside: /symlink/outside is a symlink to "../../outside.json", which is absolute or leaves the repository
+
+board ls /mount/remote --json
+  exits 1
+  board::mount::remote_unsupported: /mount/remote reaches the invalid pointer "remote.json": pointer repo "https://example.com/b.git" is remote, and only local repositories mount
+
+board ls /mount/repo --json
+  exits 1
+  board::mount::repo_missing: /mount/repo mounts the repository "<tmp>/<dir>/nowhere", which cannot be opened
+
+board ls /mount/unfollowed --json
+  exits 1
+  board::mount::commit_missing: /mount/unfollowed mounts commit 0101010101010101010101010101010101010101, which its repository does not hold
+
+board ls /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board ls /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board ls /repo/nested --json
+  exits 1
+  board::repo::submodule: /repo/nested reaches a submodule, which is not descended
+
+board ls /symlink/dangling --json
+  exits 1
+  board::symlink::dangling: /symlink/dangling is a symlink to "nowhere.json", which names nothing
+
+board ls /symlink/loop --json
+  exits 1
+  board::symlink::loop: /symlink/loop is a symlink to "loop.json", which loops or passes through more than 32 symlinks
+
+board ls /symlink/outside --json
+  exits 1
+  board::symlink::outside: /symlink/outside is a symlink to "../../outside.json", which is absolute or leaves the repository
+
+board refs /mount/remote --json
+  exits 1
+  board::mount::remote_unsupported: /mount/remote reaches the invalid pointer "remote.json": pointer repo "https://example.com/b.git" is remote, and only local repositories mount
+
+board refs /mount/repo --json
+  exits 1
+  board::mount::repo_missing: /mount/repo mounts the repository "<tmp>/<dir>/nowhere", which cannot be opened
+
+board refs /mount/unfollowed --json
+  exits 1
+  board::mount::commit_missing: /mount/unfollowed mounts commit 0101010101010101010101010101010101010101, which its repository does not hold
+
+board refs /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board refs /path/x --json
+  exits 1
+  board::path::shadowed: "x" in /path/x names more than one entry
+
+board refs /repo/nested --json
+  exits 1
+  board::repo::submodule: /repo/nested reaches a submodule, which is not descended
+
+board refs /symlink/dangling --json
+  exits 1
+  board::symlink::dangling: /symlink/dangling is a symlink to "nowhere.json", which names nothing
+
+board refs /symlink/loop --json
+  exits 1
+  board::symlink::loop: /symlink/loop is a symlink to "loop.json", which loops or passes through more than 32 symlinks
+
+board refs /symlink/outside --json
+  exits 1
+  board::symlink::outside: /symlink/outside is a symlink to "../../outside.json", which is absolute or leaves the repository

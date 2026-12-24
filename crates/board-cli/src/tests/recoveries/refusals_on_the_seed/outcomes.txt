@@ -1,0 +1,151 @@
+board chek --json
+  exits 2
+  board::cli::usage: unrecognized subcommand 'chek'; some similar subcommands exist: 'schemas', 'check'
+
+board get /a/b/c/d --json
+  exits 1
+  board::path::not_found: nothing is at /a/b/c/d
+
+board get /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board get /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board get /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board get /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board get /nowhere --json
+  exits 1
+  board::path::not_found: nothing is at /nowhere
+
+board get /nowhere.json --json
+  exits 1
+  board::path::not_found: nothing is at /nowhere.json
+
+board get /projects /projects/p --json
+  exits 1
+  board::record::not_a_record: /projects is not a record
+
+board get /taks/t1 --json
+  exits 1
+  board::path::not_found: nothing is at /taks/t1
+
+board get projects//p --json
+  exits 2
+  board::cli::usage: path "projects//p", read from /, is refused: it has an empty segment
+
+board ls --limit 0 --json
+  exits 2
+  board::cli::usage: invalid value '0' for '--limit <N>': --limit takes a whole number from 1 to 10000
+
+board ls /projects/p.json --json
+  exits 1
+  board::path::not_found: nothing is at /projects/p.json
+
+board ls /projects/p/x/y --json
+  exits 1
+  board::path::not_found: nothing is at /projects/p/x/y
+
+board mount update /mount/unfollowed --json
+  exits 1
+  board::mount::follow_missing: the mount at /mount/unfollowed cannot be updated: board::mount::follow_missing
+
+board mount update /projects/zz --json
+  exits 1
+  board::path::not_found: /projects/zz cannot be written: nothing is at /projects/zz
+
+board plugin enable tasks --json
+  exits 1
+  board::settings::from_plugin: plugin tasks may not run board plugin enable; only the owner may, outside a plugin
+
+board put --batch --json
+  exits 1
+  board::put::invalid: the batch is refused
+
+board put --strict /notes/n.md --file --json
+  exits 1
+  board::put::nul: /notes/n.md cannot be written: its text holds NUL at byte offset 1
+
+board put --strict /projects/new --json
+  exits 1
+  board::json::parse: the record for /projects/new is refused: it is empty
+
+board put --strict /projects/new --json
+  exits 1
+  board::json::parse: the record for /projects/new is refused: json does not parse: EOF while parsing an object at line 1 column 1
+
+board put --strict /projects/new --json
+  exits 1
+  board::put::invalid: the record for /projects/new is refused: it has no $type
+
+board put --strict /projects/new --json
+  exits 1
+  board::record::unknown_type: the record for /projects/new is refused: no schema for lr/note/v1 at .board/types/lr/note/v1.schema.json
+
+board put --strict /projects/new --json
+  exits 1
+  board::schema::invalid: the record for /projects/new is refused: its schema at .board/types/lr/broken/v1.schema.json does not compile
+
+board put --strict /tasks/t --json
+  exits 1
+  board::record::invalid: the record for /tasks/t fails its schema at "/title": 5 is an integer; give a string; smallest input: {"$type":"lr/task/v1","title":"<title>"}
+
+board put --strict /tasks/t --json
+  exits 1
+  board::ref::malformed: the record for /tasks/t holds a reference at "/project": "projects/p" is not a logical path
+
+board put /.git/x --json
+  exits 1
+  board::path::malformed: /.git/x cannot be written: .git/x.json would be in git's own directory
+
+board put /cycle/a/new --json
+  exits 1
+  board::resolve::cycle: /cycle/a/new cannot be written: it returns to a board and path it already resolved through a pointer
+
+board put /links/gone/new --json
+  exits 1
+  board::ref::dangling: /links/gone/new cannot be written: the link at /links/gone points to /projects/none, which is missing
+
+board put /projects/P --json
+  exits 1
+  board::path::case_collision: /projects/P cannot be written: it would differ only in case from another entry beside it
+
+board put /projects/p --file --json
+  exits 1
+  board::put::not_a_file: /projects/p cannot hold a file: projects/p.json is read as a record
+
+board put /symlinked --json
+  exits 1
+  board::put::symlink: /symlinked cannot be written: symlinked.json is a symlink
+
+board query "SELEC 1" --json
+  exits 1
+  board::query::invalid: the query cannot run: near "SELEC": syntax error in SELEC 1 at offset 0
+
+board query "SELECT * FROM entires" --json
+  exits 1
+  board::query::invalid: the query cannot run: no such table: entires
+
+board query "SELECT logcal" --json
+  exits 1
+  board::query::invalid: the query cannot run: no such column: logcal in SELECT logcal at offset 7
+
+board query "SELECT zeroblob(100000000)" --json
+  exits 1
+  board::output::over_budget: the query made a row longer than one run prints
+
+board query "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c) SELECT count(*) FROM c" --json
+  exits 1
+  board::query::timeout: the query used more than 1s of CPU time, its CPU limit
+
+board refs /taks/t1 --json
+  exits 1
+  board::path::not_found: nothing is at /taks/t1

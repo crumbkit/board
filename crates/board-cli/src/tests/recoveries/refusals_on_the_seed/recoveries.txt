@@ -1,0 +1,176 @@
+board get /nowhere
+  fails with board::path::not_found
+  run board ls /
+    exits 0
+
+board get /nowhere.json
+  fails with board::path::not_found
+  run board ls /
+    exits 0
+
+board get /taks/t1
+  fails with board::path::not_found
+  run board ls /
+    exits 0
+
+board get /a/b/c/d
+  fails with board::path::not_found
+  run board ls /
+    exits 0
+
+board ls /projects/p/x/y
+  fails with board::path::not_found
+  run board ls /projects/p
+    exits 0
+
+board refs /taks/t1
+  fails with board::path::not_found
+  run board ls /
+    exits 0
+
+board ls /projects/p.json
+  fails with board::path::not_found
+  run board ls /projects/p
+    exits 0
+
+board get /projects /projects/p
+  fails with board::record::not_a_record
+  run board ls /projects
+    exits 0
+
+board get /links/gone
+  fails with board::ref::dangling
+  run board ls /links
+    exits 0
+
+board get /mount/m/gone
+  fails with board::repo::unreadable
+  hint
+
+board get /cycle/a
+  fails with board::resolve::cycle
+  hint
+
+board get /hops/h0
+  fails with board::resolve::too_many_hops
+  hint
+
+board query 'SELEC 1'
+  fails with board::query::invalid
+  run board query --help
+    exits 0
+
+board query 'SELECT * FROM entires'
+  fails with board::query::invalid
+  run board query --help
+    exits 0
+
+board query 'SELECT logcal'
+  fails with board::query::invalid
+  run board query "SELECT name, sql FROM sqlite_master" as board query 'SELECT name, sql FROM sqlite_master'
+    exits 0
+
+board query 'WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c) SELECT count(*) FROM c'
+  fails with board::query::timeout
+  hint
+
+board query 'SELECT zeroblob(100000000)'
+  fails with board::output::over_budget
+  hint
+
+board chek
+  fails with board::cli::usage
+  run board -h
+    exits 0
+
+board get projects//p
+  fails with board::cli::usage
+  run board get -h
+    exits 0
+
+board ls --limit 0
+  fails with board::cli::usage
+  run board ls -h
+    exits 0
+
+board mount update /mount/unfollowed
+  fails with board::mount::follow_missing
+  hint
+
+board mount update /projects/zz
+  fails with board::path::not_found
+  run board ls /projects
+    exits 0
+
+board put --strict /notes/n.md --file
+  fails with board::put::nul
+  hint
+
+board put /projects/P
+  fails with board::path::case_collision
+  hint
+
+board put /projects/p --file
+  fails with board::put::not_a_file
+  hint
+
+board put /cycle/a/new
+  fails with board::resolve::cycle
+  hint
+
+board put /links/gone/new
+  fails with board::ref::dangling
+  run board ls /links
+    exits 0
+
+board put --strict /projects/new
+  fails with board::put::invalid
+  hint
+
+board put --strict /projects/new
+  fails with board::json::parse
+  hint
+
+board put --strict /projects/new
+  fails with board::json::parse
+  hint
+
+board put --strict /projects/new
+  fails with board::record::unknown_type
+  hint
+
+board put --strict /projects/new
+  fails with board::schema::invalid
+  run board check /.board/types
+    fails with board::schema::invalid
+    hint
+    fails with board::repo::unreadable
+    hint
+
+board put /.git/x
+  fails with board::path::malformed
+  hint
+
+board put /symlinked
+  fails with board::put::symlink
+  hint
+
+board put --strict /tasks/t
+  fails with board::record::invalid
+  hint
+
+board put --strict /tasks/t
+  fails with board::ref::malformed
+  hint
+
+board put --batch
+  fails with board::put::invalid
+  hint
+
+board plugin enable tasks (with BOARD_PLUGIN=tasks)
+  fails with board::settings::from_plugin
+  hint
+
+codes that no start provokes:
+
+codes whose recoveries the check did not follow, because no declared code spells them: 0

@@ -1,0 +1,75 @@
+board call nowhere.due
+  fails with board::plugin::not_installed
+  run board plugin list
+    fails with board::plugin::bad_manifest
+
+board call chores.dew
+  fails with board::plugin::no_capability
+  run board plugin find
+    exits 0
+
+board call broken.due
+  fails with board::plugin::bad_manifest
+  hint
+
+board call journal.due
+  fails with board::plugin::not_enabled
+  run board plugin enable journal
+    exits 0
+
+board call chores.due
+  fails with board::plugin::bad_input
+  run board call chores.due -h
+    exits 0
+  run board plugin find --capability due --json
+    exits 0
+
+board call chores.due (with BOARD_CALL_DEPTH=8)
+  fails with board::plugin::too_deep
+  hint
+
+board call --capability due
+  fails with board::plugin::ambiguous
+  run board call bad.due
+    fails with board::plugin::bad_output
+    hint
+  run board plugin find --capability due
+    exits 0
+
+board call bad.due
+  fails with board::plugin::bad_output
+  hint
+
+board call fails.due
+  fails with board::plugin::failed
+  hint
+
+board call huge.due
+  fails with board::plugin::too_large
+  hint
+
+board call missing.due
+  fails with board::plugin::not_started
+  hint
+
+board call plans.open
+  fails with board::plugin::duplicate
+  hint
+
+board tk due
+  fails with board::plugin::alias_conflict
+  run board call chores.due
+    exits 0
+  hint
+
+board call journal.due
+  fails with board::plugin::schema_differs
+  run board plugin enable journal
+    exits 0
+
+board plugin list
+  fails with board::plugin::schema_missing
+
+codes that no start provokes:
+
+codes whose recoveries the check did not follow, because no declared code spells them: 0
