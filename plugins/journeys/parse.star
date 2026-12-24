@@ -48,6 +48,21 @@ def is_name(text):
                 return False
     return True
 
+def plain_word(text):
+    """Whether `text` is letters, digits, `-` and `_`, starting with a letter
+    or digit, so `<out>/<text>.png` names a file in `<out>`."""
+    word = LOWER + LOWER.upper() + DIGITS
+    if not text or text[0] not in word:
+        return False
+    for c in text.elems():
+        if c not in word and c not in "-_":
+            return False
+    return True
+
+def plain_shot(text):
+    """Whether a `shot:` name is a plain word once each `{name}` is filled."""
+    return plain_word(fill(text, {n: "x" for n in fill(text, {})[1]})[0])
+
 def fill(text, values):
     """`text` with each bound `{name}` filled, and the names left unbound."""
     parts = text.split("{")
@@ -261,4 +276,9 @@ def lint(journey):
                 problems.append(where + ": write <name> = <pointer> or <name> = stdout")
             elif line["kind"] == "see" and see_line(line["text"]) == None:
                 problems.append(where + ": write <role> \"<name>\" or text \"<text>\"")
+            elif line["kind"] == "shot" and not plain_shot(line["text"]):
+                problems.append(where + ": name the shot with letters, digits, - and _, starting with a letter or digit")
+    for step in journey["steps"]:
+        if slug(step["title"]) in ("", "before", "after"):
+            problems.append("### %s: give the step a heading with a letter or digit, other than Before or After" % step["title"])
     return problems

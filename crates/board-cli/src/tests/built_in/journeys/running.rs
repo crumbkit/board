@@ -523,7 +523,7 @@ fn a_step_is_blocked_when_bash_cannot_start_and_runs_when_it_can() {
         summary["steps"][0]["reason"]
             .as_str()
             .unwrap()
-            .contains("bash"),
+            .contains("cannot start"),
         "{summary}"
     );
     journeys.board.path = "/usr/bin:/bin".to_owned();
@@ -531,4 +531,60 @@ fn a_step_is_blocked_when_bash_cannot_start_and_runs_when_it_can() {
         journeys.run(&path, &journeys.out("k"), &[])["verdict"],
         "pass"
     );
+}
+
+#[test]
+fn a_filled_shot_name_that_is_not_a_plain_word_blocks_its_step_before_its_commands() {
+    let journeys = Journeys::new();
+    let steps = console("1. Shoot", "$ echo ran", "- shot: {s}\n");
+    let path = journeys.journey("j", "reads", &steps);
+    let summary = journeys.run(&path, &journeys.out("j"), &["--var", "s=../x"]);
+    let step = &summary["steps"][0];
+    assert_eq!(step["verdict"], "blocked", "{summary}");
+    assert!(
+        step["reason"].as_str().unwrap().contains("../x"),
+        "{summary}"
+    );
+    assert_eq!(
+        steps_file(&journeys.out("j"))["steps"][0].get("commands"),
+        None,
+        "the commands did not run"
+    );
+    let plain = journeys.run(&path, &journeys.out("k"), &["--var", "s=x"]);
+    assert_eq!(plain["steps"][0]["verdict"], "blocked", "{plain}");
+    assert!(
+        plain["steps"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .ends_with("/x.png"),
+        "{plain}"
+    );
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes a folder that holds only bash, to put on PATH"
+)]
+fn a_shell_that_stops_before_the_first_command_blocks_and_a_first_command_that_exits_fails() {
+    let mut journeys = Journeys::new();
+    let path = journeys.journey("j", "reads", &console("1. A", "$ true", ""));
+    let only_bash = journeys.runs.path().join("only-bash");
+    std::fs::create_dir_all(&only_bash).unwrap();
+    std::os::unix::fs::symlink("/bin/bash", only_bash.join("bash")).unwrap();
+    journeys.board.path = only_bash.display().to_string();
+    let summary = journeys.run(&path, &journeys.out("j"), &[]);
+    let step = &summary["steps"][0];
+    assert_eq!(step["verdict"], "blocked", "{summary}");
+    let reason = step["reason"].as_str().unwrap();
+    assert!(reason.contains("before its first command"), "{reason}");
+    assert!(reason.contains("exit 97"), "{reason}");
+    journeys.board.path = "/usr/bin:/bin".to_owned();
+    assert_eq!(
+        journeys.run(&path, &journeys.out("k"), &[])["verdict"],
+        "pass"
+    );
+    let exits = journeys.journey("e", "reads", &console("1. Exit", "$ exit 3\n? 3", ""));
+    let summary = journeys.run(&exits, &journeys.out("e"), &[]);
+    assert_eq!(summary["steps"][0]["verdict"], "fail", "{summary}");
 }

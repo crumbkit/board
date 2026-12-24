@@ -22,6 +22,19 @@
   file path names only the kind and the commit. `boundary.check` called
   directly and the gh wrapper still quote each match. Replace an
   installed copy of the hook with the new example to get this.
+- `journeys check` reports a shot name that is not a plain word (letters,
+  digits, `-` and `_`, starting with a letter or digit), and a step heading
+  that has no letter or digit or is named Before or After; `journeys run`
+  refuses such a journey. When a `--var` value fills a shot name that is
+  not a plain word, `run` blocks that step before its commands run. It used
+  to end the whole call.
+- Journey output patterns match the command's stdout lines and then its
+  stderr lines, so output with no final newline no longer joins two lines.
+- A journey step whose shell stops before its first command, or that Board
+  cannot run, is blocked with the cause. It used to fail, or to read "bash
+  could not start" whatever the cause.
+- The codes `journeys::run::bad_var` and `journeys::record::bad_version`,
+  which could never occur, are gone.
 
 ## 0.4.2 (2026-12-24)
 

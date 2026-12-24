@@ -591,7 +591,7 @@
                   "type": "string"
                 },
                 "verdict": {
-                  "description": "pass, fail, blocked (a need or a snapshot is missing), unjudged (an expect line waits for the agent) or skipped.",
+                  "description": "pass, fail, blocked (a need or a snapshot is missing, or its shell could not start), unjudged (an expect line waits for the agent) or skipped.",
                   "type": "string",
                   "enum": [
                     "pass",
@@ -758,7 +758,7 @@
                   "type": "string"
                 },
                 "verdict": {
-                  "description": "pass, fail, blocked (a need or a snapshot is missing), unjudged (an expect line waits for the agent) or skipped.",
+                  "description": "pass, fail, blocked (a need or a snapshot is missing, or its shell could not start), unjudged (an expect line waits for the agent) or skipped.",
                   "type": "string",
                   "enum": [
                     "pass",
@@ -856,7 +856,7 @@
             "pattern": "^/"
           },
           "run": {
-            "description": "The run's id; a time and a short random part when left out, such as 20261222T0304Z-1a2b.",
+            "description": "The run's id; a time and four hex digits from the clock when left out, such as 20261222T0304Z-1a2b.",
             "type": "string",
             "pattern": "^[0-9A-Za-z][0-9A-Za-z_-]*$"
           },

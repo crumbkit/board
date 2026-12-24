@@ -190,7 +190,7 @@ pub(super) const INPUTS: [(&str, &str, Kind, &str); 61] = [
     ("journeys.pin", "/id", Local, "a pin id made of a time and a short part, as journeys.record names runs"),
     ("journeys.pin", "/mask/-", Local, "a screenshot name and a role with a quoted name as <shot>=<role> \"<name>\", which only journeys.pin splits"),
     ("journeys.pin", "/platform", Local, "an operating system and architecture, a browser build and a viewport, which only journeys compare screenshots by"),
-    ("journeys.record", "/run", Local, "a run id made of a time and a short random part, as journeys.record names runs"),
+    ("journeys.record", "/run", Local, "a run id made of a time and four hex digits from the clock, as journeys.record names runs"),
     ("journeys.record", "/version/-", Local, "a tool or checkout and its version as name=value, which only journeys.record splits"),
     ("journeys.run", "/var/-", Local, "a value for a journey's {name} as name=value, which only journeys.run binds"),
     ("journeys.tree", "/entries/-", Local, "a command path or a web route, which only the journeys tree compares with each journey's entry"),
