@@ -673,6 +673,8 @@ mod difference;
 pub use difference::{Conformance, DifferenceRef};
 mod board_id;
 pub use board_id::BoardId;
+mod agent;
+pub use agent::{AGENT_NAME_CHARS, AGENT_NAME_PATTERN, AgentName};
 
 /// Each shared shape's schema by its name. `crates/board-plugin/shapes.json`
 /// is this map, committed, and the shapes lint admits a string field whose
@@ -681,6 +683,7 @@ pub fn registry() -> Map<String, Value> {
     let mut generator = SchemaGenerator::default();
     Map::from_iter([
         object::<Actor>(),
+        entry::<AgentName>(&mut generator),
         entry::<BoardPath>(&mut generator),
         entry::<CapabilityTarget>(&mut generator),
         entry::<CodeName>(&mut generator),

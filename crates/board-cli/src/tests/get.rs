@@ -541,3 +541,30 @@ fn a_folder_among_several_paths_is_refused_with_a_hint_to_ls_it() {
         "/projects is a folder; `board ls /projects` lists what is in it"
     );
 }
+
+/// A JSON record written by hand with a right-to-left override, a delete and
+/// a tag character in a name prints each as a `\u` escape, and the printed
+/// text reads back to the stored value. `--json` keeps the stored bytes.
+#[test]
+fn get_prints_a_hidden_character_in_a_json_record_as_an_escape_that_reads_back() {
+    let scenario = board();
+    let stored = "{\"$type\": \"lr/project/v1\", \"by\": {\"agent\": \"x\u{202e}name\u{7f}\u{e0001}\\u0007\"}}";
+    scenario.write("projects/q.json", Item::File(stored));
+    let ran = board_cached(scenario.workdir(), None, &["get", "/projects/q"]);
+    assert_eq!((ran.code, ran.error.as_deref()), (0, None));
+    let printed = text(&ran.stdout);
+    assert_eq!(
+        printed,
+        "{\"$type\": \"lr/project/v1\", \"by\": {\"agent\": \"x\\u202ename\\u007f\\udb40\\udc01\\u0007\"}}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&printed).unwrap(),
+        serde_json::from_str::<Value>(stored).unwrap()
+    );
+    let json = got(&board_cached(
+        scenario.workdir(),
+        None,
+        &["get", "/projects/q", "--json"],
+    ));
+    assert_eq!(json["text"], stored);
+}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `--agent` takes 1 to 4,096 characters and refuses control characters, format
+  characters, Hangul fillers, and line and paragraph separators. `board get`,
+  `board call` and `board plugin run` print such characters in JSON as `\u`
+  escapes.
 - The `board-runs` Claude Code mod no longer writes a run each time a
   subagent stops or a task is completed. It logs each stop in a small file
   in the Claude Code config folder, under `board-runs/stops/`, and the first

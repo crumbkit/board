@@ -191,6 +191,43 @@ fn escaping_shows_each_hidden_character_and_keeps_a_joiner() {
     assert_eq!(escaped("👨\u{200d}👩 café"), "👨\u{200d}👩 café");
 }
 
+/// JSON text shows each hidden character as a `\u` escape, a surrogate
+/// pair above U+FFFF, and reads back to the same value. Tab, line feed and
+/// carriage return stay, because JSON writes them as escapes inside a string
+/// and as layout outside one.
+#[test]
+fn json_text_shows_every_hidden_character_as_an_escape_that_reads_back_to_the_same_value() {
+    let hidden: String = (0..=u32::from(char::MAX))
+        .filter_map(char::from_u32)
+        .filter(|char| is_hidden(*char))
+        .collect();
+    assert!(hidden.contains('\u{e0001}') && hidden.contains('\u{202e}'));
+    let value = serde_json::json!({"agent": format!("a{hidden}b"), "list": ["\u{7f}"]});
+    let text = serde_json::to_string_pretty(&value).unwrap();
+    let shown = json_shown(&text);
+    assert!(
+        !shown
+            .chars()
+            .any(|char| is_hidden(char) && !matches!(char, '\t' | '\n' | '\r'))
+    );
+    assert!(
+        shown.contains("\\u202e") && shown.contains("\\udb40\\udc01"),
+        "{shown}"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&shown).unwrap(),
+        value
+    );
+}
+
+/// JSON text with no hidden character but layout is borrowed unchanged, and
+/// a joiner, which `is_hidden` admits, stays as written.
+#[test]
+fn json_text_without_a_hidden_character_is_borrowed_unchanged() {
+    let text = "{\n\t\"agent\": \"\u{1f468}\u{200d}\u{1f469} caf\u{e9}\"\r\n}";
+    assert!(matches!(json_shown(text), std::borrow::Cow::Borrowed(same) if same == text));
+}
+
 #[test]
 fn a_hidden_character_is_named_by_its_code_point() {
     let error = "/notes/a\u{202e}b".parse::<LogicalPath>().unwrap_err();

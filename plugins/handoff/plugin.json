@@ -84,7 +84,9 @@
           "agent": {
             "description": "The name the agent that writes it was given.",
             "type": "string",
-            "x-board-prose": true
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$"
           }
         }
       },

@@ -56,10 +56,8 @@ pub(crate) fn plugin_run(printer: Printer, ran: &Hosting<CodeRan>) -> Output {
         "capability": returned.capability,
         "output": returned.output,
     });
-    let text = format!(
-        "{}\n",
-        serde_json::to_string_pretty(&returned.output).unwrap_or_default()
-    );
+    let pretty = serde_json::to_string_pretty(&returned.output).unwrap_or_default();
+    let text = format!("{}\n", board_model::json_shown(&pretty));
     let notes = (ran.warnings.iter())
         .map(|line| Note::warning(line))
         .collect();

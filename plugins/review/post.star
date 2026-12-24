@@ -65,8 +65,11 @@ def _comment(path, pr, report):
     heading = "**Review: %s**" % report["verdict"]
     by = report.get("by")
     if by != None:
-        parts = [by[key] for key in ("program", "agent", "person", "session") if by.get(key) != None]
-        heading += " by " + ", ".join(parts)
+        # board.quote gives None for a part with a character that does not
+        # print as itself, or a backtick, so the comment leaves that part out.
+        parts = [by[key] for key in ("program", "agent", "person", "session") if by.get(key) != None and board.quote(by[key]) != None]
+        if parts:
+            heading += " by " + ", ".join(parts)
     subject = report.get("subject")
     if subject != None:
         reviewed = "Record `%s` at `%s`." % (subject["record"], subject["blob"])

@@ -95,3 +95,111 @@ fn open_by_refuses_what_is_no_local_session_id_and_takes_one_that_is() {
     let (paths, _) = listed(&board, &["--by", "local_9ba41ad4"]);
     assert_eq!(paths.len(), 2);
 }
+
+/// Each capability that takes `agent`, with the other inputs it requires.
+const AGENT_CAPABILITIES: [(&str, &[&str]); 10] = [
+    (
+        "plans.ask",
+        &["--question", "Which way?", "--refs", "/projects/a.md"],
+    ),
+    (
+        "plans.answer",
+        &["--path", "/questions/own", "--option", "a"],
+    ),
+    (
+        "plans.decide",
+        &[
+            "--decision",
+            "Do it.",
+            "--why",
+            "It is needed.",
+            "--refs",
+            "/projects/a.md",
+        ],
+    ),
+    (
+        "workflow.approve",
+        &[
+            "--change",
+            "/changes/c",
+            "--plan",
+            "/changes/c/plan.md",
+            "--through",
+            "build",
+            "--words",
+            "Yes.",
+            "--after",
+            "none",
+        ],
+    ),
+    (
+        "workflow.withdraw",
+        &["--change", "/changes/c", "--why", "No.", "--after", "none"],
+    ),
+    (
+        "workflow.release",
+        &["--change", "/changes/c", "--why", "Go.", "--after", "none"],
+    ),
+    (
+        "workflow.reopen-approval",
+        &[
+            "--change",
+            "/changes/c",
+            "--reverses",
+            "/changes/c/approvals/a",
+            "--why",
+            "Again.",
+            "--after",
+            "none",
+        ],
+    ),
+    ("tasks.available", &[]),
+    ("tasks.claim", &["--path", "/tasks/t"]),
+    ("handoff.write", &["--title", "State", "--body", "Done."]),
+];
+
+/// Whether the `--json` output of a call names `/agent` as a fault of its
+/// input.
+fn names_agent(output: &Value) -> bool {
+    let fields = &output["fields"];
+    fields["pointer"] == "/agent"
+        || (fields["faults"].as_array().into_iter().flatten())
+            .any(|fault| fault["pointer"] == "/agent")
+}
+
+/// Every capability that takes an agent's name refuses one that holds a
+/// right-to-left override, a bell, a zero-width joiner or nothing, or one
+/// over 4,096 characters, as bad input at `agent`. The same name without
+/// the character, and one of exactly 4,096 characters, pass the input check.
+#[test]
+fn each_capability_refuses_an_agent_name_with_a_hidden_character_and_admits_its_twin() {
+    let board = Fixture::enabling(&["plans", "workflow", "tasks", "handoff"]);
+    board.write("projects/a.md", "# A\n");
+    let (longest, over) = ("a".repeat(4096), "a".repeat(4097));
+    let pairs = [
+        ("x\u{202e}name", "x name"),
+        ("night\u{7}ly", "nightly"),
+        ("lead\u{200d}", "lead"),
+        ("", "a"),
+        (over.as_str(), longest.as_str()),
+    ];
+    for (capability, flags) in AGENT_CAPABILITIES {
+        for (refused, admitted) in pairs {
+            let call = |agent: &str| {
+                let arguments: Vec<&str> = (["--json", "call", capability].into_iter())
+                    .chain(flags.iter().copied())
+                    .chain(["--agent", agent])
+                    .collect();
+                json(&board.run(&arguments))
+            };
+            let refusal = call(refused);
+            assert_eq!(
+                refusal["code"], "board::plugin::bad_input",
+                "{capability} {refused:?}: {refusal}"
+            );
+            assert!(names_agent(&refusal), "{capability} {refused:?}: {refusal}");
+            let twin = call(admitted);
+            assert!(!names_agent(&twin), "{capability} {admitted:?}: {twin}");
+        }
+    }
+}

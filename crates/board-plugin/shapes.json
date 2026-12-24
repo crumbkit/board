@@ -27,6 +27,12 @@
     },
     "type": "object"
   },
+  "AgentName": {
+    "maxLength": 4096,
+    "minLength": 1,
+    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
+    "type": "string"
+  },
   "BoardId": {
     "pattern": "^[0-7][0-9a-hjkmnp-tv-z]{25}$",
     "type": "string"

@@ -382,6 +382,9 @@
     "additionalProperties": false,
     "properties": {
       "agent": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "body": {
@@ -799,6 +802,9 @@
     "additionalProperties": false,
     "properties": {
       "agent": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "option": {
@@ -841,7 +847,9 @@
     "additionalProperties": false,
     "properties": {
       "agent": {
+        "maxLength": 4096,
         "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "blocked_work": {
@@ -908,7 +916,9 @@
     "additionalProperties": false,
     "properties": {
       "agent": {
+        "maxLength": 4096,
         "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "alternatives": {
@@ -1456,6 +1466,9 @@
     "additionalProperties": false,
     "properties": {
       "agent": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "context": {
@@ -1495,6 +1508,9 @@
     "additionalProperties": false,
     "properties": {
       "agent": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "path": {
@@ -1748,7 +1764,9 @@
         "type": "string"
       },
       "agent": {
+        "maxLength": 4096,
         "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "change": {
@@ -1895,7 +1913,9 @@
         "type": "string"
       },
       "agent": {
+        "maxLength": 4096,
         "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "change": {
@@ -1936,7 +1956,9 @@
         "type": "string"
       },
       "agent": {
+        "maxLength": 4096,
         "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "change": {
@@ -2006,7 +2028,9 @@
         "type": "string"
       },
       "agent": {
+        "maxLength": 4096,
         "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u200C\\u200D]*$",
         "type": "string"
       },
       "change": {

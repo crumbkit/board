@@ -700,6 +700,21 @@ def count(input):
     );
 }
 
+/// What a run returns prints with a right-to-left override in a name as a
+/// `\u` escape, and the printed text reads back to the output.
+#[test]
+fn a_run_prints_a_hidden_character_in_its_output_as_an_escape_that_reads_back() {
+    let code = Code::new();
+    let source = "def count(input):\n    return {'count': 1, 'agent': 'x\u{202e}name'}\n";
+    code.count("count", &[], source);
+    let printed = code.run(&["plugin", "run", "--name", "count", "--capability", "count"]);
+    let stdout = text(&printed.stdout);
+    assert_eq!(printed.code, 0, "{stdout}{}", text(&printed.stderr));
+    assert!(stdout.contains("\"x\\u202ename\""), "{stdout}");
+    let value: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(value, json!({"count": 1, "agent": "x\u{202e}name"}));
+}
+
 #[test]
 fn a_run_that_succeeds_prints_what_its_code_printed_with_a_credential_shown_as_a_star() {
     let code = Code::runner(false);

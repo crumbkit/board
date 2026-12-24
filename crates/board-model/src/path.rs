@@ -1,7 +1,8 @@
 //! Logical paths: the addresses agents and records use, read against the root
 //! of the board that holds them (docs/architecture/paths.md, Logical paths).
 
-use std::fmt;
+use std::borrow::Cow;
+use std::fmt::{self, Write as _};
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -205,6 +206,31 @@ pub fn escaped(text: &str) -> String {
         }
     }
     shown
+}
+
+/// `json`, a JSON text, with each character that [`is_hidden`] names other
+/// than tab, line feed and carriage return written as a `\uXXXX` escape, a
+/// surrogate pair above U+FFFF. Outside a string JSON allows only those
+/// three and the space, so every other hidden character sits inside a string,
+/// where the escape reads back to the same value. Text with none of them is
+/// borrowed unchanged.
+pub fn json_shown(json: &str) -> Cow<'_, str> {
+    let hides = |char: char| is_hidden(char) && !matches!(char, '\t' | '\n' | '\r');
+    if !json.chars().any(hides) {
+        return Cow::Borrowed(json);
+    }
+    let mut shown = String::with_capacity(json.len() + 16);
+    for char in json.chars() {
+        if hides(char) {
+            let mut units = [0; 2];
+            for unit in char.encode_utf16(&mut units) {
+                let _ = write!(shown, "\\u{unit:04x}");
+            }
+        } else {
+            shown.push(char);
+        }
+    }
+    Cow::Owned(shown)
 }
 
 /// Why a logical path is malformed.
