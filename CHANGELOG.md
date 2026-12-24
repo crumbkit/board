@@ -35,6 +35,11 @@
   could not start" whatever the cause.
 - The codes `journeys::run::bad_var` and `journeys::record::bad_version`,
   which could never occur, are gone.
+- Board reads each line decoded up to four times when it scans a write
+  and masks output for credentials. It refuses or withholds a line still
+  escaped after that. A write refuses such a line with
+  `board::put::credential` and the rule `board-escape-depth`, unless HEAD
+  already holds it.
 
 ## 0.4.2 (2026-12-24)
 

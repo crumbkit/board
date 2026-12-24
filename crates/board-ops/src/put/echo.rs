@@ -13,6 +13,14 @@ use crate::gitleaks::Unscanned;
 /// holds a credential.
 const CREDENTIAL_LINES: &str = "remove the credential from what each listed line writes, such as a record's value or the title or text a command made it from, and run the command or send the batch again; nothing was written";
 
+/// What to do about a batch, or a plugin's write, whose every refused line
+/// is still escaped after Board's last decode.
+const ESCAPED_LINES: &str = "write each listed line's value with fewer layers of escaping, such as by decoding a JSON text that was escaped again before it was put, or shorten its run of backslashes, and run the command or send the batch again; nothing was written";
+
+/// What to do about a batch, or a plugin's write, whose refused lines hold
+/// a credential or are still escaped after Board's last decode.
+const CREDENTIAL_OR_ESCAPED_LINES: &str = "remove the credential from each listed line that holds one, write each line that is still escaped with fewer layers of escaping, and run the command or send the batch again; nothing was written";
+
 /// A refusal as it is shown once each span gitleaks finds a credential in
 /// is `*`: its code, message, hint and fields.
 #[derive(Debug)]
@@ -48,10 +56,28 @@ impl PutError {
                     None => refusal,
                 }
             }
+            // A line still escaped after the last decode may hold no
+            // credential, so its hint names none.
+            Self::Credential(found) if found.rule == credential::ESCAPE_DEPTH => {
+                Refusal::new(self.code(), self, &self.fields())
+                    .with_hint(credential::ESCAPE_DEPTH_HINT)
+            }
             Self::Batch { refusals, .. }
                 if (refusals.iter()).all(|line| line.code == Code::PutCredential) =>
             {
-                Refusal::new(self.code(), self, &self.fields()).with_hint(CREDENTIAL_LINES)
+                // By the rule, which the masker leaves as it is, since a
+                // line's message may be withheld.
+                let deep = |line: &board_model::Lined| {
+                    line.fields.rule.as_deref() == Some(credential::ESCAPE_DEPTH)
+                };
+                let hint = if refusals.iter().all(deep) {
+                    ESCAPED_LINES
+                } else if refusals.iter().any(deep) {
+                    CREDENTIAL_OR_ESCAPED_LINES
+                } else {
+                    CREDENTIAL_LINES
+                };
+                Refusal::new(self.code(), self, &self.fields()).with_hint(hint)
             }
             _ => Refusal::new(self.code(), self, &self.fields()),
         }

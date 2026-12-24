@@ -48,6 +48,9 @@ pub struct Fields {
     /// A placeholder of a type's folder that no `--var` fills, or a
     /// `--var` that names no placeholder.
     pub var: Option<String>,
+    /// The rule a credential refusal names, which picks a batch's hint.
+    /// Its message names the rule, so `json` leaves it out.
+    pub rule: Option<String>,
 }
 
 /// One place a schema refuses a record or an input: the JSON pointer of
@@ -303,6 +306,7 @@ mod tests {
             target: Some("../x.json".to_owned()),
             offset: Some(2),
             var: Some("project".to_owned()),
+            rule: Some("github-pat".to_owned()),
             refusals: vec![Lined::new(1, Code::PutInvalid, "no", Fields::default())],
         };
         let columns = Fields {

@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::Asker;
 use crate::Board;
 use crate::gitleaks::Gitleaks;
-use crate::put::credential::{held_span, line_pointers};
+use crate::put::credential::input::held_span;
 use crate::put::{Credentials, Expect, PutError, PutReport};
 
 const CONFIG: &str = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
@@ -171,23 +171,6 @@ fn redaction_cuts_each_span_gitleaks_flags_on_any_line_and_leaves_the_rest() {
     let mut plain = vec!["nothing here".to_owned()];
     assert!(!scan.redact(&mut plain).unwrap());
     assert_eq!(plain, ["nothing here"]);
-}
-
-#[test]
-fn each_line_of_canonical_json_maps_to_the_pointer_of_its_value() {
-    let value = json!({"a": {"b": [1, {}], "c/d": "x"}, "e": [], "f~": null});
-    let canonical = canonical_json(&value).into_bytes();
-    let text = String::from_utf8(canonical).unwrap();
-    let pointers = line_pointers(&value, &|_| false);
-    assert_eq!(pointers.len(), text.lines().count(), "{text}");
-    let at = |needle: &str| {
-        let line = text.lines().position(|line| line.contains(needle)).unwrap();
-        pointers[line].clone()
-    };
-    assert_eq!(at("\"x\""), "/a/c~1d");
-    assert_eq!(at("1,"), "/a/b/0");
-    assert_eq!(at("\"e\""), "/e");
-    assert_eq!(at("null"), "/f~0");
 }
 
 #[test]
@@ -598,6 +581,7 @@ mod decoded;
 mod echo;
 mod fallback;
 mod fragments;
+pub(in crate::put) mod layered;
 mod shapes;
 mod sniffed;
 mod warned;

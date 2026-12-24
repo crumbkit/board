@@ -1,6 +1,6 @@
-//! Each double-quoted JSON string of a text, decoded once, for the scan
-//! and the masker, and each line of a text with its escapes decoded once,
-//! for the masker (docs/architecture/writes/credentials/scan.md).
+//! Each double-quoted JSON string of a text, decoded once, and each line
+//! of a text with its escapes decoded up to four times, for the scan and
+//! the masker (docs/architecture/writes/credentials/scan.md).
 
 /// `text` with the content of every double-quoted string that holds a
 /// backslash decoded once and padded with spaces after the decoded text to
@@ -41,26 +41,77 @@ pub(crate) fn decoded_strings(text: &str) -> Option<(String, Vec<(usize, usize)>
     (!ranges.is_empty()).then_some((out, ranges))
 }
 
-/// `text` with each backslash escape of each line that holds a backslash
-/// decoded once, as [`decoded_strings`] decodes a string's, wherever it
-/// sits, and with each other line empty; `None` when no line holds a
-/// backslash. Each line of the copy comes from the same line of `text`, so
-/// a span found in the copy names the lines of `text` it covers. Nothing
-/// is padded, so a key that an escape splits is whole in the copy.
-pub(crate) fn decoded_lines(text: &str) -> Option<String> {
+/// How many times [`decoded_layers`] decodes a line. Each layer of
+/// escaping doubles a line's backslashes: canonical JSON is one layer, a
+/// JSON text kept in a record two, and a transcript that holds a tool's
+/// JSON result three or four.
+pub(crate) const DECODE_LIMIT: usize = 4;
+
+/// What [`decoded_layers`] gives: each layer, and the index of each line
+/// that is still escaped after the last one.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Layers {
+    /// The first layer holds each line of the text that holds a backslash
+    /// with each escape decoded once, wherever it sits, and every other
+    /// line empty. Each later layer holds each line the decode before it
+    /// changed, decoded once more, and every other line empty; a layer is
+    /// kept only when its decode changed a line. Each line of a layer
+    /// comes from the same line of the text, so a span found in a layer
+    /// names the lines of the text it covers. Nothing is padded, so a key
+    /// that an escape splits is whole in the layer.
+    pub(crate) layers: Vec<String>,
+    /// Each line, from 0, that one more decode after the last layer would
+    /// still change.
+    pub(crate) unsettled: Vec<usize>,
+}
+
+/// `text` decoded line by line up to [`DECODE_LIMIT`] times, as
+/// [`Layers`] says, each decode as [`decoded_strings`] decodes a string's
+/// escapes; `None` when no line holds a backslash. A line a decode leaves
+/// unchanged is settled, since every later decode leaves it unchanged too,
+/// so it is empty in every later layer.
+pub(crate) fn decoded_layers(text: &str) -> Option<Layers> {
     if !text.contains('\\') {
         return None;
     }
-    let lines: Vec<String> = (text.split('\n'))
-        .map(|line| {
-            if line.contains('\\') {
-                decoded(line)
-            } else {
-                String::new()
-            }
-        })
+    // Each line still being decoded, by its index; a settled line is `None`.
+    let mut active: Vec<Option<String>> = (text.split('\n'))
+        .map(|line| line.contains('\\').then(|| line.to_owned()))
         .collect();
-    Some(lines.join("\n"))
+    let mut layers = Vec::new();
+    for depth in 0..DECODE_LIMIT {
+        let mut layer = String::new();
+        let mut changed = false;
+        for (at, line) in active.iter_mut().enumerate() {
+            if at > 0 {
+                layer.push('\n');
+            }
+            let Some(before) = line.take() else {
+                continue;
+            };
+            let after = decoded(&before);
+            let moved = after != before;
+            if moved || depth == 0 {
+                layer.push_str(&after);
+            }
+            changed |= moved;
+            // A line without a backslash is settled.
+            if moved && after.contains('\\') {
+                *line = Some(after);
+            }
+        }
+        if depth == 0 || changed {
+            layers.push(layer);
+        }
+        if active.iter().all(Option::is_none) {
+            break;
+        }
+    }
+    let unsettled = (active.iter().enumerate())
+        .filter(|(_, line)| line.as_ref().is_some_and(|line| decoded(line) != *line))
+        .map(|(at, _)| at)
+        .collect();
+    Some(Layers { layers, unsettled })
 }
 
 /// Decodes the string whose content starts at `start` of `text` into
