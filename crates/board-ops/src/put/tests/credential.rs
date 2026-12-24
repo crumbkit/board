@@ -594,6 +594,7 @@ fn a_token_in_a_new_path_is_refused_with_a_hint_to_remove_it_from_the_path() {
     );
 }
 
+mod decoded;
 mod echo;
 mod fallback;
 mod fragments;

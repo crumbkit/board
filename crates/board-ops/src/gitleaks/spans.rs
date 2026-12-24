@@ -2,24 +2,50 @@
 //! the input it builds from many texts, where each line starts, the range
 //! each finding covers, and the cutting itself.
 
-use super::{Gitleaks, REDACTED, Reported, Unscanned, decoded_pointers};
+use super::{
+    Gitleaks, REDACTED, Reported, Unscanned, WITHHELD, decoded_lines, decoded_pointers,
+    decoded_strings,
+};
+
+/// What a scanned copy of a text is, and so what a span found in it cuts.
+enum Copy {
+    /// The text, or a copy whose byte ranges, its decoded runs or strings,
+    /// each widen a cut that touches them.
+    Spans(Vec<(usize, usize)>),
+    /// The text's [`decoded_lines`], in which a span withholds each line it
+    /// covers.
+    Lines,
+}
 
 impl Gitleaks {
     /// [`Gitleaks::redact`] with one gitleaks process for all of `texts`.
     /// Each text that holds a JSON pointer's `~1` or `~0` escapes is also
     /// scanned as [`decoded_pointers`] gives it, and a span found in one of
-    /// its runs cuts the whole run.
+    /// its runs cuts the whole run. Each text with a backslash in a quoted
+    /// string is also scanned as [`decoded_strings`] gives it, and a span
+    /// found in one of those strings cuts the whole string.
+    ///
+    /// A second scan reads the cut texts, and each text with a backslash
+    /// also as [`decoded_lines`] gives it. A span found there replaces
+    /// each line it covers with [`WITHHELD`], and a span found anywhere
+    /// else shows the whole text as `*`.
     pub(super) fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
         let mut changed = false;
         for round in 0..2 {
             let mut scanned: Vec<String> = texts.to_vec();
             let mut owner: Vec<usize> = (0..texts.len()).collect();
-            let mut runs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
+            let mut copies: Vec<Copy> = texts.iter().map(|_| Copy::Spans(Vec::new())).collect();
             for (at, text) in texts.iter().enumerate() {
-                if let Some((decoded, decoded_runs)) = decoded_pointers(text) {
+                let decoded = [decoded_pointers(text), decoded_strings(text)];
+                for (decoded, decoded_runs) in decoded.into_iter().flatten() {
                     scanned.push(decoded);
                     owner.push(at);
-                    runs.push(decoded_runs);
+                    copies.push(Copy::Spans(decoded_runs));
+                }
+                if let Some(lines) = decoded_lines(text) {
+                    scanned.push(lines);
+                    owner.push(at);
+                    copies.push(Copy::Lines);
                 }
             }
             let (input, starts) = joined(&scanned);
@@ -33,28 +59,53 @@ impl Gitleaks {
             changed = true;
             let lines = line_starts(&input);
             let mut cuts: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
+            let mut withheld: Vec<Vec<usize>> = vec![Vec::new(); texts.len()];
             for finding in &found {
                 let (start, end) = span(&input, &lines, finding);
-                for (((from, to), at), runs) in starts.iter().zip(&owner).zip(&runs) {
+                for (((from, to), at), copy) in starts.iter().zip(&owner).zip(&copies) {
                     let (cut_start, cut_end) = (start.max(*from), end.min(*to));
-                    if cut_start < cut_end {
-                        cuts[*at].push(widened((cut_start - from, cut_end - from), runs));
+                    if cut_start >= cut_end {
+                        continue;
+                    }
+                    match copy {
+                        Copy::Spans(runs) => {
+                            cuts[*at].push(widened((cut_start - from, cut_end - from), runs));
+                        }
+                        // The first scan's cuts can take the key out of
+                        // the line, so the second scan decides.
+                        Copy::Lines if round == 0 => {}
+                        Copy::Lines => {
+                            let copy = &input[*from..*to];
+                            let line = |at: usize| copy[..at].matches('\n').count();
+                            let (first, last) = (line(cut_start - from), line(cut_end - from - 1));
+                            withheld[*at].extend(first..=last);
+                        }
                     }
                 }
             }
-            for (text, cut) in texts.iter_mut().zip(cuts) {
-                if cut.is_empty() {
-                    continue;
+            for ((text, cut), lines) in texts.iter_mut().zip(cuts).zip(withheld) {
+                if !cut.is_empty() {
+                    *text = if round == 0 {
+                        cut_out(text, cut)
+                    } else {
+                        REDACTED.to_owned()
+                    };
+                } else if !lines.is_empty() {
+                    *text = withheld_lines(text, &lines);
                 }
-                *text = if round == 0 {
-                    cut_out(text, cut)
-                } else {
-                    REDACTED.to_owned()
-                };
             }
         }
         Ok(changed)
     }
+}
+
+/// `text` with each line whose index `lines` holds replaced by
+/// [`WITHHELD`].
+fn withheld_lines(text: &str, lines: &[usize]) -> String {
+    let shown: Vec<&str> = (text.split('\n').enumerate())
+        .map(|(at, line)| if lines.contains(&at) { WITHHELD } else { line })
+        .collect();
+    shown.join("\n")
 }
 
 /// `cut` widened to cover each of `runs` it touches.

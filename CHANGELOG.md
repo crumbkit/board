@@ -39,6 +39,23 @@
   with `board::skills::not_board`. To get past it, rename that folder, or
   run `board skills install --force`, which moves it to
   `<dir>/.board-backups/lead-<time>` and installs Board's copy.
+- Board's credential scan also reads each double-quoted string in a
+  written file decoded: escaped newlines, tabs, returns, backspaces,
+  form feeds and control characters read as spaces, and escaped
+  backslashes, quotes, slashes and `\u` escapes read as the characters
+  they stand for. A write whose decoded text holds a credential is
+  refused. When the masker finds a credential in a decoded string, a
+  refusal, warning or failed command's output shows that whole string as
+  `*`. Each line of such output that holds a backslash is also read with
+  its escapes decoded, and a line that holds a credential there is
+  replaced whole by `(this line is withheld because it holds a
+  credential)`.
+- The reason the index stores for a record that fails its schema holds
+  at most 200 characters. A longer message gives its first fault whole,
+  or that fault with its value given only by type and size, such as
+  `a string of 180 bytes`, or only its place, or only how many faults
+  there are. Each board rebuilds its index once, on the first command
+  after the upgrade.
 
 ## 0.4.1 (2026-12-24)
 

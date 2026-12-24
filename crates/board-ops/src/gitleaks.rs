@@ -339,6 +339,10 @@ impl Gitleaks {
 /// What a redacted text shows in place of a span gitleaks flags.
 pub const REDACTED: &str = "*";
 
+/// What a redacted text shows in place of a line in which gitleaks finds a
+/// credential when the line is read with its escapes decoded once.
+pub const WITHHELD: &str = "(this line is withheld because it holds a credential)";
+
 /// `text` with each run that holds a JSON pointer's escapes, `~1` for `/`
 /// and `~0` for `~`, decoded and padded with spaces to the run's length,
 /// and the byte range of each run; `None` when it holds none. A run is a
@@ -432,6 +436,8 @@ impl Gitleaks {
 }
 
 mod spans;
+mod strings;
+pub(crate) use strings::{decoded_lines, decoded_strings};
 
 #[cfg(test)]
 mod tests;

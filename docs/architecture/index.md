@@ -26,7 +26,7 @@ that directory, tidying never deletes a file of the current or a newer format.
 | `worktree` | each working-tree entry's logical path, path code, blob and stat (size, times, inode, mode) | path |
 | `blobs` | parse result in the role the path gives (`json`, `schema`, `reserved_schema`, `markdown`) and the type, or empty, that its board's `types` give the path (`typed`, [records/typing.md](records/typing.md)): kind, type, code, and the parser's or compiler's reason; a schema's code says whether it compiles | blob, role, typed |
 | `bodies`, `bodies_fts` | the canonical form of each record that parses; a Markdown record's is its frontmatter; a record `types` typed is kept without the `$type` they gave it. `bodies_fts` holds each body's trigrams, by `id`, as `texts_fts` holds each text's ([index/texts.md](index/texts.md)) | id; blob |
-| `validations` | schema result: code, failing JSON pointer, reason, failure count | record blob, schema blob |
+| `validations` | schema result: code, failing JSON pointer, reason, failure count. A reason holds at most 200 characters and is never cut: a longer message gives its first fault whole, then that fault with its value only by type and size, then only its place, then only the count | record blob, schema blob |
 | `refs` | references a valid record makes, ordered: JSON pointer, target path, accepted types, `x-board-local` | record blob, schema blob, ordinal |
 | `links` | a Markdown file's links to board paths outside its frontmatter, in order, as written | blob, ordinal |
 | `texts`, `texts_fts` | search's text of each Markdown or untyped JSON file ([index/texts.md](index/texts.md)) | id |

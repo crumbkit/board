@@ -110,9 +110,10 @@ fn a_failure_says_why_in_at_most_200_characters_and_counts_every_failure() {
     );
     assert_eq!(schema.failures(&wrong), 1);
     let long = json!({"title": ["x".repeat(300)]});
-    let reason = schema.validate(&long).unwrap_err().reason();
-    assert_eq!(reason.chars().count(), 200);
-    assert!(reason.ends_with('…'), "{reason}");
+    assert_eq!(
+        schema.validate(&long).unwrap_err().reason(),
+        r#"fails its schema at "/title": it is an array of 1 items; give a string"#
+    );
     assert_eq!(schema.failures(&json!({"parent": 1})), 2);
     let malformed = json!({"title": "t", "parent": "projects/p"});
     assert_eq!(
@@ -1122,5 +1123,77 @@ fn a_put_s_smallest_input_names_the_record_s_type_when_its_schema_leaves_it_out(
     assert_eq!(
         named.lines().1,
         [r#"smallest input: {"$type":"lr/job/v1"}"#]
+    );
+}
+
+/// A token-shaped value of 40 characters, made here so no file holds one.
+fn token_shaped() -> String {
+    let tail: String = (0..36_u8)
+        .map(|at| char::from(b"aZ3kQ9mW2xR7tY5uP1oL8nB4vC6"[usize::from(at % 27)]))
+        .collect();
+    format!("{}{tail}", ["gh", "p_"].concat())
+}
+
+/// Whether `reason` holds any 8 characters of `value` in a row.
+fn holds_part(reason: &str, value: &str) -> bool {
+    let chars: Vec<char> = value.chars().collect();
+    chars
+        .windows(8)
+        .any(|run| reason.contains(&run.iter().collect::<String>()))
+}
+
+#[test]
+fn a_long_reason_never_holds_part_of_a_value_and_falls_back_by_type_and_size() {
+    let schema = Schema::compile(json!({
+        "type": "object",
+        "properties": {"n": {"type": "integer"}}
+    }))
+    .unwrap();
+    let token = token_shaped();
+    // The token spans characters 195 to 235 of the whole message.
+    let prefix = r#"fails its schema at "/n": ""#.chars().count();
+    let value = format!("{}{token}", "x".repeat(195 - prefix));
+    let error = schema.validate(&json!({"n": value})).unwrap_err();
+    let whole = error.to_string();
+    assert_eq!(whole.find(&token), Some(195), "{whole}");
+    let reason = error.reason();
+    assert!(!holds_part(&reason, &token), "{reason}");
+    assert_eq!(
+        reason,
+        format!(
+            r#"fails its schema at "/n": it is a string of {} bytes; give an integer"#,
+            value.len()
+        )
+    );
+    // Its twin with a short value keeps its reason whole.
+    let error = schema.validate(&json!({"n": "short"})).unwrap_err();
+    assert_eq!(
+        error.reason(),
+        r#"fails its schema at "/n": "short" is not of type "integer""#
+    );
+}
+
+#[test]
+fn a_reason_whose_place_is_too_long_gives_only_the_place_or_the_count() {
+    let schema =
+        Schema::compile(json!({"type": "object", "additionalProperties": {"type": "integer"}}))
+            .unwrap();
+    let token = token_shaped();
+    let name = format!("{}{token}", "k".repeat(150));
+    let error = schema.validate(&json!({name.clone(): "v"})).unwrap_err();
+    let reason = error.reason();
+    assert!(!holds_part(&reason, &token), "{reason}");
+    assert_eq!(reason, "fails its schema");
+    let two = schema
+        .validate(&json!({name: "v", "b": "w"}))
+        .unwrap_err()
+        .reason();
+    assert!(!holds_part(&two, &token), "{two}");
+    let mid = schema
+        .validate(&json!({"k".repeat(150): ["x".repeat(100)]}))
+        .unwrap_err();
+    assert_eq!(
+        mid.reason(),
+        format!(r#"fails its schema at "/{}""#, "k".repeat(150))
     );
 }
