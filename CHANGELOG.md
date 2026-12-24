@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The `board-runs` Claude Code mod no longer writes a run each time a
+  subagent stops or a task is completed. It logs each stop in a small file
+  in the Claude Code config folder, under `board-runs/stops/`, and the first
+  stop of a later day writes one run per board and machine with that day's
+  counts and summed duration. Recorded days older than 14 days are deleted;
+  a day not yet recorded is kept.
+
 ## 0.4.2 (2026-12-24)
 
 - One approval question can now approve several journey pins: it names

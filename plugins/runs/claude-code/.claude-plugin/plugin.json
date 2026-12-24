@@ -1,7 +1,7 @@
 {
   "name": "board-runs",
-  "version": "0.1.5",
-  "description": "Records what a Claude Code session delegates as Board runs, and each pull request it opens as a decision with the reason the agent gives as BOARD_WHY.",
+  "version": "0.1.6",
+  "description": "Counts what Claude Code sessions delegate in one Board run per board and day, and each pull request it opens as a decision with the reason the agent gives as BOARD_WHY.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "crumbkit"

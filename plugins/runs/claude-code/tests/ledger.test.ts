@@ -37,6 +37,10 @@ type World = {
   created: string
   /** A `git`, `board query` or `gh` call that never answers until its time limit kills it. */
   hangs?: (argv: readonly string[]) => boolean
+  /** What `hostname` prints, or undefined when it fails. */
+  hostname?: string
+  /** Whether a write under Claude Code's config folder fails, as on a full disk. */
+  unwritable?: boolean
 }
 
 const WORLD: World = {
@@ -46,9 +50,12 @@ const WORLD: World = {
   known: '{}',
   plans: [],
   created: '2026-10-25T09:30:02Z',
+  hostname: 'mac-one',
 }
 
 const HOME = '/home/ana'
+/** Claude Code's config folder, where the stops are logged. */
+const CONFIG = `${HOME}/.claude`
 /** A pointer's path as Board reads it, from the board at `root`. */
 const absolute = (path: string, root: string) => (path.startsWith('~/') ? `${HOME}${path.slice(1)}` : path.startsWith('/') ? path : `${root}/${path}`)
 
@@ -96,6 +103,7 @@ function host(
       if (limit === undefined) return new Promise<never>(() => {})
       throw new Error(`${argv.join(' ')} timed out after ${limit} ms`)
     }
+    if (argv[0] === 'hostname') return printed(world.hostname)
     if (argv[0] === 'gh') return printed(JSON.stringify({ title: 'Widgets ship in blue\n', createdAt: world.created }))
     if (argv[0] === 'git') return printed(argv[3] === 'remote' ? world.origins[argv[2]!] : top(argv[2]!))
     if (argv.includes('query')) {
@@ -107,8 +115,47 @@ function host(
     const path = argv[argv.indexOf('put') + 1] ?? ''
     return { value: { ...answer(path), ...whole } }
   })
-  on('fs.exists', (_, e) => ({ value: e.path === `${HOME}/.config/board/config.json` || Object.keys(world.boards).some(root => e.path === `${root}/.board/board.json`) }))
+  // The files and folders under Claude Code's config folder, by path. A write
+  // makes the file's folders; a folder stays until it is removed itself.
+  const files = new Map<string, string>()
+  const folders = new Set<string>()
+  const local = (path: string) => path.startsWith(`${CONFIG}/`)
+  const under = (path: string) => [...files.keys(), ...folders].filter(name => name.startsWith(`${path}/`))
+  on('fs.write', (_, e) => {
+    if (world.unwritable && local(e.path)) return { deny: 'ENOSPC: no space left on device' }
+    files.set(e.path, e.text)
+    for (let at = e.path.indexOf('/', 1); at > 0; at = e.path.indexOf('/', at + 1)) folders.add(e.path.slice(0, at))
+    return { value: undefined }
+  })
+  on('fs.remove', (_, e) => {
+    if (files.delete(e.path)) return { value: undefined }
+    if (under(e.path).length > 0) return { deny: `ENOTEMPTY: ${e.path}` }
+    if (!folders.delete(e.path)) return { deny: `ENOENT: ${e.path}` }
+    return { value: undefined }
+  })
+  on('fs.list', (_, e) => {
+    if (!folders.has(e.path)) return { deny: `ENOENT: ${e.path}` }
+    const names = new Set(under(e.path).map(name => name.slice(e.path.length + 1).split('/')[0]!))
+    return {
+      value: [...names].sort().map(name => {
+        const path = `${e.path}/${name}`
+        const file = files.has(path)
+        return { name, kind: file ? 'file' : 'dir', size: file ? files.get(path)!.length : 0, mtimeMs: 0, isLink: false } as const
+      }),
+    }
+  })
+  on('fs.exists', (_, e) => ({
+    value:
+      files.has(e.path) ||
+      e.path === `${HOME}/.config/board/config.json` ||
+      Object.keys(world.boards).some(root => e.path === `${root}/.board/board.json`),
+  }))
   on('fs.read', (_, e) => {
+    if (local(e.path)) {
+      const text = files.get(e.path)
+      if (text === undefined) return { deny: `ENOENT: ${e.path}` }
+      return { value: text }
+    }
     if (e.path.endsWith('/config.json')) return { value: world.known }
     const [root, mounts] = Object.entries(world.boards).filter(([dir]) => e.path.startsWith(`${dir}/`)).sort(([a], [b]) => b.length - a.length)[0]!
     const pointer = mounts[e.path.slice(root.length + 1)]
@@ -133,7 +180,7 @@ function host(
     Object.assign(world, next)
     puts.length = logs.length = limits.length = 0
   }
-  return { puts, logs, statuses, appended, move, limits }
+  return { puts, logs, statuses, appended, move, limits, files, folders }
 }
 
 /** What a Bash call that printed `stdout` answers. */
@@ -142,97 +189,246 @@ const prints = (on: On, stdout: string) => on('tool.call', () => ({ result: { st
 /** The board each put went to: its root, or `here` for the session's board. */
 const written = (puts: Put[]) => puts.map(({ argv }) => (argv[1] === '-C' ? argv[2] : 'here'))
 
-test('a subagent that stops is recorded as a run by Claude Code in its session, with its duration', async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  const { puts, logs, statuses } = host(on)
+const DAY = 86_400_000
+/** Where the stops of the suite /suites/claude-code in the board at /work are logged. */
+const STOPS = `${CONFIG}/board-runs/stops/work-suites-claude-code`
+/** The first 8 hex digits of the SHA-256 of `mac-one`, the host name. */
+const MAC = '93f75cba'
+const PLUMS = 'https://github.com/acme/plums/pull/7'
+
+/** Stops the subagent `id`, of the type Explore, with `said` as its last message. */
+const stop = ($: Engine, id: string, said = 'Done.') =>
+  $.classic.SubagentStop({ agent_id: id, agent_type: 'Explore', agent_transcript_path: '/t', stop_hook_active: false, last_assistant_message: said })
+
+/** Answers the classic hooks that the runs mod waits on, as the engine would with no other plugin. */
+function classic(on: On) {
   on('classic.SubagentStart', () => ({}))
   on('classic.SubagentStop', () => ({}))
+  on('classic.TaskCreated', () => ({}))
+  on('classic.TaskCompleted', () => ({}))
+}
 
+/** The daily run each put wrote: its board, path and record. */
+const dailies = (puts: Put[]) =>
+  puts.filter(({ record }) => record?.$type === 'runs/run/v1').map(p => ({ board: written([p])[0], path: p.argv[p.argv.indexOf('put') + 1], expect: p.argv.includes('none'), record: p.record }))
+
+test('a subagent that stops is logged in a file of its own, and no board put runs', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const { puts, files } = host(on)
+  classic(on)
   await $.classic.SubagentStart({ agent_id: 'a1b2', agent_type: 'Explore' })
   await clock.advance(90_000)
-  await $.classic.SubagentStop({
-    agent_id: 'a1b2',
-    agent_type: 'Explore',
-    agent_transcript_path: '/t',
-    stop_hook_active: false,
-    last_assistant_message: 'Searched the crates.\n\nThe parser lives in src/parse.rs.\n',
+  await stop($, 'a1b2')
+  expect(puts).toEqual([])
+  expect([...files.keys()]).toEqual([`${STOPS}/2026-10-25/subagent-session-1-a1b2.json`])
+  expect(JSON.parse(files.get(`${STOPS}/2026-10-25/subagent-session-1-a1b2.json`)!)).toEqual({
+    kind: 'subagent',
+    agent: 'Explore',
+    started: '2026-10-25T09:30:00Z',
+    finished: '2026-10-25T09:31:30Z',
+    duration_s: 90,
   })
+})
 
+test('the first stop of a later day writes one run with the earlier day’s counts, and marks that day', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW - DAY })
+  const { puts, files, statuses } = host(on)
+  classic(on)
+  await $.classic.SubagentStart({ agent_id: 'a1', agent_type: 'Explore' })
+  await clock.advance(90_000)
+  await stop($, 'a1')
+  // The mod did not see this one start, so it has no duration.
+  await stop($, 'a2')
+  await $.classic.TaskCreated({ task_id: '7', task_subject: 'Write the parser' })
+  await clock.advance(5_000)
+  await $.classic.TaskCompleted({ task_id: '7', task_subject: 'Write the parser', teammate_name: 'builder' })
+  expect(puts).toEqual([])
+
+  await clock.advance(DAY)
+  await stop($, 'a3')
   expect(puts.map(p => p.argv)).toEqual([
-    ['board', '--json', 'put', '/suites/claude-code', '--expect', 'none'],
-    ['board', '--json', 'put', '/suites/claude-code/runs/20261025T093000Z-a1b2'],
+    ['board', '-C', '/work', '--json', 'put', '/suites/claude-code', '--expect', 'none'],
+    ['board', '-C', '/work', '--json', 'put', `/suites/claude-code/runs/20261024T000000Z-daily-${MAC}`, '--expect', 'none'],
   ])
   expect(puts[0]?.record?.$type).toBe('runs/suite/v1')
   expect(puts[1]?.record).toEqual({
     $type: 'runs/run/v1',
     suite: '/suites/claude-code',
-    by: { program: 'claude-code', session: 'local_cd34', agent: 'Explore' },
-    started: '2026-10-25T09:30:00Z',
-    finished: '2026-10-25T09:31:30Z',
+    by: { program: 'claude-code' },
+    started: '2026-10-24T00:00:00Z',
+    finished: '2026-10-25T00:00:00Z',
     scope: 'full',
     results: [],
-    measures: { duration_s: 90 },
-    written_by: 'runs/subagent-stop',
+    measures: { subagent_stops: 2, task_completions: 1, duration_s: 95 },
+    written_by: 'runs/daily-count',
   })
-  expect(logs).toEqual([{ text: 'board: recorded the Explore subagent as /suites/claude-code/runs/20261025T093000Z-a1b2', to: 'transcript' }])
+  expect(files.has(`${STOPS}/2026-10-24/recorded`)).toBe(true)
+  expect(files.has(`${STOPS}/2026-10-25/recorded`)).toBe(false)
   expect(statuses).toEqual(['board: 1 record this session'])
+
+  await stop($, 'a4')
+  expect(puts).toHaveLength(2)
 })
 
-test('a subagent that a stop hook keeps running is not recorded until it stops', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const { puts } = host(on)
-  on('classic.SubagentStop', () => ({ block: 'Run the tests first.' }))
-  await $.classic.SubagentStop({ agent_id: 'a1', agent_type: 'Explore', agent_transcript_path: '/t', stop_hook_active: false })
-  expect(puts).toEqual([])
+test('a day whose run board refuses is written at the next stop, and a run that exists already marks the day', async ($, on) => {
+  let answer = { exitCode: 1, stdout: JSON.stringify({ code: 'board::store::busy', message: 'the store is busy' }) }
+  const clock = mock.clock(on, { now: NOW - 2 * DAY })
+  const { puts, files, logs } = host(on, path => (path.includes('/runs/') ? answer : { exitCode: 0, stdout: '{}' }))
+  classic(on)
+  await stop($, 'a1')
+  await clock.advance(DAY)
+  await stop($, 'a2')
+  expect(dailies(puts).map(d => d.path)).toEqual([`/suites/claude-code/runs/20261023T000000Z-daily-${MAC}`])
+  expect(files.has(`${STOPS}/2026-10-23/recorded`)).toBe(false)
+  expect(logs.at(-1)).toEqual({ text: 'board: no daily count for 2026-10-23: board::store::busy the store is busy', to: 'transcript' })
+
+  answer = { exitCode: 0, stdout: '{}' }
+  await clock.advance(DAY)
+  await stop($, 'a3')
+  expect(dailies(puts).map(d => d.path)).toEqual([
+    `/suites/claude-code/runs/20261023T000000Z-daily-${MAC}`,
+    `/suites/claude-code/runs/20261023T000000Z-daily-${MAC}`,
+    `/suites/claude-code/runs/20261024T000000Z-daily-${MAC}`,
+  ])
+  expect(files.has(`${STOPS}/2026-10-23/recorded`)).toBe(true)
+  expect(files.has(`${STOPS}/2026-10-24/recorded`)).toBe(true)
+
+  // Another session wrote this day's run first.
+  answer = { exitCode: 1, stdout: JSON.stringify({ code: 'board::put::stale', message: 'the record exists' }) }
+  await clock.advance(DAY)
+  await stop($, 'a4')
+  expect(files.has(`${STOPS}/2026-10-25/recorded`)).toBe(true)
 })
 
-test('a completed task is recorded under the configured board and suite, with no session outside the desktop app', { options: { board: '/boards/work', suite: '/suites/agents' } }, async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  const { puts } = host(on, undefined, {})
-  on('classic.TaskCreated', () => ({}))
-  on('classic.TaskCompleted', () => ({}))
-  await $.classic.TaskCreated({ task_id: '7', task_subject: 'Write the parser' })
-  await clock.advance(5_000)
+test('two boards keep separate counts, each written to its own board', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW - DAY })
+  const { puts, move } = host(on, undefined, undefined, { boards: { '/work': {}, '/other': {} } })
+  classic(on)
+  await stop($, 'a1')
+  move({ cwd: '/other' })
+  await stop($, 'b1')
+  await stop($, 'b2')
+  await clock.advance(DAY)
+  await stop($, 'b3')
+  expect(dailies(puts).map(d => [d.board, d.record?.measures])).toEqual([['/other', { subagent_stops: 2, task_completions: 0, duration_s: 0 }]])
+  move({ cwd: '/work' })
+  await stop($, 'a2')
+  expect(dailies(puts).map(d => [d.board, d.record?.measures])).toEqual([['/work', { subagent_stops: 1, task_completions: 0, duration_s: 0 }]])
+})
+
+test('the configured board and suite name the log and the run', { options: { board: '/boards/work', suite: '/suites/agents' } }, async ($, on) => {
+  const clock = mock.clock(on, { now: NOW - DAY })
+  const { puts, files } = host(on, undefined, {}, { boards: { '/boards/work': {} } })
+  classic(on)
   await $.classic.TaskCompleted({ task_id: '7', task_subject: 'Write the parser', teammate_name: 'builder' })
-  expect(puts[1]?.argv).toEqual(['board', '-C', '/boards/work', '--json', 'put', '/suites/agents/runs/20261025T093000Z-7'])
-  expect(puts[1]?.record).toMatchObject({
-    by: { program: 'claude-code', agent: 'builder' },
-    measures: { duration_s: 5 },
-    written_by: 'runs/task-completed',
-  })
+  expect([...files.keys()]).toEqual([`${CONFIG}/board-runs/stops/boards-work-suites-agents/2026-10-24/task-session-1-7.json`])
+  await clock.advance(DAY)
+  await $.classic.TaskCompleted({ task_id: '8', task_subject: 'Test the parser', teammate_name: 'builder' })
+  expect(dailies(puts).map(d => [d.board, d.path, d.record?.measures])).toEqual([
+    ['/boards/work', `/suites/agents/runs/20261024T000000Z-daily-${MAC}`, { subagent_stops: 0, task_completions: 1, duration_s: 0 }],
+  ])
+})
+
+test('another Mac that shares the board writes its count under its own name', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW - DAY })
+  const { puts } = host(on, undefined, undefined, { hostname: 'mac-two' })
+  classic(on)
+  await stop($, 'a1')
+  await clock.advance(DAY)
+  await stop($, 'a2')
+  expect(dailies(puts).map(d => d.path)).toEqual(['/suites/claude-code/runs/20261024T000000Z-daily-b9cc738c'])
+})
+
+test('a subagent that a stop hook keeps running is not logged until it stops', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { puts, files } = host(on)
+  on('classic.SubagentStop', () => ({ block: 'Run the tests first.' }))
+  await stop($, 'a1')
+  expect(puts).toEqual([])
+  expect(files.size).toBe(0)
 })
 
 // What a subagent or a task says can name a repository that the session's board
-// does not mount, so a run holds none of it.
-const PLUMS = 'https://github.com/acme/plums/pull/7'
-const runOf = (puts: Put[]) => puts.find(({ record }) => record?.$type === 'runs/run/v1')?.record
-
-test('the run of a subagent holds nothing of its last line', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const { puts } = host(on)
-  on('classic.SubagentStop', () => ({}))
-  await $.classic.SubagentStop({
-    agent_id: 'a1',
-    agent_type: 'Explore',
-    agent_transcript_path: '/t',
-    stop_hook_active: false,
-    last_assistant_message: `Done.\nOpened ${PLUMS} for acme/quinces`,
-  })
-  expect(runOf(puts)?.written_by).toBe('runs/subagent-stop')
-  expect(runOf(puts)).not.toHaveProperty('summary')
-  expect(JSON.stringify(puts)).not.toContain(PLUMS)
-  expect(JSON.stringify(puts)).not.toContain('quinces')
+// does not mount, so neither the log nor the run holds any of it.
+test('neither the stop file nor the daily run holds what the subagent or the task said', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW - DAY })
+  const { puts, files } = host(on)
+  classic(on)
+  await stop($, 'a1', `Done.\nOpened ${PLUMS} for acme/quinces`)
+  await $.classic.TaskCompleted({ task_id: '7', task_subject: `Review ${PLUMS} for acme/quinces` })
+  await clock.advance(DAY)
+  await stop($, 'a2')
+  expect(dailies(puts)).toHaveLength(1)
+  expect(dailies(puts)[0]?.record).not.toHaveProperty('summary')
+  const everything = JSON.stringify([puts, [...files]])
+  expect(everything).not.toContain('plums')
+  expect(everything).not.toContain('quinces')
 })
 
-test('the run of a task holds nothing of its subject', async ($, on) => {
+test('a stop that cannot be logged is said in the transcript and nothing is thrown or written', async ($, on) => {
   mock.clock(on, { now: NOW })
-  const { puts } = host(on)
-  on('classic.TaskCompleted', () => ({}))
-  await $.classic.TaskCompleted({ task_id: '7', task_subject: `Review ${PLUMS} for acme/quinces` })
-  expect(runOf(puts)?.written_by).toBe('runs/task-completed')
-  expect(runOf(puts)).not.toHaveProperty('summary')
-  expect(JSON.stringify(puts)).not.toContain(PLUMS)
-  expect(JSON.stringify(puts)).not.toContain('quinces')
+  const { puts, logs } = host(on, undefined, undefined, { unwritable: true })
+  classic(on)
+  await stop($, 'a1')
+  expect(puts).toEqual([])
+  expect(logs).toHaveLength(1)
+  expect(logs[0]?.to).toBe('transcript')
+  expect(logs[0]?.text).toMatch(/^board: could not log the Explore subagent: .*ENOSPC: no space left on device/)
+})
+
+test('a stop outside any board is logged only in the debug log', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { puts, files, logs } = host(on, undefined, undefined, { cwd: '/nowhere' })
+  classic(on)
+  await stop($, 'a1')
+  expect(puts).toEqual([])
+  expect(files.size).toBe(0)
+  expect(logs).toEqual([{ text: 'board: no board found for the Explore subagent, so its stop was not logged', to: 'debug' }])
+})
+
+test('without a host name the day is not counted, and is counted at a later stop', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW - DAY })
+  const { puts, files, move } = host(on, undefined, undefined, { hostname: undefined })
+  classic(on)
+  await stop($, 'a1')
+  await clock.advance(DAY)
+  await stop($, 'a2')
+  expect(dailies(puts)).toEqual([])
+  expect(files.has(`${STOPS}/2026-10-24/recorded`)).toBe(false)
+  move({ hostname: 'mac-one' })
+  await stop($, 'a3')
+  expect(dailies(puts).map(d => d.path)).toEqual([`/suites/claude-code/runs/20261024T000000Z-daily-${MAC}`])
+})
+
+test('a counted day older than 14 days is deleted, and a day not yet counted stays whatever its age', async ($, on) => {
+  let refuse = '2026-10-02'
+  const clock = mock.clock(on, { now: Date.UTC(2026, 9, 1, 9, 30) })
+  const { files, folders } = host(on, path =>
+    path.includes(`/runs/${refuse.replaceAll('-', '')}T`) ? { exitCode: 1, stdout: JSON.stringify({ code: 'board::store::busy', message: 'busy' }) } : { exitCode: 0, stdout: '{}' },
+  )
+  classic(on)
+  const day = (date: string) => [...files.keys(), ...folders].filter(path => path.startsWith(`${STOPS}/${date}`)).sort()
+  await stop($, 'a1') // 1 October
+  await clock.advance(DAY)
+  await stop($, 'a2') // 2 October, which counts 1 October
+  await clock.advance(9 * DAY)
+  await stop($, 'a3') // 11 October; 2 October is refused
+  await clock.advance(14 * DAY)
+  await stop($, 'a4') // 25 October; 2 October is refused again, 11 October is counted
+
+  // 1 October is 24 days old and counted: gone, its folder too.
+  expect(day('2026-10-01')).toEqual([])
+  // 2 October is 23 days old and not counted: it stays.
+  expect(day('2026-10-02')).toEqual([`${STOPS}/2026-10-02`, `${STOPS}/2026-10-02/subagent-session-1-a2.json`])
+  // 11 October is counted but only 14 days old: it stays.
+  expect(day('2026-10-11')).toEqual([`${STOPS}/2026-10-11`, `${STOPS}/2026-10-11/recorded`, `${STOPS}/2026-10-11/subagent-session-1-a3.json`])
+
+  refuse = 'none'
+  await stop($, 'a5')
+  // Once 2 October is counted it is old enough to go at once.
+  expect(day('2026-10-02')).toEqual([])
+  expect(day('2026-10-11')).toHaveLength(3)
+  expect(day('2026-10-25')).toEqual([`${STOPS}/2026-10-25`, `${STOPS}/2026-10-25/subagent-session-1-a4.json`, `${STOPS}/2026-10-25/subagent-session-1-a5.json`])
 })
 
 test('outside the desktop app a decision stub keeps the session id as its agent', async ($, on) => {

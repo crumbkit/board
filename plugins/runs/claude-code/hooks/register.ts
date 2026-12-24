@@ -1,14 +1,19 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
-import type { Started } from '../types'
+import type { Started, Stop } from '../types'
 import { boardsMounting, repository, run } from './boards'
 import type { Holder } from './boards'
+import { dateOf, folderOf, markRecorded, pending, prune, record, shortHash } from './stops'
+import type { Day } from './stops'
 
-// Each hook writes one record through `board put` and reports it, after the
-// engine has answered, and a failure is logged, never thrown. One check runs
-// first: in a board that takes decisions, `gh pr create` needs its reason
-// before it runs, so the decision is written whole.
+// A subagent that stops, or a task that is completed, is logged in a local
+// file, and the first stop of a later day writes one run per board with the
+// earlier day's counts. A pull request writes one decision through
+// `board put`. Each is reported after the engine has answered, and a failure
+// is logged, never thrown. One check runs first: in a board that takes
+// decisions, `gh pr create` needs its reason before it runs, so the decision
+// is written whole.
 
 const started = atom({ plugin: 'board-runs', key: 'started' } as const, {} as Started)
 const written = atom({ plugin: 'board-runs', key: 'written' } as const, 0)
@@ -43,7 +48,6 @@ type Config = { board: string; suite: string; decisionsTemplate: string }
 /** The board that mounts a pull request's repository: `root` as `-C` takes it, or none for the session's board, and the mount there. */
 type Place = { root: string | undefined; mount: string }
 type Unit = { kind: 'agent' | 'task'; id: string; agent: string | undefined; noun: string }
-const HOOK = { agent: 'subagent-stop', task: 'task-completed' }
 type Refused = { code: string; message: string }
 /** The reason and the alternatives a `gh pr create` gives before `gh`. */
 type Inputs = { why: string; alternatives: string[] }
@@ -395,48 +399,110 @@ function refused($: EngineInterface, what: string, refusal: Refused) {
   $.ui.log(`board: ${what}: ${refusal.code} ${refusal.message}`, { to })
 }
 
-// Whether this load has made sure the suite exists. A reload asks again.
-let suiteReady = false
+// The boards and suites, as `<root><suite>`, whose suite this load has made
+// sure exists. A reload asks again.
+const suitesReady = new Set<string>()
 
 async function begin($: EngineInterface, key: string) {
   const now = await $.clock.now()
   await update($, started, map => ({ ...map, [key]: now }))
 }
 
+/** The root of the board at `board`, or the session's when empty; undefined when that is no board. */
+async function boardRoot($: EngineInterface, board: string): Promise<string | undefined> {
+  const ran = await run($, ['git', '-C', board || (await $.session.cwd()), 'rev-parse', '--show-toplevel'])
+  const root = ran.exitCode === 0 ? ran.stdout.trim() : ''
+  return root !== '' && (await $.fs.exists(`${root}/.board/board.json`)) ? root : undefined
+}
+
 /**
- * Writes the run of a delegated unit that stopped. The run has no `summary`,
- * because what the unit says can name a repository that this board does not
- * mount. A failure is logged, never thrown.
+ * Logs a delegated unit that stopped in a file of its own, then writes the
+ * count of each earlier day of the same board that has none yet, and deletes
+ * the old days already counted. Nothing of what the unit said is kept,
+ * because it can name a repository that this board does not mount. A failure
+ * is logged, never thrown.
  */
 async function writeRun($: EngineInterface, { board, suite }: Config, unit: Unit) {
+  let root: string
+  let folder: string
+  let finished: number
   try {
-    const finished = await $.clock.now()
+    finished = await $.clock.now()
     const key = `${unit.kind}:${unit.id}`
     const since = (await read($, started))[key]
     await update($, started, ({ [key]: _, ...rest }) => rest)
-    if (!suiteReady) {
-      const method = 'Each run is one subagent or task a Claude Code session delegated, recorded when it stopped.'
-      const refusal = await put($, board, suite, { $type: 'runs/suite/v1', subjects: ['anthropics/claude-code'], method }, true)
-      if (refusal !== undefined && refusal.code !== 'board::put::stale') return refused($, `no suite ${suite}`, refusal)
-      suiteReady = true
+    const found = await boardRoot($, board)
+    if (found === undefined) return $.ui.log(`board: no board found for the ${unit.noun}, so its stop was not logged`, { to: 'debug' })
+    root = found
+    folder = await folderOf($, root, suite)
+    const stop: Stop = {
+      kind: unit.kind === 'agent' ? 'subagent' : 'task',
+      ...(unit.agent ? { agent: unit.agent } : {}),
+      ...(since === undefined ? {} : { started: iso(since) }),
+      finished: iso(finished),
+      ...(since === undefined ? {} : { duration_s: Math.round((finished - since) / 1000) }),
     }
-    const path = `${suite}/runs/${stamp(since ?? finished)}-${segment(unit.id)}`
-    const record = {
+    await record($, folder, await $.session.id(), unit.id, stop)
+  } catch (error) {
+    return $.ui.log(`board: could not log the ${unit.noun}: ${String(error)}`)
+  }
+  const today = dateOf(finished)
+  try {
+    await writeDailies($, root, suite, await pending($, folder, today))
+  } catch (error) {
+    $.ui.log(`board: no daily count: ${String(error)}`)
+  }
+  try {
+    await prune($, folder, today)
+  } catch (error) {
+    // A Claude Code older than 2.1.353 may have no $.fs.remove, and calling it
+    // throws a TypeError; there the old days stay, and only the debug log says so.
+    const to = error instanceof TypeError ? 'debug' : 'transcript'
+    $.ui.log(`board: could not delete the stops of an old day: ${String(error)}`, { to })
+  }
+}
+
+/**
+ * Writes one run for each day in `days`, in the board at `root`, at
+ * `<suite>/runs/<day>T000000Z-daily-<mac>`, where `<mac>` is a short hash of
+ * the host name, so that two machines sharing a board write runs of their
+ * own and the name is not published. A day is marked once its run is
+ * written, or once Board answers that it exists; any other refusal leaves the
+ * day for the next stop.
+ */
+async function writeDailies($: EngineInterface, root: string, suite: string, days: Day[]) {
+  if (days.length === 0) return
+  const host = await run($, ['hostname'])
+  const name = host.exitCode === 0 ? host.stdout.trim() : ''
+  if (name === '') return $.ui.log('board: hostname gave no name, so the daily counts wait for a later stop', { to: 'debug' })
+  const mac = await shortHash(name)
+  if (!suitesReady.has(`${root}${suite}`)) {
+    const method = 'Each run counts the subagents and tasks that Claude Code sessions on one machine delegated in one UTC day.'
+    const refusal = await put($, root, suite, { $type: 'runs/suite/v1', subjects: ['anthropics/claude-code'], method }, true)
+    if (refusal !== undefined && refusal.code !== 'board::put::stale') return refused($, `no suite ${suite}`, refusal)
+    suitesReady.add(`${root}${suite}`)
+  }
+  for (const day of days) {
+    const from = Date.parse(`${day.date}T00:00:00Z`)
+    const path = `${suite}/runs/${stamp(from)}-daily-${mac}`
+    const run = {
       $type: 'runs/run/v1',
       suite,
-      by: { ...(await actor($)), ...(unit.agent ? { agent: unit.agent } : {}) },
-      started: iso(since ?? finished),
-      finished: iso(finished),
+      by: { program: 'claude-code' },
+      started: iso(from),
+      finished: iso(from + 86_400_000),
       scope: 'full',
       results: [],
-      ...(since === undefined ? {} : { measures: { duration_s: Math.round((finished - since) / 1000) } }),
-      written_by: `runs/${HOOK[unit.kind]}`,
+      measures: { subagent_stops: day.subagentStops, task_completions: day.taskCompletions, duration_s: day.durationS },
+      written_by: 'runs/daily-count',
     }
-    const refusal = await put($, board, path, record)
-    if (refusal === undefined) await counted($, `recorded the ${unit.noun} as ${path}`)
-    else refused($, `no run for the ${unit.noun}`, refusal)
-  } catch (error) {
-    $.ui.log(`board: no run for the ${unit.noun}: ${String(error)}`)
+    const refusal = await put($, root, path, run, true)
+    if (refusal !== undefined && refusal.code !== 'board::put::stale') {
+      refused($, `no daily count for ${day.date}`, refusal)
+      continue
+    }
+    await markRecorded($, day)
+    if (refusal === undefined) await counted($, `recorded the daily count for ${day.date} as ${path}`)
   }
 }
 
