@@ -332,7 +332,7 @@
     {
       "name": "affected",
       "title": "Find the journeys a change affects",
-      "description": "The journeys a change could affect: those whose covers.files names a changed path, whose covers.paths holds one, that use a changed steps record, or that changed themselves; and the changed paths no journey covers. With `approver`, it also lists the approved journeys the change edits, whose approval it makes stale.",
+      "description": "The journeys a change could affect: those whose covers.files names a changed path, whose covers.paths holds one, that use a changed steps record, or that changed themselves; and the changed paths no journey covers. With `approver`, it also lists the approved journeys the change edits, whose approval it makes stale, and gives the text and refs that let one merge question re-approve them.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -363,7 +363,8 @@
         "required": [
           "journeys",
           "uncovered",
-          "reapprove"
+          "reapprove",
+          "approval"
         ],
         "properties": {
           "journeys": {
@@ -406,6 +407,67 @@
             ],
             "items": {
               "type": "string"
+            }
+          },
+          "approval": {
+            "description": "What a merge question needs to re-approve each journey in `reapprove`, in the same answer that approves the merge; null without `approver`.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "ready",
+              "text",
+              "refs",
+              "missing"
+            ],
+            "properties": {
+              "ready": {
+                "description": "Whether each journey in `reapprove` has a pin taken from the journey and the steps records it uses as they are now.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The lines to add to the merge question: each journey, its newest current pin and that pin's blob, so the approver's approve answer also approves each pin; null when `ready` is false or nothing needs re-approval.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "refs": {
+                "description": "Each journey and its pin, to add to the merge question's refs.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "missing": {
+                "description": "Each journey with no current pin, with the commands that run it and pin the run.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "journey",
+                    "run",
+                    "pin"
+                  ],
+                  "properties": {
+                    "journey": {
+                      "description": "The journey.",
+                      "type": "string"
+                    },
+                    "run": {
+                      "description": "The command that runs it into a new folder <out>.",
+                      "type": "string"
+                    },
+                    "pin": {
+                      "description": "The command that pins that run; put its lines as the README's Pins section says.",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             }
           }
         }

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- One approval question can now approve several journey pins: it names
+  each as `<pin> at blob <blob>`, and the approver's one approve answer
+  approves each pin it names. A pin in the question's refs whose blob the
+  text does not name stays unapproved. Questions filed by earlier versions
+  keep their state.
+- `journeys.affected --approver` also gives `approval`, the text and refs a
+  merge question adds so that the approver's approve answer re-approves
+  each approved journey the change edits. It names the newest pin taken
+  from each journey as it is now; when a journey has none, `missing` gives
+  the commands that run and pin it.
 - A plugin run that only evaluated, under a timeout that makes its
   evaluation deadline equal its ceiling, is now always refused for the
   deadline. It was sometimes refused for the ceiling when the thread

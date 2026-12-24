@@ -194,13 +194,19 @@ def review(pins, asked, answers, approver):
 def _by(answer, approver):
     return (answer.get("by") or {}).get("person") == approver
 
-def named_blob(text):
-    """The pin blob a question's text names after `at blob `, or None."""
-    _, found, rest = text.partition(" at blob ")
-    if not found:
+def named_blob(text, pin):
+    """The blob a question's text names for `pin`, after `<pin> at blob `
+    where the pin's path starts the text or follows a space, or None."""
+    key = pin + " at blob "
+    at = text.find(key)
+    for _ in range(len(text)):
+        if at < 0 or at == 0 or text[at - 1] in " \n":
+            break
+        at = text.find(key, at + 1)
+    if at < 0:
         return None
     blob = ""
-    for c in rest.elems():
+    for c in text[at + len(key):].elems():
         if c not in "0123456789abcdef":
             break
         blob += c
@@ -209,7 +215,7 @@ def named_blob(text):
 def questions(pins, named = None):
     """Each pin's question, of those in `pins`: the newest question that
     names the pin in its refs and is not withdrawn. With `named`, it keeps
-    the pin blob each question's text names, by question."""
+    the blob each pin's question names for that pin, by pin."""
     asked = {}
     for kind in QUESTIONS:
         for row in board.records(type = kind):
@@ -221,7 +227,7 @@ def questions(pins, named = None):
                 if ref in pins and (ref not in asked or asked[ref][1] < when):
                     asked[ref] = (row["path"], when)
                     if named != None:
-                        named[row["path"]] = named_blob(body.get("question") or "")
+                        named[ref] = named_blob(body.get("question") or "", ref)
     return {pin: found[0] for pin, found in asked.items()}
 
 def answers(questions):
@@ -252,8 +258,35 @@ def approvals(under = None):
     asked = questions(paths, named)
     for journey in pins:
         for p in pins[journey]:
-            p["named"] = named.get(asked.get(p["path"], ""))
+            p["named"] = named.get(p["path"])
     return pins, asked, answers({q: True for q in asked.values()})
+
+def reapproval(journeys, pins, current, approver):
+    """What a merge question needs to re-approve `journeys`: for each, the
+    newest of its `pins` whose journey and steps blobs are `current`. With
+    one for each, `text` names each journey, pin and pin blob, and `refs`
+    each journey and pin; else `missing` gives the commands that make one."""
+    lines = []
+    refs = []
+    missing = []
+    for path in journeys:
+        journey, uses = current(path)
+        found = [p for p in pins.get(path, []) if not stale(p["body"], journey, uses)]
+        if found:
+            lines.append("- %s, pinned as %s at blob %s" % (path, found[0]["path"], found[0]["blob"]))
+            refs.extend([path, found[0]["path"]])
+        else:
+            missing.append({
+                "journey": path,
+                "run": "board call journeys.run --path %s --out <out>" % (board.quote(path) or "<journey>"),
+                "pin": "board call journeys.pin --out <out> --approver %s" % (board.quote(approver) or "<approver>"),
+            })
+    if missing:
+        return {"ready": False, "text": None, "refs": [], "missing": missing}
+    text = None
+    if lines:
+        text = "Approving also approves each journey this change edits, as the run pinned for it shows it:\n" + "\n".join(lines)
+    return {"ready": True, "text": text, "refs": refs, "missing": []}
 
 def pin_checks(result, pinned, folder):
     """Adds the pin's checks to a step's result: each node of the pinned
