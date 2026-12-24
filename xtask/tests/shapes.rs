@@ -521,7 +521,7 @@ fn registry() -> Map<String, Value> {
 /// The shared shapes a record field may use: each but the input shapes,
 /// such as `BoardPath`, whose `board-path` format only `board call` reads,
 /// and `AgentName`. A record names a path by a reference, and keeps an
-/// agent's name as `Prose`, so a record an older Board wrote stays valid.
+/// agent's name as `Prose`.
 #[cfg(test)]
 fn record_shapes(registry: &Map<String, Value>) -> Map<String, Value> {
     (registry.iter())

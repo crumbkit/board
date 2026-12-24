@@ -180,8 +180,7 @@ Built-in plugins generate schemas from structs with schemars, through
   input takes it: 1 to 4,096 characters, refusing control characters,
   format characters, Hangul fillers, line and paragraph separators, and
   the zero-width joiners U+200C and U+200D. It is an input shape too. A
-  record keeps the name as `Prose` in its `Actor`, so a record a person or
-  an older Board wrote stays valid.
+  record keeps the name as `Prose` in its `Actor`.
 - A reader wraps a stored enum field in `Open<E>`: `Known(E)` for a value
   `E` reads, or `Other` holding a value this Board does not know, such as
   one an edited copy of the schema admits, as written. It writes back what

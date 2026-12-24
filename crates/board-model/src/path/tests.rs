@@ -220,12 +220,29 @@ fn json_text_shows_every_hidden_character_as_an_escape_that_reads_back_to_the_sa
     );
 }
 
-/// JSON text with no hidden character but layout is borrowed unchanged, and
-/// a joiner, which `is_hidden` admits, stays as written.
+/// JSON text with no hidden character but layout is borrowed unchanged.
 #[test]
 fn json_text_without_a_hidden_character_is_borrowed_unchanged() {
-    let text = "{\n\t\"agent\": \"\u{1f468}\u{200d}\u{1f469} caf\u{e9}\"\r\n}";
+    let text = "{\n\t\"agent\": \"\u{1f468} caf\u{e9}\"\r\n}";
     assert!(matches!(json_shown(text), std::borrow::Cow::Borrowed(same) if same == text));
+}
+
+/// JSON text shows each zero-width joiner and non-joiner as a `\u` escape,
+/// though `is_hidden` admits them, and reads back to the same value.
+#[test]
+fn json_text_shows_a_zero_width_joiner_as_an_escape_that_reads_back_to_the_same_value() {
+    let value = serde_json::json!({"agent": "\u{1f468}\u{200d}\u{1f469} \u{645}\u{200c}\u{646}"});
+    let text = serde_json::to_string(&value).unwrap();
+    let shown = json_shown(&text);
+    assert!(!shown.contains(['\u{200c}', '\u{200d}']), "{shown}");
+    assert!(
+        shown.contains("\\u200d") && shown.contains("\\u200c"),
+        "{shown}"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&shown).unwrap(),
+        value
+    );
 }
 
 #[test]

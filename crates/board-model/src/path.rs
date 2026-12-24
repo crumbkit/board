@@ -209,13 +209,17 @@ pub fn escaped(text: &str) -> String {
 }
 
 /// `json`, a JSON text, with each character that [`is_hidden`] names other
-/// than tab, line feed and carriage return written as a `\uXXXX` escape, a
-/// surrogate pair above U+FFFF. Outside a string JSON allows only those
-/// three and the space, so every other hidden character sits inside a string,
-/// where the escape reads back to the same value. Text with none of them is
-/// borrowed unchanged.
+/// than tab, line feed and carriage return, and the zero-width joiner and
+/// non-joiner (U+200D, U+200C), written as a `\uXXXX` escape, a surrogate
+/// pair above U+FFFF. Outside a string JSON allows only those three and the
+/// space, so every other such character sits inside a string, where the
+/// escape reads back to the same value. Text with none of them is borrowed
+/// unchanged.
 pub fn json_shown(json: &str) -> Cow<'_, str> {
-    let hides = |char: char| is_hidden(char) && !matches!(char, '\t' | '\n' | '\r');
+    let hides = |char: char| {
+        matches!(char, '\u{200c}' | '\u{200d}')
+            || (is_hidden(char) && !matches!(char, '\t' | '\n' | '\r'))
+    };
     if !json.chars().any(hides) {
         return Cow::Borrowed(json);
     }
