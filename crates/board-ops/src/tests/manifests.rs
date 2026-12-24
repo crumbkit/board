@@ -35,11 +35,11 @@ impl Plugin for Named {
     }
 }
 
-static BUILT_IN_P: [&dyn Plugin; 1] = [&Named("p")];
-static BUILT_IN_Q: [&dyn Plugin; 1] = [&Named("q")];
+pub(crate) static BUILT_IN_P: [&dyn Plugin; 1] = [&Named("p")];
+pub(crate) static BUILT_IN_Q: [&dyn Plugin; 1] = [&Named("q")];
 
 /// `MANIFEST`, named `name`, with no `run` key.
-fn without_run(name: &str) -> String {
+pub(crate) fn without_run(name: &str) -> String {
     let mut manifest: Value = serde_json::from_str(MANIFEST).unwrap();
     manifest["name"] = json!(name);
     manifest.as_object_mut().unwrap().remove("run");

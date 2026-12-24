@@ -145,6 +145,7 @@ impl Board {
         let unchecked = PutError::Unchecked {
             path: path.clone(),
             json: value.is_some(),
+            kept: None,
         };
         let warning = self.warned(unchecked, &target.path, None)?;
         let admitted = Admitted {

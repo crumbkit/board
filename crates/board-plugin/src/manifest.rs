@@ -18,8 +18,11 @@ use serde_json::{Map, Value};
 mod programs;
 pub use programs::{Declaration, Filled, InputError, Kind, ProgramName, Programs, Runs};
 
-/// The variables Board sets for every plugin. A capability's `env` may name
-/// none of them.
+/// Board's own variables, which it sets for every plugin. A capability's
+/// `env` may name none of them. Every plugin also inherits each tool's
+/// usage-log switch, such as `TREW_USAGE_LOG` (`call::switch`), which is not
+/// listed here: `env` may name one, and Board still passes it once, so
+/// naming it is harmless and unnecessary.
 pub(crate) const PASSED: [&str; 18] = [
     "PATH",
     "HOME",
@@ -42,7 +45,9 @@ pub(crate) const PASSED: [&str; 18] = [
 ];
 
 /// An environment variable's name: ASCII letters, digits and underscores,
-/// not starting with a digit, and none Board sets for every plugin.
+/// not starting with a digit, and none of Board's own variables
+/// (`PASSED`). A tool's usage-log switch, such as `TREW_USAGE_LOG`, is
+/// admitted, though every plugin already inherits it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct VariableName(String);

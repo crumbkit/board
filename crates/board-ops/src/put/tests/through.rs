@@ -12,6 +12,7 @@ use super::{board, canonical, file, path, put, put_strict};
 use crate::Board;
 use crate::put::{Expect, PutError, PutReport};
 
+use crate::tests::manifests::{BUILT_IN_P, BUILT_IN_Q, without_run};
 use crate::tests::{PROJECT_SCHEMA, TASK_SCHEMA, open, task};
 
 /// A board in a repository of its own, committed and tracked, with an
@@ -1653,4 +1654,33 @@ fn a_warned_put_through_a_mount_names_the_record_in_its_listing_command_as_the_c
     let one = Made::Record(r#"{"$type": "lr/task/v1", "title": 1}"#);
     let report = made(&mut open(&scenario), plain, "/vendor", one).unwrap();
     assert!(!report.writes[0].warnings[0].message.contains("board get"));
+}
+
+#[test]
+fn a_strict_put_through_a_mount_of_a_built_in_manifest_without_run_is_written_and_one_not_built_in_is_refused()
+ {
+    let (library, commit) = library();
+    let scenario = mounting(&library, commit);
+    let manifest = without_run("p");
+    let at = path("/vendor/plugins/p/plugin");
+    let put_by = |plugins: &'static [&'static dyn crate::host::Plugin]| {
+        let mut board = open(&scenario);
+        board.build_in(plugins);
+        board.put_strictly();
+        board.put(&at, Expect::Any, manifest.as_bytes())
+    };
+    let refused = put_by(&BUILT_IN_Q).unwrap_err();
+    assert_eq!(refused.code(), Code::PluginBadManifest, "{refused}");
+    assert!(
+        !library
+            .head()
+            .unwrap()
+            .files
+            .contains_key("plugins/p/plugin.json")
+    );
+    put_by(&BUILT_IN_P).unwrap();
+    assert_eq!(
+        library.head().unwrap().files["plugins/p/plugin.json"],
+        canonical(&manifest)
+    );
 }

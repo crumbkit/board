@@ -190,13 +190,11 @@ impl Board {
         file: &str,
         record_type: Option<RecordType>,
     ) -> Result<Warning, PutError> {
-        // Under `.board/`, a refusal keeps refusing, as it did before
-        // warnings: a schema, a plugin's manifest or the configuration that
-        // does not read would turn off checks or keep the board shut.
-        let own = file == ".board" || file.starts_with(".board/");
-        if !error.warns() || own || self.writing.strict || self.config().refuses(error.code(), file)
-        {
+        if !error.warns() {
             return Err(error);
+        }
+        if let Some(kept) = self.kept(error.code(), file) {
+            return Err(error.kept_for(kept));
         }
         let Some(through) = &self.writing.through else {
             return Ok(self.warning(&error, record_type, None));
