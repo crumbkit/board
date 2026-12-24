@@ -74,8 +74,12 @@ For each task that names the context:
 1. A task with no change that should run through a workflow gets one:
    `board call workflow.start --task <task> --workflow <name>`, with a
    workflow that `board call workflow.list --workflows --context <context>`
-   lists. A task that needs no workflow, such as a call the owner makes,
-   stays a plain task.
+   lists. When that list is empty, run `board call workflow.list --workflows`
+   and read each workflow it lists with `board get <path>`, because the list
+   does not show a workflow's `applies_to`. Use a workflow whose
+   `applies_to` names no other record, if its steps fit the task. When none
+   fits, file a question (section 4). A task that needs no workflow, such as
+   a call the owner makes, stays a plain task.
 2. A step can start when every task in the task's `after` is done and no
    one holds the step. Re-read the change just before you act, because a
    concurrent lead may have started the step a moment ago.
@@ -107,7 +111,9 @@ ends.
 - **A choice the owner makes**: `board call plans.decide` with the context
   in `refs`, the options the owner turned down in `alternatives`, and the
   owner's own words in `why`.
-- **A question for the owner**: search first, with
+- **A question for the owner**: ask only what an existing task of the
+  context needs before it can go on. Put work you would suggest, such as a
+  new task, in your handoff, not in a question. Search first, with
   `plans.open --context <context>` and `board search 'type:answer <words>'`,
   so the owner never answers the same question twice. Then file it with
   `board call plans.ask`, with options, your recommendation first, and the
