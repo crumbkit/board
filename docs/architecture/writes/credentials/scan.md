@@ -123,11 +123,13 @@ opened in a test that names no gitleaks checks nothing.
   HEAD's blob. Nothing is padded, and each line keeps its place.
 - A line that a fifth decode would still change is refused with
   `board::put::credential` and the rule `board-escape-depth`, unless
-  HEAD's blob holds that line. A run of 16 backslashes before an escape
-  letter reaches that limit, for example, and so does a shorter run whose
-  escapes include `\u005c`, which decodes to a backslash. Its message and
-  hint name no credential, since the line may hold none, and the hint says
-  to write the value with fewer layers of escaping.
+  HEAD's blob holds that line. The shortest run of backslashes that Board
+  refuses this way is 16 before an escape letter (`n`, `t`, `r`, `b`, `f`,
+  `"` or `/`) and 17 before a character that starts no escape, counted in
+  the line as it is stored. In a JSON record, where JSON writes each
+  backslash of a value as two, that is 8 and 9 backslashes in the value.
+  Its message and hint name no credential, since the line may hold none,
+  and the hint says to write the value with fewer layers of escaping.
 - Each decode is one pass over the lines it reads, and a layer holds only
   the lines its decode changed, so one file is sent as at most the file,
   its strings copy and four layers. A large text attachment full of deep

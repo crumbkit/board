@@ -120,3 +120,20 @@ fn a_line_escaped_past_the_limit_is_unsettled_and_one_inside_it_is_not() {
         Vec::<usize>::new()
     );
 }
+
+#[test]
+fn a_line_is_unsettled_from_sixteen_backslashes_before_an_escape_and_seventeen_before_a_character_that_starts_none()
+ {
+    let unsettled = |run: usize, after: &str| {
+        let line = format!("x{}{after}", "\\".repeat(run));
+        !decoded_layers(&line).unwrap().unsettled.is_empty()
+    };
+    for letter in ["n", "t", "r", "b", "f", "\"", "/", "u0041"] {
+        assert!((1..16).all(|run| !unsettled(run, letter)), "{letter}");
+        assert!(unsettled(16, letter), "{letter}");
+    }
+    for other in ["q", "x", " ", ""] {
+        assert!((1..17).all(|run| !unsettled(run, other)), "{other:?}");
+        assert!(unsettled(17, other), "{other:?}");
+    }
+}

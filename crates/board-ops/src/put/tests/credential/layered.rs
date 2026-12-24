@@ -252,3 +252,42 @@ fn text_escaped_more_than_once_without_a_key_is_written_and_shown_unchanged() {
         assert_eq!(texts, before, "{what}");
     }
 }
+
+#[test]
+fn a_record_value_is_refused_from_eight_backslashes_before_an_escape_letter_and_nine_before_a_character_that_starts_none()
+ {
+    let scenario = board();
+    let board = scanned(&scenario);
+    for (run, after, refused) in [
+        (7, "n", false),
+        (8, "n", true),
+        (8, "q", false),
+        (9, "q", true),
+    ] {
+        let value = format!("x{}{after} plain words", "\\".repeat(run));
+        match put(&board, "/notes/a", &note(&value)) {
+            Ok(_) => assert!(!refused, "{run} before {after} is written"),
+            Err(PutError::Credential(found)) if refused => assert_eq!(found.rule, DEPTH),
+            Err(error) => panic!("{run} before {after}: {error}"),
+        }
+    }
+}
+
+#[test]
+fn a_write_that_keeps_a_line_still_escaped_from_head_is_written_and_one_that_adds_another_is_refused()
+ {
+    let value = deep(" plain words");
+    let (scenario, _) = holding(&value);
+    let board = scanned(&scenario);
+    let kept = json!({"$type": "lr/count/v1", "m": "new words", "n": value}).to_string();
+    (board.put(&path("/notes/a"), Expect::Any, kept.as_bytes()))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let added = json!({"$type": "lr/count/v1", "m": deep(" other words"), "n": value});
+    let error =
+        (board.put(&path("/notes/a"), Expect::Any, added.to_string().as_bytes())).unwrap_err();
+    let PutError::Credential(found) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(found.rule, DEPTH);
+    assert_eq!(found.pointer.as_deref(), Some("/m"));
+}
