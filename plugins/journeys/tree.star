@@ -62,18 +62,54 @@ def build(app, journeys, titles):
             continue
         children = []
         count = 0
+        lifted = False
         for key in node["order"]:
             kid = node["kids"][key]
             count += kid["count"]
             if kid["kind"] == "step" and kid["count"] == 1:
                 children.extend(kid["out"])
+                lifted = True
             else:
                 children.append(_finished(kid))
-        children = sorted(children, key = lambda c: (RANK[c["kind"]], c["name"]))
+        children = _merged(children, bound) if lifted else _sorted(children)
         node["count"] = count
         node["out"] = children
     entries = [_finished(node["kids"][key]) for key in root["order"]]
     return sorted(entries, key = lambda c: c["name"]), root["count"] if root["order"] else 0
+
+def _sorted(children):
+    return sorted(children, key = lambda c: (RANK[c["kind"]], c["name"]))
+
+def _key(child):
+    return (child["kind"], child["name"] if child["kind"] == "step" else child["path"])
+
+def _merged(children, bound):
+    """`children` with each node that shares its kind and path, or kind and
+    name for a step, with an earlier sibling merged into it, at every depth.
+    A node lifted from a single-journey heading run can meet such a sibling."""
+    top = {"children": children}
+    work = [top]
+    for _ in range(bound + 1):
+        if not work:
+            break
+        node = work.pop()
+        out = []
+        seen = {}
+        grown = []
+        for child in node["children"]:
+            key = _key(child)
+            if key in seen:
+                held = seen[key]
+                held["journeys"] += child["journeys"]
+                held["children"] = held["children"] + child["children"]
+                if held not in grown:
+                    grown.append(held)
+            else:
+                seen[key] = dict(child)
+                out.append(seen[key])
+        node["children"] = _sorted(out)
+        work.extend(grown)
+    return top["children"]
 
 def _finished(node):
     return {

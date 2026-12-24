@@ -359,3 +359,52 @@ fn affected_lists_the_journeys_a_changed_path_touches_and_the_paths_none_covers(
         })
     );
 }
+
+#[test]
+fn tree_skips_a_run_result_with_no_outcome_or_case_and_keeps_the_others() {
+    let journeys = Journeys::new();
+    five(&journeys);
+    let finished = "2026-12-21T10:00:00Z";
+    let kept = json!({"$type": "runs/run/v1", "suite": "/suites/journeys-app", "started": finished, "finished": finished, "scope": "targeted",
+        "results": [{"case": "list", "outcome": "fail"}]});
+    let measured = json!({"$type": "runs/run/v1", "suite": "/suites/journeys-app", "started": "2026-12-22T10:00:00Z", "finished": "2026-12-22T10:00:00Z", "scope": "targeted",
+        "results": [{"case": "list", "measures": {"ms": 3}}, {"outcome": "pass"}]});
+    journeys
+        .board
+        .write("suites/journeys-app/runs/a.json", &kept.to_string());
+    journeys
+        .board
+        .write("suites/journeys-app/runs/b.json", &measured.to_string());
+    let tree = journeys.board.call("journeys.tree", &["--app", "app"]);
+    let leaf = &tree["tree"][1]["children"][0];
+    assert_eq!(leaf["journey"]["last"]["outcome"], "fail", "{tree}");
+    assert_eq!(
+        leaf["journey"]["last"]["run"],
+        "/suites/journeys-app/runs/a"
+    );
+}
+
+#[test]
+fn a_steps_record_reached_after_a_lone_heading_merges_with_its_sibling() {
+    let journeys = Journeys::new();
+    shared(&journeys);
+    let sign_in = "use: /journeys/app/steps/sign-in.md agent=a\n";
+    for (name, steps) in [
+        ("first-open", format!("### 1. Open\n\n{sign_in}")),
+        ("straight-in", sign_in.to_owned()),
+    ] {
+        journeys.board.write(
+            &format!("journeys/app/{name}.md"),
+            &journey_text("reads", "/", &steps, "", ""),
+        );
+    }
+    let tree = journeys.board.call("journeys.tree", &["--app", "app"]);
+    let root = &tree["tree"][0];
+    assert_eq!(kids(root), pairs(&[("steps", "sign-in")]), "{tree}");
+    let sign_in = &root["children"][0];
+    assert_eq!(sign_in["journeys"], 2);
+    assert_eq!(
+        kids(sign_in),
+        pairs(&[("journey", "first-open"), ("journey", "straight-in")])
+    );
+}
