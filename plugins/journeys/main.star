@@ -2,7 +2,7 @@
 # shared step sequences as journeys/steps/v1, and capabilities that check,
 # run, judge, record and draw them (plugins/journeys/README.md).
 
-load("parse.star", "fill", "keep_line", "lint", "parse")
+load("parse.star", "fill", "keep_line", "lint", "parse", "plain_word")
 load("checks.star", "check_json", "check_see", "output_matches", "pointer_values")
 load("tree.star", "build", "groups_left_out")
 load("outs.star", "NOT_JSON", "blob_of", "file_exists", "hashed", "load_run", "read_file", "snapshot_diff", "write_file")
@@ -120,6 +120,7 @@ def _script(commands):
     lines = [
         "set -o pipefail",
         "journeys_dir=$(mktemp -d) || exit 97",
+        "printf '\\036journeys ready\\n'",
         "trap 'rm -rf \"$journeys_dir\"' EXIT",
         "journeys_ms() { perl -MTime::HiRes=time -e 'printf \"%d\", time()*1000' 2>/dev/null; }",
         "journeys_lap() { journeys_now=$(journeys_ms); if [ -n \"$1\" ] && [ -n \"$journeys_now\" ]; then printf '%s' $((journeys_now - $1)); fi; }",
@@ -157,6 +158,11 @@ def _framed(stdout):
             entry["truncated"] = len([s for s in sizes if s > CAP]) > 0
     return found
 
+def _lines(text):
+    """`text`'s lines, without the empty one after a final newline."""
+    lines = text.split("\n")
+    return lines[:-1] if lines[-1] == "" else lines
+
 def _run_step(step, folder, values, pinned = None):
     result = {"id": step["id"], "checks": []}
     if step["source"] != None:
@@ -171,13 +177,24 @@ def _run_step(step, folder, values, pinned = None):
         result["verdict"] = "blocked"
         result["reason"] = "unbound " + ", ".join(["{%s}" % n for n in sorted(unbound)])
         return result
+    for line in step["lines"]:
+        shot = fill(line["text"], values)[0]
+        if line["kind"] == "shot" and not plain_word(shot):
+            result["verdict"] = "blocked"
+            result["reason"] = "the shot name %s is not letters, digits, - and _, starting with a letter or digit" % shot
+            return result
     stdout = ""
     if step["commands"]:
         filled = [fill(c["text"], values)[0] for c in step["commands"]]
         ran, err = board.run(programs.bash, stdin = _script(filled))
         if err != None and err["code"] != "board::plugin::program_timeout":
             result["verdict"] = "blocked"
-            result["reason"] = "bash could not start: " + err["message"]
+            result["reason"] = err["message"]
+            return result
+        if err == None and (MARK + "ready\n") not in ran["stdout"]:
+            said = [l for l in ran["stderr"].split("\n") if l.strip()]
+            result["verdict"] = "blocked"
+            result["reason"] = "the step's shell stopped before its first command (exit %s): %s" % (ran["exit"], said[-1] if said else "it wrote nothing to stderr")
             return result
         if err != None:
             result["checks"].append({"line": "the step's commands finish: " + err["message"], "ok": False})
@@ -194,9 +211,7 @@ def _run_step(step, folder, values, pinned = None):
             result["checks"].append({"line": "%d: ? %s" % (n + 1, want), "ok": ok, "got": status})
             if command["output"]:
                 expected = [fill(line, values)[0] for line in command["output"]]
-                lines = (stdout + got["stderr"]).split("\n")
-                if lines and lines[-1] == "":
-                    lines = lines[:-1]
+                lines = _lines(stdout) + _lines(got["stderr"])
                 result["checks"].append({"line": "%d: output" % (n + 1), "ok": output_matches(expected, lines)})
     doc = None
     for line in step["lines"]:
@@ -298,9 +313,7 @@ def run(input):
     values = {"run": _hex(_seconds(), 6), "board": board.context()["root"] or ""}
     values.update(state.get("vars", {}))
     for pair in input.get("var", []):
-        key, sep, value = pair.partition("=")
-        if not sep or not key:
-            refuse("journeys::run::bad_var", "%s is not name=value" % pair, "give each --var as name=value, such as --var workspace=w1", fields = {"var": pair})
+        key, _, value = pair.partition("=")
         values[key] = value
     stop = input.get("stop", False) or (not input.get("continue", False) and journey["changes"] != "reads")
     parts = input.get("parts") or ["before", "steps", "after"]
@@ -471,9 +484,7 @@ def record(input):
         run_record["by"] = {"session": input["session"]}
     versions = {}
     for pair in input.get("version", []):
-        key, sep, value = pair.partition("=")
-        if not sep or not key:
-            refuse("journeys::record::bad_version", "%s is not name=value" % pair, "give each --version as name=value, such as --version mytool=1.2.0", fields = {"version": pair})
+        key, _, value = pair.partition("=")
         versions[key] = value
     if versions:
         run_record["versions"] = versions

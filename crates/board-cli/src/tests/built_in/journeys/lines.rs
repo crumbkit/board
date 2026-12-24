@@ -113,6 +113,59 @@ fn check_names_a_star_pointer_without_some_or_every_and_a_malformed_line_and_run
 }
 
 #[test]
+fn check_names_a_shot_name_that_is_not_a_plain_word_and_a_reserved_heading_and_run_refuses_them() {
+    let journeys = Journeys::new();
+    journeys.steps("reserved", &json!({}), "### 1. After\n");
+    let path = journeys.journey(
+        "j",
+        "reads",
+        "### 1. Before\n\n### 2. !!\n\n### 3. Shoot\n\n- shot: a/b\n- shot: ../x\n\nuse: /journeys/app/steps/reserved.md\n",
+    );
+    let problems = journeys.board.call("journeys.check", &["--path", &path])["problems"].clone();
+    let problems: Vec<&str> = (problems.as_array().unwrap().iter())
+        .map(|p| p.as_str().unwrap())
+        .collect();
+    assert_eq!(problems.len(), 5, "{problems:?}");
+    for wanted in [
+        "### Before",
+        "### !!",
+        "### After",
+        "shot: a/b",
+        "shot: ../x",
+    ] {
+        assert!(
+            problems.iter().any(|p| p.contains(wanted)),
+            "{wanted} in {problems:?}"
+        );
+    }
+    let refusal = journeys.board.refusal(
+        "journeys.run",
+        &["--path", &path, "--out", &journeys.out("j")],
+    );
+    assert_eq!(refusal["code"], "journeys::journey::invalid", "{refusal}");
+    let sound = journeys.journey(
+        "k",
+        "reads",
+        "### 1. Setup\n\n- shot: a-b\n- shot: home-{run}\n\n### 2. Before sign-in\n",
+    );
+    assert_eq!(
+        journeys.board.call("journeys.check", &["--path", &sound])["problems"],
+        json!([])
+    );
+    let summary = journeys.run(&sound, &journeys.out("k"), &[]);
+    assert_eq!(summary["steps"][0]["verdict"], "blocked", "{summary}");
+}
+
+#[test]
+fn output_patterns_match_stdout_lines_then_stderr_lines() {
+    let journeys = Journeys::new();
+    let text = console("1. Both", "$ printf a; printf b >&2\na\nb", "");
+    assert_eq!(verdict_of(&journeys, "both", &text), "pass");
+    let joined = console("1. Joined", "$ printf a; printf b >&2\nab", "");
+    assert_eq!(verdict_of(&journeys, "joined", &joined), "fail");
+}
+
+#[test]
 fn check_refuses_a_path_that_is_no_journey_and_names_one_that_is() {
     let journeys = Journeys::new();
     let missing = journeys
