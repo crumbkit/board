@@ -455,7 +455,10 @@ async function writeRun($: EngineInterface, { board, suite }: Config, unit: Unit
   try {
     await prune($, folder, today)
   } catch (error) {
-    $.ui.log(`board: could not delete the stops of an old day: ${String(error)}`)
+    // A Claude Code older than 2.1.353 may have no $.fs.remove, and calling it
+    // throws a TypeError; there the old days stay, and only the debug log says so.
+    const to = error instanceof TypeError ? 'debug' : 'transcript'
+    $.ui.log(`board: could not delete the stops of an old day: ${String(error)}`, { to })
   }
 }
 
