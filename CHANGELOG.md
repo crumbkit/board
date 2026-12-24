@@ -25,6 +25,16 @@
 - Two puts of the same large or binary file at once no longer leave its
   stored attachment corrupt. A killed upload leaves the stored bytes
   complete or absent.
+- A new plugin, `lead`, ships the `lead` skill, which leads one context (a
+  board, a project, a repository or any other record), gives each step of
+  its work to whoever acts on it, records choices and questions, and hands
+  off at the context. It needs the tasks, plans, handoff and workflow
+  plugins, and adds no command. A skills directory that already holds a
+  folder named `lead` without Board's `.board-skill` marker, such as a
+  home's own lead skill, makes `board skills install` refuse every skill
+  with `board::skills::not_board`. To get past it, rename that folder, or
+  run `board skills install --force`, which moves it to
+  `<dir>/.board-backups/lead-<time>` and installs Board's copy.
 
 ## 0.4.1 (2026-12-24)
 

@@ -544,3 +544,117 @@ fn every_embedded_skills_plugin_is_built_in() {
         );
     }
 }
+
+/// Each `<plugin>.<capability>` that `text` names in inline code or a code
+/// block, with each `--flag` after it in the same span, that `manifests`
+/// does not offer: an unknown capability as `plugin.capability`, an
+/// unknown flag as `plugin.capability --flag`, and a plugin no manifest
+/// names, after `board call`, as `plugin`. `manifests` maps a plugin's name
+/// to its plugin.json.
+fn unknown_commands(text: &str, manifests: &BTreeMap<String, serde_json::Value>) -> Vec<String> {
+    let text = text.replace("```bash", "`").replace("```", "`");
+    let mut unknown = Vec::new();
+    for span in text.split('`').skip(1).step_by(2) {
+        let mut capability: Option<(String, &serde_json::Value)> = None;
+        let mut before: [&str; 2] = ["", ""];
+        for token in span.split_whitespace() {
+            let called = before == ["board", "call"];
+            before = [before[1], token];
+            let token = token.trim_end_matches([',', '.', ';', ')']);
+            if let Some(flag) = token.strip_prefix("--") {
+                let Some((name, offered)) = &capability else {
+                    continue;
+                };
+                let flag = flag.split('=').next().unwrap_or(flag).replace('-', "_");
+                let properties = &offered["inputSchema"]["properties"];
+                if properties.get(&flag).is_none() {
+                    unknown.push(format!("{name} --{}", flag.replace('_', "-")));
+                }
+                continue;
+            }
+            let Some((plugin, name)) = token.split_once('.') else {
+                continue;
+            };
+            if !name.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+                continue;
+            }
+            let Some(manifest) = manifests.get(plugin) else {
+                if called {
+                    unknown.push(plugin.to_owned());
+                }
+                continue;
+            };
+            let mut capabilities = manifest["capabilities"].as_array().into_iter().flatten();
+            capability = capabilities
+                .find(|offered| offered["name"] == name)
+                .map(|offered| (token.to_owned(), offered));
+            if capability.is_none() {
+                unknown.push(token.to_owned());
+            }
+        }
+    }
+    unknown
+}
+
+/// Every plugin.json under plugins/, by plugin name.
+fn manifests() -> BTreeMap<String, serde_json::Value> {
+    let plugins = Path::new(ROOT).join("plugins");
+    subdirectories(&plugins)
+        .into_iter()
+        .filter_map(|plugin| {
+            let text = std::fs::read_to_string(plugins.join(&plugin).join("plugin.json")).ok()?;
+            Some((plugin, serde_json::from_str(&text).unwrap()))
+        })
+        .collect()
+}
+
+#[test]
+fn every_command_and_flag_the_lead_skill_names_is_offered_by_its_plugin() {
+    let lead = SKILLS.iter().find(|skill| skill.name == "lead").unwrap();
+    assert_eq!(lead.plugin, "lead");
+    let (_, text) = lead
+        .files
+        .iter()
+        .find(|(path, _)| *path == "SKILL.md")
+        .unwrap();
+    let text = std::str::from_utf8(text).unwrap();
+    let manifests = manifests();
+    assert_eq!(unknown_commands(text, &manifests), Vec::<String>::new());
+    for named in [
+        "tasks.available",
+        "workflow.brief",
+        "plans.open",
+        "handoff.write",
+    ] {
+        assert!(
+            text.contains(named),
+            "the lead skill no longer names {named}"
+        );
+    }
+}
+
+#[test]
+fn a_command_or_flag_no_plugin_offers_is_unknown_and_an_offered_one_is_not() {
+    let manifests = manifests();
+    let offered = "Run `board call plans.open --context /projects/garden` first.";
+    assert_eq!(unknown_commands(offered, &manifests), Vec::<String>::new());
+    let flag = "Run `board call plans.open --contexts /projects/garden` first.";
+    assert_eq!(
+        unknown_commands(flag, &manifests),
+        ["plans.open --contexts"]
+    );
+    let capability = "Run `board call plans.opened --context /projects/garden` first.";
+    assert_eq!(unknown_commands(capability, &manifests), ["plans.opened"]);
+    let plugin = "Run `board call plan.open --context /projects/garden` first.";
+    assert_eq!(unknown_commands(plugin, &manifests), ["plan"]);
+    let plugin = "Then `board call handof.write --kind handoff`.";
+    assert_eq!(unknown_commands(plugin, &manifests), ["handof"]);
+    let block =
+        "```bash\nboard call handoff.write --kind handoff \\\n  --body=\"$(cat handoff.md)\"\n```";
+    assert_eq!(unknown_commands(block, &manifests), Vec::<String>::new());
+    let block = block.replace("--body", "--bodies");
+    assert_eq!(
+        unknown_commands(&block, &manifests),
+        ["handoff.write --bodies"]
+    );
+}
