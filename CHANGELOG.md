@@ -12,6 +12,9 @@
   each approved journey the change edits. It names the newest pin taken
   from each journey as it is now; when a journey has none, `missing` gives
   the commands that run and pin it.
+- `plans sweep` keeps a question whose blocked change or task is still
+  open, even when every session that asked it is archived. Such a question
+  used to be withdrawn as `archived`.
 - A plugin run that only evaluated, under a timeout that makes its
   evaluation deadline equal its ceiling, is now always refused for the
   deadline. It was sometimes refused for the ceiling when the thread

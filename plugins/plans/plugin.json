@@ -504,7 +504,7 @@
     },
     {
       "name": "sweep",
-      "description": "Withdraw, with a reason, each open question of this board whose blocked change or task is done or dropped, whose asking session and every also_by session are archived, or whose words were already answered about everything it concerns, by one answered question or several. apply writes the withdrawals in one commit; without it nothing is written. A mounted board's questions are swept from that board, with board -C <board> plans sweep.",
+      "description": "Withdraw, with a reason, each open question of this board whose blocked change or task is done or dropped, whose asking session and every also_by session are archived while it blocks no open change or task, or whose words were already answered about everything it concerns, by one answered question or several. apply writes the withdrawals in one commit; without it nothing is written. A mounted board's questions are swept from that board, with board -C <board> plans sweep.",
       "inputSchema": {
         "additionalProperties": false,
         "description": "Which questions to sweep, and whether to write.",
@@ -522,7 +522,7 @@
           },
           "archived": {
             "default": [],
-            "description": "The `local_` ids of the sessions that are archived. A question is withdrawn when the session that asked it and every session in its `also_by` are among them.",
+            "description": "The `local_` ids of the sessions that are archived. A question is withdrawn when the session that asked it and every session in its `also_by` are among them, unless the change or task it blocks is still open.",
             "items": {
               "pattern": "^local_[0-9a-f-]+$",
               "type": "string"
