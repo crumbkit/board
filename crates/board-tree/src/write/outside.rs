@@ -26,11 +26,14 @@ pub fn write_outside(directory: &Path, name: &str, bytes: &[u8]) -> io::Result<P
 /// temporary file `.<name>.<pid>.<n>.tmp`, which it creates and never
 /// shares, syncs it, renames it over the file and syncs the directory. A
 /// kill leaves the file absent or whole. A failed step removes only the
-/// writer's own temporary file, and the error names the step. The new file
-/// has the mode the umask leaves of 666. Returns the file's path.
+/// writer's own temporary file, and the error names the step and then the
+/// operating system's reason, such as "No space left on device". The new
+/// file has the mode the umask leaves of 666. Returns the file's path.
 pub fn store_outside(directory: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     fs::create_dir_all(directory)?;
     let target = directory.join(name);
-    write_atomically(&target, bytes, Mode::Umask)?;
+    write_atomically(&target, bytes, Mode::Umask).map_err(|error| {
+        io::Error::new(error.source.kind(), format!("{error}: {}", error.source))
+    })?;
     Ok(target)
 }

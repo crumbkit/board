@@ -500,6 +500,9 @@ fn a_store_that_cannot_rename_leaves_the_target_and_removes_only_its_own_tempora
             .starts_with("cannot rename the temporary file over "),
         "{error}"
     );
+    // The operating system's reason follows the step, as a full disk's
+    // "No space left on device" would.
+    assert!(error.to_string().contains("Is a directory"), "{error}");
     assert_eq!(fs::read(directory.join("digest/kept")).unwrap(), b"kept");
     assert_eq!(fs::read(&other).unwrap(), b"another writer's");
     assert_eq!(
