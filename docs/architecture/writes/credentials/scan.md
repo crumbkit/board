@@ -128,12 +128,11 @@ opened in a test that names no gitleaks checks nothing.
   `"` or `/`) and 17 before a character that starts no escape, counted in
   the line as it is stored. In a JSON record, where JSON writes each
   backslash of a value as two, that is 8 and 9 backslashes in the value.
-  Its message and hint name no credential, since the line may hold none,
-  and the hint says to write the value with fewer layers of escaping.
-- Each decode is one pass over the lines it reads, and a layer holds only
-  the lines its decode changed, so one file is sent as at most the file,
-  its strings copy and four layers. A large text attachment full of deep
-  escapes is the slowest case, and it slows only its own write.
+  Its message and hint name no credential, since the line may hold none.
+  The hint says to write the value with fewer layers of escaping.
+- Each decode is one pass over the lines it reads. One file is sent as at
+  most the file, its strings copy and four layers. A write of text with
+  many escapes takes longer to scan.
 - A finding is ignored only when HEAD's blob holds its lines from
   StartLine to EndLine consecutively and in the same order, so a key whose
   END line a later put adds, or whose lines HEAD held in another order,
