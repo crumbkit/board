@@ -4,12 +4,15 @@
 //! finding on an added line refuses the write. What a refusal shows is cut
 //! by gitleaks's own findings.
 
-use board_model::{LogicalPath, parse_json};
+use std::collections::{HashMap, HashSet};
+
+use board_model::{Fields, LogicalPath, parse_json};
 
 use super::{Failure, Prepared, PutError, Warning, WriteError};
 use crate::board::Board;
-use crate::gitleaks::{Gitleaks, decoded_layers, decoded_strings};
+use crate::gitleaks::Gitleaks;
 
+mod layers;
 mod shown;
 pub use shown::try_shown_output;
 pub(crate) use shown::{field_texts, line_pointers, lined_texts, refusal_texts};
@@ -21,7 +24,7 @@ pub(crate) const ESCAPE_DEPTH: &str = "board-escape-depth";
 
 /// What the message of an [`ESCAPE_DEPTH`] finding says of its line,
 /// before the number of decodes.
-pub(crate) const STILL_ESCAPED: &str = "is still escaped after Board decodes its escapes";
+const STILL_ESCAPED: &str = "is still escaped after Board decodes its escapes";
 
 /// What to do about a line still escaped after the last decode.
 pub(crate) const ESCAPE_DEPTH_HINT: &str = "write the value with fewer layers of escaping, such as by decoding a JSON text that was escaped again before it was put, or shorten the run of backslashes on the line the message names; nothing was written";
@@ -44,6 +47,16 @@ pub(super) fn message(found: &Credential) -> String {
             "{} holds a credential that gitleaks's {} rule finds, on line {}{at}, so nothing is written",
             found.path, found.rule, found.line
         )
+    }
+}
+
+/// The fields of a [`PutError::Credential`]: its path, pointer and rule, by
+/// which a batch's hint tells a line still escaped from a credential.
+pub(super) fn fields(found: &Credential) -> Fields {
+    Fields {
+        pointer: found.pointer.clone(),
+        rule: Some(found.rule.clone()),
+        ..Fields::at(&found.path)
     }
 }
 
@@ -91,7 +104,7 @@ pub(crate) fn held_span<T: PartialEq>(old: &[T], span: &[T]) -> bool {
 /// the write's new paths and its commit message, or the new paths of a
 /// task the write files, by its index in the tasks scanned.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Holds {
+pub(in crate::put) enum Holds {
     File(usize),
     Names,
     Task(usize),
@@ -99,9 +112,9 @@ enum Holds {
 
 /// One part of gitleaks's input: what it holds, the line it starts on, its
 /// lines, and the lines HEAD's blob holds where it lands.
-struct Part {
-    holds: Holds,
-    start: u64,
+pub(in crate::put) struct Part {
+    pub(in crate::put) holds: Holds,
+    pub(in crate::put) start: u64,
     new: Vec<String>,
     old: Vec<String>,
 }
@@ -110,7 +123,7 @@ impl Part {
     /// Whether HEAD's blob held lines `first` to `last` of this part, from
     /// 1, consecutive and in order. A span that runs past the part is not
     /// held.
-    fn held(&self, first: u64, last: u64) -> bool {
+    pub(in crate::put) fn held(&self, first: u64, last: u64) -> bool {
         let (Ok(first), Ok(last)) = (usize::try_from(first), usize::try_from(last)) else {
             return false;
         };
@@ -120,10 +133,13 @@ impl Part {
 
 /// gitleaks's input, built a part at a time.
 #[derive(Default)]
-struct Input {
-    bytes: Vec<u8>,
-    parts: Vec<Part>,
+pub(in crate::put) struct Input {
+    pub(in crate::put) bytes: Vec<u8>,
+    pub(in crate::put) parts: Vec<Part>,
     next: u64,
+    /// Each line of a file still escaped after the last layer, held by
+    /// HEAD's blob or not: the file's index and the line, from 1.
+    unsettled: HashSet<(usize, u64)>,
 }
 
 impl Input {
@@ -132,7 +148,7 @@ impl Input {
     /// changed text goes to gitleaks whole, since a credential that spans
     /// lines can be completed by a private key's END line, or by lines
     /// moved or removed.
-    fn add(&mut self, holds: Holds, text: &str, old: Option<&str>) {
+    pub(in crate::put) fn add(&mut self, holds: Holds, text: &str, old: Option<&str>) {
         if old.is_some_and(|old| old.lines().eq(text.lines())) {
             return;
         }
@@ -152,7 +168,7 @@ impl Input {
     }
 
     /// The part gitleaks's `line` of the input is in.
-    fn part(&self, line: u64) -> Option<&Part> {
+    pub(in crate::put) fn part(&self, line: u64) -> Option<&Part> {
         (self.parts.iter()).find(|part| {
             let lines = u64::try_from(part.new.len()).unwrap_or(u64::MAX);
             (part.start..part.start.saturating_add(lines.max(1))).contains(&line)
@@ -162,67 +178,27 @@ impl Input {
 
 /// One file a scan reads: where it lands, the bytes the write puts there,
 /// and what HEAD's blob holds there.
-struct Scanning<'a> {
-    path: &'a LogicalPath,
-    file: &'a str,
-    bytes: &'a [u8],
-    old: Option<Vec<u8>>,
-}
-
-impl Input {
-    /// Adds the file at index `at` of a scan: as it is, with each quoted
-    /// string decoded once, and as each layer of [`decoded_layers`], each
-    /// against HEAD's blob read the same way. Returns each line, from 1,
-    /// still escaped after the last layer that HEAD's blob does not hold.
-    fn add_file(&mut self, at: usize, file: &Scanning<'_>) -> Vec<u64> {
-        let text = String::from_utf8_lossy(file.bytes);
-        let old = file.old.as_deref().map(String::from_utf8_lossy);
-        self.add(Holds::File(at), &text, old.as_deref());
-        // The file again with each quoted string decoded, which keeps every
-        // line in its place, against HEAD's blob decoded the same way.
-        if let Some((decoded, _)) = decoded_strings(&text) {
-            let old = (old.as_deref())
-                .map(|old| decoded_strings(old).map_or_else(|| old.to_owned(), |(old, _)| old));
-            self.add(Holds::File(at), &decoded, old.as_deref());
-        }
-        let Some(layers) = decoded_layers(&text) else {
-            return Vec::new();
-        };
-        // Each layer of the file decoded line by line, against the same
-        // layer of HEAD's blob.
-        let old_layers = (old.as_deref()).and_then(decoded_layers);
-        for (depth, layer) in layers.layers.iter().enumerate() {
-            let held = old.as_ref().map(|_| {
-                (old_layers.as_ref())
-                    .and_then(|old| old.layers.get(depth))
-                    .map_or("", String::as_str)
-            });
-            self.add(Holds::File(at), layer, held);
-        }
-        let old_lines: Vec<&str> =
-            (old.as_deref()).map_or_else(Vec::new, |old| old.split('\n').collect());
-        let lines: Vec<&str> = text.split('\n').collect();
-        (layers.unsettled.into_iter())
-            .filter(|line| !old_lines.contains(&lines[*line]))
-            .map(|line| u64::try_from(line + 1).unwrap_or(u64::MAX))
-            .collect()
-    }
+pub(in crate::put) struct Scanning<'a> {
+    pub(in crate::put) path: &'a LogicalPath,
+    pub(in crate::put) file: &'a str,
+    pub(in crate::put) bytes: &'a [u8],
+    pub(in crate::put) old: Option<Vec<u8>>,
 }
 
 /// What [`scan`] finds: each credential with the index of its file, and
 /// the index of each task whose new paths hold one.
-type Found = (Vec<(usize, Credential)>, Vec<usize>);
+pub(in crate::put) type Found = (Vec<(usize, Credential)>, Vec<usize>);
 
 /// Scans `files`, `names`, the new paths and commit message, and each of
 /// `tasks`, a new task's paths, with one gitleaks process. Each file is
 /// read as it is, with each quoted string decoded once, and as each layer
-/// of [`decoded_layers`]. A finding counts unless HEAD's blob held every
+/// of [`crate::gitleaks::decoded_layers`]. A finding counts unless HEAD's blob held every
 /// line it spans, consecutive and in order. A line of a file still escaped
 /// after the last layer counts as a finding of [`ESCAPE_DEPTH`] unless
 /// HEAD's blob holds that line. A finding in `names` refuses at once, naming only its rule; one
 /// in a task's paths is returned by the task's index; and one gitleaks
 /// puts on a line Board did not send refuses as unscanned.
-fn scan(
+pub(in crate::put) fn scan(
     gitleaks: &Gitleaks,
     files: &[Scanning<'_>],
     names: &str,
@@ -286,24 +262,31 @@ fn scan(
     for (at, line) in unsettled {
         counted.push((at, ESCAPE_DEPTH.to_owned(), line, line));
     }
+    // Each file's pointers, made once, by the file's index.
+    let mut pointers: HashMap<usize, Option<Vec<String>>> = HashMap::new();
     let found = (counted.iter())
         .map(|(at, rule, line, _)| {
             let file = &files[*at];
             // A key on any line a finding in this file spans, counted or
-            // held, shows as `*`, so a pointer never copies a key HEAD held.
-            let spanned = |number: u64| {
-                (reported_spans.iter())
-                    .any(|(other, first, last)| other == at && (*first..=*last).contains(&number))
+            // held, shows as `*`, and so does a key that holds a backslash
+            // on a line still escaped after the last layer, so a pointer
+            // never copies a key HEAD held or one no scan read decoded.
+            let spanned = |number: u64, key: &str| {
+                (key.contains('\\') && input.unsettled.contains(&(*at, number)))
+                    || (reported_spans.iter()).any(|(other, first, last)| {
+                        other == at && (*first..=*last).contains(&number)
+                    })
             };
-            let pointer = (board_model::is_json_file(file.file))
-                .then(|| parse_json(file.bytes).ok())
-                .flatten()
-                .and_then(|value| {
-                    let pointers = line_pointers(&value, &spanned);
-                    pointers
-                        .get(usize::try_from(*line).ok()?.checked_sub(1)?)
-                        .cloned()
-                });
+            let pointers = pointers.entry(*at).or_insert_with(|| {
+                (board_model::is_json_file(file.file))
+                    .then(|| parse_json(file.bytes).ok())
+                    .flatten()
+                    .map(|value| line_pointers(&value, &spanned))
+            });
+            let pointer = (pointers.as_ref()).and_then(|pointers| {
+                let at = usize::try_from(*line).ok()?.checked_sub(1)?;
+                pointers.get(at).cloned()
+            });
             let credential = Credential {
                 path: file.path.clone(),
                 file: file.file.to_owned(),
@@ -314,7 +297,9 @@ fn scan(
             (*at, credential)
         })
         .collect();
-    Ok((found, typed))
+    let found = Ok((found, typed));
+    super::seam::scanned(gitleaks, files, names, tasks, &found);
+    found
 }
 
 /// Refuses with the first finding [`scan`] makes in `files` and `names`.

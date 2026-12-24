@@ -2,6 +2,8 @@
 //! the input it builds from many texts, where each line starts, the range
 //! each finding covers, and the cutting itself.
 
+use std::collections::HashSet;
+
 use super::{
     Gitleaks, REDACTED, Reported, Unscanned, WITHHELD, decoded_layers, decoded_pointers,
     decoded_strings,
@@ -120,12 +122,37 @@ impl Gitleaks {
 
 /// `text` with each line whose index `lines` holds replaced by
 /// [`WITHHELD`].
-fn withheld_lines(text: &str, lines: &[usize]) -> String {
+pub(super) fn withheld_lines(text: &str, lines: &[usize]) -> String {
+    // A set, so each line takes the same time however many are withheld.
+    let withheld: HashSet<usize> = lines.iter().copied().collect();
     let shown: Vec<&str> = (text.split('\n').enumerate())
-        .map(|(at, line)| if lines.contains(&at) { WITHHELD } else { line })
+        .map(|(at, line)| {
+            if withheld.contains(&at) {
+                WITHHELD
+            } else {
+                line
+            }
+        })
         .collect();
-    shown.join("\n")
+    let shown = shown.join("\n");
+    checked(text, lines, &shown);
+    shown
 }
+
+/// Checks `shown`, `text` with `lines` withheld, against the reference the
+/// tests keep, when the reference's time, which grows with the product of
+/// the two, is small.
+#[cfg(test)]
+fn checked(text: &str, lines: &[usize], shown: &str) {
+    if lines.len().saturating_mul(text.len()) <= 1 << 24 {
+        assert_eq!(shown, super::tests::old_withheld_lines(text, lines));
+    }
+}
+
+/// A release build checks nothing here.
+#[cfg(not(test))]
+#[inline(always)]
+fn checked(_: &str, _: &[usize], _: &str) {}
 
 /// `cut` widened to cover each of `runs` it touches.
 fn widened(cut: (usize, usize), runs: &[(usize, usize)]) -> (usize, usize) {

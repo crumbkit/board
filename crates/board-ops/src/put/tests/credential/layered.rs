@@ -16,6 +16,11 @@ use super::{CONFIG, board, credentials, gitleaks, path, put, scanned};
 use crate::gitleaks::{Gitleaks, WITHHELD};
 use crate::put::{Expect, PutError, try_shown_output};
 
+mod equivalence;
+mod linear;
+mod named;
+pub(in crate::put) mod reference;
+
 /// The rule a line still escaped after four decodes is refused with.
 const DEPTH: &str = "board-escape-depth";
 

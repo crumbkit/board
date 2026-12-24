@@ -65,7 +65,11 @@ impl PutError {
             Self::Batch { refusals, .. }
                 if (refusals.iter()).all(|line| line.code == Code::PutCredential) =>
             {
-                let deep = |line: &board_model::Lined| line.message.contains(credential::STILL_ESCAPED);
+                // By the rule, which the masker leaves as it is, since a
+                // line's message may be withheld.
+                let deep = |line: &board_model::Lined| {
+                    line.fields.rule.as_deref() == Some(credential::ESCAPE_DEPTH)
+                };
                 let hint = if refusals.iter().all(deep) {
                     ESCAPED_LINES
                 } else if refusals.iter().any(deep) {

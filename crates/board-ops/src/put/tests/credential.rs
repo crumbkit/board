@@ -178,7 +178,7 @@ fn each_line_of_canonical_json_maps_to_the_pointer_of_its_value() {
     let value = json!({"a": {"b": [1, {}], "c/d": "x"}, "e": [], "f~": null});
     let canonical = canonical_json(&value).into_bytes();
     let text = String::from_utf8(canonical).unwrap();
-    let pointers = line_pointers(&value, &|_| false);
+    let pointers = line_pointers(&value, &|_, _| false);
     assert_eq!(pointers.len(), text.lines().count(), "{text}");
     let at = |needle: &str| {
         let line = text.lines().position(|line| line.contains(needle)).unwrap();
@@ -598,7 +598,7 @@ mod decoded;
 mod echo;
 mod fallback;
 mod fragments;
-mod layered;
+pub(in crate::put) mod layered;
 mod shapes;
 mod sniffed;
 mod warned;

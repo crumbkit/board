@@ -342,3 +342,32 @@ fn a_json_pointers_escapes_are_decoded_in_their_run_and_padded_in_place() {
     assert_eq!(runs, [(4, 30), (37, 42)]);
     assert_eq!(super::decoded_pointers("/plain ~2 and ~"), None);
 }
+
+/// `text` with each line whose index `lines` holds withheld, as the masker
+/// withheld lines before it read them as a set: the reference that each
+/// withholding in a test build is checked against.
+pub(super) fn old_withheld_lines(text: &str, lines: &[usize]) -> String {
+    let shown: Vec<&str> = (text.split('\n').enumerate())
+        .map(|(at, line)| {
+            if lines.contains(&at) {
+                super::WITHHELD
+            } else {
+                line
+            }
+        })
+        .collect();
+    shown.join("\n")
+}
+
+#[test]
+fn the_masker_withholds_many_lines_in_linear_time() {
+    let text = vec!["line"; 100_000].join("\n");
+    let lines: Vec<usize> = (0..100_000).rev().collect();
+    let started = std::time::Instant::now();
+    let shown = super::spans::withheld_lines(&text, &lines);
+    let took = started.elapsed();
+    assert!(shown.split('\n').all(|line| line == super::WITHHELD));
+    // It took over 15 seconds in a test build when each line was looked
+    // up in a list.
+    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+}

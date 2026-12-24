@@ -28,18 +28,24 @@ pub(crate) fn shown_segment(key: &str, spanned: bool) -> String {
 }
 
 /// The JSON pointer of the value on each line of `value`'s canonical JSON,
-/// in order, with each key on a line `spanned` names, from 1, shown as `*`: `canonical_json` writes
+/// in order, with each key that `spanned` names by its line, from 1, and
+/// the key itself shown as `*`: `canonical_json` writes
 /// each scalar and empty container on its own line, after its key, and a
 /// container's brackets on lines of their own.
-pub(crate) fn line_pointers(value: &Value, spanned: &dyn Fn(u64) -> bool) -> Vec<String> {
-    fn walk(value: &Value, pointer: &str, spanned: &dyn Fn(u64) -> bool, out: &mut Vec<String>) {
+pub(crate) fn line_pointers(value: &Value, spanned: &dyn Fn(u64, &str) -> bool) -> Vec<String> {
+    fn walk(
+        value: &Value,
+        pointer: &str,
+        spanned: &dyn Fn(u64, &str) -> bool,
+        out: &mut Vec<String>,
+    ) {
         match value {
             Value::Object(members) if !members.is_empty() => {
                 out.push(pointer.to_owned());
                 for (key, member) in members {
                     // The key is on the first line its member takes.
                     let line = u64::try_from(out.len()).unwrap_or(u64::MAX) + 1;
-                    let segment = shown_segment(key, spanned(line));
+                    let segment = shown_segment(key, spanned(line, key));
                     walk(member, &format!("{pointer}/{segment}"), spanned, out);
                 }
                 out.push(pointer.to_owned());

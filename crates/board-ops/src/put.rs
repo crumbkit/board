@@ -721,10 +721,7 @@ impl PutError {
             Self::Type(error) => error.fields(),
             Self::Effect(error) => error.fields(),
             Self::Open(error) => error.fields(),
-            Self::Credential(found) => Fields {
-                pointer: found.pointer.clone(),
-                ..Fields::at(&found.path)
-            },
+            Self::Credential(found) => credential::fields(found),
             Self::Redacted(shown) => shown.fields.clone(),
             Self::Strict(warning) => warning.fields.clone(),
             Self::HeadMoved { .. }

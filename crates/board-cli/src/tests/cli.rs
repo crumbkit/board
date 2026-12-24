@@ -226,13 +226,12 @@ fn every_command_a_hint_names_parses() {
         plugin: Some("tasks".parse().unwrap()),
         capability: Some("due".parse().unwrap()),
         directory: Some("tasks".to_owned()),
-        known: Some(board_model::Known::Columns(
-            std::collections::BTreeMap::new(),
-        )),
+        known: Some(board_model::Known::Columns([].into())),
         found: Some(board_model::Found::Blob(ObjectId::Sha1([1; 20]))),
         target: Some("../x.json".to_owned()),
         offset: Some(2),
         var: Some("project".to_owned()),
+        rule: Some("github-pat".to_owned()),
         refusals: Vec::new(),
     };
     let no_blob = Fields {
