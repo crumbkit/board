@@ -195,10 +195,10 @@ pub fn is_hidden(char: char) -> bool {
     }
 }
 
-/// Whether an agent name refuses `char`: each character [`is_hidden`]
-/// names, and each character that Unicode lists as
-/// `Default_Ignorable_Code_Point`, such as the zero-width joiner (U+200D) or
-/// a variation selector (U+FE0F).
+/// Whether an agent name refuses `char`, and so JSON text output escapes
+/// it: each character [`is_hidden`] names, and each character that Unicode
+/// lists as `Default_Ignorable_Code_Point`, such as the zero-width joiner
+/// (U+200D) or a variation selector (U+FE0F).
 pub fn is_refused_in_a_name(char: char) -> bool {
     is_hidden(char) || is_default_ignorable(char)
 }
@@ -242,18 +242,14 @@ pub fn escaped(text: &str) -> String {
     shown
 }
 
-/// `json`, a JSON text, with each character that [`is_hidden`] names other
-/// than tab, line feed and carriage return, and the zero-width joiner and
-/// non-joiner (U+200D, U+200C), written as a `\uXXXX` escape, a surrogate
-/// pair above U+FFFF. Outside a string JSON allows only those three and the
-/// space, so every other such character sits inside a string, where the
-/// escape reads back to the same value. Text with none of them is borrowed
-/// unchanged.
+/// `json`, a JSON text, with each character that [`is_refused_in_a_name`]
+/// names other than tab, line feed and carriage return written as a
+/// `\uXXXX` escape, a surrogate pair above U+FFFF. Outside a string JSON
+/// allows only those three and the space, so every other such character
+/// sits inside a string, where the escape reads back to the same value.
+/// Text with none of them is borrowed unchanged.
 pub fn json_shown(json: &str) -> Cow<'_, str> {
-    let hides = |char: char| {
-        matches!(char, '\u{200c}' | '\u{200d}')
-            || (is_hidden(char) && !matches!(char, '\t' | '\n' | '\r'))
-    };
+    let hides = |char: char| is_refused_in_a_name(char) && !matches!(char, '\t' | '\n' | '\r');
     if !json.chars().any(hides) {
         return Cow::Borrowed(json);
     }

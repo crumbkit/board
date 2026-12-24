@@ -11,11 +11,12 @@ final newline; `--json` is the exact form. It is always one
 `board/get-report/v2`, for one path too. `data` holds, in the order
 asked, each file's Location, whose source is `worktree` or a commit id, its
 blob, its bytes, and either its `record` or the `code` saying why it is not
-one. In text output, `board get`, `board call` and `board plugin run` print
-control characters, format characters, Hangul fillers, and line and
-paragraph separators in JSON as `\u` escapes, which read back to the same
-value. On an answer, `code: board::record::not_a_record` means a readable file
-that holds no record, such as markdown. The bytes are a JSON string under
+one. In text output, `board get` prints each character that an agent name
+cannot hold as an escape, such as `\u202e`, in a JSON record that reads,
+and `board call` and `board plugin run` do the same in the JSON they print.
+The escape reads back to the same value. On an answer,
+`code: board::record::not_a_record` means a readable file that holds no
+record, such as markdown. The bytes are a JSON string under
 `text` when they are UTF-8, and `base64` otherwise. A path that names a
 directory or nothing is refused in `failures`, with the `index` of its
 path; the other paths are still answered, and the run
