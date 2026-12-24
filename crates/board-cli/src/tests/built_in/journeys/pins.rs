@@ -466,6 +466,150 @@ fn affected_names_each_approved_journey_a_change_edits_directly_or_through_a_ste
         .board
         .call("journeys.affected", &["--paths", &direct]);
     assert_eq!(plain["reapprove"], Value::Null, "{plain}");
+    assert_eq!(plain["approval"], Value::Null, "{plain}");
+}
+
+impl Journeys {
+    /// The blob `board get --json` gives for `path`.
+    fn blob(&self, path: &str) -> String {
+        let report = self.board.json(&["get", path]);
+        report["data"][0]["blob"].as_str().unwrap().to_owned()
+    }
+
+    /// Files a question with `text` and `refs`, asked by a person who is
+    /// not the approver, returning its path.
+    fn ask_text(&self, text: &str, refs: &[&str]) -> String {
+        let mut arguments = vec!["--question", text];
+        for path in refs {
+            arguments.extend_from_slice(&["--refs", path]);
+        }
+        arguments.extend_from_slice(&[
+            "--option",
+            "approve=Yes.",
+            "--option",
+            "changes=No.",
+            "--person",
+            "ana",
+        ]);
+        let asked = self.board.call("plans.ask", &arguments);
+        asked["path"].as_str().unwrap().to_owned()
+    }
+
+    /// Two journeys, `a` and `b`, each pinned as `p1` and never asked
+    /// about, with each pin's path.
+    fn two_pinned(&self) -> [(String, String); 2] {
+        ["a", "b"].map(|name| {
+            let path = self.journey(
+                name,
+                "reads",
+                &console("1. Say", &format!("$ echo {name}\n? 0\n{name}"), ""),
+            );
+            let pin = self.pinned(&path, name, "p1");
+            (path, pin)
+        })
+    }
+}
+
+#[test]
+fn one_question_approves_each_pin_its_text_names_and_only_on_the_approvers_answer() {
+    let journeys = Journeys::pinning();
+    let [(a, pin_a), (b, pin_b)] = journeys.two_pinned();
+    let text = format!(
+        "Merge the change?\n- {a}, pinned as {pin_a} at blob {}\n- {b}, pinned as {pin_b} at blob {}",
+        journeys.blob(&pin_a),
+        journeys.blob(&pin_b)
+    );
+    let question = journeys.ask_text(&text, &[&a, &pin_a, &b, &pin_b]);
+    journeys.answer(&question, "approve", &["--session", "local_1"]);
+    assert_eq!(journeys.state(&a), "awaiting_review");
+    assert_eq!(journeys.state(&b), "awaiting_review");
+    journeys.answer(&question, "approve", &["--person", APPROVER]);
+    assert_eq!(journeys.state(&a), "approved");
+    assert_eq!(journeys.state(&b), "approved");
+}
+
+#[test]
+fn a_pin_in_a_questions_refs_whose_blob_its_text_never_names_is_not_approved() {
+    let journeys = Journeys::pinning();
+    let [(a, pin_a), (b, pin_b)] = journeys.two_pinned();
+    let text = format!(
+        "Merge the change?\n- {a}, pinned as {pin_a} at blob {}\n- /mounted{pin_b} at blob {}",
+        journeys.blob(&pin_a),
+        journeys.blob(&pin_b)
+    );
+    let question = journeys.ask_text(&text, &[&a, &pin_a, &b, &pin_b]);
+    journeys.answer(&question, "approve", &["--person", APPROVER]);
+    assert_eq!(journeys.state(&a), "approved");
+    assert_eq!(journeys.state(&b), "awaiting_review");
+}
+
+#[test]
+fn a_question_in_the_first_approval_wording_still_approves_its_pin() {
+    let journeys = Journeys::pinning();
+    let path = journeys.journey("j", "reads", &console("1. Say", "$ echo hi\n? 0\nhi", ""));
+    let pin = journeys.pinned(&path, "j", "p1");
+    let text = format!(
+        "Do the steps of {path} and the run pinned as {pin} at blob {} show the journey working as you expect?",
+        journeys.blob(&pin)
+    );
+    let question = journeys.ask_text(&text, &[&path, &pin]);
+    journeys.answer(&question, "approve", &["--person", APPROVER]);
+    assert_eq!(journeys.state(&path), "approved");
+}
+
+#[test]
+fn affected_gives_the_text_and_refs_that_reapprove_an_edited_journey_once_it_has_a_current_pin() {
+    let journeys = Journeys::pinning();
+    let path = journeys.journey("a", "reads", &console("1. A", "$ echo a\n? 0\na", ""));
+    journeys.approved(&path, "a", "p1");
+    let approved = journeys.board.read("journeys/app/a.md");
+    journeys.board.write(
+        "journeys/app/a.md",
+        &approved.replace("Story.", "Story, edited."),
+    );
+    let affected = || {
+        (journeys.board).call(
+            "journeys.affected",
+            &["--paths", &path, "--approver", APPROVER],
+        )
+    };
+    let unpinned = affected();
+    assert_eq!(unpinned["reapprove"], json!([path]), "{unpinned}");
+    let approval = &unpinned["approval"];
+    assert_eq!(approval["ready"], false, "{unpinned}");
+    assert_eq!(approval["text"], Value::Null, "{unpinned}");
+    assert_eq!(approval["refs"], json!([]), "{unpinned}");
+    let missing = &approval["missing"];
+    assert_eq!(missing.as_array().unwrap().len(), 1, "{unpinned}");
+    assert_eq!(missing[0]["journey"], path.as_str());
+    assert_eq!(
+        missing[0]["run"],
+        format!("board call journeys.run --path {path} --out <out>")
+    );
+    assert_eq!(
+        missing[0]["pin"],
+        format!("board call journeys.pin --out <out> --approver {APPROVER}")
+    );
+
+    let pin = journeys.pinned(&path, "a2", "p2");
+    let pinned = affected();
+    let approval = &pinned["approval"];
+    assert_eq!(approval["ready"], true, "{pinned}");
+    assert_eq!(approval["missing"], json!([]), "{pinned}");
+    assert_eq!(approval["refs"], json!([path, pin]), "{pinned}");
+    let text = approval["text"].as_str().unwrap();
+    assert!(
+        text.contains(&format!("{pin} at blob {}", journeys.blob(&pin))),
+        "{text}"
+    );
+    let refs: Vec<&str> = (approval["refs"].as_array().unwrap().iter())
+        .map(|r| r.as_str().unwrap())
+        .collect();
+    let question = journeys.ask_text(text, &refs);
+    assert_eq!(journeys.state(&path), "awaiting_review");
+    journeys.answer(&question, "approve", &["--person", APPROVER]);
+    assert_eq!(journeys.state(&path), "approved");
+    assert_eq!(journeys.status()["journeys"][0]["pin"], pin.as_str());
 }
 
 #[test]

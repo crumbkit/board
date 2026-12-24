@@ -6,7 +6,7 @@ load("parse.star", "fill", "keep_line", "lint", "parse")
 load("checks.star", "check_json", "check_see", "output_matches", "pointer_values")
 load("tree.star", "build", "groups_left_out")
 load("outs.star", "NOT_JSON", "blob_of", "file_exists", "hashed", "load_run", "read_file", "snapshot_diff", "write_file")
-load("pin.star", "PIN", "approvals", "looks", "pin_changed", "pin_checks", "questions", "review", "rewrite", "stale", "tidy_lines")
+load("pin.star", "PIN", "approvals", "looks", "pin_changed", "pin_checks", "questions", "reapproval", "review", "rewrite", "stale", "tidy_lines")
 
 JOURNEY = "journeys/journey/v1"
 STEPS = "journeys/steps/v1"
@@ -578,10 +578,12 @@ def affected(input):
         if reasons:
             found.append({"path": row["path"], "reasons": reasons, "edited": _edited(row["path"], used, changed)})
     reapprove = None
+    approval = None
     if input.get("approver"):
         pins, asked, answers = approvals()
         reapprove = sorted([j["path"] for j in found if j["edited"] and review(pins.get(j["path"], []), asked, answers, input["approver"])[4] != None])
-    return {"journeys": [{"path": j["path"], "reasons": j["reasons"]} for j in found], "uncovered": [p for p in changed if p not in covered], "reapprove": reapprove}
+        approval = reapproval(reapprove, pins, _current, input["approver"])
+    return {"journeys": [{"path": j["path"], "reasons": j["reasons"]} for j in found], "uncovered": [p for p in changed if p not in covered], "reapprove": reapprove, "approval": approval}
 
 def _edited(path, used, changed):
     """Whether a change edits the journey's own text or a steps record it uses."""
@@ -684,7 +686,7 @@ def request_approval(input):
     journey = row["body"]["journey"]["record"]
     named = {}
     asked = questions({path: True}, named)
-    if path in asked and named.get(asked[path]) == row["blob"]:
+    if path in asked and named.get(path) == row["blob"]:
         refuse("journeys::approval::asked", "%s already has the question %s" % (path, asked[path]), "wait for its answer; pin a new run to ask again", fields = {"pin": path, "question": asked[path]})
     ask = {
         "question": "Do the steps of %s and the run pinned as %s at blob %s show the journey working as you expect?" % (journey, path, row["blob"]),

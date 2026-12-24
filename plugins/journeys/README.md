@@ -33,7 +33,7 @@ journey never holds its own result.
 | `judge --out <dir> --step <id>` | `<dir>/steps.json` | Records `--verdict` on the step's `expect:` lines with `--why`, and `--cause` (product, journey or environment) for a failure. |
 | `record --outs <dir>... --suite <suite>` | nothing | The lines of one `board put --batch`: each journey's evidence files and steps.json, then the run record. A step's accessibility snapshot goes in as `<step>.aria.diff`, a diff from the step before that has one, or as the whole `<step>.yml` when the step failed, and its `snapshot` field in steps.json names that file. Each screenshot of a failed step is in `shots`. Refused while an `expect:` line is unjudged. |
 | `tree --app <app>` | nothing | The app's journeys by `entry`, then by each steps record they use (always a branch), then by step headings two or more share at the same place; a run of headings only one journey has is left out. Each journey carries its newest result. With `--entries`, `gaps` lists the entry points no journey has as `entry` or names in `covers.commands`, leaving out the root command and each command with subcommands. |
-| `affected --paths <path>...` | nothing | The journeys whose `covers.files` name a changed path, whose `covers.paths` hold one, that use a changed steps record or that changed themselves, and the changed paths none covers. With `--approver`, `reapprove` lists each journey the approver approved whose own text or used steps record the change edits. |
+| `affected --paths <path>...` | nothing | The journeys whose `covers.files` name a changed path, whose `covers.paths` hold one, that use a changed steps record or that changed themselves, and the changed paths none covers. With `--approver`, `reapprove` lists each journey the approver approved whose own text or used steps record the change edits, and `approval` gives what a merge question adds to re-approve them in the same answer: with `ready`, its `text` names each journey's newest pin taken from the journey as it is now, with the pin's blob, and `refs` names each journey and pin; without, `missing` gives the commands that run and pin each journey that has no such pin. |
 | `pin --out <dir>` | nothing | The lines that save the run in `<dir>` as a pin, and its screenshots in `shots` (Pins, below). |
 | `request-approval --pin <pin>` | a question, through `plans.ask` | Files the question that asks the approver to approve the pin, with the options `approve` and `changes`. |
 | `status --app <app> --approver <person>` | nothing | Each journey's review state (Approval, below). |
@@ -114,9 +114,11 @@ while that question has no answer from the approver, `approved`,
 `changes_asked`, and `approval_stale` when the approved pin's journey blob
 or a used steps record's blob differs from the board's now, or the pin or
 one of its snapshots or screenshots is no longer the blob it was when
-approved, with `changed` naming each. The question names the pin's blob,
-and an approval counts only for that blob: an answer to a question that
-names no blob never approves. Only a `plans/answer` whose `by.person` equals `--approver`
+approved, with `changed` naming each. The question names the pin's blob
+as `<pin> at blob <blob>`, and an approval counts only for that blob: an
+answer to a question that names no blob for the pin never approves it.
+One question can name several pins this way, and one approve answer then
+approves each. Only a `plans/answer` whose `by.person` equals `--approver`
 counts, so an agent's own answer, with a session and no person, never
 approves. The plugin names no approver. Any caller can write `by.person`
 with `plans.answer --person`, as for the owner-approval rule; signed

@@ -355,6 +355,7 @@ fn affected_lists_the_journeys_a_changed_path_touches_and_the_paths_none_covers(
             ],
             "uncovered": ["/repos/app/README.md"],
             "reapprove": null,
+            "approval": null,
         })
     );
 }
