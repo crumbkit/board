@@ -83,6 +83,39 @@ is `board::repo::unreadable` until the next run, and so are the records of a
 schema that changed. `check`, `refs`, `query` and `ls` use the index; `get`
 resolves directly.
 
+### Facts in batches
+
+A refresh takes the write lock at its first write of a row that changes in
+place (slots, inputs, sets, sources, mounts and the `state` rows) or at its
+end, not at its first write. Every other row it writes is a fact: blobs,
+links, bodies, texts, trees, validations, references, mounted sources'
+pointer lists and probes are keyed by their content, and the working
+tree's stat rows and directory listings say what a path held at a stat,
+which a later stat that differs never trusts. A fact is true wherever its
+key appears, and readers reach facts only through a committed run's rows,
+so committing one early changes no answer.
+
+The run keeps the facts it puts in memory, where its own reads find them.
+Up to 2,000 rows wait there and go into the run's own transaction at its
+end, so a refresh after a put commits once, as before. Past 2,000 rows a
+second connection commits them in transactions of at most 100 ms each, by
+the run's clock, which closes a batch after the row that reaches the
+limit. Each batch moves the file past the snapshot the run reads, so its
+first write of a row that changes in place fails busy, and it runs again
+holding the lock as [A busy index](#a-busy-index) says, finding every
+fact present. A cold build therefore holds the lock in batches of 100 ms
+and then for one warm pass. Once a run holds the lock, its facts go
+straight into its own transaction, and an index in memory never batches.
+
+The time the refresh began, which says which stat rows to trust, is
+written only in the run's own transaction, never in a batch, so a run
+that stops after its batches leaves its facts and rows for the next run,
+which hashes the files again but parses and stores only what is missing.
+A prune between the batches and the second pass may delete facts nothing
+reached yet; the second pass computes them again. A kept decision's rows
+and references follow the write of its set, so they go into the run's own
+transaction.
+
 Once the index has doubled in pages since its last prune or first refresh, a
 prune begins. It deletes the fact rows that neither the working tree,
 `HEAD`'s tree nor a mounted commit reaches, and gives the freed pages back,
@@ -113,10 +146,11 @@ memory because another process held it past the wait.
 Indexing a board again in memory took 0.69 to 1.10 ms for each tracked file
 when measured, so a large board pays about a minute for a fallback and
 about 2 GB of memory, while a writer that refreshes after a put or a mount
-move holds the lock for 1.6 to 2.7 s. A cold build of a new index file
-holds the lock in one stretch and commits once: 61.5 s on a board of
-55,130 tracked files. Readers see no rows until it commits, which is why
-the count comes from git's index and not from Board's. 90 s covers that
+move held the lock for 1.6 to 2.7 s. A cold build of a new index file held
+the lock in one stretch and committed once: 61.5 s on a board of 55,130
+tracked files, before [facts went in batches](#facts-in-batches). The
+count comes from git's index and not from Board's because a building
+index is missing rows until the build ends. 90 s covers that
 build one and a half times. At 48,000 files a fallback takes over 30 s,
 longer than the stop of any hook that runs Board, so a hook that the long
 wait stops would have stopped anyway; a smaller board keeps the 5 s wait.

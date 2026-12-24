@@ -9,6 +9,7 @@ use board_model::{
 use board_tree::{Held, Probed};
 use rusqlite::{OptionalExtension, params};
 
+use crate::batch::Put;
 use crate::open::{IndexError, Storage};
 use crate::schema::RESOLVED;
 use crate::sets::Place;
@@ -90,6 +91,9 @@ impl Writer {
     /// `None` when the index holds no such list or cannot read it.
     pub fn pointers(&self, scan: &Digest) -> Result<Option<Vec<Held>>, IndexError> {
         type Row = [Option<String>; 6];
+        if let Some(held) = self.batch.borrow().overlay.pointers.get(scan) {
+            return Ok(Some(held.clone()));
+        }
         let rows = self
             .connection()
             .prepare_cached(
@@ -135,28 +139,10 @@ impl Writer {
 
     /// Keeps the pointers `held` under `scan`, each with the mount it holds.
     pub fn put_pointers(&self, scan: &Digest, held: &[Held]) -> Result<(), IndexError> {
-        let scan = scan.hex();
-        let mut statement = self.connection().prepare_cached(
-            "INSERT OR REPLACE INTO main.pointers
-             (scan, path, logical, blob, repo, follow, commit_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        )?;
-        let none = None::<String>;
-        statement.execute(params![scan, "", none, none, none, none, none])?;
-        for held in held {
-            let (logical, blob) = (held.logical.to_string(), held.blob.to_string());
-            let mount = held.mount.as_ref();
-            statement.execute(params![
-                scan,
-                held.path,
-                logical,
-                blob,
-                mount.map(|mount| &mount.repo),
-                mount.map(|mount| &mount.follow),
-                mount.map(|mount| mount.commit.to_string()),
-            ])?;
-        }
-        Ok(())
+        self.put(Put::Pointers {
+            scan: *scan,
+            held: held.to_vec(),
+        })
     }
 
     /// What opening a mounted repository found, kept under `stamp`, or
@@ -164,6 +150,11 @@ impl Writer {
     /// one this run used, so a prune keeps it.
     pub fn probe(&self, stamp: &Digest) -> Result<Option<Probed>, IndexError> {
         type Row = (String, String, Option<String>, Option<String>);
+        let put = self.batch.borrow().overlay.probes.get(stamp).cloned();
+        if let Some(probed) = put {
+            self.used(stamp)?;
+            return Ok(Some(probed));
+        }
         let row: Option<Row> = self
             .connection()
             .prepare_cached("SELECT path, root, common, origin FROM main.probes WHERE stamp = ?1")?
@@ -195,18 +186,14 @@ impl Writer {
             Some(None) => return Ok(()),
             common => common.flatten(),
         };
-        self.connection()
-            .prepare_cached(
-                "INSERT OR REPLACE INTO main.probes (stamp, path, root, common, origin)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?
-            .execute(params![
-                stamp.hex(),
-                path,
-                probed.root.to_string(),
-                common,
-                probed.origin
-            ])?;
+        self.put(Put::Probe {
+            stamp: *stamp,
+            path: path.to_owned(),
+            root: probed.root,
+            common: common.map(str::to_owned),
+            origin: probed.origin.clone(),
+            probed: probed.clone(),
+        })?;
         self.used(stamp)
     }
 

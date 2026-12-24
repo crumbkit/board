@@ -80,8 +80,11 @@ impl Board {
 pub(crate) type Run<T> = Result<(T, Vec<Resolved>), RefreshError>;
 
 /// Runs `run` in a transaction that takes the write lock only when it
-/// writes, so that runs finding nothing changed do not wait on each other,
-/// then commits. Returns what it returned, whether it wrote, and the index
+/// writes a row that changes in place, or at its end when it put facts, so
+/// that runs finding nothing changed do not wait on each other, then
+/// commits. A run that committed facts in batches (board-index's
+/// `Batching`) is busy at its first such write and runs again holding the
+/// lock, finding every fact present. Returns what it returned, whether it wrote, and the index
 /// decided, holding the entries it decided. If another process holds the lock or
 /// wrote first, it runs again in a transaction that waits up to `limit()`
 /// for the lock, or in an index in memory if the wait runs out. The wait
@@ -105,7 +108,12 @@ pub(crate) fn attempt<T>(
     mut run: impl FnMut(&Writer) -> Run<T>,
 ) -> Result<(T, bool, Writer, Vec<Resolved>), RefreshError> {
     let writer = index.deferred()?;
-    let first = run(&writer);
+    // The facts the run put and has not committed are written before it
+    // can be busy no more, so a busy write here runs it again too.
+    let first = run(&writer).and_then(|found| {
+        writer.settle()?;
+        Ok(found)
+    });
     let (writer, result) = if busy(&first) {
         let (writer, waited) = writer.rollback()?.write_waiting(limit());
         crate::usage::lock_waited(waited);

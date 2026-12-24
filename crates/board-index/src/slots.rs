@@ -100,6 +100,7 @@ impl Writer {
         let directories = joined(held.directories.iter().map(String::as_str));
         let probes =
             joined((held.probes.iter()).flat_map(|(path, probe)| [path.as_str(), probe.as_str()]));
+        self.drain()?;
         self.connection()
             .prepare_cached(
                 "INSERT OR REPLACE INTO main.slots (slot, key, head, directories, probes)
@@ -124,6 +125,7 @@ impl Writer {
         slot: &Digest,
         inputs: impl IntoIterator<Item = &'i Input>,
     ) -> Result<(), IndexError> {
+        self.drain()?;
         let slot = slot.hex();
         let mut statement = self.connection().prepare_cached(
             "INSERT OR REPLACE INTO main.inputs (slot, path, entry, reads) VALUES (?1, ?2, ?3, ?4)",
@@ -138,6 +140,7 @@ impl Writer {
     /// Deletes the rows, references and inputs of the slot `slot` at `paths`, or every
     /// one when `paths` is `None`.
     pub fn forget(&self, slot: &Digest, paths: Option<&[&str]>) -> Result<(), IndexError> {
+        self.drain()?;
         let slot = slot.hex();
         let connection = self.connection();
         let Some(paths) = paths else {
@@ -162,6 +165,7 @@ impl Writer {
 
     /// Sets the `change` of the slot's row at `path`.
     pub fn set_change(&self, slot: &Digest, path: &str, change: Change) -> Result<(), IndexError> {
+        self.drain()?;
         self.connection()
             .prepare_cached("UPDATE main.decided SET change = ?3 WHERE key = ?1 AND path = ?2")?
             .execute(params![slot.hex(), path, change.as_str()])?;

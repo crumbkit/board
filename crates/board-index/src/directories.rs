@@ -4,7 +4,8 @@
 
 use board_model::Stat;
 use board_tree::{Directories, DirectoryListing, Item, ItemType};
-use rusqlite::params;
+
+use crate::batch::Put;
 
 use crate::open::IndexError;
 use crate::store::Writer;
@@ -42,6 +43,12 @@ impl Writer {
             };
             directories.insert(path.into(), listed);
         }
+        for (path, listed) in &self.batch.borrow().overlay.directories {
+            match listed {
+                Some(listed) => directories.insert(path.into(), listed.clone()),
+                None => directories.remove(std::path::Path::new(path)),
+            };
+        }
         Ok(directories)
     }
 
@@ -61,28 +68,16 @@ impl Writer {
             if earlier.get(path) == Some(listed) || !listed.lasts() {
                 continue;
             }
-            let stat = &listed.stat;
-            self.connection()
-                .prepare_cached(
-                    "INSERT OR REPLACE INTO main.directories
-                     (path, size, modified_ns, changed_ns, inode, mode, listed_ns, items)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                )?
-                .execute(params![
-                    text,
-                    stat.size.cast_signed(),
-                    stat.modified_ns,
-                    stat.changed_ns,
-                    stat.inode.cast_signed(),
-                    stat.mode,
-                    listed.listed_ns,
-                    encode_items(&listed.items),
-                ])?;
+            self.put(Put::Directory {
+                path: text.to_owned(),
+                listing: Some(listed.clone()),
+            })?;
         }
         for path in earlier.keys().filter(|path| !now.contains_key(*path)) {
-            self.connection()
-                .prepare_cached("DELETE FROM main.directories WHERE path = ?1")?
-                .execute([path.to_string_lossy()])?;
+            self.put(Put::Directory {
+                path: path.to_string_lossy().into_owned(),
+                listing: None,
+            })?;
         }
         Ok(())
     }
@@ -90,7 +85,7 @@ impl Writer {
 
 /// Each item's type, as one byte, and its name, ended by a zero byte, which
 /// no file name holds.
-fn encode_items(items: &[Item]) -> Vec<u8> {
+pub(crate) fn encode_items(items: &[Item]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for item in items {
         bytes.push(match item.file_type {

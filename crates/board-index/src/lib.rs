@@ -4,6 +4,7 @@
 //! hash again (git's racy-clean rule). Deleting it changes no answer, only
 //! speed.
 
+mod batch;
 mod decisions;
 mod directories;
 mod findings;
@@ -20,6 +21,7 @@ mod store;
 mod values;
 mod worktree;
 
+pub use crate::batch::Batching;
 pub use crate::decisions::KeptRow;
 pub use crate::mark::{Unmarked, take_unmarked};
 pub use crate::open::{Fallback, Index, IndexError, Storage, location};

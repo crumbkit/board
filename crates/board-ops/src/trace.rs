@@ -123,7 +123,7 @@ impl Board {
     /// Opens the index kept under `cache`, timed as `index.open`.
     pub(crate) fn index(&self, cache: Option<&Path>) -> Result<Index, IndexError> {
         let _timed = self.timed("index.open");
-        let index = Index::open(cache, self.repository().path())?;
+        let index = Index::open(cache, self.repository().path())?.batching(self.batching);
         if let Storage::Memory(fallback) = index.storage() {
             crate::usage::fell_back(*fallback);
         }

@@ -24,6 +24,7 @@ impl Writer {
 
     /// [`Writer::prune_step`] within `limits`.
     pub(crate) fn prune_step_within(&self, limits: &Limits) -> Result<usize, IndexError> {
+        self.drain()?;
         if self.pruning()?.is_none() {
             let recorded = self.state_value("pruned_pages")?;
             let pages = self.pages()?;
@@ -45,6 +46,7 @@ impl Writer {
     /// merge, gives the freed pages back to the file, and records its size.
     /// Returns the rows it deleted.
     pub fn prune(&self) -> Result<usize, IndexError> {
+        self.drain()?;
         self.begin_prune()?;
         let mut deleted = 0;
         while self.pruning()?.is_some() {

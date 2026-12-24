@@ -14,6 +14,7 @@ use board_model::{Code, LogicalPath};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
+use crate::batch::Batching;
 use crate::query::{Clock, Time};
 use crate::schema::{INDEX_VERSION, TABLES};
 
@@ -58,6 +59,8 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 pub struct Index {
     pub(crate) connection: Connection,
     storage: Storage,
+    /// When its writers commit their facts in batches.
+    pub(crate) batching: Batching,
 }
 
 /// Where an index is kept.
@@ -148,6 +151,7 @@ impl Index {
         Ok(Self {
             connection,
             storage: Storage::File(file),
+            batching: Batching::DEFAULT,
         })
     }
 
@@ -160,6 +164,7 @@ impl Index {
         Ok(Self {
             connection,
             storage: Storage::Memory(fallback),
+            batching: Batching::DEFAULT,
         })
     }
 }

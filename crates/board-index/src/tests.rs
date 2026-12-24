@@ -9,6 +9,7 @@ use rusqlite::Connection;
 use super::*;
 use crate::store::{MountRow, SourceRow};
 
+mod batch;
 mod cache;
 mod findings;
 mod format;

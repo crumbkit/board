@@ -3,13 +3,15 @@
 //! changed (docs/architecture/performance/warm/index.md).
 
 use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use board_model::{Code, LogicalPath, ObjectId, Reading, RecordType, Role, Stat};
 use board_tree::{Entry, Status};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 
+use crate::batch::{Put, StoredEntry};
 use crate::open::IndexError;
 use crate::store::{BlobFact, Writer, fact};
 
@@ -250,11 +252,14 @@ impl Writer {
     /// rows' blobs in blob order here, so the load seeks no blob and hashes
     /// none. The refresh that walks it begins now.
     pub fn worktree(&self) -> Result<Worktree, IndexError> {
-        let refreshed_ns: Option<String> = self
-            .connection()
-            .prepare_cached("SELECT value FROM main.state WHERE key = 'refreshed_ns'")?
-            .query_row([], |row| row.get(0))
-            .optional()?;
+        let refreshed_ns: Option<String> = match self.batch.borrow().refreshed {
+            Some(refreshed) => Some(refreshed.to_string()),
+            None => self
+                .connection()
+                .prepare_cached("SELECT value FROM main.state WHERE key = 'refreshed_ns'")?
+                .query_row([], |row| row.get(0))
+                .optional()?,
+        };
         let mut statement = self.connection().prepare_cached(
             "SELECT path, logical, code, blob, size, modified_ns, changed_ns, inode, mode
              FROM main.worktree ORDER BY path",
@@ -272,12 +277,22 @@ impl Writer {
             rows.push(stored);
         }
         drop(query);
+        let batch = self.batch.borrow();
+        if !batch.overlay.worktree.is_empty() {
+            (paths, rows) = merged(&paths, rows, &batch.overlay.worktree);
+            wanted = (rows.iter())
+                .filter_map(|row| Some((row.blob?, Role::of(&paths[row.path.clone()])?)))
+                .collect();
+        }
         wanted.sort_unstable_by(|(blob, role), (other, other_role)| {
             order_role((blob, *role), (other, *other_role))
         });
         wanted.dedup();
         let mut facts = self.facts_of(&wanted)?;
         self.links_into(&mut facts)?;
+        if !batch.overlay.blobs.is_empty() {
+            facts = with_put(facts, &wanted, &batch.overlay.blobs);
+        }
         Ok(Worktree {
             paths,
             rows,
@@ -395,43 +410,34 @@ impl Writer {
                 continue;
             }
             changed = true;
-            let stat = entry.stat.as_ref();
             let code = match entry.status {
                 Status::Ok => None,
                 Status::Degraded(code) => Some(code),
             };
-            self.connection()
-                .prepare_cached(
-                    "INSERT OR REPLACE INTO main.worktree
-                 (path, logical, code, blob, size, modified_ns, changed_ns, inode, mode)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                )?
-                .execute(params![
-                    entry.path,
-                    entry.logical.as_ref().map(LogicalPath::as_str),
-                    code.map(Code::as_str),
-                    entry.blob.map(|blob| blob.to_string()),
-                    stat.map(|stat| stat.size.cast_signed()),
-                    stat.map(|stat| stat.modified_ns),
-                    stat.map(|stat| stat.changed_ns),
-                    stat.map(|stat| stat.inode.cast_signed()),
-                    stat.map(|stat| stat.mode),
-                ])?;
+            self.put(Put::Worktree {
+                path: entry.path.clone(),
+                row: Some(StoredEntry {
+                    logical: entry
+                        .logical
+                        .as_ref()
+                        .map(|logical| logical.as_str().to_owned()),
+                    code,
+                    blob: entry.blob,
+                    stat: entry.stat,
+                }),
+            })?;
         }
         let gone = (worktree.rows.iter().zip(&seen)).filter(|(_, seen)| !**seen);
         for (row, _) in gone {
             let path = &worktree.paths[row.path.clone()];
-            self.connection()
-                .prepare_cached("DELETE FROM main.worktree WHERE path = ?1")?
-                .execute([path])?;
+            self.put(Put::Worktree {
+                path: path.to_owned(),
+                row: None,
+            })?;
             changed = true;
         }
         if changed {
-            self.connection()
-                .prepare_cached(
-                    "INSERT OR REPLACE INTO main.state (key, value) VALUES ('refreshed_ns', ?1)",
-                )?
-                .execute([worktree.started_ns.to_string()])?;
+            self.refreshed(worktree.started_ns)?;
         }
         let hashed = worktree.hashed;
         // The rows are freed on a thread the process does not wait for, as
@@ -439,6 +445,78 @@ impl Writer {
         let _ = std::thread::Builder::new().spawn(move || drop(worktree));
         Ok(hashed)
     }
+}
+
+/// The rows `paths` and `rows` hold, in path order, with each row of `put`
+/// in place of the stored row at its path, or deleting it.
+fn merged(
+    paths: &str,
+    rows: Vec<WorktreeRow>,
+    put: &BTreeMap<String, Option<StoredEntry>>,
+) -> (String, Vec<WorktreeRow>) {
+    let mut merged = (String::new(), Vec::with_capacity(rows.len()));
+    let push = |(paths, rows): &mut (String, Vec<WorktreeRow>), path: &str, row: WorktreeRow| {
+        rows.push(WorktreeRow {
+            path: paths.len()..paths.len() + path.len(),
+            ..row
+        });
+        paths.push_str(path);
+    };
+    let from_put = |path: &str, entry: &StoredEntry| WorktreeRow {
+        path: 0..0,
+        logical: match &entry.logical {
+            Some(logical) if own(path, logical) => Logical::Own,
+            logical => Logical::Stored(logical.clone()),
+        },
+        code: entry.code,
+        blob: entry.blob,
+        stat: entry.stat,
+    };
+    let mut put = put.iter().peekable();
+    for row in rows {
+        let path = &paths[row.path.clone()];
+        while let Some((at, entry)) = put.next_if(|(at, _)| at.as_str() < path) {
+            if let Some(entry) = entry {
+                push(&mut merged, at, from_put(at, entry));
+            }
+        }
+        match put.next_if(|(at, _)| at.as_str() == path) {
+            Some((_, Some(entry))) => push(&mut merged, path, from_put(path, entry)),
+            Some((_, None)) => {}
+            None => push(&mut merged, path, row),
+        }
+    }
+    for (at, entry) in put {
+        if let Some(entry) = entry {
+            push(&mut merged, at, from_put(at, entry));
+        }
+    }
+    merged
+}
+
+/// `facts` with the fact `put` holds for each blob and role in `wanted`,
+/// under each type, in place of the stored one.
+fn with_put(
+    facts: StoredFacts,
+    wanted: &[(ObjectId, Role)],
+    put: &HashMap<(ObjectId, Reading), BlobFact>,
+) -> StoredFacts {
+    let wanted: HashSet<&(ObjectId, Role)> = wanted.iter().collect();
+    let mut all: HashMap<(ObjectId, Reading), BlobFact> = facts.facts.into_iter().collect();
+    for ((blob, reading), fact) in put {
+        if wanted.contains(&(*blob, reading.role)) {
+            let mut fact = fact.clone();
+            if reading.role != Role::Markdown {
+                fact.links.clear();
+            }
+            all.insert((*blob, reading.clone()), fact);
+        }
+    }
+    let mut all: Vec<_> = all.into_iter().collect();
+    all.sort_unstable_by(|((blob, reading), _), ((other, other_read), _)| {
+        order((blob, reading), (other, other_read))
+    });
+    StoredFacts::new(all)
 }
 
 /// A `worktree` row's own columns, the first nine of `row`, whose `path`

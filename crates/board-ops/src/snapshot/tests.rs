@@ -53,6 +53,7 @@ impl Need {
     };
 }
 
+mod batch;
 mod cache;
 mod decisions;
 mod mounts;

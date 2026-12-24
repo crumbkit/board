@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A cold build of the index no longer holds its write lock for the whole
+  build. It commits the facts it stores (parsed files, trees, validations,
+  working-tree rows) in batches that each hold the lock for at most
+  100 ms, then runs once more holding the lock, which costs about a warm
+  run. Other commands no longer wait about a minute behind it, and a build
+  stopped part way, such as by a hook's time limit, leaves what it stored
+  for the next run. A refresh that stores 2,000 rows or fewer, such as one
+  after a put, still commits once, and now takes the lock only at its end.
 - README.md and docs/guide/getting-started.md say what Board is for,
   install Board with Homebrew on macOS and Linux, and start with one
   decision that `board check` reports when the file it refers to is

@@ -43,6 +43,7 @@ impl Writer {
     /// one, so a view filled from a deleted set is built again. Returns the
     /// sets it deleted.
     pub(crate) fn supersede(&self, key: &Digest, place: Place<'_>) -> Result<usize, IndexError> {
+        self.drain()?;
         let place = place.name();
         let connection = self.connection();
         connection

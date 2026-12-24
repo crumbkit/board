@@ -180,6 +180,9 @@ pub struct Board {
     /// How long a run waits for a busy index's write lock: see
     /// [`Board::lock_limit`]. A test shortens it.
     pub(crate) lock_wait: crate::index::LockWait,
+    /// When a run commits its facts in batches before it holds the write
+    /// lock: see [`board_index::Batching`]. A test lowers the threshold.
+    pub(crate) batching: board_index::Batching,
 }
 
 /// How a run's puts write: what marks their commits, what they drop and
@@ -296,6 +299,7 @@ impl Board {
             credentials: None,
             types: RefCell::default(),
             lock_wait: crate::index::LockWait::DEFAULT,
+            batching: board_index::Batching::DEFAULT,
         };
         board.gate_writes();
         Ok(board)

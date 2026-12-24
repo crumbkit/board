@@ -56,6 +56,8 @@ impl Writer {
                 code: reached.code.map(|code| code.as_str().into()),
             });
         }
+        // It follows the decision it belongs to, whose set changes in place.
+        self.drain()?;
         let key = key.hex();
         let mut statement = self.connection().prepare_cached(
             "INSERT OR REPLACE INTO main.resolutions (key, path, reached) VALUES (?1, ?2, ?3)",

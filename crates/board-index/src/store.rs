@@ -14,6 +14,7 @@ use board_tree::{MountPoint, TreeRow, TreeRows};
 use rusqlite::types::{ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, TransactionState, params};
 
+use crate::batch::{Batch, Put};
 use crate::open::{BUSY_WAIT, Index, IndexError, Storage};
 use crate::schema::{PRUNES, REACHED};
 
@@ -62,6 +63,9 @@ pub struct RefFact {
 /// git's mode for a submodule, whose object is a commit.
 const SUBMODULE_MODE: u32 = 0o160_000;
 
+/// git's mode for a tree.
+const DIRECTORY_MODE: u32 = 0o40_000;
+
 /// How the index names a source: `worktree`, or a commit's id. A commit in
 /// two clones has the same content, so it is one source.
 pub fn source_name(source: &Source) -> String {
@@ -90,11 +94,15 @@ pub struct Resolved {
 }
 
 /// One transaction on the index that may write. It reads one snapshot, and
-/// holds the write lock from its first write until it decides. It owns the
-/// index, so dropping it closes the connection, which rolls back.
+/// holds the write lock from its first write of a row that changes in place
+/// until it decides. The facts it puts before then wait in memory, or are
+/// committed in batches (`crate::batch`). It owns the index, so dropping it
+/// closes the connection, which rolls back.
 #[derive(Debug)]
 pub struct Writer {
     index: Index,
+    /// The facts it put that its own transaction has not written.
+    pub(crate) batch: RefCell<Batch>,
     /// How many validations it has looked up.
     validations_read: Cell<usize>,
     /// How many blob facts it has looked up.
@@ -170,6 +178,7 @@ impl Index {
         self.connection.execute_batch(sql)?;
         self.connection.execute_batch(REACHED)?;
         Ok(Writer {
+            batch: Batch::new(self.batching),
             index: self,
             validations_read: Cell::new(0),
             blobs_read: Cell::new(0),
@@ -204,6 +213,13 @@ impl Writer {
 
     pub fn blob(&self, blob: ObjectId, reading: &Reading) -> Result<Option<BlobFact>, IndexError> {
         self.blobs_read.set(self.blobs_read.get() + 1);
+        if let Some(fact) = (self.batch.borrow().overlay.blobs).get(&(blob, reading.clone())) {
+            let mut fact = fact.clone();
+            if reading.role != Role::Markdown {
+                fact.links.clear();
+            }
+            return Ok(Some(fact));
+        }
         let mut fact = self
             .connection()
             .prepare_cached(
@@ -236,48 +252,28 @@ impl Writer {
         reading: &Reading,
         fact: &BlobFact,
     ) -> Result<(), IndexError> {
-        self.connection()
-            .prepare_cached(
-                "INSERT OR REPLACE INTO main.blobs
-                 (blob, role, typed, kind, type, code, reason)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )?
-            .execute(params![
-                blob.to_string(),
-                reading.role.as_str(),
-                reading.typed_str(),
-                fact.kind.as_str(),
-                fact.record_type.as_ref().map(RecordType::as_str),
-                fact.code.map(Code::as_str),
-                fact.reason,
-            ])?;
-        for (ordinal, link) in (0_i64..).zip(&fact.links) {
-            self.connection()
-                .prepare_cached(
-                    "INSERT OR REPLACE INTO main.links (blob, ordinal, destination)
-                     VALUES (?1, ?2, ?3)",
-                )?
-                .execute(params![blob.to_string(), ordinal, link])?;
-        }
-        Ok(())
+        self.put(Put::Blob {
+            blob,
+            reading: reading.clone(),
+            fact: fact.clone(),
+        })
     }
 
     /// Stores `body`, the canonical form of the record `blob` parses to.
     pub fn put_body(&self, blob: ObjectId, body: &Canonical) -> Result<(), IndexError> {
-        self.connection()
-            .prepare_cached("INSERT OR IGNORE INTO main.bodies (blob, body) VALUES (?1, ?2)")?
-            .execute(params![blob.to_string(), body.as_str()])?;
-        Ok(())
+        self.put(Put::Body {
+            blob,
+            body: body.as_str().to_owned(),
+        })
     }
 
     /// Stores `text`, what search reads in the file `blob` holds.
     pub fn put_text(&self, blob: ObjectId, text: &Text) -> Result<(), IndexError> {
-        self.connection()
-            .prepare_cached(
-                "INSERT OR IGNORE INTO main.texts (blob, heading, body) VALUES (?1, ?2, ?3)",
-            )?
-            .execute(params![blob.to_string(), text.heading, text.body])?;
-        Ok(())
+        self.put(Put::Text {
+            blob,
+            heading: text.heading.clone(),
+            body: text.body.clone(),
+        })
     }
 
     /// What checking `record` against `schema` found, if it has been
@@ -290,6 +286,9 @@ impl Writer {
         type Outcome = (Option<String>, Option<String>, Option<String>, Option<i64>);
         type Row = (Outcome, Option<(String, String, Option<String>, bool)>);
         self.validations_read.set(self.validations_read.get() + 1);
+        if let Some(fact) = (self.batch.borrow().overlay.validations).get(&(record, schema)) {
+            return Ok(Some(fact.clone()));
+        }
         let rows = self
             .connection()
             .prepare_cached(
@@ -354,53 +353,17 @@ impl Writer {
         schema: ObjectId,
         fact: &ValidationFact,
     ) -> Result<(), IndexError> {
-        let (record, schema) = (record.to_string(), schema.to_string());
-        let (code, pointer, reason, failures) = match fact {
-            ValidationFact::Valid(_) => (None, None, None, None),
-            ValidationFact::Invalid {
-                code,
-                pointer,
-                reason,
-                failures,
-            } => (
-                Some(code.as_str()),
-                Some(pointer),
-                Some(reason),
-                Some(failures.cast_signed()),
-            ),
-        };
-        self.connection()
-            .prepare_cached(
-                "INSERT OR REPLACE INTO main.validations
-                 (record, schema, code, pointer, reason, failures)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?
-            .execute(params![record, schema, code, pointer, reason, failures])?;
-        let ValidationFact::Valid(references) = fact else {
-            return Ok(());
-        };
-        for (ordinal, reference) in (0_i64..).zip(references) {
-            let accepts = reference.accepts.as_ref().map(|types| {
-                serde_json::Value::from(types.iter().map(RecordType::as_str).collect::<Vec<_>>())
-                    .to_string()
-            });
-            self.connection().prepare_cached("INSERT OR REPLACE INTO main.refs (record, schema, ordinal, pointer, target, accepts, local)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
-            .execute(params![
-                    record,
-                    schema,
-                    ordinal,
-                    reference.pointer,
-                    reference.target.to_string(),
-                    accepts,
-                    reference.local
-                ],
-            )?;
-        }
-        Ok(())
+        self.put(Put::Validation {
+            record,
+            schema,
+            fact: fact.clone(),
+        })
     }
 
     pub fn has_tree(&self, tree: ObjectId) -> Result<bool, IndexError> {
+        if self.batch.borrow().overlay.trees.contains_key(&tree) {
+            return Ok(true);
+        }
         Ok(self
             .connection()
             .prepare_cached("SELECT 1 FROM main.trees WHERE tree = ?1 LIMIT 1")?
@@ -410,28 +373,14 @@ impl Writer {
     }
 
     pub fn put_tree(&self, tree: &TreeRows) -> Result<(), IndexError> {
-        let id = tree.id.to_string();
-        for row in &tree.rows {
-            self.connection()
-                .prepare_cached(
-                    "INSERT OR REPLACE INTO main.trees (tree, name, mode, object, size, segment, code)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                )?
-                .execute(params![
-                    id,
-                    name(&row.name),
-                    row.mode,
-                    row.object.to_string(),
-                    row.size.map(u64::cast_signed),
-                    row.segment,
-                    row.code.map(Code::as_str),
-                ])?;
-        }
-        Ok(())
+        self.put(Put::Tree(tree.clone()))
     }
 
     /// The rows of `tree`, or `None` when the index does not hold it.
     pub fn tree(&self, tree: ObjectId) -> Result<Option<Vec<TreeRow>>, IndexError> {
+        if let Some(rows) = self.batch.borrow().overlay.trees.get(&tree) {
+            return Ok(Some(rows.clone()).filter(|rows| !rows.is_empty()));
+        }
         let mut statement = self.connection().prepare_cached(
             "SELECT name, mode, object, size, segment, code FROM main.trees WHERE tree = ?1",
         )?;
@@ -490,6 +439,7 @@ impl Writer {
         if self.mounted()? == (sources.clone(), mounts.clone()) {
             return Ok(());
         }
+        self.drain()?;
         self.connection()
             .execute_batch("DELETE FROM main.sources; DELETE FROM main.mounts;")?;
         for (source, tree, repository) in sources {
@@ -532,14 +482,19 @@ impl Writer {
         self.listed.set(Some(scan));
     }
 
-    /// Whether this transaction has written, and so holds the write lock.
+    /// Whether this transaction has put anything: it holds the write lock,
+    /// or has facts waiting to be written or committed in batches.
     pub fn wrote(&self) -> Result<bool, IndexError> {
-        Ok(self.connection().transaction_state(Some("main"))? == TransactionState::Write)
+        Ok(self.batch.borrow().holds()
+            || self.connection().transaction_state(Some("main"))? == TransactionState::Write)
     }
 
     /// Every file, symlink and submodule beneath the tree `root`, by
     /// `/`-separated path, with its blob; a submodule has none.
     pub fn files(&self, root: ObjectId) -> Result<HashMap<String, Option<ObjectId>>, IndexError> {
+        if !self.batch.borrow().overlay.trees.is_empty() {
+            return self.walk_files(root);
+        }
         let mut statement = self.connection().prepare_cached(
             "WITH RECURSIVE walk (path, mode, object) AS (
                  SELECT name, mode, object FROM main.trees WHERE tree = ?1
@@ -568,9 +523,33 @@ impl Writer {
         Ok(files)
     }
 
+    /// [`Writer::files`], walking tree by tree so that it reads the trees
+    /// this run put and has not committed.
+    fn walk_files(&self, root: ObjectId) -> Result<HashMap<String, Option<ObjectId>>, IndexError> {
+        let mut files = HashMap::new();
+        let mut trees = vec![(Vec::new(), root)];
+        while let Some((prefix, tree)) = trees.pop() {
+            for row in self.tree(tree)?.unwrap_or_default() {
+                let mut path = prefix.clone();
+                if !path.is_empty() {
+                    path.push(b'/');
+                }
+                path.extend_from_slice(&row.name);
+                if row.mode == DIRECTORY_MODE {
+                    trees.push((path, row.object));
+                } else {
+                    let blob = (row.mode != SUBMODULE_MODE).then_some(row.object);
+                    files.insert(String::from_utf8_lossy(&path).into_owned(), blob);
+                }
+            }
+        }
+        Ok(files)
+    }
+
     /// Commits what this run put, and returns the index decided, holding
     /// `entries`, what the run decided, which its views can show.
     pub fn decide(self, entries: Vec<Resolved>) -> Result<Decided, IndexError> {
+        self.drain()?;
         let prunes = self.connection().query_row(PRUNES, [], |row| row.get(0))?;
         self.connection().execute_batch("COMMIT")?;
         Ok(Decided {
@@ -582,6 +561,7 @@ impl Writer {
 
     /// Rolls back, and returns the index to begin again.
     pub fn rollback(self) -> Result<Index, IndexError> {
+        self.keep_batches();
         // A failed statement may already have rolled back the transaction.
         if !self.connection().is_autocommit() {
             self.connection().execute_batch("ROLLBACK")?;
@@ -624,7 +604,7 @@ pub(crate) fn fact(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Optio
 
 /// A tree entry's name as the trees table holds it: text when it is UTF-8,
 /// else its bytes as a blob, so that names that show alike stay apart.
-fn name(name: &[u8]) -> ToSqlOutput<'_> {
+pub(crate) fn name(name: &[u8]) -> ToSqlOutput<'_> {
     let text = std::str::from_utf8(name).map(|_| ValueRef::Text(name));
     ToSqlOutput::Borrowed(text.unwrap_or(ValueRef::Blob(name)))
 }
