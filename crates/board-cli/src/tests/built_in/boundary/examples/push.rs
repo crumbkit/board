@@ -145,11 +145,9 @@ fn a_real_push_runs_the_hook_with_gits_exec_folder_first_and_ls_remote_finds_the
     let refused = machine.commit("g.txt", "fine\n", "Add more", "dev@acme-790.example");
     let ran = push_head(&machine, "more", &[]);
     assert_ne!(ran.status.code(), Some(0), "{ran:?}");
-    let said = text(&ran.stderr);
-    assert!(
-        said.contains("acme-790") && !said.contains("acme-789"),
-        "{said}"
-    );
+    let place = format!("an author or committer address of commit {refused}");
+    refused_at(&ran, &[&place], &["acme-790", "acme-789"]);
+    assert!(!text(&ran.stderr).contains(&head), "{ran:?}");
     assert_eq!(held(&machine, "more"), None, "{refused}");
 }
 

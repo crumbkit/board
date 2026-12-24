@@ -26,8 +26,8 @@ fn a_remote_that_pushes_elsewhere_does_not_hide_commits_and_one_that_pushes_to_t
     machine.git(&["update-ref", "refs/remotes/origin/main", &known]);
     let clean = machine.commit("b.txt", "fine\n", "Fix the bug", "a@example.com");
     let refused = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-555"), "{refused:?}");
+    let place = format!("the message of commit {known}");
+    refused_at(&refused, &[&place], &["acme-555"]);
     machine.git(&["config", "--unset-all", "remote.origin.pushurl"]);
     machine.serve(&[(&known, "refs/heads/main")]);
     let passed = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
@@ -42,11 +42,8 @@ fn a_push_to_an_ssh_alias_for_github_is_checked_and_one_for_another_host_is_not(
     for url in ["work:octo/widgets.git", "ssh://git@work/Octo/Widgets.git"] {
         machine.ssh_maps("work", "github.com");
         let refused = machine.push(url, &head, &base);
-        assert_eq!(refused.status.code(), Some(1), "{url}: {refused:?}");
-        assert!(
-            text(&refused.stderr).contains("acme-123"),
-            "{url}: {refused:?}"
-        );
+        let place = format!("the message of commit {head}");
+        refused_at(&refused, &[&place], &["acme-123"]);
         machine.ssh_maps("work", "gitlab.example");
         let passed = machine.push(url, &head, &base);
         assert_eq!(passed.status.code(), Some(0), "{url}: {passed:?}");
@@ -542,8 +539,8 @@ fn a_push_whose_binary_classification_fails_or_stops_early_is_refused() {
         &base,
         &nothing.workdir().display().to_string(),
     );
-    assert_eq!(checked.status.code(), Some(1), "{checked:?}");
-    assert!(text(&checked.stderr).contains("acme-123"), "{checked:?}");
+    let place = format!("file notes.md line 1 of commit {head}");
+    refused_at(&checked, &[&place], &["acme-123"]);
     for (name, script) in [
         ("failing", FAILING_TR),
         ("silent", SILENT_TR),
@@ -662,12 +659,9 @@ fn a_branch_rebased_past_a_refused_public_commit_passes_when_git_no_longer_reads
     assert_eq!(machine.listed(), 1);
     let added = machine.commit("g.txt", "fine\n", "Add more", "dev@acme-790.example");
     let refused = machine.push(GITHUB, &added, &feature);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    let said = text(&refused.stderr);
-    assert!(
-        said.contains("acme-790") && !said.contains("acme-789"),
-        "{said}"
-    );
+    let place = format!("an author or committer address of commit {added}");
+    refused_at(&refused, &[&place], &["acme-790", "acme-789"]);
+    assert!(!text(&refused.stderr).contains(&merged), "{refused:?}");
 }
 
 #[test]
@@ -678,7 +672,8 @@ fn a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_and_one_the_targe
     machine.serve(&[(&base, "refs/heads/main"), (&feature, "refs/heads/feature")]);
     let refused = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let place = format!("an author or committer address of commit {merged}");
+    refused_at(&refused, &[&place], &["acme-789"]);
     machine.serve(&[
         (&merged, "refs/heads/main"),
         (&feature, "refs/heads/feature"),
@@ -714,7 +709,8 @@ fn a_refused_commit_the_target_holds_only_under_a_pull_ref_is_refused_and_one_on
     ]);
     let refused = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let place = format!("an author or committer address of commit {merged}");
+    refused_at(&refused, &[&place], &["acme-789"]);
     machine.serve(&[
         (&merged, "refs/heads/main"),
         (&feature, "refs/heads/feature"),
@@ -740,7 +736,8 @@ fn a_new_branch_on_a_refused_commit_only_a_stale_tracking_ref_holds_is_refused_a
     machine.serve(&[(&base, "refs/heads/main")]);
     let refused = machine.push(GITHUB, &head, ZERO);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let place = format!("an author or committer address of commit {public}");
+    refused_at(&refused, &[&place], &["acme-789"]);
     machine.serve(&[(&public, "refs/heads/main")]);
     let passed = machine.push(GITHUB, &head, ZERO);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
@@ -762,7 +759,8 @@ fn a_new_branch_on_a_refused_commit_the_target_holds_only_under_a_pull_ref_is_re
     machine.serve(&[(&base, "refs/heads/main"), (&public, "refs/pull/1/head")]);
     let refused = machine.push(GITHUB, &head, ZERO);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let place = format!("an author or committer address of commit {public}");
+    refused_at(&refused, &[&place], &["acme-789"]);
     machine.serve(&[(&public, "refs/heads/main"), (&public, "refs/pull/1/head")]);
     let passed = machine.push(GITHUB, &head, ZERO);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
@@ -782,7 +780,8 @@ fn a_new_branch_the_target_cannot_confirm_is_checked_whole_or_refused_and_the_ta
     machine.unreachable();
     let refused = machine.push(GITHUB, &head, ZERO);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let place = format!("an author or committer address of commit {public}");
+    refused_at(&refused, &[&place], &["acme-789"]);
     assert_eq!(machine.listed(), 0);
     machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
     let refused = machine.push(GITHUB, &head, ZERO);
@@ -862,7 +861,8 @@ fn a_target_read_through_an_insteadof_mirror_is_not_asked_and_its_whole_range_is
     let refused = machine.push(GITHUB, &rebased, &feature);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     let said = text(&refused.stderr);
-    assert!(said.contains("acme-789"), "{said}");
+    let place = format!("an author or committer address of commit {merged}");
+    refused_at(&refused, &[&place], &["acme-789"]);
     assert!(said.contains("insteadOf rewrites"), "{said}");
     assert_eq!(machine.listed(), 0);
 
@@ -924,7 +924,8 @@ fn only_a_named_remotes_own_tracking_refs_make_the_hook_ask_the_target() {
     machine.unreachable();
     let refused = machine.push(GITHUB, &head, ZERO);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let place = format!("an author or committer address of commit {public}");
+    refused_at(&refused, &[&place], &["acme-789"]);
     assert_eq!(machine.listed(), 0);
     machine.git(&["update-ref", "refs/remotes/origin/main", &public]);
     let refused = machine.push(GITHUB, &head, ZERO);
@@ -998,7 +999,8 @@ fn an_insteadof_rewrite_names_the_target_as_git_does_without_the_user_part_of_it
         let refused = machine.push(url, &rebased, &feature);
         assert_eq!(refused.status.code(), Some(1), "{refused:?}");
         let said = text(&refused.stderr);
-        assert!(said.contains("acme-789"), "{said}");
+        let place = format!("an author or committer address of commit {merged}");
+        refused_at(&refused, &[&place], &["acme-789"]);
         assert!(
             said.contains(&format!("insteadOf rewrites {shown}, so")),
             "{said}"
@@ -1093,8 +1095,12 @@ fn a_tag_that_points_at_a_tag_has_every_tag_in_its_chain_checked_and_a_clean_cha
             "{message} by {tagger}: {ran:?}"
         );
         if refuses {
-            let said = text(&ran.stderr);
-            assert!(said.contains("acme-"), "{said}");
+            let place = if tagger == "a@example.com" {
+                format!("the message of tag {inner}")
+            } else {
+                format!("the tagger line of tag {inner}")
+            };
+            refused_at(&ran, &[&place], &["acme-"]);
         }
     }
 }
@@ -1182,7 +1188,8 @@ fn a_merge_of_a_signed_tag_has_its_mergetag_tagger_checked_and_a_clean_one_passe
             "{tagger}: {ran:?}"
         );
         if refuses {
-            assert!(text(&ran.stderr).contains("acme-789"), "{ran:?}");
+            let place = format!("the tagger line of a mergetag of commit {head}");
+            refused_at(&ran, &[&place], &["acme-789"]);
         }
     }
 }
@@ -1227,7 +1234,8 @@ fn a_commit_whose_encoding_header_misnames_its_bytes_is_read_as_stored_and_a_cle
             "{message} by {author}: {ran:?}"
         );
         if refuses {
-            assert!(text(&ran.stderr).contains("acme-"), "{ran:?}");
+            let place = format!(" of commit {head}");
+            refused_at(&ran, &[&place], &["acme-"]);
         }
     }
 }
@@ -2309,7 +2317,8 @@ fn a_shim_that_does_not_run_ahead_of_rg_or_board_is_passed_over_for_the_real_one
         let refused = machine.commit("b.txt", "fine\n", "Mention acme-246", "a@example.com");
         let ran = push_with_path(&machine, &refused, &clean, &path);
         assert_eq!(ran.status.code(), Some(1), "{name}: {ran:?}");
-        assert!(text(&ran.stderr).contains("acme-246"), "{name}: {ran:?}");
+        let place = format!("the message of commit {refused}");
+        refused_at(&ran, &[&place], &["acme-246"]);
     }
 }
 
@@ -2326,7 +2335,8 @@ fn a_shim_that_runs_only_in_the_pushed_checkout_is_passed_over_for_an_rg_that_ru
     let refused = machine.commit("b.txt", "fine\n", "Mention acme-246", "a@example.com");
     let ran = push_with_path(&machine, &refused, &clean, &path);
     assert_eq!(ran.status.code(), Some(1), "{ran:?}");
-    assert!(text(&ran.stderr).contains("acme-246"), "{ran:?}");
+    let place = format!("the message of commit {refused}");
+    refused_at(&ran, &[&place], &["acme-246"]);
 }
 
 #[test]
@@ -2371,7 +2381,7 @@ fn a_push_with_no_rg_or_board_that_runs_is_refused_and_names_the_program() {
 }
 
 #[test]
-fn a_github_made_commit_whose_author_address_is_refused_names_the_address_once() {
+fn a_github_made_commit_whose_author_address_is_refused_names_its_place_once() {
     with_shaped_patterns(|| {
         let machine = Machine::new();
         let base = machine.base();
@@ -2389,9 +2399,10 @@ fn a_github_made_commit_whose_author_address_is_refused_names_the_address_once()
         ]);
         let head = machine.git(&["rev-parse", "HEAD"]);
         let refused = machine.push(GITHUB, &head, &base);
-        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        let place = format!("an author or committer address of commit {head}");
+        refused_at(&refused, &[&place], &["work-corp"]);
         let said = text(&refused.stderr);
-        assert_eq!(said.matches("dev@work-corp.example").count(), 1, "{said}");
+        assert_eq!(said.matches(&place).count(), 1, "{said}");
     });
 }
 

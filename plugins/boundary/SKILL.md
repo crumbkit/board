@@ -90,6 +90,21 @@ cannot resolve or whose path is not `owner/repo`.
   header. Each line goes to the check once, where it first appears, so a
   match is named once.
 
+  A refused push quotes no matched text, since a pushed file can hold
+  text the pusher never read. For each of the first 20 matches the hook
+  prints the boundary, where the match is, and the numbers of the lines
+  of the boundary's pattern file that match there, or `pattern line not
+  found`, and then how many matches it left out. A match in a file's
+  added line names the file and the line in the commit that adds it. A
+  match in a branch or tag name, a file's path, a message, a header, or
+  an author, committer or tagger line names only that kind and its
+  commit or tag. When the path of a file with a match also matches, the
+  hook names the line and the commit and leaves the path out. When the
+  check cannot run, the hook prints the rg command that shows rg's
+  error, which can quote a pattern. For any other failure it prints the
+  check's code and a command that runs the check by hand without
+  printing a match.
+
   A new branch sends its history less what the target's branches and
   tags hold. An existing branch sends what the
   target's branch lacks, less what the target's branches and tags hold.

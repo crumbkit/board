@@ -346,6 +346,16 @@ if [ -n "$to" ] && [ -f "$config" ]; then
   remotes=$(plain remote)
   : > "$text" || exit 1
   : > "$text.known"
+  # Each line the hook adds to $text gets a line in $text.where that says
+  # where it came from, so that a refusal can name the place of each match
+  # without quoting it: `F<tab><commit><tab><line><tab><file key><tab><path>`
+  # for a line a commit adds to a file, `P<tab><commit>` for a line that
+  # names a file's path, and `K<tab><place>` for every other line, such as
+  # `the message of commit <commit>`. $work/heads holds, as
+  # `<file key><tab><line>`, the lines that name each file's path, where a
+  # file key is `<commit>:<n>` for the commit's nth file.
+  : > "$text.where" || exit 1
+  : > "$work/heads" || exit 1
   for name in $remotes; do
     urls=$(plain remote get-url --all "$name" && plain remote get-url --push --all "$name") || continue
     target=1
@@ -413,6 +423,14 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       exit 1
     fi
     printf 'branch: %s\n' "${remote_ref#refs/heads/}" >> "$text"
+    # A ref's name can hold the matched text, so its place names only its
+    # kind and what it points at.
+    case $remote_ref in
+      refs/heads/*) ref_kind=branch ;;
+      refs/tags/*) ref_kind=tag ;;
+      *) ref_kind=ref ;;
+    esac
+    printf 'K\tthe %s name pushed at %s\n' "$ref_kind" "$local_sha" >> "$text.where"
     # A tag may point at another tag, and the push sends every tag in the
     # chain, so each is read, up to a depth past which the push is refused.
     # A tag's own `tagger ` line is printed as it is, its other header
@@ -427,11 +445,15 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         exit 1
       fi
       read_into "$text.tag" cat-file tag "$object" || exit 1
-      LC_ALL=C awk '
-        body { print "message: " $0; next }
+      LC_ALL=C awk -v tag="$object" -v where="$text.where" '
+        function out(line, place) {
+          print line
+          print "K\t" place " of tag " tag >> where
+        }
+        body { out("message: " $0, "the message"); next }
         $0 == "" { body = 1; next }
-        /^tagger / { print; next }
-        { print "header: " $0 }
+        /^tagger / { out($0, "the tagger line"); next }
+        { out("header: " $0, "a header line") }
       ' < "$text.tag" >> "$text" || exit 1
       object=$(LC_ALL=C sed -n '1s/^object //p' "$text.tag")
     done
@@ -487,10 +509,24 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # its header says, since a header can name an encoding that turns
     # plain text into other text. --no-mailmap reads each name as the
     # commit holds it. In the first read, %w(0,4,4) puts four spaces before
-    # each message line without rewrapping it, and sed turns them into
-    # `message: `, so that no message line can pass for an identity line.
-    read_into "$text.log" log --no-color --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 --format='email: %ae%nemail: %ce%nname: %an%nname: %cn%n%w(0,4,4)%B' "$@" < "$input" || exit 1
-    LC_ALL=C sed 's/^    /message: /' < "$text.log" >> "$text" || exit 1
+    # each message line, empty ones included, without rewrapping it, and
+    # awk turns them into `message: `, so that no message line can pass
+    # for an identity line. Each commit starts with a `commit <name>` line,
+    # which only says which commit the lines after it belong to and is not
+    # checked: every other line starts with `email: `, `name: ` or four
+    # spaces.
+    read_into "$text.log" log --no-color --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 --format='commit %H%nemail: %ae%nemail: %ce%nname: %an%nname: %cn%n%w(0,4,4)%B' "$@" < "$input" || exit 1
+    LC_ALL=C awk -v where="$text.where" '
+      /^commit [0-9a-f]+$/ && (length($0) == 47 || length($0) == 71) { commit = substr($0, 8); next }
+      /^    / { $0 = "message: " substr($0, 5) }
+      {
+        print
+        place = "the message"
+        if (/^email: /) place = "an author or committer address"
+        else if (/^name: /) place = "an author or committer name"
+        print "K\t" place " of commit " commit >> where
+      }
+    ' < "$text.log" >> "$text" || exit 1
     read_into "$text.raw" log --no-color --no-notes --no-show-signature --no-mailmap --no-decorate --no-abbrev-commit --encoding=none --pretty=raw "$@" < "$input" || exit 1
     # Pattern files read a person's name and address only on `email: `,
     # `name: ` and `tagger ` lines, so the raw read is rewritten into those
@@ -529,7 +565,11 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # other line is still printed. A hand-made header can carry a word made
     # only of letters and digits on such a line; the hook guards against
     # mistakes, and a real signature holds no readable word by accident.
-    LC_ALL=C awk -v commits="$commits" '
+    LC_ALL=C awk -v commits="$commits" -v where="$text.where" '
+      function out(line, place) {
+        print line
+        print "K\t" place " of commit " commit >> where
+      }
       function stop(code) {
         stopped = code
         exit code
@@ -550,8 +590,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         if (lt == 0 || gt < lt) stop(3)
         name = substr(rest, 1, lt - 1)
         sub(/ +$/, "", name)
-        print "email: " substr(rest, lt + 1, gt - lt - 1)
-        print "name: " name
+        out("email: " substr(rest, lt + 1, gt - lt - 1), "an author or committer address")
+        out("name: " name, "an author or committer name")
       }
       # Prints the held lines of a mergetag, kept[1] to kept[held], each
       # without the space git puts before it: the tagger line of the tag
@@ -569,8 +609,8 @@ if [ -n "$to" ] && [ -f "$config" ]; then
             if (kept[i] ~ /^[A-Za-z0-9+\/=]+$/) continue
           }
           if (kept[i] == "") tag = 0
-          if (tag && kept[i] ~ /^tagger /) print kept[i]
-          else print "header:  " kept[i]
+          if (tag && kept[i] ~ /^tagger /) out(kept[i], "the tagger line of a mergetag")
+          else out("header:  " kept[i], "a mergetag header line")
         }
         merging = 0
         held = 0
@@ -578,21 +618,22 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       /^commit [0-9a-f]+$/ && (length($0) == 47 || length($0) == 71) {
         if (merging) merged()
         if (++count > commits) stop(4)
+        commit = substr($0, 8)
         seen = 1; head = 1; armor = 0; next
       }
       !seen { stop(3) }
       merging && !/^ / { merged() }
       !head {
-        if ($0 == "") { print; next }
-        if (/^    /) { print "message: " substr($0, 5); next }
+        if ($0 == "") { out($0, "the message"); next }
+        if (/^    /) { out("message: " substr($0, 5), "the message"); next }
         stop(3)
       }
       $0 == "" { head = 0; next }
       /^(author|committer) / { armor = 0; ident($0); next }
-      /^mergetag( |$)/ { merging = 1; armor = 0; print "header: " $0; next }
+      /^mergetag( |$)/ { merging = 1; armor = 0; out("header: " $0, "a mergetag header line"); next }
       /^gpgsig(-sha256)? / {
         armor = marker(substr($0, index($0, " ") + 1), "BEGIN")
-        if (!armor) print "header: " $0
+        if (!armor) out("header: " $0, "a header line")
         next
       }
       /^ / {
@@ -602,10 +643,10 @@ if [ -n "$to" ] && [ -f "$config" ]; then
           if (marker(line, "END")) { armor = 0; next }
           if (line ~ /^[A-Za-z0-9+\/=]+$/) next
         }
-        print "header: " $0
+        out("header: " $0, "a header line")
         next
       }
-      /^[^ ]+( |$)/ { armor = 0; print "header: " $0; next }
+      /^[^ ]+( |$)/ { armor = 0; out("header: " $0, "a header line"); next }
       END {
         if (stopped) exit stopped
         if (merging) merged()
@@ -634,7 +675,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     # --ignore-submodules=none shows every submodule change, which a
     # submodule.<name>.ignore setting would otherwise hide, since that
     # setting wins over diff.ignoreSubmodules.
-    read_into "$text.diff" log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format= --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" || exit 1
+    read_into "$text.diff" log --no-notes --no-show-signature --no-mailmap --encoding=UTF-8 -p --cc --root --text --no-renames --format=%H --no-color --no-ext-diff --no-textconv --ignore-submodules=none "$@" < "$input" || exit 1
     # The hook decides which files are binary from their own bytes, not
     # from git's attributes. The added lines of a file such as an image are
     # random bytes, which a text pattern can match by chance, so a file
@@ -685,7 +726,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     LC_ALL=C tr '\000-\010\016-\032\034-\037\177' c < "$text.marks" > "$text.controls" || unsorted
     # shellcheck disable=SC2020 # Each [<byte>*<n>] is n copies of the byte.
     LC_ALL=C tr '\200-\277\300\301\302-\337\340-\357\360-\364\365-\377' '[t*64][b*2][2*30][3*16][4*5][b*11]' < "$text.controls" > "$text.kinds" || unsorted
-    LC_ALL=C awk '
+    LC_ALL=C awk -v where="$text.where" -v heads="$work/heads" '
       FNR == 1 { pass++; file = 0; hunks = 0 }
       pass == 1 {
         lines = FNR
@@ -705,22 +746,201 @@ if [ -n "$to" ] && [ -f "$config" ]; then
         }
         next
       }
+      # The place of the line: the commit, from the `%H` line git prints
+      # before the diff of each commit, which no line of a diff can be,
+      # since every line of a hunk starts with a column per parent; the
+      # file, from its `diff --git` or `diff --cc` header and its `+++ `
+      # line; and the line in the new file, counted from the new start in
+      # the `@@` header of the hunk, over each line with no `-` in its
+      # columns, past any `\ ` line.
+      {
+        place = ""
+        if (/^[0-9a-f]+$/ && (length($0) == 40 || length($0) == 64)) {
+          commit = $0; n = 0; columns = 0; next
+        }
+        if (/^diff --(git|cc) /) {
+          n++; key = commit ":" n; path = ""; columns = 0
+          print key "\t" $0 >> heads
+          place = "P\t" commit
+        } else if (columns == 0 && /^[+][+][+] /) {
+          path = substr($0, 5)
+          sub(/\t$/, "", path)
+          if (path ~ /^b\//) path = substr(path, 3)
+          else if (path ~ /^"b\//) path = "\"" substr(path, 4)
+          print key "\t" $0 >> heads
+          place = "P\t" commit
+        } else if (/^@@/) {
+          match($0, /^@+/)
+          columns = RLENGTH - 1
+          count = split($0, field, " ")
+          for (i = 2; i <= count; i++) {
+            if (field[i] ~ /^[+][0-9]/) { split(substr(field[i], 2), start, ","); next_line = start[1] + 0; break }
+          }
+        } else if (columns > 0 && !/^\\/ && index(substr($0, 1, columns), "-") == 0) {
+          place = "F\t" commit "\t" next_line "\t" key "\t" path
+          next_line++
+        }
+      }
       added && controls_at[FNR] && controls[file] > 16 && controls[file] * 32 > size[file] && invalid[file] * 8 > size[file] { next }
-      /^([ +]*[+]|diff --git |diff --cc )/ { print }
+      /^([ +]*[+]|diff --git |diff --cc )/ {
+        print
+        print (place == "" ? "K\ta line of the diff of commit " commit : place) >> where
+      }
       END { if (NR > 0 && (pass != 3 || NR != 3 * lines)) exit 2 }
     ' "$text.kinds" "$text.diff" "$text.diff" >> "$text" || unsorted
   done < "$refs"
   if [ -s "$text" ]; then
     # Each commit is read twice, so most of its lines appear twice. The
     # patterns read one line at a time, so each line goes to the check
-    # only where it first appears, and a match is named once.
-    LC_ALL=C awk '!seen[$0]++' < "$text" > "$text.once" || exit 1
+    # only where it first appears, and a match is named once. The place of
+    # each line kept goes to $text.places, so that line n of $text.once
+    # has its place on line n of $text.places; when the two files the
+    # hook wrote do not have one line for each other, the push is refused.
+    LC_ALL=C awk -v where="$text.where" -v places="$text.places" '
+      { if ((getline place < where) <= 0) exit 3 }
+      !seen[$0]++ { print; print place > places }
+      END { if ((getline place < where) > 0) exit 3 }
+    ' < "$text" > "$text.once" || {
+      echo "pre-push: the hook could not tell where each line it checks comes from, so the push to $to was not checked and is refused" >&2
+      exit 1
+    }
     # shellcheck disable=SC2016 # $to is jq's variable, not the shell's.
-    "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$text.once" |
-      PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal call boundary.check --stdin > /dev/null || {
-        echo "pre-push: the boundary refused the push to $to; nothing was pushed" >&2
+    "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$text.once" > "$work/input.json" || exit 1
+    # The check's answer is one JSON document on stdout. Its stderr is
+    # discarded, and the refusal below quotes no match: a pushed file can
+    # hold text the pusher never read, such as a person's address, and a
+    # refusal that quoted it would copy it to the terminal. Board's
+    # warnings, which name no pushed text, are printed from the answer.
+    PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal --json call boundary.check --stdin < "$work/input.json" > "$work/answer.json" 2> /dev/null
+    checked=$?
+    code=$("$jq_at" -r '.code // empty' < "$work/answer.json" 2> /dev/null)
+    if [ "$checked" -eq 0 ]; then
+      "$jq_at" -r '.data.warnings[]? | "warning: " + .' < "$work/answer.json" >&2 2> /dev/null
+      exit 0
+    fi
+    "$jq_at" -r '.fields.stderr // "" | split("\n")[] | select(startswith("warning: "))' < "$work/answer.json" >&2 2> /dev/null
+    # The pattern file of the boundary at $1, from its record, or nothing.
+    patterns_of() {
+      PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal --json get "$1" < /dev/null 2> /dev/null |
+        "$jq_at" -r '.data[0].record.patterns // empty' 2> /dev/null
+    }
+    case $code in
+      boundary::check::failed) ;;
+      boundary::check::cannot_run)
+        boundary=$("$jq_at" -r '.fields.boundary // empty' < "$work/answer.json")
+        file=$(patterns_of "$boundary")
+        if [ -n "$file" ]; then
+          file="'$(printf '%s' "$file" | sed "s/'/'\\\\''/g")'"
+        else
+          file="<the pattern file $boundary names>"
+        fi
+        echo "pre-push: the check of $boundary could not run (boundary::check::cannot_run), so the push to $to was not checked and is refused. rg's error can quote a pattern, so the hook does not show it; to see it, run rg as Board does, in an empty directory:" >&2
+        echo "pre-push:   (cd \"\$(mktemp -d)\" && rg --no-config --text --file $file - < /dev/null)" >&2
         exit 1
+        ;;
+      boundary::boundary::invalid)
+        echo "pre-push: $("$jq_at" -r '.message' < "$work/answer.json") (boundary::boundary::invalid); the push to $to was not checked and is refused" >&2
+        exit 1
+        ;;
+      *)
+        echo "pre-push: the boundary check exited $checked with code ${code:-none}, so the push to $to was not checked and is refused. To run the check by hand without printing any match, put the pushed text in a file and run, with the file in place of <file>:" >&2
+        echo "pre-push:   jq -Rs '{to: \"$to\", text: .}' < <file> | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'" >&2
+        exit 1
+        ;;
+    esac
+    # A refusal names, for each of the first 20 matches, its boundary,
+    # its place, and the lines of the boundary's pattern file that match
+    # the line it was found on. The text Board checked, as jq gave it,
+    # goes to $work/sent, and the found lines to $work/found, the kth with
+    # `<line in sent><tab><k>` in $work/found.index. Each pattern line is
+    # given to rg on stdin, so no process list shows it, over the found
+    # lines, and only the numbers of the lines it matches are kept, as
+    # `<boundary><tab><pattern line><tab><k>` in $work/hits.
+    total=$("$jq_at" -r '.fields.findings | length' < "$work/answer.json") || exit 1
+    "$jq_at" -r '.fields.findings[:20][] | "\(.boundary)\t\(.line)"' < "$work/answer.json" > "$work/findings" || exit 1
+    "$jq_at" -r '[.fields.findings[].boundary] | unique[]' < "$work/answer.json" > "$work/boundaries" || exit 1
+    "$jq_at" -j '.text' < "$work/input.json" > "$work/sent" || exit 1
+    LC_ALL=C awk -F '\t' -v found="$work/found" -v index_to="$work/found.index" '
+      NR == FNR { wanted[$2] = 1; next }
+      FNR in wanted { k++; print > found; print FNR "\t" k > index_to }
+    ' "$work/findings" "$work/sent" || exit 1
+    : >> "$work/found" && : >> "$work/found.index" && : > "$work/hits" && : > "$work/unread" && : > "$work/files" || exit 1
+    while IFS= read -r boundary; do
+      file=$(patterns_of "$boundary")
+      if [ -z "$file" ] || ! [ -f "$file" ] || ! [ -r "$file" ]; then
+        printf '%s\n' "$boundary" >> "$work/unread"
+        continue
+      fi
+      printf '%s\t%s\n' "$boundary" "$file" >> "$work/files"
+      lines=$(LC_ALL=C awk 'END { print NR }' "$file")
+      number=1
+      while [ "$number" -le "$lines" ]; do
+        LC_ALL=C sed -n "${number}p" "$file" |
+          "$rg_at" --no-config --text --no-filename --color never -n -f - "$work/found" 2> /dev/null |
+          LC_ALL=C sed 's/:.*//' |
+          LC_ALL=C awk -v boundary="$boundary" -v number="$number" '{ print boundary "\t" number "\t" $0 }' >> "$work/hits"
+        number=$((number + 1))
+      done
+    done < "$work/boundaries"
+    # A file's path can hold the matched text too. For each file named by
+    # a match, the lines that name its path are checked with the
+    # pattern file of every boundary with a match; when one matches, or
+    # a pattern file cannot be read, the hook names the line and the
+    # commit and leaves the path out.
+    awk -F '\t' 'NR == FNR { wanted[$2] = 1; next } FNR in wanted && $1 == "F" { print $4 }' "$work/findings" "$text.places" |
+      LC_ALL=C sort -u > "$work/keys" || exit 1
+    : > "$work/named"
+    while IFS= read -r key; do
+      LC_ALL=C awk -F '\t' -v key="$key" '$1 == key { print substr($0, length(key) + 2) }' "$work/heads" > "$work/head"
+      matched=
+      [ -s "$work/unread" ] && matched=1
+      while IFS='	' read -r boundary file; do
+        [ -n "$matched" ] && break
+        if "$rg_at" --no-config --text -q --file "$file" "$work/head" < /dev/null > /dev/null 2>&1; then
+          matched=1
+        fi
+      done < "$work/files"
+      [ -n "$matched" ] && printf '%s\n' "$key" >> "$work/named"
+    done < "$work/keys"
+    echo "pre-push: the boundary refused the push to $to (boundary::check::failed); nothing was pushed. Each of the $total match(es) below names its boundary, where it is and the lines of the boundary's pattern file that match there; the hook quotes none of them:" >&2
+    LC_ALL=C awk -F '\t' -v total="$total" -v findings="$work/findings" -v places="$text.places" \
+      -v index_from="$work/found.index" -v hits="$work/hits" -v named="$work/named" '
+      BEGIN {
+        while ((getline line < places) > 0) place[++count] = line
+        while ((getline line < index_from) > 0) { split(line, pair, "\t"); k[pair[1]] = pair[2] }
+        while ((getline line < hits) > 0) {
+          split(line, hit, "\t")
+          key = hit[1] SUBSEP hit[3]
+          matches[key] = (key in matches) ? matches[key] ", " hit[2] : hit[2]
+        }
+        while ((getline line < named) > 0) path_matched[line] = 1
+        while ((getline line < findings) > 0) {
+          split(line, found, "\t")
+          boundary = found[1]
+          n = found[2]
+          split(place[n], at, "\t")
+          if (at[1] == "F") {
+            rest = place[n]
+            for (i = 1; i <= 4; i++) rest = substr(rest, index(rest, "\t") + 1)
+            if (at[4] in path_matched) where = "line " at[3] " of a file in commit " at[2] ", whose path matches a pattern too"
+            else where = "file " rest " line " at[3] " of commit " at[2]
+          } else if (at[1] == "P") {
+            where = "the path of a file in commit " at[2]
+          } else if (at[1] == "K") {
+            where = substr(place[n], 3)
+          } else {
+            where = "line " n " of the checked text"
+          }
+          key = boundary SUBSEP k[n]
+          if (key in matches) said = (index(matches[key], ",") ? "pattern lines " : "pattern line ") matches[key]
+          else said = "pattern line not found"
+          print "pre-push:   " boundary ": " where "; " said
+        }
+        if (total > 20) print "pre-push:   and " (total - 20) " more"
       }
+    ' >&2
+    echo "pre-push: reword each named line and push again. When a pattern misreads a line, tell the owner the boundary and the pattern line; only the owner edits a pattern file." >&2
+    exit 1
   fi
 fi
 

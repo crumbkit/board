@@ -555,6 +555,23 @@ impl Machine {
     }
 }
 
+/// Asserts that the hook refused `ran` for a match: it exits 1, and its
+/// stderr names `boundary::check::failed` and holds each of `places`,
+/// while neither stdout nor stderr holds any of `quotes`, the matched text.
+#[track_caller]
+fn refused_at(ran: &Ran, places: &[&str], quotes: &[&str]) {
+    assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+    let said = text(&ran.stderr);
+    assert!(said.contains("(boundary::check::failed)"), "{said}");
+    for place in places {
+        assert!(said.contains(place), "{place}: {said}");
+    }
+    for quote in quotes {
+        assert!(!said.contains(quote), "{quote}: {said}");
+        assert!(!text(&ran.stdout).contains(quote), "{quote}: {ran:?}");
+    }
+}
+
 mod hook;
 mod push;
 mod wrapper;
@@ -575,10 +592,8 @@ fn a_pushed_message_that_matches_refuses_and_its_clean_twin_passes() {
     let base = machine.base();
     let head = machine.commit("a.txt", "fine\n", "Fix acme-123's bug", "a@example.com");
     let refused = machine.push(GITHUB, &head, &base);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    let said = text(&refused.stderr);
-    assert!(said.contains("boundary::check::failed"), "{said}");
-    assert!(said.contains("acme-123"), "{said}");
+    let place = format!("/boundaries/octo: the message of commit {head}");
+    refused_at(&refused, &[&place], &["acme-123"]);
     let clean = Machine::new();
     let base = clean.base();
     let head = clean.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
@@ -592,8 +607,8 @@ fn an_added_diff_line_that_matches_refuses_and_a_removed_one_passes() {
     let base = machine.base();
     let head = machine.commit("a.txt", "see acme-456\n", "Add a note", "a@example.com");
     let refused = machine.push(GITHUB, &head, &base);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-456"), "{refused:?}");
+    let place = format!("file a.txt line 1 of commit {head}");
+    refused_at(&refused, &[&place], &["acme-456"]);
     let removed = machine.commit("a.txt", "see nothing\n", "Reword the note", "a@example.com");
     let passed = machine.push(GITHUB, &removed, &head);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
@@ -605,8 +620,8 @@ fn an_author_email_that_matches_refuses_and_a_clean_one_passes() {
     let base = machine.base();
     let head = machine.commit("a.txt", "fine\n", "Add a file", "dev@acme-789.example");
     let refused = machine.push(GITHUB, &head, &base);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-789"), "{refused:?}");
+    let place = format!("an author or committer address of commit {head}");
+    refused_at(&refused, &[&place], &["acme-789"]);
     let clean = Machine::new();
     let base = clean.base();
     let head = clean.commit("a.txt", "fine\n", "Add a file", "dev@example.com");
@@ -674,10 +689,8 @@ fn the_hook_and_the_gh_wrapper_run_the_built_in_check_beside_a_copy_and_show_its
     let base = machine.base();
     let head = machine.commit("a.txt", "fine\n", "Fix acme-123's bug", "a@example.com");
     let refused = machine.push(GITHUB, &head, &base);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    let said = text(&refused.stderr);
-    assert!(said.contains("acme-123") && said.contains(warned), "{said}");
-    assert!(!said.contains("THE COPY RAN"), "{said}");
+    let place = format!("the message of commit {head}");
+    refused_at(&refused, &[&place, warned], &["acme-123", "THE COPY RAN"]);
     let clean = Machine::new();
     with_a_copy(&clean);
     let base = clean.base();
@@ -817,8 +830,8 @@ fn a_github_url_the_hook_cannot_read_refuses_a_push_and_a_url_with_a_user_name_i
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
     let matching = machine.commit("b.txt", "fine\n", "Mention acme-654", "a@example.com");
     let refused = machine.push(user, &matching, &head);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-654"), "{refused:?}");
+    let place = format!("the message of commit {matching}");
+    refused_at(&refused, &[&place], &["acme-654"]);
 }
 
 #[test]
@@ -832,12 +845,9 @@ fn a_new_branch_pushed_to_a_url_sends_only_what_no_remote_branch_has_and_new_tex
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
     let matching = machine.commit("c.txt", "fine\n", "Mention acme-556", "a@example.com");
     let refused = machine.push_as(GITHUB, GITHUB, &matching, ZERO);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    let said = text(&refused.stderr);
-    assert!(
-        said.contains("acme-556") && !said.contains("acme-555"),
-        "{said}"
-    );
+    let place = format!("the message of commit {matching}");
+    refused_at(&refused, &[&place], &["acme-556", "acme-555"]);
+    assert!(!text(&refused.stderr).contains(&known), "{refused:?}");
 }
 
 /// The personal checkout's origin, which no boundary covers.
@@ -1310,8 +1320,8 @@ fn a_push_to_a_url_checks_what_only_another_repositorys_remote_holds_and_skips_t
     machine.git(&["update-ref", "refs/remotes/origin/main", &known]);
     let clean = machine.commit("b.txt", "fine\n", "Fix the bug", "a@example.com");
     let refused = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
-    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("acme-555"), "{refused:?}");
+    let place = format!("the message of commit {known}");
+    refused_at(&refused, &[&place], &["acme-555"]);
     machine.git(&[
         "remote",
         "add",
@@ -1347,7 +1357,8 @@ fn a_line_a_merge_adds_is_checked_and_a_clean_merge_passes() {
             "{added}: {ran:?}"
         );
         if refuses {
-            assert!(text(&ran.stderr).contains("acme-777"), "{ran:?}");
+            let place = format!("file merged.txt line 1 of commit {head}");
+            refused_at(&ran, &[&place], &["acme-777"]);
         }
     }
 }
@@ -1363,3 +1374,225 @@ shaped_twins!(
     a_push_to_a_url_checks_what_only_another_repositorys_remote_holds_and_skips_the_targets_own,
     a_line_a_merge_adds_is_checked_and_a_clean_merge_passes,
 );
+
+/// A pattern file of four lines whose third matches `fake-id-` and five
+/// digits.
+const NUMBERED_PATTERNS: &str = "zorblax\nquux-[0-9]{3}\nfake-id-\\d{5}\nnever-seen\n";
+
+#[test]
+fn a_file_line_that_matches_names_its_file_line_and_pattern_line_and_quotes_none_of_it() {
+    let machine = Machine::new();
+    machine.file("octo.txt", NUMBERED_PATTERNS);
+    let base = machine.base();
+    let listed = "one\ntwo\nthree\nsee fake-id-12345 here\n";
+    let list = machine.commit("notes/list.txt", listed, "Add a list", "a@example.com");
+    let ten = (1..=10)
+        .map(|n| format!("line {n}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    machine.commit("b.txt", &ten, "Add b", "a@example.com");
+    let edited = ten.replace("line 7\n", "line 7 fake-id-67890\n");
+    let edit = machine.commit(
+        "b.txt",
+        &format!("top\n{edited}"),
+        "Edit b",
+        "a@example.com",
+    );
+    let refused = machine.push(GITHUB, &edit, &base);
+    let first =
+        format!("/boundaries/octo: file notes/list.txt line 4 of commit {list}; pattern line 3\n");
+    let second = format!("/boundaries/octo: file b.txt line 8 of commit {edit}; pattern line 3\n");
+    refused_at(&refused, &[&first, &second], &["fake-id-"]);
+
+    let clean = Machine::new();
+    clean.file("octo.txt", NUMBERED_PATTERNS);
+    let base = clean.base();
+    let listed = "one\ntwo\nthree\nsee nothing here\n";
+    let head = clean.commit("notes/list.txt", listed, "Add a list", "a@example.com");
+    let passed = clean.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_match_in_a_message_and_an_author_address_names_each_kind_and_commit_and_quotes_neither() {
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit(
+        "a.txt",
+        "fine\n",
+        "Mention acme-321",
+        "dev@acme-654.example",
+    );
+    let refused = machine.push(GITHUB, &head, &base);
+    let message = format!("/boundaries/octo: the message of commit {head}; pattern line 1\n");
+    let address = format!(
+        "/boundaries/octo: an author or committer address of commit {head}; pattern line 1\n"
+    );
+    refused_at(&refused, &[&message, &address], &["acme-321", "acme-654"]);
+
+    let clean = Machine::new();
+    let base = clean.base();
+    let head = clean.commit("a.txt", "fine\n", "Mention the team", "dev@example.com");
+    let passed = clean.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_match_in_a_path_or_a_branch_name_names_its_kind_and_commit_and_never_the_name() {
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit(
+        "acme-123/notes.txt",
+        "see acme-456\n",
+        "Add notes",
+        "a@example.com",
+    );
+    let refused = machine.push(GITHUB, &head, &base);
+    let path = format!("/boundaries/octo: the path of a file in commit {head}; pattern line 1\n");
+    let line = format!(
+        "/boundaries/octo: line 1 of a file in commit {head}, whose path matches a pattern too; pattern line 1\n"
+    );
+    refused_at(
+        &refused,
+        &[&path, &line],
+        &["acme-123", "acme-456", "notes.txt"],
+    );
+
+    // A new branch sends every commit, so the branch name is checked in a
+    // checkout whose commits are all clean.
+    let branched = Machine::new();
+    let clean = branched.commit("b.txt", "fine\n", "Add b", "a@example.com");
+    let line = format!("refs/heads/acme-999-new {clean} refs/heads/acme-999-new {ZERO}\n");
+    let named = branched.run(PRE_PUSH, &["origin", GITHUB], &line);
+    let place = format!("/boundaries/octo: the branch name pushed at {clean}; pattern line 1\n");
+    refused_at(&named, &[&place], &["acme-999"]);
+    let line = format!("refs/heads/topic {clean} refs/heads/topic {ZERO}\n");
+    let passed = branched.run(PRE_PUSH, &["origin", GITHUB], &line);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+
+    let clean = Machine::new();
+    let base = clean.base();
+    let head = clean.commit(
+        "plain/notes.txt",
+        "see nothing\n",
+        "Add notes",
+        "a@example.com",
+    );
+    let passed = clean.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_refusal_names_the_first_20_matches_and_counts_the_rest() {
+    for (count, more) in [(25, Some("pre-push:   and 5 more\n")), (20, None)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let lines = (100..100 + count)
+            .map(|n| format!("acme-{n}\n"))
+            .collect::<Vec<_>>()
+            .concat();
+        let head = machine.commit("a.txt", &lines, "Add codes", "a@example.com");
+        let refused = machine.push(GITHUB, &head, &base);
+        let total = format!("Each of the {count} match(es)");
+        refused_at(&refused, &[&total], &["acme-1"]);
+        let said = text(&refused.stderr);
+        assert_eq!(
+            said.matches("pre-push:   /boundaries/octo: ").count(),
+            20,
+            "{said}"
+        );
+        assert!(said.contains("file a.txt line 20 of commit"), "{said}");
+        assert!(!said.contains("file a.txt line 21 of commit"), "{said}");
+        assert_eq!(said.contains(" more\n"), more.is_some(), "{said}");
+        if let Some(more) = more {
+            assert!(said.contains(more), "{said}");
+        }
+    }
+    let clean = Machine::new();
+    let base = clean.base();
+    let lines = (100..125)
+        .map(|n| format!("item-{n}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let head = clean.commit("a.txt", &lines, "Add items", "a@example.com");
+    let passed = clean.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_pattern_that_does_not_compile_refuses_as_cannot_run_and_prints_no_pattern() {
+    let machine = Machine::new();
+    let file = machine.file("octo.txt", "acme-\\d{3}\nsecret-word-(\n");
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    let refused = machine.push(GITHUB, &head, &base);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("(boundary::check::cannot_run)"), "{said}");
+    let command = format!("rg --no-config --text --file '{file}' - < /dev/null");
+    assert!(said.contains(&command), "{said}");
+    assert!(!said.contains("secret-word"), "{said}");
+    machine.file("octo.txt", SIMPLE_PATTERNS);
+    let passed = machine.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_check_that_answers_another_code_prints_the_command_that_leaves_out_matches() {
+    let machine = Machine::new();
+    let base = machine.base();
+    let head = machine.commit("a.txt", "fine\n", "Fix the bug", "a@example.com");
+    let config = machine.personal.xdg.workdir().join("board/config.json");
+    let known = std::fs::read_to_string(&config).unwrap();
+    let missing = machine
+        .home
+        .path()
+        .join("no-such-board")
+        .display()
+        .to_string();
+    machine.personal.xdg.write(
+        "board/config.json",
+        Item::File(&json!({"personal": missing}).to_string()),
+    );
+    let refused = machine.push(GITHUB, &head, &base);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(
+        said.contains("the boundary check exited 1 with code board::"),
+        "{said}"
+    );
+    let command = "| board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'";
+    assert!(said.contains(command), "{said}");
+    assert!(
+        !said.contains("board --personal call boundary.check"),
+        "{said}"
+    );
+    machine
+        .personal
+        .xdg
+        .write("board/config.json", Item::File(&known));
+    let passed = machine.push(GITHUB, &head, &base);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_refusal_with_200_pattern_lines_names_the_last_one_in_bounded_time() {
+    let mut patterns = (1..200)
+        .map(|n| format!("never-{n}-[0-9]{{3}}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    patterns.push_str("acme-\\d{3}\n");
+    let machine = Machine::new();
+    machine.file("octo.txt", &patterns);
+    let base = machine.base();
+    let head = machine.commit("a.txt", "see acme-135\n", "Add a note", "a@example.com");
+    let started = std::time::Instant::now();
+    let refused = machine.push(GITHUB, &head, &base);
+    let took = started.elapsed();
+    let place = format!("/boundaries/octo: file a.txt line 1 of commit {head}; pattern line 200\n");
+    refused_at(&refused, &[&place], &["acme-135"]);
+    assert!(took < std::time::Duration::from_secs(60), "{took:?}");
+    let clean = machine.commit("a.txt", "see nothing\n", "Reword the note", "a@example.com");
+    let passed = machine.push(GITHUB, &clean, &head);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
