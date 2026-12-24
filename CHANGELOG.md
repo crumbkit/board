@@ -8,6 +8,12 @@
   stop of a later day writes one run per board and machine with that day's
   counts and summed duration. Recorded days older than 14 days are deleted;
   a day not yet recorded is kept.
+- `journeys tree` skips a run result that has no outcome or no case, such
+  as a result that holds only measures, and no longer fails for the whole
+  app.
+- `journeys tree` gives one node for a steps record that two journeys
+  reach by different routes under one parent, holding both journeys. It
+  used to give two sibling nodes with the same path.
 
 ## 0.4.2 (2026-12-24)
 

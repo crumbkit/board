@@ -504,10 +504,13 @@ def _last_results(app):
         body = row["body"] or {}
         when = body.get("finished") or body.get("started") or ""
         for result in body.get("results", []):
-            held = last.get(result["case"])
+            case = result.get("case") if type(result) == "dict" else None
+            if type(case) != "string" or type(result.get("outcome")) != "string":
+                continue
+            held = last.get(case)
             if held == None or held["finished"] < when:
                 evidence = result.get("evidence") or []
-                last[result["case"]] = {"run": row["path"], "outcome": result["outcome"], "finished": when, "note": result.get("note"), "evidence": evidence[0] if evidence else None}
+                last[case] = {"run": row["path"], "outcome": result["outcome"], "finished": when, "note": result.get("note"), "evidence": evidence[0] if evidence else None}
     return last
 
 def tree(input):
