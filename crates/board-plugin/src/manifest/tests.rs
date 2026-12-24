@@ -479,6 +479,18 @@ fn a_variable_board_sets_is_refused_in_env_and_one_it_does_not_admitted() {
 }
 
 #[test]
+fn board_s_own_usage_log_switch_is_refused_as_a_variable_name_and_another_tool_s_is_admitted() {
+    assert!(matches!(
+        "BOARD_USAGE_LOG".parse::<VariableName>(),
+        Err(VariableNameError::Board { .. })
+    ));
+    assert_eq!(
+        "FOO_USAGE_LOG".parse::<VariableName>().unwrap().as_str(),
+        "FOO_USAGE_LOG"
+    );
+}
+
+#[test]
 fn former_names_are_read_and_default_to_none() {
     let manifest = parse(&set("former_names", json!(["chores"]))).unwrap();
     assert_eq!(

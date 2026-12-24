@@ -746,9 +746,13 @@ fn a_plugins_own_hint_is_its_refusals_hint_and_a_refusal_without_one_has_none() 
 }
 
 #[test]
-fn every_variable_board_passes_a_plugin_is_one_a_capability_s_env_may_not_name() {
+fn every_variable_board_passes_a_plugin_is_one_env_may_not_name_or_a_usage_log_switch() {
     let set = Some(OsString::from("x"));
     let full = Environment {
+        inherited: [("FOO_USAGE_LOG", "off"), ("FOO_TOKEN", "secret")]
+            .into_iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
         path: set.clone(),
         home: set.clone(),
         lang: set.clone(),
@@ -762,12 +766,21 @@ fn every_variable_board_passes_a_plugin_is_one_a_capability_s_env_may_not_name()
         day_start: set,
         ..Environment::default()
     };
-    for (key, _) in environment(&full, &[], 1, &tasks()) {
+    let given = environment(&full, &[], 1, &tasks());
+    for (key, _) in &given {
         assert!(
-            crate::manifest::PASSED.contains(&key),
-            "{key} is passed to every plugin but a capability's env may name it"
+            crate::manifest::PASSED.contains(key) || switch::is_usage_log_switch(key),
+            "{key} is passed to every plugin but is neither Board's own nor a usage-log switch"
         );
     }
+    assert!(
+        given.iter().any(|(key, _)| *key == "FOO_USAGE_LOG"),
+        "{given:?}"
+    );
+    assert!(
+        !given.iter().any(|(key, _)| *key == "FOO_TOKEN"),
+        "{given:?}"
+    );
 }
 
 #[test]
