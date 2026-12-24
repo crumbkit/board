@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod unreadable;
+
 /// The shipped run schema with every property, of a run and of a result,
 /// admitting any value and none required, as a mounted board's own schema
 /// may.
@@ -75,81 +77,6 @@ fn measured(started: &str, fields: &Value) -> String {
     let mut run: Value = serde_json::from_str(&run).unwrap();
     run["measures"]["n"] = json!(1);
     run.to_string()
-}
-
-#[test]
-fn a_run_the_plugin_cannot_read_is_unreadable_and_its_twin_counts() {
-    let result = |fields: Value| json!({"results": [fields]});
-    for (unreadable, twin) in [
-        (
-            json!({"started": "soon"}),
-            json!({"started": "2026-10-01T09:00:00Z"}),
-        ),
-        (
-            json!({"started": 5}),
-            json!({"started": "2026-10-01T09:00:00+02:00"}),
-        ),
-        (
-            json!({"started": "2026-10-01T09:00:00"}),
-            json!({"started": "2026-10-01T09:00Z"}),
-        ),
-        (
-            json!({"started": "2026-10-01T09:00:60Z"}),
-            json!({"started": "2026-10-01T09:00:59Z"}),
-        ),
-        (
-            json!({"finished": "2026-10-01"}),
-            json!({"finished": "2026-10-01T09:05:00Z"}),
-        ),
-        (json!({"finished": 5}), json!({"finished": null})),
-        (json!({"results": null}), json!({"results": []})),
-        (
-            json!({"results": ["a"]}),
-            result(json!({"case": "a", "outcome": "pass"})),
-        ),
-        (
-            result(json!({"outcome": "pass"})),
-            result(json!({"case": "a", "outcome": "pass", "measures": null})),
-        ),
-        (
-            result(json!({"case": "a", "measures": [1]})),
-            result(json!({"case": "a", "measures": {"ms": 1}})),
-        ),
-        (
-            result(json!({"case": "a", "outcome": "pass", "trial": "first"})),
-            result(json!({"case": "a", "outcome": "pass", "trial": 1})),
-        ),
-        (
-            json!({"measures": {"s": [1]}}),
-            json!({"measures": {"s": "fast"}}),
-        ),
-        (
-            json!({"measures": {"s": null}}),
-            json!({"measures": {"s": true}}),
-        ),
-    ] {
-        let runs = [("unreadable", &unreadable), ("twin", &twin)]
-            .map(|(name, fields)| (name.to_owned(), day(1, fields)));
-        let (board, _repository) = loosely_mounted(&runs);
-        let output = latest(&board, LOOSE);
-        assert_eq!(
-            (
-                &output["run"]["path"],
-                &output["unreadable"],
-                &output["not_counted"]
-            ),
-            (&json!(format!("{LOOSE}/runs/twin")), &json!(1), &json!(0)),
-            "{unreadable} {twin}: {output}"
-        );
-        for case in [&[][..], &["--case", "a"]] {
-            let flags: Vec<&str> = ["--measure", "ms"].iter().chain(case).copied().collect();
-            assert_eq!(
-                trend(&board, LOOSE, &flags).1["unreadable"],
-                1,
-                "{unreadable}"
-            );
-        }
-    }
 }
 
 /// A case whose outcome this Board does not know did not pass, so it is

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use super::*;
 
 mod copies;
+mod outer_git;
 mod scan;
 mod tasks;
 
@@ -604,30 +605,6 @@ fn a_board_outside_the_work_tree_its_parent_s_checkout_names_is_refused_as_neste
         boards["team"]["code"], "autosync::board::nested",
         "{boards:?}"
     );
-}
-
-#[test]
-fn a_git_error_or_an_unexpected_exit_while_checking_the_outer_checkout_refuses_the_board_as_nested()
-{
-    for (command, code) in [
-        ("check-ignore", 128),
-        ("check-ignore", 2),
-        ("ls-files", 128),
-        ("ls-files", 1),
-    ] {
-        let nest = Nest::new("inner/\n");
-        nest.failing_git(command, code);
-        nest.commit_inside("a.json");
-        let before = nest.inner_remote.head().unwrap().id;
-        let (ok, boards) = nest.mac.round();
-        assert!(!ok, "{command} {code}");
-        assert_eq!(
-            boards["inner"]["code"], "autosync::board::nested",
-            "{command} {code}: {boards:?}"
-        );
-        assert_eq!(boards["outer"]["outcome"], "synced", "{command} {code}");
-        assert_eq!(nest.inner_remote.head().unwrap().id, before);
-    }
 }
 
 #[test]

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use board_scenario::generated::{Generated, generated, steps};
+use board_scenario::generated::{Generated, Step, generated, steps};
 use proptest::prelude::*;
 
 use super::*;
@@ -189,29 +189,71 @@ fn printed(output: &Output) -> String {
     format!("{}\n{}", output.code, text(&output.stdout))
 }
 
+/// Whether a warm index answers `check` and each view as a cold one does,
+/// before the first of `steps` and after each, over a board generated from
+/// `first`.
+fn warm_answers_as_cold(
+    first: &[Option<usize>],
+    steps: &[Step],
+    committed: bool,
+) -> Result<(), TestCaseError> {
+    let mut generated = Generated::new(CONFIG, first, committed);
+    let cache = tempfile::tempdir().unwrap();
+    let directory = generated.scenario().workdir().to_path_buf();
+    let warm = |arguments: &[&str]| board_cached(&directory, Some(cache.path()), arguments);
+    let cold = |arguments: &[&str]| board_cached(&directory, None, arguments);
+    prop_assert_eq!(answered(&warm), answered(&cold));
+    for step in steps {
+        generated.apply(step);
+        let cold = answered(&cold);
+        // Queries read what the last check kept before this check
+        // decides again, and what this check kept after it.
+        prop_assert_eq!(&viewed(&warm), &cold[1..], "{:?}", step);
+        prop_assert_eq!(&answered(&warm), &cold, "{:?}", step);
+    }
+    Ok(())
+}
+
+// The 32 generated sequences run as four tests of eight, so each stays well
+// under the slow lane's one-minute limit for a test. Each test draws its
+// own sequences.
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(32))]
+    #![proptest_config(ProptestConfig::with_cases(8))]
 
     #[test]
-    fn a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_a_sequence(
+    fn a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_sequences_1_to_8(
         first in generated(),
         steps in steps(),
         committed: bool,
     ) {
-        let mut generated = Generated::new(CONFIG, &first, committed);
-        let cache = tempfile::tempdir().unwrap();
-        let directory = generated.scenario().workdir().to_path_buf();
-        let warm = |arguments: &[&str]| board_cached(&directory, Some(cache.path()), arguments);
-        let cold = |arguments: &[&str]| board_cached(&directory, None, arguments);
-        prop_assert_eq!(answered(&warm), answered(&cold));
-        for step in &steps {
-            generated.apply(step);
-            let cold = answered(&cold);
-            // Queries read what the last check kept before this check
-            // decides again, and what this check kept after it.
-            prop_assert_eq!(&viewed(&warm), &cold[1..], "{:?}", step);
-            prop_assert_eq!(&answered(&warm), &cold, "{:?}", step);
-        }
+        warm_answers_as_cold(&first, &steps, committed)?;
+    }
+
+    #[test]
+    fn a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_sequences_9_to_16(
+        first in generated(),
+        steps in steps(),
+        committed: bool,
+    ) {
+        warm_answers_as_cold(&first, &steps, committed)?;
+    }
+
+    #[test]
+    fn a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_sequences_17_to_24(
+        first in generated(),
+        steps in steps(),
+        committed: bool,
+    ) {
+        warm_answers_as_cold(&first, &steps, committed)?;
+    }
+
+    #[test]
+    fn a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_sequences_25_to_32(
+        first in generated(),
+        steps in steps(),
+        committed: bool,
+    ) {
+        warm_answers_as_cold(&first, &steps, committed)?;
     }
 }
 

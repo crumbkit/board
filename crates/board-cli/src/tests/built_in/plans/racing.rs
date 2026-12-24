@@ -17,6 +17,8 @@ use board_plugin::{CallReport, Manifest, Target};
 
 use super::*;
 
+mod changed;
+
 thread_local! {
     /// What another writer does during a [`Racing`] plugin's call, once.
     static BETWEEN: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
@@ -372,34 +374,6 @@ fn writers(q: &str) -> [(&'static str, Vec<String>); 3] {
         ("plans.sweep", owned(&["--apply", "true"])),
         ("plans.ask", owned(&REPEAT)),
     ]
-}
-
-#[test]
-fn a_question_that_changes_before_a_merge_or_a_withdrawal_is_refused_and_its_unchanged_twin_is_written()
- {
-    for folder in FOLDERS {
-        let q = format!("{folder}/questions/q");
-        for (target, flags) in writers(&q) {
-            let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
-            for changed in [true, false] {
-                let board = holding(&[(&q, ended(&json!({"refs": ["/projects/a.md"]})))]);
-                let edited = ended(&json!({"refs": ["/projects/a.md"], "note": "Changed."}));
-                let between = changed.then(|| putting(&board, &q, edited.clone()));
-                let output = raced(&board, target, &flags, between);
-                let record = stored(&board, &q).unwrap();
-                if changed {
-                    assert_run_again(&output);
-                    assert_eq!(record, edited, "{target} keeps the change");
-                } else if target == "plans.ask" {
-                    assert_eq!(output["data"]["output"]["outcome"], "merged", "{output}");
-                    assert_eq!(record["also_by"], json!([{"session": "local_bb"}]));
-                    assert_eq!(record["refs"], json!(["/projects/a.md", "/projects/b.md"]));
-                } else {
-                    assert_eq!(record["status"], "withdrawn", "{target}: {output}");
-                }
-            }
-        }
-    }
 }
 
 /// The owner's answer to a question in `folder` lands after the call read the
