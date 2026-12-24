@@ -22,9 +22,6 @@
 - Two puts of the same large or binary file at once no longer leave its
   stored attachment corrupt. A killed upload leaves the stored bytes
   complete or absent.
-
-## 0.4.1 (2026-12-24)
-
 - A new plugin, `lead`, ships the `lead` skill, which leads one context (a
   board, a project, a repository or any other record), gives each step of
   its work to whoever acts on it, records choices and questions, and hands
@@ -35,6 +32,9 @@
   with `board::skills::not_board`. To get past it, rename that folder, or
   run `board skills install --force`, which moves it to
   `<dir>/.board-backups/lead-<time>` and installs Board's copy.
+
+## 0.4.1 (2026-12-24)
+
 - README.md and docs/guide/getting-started.md say what Board is for,
   install Board with Homebrew on macOS and Linux, and start with one
   decision that `board check` reports when the file it refers to is
