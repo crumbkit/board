@@ -29,30 +29,72 @@ fn read_only(manifest: &board_plugin::Manifest) -> Option<String> {
         .map(|capability| capability.name.as_str().to_owned())
 }
 
-/// Every built-in plugin with starlark code, with a copy that would fail
-/// if it ran: each read-only capability that takes `{}` gives the same
-/// result as without the copy, in both forms of the call, and gains
-/// exactly the one warning: on standard error and in `data.warnings`, or in
-/// a failure's `fields.stderr`. Plugins with no such
-/// capability are named, so a new plugin is not left out silently.
+/// The built-in plugins with starlark code whose copies are tested, in
+/// groups. One test runs each group, so each stays well under the slow
+/// lane's one-minute limit for a test. Keep `tasks`, `workflow` and `plans`,
+/// the slowest, in different groups.
+const GROUPS: [&[&str]; 4] = [
+    &["tasks", "artifacts", "evals"],
+    &["workflow", "autosync", "handoff"],
+    &["plans", "lint", "loops"],
+    &["projects", "prompts"],
+];
+
+/// The built-in plugins with starlark code and no read-only capability that
+/// takes `{}`, so their copies are not tested.
+const UNTESTED: [&str; 5] = ["boundary", "journeys", "review", "rules", "runs"];
+
+/// Every built-in plugin with starlark code is in one group or named
+/// untested, so a new plugin is not left out silently, and exactly the
+/// untested ones have no read-only capability that takes `{}`.
 #[test]
-fn every_built_in_plugin_runs_its_built_in_code_beside_a_copy_and_warns_once() {
-    let mut untested = Vec::new();
+fn every_built_in_plugin_with_starlark_code_is_in_one_copies_group_or_named_untested() {
+    let mut named: Vec<&str> = GROUPS.concat();
+    named.extend(UNTESTED);
+    let mut sorted = named.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(
+        sorted.len(),
+        named.len(),
+        "a plugin is named twice: {named:?}"
+    );
+    let mut with_code = Vec::new();
+    let mut without_capability = Vec::new();
     for plugin in board_plugins::BUILT_IN.0 {
         if plugin.starlark().is_none() {
             continue;
         }
         let manifest = plugin.manifest();
         let name = manifest.name.as_str().to_owned();
-        let Some(capability) = read_only(&manifest) else {
-            untested.push(name);
-            continue;
-        };
-        let fixture = Fixture::enabling(&[&name]);
+        if read_only(&manifest).is_none() {
+            without_capability.push(name.clone());
+        }
+        with_code.push(name);
+    }
+    with_code.sort_unstable();
+    assert_eq!(with_code, sorted);
+    assert_eq!(without_capability, UNTESTED);
+}
+
+/// Each plugin of `names`, with a copy that would fail if it ran: its first
+/// read-only capability that takes `{}` gives the same result as without the
+/// copy, in both forms of the call, and gains exactly the one warning: on
+/// standard error and in `data.warnings`, or in a failure's
+/// `fields.stderr`.
+fn runs_its_built_in_code_beside_a_copy_and_warns_once(names: &[&str]) {
+    for &name in names {
+        let plugin = (board_plugins::BUILT_IN.0.iter())
+            .find(|plugin| plugin.manifest().name.as_str() == name)
+            .unwrap_or_else(|| panic!("Board has no built-in plugin {name}"));
+        let manifest = plugin.manifest();
+        let capability = read_only(&manifest)
+            .unwrap_or_else(|| panic!("{name} has no read-only capability that takes {{}}"));
+        let fixture = Fixture::enabling(&[name]);
         let called = format!("{name}.{capability}");
         for arguments in [
             ["--json", "call", &called].as_slice(),
-            &["--json", &name, &capability],
+            &["--json", name, &capability],
         ] {
             let without = fixture.run(arguments);
             fixture
@@ -65,7 +107,7 @@ fn every_built_in_plugin_runs_its_built_in_code_beside_a_copy_and_warns_once() {
             let with = fixture.run(arguments);
             let shown = format!("{}{}", text(&with.stdout), text(&with.stderr));
             assert!(!shown.contains("THE COPY RAN"), "{arguments:?}: {shown}");
-            let line = warning(&name);
+            let line = warning(name);
             assert!(
                 !shown.contains("board plugin run"),
                 "{arguments:?}: {shown}"
@@ -100,8 +142,24 @@ fn every_built_in_plugin_runs_its_built_in_code_beside_a_copy_and_warns_once() {
             fixture.board.write("plugins", Item::Deleted);
         }
     }
-    assert_eq!(
-        untested,
-        ["boundary", "journeys", "review", "rules", "runs"]
-    );
+}
+
+#[test]
+fn the_tasks_artifacts_and_evals_plugins_run_their_built_in_code_beside_a_copy_and_warn_once() {
+    runs_its_built_in_code_beside_a_copy_and_warns_once(GROUPS[0]);
+}
+
+#[test]
+fn the_workflow_autosync_and_handoff_plugins_run_their_built_in_code_beside_a_copy_and_warn_once() {
+    runs_its_built_in_code_beside_a_copy_and_warns_once(GROUPS[1]);
+}
+
+#[test]
+fn the_plans_lint_and_loops_plugins_run_their_built_in_code_beside_a_copy_and_warn_once() {
+    runs_its_built_in_code_beside_a_copy_and_warns_once(GROUPS[2]);
+}
+
+#[test]
+fn the_projects_and_prompts_plugins_run_their_built_in_code_beside_a_copy_and_warn_once() {
+    runs_its_built_in_code_beside_a_copy_and_warns_once(GROUPS[3]);
 }
