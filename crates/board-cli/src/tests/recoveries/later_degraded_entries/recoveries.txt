@@ -1,0 +1,217 @@
+board check /mount/remote
+  fails with board::mount::remote_unsupported
+  hint
+
+board check /mount/repo
+  fails with board::mount::repo_missing
+  hint
+
+board check /mount/unfollowed
+  fails with board::mount::commit_missing
+  run board mount update /mount/unfollowed
+    fails with board::mount::follow_missing
+    hint
+
+board check /path/x
+  fails with board::path::shadowed
+  hint
+
+board check /path/x
+  fails with board::path::shadowed
+  hint
+
+board check /plugins/broken/plugin
+  fails with board::plugin::bad_manifest
+  hint
+
+board check /record/bad-type
+  fails with board::record::bad_type
+  hint
+
+board check /record/broken
+  fails with board::schema::invalid
+  run board check /.board/types
+    fails with board::schema::invalid
+    hint
+    fails with board::repo::unreadable
+    hint
+
+board check /record/invalid
+  fails with board::record::invalid
+  hint
+
+board check /record/sealed
+  fails with board::repo::unreadable
+  hint
+
+board check /record/unknown
+  fails with board::record::unknown_type
+  hint
+
+board check /ref/dangling
+  fails with board::ref::dangling
+  run board refs /ref/dangling
+    exits 0
+
+board check /ref/malformed
+  fails with board::ref::malformed
+  hint
+
+board check /ref/through
+  fails with board::ref::through_mount
+  hint
+
+board check /ref/unreadable
+  fails with board::ref::unreadable
+  run board check /mount/commit
+    fails with board::mount::commit_missing
+    run board mount update /mount/commit
+      exits 0
+
+board check /ref/wrong
+  fails with board::ref::wrong_type
+  hint
+
+board check /repo/nested
+  fails with board::repo::submodule
+  hint
+
+board check /repos/a
+  fails with board::repo::duplicate_remote
+  hint
+
+board check /repos/again
+  fails with board::repo::duplicate_remote
+  hint
+
+board check /repositories/example-org/d
+  fails with board::repo::invalid
+  hint
+
+board check /repositories/example-org/elsewhere
+  fails with board::repo::path_mismatch
+  hint
+
+board check /symlink/dangling
+  fails with board::symlink::dangling
+  hint
+
+board check /symlink/loop
+  fails with board::symlink::loop
+  hint
+
+board check /symlink/outside
+  fails with board::symlink::outside
+  hint
+
+board check /symlinked
+  fails with board::json::parse
+  hint
+
+board get /mount/remote
+  fails with board::mount::remote_unsupported
+  hint
+
+board ls /mount/remote
+  fails with board::mount::remote_unsupported
+  hint
+
+board refs /mount/remote
+  fails with board::mount::remote_unsupported
+  hint
+
+board ls /mount/repo
+  fails with board::mount::repo_missing
+  hint
+
+board refs /mount/repo
+  fails with board::mount::repo_missing
+  hint
+
+board ls /mount/unfollowed
+  fails with board::mount::commit_missing
+  run board mount update /mount/unfollowed
+    fails with board::mount::follow_missing
+    hint
+
+board refs /mount/unfollowed
+  fails with board::mount::commit_missing
+  run board mount update /mount/unfollowed
+    fails with board::mount::follow_missing
+    hint
+
+board get /path/x
+  fails with board::path::shadowed
+  hint
+
+board ls /path/x
+  fails with board::path::shadowed
+  hint
+
+board refs /path/x
+  fails with board::path::shadowed
+  hint
+
+board get /path/x
+  fails with board::path::shadowed
+  hint
+
+board ls /path/x
+  fails with board::path::shadowed
+  hint
+
+board refs /path/x
+  fails with board::path::shadowed
+  hint
+
+board get /repo/nested
+  fails with board::repo::submodule
+  hint
+
+board ls /repo/nested
+  fails with board::repo::submodule
+  hint
+
+board refs /repo/nested
+  fails with board::repo::submodule
+  hint
+
+board get /symlink/dangling
+  fails with board::symlink::dangling
+  hint
+
+board ls /symlink/dangling
+  fails with board::symlink::dangling
+  hint
+
+board refs /symlink/dangling
+  fails with board::symlink::dangling
+  hint
+
+board get /symlink/loop
+  fails with board::symlink::loop
+  hint
+
+board ls /symlink/loop
+  fails with board::symlink::loop
+  hint
+
+board refs /symlink/loop
+  fails with board::symlink::loop
+  hint
+
+board get /symlink/outside
+  fails with board::symlink::outside
+  hint
+
+board ls /symlink/outside
+  fails with board::symlink::outside
+  hint
+
+board refs /symlink/outside
+  fails with board::symlink::outside
+  hint
+
+codes that no start provokes:
+
+codes whose recoveries the check did not follow, because no declared code spells them: 0

@@ -1,0 +1,219 @@
+board check /.board/types/lr/broken/v1.schema
+  fails with board::schema::invalid
+  hint
+
+board check /.board/types/lr/sealed/v1.schema
+  fails with board::repo::unreadable
+  hint
+
+board check /config/stray
+  fails with board::config::invalid
+  hint
+
+board check /cycle/a
+  fails with board::resolve::cycle
+  hint
+
+board check /cycle/b
+  fails with board::resolve::cycle
+  hint
+
+board check /frontmatter/parse.md
+  fails with board::frontmatter::parse
+  hint
+
+board check /frontmatter/unsupported.md
+  fails with board::frontmatter::unsupported
+  hint
+
+board check /hops/h0
+  fails with board::resolve::too_many_hops
+  hint
+
+board check /json/conflict
+  fails with board::json::merge_conflict
+  run board check /json/conflict
+    not run, because the chain ran it already
+
+board check /json/duplicate
+  fails with board::json::duplicate_key
+  hint
+
+board check /json/latin1
+  fails with board::json::not_utf8
+  hint
+
+board check /json/lossy
+  fails with board::json::lossy_number
+  hint
+
+board check /json/parse
+  fails with board::json::parse
+  hint
+
+board check /link/broken
+  fails with board::ref::dangling
+  run board ls /link
+    exits 0
+
+board check /links/gone
+  fails with board::ref::dangling
+  run board ls /links
+    exits 0
+
+board check /mount/commit
+  fails with board::mount::commit_missing
+  run board mount update /mount/commit
+    exits 0
+
+board check /mount/escape
+  fails with board::mount::invalid
+  hint
+
+board check /mount/invalid
+  fails with board::mount::invalid
+  hint
+
+board check /mount/m/A
+  fails with board::path::case_collision
+  hint
+
+board check /mount/m/a
+  fails with board::path::case_collision
+  hint
+
+board check /mount/m/again
+  fails with board::mount::cycle
+  hint
+
+board check /mount/m/gone
+  fails with board::repo::unreadable
+  hint
+
+board get /.board/types/lr/sealed/v1.schema
+  fails with board::repo::unreadable
+  hint
+
+board ls /.board/types/lr/sealed/v1.schema
+  fails with board::repo::unreadable
+  hint
+
+board refs /.board/types/lr/sealed/v1.schema
+  fails with board::repo::unreadable
+  hint
+
+board get /cycle/a
+  fails with board::resolve::cycle
+  hint
+
+board ls /cycle/a
+  fails with board::resolve::cycle
+  hint
+
+board refs /cycle/a
+  fails with board::resolve::cycle
+  hint
+
+board get /cycle/b
+  fails with board::resolve::cycle
+  hint
+
+board ls /cycle/b
+  fails with board::resolve::cycle
+  hint
+
+board refs /cycle/b
+  fails with board::resolve::cycle
+  hint
+
+board get /hops/h0
+  fails with board::resolve::too_many_hops
+  hint
+
+board ls /hops/h0
+  fails with board::resolve::too_many_hops
+  hint
+
+board refs /hops/h0
+  fails with board::resolve::too_many_hops
+  hint
+
+board get /link/broken
+  fails with board::ref::dangling
+  run board ls /link
+    exits 0
+
+board ls /link/broken
+  fails with board::ref::dangling
+  run board ls /link
+    exits 0
+
+board refs /link/broken
+  fails with board::ref::dangling
+  run board ls /link
+    exits 0
+
+board get /links/gone
+  fails with board::ref::dangling
+  run board ls /links
+    exits 0
+
+board ls /links/gone
+  fails with board::ref::dangling
+  run board ls /links
+    exits 0
+
+board refs /links/gone
+  fails with board::ref::dangling
+  run board ls /links
+    exits 0
+
+board ls /mount/commit
+  fails with board::mount::commit_missing
+  run board mount update /mount/commit
+    exits 0
+
+board refs /mount/commit
+  fails with board::mount::commit_missing
+  run board mount update /mount/commit
+    exits 0
+
+board get /mount/escape
+  fails with board::mount::invalid
+  hint
+
+board ls /mount/escape
+  fails with board::mount::invalid
+  hint
+
+board refs /mount/escape
+  fails with board::mount::invalid
+  hint
+
+board get /mount/invalid
+  fails with board::mount::invalid
+  hint
+
+board ls /mount/invalid
+  fails with board::mount::invalid
+  hint
+
+board refs /mount/invalid
+  fails with board::mount::invalid
+  hint
+
+board get /mount/m/gone
+  fails with board::repo::unreadable
+  hint
+
+board ls /mount/m/gone
+  fails with board::repo::unreadable
+  hint
+
+board refs /mount/m/gone
+  fails with board::repo::unreadable
+  hint
+
+codes that no start provokes:
+
+codes whose recoveries the check did not follow, because no declared code spells them: 0

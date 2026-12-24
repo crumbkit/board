@@ -1,7 +1,9 @@
 //! Every error leads somewhere (STANDARDS.md 25). crumbkit-test's recovery
-//! check runs the built `board` from about 150 failing command lines and
+//! check runs the built `board` from about 210 failing command lines and
 //! follows each command a hint names, up to three hops; its twin check runs
-//! each refusal beside a line one word apart that succeeds.
+//! each refusal beside a line one word apart that succeeds. The starts come
+//! in groups, and each check runs one test for each part of them
+//! (`parts.rs`), so that no test runs them all.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,8 +20,11 @@ use super::help::{binary, build};
 use super::plugins::{RESULT, TASKS, answering, lacking_a_schema, shipping};
 use super::*;
 
+mod hints;
 mod outcomes;
+mod parts;
 mod starlark;
+mod twins;
 
 /// Board's failures as crumbkit reads them: each error document, refused
 /// answer and entry with a code, with its string fields, and with its steps:
@@ -173,6 +178,9 @@ struct Starts {
     failing: Vec<Failing<'static>>,
     pairs: Vec<Twin<'static>>,
     untwinned: Vec<Allow>,
+    /// The codes that `pairs` refuse, and those that `untwinned` excuse.
+    paired: BTreeSet<&'static str>,
+    excused: BTreeSet<&'static str>,
     kept: Vec<Box<dyn std::any::Any>>,
     shared: Vec<PathBuf>,
 }
@@ -197,6 +205,7 @@ impl Starts {
         if self.twins {
             let refused = place.line(crumbkit_code(code), words(line));
             self.pairs.push(refused.twin(words(admitted)));
+            self.paired.insert(code.as_str());
         }
     }
 
@@ -206,6 +215,7 @@ impl Starts {
         if self.twins {
             let refused = place.line(crumbkit_code(code), words(line));
             self.pairs.push(refused.variable_twin(name));
+            self.paired.insert(code.as_str());
         }
     }
 
@@ -215,6 +225,7 @@ impl Starts {
         if self.twins {
             let refused = place.line(crumbkit_code(code), words(line));
             self.untwinned.push(refused.untwinned(reason));
+            self.excused.insert(code.as_str());
         }
     }
 
@@ -284,62 +295,105 @@ fn snapshot(boards: &[PathBuf]) -> BTreeMap<PathBuf, Vec<u8>> {
     files
 }
 
-/// Errors on the seed board: `check`, `get`, `ls` and `refs` of each of its
-/// degraded entries, missing paths, bad queries and usage, and refused puts,
-/// on one shared board, except those whose hints lead to a command that
-/// changes the board, which each have their own. The shared board's runs
-/// start with its index in their cache.
-fn on_the_seed(starts: &mut Starts) {
-    let board = starts.seed_board();
-    let dir = board.workdir().to_path_buf();
-    let xdg = Scenario::new();
-    let cache = xdg.workdir().join("xdg/cache");
-    let fixture = starts.share(board).xdg(xdg.workdir().join("xdg"));
-    starts.kept.push(Box::new(xdg));
-    degraded(starts, &fixture, &dir, &cache);
-    refusals(starts, &fixture);
-    refused_puts(starts, &fixture);
-    writing(starts, &fixture);
+/// The seed board, shared by the starts of one group, whose runs start with
+/// its index in their cache, and the path and code of each degraded entry
+/// that `check` reports on it. A start whose hints lead to a command that
+/// changes the board has a seed of its own.
+struct Seeded {
+    fixture: RuntimePlace,
+    dir: PathBuf,
+    cache: PathBuf,
+    entries: Vec<(String, String)>,
+}
+
+impl Seeded {
+    fn new(starts: &mut Starts) -> Self {
+        let board = starts.seed_board();
+        let dir = board.workdir().to_path_buf();
+        let xdg = Scenario::new();
+        let cache = xdg.workdir().join("xdg/cache");
+        let fixture = starts.share(board).xdg(xdg.workdir().join("xdg"));
+        starts.kept.push(Box::new(xdg));
+        let check = ["check", "--json", "--healthy", "--all"];
+        let report = json(&board_cached(&dir, Some(&cache), &check));
+        let entries = report["data"].as_array().unwrap().iter();
+        let entries = entries.filter_map(|entry| {
+            let (path, code) = (entry["logical"].as_str()?, entry["code"].as_str()?);
+            Some((path.to_owned(), code.to_owned()))
+        });
+        let entries = entries.collect();
+        Self {
+            fixture,
+            dir,
+            cache,
+            entries,
+        }
+    }
+
+    /// Where a start on the degraded entry `path` runs. Following the hints
+    /// for those of `OWN_BOARD` runs `mount update` or `rm`, so each of
+    /// their starts has a board of its own. A reference into
+    /// `/mount/commit` cannot be read, and its hint leads there.
+    fn place(&self, starts: &mut Starts, path: &str) -> RuntimePlace {
+        if OWN_BOARD.contains(&path) && !starts.twins {
+            starts.seed()
+        } else {
+            self.fixture.clone()
+        }
+    }
 }
 
 /// Degraded entries whose hints lead to a command that writes: `mount
 /// update` for the first two, and `rm` for the ids two paths hold.
 const OWN_BOARD: [&str; 4] = ["/mount/commit", "/ref/unreadable", "/id/one", "/id/two"];
 
-/// `check`, `get`, `ls` and `refs` of each degraded entry of the seed, read
-/// in `dir`, read through the index in `cache`.
-fn degraded(starts: &mut Starts, fixture: &RuntimePlace, dir: &Path, cache: &Path) {
-    let run = |words: &[&str]| board_cached(dir, Some(cache), words);
-    let report = json(&run(&["check", "--json", "--healthy", "--all"]));
-    // A twin for each code: one entry's twin shows what any other's would.
+/// The path from which a degraded entry is a later one, so that its
+/// starts are in the later groups.
+const LATER_ENTRIES: &str = "/mount/remote";
+
+/// Whether the degraded entry `path` is in the later groups, or in the
+/// earlier ones when `later` is false.
+fn in_half(path: &str, later: bool) -> bool {
+    (path >= LATER_ENTRIES) == later
+}
+
+/// `check` of each earlier degraded entry of the seed, or of each later one,
+/// with a twin for each code at its first entry in `check`'s report: one
+/// entry's twin shows what any other's would.
+fn degraded_checks(starts: &mut Starts, later: bool) {
+    let seed = Seeded::new(starts);
     let mut twinned = BTreeSet::new();
-    for entry in report["data"].as_array().unwrap() {
-        let (Some(path), Some(code)) = (entry["logical"].as_str(), entry["code"].as_str()) else {
+    for (path, code) in &seed.entries {
+        let first = twinned.insert(code);
+        if !in_half(path, later) {
             continue;
-        };
-        // Following the hints for these runs `mount update`, so each start
-        // has a board of its own. A reference into `/mount/commit` cannot be
-        // read, and its hint leads there.
-        let place = |starts: &mut Starts| {
-            if OWN_BOARD.contains(&path) && !starts.twins {
-                starts.seed()
-            } else {
-                fixture.clone()
-            }
-        };
-        let own = place(starts);
+        }
+        let own = seed.place(starts, path);
         let line = format!("check {path}");
         starts.add(&own, code_named(code), &line);
-        if twinned.insert(code) {
+        if first {
             starts.pair(&own, code_named(code), &line, "check /projects/p");
         }
+    }
+}
+
+/// `get`, `ls` and `refs` of each earlier degraded entry of the seed, or of
+/// each later one, that fails, read through the index in the seed's cache.
+/// They have no twins.
+fn degraded_reads(starts: &mut Starts, later: bool) {
+    if starts.twins {
+        return;
+    }
+    let seed = Seeded::new(starts);
+    let run = |words: &[&str]| board_cached(&seed.dir, Some(&seed.cache), words);
+    let entries = seed.entries.iter();
+    for (path, _) in entries.filter(|(path, _)| in_half(path, later)) {
         // `get`, `ls` and `refs` of a degraded entry may succeed.
-        let commands = if starts.twins { 0 } else { 3 };
-        for command in &["get", "ls", "refs"][..commands] {
-            let output = run(&[command, path, "--json"]);
+        for command in ["get", "ls", "refs"] {
+            let output = run(&[command, path.as_str(), "--json"]);
             let failures = BoardReader::default().read(&text(&output.stdout), "");
             if let (true, Some(failure)) = (output.code != 0, failures.first()) {
-                let own = place(starts);
+                let own = seed.place(starts, path);
                 starts.add(
                     &own,
                     code_named(failure.code()),
@@ -348,6 +402,12 @@ fn degraded(starts: &mut Starts, fixture: &RuntimePlace, dir: &Path, cache: &Pat
             }
         }
     }
+}
+
+/// Runs `add` with a seed board of its own, which its starts share.
+fn on_a_seed(starts: &mut Starts, add: fn(&mut Starts, &RuntimePlace)) {
+    let seed = Seeded::new(starts);
+    add(starts, &seed.fixture);
 }
 
 /// Missing paths, bad queries and usage on the seed.
@@ -1102,29 +1162,6 @@ fn installing_skills(starts: &mut Starts) {
     }
 }
 
-/// Every start, or every twin, whose code `ENV` provokes.
-fn starts(twins: bool) -> Starts {
-    let mut starts = Starts::new(twins);
-    on_the_seed(&mut starts);
-    unopened(&mut starts);
-    calling_plugins(&mut starts);
-    installed_again(&mut starts);
-    aliasing(&mut starts);
-    enabling_plugins(&mut starts);
-    apart(&mut starts);
-    through_mounts(&mut starts);
-    at_commits(&mut starts);
-    known_boards(&mut starts);
-    uris(&mut starts);
-    syncing(&mut starts);
-    installing_skills(&mut starts);
-    adding_repositories(&mut starts);
-    foreign_refs(&mut starts);
-    board_ids(&mut starts);
-    starlark::starlark_plugins(&mut starts);
-    starts
-}
-
 /// `repo add` of a local path, of a name too long for a record's path, and
 /// from a clone with no origin, each beside a twin one word apart that
 /// writes the record.
@@ -1310,18 +1347,19 @@ const GOLDENS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/recoveries
 /// The environment of every run.
 const ENV: &[(&str, &str)] = &[("PATH", "/usr/bin:/bin")];
 
-const ALLOW: &[Allow] = &[
-    Allow::new(
-        Rule::SameCode,
-        "check",
-        "check reports what is still degraded (STANDARDS.md 25): a hint sends a reader to check for the detail, and check repeats the code beside the hint that names the file to fix",
-    ),
-    Allow::new(
-        Rule::NextStep,
-        "plugin list",
-        "plugin list reports each plugin's problem as its status, beside the message or the schema path that says what is wrong, and gives a listing's entries no hint",
-    ),
-];
+/// `check` may fail with the code it was sent to report.
+const SAME_CODE_CHECK: Allow = Allow::new(
+    Rule::SameCode,
+    "check",
+    "check reports what is still degraded (STANDARDS.md 25): a hint sends a reader to check for the detail, and check repeats the code beside the hint that names the file to fix",
+);
+
+/// `plugin list` may give a problem no next step.
+const NEXT_STEP_PLUGIN_LIST: Allow = Allow::new(
+    Rule::NextStep,
+    "plugin list",
+    "plugin list reports each plugin's problem as its status, beside the message or the schema path that says what is wrong, and gives a listing's entries no hint",
+);
 
 /// Why each code without a twin has none.
 const ALIAS_CONFLICT: &str = "an alias is no command of Board's own tree, so the refused line runs no command and a twin one word apart runs none either; an_alias_two_enabled_plugins_share_is_refused_and_one_alone_runs in board-cli/src/tests/aliases.rs pairs the code with the same line on a board enabling one of the two";
@@ -1340,89 +1378,4 @@ fn declared() -> (Vec<crumbkit::Code<'static>>, Vec<Unprovoked<'static>>) {
     let unprovoked = unprovoked.map(|(code, reason)| Unprovoked::new(crumbkit_code(*code), reason));
     let codes = Code::ALL.into_iter().map(crumbkit_code).collect();
     (codes, unprovoked.collect())
-}
-
-/// Follows the hints from `starts`, which must provoke each declared code
-/// that a test can, pins the chains in `GOLDENS`, and returns each `board
-/// check` a hint says to run after a fix.
-fn recover(starts: &[Failing<'_>]) -> BTreeSet<String> {
-    let (binary, reader) = (binary(), BoardReader::default());
-    let examples = Examples::new(&binary, "")
-        .env(ENV)
-        .allow(ALLOW)
-        .failure_reader(&reader);
-    let (codes, unprovoked) = declared();
-
-    let recoveries = Recoveries::new(examples, &codes)
-        .starts(starts)
-        .unprovoked(&unprovoked);
-    Suite::new(build)
-        .goldens(GOLDENS)
-        .recoveries(recoveries)
-        .run(Check::Recoveries);
-    reader.then_run.take()
-}
-
-#[test]
-fn every_hint_leads_within_three_hops_to_success_or_advice_and_changes_no_shared_board() {
-    let starts = starts(false);
-    let before = snapshot(&starts.shared);
-    let then_run = recover(&starts.failing);
-    let after = snapshot(&starts.shared);
-    let changed: Vec<_> = before
-        .keys()
-        .chain(after.keys())
-        .filter(|path| before.get(*path) != after.get(*path))
-        .collect();
-    assert!(
-        changed.is_empty(),
-        "a chain changed a shared board: {changed:?}"
-    );
-    // The report indents a chain's step by two spaces for each hop, and
-    // crumbkit lists, without running it, a fourth hop or a command line the
-    // chain ran already. These assertions read only that layout, so they
-    // still check the report if crumbkit rewords why it stopped.
-    let report = std::fs::read_to_string(format!("{GOLDENS}/recoveries.txt")).unwrap();
-    let mut repeated = 0;
-    for chain in report.split("\n\n") {
-        let mut lines = chain.lines();
-        let mut ran: Vec<&str> = lines.next().into_iter().collect();
-        for line in lines {
-            let step = line.trim_start();
-            let Some(command) = step.strip_prefix("run ") else {
-                continue;
-            };
-            let hop = (line.len() - step.len()) / 2;
-            assert!(hop <= 3, "a chain is longer than three hops: {line}");
-            // A chain may come round only to a `check` that a hint says to
-            // run after a step Board cannot take.
-            if ran.contains(&command) {
-                repeated += 1;
-                assert!(
-                    then_run.contains(command),
-                    "a chain comes round to {command}, which no hint says to run after a fix"
-                );
-            }
-            ran.push(command);
-        }
-    }
-    assert!(
-        repeated > 0,
-        "no chain comes round to a check, so the rule above checks nothing"
-    );
-}
-
-#[test]
-fn every_refusal_has_a_twin_one_word_apart_that_succeeds() {
-    let starts = starts(true);
-    let (binary, reader) = (binary(), BoardReader::default());
-    let examples = Examples::new(&binary, "")
-        .env(ENV)
-        .allow(&starts.untwinned)
-        .failure_reader(&reader);
-    let (codes, unprovoked) = declared();
-    let twins = Twins::new(examples, &codes)
-        .pairs(&starts.pairs)
-        .unprovoked(&unprovoked);
-    Suite::new(build).twins(twins).run(Check::Twins);
 }

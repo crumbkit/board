@@ -1,10 +1,14 @@
 //! The exit code, code and message of every start line of the recovery
-//! check, pinned in `outcomes.txt`. A change to what a refusal offers next
+//! check, pinned in each part's `outcomes.txt`, one test for each part. A change to what a refusal offers next
 //! leaves this file as it is, so the file shows that no refusal changed its
 //! code, its message or its exit code.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use super::parts::{
+    EARLIER_DEGRADED_ENTRIES, KNOWN_BOARDS_AND_SYNCS, LATER_DEGRADED_ENTRIES, PLUGIN_CALLS, Part,
+    REFUSALS_ON_THE_SEED, STARLARK_PLUGINS, WRITES_AND_OTHER_BOARDS,
+};
 use super::*;
 
 /// Board's failures as [`BoardReader`] reads them, each with one hint as its
@@ -105,9 +109,10 @@ fn outcome(run: &Path) -> String {
     steady(&lines.join("\n"))
 }
 
-#[test]
-fn every_start_keeps_its_exit_code_code_and_message() {
-    let starts = starts(false);
+/// Runs each start of `part` and compares each run's outcome with the part's
+/// `outcomes.txt`.
+fn keeps(part: &Part) {
+    let starts = part.starts(false);
     let log = Scenario::new();
     let runs = log.workdir().join("runs");
     log.write("runs/.kept", Item::File(""))
@@ -116,12 +121,10 @@ fn every_start_keeps_its_exit_code_code_and_message() {
     let stopping = Stopping;
     let examples = Examples::new(&wrapper, "")
         .env(ENV)
-        .allow(ALLOW)
+        .allow(part.allow)
         .failure_reader(&stopping);
-    let (codes, unprovoked) = declared();
-    let recoveries = Recoveries::new(examples, &codes)
-        .starts(&starts.failing)
-        .unprovoked(&unprovoked);
+    let codes = part.codes();
+    let recoveries = Recoveries::new(examples, &codes).starts(&starts.failing);
     let goldens = tempfile::tempdir().unwrap();
     let goldens = goldens.path().to_str().unwrap().to_owned();
     // The check panics here, for each step it does not follow and for the
@@ -141,13 +144,53 @@ fn every_start_keeps_its_exit_code_code_and_message() {
         .collect();
     outcomes.sort();
     let report = outcomes.join("\n\n") + "\n";
-    let pinned = include_str!("outcomes.txt");
+    let file = format!("{}/outcomes.txt", part.goldens());
+    let pinned = std::fs::read_to_string(&file).unwrap_or_default();
     assert!(
         pinned == report,
-        "a start's exit code, code or message differs from src/tests/recoveries/outcomes.txt, at {}; \
+        "a start's exit code, code or message differs from src/tests/recoveries/{}/outcomes.txt, at {}; \
          a change that adds or removes a start replaces the file with this:\n{report}",
-        first_difference(pinned, &report)
+        part.name,
+        first_difference(&pinned, &report)
     );
+}
+
+#[test]
+fn each_start_among_checks_and_reads_of_earlier_degraded_entries_keeps_its_exit_code_code_and_message()
+ {
+    keeps(&EARLIER_DEGRADED_ENTRIES);
+}
+
+#[test]
+fn each_start_among_checks_and_reads_of_later_degraded_entries_keeps_its_exit_code_code_and_message()
+ {
+    keeps(&LATER_DEGRADED_ENTRIES);
+}
+
+#[test]
+fn each_start_among_refusals_and_refused_puts_on_the_seed_keeps_its_exit_code_code_and_message() {
+    keeps(&REFUSALS_ON_THE_SEED);
+}
+
+#[test]
+fn each_start_among_writes_and_boards_apart_from_the_seed_keeps_its_exit_code_code_and_message() {
+    keeps(&WRITES_AND_OTHER_BOARDS);
+}
+
+#[test]
+fn each_start_among_plugin_calls_keeps_its_exit_code_code_and_message() {
+    keeps(&PLUGIN_CALLS);
+}
+
+#[test]
+fn each_start_among_known_boards_syncs_skills_and_repositories_keeps_its_exit_code_code_and_message()
+ {
+    keeps(&KNOWN_BOARDS_AND_SYNCS);
+}
+
+#[test]
+fn each_start_among_starlark_plugins_keeps_its_exit_code_code_and_message() {
+    keeps(&STARLARK_PLUGINS);
 }
 
 /// The first line where `pinned` and `report` differ, with each side.

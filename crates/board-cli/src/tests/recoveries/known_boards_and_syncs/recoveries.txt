@@ -1,0 +1,119 @@
+board check
+  fails with board::config::ambiguous
+  hint
+
+board --personal check
+  fails with board::config::not_found
+  run board init --personal
+    exits 0
+
+board init --personal
+  fails with board::config::personal_elsewhere
+  hint
+
+board get board://acme/other-board/projects/p
+  fails with board::uri::not_found
+  hint
+
+board get board://acme
+  fails with board::uri::invalid
+  hint
+
+board rm board://acme/team-board/projects/zz --ignore-unmatch
+  fails with board::uri::read_only
+  hint
+
+board get board://acme/team-board/projects/p
+  fails with board::uri::ambiguous
+  hint
+
+board sync
+  fails with board::sync::no_remote
+  hint
+
+board sync
+  fails with board::sync::failed
+  hint
+
+board sync
+  fails with board::sync::edited
+  hint
+
+board sync
+  fails with board::sync::shallow
+  hint
+
+board sync
+  fails with board::sync::merging
+  hint
+
+board sync
+  fails with board::sync::rewound
+  run board sync --accept-rewrite
+    exits 0
+
+board sync --no-push
+  fails with board::sync::no_branch
+  run board sync
+    exits 0
+  run board plugin enable tasks
+    exits 0
+
+board sync
+  fails with board::sync::gave_up
+  run board sync --no-push
+    exits 0
+
+board skills install --dir skills
+  fails with board::skills::not_board
+  hint
+  run board skills install --dir=skills --force
+    exits 0
+
+board skills install --dir file
+  fails with board::skills::write_failed
+  hint
+
+board repo add /srv/git/app.git
+  fails with board::repo::local_remote
+  hint
+
+board repo add gitlab.com/group/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  fails with board::repo::too_long
+  hint
+
+board repo add --from .
+  fails with board::mount::no_remote
+  hint
+
+board foreign add /projects/zz --into /vendor/tasks/t
+  fails with board::foreign::not_found
+  run board ls /projects
+    exits 0
+
+board foreign add /projects --into /vendor/tasks/t
+  fails with board::foreign::folder
+  run board ls /projects
+    exits 0
+
+board foreign add /projects/p --into /vendor/tasks/t
+  fails with board::foreign::unnamed_board
+  hint
+
+board foreign add /projects/p --into /vendor/tasks/t
+  fails with board::foreign::taken
+  run board get /vendor/foreign/p-f02bbfae
+    exits 0
+  run board rm /vendor/foreign/p-f02bbfae
+    fails with board::put::through_mount
+    run board mount update /vendor
+      exits 0
+
+board put /.board/board
+  fails with board::config::board_id_changed
+  run board get /.board/board
+    exits 0
+
+codes that no start provokes:
+
+codes whose recoveries the check did not follow, because no declared code spells them: 0

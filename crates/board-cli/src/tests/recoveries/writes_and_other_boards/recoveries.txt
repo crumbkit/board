@@ -1,0 +1,120 @@
+board put --as-is /projects/u
+  fails with board::put::unchecked
+  hint
+
+board put --new
+  fails with board::put::folder_unfilled
+  hint
+
+board put --new --strict --var project=board --var=team=a
+  fails with board::put::var_unused
+  hint
+
+board put --batch --strict --bulk xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+  fails with board::put::bulk_reason
+  hint
+
+board get /mount/commit/x
+  fails with board::mount::commit_missing
+  run board mount update /mount/commit
+    exits 0
+
+board put /mount/m/new
+  fails with board::put::through_mount
+  run board mount update /mount/m
+    exits 0
+
+board put /projects/p --expect none
+  fails with board::put::stale
+  run board get /projects/p
+    exits 0
+  run board put /projects/p --expect 350ab0b8b289baeaf217fc2914e660f59ee25faf
+    exits 0
+
+board put /projects/q --expect 1111111111111111111111111111111111111111
+  fails with board::put::stale
+  run board put /projects/q --expect none
+    exits 0
+
+board rm /projects
+  fails with board::rm::directory
+  run board ls /projects
+    exits 0
+
+board rm /projects/p
+  fails with board::rm::referenced
+  run board refs /projects/p
+    exits 0
+
+board put --new /projects
+  fails with board::put::not_a_folder
+  run board put --new /projects/
+    exits 0
+
+board put --new
+  fails with board::put::no_folder
+  run board put --new /tasks/
+    exits 0
+
+board check
+  fails with board::config::not_found
+  run board init
+    exits 0
+
+board check
+  fails with board::config::invalid
+  hint
+
+board init
+  fails with board::config::invalid
+  hint
+
+board check
+  fails with board::config::not_found
+  run board init
+    fails with board::put::failed
+    hint
+
+board init
+  fails with board::put::failed
+  hint
+
+board check
+  fails with board::config::not_found
+  hint
+
+board init
+  fails with board::config::not_found
+  hint
+
+board get /large --json
+  fails with board::json::too_large
+  hint
+
+board put /projects/l
+  fails with board::put::locked
+  hint
+
+board put /vendor/projects/p
+  fails with board::mount::not_ancestor
+  run board mount update /vendor
+    exits 0
+
+board put /vendor/projects/p
+  fails with board::mount::stale
+  run board mount update /vendor
+    exits 0
+
+board get --at 1111111111111111111111111111111111111111 /projects/p
+  fails with board::commit::not_found
+  run board log
+    exits 0
+
+board log /projects/nowhere
+  fails with board::path::not_found
+  run board log /projects
+    exits 0
+
+codes that no start provokes:
+
+codes whose recoveries the check did not follow, because no declared code spells them: 0

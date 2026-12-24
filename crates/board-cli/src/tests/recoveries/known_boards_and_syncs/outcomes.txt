@@ -1,0 +1,99 @@
+board --personal check --json
+  exits 1
+  board::config::not_found: `<tmp>/crumbkit-test-<n>-recoveries/config/board/config.json` names no personal board
+
+board check --json
+  exits 1
+  board::config::ambiguous: <tmp>/<dir> is in a repository that the known boards hold more than one mount or repo record for: <tmp>/<dir> at /lib, <tmp>/<dir> at /lib
+
+board foreign add /projects --into /vendor/tasks/t --json
+  exits 1
+  board::foreign::folder: the target /projects is a folder; a foreign ref's target is a record, a file or a mounted repository such as /repos/<name>
+
+board foreign add /projects/p --into /vendor/tasks/t --json
+  exits 1
+  board::foreign::taken: /vendor/foreign/p-f02bbfae holds a foreign ref to board://acme/other/projects/p, not to board://~05h8xgjwbwbkphmq0aqfj1kzy6/projects/p
+
+board foreign add /projects/p --into /vendor/tasks/t --json
+  exits 1
+  board::foreign::unnamed_board: the board has no board id and its repository has no origin remote, so no URI names /projects/p
+
+board foreign add /projects/zz --into /vendor/tasks/t --json
+  exits 1
+  board::foreign::not_found: the target /projects/zz is not there
+
+board get board://acme --json
+  exits 1
+  board::uri::invalid: board://acme is not a board URI: it names no remote and path after board://
+
+board get board://acme/other-board/projects/p --json
+  exits 1
+  board::uri::not_found: no board read has the remote board://acme/other-board/projects/p names; the boards read have the origins acme/team-board
+
+board get board://acme/team-board/projects/p --json
+  exits 1
+  board::uri::ambiguous: board://acme/team-board/projects/p names a remote that more than one board has as its origin: <tmp>/<dir>, <tmp>/<dir>
+
+board init --personal --json
+  exits 1
+  board::config::personal_elsewhere: `<tmp>/crumbkit-test-<n>-recoveries/config/board/config.json` names <tmp>/<dir> as the personal board, not <tmp>/<dir>
+
+board put /.board/board --json
+  exits 1
+  board::config::board_id_changed: `.board/board.json` holds the board id 05h8xgjwbwbkphmq0aqfj1kzy6, and this write leaves it out; a board's id never changes, so nothing is written
+
+board repo add --from . --json
+  exits 1
+  board::mount::no_remote: <tmp>/<dir>/. has no origin remote: error: No such remote 'origin'
+
+board repo add /srv/git/app.git --json
+  exits 1
+  board::repo::local_remote: the remote /srv/git/app.git is a local path, which names no repository outside this machine
+
+board repo add gitlab.com/group/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --json
+  exits 1
+  board::repo::too_long: the remote gitlab.com/group/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa gives the path segment aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, of 251 bytes, over 250
+
+board rm board://acme/team-board/projects/zz --ignore-unmatch --json
+  exits 1
+  board::uri::read_only: rm writes, and board://acme/team-board/projects/zz is a URI, which Board only reads
+
+board skills install --dir file --json
+  exits 1
+  board::skills::write_failed: cannot read <tmp>/<dir>/file: Not a directory (os error 20)
+
+board skills install --dir skills --json
+  exits 1
+  board::skills::not_board: skills holds workflow without a .board-skill file, so install will not replace it
+
+board sync --json
+  exits 1
+  board::sync::edited: projects/p.json is edited here and changed on the remote
+
+board sync --json
+  exits 1
+  board::sync::failed: git could not fetch origin (exit status: 128)
+
+board sync --json
+  exits 1
+  board::sync::gave_up: the remote refused the push 3 times, the last time with [remote rejected] (pre-receive hook declined)
+
+board sync --json
+  exits 1
+  board::sync::merging: a git merge is in progress in this clone
+
+board sync --json
+  exits 1
+  board::sync::no_remote: main follows no remote branch
+
+board sync --json
+  exits 1
+  board::sync::rewound: origin/main is at fae36422d77e48f31eaaa1d1fd3b002dc6c35712, which does not contain a521053b4951ce87a4d658b8cc6a623e986dd6db, the commit this clone fetched last time
+
+board sync --json
+  exits 1
+  board::sync::shallow: this clone is shallow, so the history a merge needs may be missing
+
+board sync --no-push --json
+  exits 1
+  board::sync::no_branch: origin has no branch main yet, and a sync without push (`--no-push`) does not create it

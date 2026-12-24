@@ -1,0 +1,39 @@
+board plugin check --name absent --json
+  exits 1
+  board::plugin::code_missing: this board holds no plugin at /plugins/absent/plugin
+
+board plugin check --name broken --json
+  exits 1
+  board::plugin::code_invalid: /plugins/broken/main.star does not parse: Parse error: unexpected new line, expected expression
+
+board plugin run --name deep --capability go --json
+  exits 1
+  board::plugin::run_depth: the plugin wrote a value that nests more than 128 levels deep
+
+board plugin run --name failing --capability go --json
+  exits 1
+  board::plugin::run_failed: the plugin failed: fail: stopped (line 2)
+
+board plugin run --name heavy --capability go --json
+  exits 1
+  board::plugin::run_memory: the plugin used more than its 67108864 bytes of memory
+
+board plugin run --name looping --capability go --json
+  exits 1
+  board::plugin::run_deadline: the plugin ran past its deadline of 2000 ms
+
+board plugin run --name output --capability go --json
+  exits 1
+  board::plugin::run_output: the plugin returned 17825800 bytes of output, over its limit of 16777216 bytes
+
+board plugin run --name protecting --capability go --json
+  exits 1
+  board::plugin::protected: a plugin may not read or write /effects/pending/a: it never reaches .board/, /effects/ or /orders/ (line 2)
+
+board plugin run --name undeclared --capability go --json
+  exits 1
+  board::plugin::undeclared_write: undeclared writes only its plugin's own types and the types its record declares (none), and its own /plugins/undeclared/data/; /notes/n would hold a lr/note/v1 (line 2)
+
+board plugin run --name writing --capability go --json
+  exits 1
+  board::plugin::run_writes: the plugin queued more than its limit of 1000 writes

@@ -1,0 +1,203 @@
+board check /.board/types/lr/broken/v1.schema --json
+  exits 1
+  board::schema::invalid: 
+
+board check /.board/types/lr/sealed/v1.schema --json
+  exits 1
+  board::repo::unreadable: /.board/types/lr/sealed/v1.schema reaches a file that cannot be read
+
+board check /config/stray --json
+  exits 1
+  board::config::invalid: 
+
+board check /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board check /cycle/b --json
+  exits 1
+  board::resolve::cycle: /cycle/b returns to a board and path it already resolved through a pointer
+
+board check /frontmatter/parse.md --json
+  exits 1
+  board::frontmatter::parse: 
+
+board check /frontmatter/unsupported.md --json
+  exits 1
+  board::frontmatter::unsupported: 
+
+board check /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board check /json/conflict --json
+  exits 1
+  board::json::merge_conflict: 
+
+board check /json/duplicate --json
+  exits 1
+  board::json::duplicate_key: 
+
+board check /json/latin1 --json
+  exits 1
+  board::json::not_utf8: 
+
+board check /json/lossy --json
+  exits 1
+  board::json::lossy_number: 
+
+board check /json/parse --json
+  exits 1
+  board::json::parse: 
+
+board check /link/broken --json
+  exits 1
+  board::ref::dangling: the link at /link/broken points to /nowhere, which is missing
+
+board check /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board check /mount/commit --json
+  exits 1
+  board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold
+
+board check /mount/escape --json
+  exits 1
+  board::mount::invalid: /mount/escape reaches the invalid pointer "escape.json": pointer is invalid: logical path "/../outside" is malformed: it has a . or .. segment
+
+board check /mount/invalid --json
+  exits 1
+  board::mount::invalid: /mount/invalid reaches the invalid pointer "invalid.json": pointer is invalid: unknown field `extra`, expected one of `$type`, `path`, `repo`, `follow`, `commit`
+
+board check /mount/m/A --json
+  exits 1
+  board::path::case_collision: 
+
+board check /mount/m/a --json
+  exits 1
+  board::path::case_collision: 
+
+board check /mount/m/again --json
+  exits 1
+  board::mount::cycle: 
+
+board check /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board get /.board/types/lr/sealed/v1.schema --json
+  exits 1
+  board::repo::unreadable: /.board/types/lr/sealed/v1.schema reaches a file that cannot be read
+
+board get /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board get /cycle/b --json
+  exits 1
+  board::resolve::cycle: /cycle/b returns to a board and path it already resolved through a pointer
+
+board get /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board get /link/broken --json
+  exits 1
+  board::ref::dangling: the link at /link/broken points to /nowhere, which is missing
+
+board get /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board get /mount/escape --json
+  exits 1
+  board::mount::invalid: /mount/escape reaches the invalid pointer "escape.json": pointer is invalid: logical path "/../outside" is malformed: it has a . or .. segment
+
+board get /mount/invalid --json
+  exits 1
+  board::mount::invalid: /mount/invalid reaches the invalid pointer "invalid.json": pointer is invalid: unknown field `extra`, expected one of `$type`, `path`, `repo`, `follow`, `commit`
+
+board get /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board ls /.board/types/lr/sealed/v1.schema --json
+  exits 1
+  board::repo::unreadable: /.board/types/lr/sealed/v1.schema reaches a file that cannot be read
+
+board ls /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board ls /cycle/b --json
+  exits 1
+  board::resolve::cycle: /cycle/b returns to a board and path it already resolved through a pointer
+
+board ls /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board ls /link/broken --json
+  exits 1
+  board::ref::dangling: the link at /link/broken points to /nowhere, which is missing
+
+board ls /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board ls /mount/commit --json
+  exits 1
+  board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold
+
+board ls /mount/escape --json
+  exits 1
+  board::mount::invalid: /mount/escape reaches the invalid pointer "escape.json": pointer is invalid: logical path "/../outside" is malformed: it has a . or .. segment
+
+board ls /mount/invalid --json
+  exits 1
+  board::mount::invalid: /mount/invalid reaches the invalid pointer "invalid.json": pointer is invalid: unknown field `extra`, expected one of `$type`, `path`, `repo`, `follow`, `commit`
+
+board ls /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
+
+board refs /.board/types/lr/sealed/v1.schema --json
+  exits 1
+  board::repo::unreadable: /.board/types/lr/sealed/v1.schema reaches a file that cannot be read
+
+board refs /cycle/a --json
+  exits 1
+  board::resolve::cycle: /cycle/a returns to a board and path it already resolved through a pointer
+
+board refs /cycle/b --json
+  exits 1
+  board::resolve::cycle: /cycle/b returns to a board and path it already resolved through a pointer
+
+board refs /hops/h0 --json
+  exits 1
+  board::resolve::too_many_hops: /hops/h0 follows more than 40 pointers
+
+board refs /link/broken --json
+  exits 1
+  board::ref::dangling: the link at /link/broken points to /nowhere, which is missing
+
+board refs /links/gone --json
+  exits 1
+  board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
+
+board refs /mount/commit --json
+  exits 1
+  board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold
+
+board refs /mount/escape --json
+  exits 1
+  board::mount::invalid: /mount/escape reaches the invalid pointer "escape.json": pointer is invalid: logical path "/../outside" is malformed: it has a . or .. segment
+
+board refs /mount/invalid --json
+  exits 1
+  board::mount::invalid: /mount/invalid reaches the invalid pointer "invalid.json": pointer is invalid: unknown field `extra`, expected one of `$type`, `path`, `repo`, `follow`, `commit`
+
+board refs /mount/m/gone --json
+  exits 1
+  board::repo::unreadable: object 3333333333333333333333333333333333333333 in "<tmp>/<dir>" cannot be read
