@@ -191,6 +191,100 @@ fn escaping_shows_each_hidden_character_and_keeps_a_joiner() {
     assert_eq!(escaped("👨\u{200d}👩 café"), "👨\u{200d}👩 café");
 }
 
+/// JSON text shows each character that `is_refused_in_a_name` names as a
+/// `\u` escape, a surrogate pair above U+FFFF, and reads back to the same
+/// value. Tab, line feed and carriage return stay, because JSON writes them
+/// as escapes inside a string and as layout outside one.
+#[test]
+fn json_text_shows_every_hidden_character_as_an_escape_that_reads_back_to_the_same_value() {
+    let hidden: String = (0..=u32::from(char::MAX))
+        .filter_map(char::from_u32)
+        .filter(|char| is_refused_in_a_name(*char))
+        .collect();
+    assert!(
+        hidden.contains('\u{e0001}') && hidden.contains('\u{202e}') && hidden.contains('\u{fe0f}')
+    );
+    let value = serde_json::json!({"agent": format!("a{hidden}b"), "list": ["\u{7f}"]});
+    let text = serde_json::to_string_pretty(&value).unwrap();
+    let shown = json_shown(&text);
+    assert!(
+        !shown
+            .chars()
+            .any(|char| is_refused_in_a_name(char) && !matches!(char, '\t' | '\n' | '\r'))
+    );
+    assert!(
+        shown.contains("\\u202e") && shown.contains("\\udb40\\udc01"),
+        "{shown}"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&shown).unwrap(),
+        value
+    );
+}
+
+/// JSON text with no hidden character but layout is borrowed unchanged.
+#[test]
+fn json_text_without_a_hidden_character_is_borrowed_unchanged() {
+    let text = "{\n\t\"agent\": \"\u{1f468} caf\u{e9}\"\r\n}";
+    assert!(matches!(json_shown(text), std::borrow::Cow::Borrowed(same) if same == text));
+}
+
+/// JSON text shows each zero-width joiner and non-joiner as a `\u` escape,
+/// though `is_hidden` admits them, and reads back to the same value.
+#[test]
+fn json_text_shows_a_zero_width_joiner_as_an_escape_that_reads_back_to_the_same_value() {
+    let value = serde_json::json!({"agent": "\u{1f468}\u{200d}\u{1f469} \u{645}\u{200c}\u{646}"});
+    let text = serde_json::to_string(&value).unwrap();
+    let shown = json_shown(&text);
+    assert!(!shown.contains(['\u{200c}', '\u{200d}']), "{shown}");
+    assert!(
+        shown.contains("\\u200d") && shown.contains("\\u200c"),
+        "{shown}"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&shown).unwrap(),
+        value
+    );
+}
+
+/// JSON text shows each default-ignorable character, such as a variation
+/// selector, as a `\u` escape that reads back to the same value, and keeps
+/// white space as it is.
+#[test]
+fn json_text_shows_a_default_ignorable_character_as_an_escape_that_reads_back_to_the_same_value() {
+    let value =
+        serde_json::json!({"agent": "lead\u{34f}\u{180b}\u{fe0f}\u{e0100}\u{e0002} a\u{3000}b"});
+    let text = serde_json::to_string(&value).unwrap();
+    let shown = json_shown(&text);
+    for escape in [
+        "\\u034f",
+        "\\u180b",
+        "\\ufe0f",
+        "\\udb40\\udd00",
+        "\\udb40\\udc02",
+    ] {
+        assert!(shown.contains(escape), "{escape} {shown}");
+    }
+    assert!(shown.contains(" a\u{3000}b"), "{shown}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&shown).unwrap(),
+        value
+    );
+}
+
+/// The default-ignorable table holds exactly the characters that the regex
+/// crate's `\p{Default_Ignorable_Code_Point}` matches, over every Unicode
+/// scalar value.
+#[test]
+fn the_default_ignorable_table_is_the_unicode_property_over_every_character() {
+    let property = regex::Regex::new(r"^\p{Default_Ignorable_Code_Point}$").unwrap();
+    let differing: Vec<char> = (0..=u32::from(char::MAX))
+        .filter_map(char::from_u32)
+        .filter(|char| property.is_match(&char.to_string()) != is_default_ignorable(*char))
+        .collect();
+    assert_eq!(differing, Vec::<char>::new());
+}
+
 #[test]
 fn a_hidden_character_is_named_by_its_code_point() {
     let error = "/notes/a\u{202e}b".parse::<LogicalPath>().unwrap_err();

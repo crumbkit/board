@@ -237,3 +237,19 @@ fn a_post_whose_report_changed_while_gh_ran_warns_with_the_comment_and_an_unchan
     repo.posted();
     assert_eq!(repo.get("/reviews/r1/report")["source"], COMMENT_URL);
 }
+
+/// A comment leaves out a part of the report's author that holds a
+/// right-to-left override, and keeps the same part without it.
+#[test]
+fn a_comment_leaves_out_an_author_part_with_a_hidden_character_and_keeps_its_twin() {
+    for (agent, heading) in [
+        ("x\u{202e}name", "**Review: changes** by claude-opus\n"),
+        ("x name", "**Review: changes** by claude-opus, x name\n"),
+    ] {
+        let repo = Repo::new();
+        repo.reported(&json!({"by": {"program": "claude-opus", "agent": agent}}));
+        repo.posted();
+        let comment = repo.gh_file("gh-stdin.txt");
+        assert!(comment.starts_with(heading), "{comment}");
+    }
+}

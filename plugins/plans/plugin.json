@@ -272,7 +272,9 @@
           "agent": {
             "description": "The name the agent that writes the answer was given.",
             "type": "string",
-            "x-board-prose": true
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           },
           "option": {
             "description": "The id of the option the owner chose, or none when the owner's words choose no option; a question with an option whose id is none chooses that option.",
@@ -691,10 +693,11 @@
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
           },
           "agent": {
-            "type": "string",
             "description": "The name the agent that asks was given.",
+            "type": "string",
             "minLength": 1,
-            "x-board-prose": true
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           }
         }
       },
@@ -824,9 +827,10 @@
           },
           "agent": {
             "description": "The name the agent that decided was given.",
-            "minLength": 1,
             "type": "string",
-            "x-board-prose": true
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           },
           "review": {
             "default": false,

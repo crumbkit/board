@@ -519,12 +519,13 @@ fn registry() -> Map<String, Value> {
 }
 
 /// The shared shapes a record field may use: each but the input shapes,
-/// such as `BoardPath`, whose `board-path` format only `board call` reads.
-/// A record names a path by a reference.
+/// such as `BoardPath`, whose `board-path` format only `board call` reads,
+/// and `AgentName`. A record names a path by a reference, and keeps an
+/// agent's name as `Prose`.
 #[cfg(test)]
 fn record_shapes(registry: &Map<String, Value>) -> Map<String, Value> {
     (registry.iter())
-        .filter(|(_, shape)| shape["format"] != "board-path")
+        .filter(|(name, shape)| shape["format"] != "board-path" && *name != "AgentName")
         .map(|(name, shape)| (name.clone(), shape.clone()))
         .collect()
 }
@@ -853,6 +854,93 @@ fn a_hand_written_pattern_in_an_input_schema_is_found_and_its_shared_twin_is_not
     .map(|(pointer, _)| pointer)
     .collect();
     assert_eq!(in_record, ["/path"]);
+}
+
+/// The pointer of each property named `agent` in `schema` whose shape,
+/// without its annotations, is not the shared `AgentName`.
+#[cfg(test)]
+fn unnamed_agents(schema: &Value, registry: &Map<String, Value>) -> Vec<String> {
+    fn walk(node: &Value, at: &str, wanted: &Value, found: &mut Vec<String>) {
+        match node {
+            Value::Object(keywords) => {
+                for (key, value) in keywords {
+                    if key != "properties" {
+                        walk(value, &format!("{at}/{key}"), wanted, found);
+                        continue;
+                    }
+                    for (name, property) in value.as_object().into_iter().flatten() {
+                        let place = format!("{at}/properties/{name}");
+                        if name == "agent" && admitting(property) != *wanted {
+                            found.push(place.clone());
+                        }
+                        walk(property, &place, wanted, found);
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    walk(item, &format!("{at}/{index}"), wanted, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let wanted = admitting(&registry["AgentName"]);
+    let mut found = Vec::new();
+    walk(schema, "", &wanted, &mut found);
+    found
+}
+
+#[test]
+fn every_plugin_input_named_agent_is_an_agent_name() {
+    let registry = registry();
+    let inputs = inputs();
+    let named = (inputs.iter())
+        .filter(|(_, schema)| schema["properties"].get("agent").is_some())
+        .count();
+    assert_eq!(named, 10, "the capabilities that take `agent`");
+    let failures: Vec<String> = (inputs.iter())
+        .flat_map(|(name, schema)| {
+            (unnamed_agents(schema, &registry).into_iter()).map(move |at| format!("{name} {at}"))
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "an input named `agent` takes the shared shape AgentName from \
+         crates/board-plugin/shapes.json, so every capability refuses the same names:\n{failures:#?}"
+    );
+}
+
+#[test]
+fn a_prose_agent_input_is_found_and_its_agent_name_twin_is_not() {
+    let registry = registry();
+    let input = |agent: Value| json!({"type": "object", "properties": {"agent": agent}});
+    let mut shared = registry["AgentName"].clone();
+    shared["description"] = json!("The agent's name.");
+    assert_eq!(
+        unnamed_agents(&input(shared.clone()), &registry),
+        Vec::<String>::new()
+    );
+    let prose = json!({"type": "string", "minLength": 1, "x-board-prose": true});
+    assert_eq!(
+        unnamed_agents(&input(prose), &registry),
+        ["/properties/agent"]
+    );
+    let nested = json!({"type": "object", "properties": {"by": input(json!({"type": "string"}))}});
+    assert_eq!(
+        unnamed_agents(&nested, &registry),
+        ["/properties/by/properties/agent"]
+    );
+    let record = json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"agent": shared},
+    });
+    let in_record: Vec<String> = (unshared(&record, &record_shapes(&registry)).into_iter())
+        .map(|(pointer, _)| pointer)
+        .collect();
+    assert_eq!(in_record, ["/agent"]);
+    assert_eq!(unshared(&record, &registry), []);
 }
 
 /// The keywords that say what a schema means and leave what it admits

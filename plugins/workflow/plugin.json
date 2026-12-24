@@ -612,10 +612,11 @@
             "description": "Who acts, when a person does, such as `ana`."
           },
           "agent": {
+            "description": "The name the acting agent was given, such as `lead`.",
             "type": "string",
             "minLength": 1,
-            "description": "The name the acting agent was given, such as `lead`.",
-            "x-board-prose": true
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           }
         }
       },
@@ -709,10 +710,11 @@
             "description": "Who acts, when a person does, such as `ana`."
           },
           "agent": {
+            "description": "The name the acting agent was given, such as `lead`.",
             "type": "string",
             "minLength": 1,
-            "description": "The name the acting agent was given, such as `lead`.",
-            "x-board-prose": true
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           }
         }
       },
@@ -806,10 +808,11 @@
             "description": "Who acts, when a person does, such as `ana`."
           },
           "agent": {
+            "description": "The name the acting agent was given, such as `lead`.",
             "type": "string",
             "minLength": 1,
-            "description": "The name the acting agent was given, such as `lead`.",
-            "x-board-prose": true
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           }
         }
       },
@@ -904,10 +907,11 @@
             "description": "Who acts, when a person does, such as `ana`."
           },
           "agent": {
+            "description": "The name the acting agent was given, such as `lead`.",
             "type": "string",
             "minLength": 1,
-            "description": "The name the acting agent was given, such as `lead`.",
-            "x-board-prose": true
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           }
         }
       },

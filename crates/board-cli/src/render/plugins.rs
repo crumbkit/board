@@ -338,7 +338,7 @@ pub(crate) fn call(printer: Printer, report: &CallReport) -> Output {
     });
     let answer = Prose::new(Said::new(
         value,
-        canonical_json(&report.output).as_str().to_owned(),
+        board_model::json_shown(canonical_json(&report.output).as_str()).into_owned(),
     ));
     let warnings = (report.warnings.iter())
         .map(|line| Note::warning(line))

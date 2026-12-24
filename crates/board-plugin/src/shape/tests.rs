@@ -241,6 +241,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
         registry.keys().map(String::as_str).collect::<Vec<_>>(),
         [
             "Actor",
+            "AgentName",
             "BoardId",
             "BoardPath",
             "BoardUri",
@@ -513,6 +514,128 @@ fn a_subject_that_is_neither_a_repository_nor_a_path_is_refused_and_its_twin_is_
     ] {
         assert_eq!((refused, code(json!(refused))), (refused, invalid));
         assert_eq!((admitted, code(json!(admitted))), (admitted, None));
+    }
+}
+
+/// An agent name's pattern, compiled by Board's validator without the
+/// length bounds, refuses a character exactly when
+/// `board_model::is_refused_in_a_name` names it, over every Unicode scalar
+/// value. A name is refused when any one character is, so one string of
+/// every admitted character between two letters must pass and each refused
+/// character must fail alone.
+#[test]
+fn an_agent_name_refuses_each_character_board_model_refuses_in_a_name_and_admits_every_other() {
+    let mut pattern = registry()["AgentName"].clone();
+    let keywords = pattern.as_object_mut().unwrap();
+    keywords.remove("minLength");
+    keywords.remove("maxLength");
+    let schema = board_validate::Schema::compile(json!({
+        "type": "object",
+        "properties": {"agent": pattern},
+    }))
+    .unwrap();
+    let (mut admitted, mut wrongly_admitted) = (String::new(), Vec::new());
+    for char in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+        if !board_model::is_refused_in_a_name(char) {
+            admitted.push(char);
+        } else if schema.validate(&json!({"agent": char.to_string()})).is_ok() {
+            wrongly_admitted.push(char);
+        }
+    }
+    assert_eq!(wrongly_admitted, Vec::<char>::new());
+    assert!(admitted.contains('a') && admitted.contains('\u{1f600}'));
+    for hidden in [
+        '\u{7}',
+        '\u{202e}',
+        '\u{e0001}',
+        '\u{200c}',
+        '\u{2029}',
+        '\u{ffa0}',
+        '\u{fe0f}',
+    ] {
+        assert!(!admitted.contains(hidden), "{hidden:?}");
+    }
+    if let Err(error) = schema.validate(&json!({"agent": format!("a{admitted}a")})) {
+        let wrongly_refused: Vec<char> = (admitted.chars())
+            .filter(|char| {
+                schema
+                    .validate(&json!({"agent": format!("a{char}a")}))
+                    .is_err()
+            })
+            .collect();
+        panic!("{error:?}: {wrongly_refused:?}");
+    }
+}
+
+/// An agent name holds 1 to 4,096 characters, counted as characters and
+/// not bytes, and a hidden character anywhere refuses it.
+#[test]
+fn an_agent_name_that_is_empty_too_long_or_holds_a_hidden_character_is_refused_and_its_twin_is_admitted()
+ {
+    let code = refusal_of::<AgentName>();
+    let invalid = Some(board_model::Code::RecordInvalid);
+    let long = |count: usize| "\u{e9}".repeat(count);
+    assert_eq!(AGENT_NAME_CHARS, 4096);
+    for (refused, admitted) in [
+        (String::new(), "a".to_owned()),
+        (long(AGENT_NAME_CHARS + 1), long(AGENT_NAME_CHARS)),
+        ("x\u{202e}name".to_owned(), "x name".to_owned()),
+        ("night\u{7}ly".to_owned(), "nightly".to_owned()),
+        ("lead\u{200d}".to_owned(), "lead".to_owned()),
+        ("a\u{2028}b".to_owned(), "a b".to_owned()),
+        ("\u{3164}".to_owned(), "\u{d55c}\u{ae00}".to_owned()),
+    ] {
+        assert_eq!(code(json!(refused)), invalid, "{refused:?}");
+        assert_eq!(code(json!(admitted)), None, "{admitted:?}");
+    }
+}
+
+/// An agent name refuses each character that Unicode lists as
+/// default-ignorable, such as a variation selector, at its end as anywhere.
+#[test]
+fn an_agent_name_that_holds_a_default_ignorable_character_is_refused_and_its_twin_is_admitted() {
+    let code = refusal_of::<AgentName>();
+    let invalid = Some(board_model::Code::RecordInvalid);
+    assert_eq!(code(json!("lead")), None);
+    for char in [
+        '\u{34f}',
+        '\u{17b4}',
+        '\u{17b5}',
+        '\u{180b}',
+        '\u{180d}',
+        '\u{180f}',
+        '\u{2065}',
+        '\u{fe00}',
+        '\u{fe0f}',
+        '\u{fff0}',
+        '\u{fff8}',
+        '\u{e0000}',
+        '\u{e0002}',
+        '\u{e0080}',
+        '\u{e0100}',
+        '\u{e01ef}',
+        '\u{e0fff}',
+    ] {
+        assert_eq!(code(json!(format!("lead{char}"))), invalid, "{char:?}");
+    }
+}
+
+/// An agent name does not start or end with white space, so a name of white
+/// space alone is refused too. A space inside a name stays.
+#[test]
+fn an_agent_name_that_starts_or_ends_with_white_space_is_refused_and_its_twin_is_admitted() {
+    let code = refusal_of::<AgentName>();
+    let invalid = Some(board_model::Code::RecordInvalid);
+    for (refused, admitted) in [
+        (" lead", "lead"),
+        ("lead ", "le ad"),
+        (" ", "a"),
+        ("\u{a0}", "a\u{a0}b"),
+        ("\u{3000}lead", "lead\u{3000}x"),
+        ("lead\u{2003}", "x\u{2003}lead"),
+    ] {
+        assert_eq!(code(json!(refused)), invalid, "{refused:?}");
+        assert_eq!(code(json!(admitted)), None, "{admitted:?}");
     }
 }
 

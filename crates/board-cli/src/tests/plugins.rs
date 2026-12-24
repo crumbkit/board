@@ -529,6 +529,25 @@ fn call_prints_the_output_as_canonical_json() {
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
 }
 
+/// A plugin's output with a right-to-left override and a delete in a name
+/// prints each as a `\u` escape, and the printed text reads back to the
+/// output. `--json` keeps the characters as JSON writes them.
+#[test]
+fn call_prints_a_hidden_character_in_the_output_as_an_escape_that_reads_back() {
+    let (board, data) = installed();
+    let result =
+        "{\"$type\": \"board/call-result/v1\", \"output\": {\"agent\": \"x\u{202e}name\u{7f}\"}}";
+    install(&data, "tasks", &answering(result, 0));
+    let output = call(&board, &data, &["call", "tasks.due"], "{}");
+    assert_eq!(output.code, 0, "{}", text(&output.stderr));
+    let printed = text(&output.stdout);
+    assert_eq!(printed, "{\n  \"agent\": \"x\\u202ename\\u007f\"\n}\n");
+    let value: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(value, serde_json::json!({"agent": "x\u{202e}name\u{7f}"}));
+    let report = json(&call(&board, &data, &["--json", "call", "tasks.due"], "{}"));
+    assert_eq!(report["data"]["output"], value);
+}
+
 #[test]
 fn call_json_wraps_the_output_in_a_call_report() {
     let (board, data) = installed();

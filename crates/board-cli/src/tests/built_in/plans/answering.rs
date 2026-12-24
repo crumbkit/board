@@ -68,20 +68,34 @@ fn an_answer_is_written_beside_its_question_with_every_author_it_is_given() {
     assert_eq!(listed(&board, &[]).0, Vec::<String>::new());
 }
 
-/// `by` is left out when no flag names the author, and a blank agent names
-/// no one.
+/// `by` is left out when no flag names the author, and a blank agent is
+/// refused before anything is stored.
 #[test]
-fn an_answer_with_no_author_flag_or_a_blank_agent_holds_no_by() {
-    for flags in [&[][..], &["--agent", " "]] {
-        let board = board();
-        board.write(
-            "projects/a/questions/q.json",
-            &open(&json!({"options": options()})),
-        );
-        let flags = [&["--path", Q, "--option", "a"][..], flags].concat();
-        board.call("plans.answer", &flags);
-        assert_eq!(stored(&board, "/projects/a/answers/q").get("by"), None);
-    }
+fn an_answer_with_no_author_flag_holds_no_by_and_one_with_a_blank_agent_is_refused() {
+    let board = board();
+    board.write(
+        "projects/a/questions/q.json",
+        &open(&json!({"options": options()})),
+    );
+    let refused = json(&board.run(&[
+        "--json",
+        "call",
+        "plans.answer",
+        "--path",
+        Q,
+        "--option",
+        "a",
+        "--agent",
+        " ",
+    ]));
+    assert_eq!(refused["code"], "board::plugin::bad_input", "{refused}");
+    assert!(
+        !(board.board.workdir())
+            .join("projects/a/answers/q.json")
+            .exists()
+    );
+    board.call("plans.answer", &["--path", Q, "--option", "a"]);
+    assert_eq!(stored(&board, "/projects/a/answers/q").get("by"), None);
 }
 
 /// `none` that chooses no option stores no `choice` and needs words, and

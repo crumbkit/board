@@ -1,5 +1,7 @@
 //! `get`, of one path or of several.
 
+use std::borrow::Cow;
+
 use board_model::{Code, LogicalPath, Object, Refusal};
 use board_ops::{GetReport, ReadError};
 use crumbkit::help::Leaf;
@@ -85,6 +87,8 @@ pub(super) const LEAF: Leaf = Leaf::new(&["get"]).document(GET);
 /// One file in a `board/get-report/v2`: where it is, its blob, its stored
 /// bytes as `text` when they are UTF-8 and as `base64` when they are not,
 /// and its `record` and `id` or the `code` that says why it is not one.
+/// The text prints `shown`, which is the stored bytes with a JSON record's
+/// hidden characters escaped.
 #[derive(Serialize, JsonSchema)]
 struct FileAnswer {
     #[schemars(with = "Value")]
@@ -92,6 +96,8 @@ struct FileAnswer {
     blob: Option<String>,
     #[serde(flatten)]
     content: Bytes,
+    #[serde(skip)]
+    shown: Option<Bytes>,
     #[serde(skip_serializing_if = "Option::is_none")]
     record: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -108,10 +114,21 @@ impl FileAnswer {
             Ok(record) => (Some(record), None),
             Err(refusal) => (None, Some(refusal.code.as_str().to_owned())),
         };
+        // A JSON record's file ends in `.json` exactly, as
+        // `LogicalPath::of_physical` reads it.
+        let json = report.location.path.strip_suffix(".json").is_some();
+        let shown = (record.is_some() && json)
+            .then(|| std::str::from_utf8(&report.bytes).ok())
+            .flatten()
+            .and_then(|text| match board_model::json_shown(text) {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(shown) => Some(Bytes::from(shown)),
+            });
         Self {
             location: location(&report.location, &report.display.to_string()),
             blob,
             content: Bytes::new(report.bytes),
+            shown,
             record,
             code,
         }
@@ -122,9 +139,10 @@ impl Row for FileAnswer {
     const COLUMNS: &'static [&'static str] = &[];
 }
 
-/// Board's text prints the stored bytes of every file, a record's too.
+/// Board's text prints the stored bytes of every file, a record's too, with
+/// a JSON record's hidden characters as `\u` escapes.
 impl Headed for FileAnswer {
     fn bytes(&self) -> Option<&Bytes> {
-        Some(&self.content)
+        Some(self.shown.as_ref().unwrap_or(&self.content))
     }
 }

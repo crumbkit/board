@@ -329,6 +329,40 @@ fn a_task_held_by_an_agent_name_is_claimed_and_listed_by_that_name_and_refused_t
     assert_eq!(listed["available"]["tasks"][0]["title"], json!("A"));
 }
 
+/// The refusal of a claim on a task whose owner's name holds a right-to-left
+/// override prints the name with the character escaped, and a plain name
+/// as written.
+#[test]
+fn a_held_refusal_prints_the_owners_name_with_a_hidden_character_escaped() {
+    let tasks = Tasks::new();
+    tasks.write(
+        "tasks/a.md",
+        &open("A", json!({"owner": {"agent": "x\u{202e}name"}})),
+    );
+    tasks.write(
+        "tasks/b.md",
+        &open("B", json!({"owner": {"agent": "x name"}})),
+    );
+    let claim = |path: &str| {
+        let ran = tasks.run(
+            &["call", "tasks.claim", "--path", path, "--agent", "other"],
+            0,
+            Some(tasks.outside.path()),
+            "",
+        );
+        assert_eq!(ran.code, 1, "{}", text(&ran.stdout));
+        text(&ran.stderr)
+    };
+    let hidden = claim("/tasks/a.md");
+    assert!(hidden.contains("tasks::task::held"), "{hidden}");
+    assert!(
+        !hidden.contains('\u{202e}') && hidden.contains("x\\u{202e}name"),
+        "{hidden}"
+    );
+    let plain = claim("/tasks/b.md");
+    assert!(plain.contains("is held by x name,"), "{plain}");
+}
+
 #[test]
 fn a_claim_that_names_nobody_is_refused_and_one_naming_a_program_is_admitted() {
     let tasks = Tasks::new();

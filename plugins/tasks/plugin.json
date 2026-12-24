@@ -63,9 +63,11 @@
             "description": "The person who holds the task, such as ana."
           },
           "agent": {
+            "description": "The name of the agent that holds the task, such as inbox foundation builder.",
             "type": "string",
-            "x-board-prose": true,
-            "description": "The name of the agent that holds the task, such as inbox foundation builder."
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           }
         }
       },
@@ -1551,9 +1553,11 @@
             "description": "The person who holds the task, such as ana."
           },
           "agent": {
+            "description": "The name of the agent that holds the task, such as inbox foundation builder.",
             "type": "string",
-            "x-board-prose": true,
-            "description": "The name of the agent that holds the task, such as inbox foundation builder."
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           }
         },
         "required": [

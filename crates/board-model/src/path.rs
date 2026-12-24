@@ -1,7 +1,9 @@
 //! Logical paths: the addresses agents and records use, read against the root
 //! of the board that holds them (docs/architecture/paths.md, Logical paths).
 
-use std::fmt;
+use std::borrow::Cow;
+use std::fmt::{self, Write as _};
+use std::ops::RangeInclusive;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -193,6 +195,39 @@ pub fn is_hidden(char: char) -> bool {
     }
 }
 
+/// Whether an agent name refuses `char`, and so JSON text output escapes
+/// it: each character [`is_hidden`] names, and each character that Unicode
+/// lists as `Default_Ignorable_Code_Point`, such as the zero-width joiner
+/// (U+200D) or a variation selector (U+FE0F).
+pub fn is_refused_in_a_name(char: char) -> bool {
+    is_hidden(char) || is_default_ignorable(char)
+}
+
+fn is_default_ignorable(char: char) -> bool {
+    !char.is_ascii() && DEFAULT_IGNORABLE.iter().any(|range| range.contains(&char))
+}
+
+/// Unicode's `Default_Ignorable_Code_Point` property, as ranges.
+const DEFAULT_IGNORABLE: [RangeInclusive<char>; 17] = [
+    '\u{ad}'..='\u{ad}',
+    '\u{34f}'..='\u{34f}',
+    '\u{61c}'..='\u{61c}',
+    '\u{115f}'..='\u{1160}',
+    '\u{17b4}'..='\u{17b5}',
+    '\u{180b}'..='\u{180f}',
+    '\u{200b}'..='\u{200f}',
+    '\u{202a}'..='\u{202e}',
+    '\u{2060}'..='\u{206f}',
+    '\u{3164}'..='\u{3164}',
+    '\u{fe00}'..='\u{fe0f}',
+    '\u{feff}'..='\u{feff}',
+    '\u{ffa0}'..='\u{ffa0}',
+    '\u{fff0}'..='\u{fff8}',
+    '\u{1bca0}'..='\u{1bca3}',
+    '\u{1d173}'..='\u{1d17a}',
+    '\u{e0000}'..='\u{e0fff}',
+];
+
 /// `text` with each character that [`is_hidden`] names escaped, as
 /// `\u{202e}`, so that printing it cannot hide or reorder what it says.
 pub fn escaped(text: &str) -> String {
@@ -205,6 +240,31 @@ pub fn escaped(text: &str) -> String {
         }
     }
     shown
+}
+
+/// `json`, a JSON text, with each character that [`is_refused_in_a_name`]
+/// names other than tab, line feed and carriage return written as a
+/// `\uXXXX` escape, a surrogate pair above U+FFFF. Outside a string JSON
+/// allows only those three and the space, so every other such character
+/// sits inside a string, where the escape reads back to the same value.
+/// Text with none of them is borrowed unchanged.
+pub fn json_shown(json: &str) -> Cow<'_, str> {
+    let hides = |char: char| is_refused_in_a_name(char) && !matches!(char, '\t' | '\n' | '\r');
+    if !json.chars().any(hides) {
+        return Cow::Borrowed(json);
+    }
+    let mut shown = String::with_capacity(json.len() + 16);
+    for char in json.chars() {
+        if hides(char) {
+            let mut units = [0; 2];
+            for unit in char.encode_utf16(&mut units) {
+                let _ = write!(shown, "\\u{unit:04x}");
+            }
+        } else {
+            shown.push(char);
+        }
+    }
+    Cow::Owned(shown)
 }
 
 /// Why a logical path is malformed.
