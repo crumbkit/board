@@ -743,6 +743,21 @@
     },
     "type": "object"
   },
+  "lint.root-files": {
+    "additionalProperties": false,
+    "properties": {
+      "allow": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "allow"
+    ],
+    "type": "object"
+  },
   "lint.run": {
     "additionalProperties": false,
     "properties": {

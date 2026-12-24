@@ -1,7 +1,8 @@
 # The lint plugin (README.md): lint.run calls each lint a lint/lint/v1
-# record under /lints/ names and lists its findings, and lint.handoffs is
-# the first lint. Nothing here writes, and no finding refuses anything:
-# lint.run calls only a capability Board lists with readOnlyHint true.
+# record under /lints/ names and lists its findings; lint.handoffs and
+# lint.root-files are lints. Nothing here writes, and no finding refuses
+# anything: lint.run calls only a capability Board lists with readOnlyHint
+# true.
 
 LINT_TYPE = "lint/lint/v1"
 
@@ -188,3 +189,29 @@ def _thousands(number):
         digits = digits[:-3]
     groups.insert(0, digits)
     return ",".join(groups)
+
+ROOT_FILES_SQL = " ".join([
+    "SELECT logical, path FROM entries",
+    "WHERE logical GLOB '/*' AND logical NOT GLOB '/*/*' AND instr(path, '/') = 0",
+    "ORDER BY logical",
+])
+
+def root_files(input):
+    """Each file directly at the board root whose file name `allow` does
+    not name. The index lists a record by its logical path, without its
+    extension, so the name compared is its file name."""
+    allowed = {name: True for name in input["allow"]}
+    out, error = board.run(programs.query, sql = ROOT_FILES_SQL)
+    if error != None:
+        refuse("lint::query::failed", "board query could not run: " + error["message"])
+    if out["exit"] != 0:
+        refuse("lint::query::failed", "board query refused lint.root-files' SQL: " + _failure(out))
+    findings = []
+    for row in json.decode(out["stdout"])["data"]:
+        logical, name = row[0], row[1]
+        if name not in allowed:
+            findings.append({
+                "path": logical,
+                "says": "%s is at the board root, and the allow list does not name it" % name,
+            })
+    return {"findings": findings}

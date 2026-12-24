@@ -70,6 +70,13 @@ for a broken link, a file Board cannot read and a file a mounted partial
 clone has not fetched; such a handoff gets one finding that says it was not
 checked, and the others are still checked.
 
+`lint.root-files` takes `allow`, a list of file names, and finds each file
+directly at the board root whose file name the list does not name. It
+compares the file's name in the folder, so a record is allowed as
+`queue.json` and found at its logical path, `/queue`. Folders and the files
+in them are not looked at. It reads the index's `entries` through the same
+`board query` program, because `board.records` lists only records.
+
 ## Failures
 
 | Step | What fails | Result |
@@ -79,7 +86,8 @@ checked, and the others are still checked.
 | read | `board plugin find` fails or does not start | lint.run refuses with `lint::query::failed`, before any lint runs |
 | call | the capability is not enabled, or refuses | its entry carries the refusal's code and message; the run goes on |
 | call | a lint returns no `findings` list of `{path, says}` | its entry's failure is `lint::run::bad_findings` |
-| program | `board query` refuses lint.handoffs' SQL, or does not start | lint.handoffs refuses with `lint::query::failed` and the query's failure; lint.run reports it in that lint's entry |
+| program | `board query` refuses lint.handoffs' or lint.root-files' SQL, or does not start | the lint refuses with `lint::query::failed` and the query's failure; lint.run reports it in that lint's entry |
+| input | lint.root-files gets no `allow`, or one that is not a list of names | Board refuses the call with `board::plugin::bad_input` before the lint runs |
 | check | the index does not know a handoff's size | lint.handoffs gives a finding that says the handoff was not checked, and checks the others |
 | program | the glob would put `;` in the SQL | Board refuses the placeholder with `board::plugin::program_input` before any process starts, which reaches lint.run as `lint::board::refused` |
 | run | `--lint` names no lint record | `lint::run::unknown_lint`, before any lint runs |
