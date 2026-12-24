@@ -6,7 +6,12 @@
 //! with fixture files, and check that slow.yml's `missed-mutants` job reads
 //! only what GitHub's Actions bot wrote, never lets a shell evaluate it, and
 //! holds only the permissions it needs.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test support function panics on a broken fixture, as a test does"
+)]
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -78,7 +83,9 @@ fn earlier(sections: &[(&str, &[&str])]) -> String {
         "The slow lane keeps this list.\n\nLast run: {RUN}, at commit {BASE}, mutated the changes since {BASE}.\n"
     );
     for (file, lines) in sections {
-        text.push_str(&format!("\n### `{file}`\n\n"));
+        text.push_str("\n### `");
+        text.push_str(file);
+        text.push_str("`\n\n");
         for line in *lines {
             text.push_str(line);
             text.push('\n');
@@ -352,9 +359,15 @@ fn text_from_an_issue_is_kept_as_data_and_never_run() {
 #[test]
 fn a_body_over_the_limit_fails_and_prints_nothing_and_one_under_it_is_printed() {
     let lines = |count: usize| -> String {
-        (1..=count)
-            .map(|line| format!("{A}:{line}:1: replace a long function name number {line:05} with () in a module with a long name\n"))
-            .collect()
+        let mut text = String::new();
+        for line in 1..=count {
+            writeln!(
+                text,
+                "{A}:{line}:1: replace a long function name number {line:05} with () in a module with a long name"
+            )
+            .unwrap();
+        }
+        text
     };
     // Each entry takes about 100 bytes, so 700 pass the 65,000-byte limit.
     let over = fixture(&[("list.txt", &lines(700)), ("missed.txt", &lines(700))]);
@@ -430,15 +443,13 @@ fn job_in(workflow: &str) -> Vec<String> {
 fn job_problems(job: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
     let start = job.iter().position(|line| line.trim() == "permissions:");
-    let permissions: Vec<&str> = start
-        .map(|start| {
-            job[start + 1..]
-                .iter()
-                .take_while(|line| line.starts_with("      "))
-                .map(|line| line.trim())
-                .collect()
-        })
-        .unwrap_or_default();
+    let permissions: Vec<&str> = start.map_or_else(Vec::new, |start| {
+        job[start + 1..]
+            .iter()
+            .take_while(|line| line.starts_with("      "))
+            .map(|line| line.trim())
+            .collect()
+    });
     if permissions != ["contents: read", "issues: write"] {
         problems.push(format!("the job's permissions are {permissions:?}"));
     }
