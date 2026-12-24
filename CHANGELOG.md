@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2 (2026-12-24)
 
 - One approval question can now approve several journey pins: it names
   each as `<pin> at blob <blob>`, and the approver's one approve answer
