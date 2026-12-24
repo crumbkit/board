@@ -23,7 +23,8 @@
 # entry is updated when this run missed or timed out its position, removed
 # when this run caught it or found it unviable, removed as gone when list.txt
 # has fewer positions of its file and mutant than the text has entries and it
-# is the one left over, and kept unchanged otherwise. Where two texts match
+# is the one left over, and otherwise kept with its kind, at the position it
+# matched, so the next night matches it from where its code is now. Where two texts match
 # the same position, the later one wins. This run's other misses and
 # time-outs are added. RUN, SHA and BASE name the run, its commit and the
 # commit it mutated the changes since.
@@ -94,6 +95,10 @@ body() {
     # their file and mutant in list.txt, keeping their order. Leaving an entry
     # unmatched costs more than any distance, so as many match as can, and
     # then the total distance is least. at[i] is the position matched, or 0.
+    # A kept entry is written at the position it matched, so moves do not add
+    # up over nights. One limit remains: when identical mutants of one file
+    # move in one night by more than half the lines between them, an entry
+    # can match the neighbouring copy.
     function align(g,    n, m, id, a, j, best, how, cost, SKIP) {
       SKIP = 1e12
       n = gn[g]; id = efile[gi[g, 1]] SUBSEP emut[gi[g, 1]]; m = listed[id] + 0
@@ -192,7 +197,7 @@ body() {
         } else if (key in outcome) {
           removal(outcome[key], i)
         } else {
-          print efile[i] "\t" eline[i] "\t" ecol[i] "\t" ekind[i] "\t" emut[i]
+          print efile[i] "\t" kp[3] "\t" kp[4] "\t" ekind[i] "\t" emut[i]
           kept++
         }
       }

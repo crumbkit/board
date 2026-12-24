@@ -176,7 +176,7 @@ fn an_entry_this_run_caught_or_found_unviable_is_removed_with_its_reason() {
         ]);
         assert_eq!(
             entries(&body(&dir)),
-            [format!("{A} - missed: `7:1: replace keep with ()`")],
+            [format!("{A} - missed: `8:1: replace keep with ()`")],
             "{outcome}"
         );
         let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
@@ -206,7 +206,7 @@ fn an_entry_whose_code_is_gone_is_removed_and_one_still_listed_is_kept() {
     ]);
     assert_eq!(
         entries(&body(&dir)),
-        [format!("{A} - missed: `7:1: replace keep with ()`")]
+        [format!("{A} - missed: `20:1: replace keep with ()`")]
     );
     let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
     assert!(
@@ -260,7 +260,7 @@ fn two_identical_mutants_in_one_file_stay_two_entries() {
     assert_eq!(
         entries(&body(&dir)),
         [
-            format!("{A} - missed: `9:5: replace + with - in add`"),
+            format!("{A} - missed: `10:5: replace + with - in add`"),
             format!("{A} - timed out: `20:5: replace + with - in add`"),
         ]
     );
@@ -280,7 +280,7 @@ fn two_identical_mutants_in_one_file_stay_two_entries() {
     ]);
     assert_eq!(
         entries(&body(&dir)),
-        [format!("{A} - missed: `9:5: replace + with - in add`")]
+        [format!("{A} - missed: `10:5: replace + with - in add`")]
     );
 }
 
@@ -326,8 +326,8 @@ fn entries_are_read_from_an_old_issues_body_and_comments_and_the_newest_wins() {
     assert_eq!(
         entries(&body(&dir)),
         [
-            format!("{A} - timed out: `7:1: replace keep with ()`"),
             format!("{A} - missed: `30:5: replace > with >= in prune`"),
+            format!("{A} - timed out: `40:1: replace keep with ()`"),
             format!("{B} - missed: `9:1: replace main with ()`"),
         ]
     );
@@ -641,6 +641,64 @@ fn identical_mutants_whose_lines_moved_are_kept_when_this_run_did_not_test_them(
     ]);
     assert_eq!(
         entries(&body(&dir)),
-        [format!("{A} - missed: `20:5: replace == with != in f`")]
+        [format!("{A} - missed: `23:5: replace == with != in f`")]
+    );
+}
+
+/// Runs one night per list of lines: the list holds an identical mutant at
+/// each line, the night catches the mutant at `caught`, if any, and the body
+/// one night writes is the next night's. Returns the last body's entries.
+fn nights(first: &[&str], lists: &[(&[u32], Option<u32>)]) -> Vec<String> {
+    let mut written = earlier(&[(A, first)]);
+    for (lines, caught) in lists {
+        let mut list = String::new();
+        for line in *lines {
+            writeln!(list, "{A}:{line}:5: replace == with != in f").unwrap();
+        }
+        let mut caught_text = String::new();
+        if let Some(line) = caught {
+            writeln!(caught_text, "{A}:{line}:5: replace == with != in f").unwrap();
+        }
+        let caught = caught_text;
+        let dir = fixture(&[
+            ("list.txt", &list),
+            ("caught.txt", &caught),
+            ("body.md", &written),
+        ]);
+        written = body(&dir);
+    }
+    entries(&written)
+}
+
+#[test]
+fn an_untested_entry_follows_its_mutant_over_nights_of_small_moves() {
+    // Two copies 10 lines apart move 2 lines a night. After three nights
+    // the untested entry is 6 lines from where it was written, more than
+    // half the gap, and the night catches the other copy.
+    assert_eq!(
+        nights(
+            &["- missed: `20:5: replace == with != in f`"],
+            &[(&[12, 22], None), (&[14, 24], None), (&[16, 26], Some(16)),],
+        ),
+        [format!("{A} - missed: `26:5: replace == with != in f`")]
+    );
+    // Three copies; the body lists the first and the last, and the night
+    // catches the middle one.
+    assert_eq!(
+        nights(
+            &[
+                "- missed: `10:5: replace == with != in f`",
+                "- missed: `30:5: replace == with != in f`",
+            ],
+            &[
+                (&[12, 22, 32], None),
+                (&[14, 24, 34], None),
+                (&[16, 26, 36], Some(26)),
+            ],
+        ),
+        [
+            format!("{A} - missed: `16:5: replace == with != in f`"),
+            format!("{A} - missed: `36:5: replace == with != in f`"),
+        ]
     );
 }
