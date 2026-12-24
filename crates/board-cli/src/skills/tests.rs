@@ -577,16 +577,12 @@ fn unknown_commands(text: &str, manifests: &BTreeMap<String, serde_json::Value>)
             let Some(manifest) = manifests.get(plugin) else {
                 continue;
             };
-            let capabilities = manifest["capabilities"].as_array().into_iter().flatten();
-            match capabilities
-                .into_iter()
+            let mut capabilities = manifest["capabilities"].as_array().into_iter().flatten();
+            capability = capabilities
                 .find(|offered| offered["name"] == name)
-            {
-                Some(offered) => capability = Some((token.to_owned(), offered)),
-                None => {
-                    unknown.push(token.to_owned());
-                    capability = None;
-                }
+                .map(|offered| (token.to_owned(), offered));
+            if capability.is_none() {
+                unknown.push(token.to_owned());
             }
         }
     }
