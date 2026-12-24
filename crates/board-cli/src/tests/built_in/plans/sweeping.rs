@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod answered;
+
 /// A board that enables plans and changes and holds a change that is done,
 /// one that is dropped and one that is going.
 fn swept_board() -> Fixture {
@@ -323,42 +325,6 @@ fn reason(board: &Fixture) -> Option<String> {
         (&json!("/questions/q"), &json!("answered"), 0)
     );
     Some(each["reason"].as_str().unwrap().to_owned())
-}
-
-/// An answer about one thing is none about another, so a question stays open
-/// until the answers in its words cover everything it concerns. It makes no
-/// difference whether the answered questions were withdrawn.
-#[test]
-fn a_question_is_withdrawn_as_answered_only_once_everything_it_concerns_is() {
-    let [a, b, c] = ["/projects/a.md", "/projects/b.md", "/projects/c.md"];
-    let by =
-        |at: usize| format!("/questions/{at} asked the same and was answered at /answers/{at}");
-    for status in ["open", "withdrawn"] {
-        for (answered, used) in [
-            (&[&[b][..]][..], None),
-            (&[&[a]], None),
-            (&[&[b], &[b, c]], None),
-            (&[&[a, b]], Some(by(0))),
-            (&[&[c, b, a]], Some(by(0))),
-            (&[&[a], &[b]], Some(format!("{}, and {}", by(1), by(0)))),
-            (&[&[b], &[a, b]], Some(by(1))),
-            (
-                &[&[a], &[c], &["/projects/b"]],
-                Some(format!("{}, and {}", by(2), by(0))),
-            ),
-        ] {
-            assert_eq!(
-                reason(&beside_answers(
-                    Q,
-                    &context::about(&[a, b]),
-                    answered,
-                    status
-                )),
-                used.map(|used| format!("plans.sweep: {used}.")),
-                "{answered:?} {status}"
-            );
-        }
-    }
 }
 
 /// An answer about a part of a record leaves the rest of it open, and one

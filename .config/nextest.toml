@@ -32,15 +32,15 @@ threads-required = 2
 
 # The tests that took over a minute in CI (47 to 261 seconds in December
 # 2026) start first in their shard, so one of them started late does not
-# extend the shard's end. The hint walk and the twins are now divided into
-# parts, which keep this priority. A renamed test no longer matches and runs
-# at the default priority.
+# extend the shard's end. The hint walk, the twins and the warm-versus-cold
+# consistency sequences are now divided into parts, which keep this priority.
+# A renamed test no longer matches and runs at the default priority.
 [[profile.default.overrides]]
 filter = '''
 (binary_id(board-cli::bin/board) & (
     test(/^tests::recoveries::hints::hints_from_/)
   | test(/^tests::recoveries::twins::each_/)
-  | test(=tests::consistency::a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_a_sequence)))
+  | test(/^tests::consistency::a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_sequences_/)))
 | (binary_id(xtask::bench) & test(=bench_hot_times_each_budgeted_command_on_a_board_with_open_changes_and_prints_a_ci_run))
 '''
 priority = 50
@@ -52,9 +52,12 @@ priority = 50
 # after a minute fails and the first failure stops the run, so cargo-mutants
 # reports the mutant as caught. The slowest tests are board-cli's. In the
 # lane's runs of 10 and 16 December 2026 plugin_starlark's call with a 120 s
-# timeout took 40 seconds, which its program sleeps. The warm-versus-cold
-# consistency property test took 29 to 37 seconds, the credential shapes in a
-# tasks warning 31 to 35 and the hint walk 31 to 34. cargo-mutants runs its
+# timeout took 40 seconds, which its program sleeps. By the runs of 22 to 24
+# December the warm-versus-cold consistency property test took 40 to 58
+# seconds, the credential shapes in a tasks warning 54 to 58, and the tests
+# of unreadable runs, of answers that cover a question, of a question that
+# changes in a race and of a failing check of an outer checkout 46 to 56, so
+# each is now divided into parts. cargo-mutants runs its
 # baseline on the mutated crates' tests only, so nothing checks that every
 # test finishes within the minute in CI. Once a correct test approaches 60
 # seconds in CI, every mutant fails it and counts as caught, which would hide
@@ -105,7 +108,7 @@ filter = '''
 (binary_id(board-cli::bin/board) & (
     test(/^tests::recoveries::hints::hints_from_/)
   | test(/^tests::recoveries::twins::each_/)
-  | test(=tests::consistency::a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_a_sequence)))
+  | test(/^tests::consistency::a_warm_index_answers_check_and_each_view_as_a_cold_one_after_each_change_in_sequences_/)))
 | (binary_id(xtask::bench) & test(=bench_hot_times_each_budgeted_command_on_a_board_with_open_changes_and_prints_a_ci_run))
 '''
 priority = 0
