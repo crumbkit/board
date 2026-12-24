@@ -148,6 +148,93 @@ fn a_question_is_withdrawn_as_archived_only_when_every_asker_is_an_archived_sess
     assert_eq!(refused["code"], "board::plugin::bad_input");
 }
 
+/// A question whose blocked change or task is still open needs the owner
+/// whoever asked it, so it stays though every asker is an archived session,
+/// alone or merged, and `remaining` counts it.
+#[test]
+fn a_question_blocking_live_work_stays_though_every_asker_is_an_archived_session() {
+    let board = Fixture::enabling(&["plans", "changes", "tasks"]);
+    let change =
+        json!({"$type": "changes/change/v1", "title": "c", "mount": "/", "phase": "build"});
+    board
+        .write("changes/build.json", &change.to_string())
+        .write(
+            "tasks/open.md",
+            "---\n$type: tasks/task/v3\ntitle: Work\nstatus: open\n---\nBody.\n",
+        );
+    let by = |blocks: &str, also: Value| json!({"blocks": blocks, "by": {"session": "local_a"}, "also_by": also});
+    ask(&board, "alone", &by("/changes/build", json!([])));
+    ask(
+        &board,
+        "merged",
+        &by("/changes/build", json!([{"session": "local_b"}])),
+    );
+    ask(&board, "task", &by("/tasks/open.md", json!([])));
+    let flags = [
+        "--archived",
+        "local_a",
+        "--archived",
+        "local_b",
+        "--apply",
+        "true",
+    ];
+    let output = board.call("plans.sweep", &flags);
+    assert_eq!(withdrawn(&output), pairs(&[]));
+    assert_eq!(
+        (&output["total"], &output["remaining"]),
+        (&json!(0), &json!(3))
+    );
+    assert_eq!(listed(&board, &[]).0.len(), 3);
+}
+
+/// The twin of the test above: with no `blocks`, or a `blocks` that names no
+/// change or task with a state, a question whose askers are all archived
+/// sessions still goes, with the same reason.
+#[test]
+fn a_question_whose_askers_are_archived_goes_when_it_blocks_nothing_or_unknown_work() {
+    let board = swept_board();
+    board.write("notes/other.md", "# A note\n").write(
+        "changes/stateless.json",
+        r#"{"$type": "changes/change/v3", "phase": "build"}"#,
+    );
+    let by = |fields: Value| {
+        let mut asked = json!({"by": {"session": "local_a"}});
+        for (field, value) in fields.as_object().unwrap() {
+            asked[field] = value.clone();
+        }
+        asked
+    };
+    ask(&board, "nothing", &by(json!({})));
+    ask(&board, "note", &by(json!({"blocks": "/notes/other.md"})));
+    ask(
+        &board,
+        "missing",
+        &by(json!({"blocks": "/changes/missing"})),
+    );
+    ask(
+        &board,
+        "stateless",
+        &by(json!({"blocks": "/changes/stateless"})),
+    );
+    let output = board.call("plans.sweep", &["--archived", "local_a"]);
+    assert_eq!(
+        withdrawn(&output),
+        pairs(&[
+            ("missing", "archived"),
+            ("note", "archived"),
+            ("nothing", "archived"),
+            ("stateless", "archived"),
+        ])
+    );
+    for each in output["withdrawn"].as_array().unwrap() {
+        assert_eq!(
+            each["reason"],
+            "plans.sweep: the session that asked it, local_a, is archived."
+        );
+    }
+    assert_eq!(output["remaining"], 0);
+}
+
 /// A merged question waits on its later askers' work too.
 #[test]
 fn a_question_blocking_done_work_stays_while_another_asker_is_merged_into_it() {

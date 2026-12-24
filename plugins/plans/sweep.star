@@ -2,8 +2,11 @@
 # the owner, with the reason. The record stays, withdrawn.
 #
 # A merged question waits on its later askers' work too, which `blocks` does
-# not name, so ended work withdraws only a question with one asker. Board
-# knows nothing of sessions, so the caller names the archived ones; an asker
+# not name, so ended work withdraws only a question with one asker. A
+# question whose blocked change or task is still open needs the owner
+# whoever asked it, so archived askers withdraw it only when it blocks no
+# such work. Board knows nothing of sessions, so the caller names the
+# archived ones; an asker
 # that names a person, a program or an agent is never archived, even beside
 # the session it was filed from, since the role may outlive the session. An open question that
 # repeats another open one stays, because `ask` merges repeats when they are
@@ -22,7 +25,8 @@ KINDS = ["done", "dropped", "archived", "answered"]
 
 def askers_archived(each, archived):
     """Why the question `each` goes when every asker is a session in
-    `archived` and names no person, program or agent; None otherwise."""
+    `archived` and names no person, program or agent; None otherwise. The
+    caller asks only when the work `each` blocks is not still open."""
     askers = [each.by] + each.also
     sessions = [by.get("session") for by in askers]
     if any([session not in archived for session in sessions]):
@@ -42,7 +46,7 @@ def found(open, archived, earlier):
         if each.work in ENDED and not each.also:
             out.append((each.row, each.work, "the work it blocks, %s, is %s." % (each.listed["blocks"], each.work)))
             continue
-        why = askers_archived(each, archived)
+        why = askers_archived(each, archived) if each.work != "active" else None
         if why != None:
             out.append((each.row, "archived", why))
             continue

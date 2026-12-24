@@ -177,7 +177,7 @@ the first of these kinds that applies. Without `--apply` it only lists them.
 | Kind | When |
 | --- | --- |
 | `done`, `dropped` | the change or task `blocks` names has ended, and nobody else is in `also_by` |
-| `archived` | the asker and everyone in `also_by` are sessions that `--archived` names, and none of them also names a person, a program or an agent |
+| `archived` | the asker and everyone in `also_by` are sessions that `--archived` names, none of them also names a person, a program or an agent, and the change or task `blocks` names is not still open. A question that blocks open work stays until that work is done or dropped |
 | `answered` | answered questions in the same words together concern everything this one concerns; the reason names each with its answer |
 
 A question concerns what its `refs` name, and the project or other folder that
