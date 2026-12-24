@@ -8,7 +8,7 @@ use board_model::{LogicalPath, parse_json};
 
 use super::{Failure, Prepared, PutError, Warning, WriteError};
 use crate::board::Board;
-use crate::gitleaks::Gitleaks;
+use crate::gitleaks::{Gitleaks, Pairing, decoded_strings};
 
 mod shown;
 pub use shown::try_shown_output;
@@ -157,6 +157,14 @@ fn scan(
         let text = String::from_utf8_lossy(file.bytes);
         let old = file.old.as_deref().map(String::from_utf8_lossy);
         input.add(Holds::File(at), &text, old.as_deref());
+        // The file again with each quoted string decoded, which keeps every
+        // line in its place, against HEAD's blob decoded the same way.
+        if let Some((decoded, _)) = decoded_strings(&text, Pairing::First) {
+            let old = old.map(|old| {
+                decoded_strings(&old, Pairing::First).map_or(old.into_owned(), |(old, _)| old)
+            });
+            input.add(Holds::File(at), &decoded, old.as_deref());
+        }
     }
     input.add(Holds::Names, names, None);
     for (at, paths) in tasks.iter().enumerate() {
@@ -199,7 +207,11 @@ fn scan(
                 continue;
             }
         };
-        counted.push((at, finding.rule, line, last));
+        // The file's decoded copy can report what the file itself does.
+        let counting = (at, finding.rule, line, last);
+        if !counted.contains(&counting) {
+            counted.push(counting);
+        }
     }
     let found = (counted.iter())
         .map(|(at, rule, line, _)| {

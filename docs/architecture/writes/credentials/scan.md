@@ -99,6 +99,18 @@ opened in a test that names no gitleaks checks nothing.
   finding, takes one from each other finding's line, maps it to its file
   and keeps only the rule, file, lines and columns. It never reads
   gitleaks's Secret, Match or Line fields.
+- Each file whose text has a double-quoted string holding a backslash is
+  sent a second time with every such string decoded once
+  (`board_ops::gitleaks::decoded_strings`): `\n`, `\t`, `\r`, `\b`, `\f`
+  and a `\u` escape of a control character become spaces, `\\` becomes
+  `\`, `\"` becomes `"`, `\/` becomes `/`, and any other `\u` escape
+  becomes its character. Spaces after the decoded text pad each string to
+  its escaped length, so every line keeps its place and a key that an
+  escape splits is whole. A string ends at its closing quote, a line break
+  or the end of the text. The decoded copy is held against HEAD's blob
+  decoded the same way, and a finding the file and its copy both report
+  counts once. The decoding has no size or depth limit, and the file
+  itself is always scanned as it is.
 - A finding is ignored only when HEAD's blob holds its lines from
   StartLine to EndLine consecutively and in the same order, so a key whose
   END line a later put adds, or whose lines HEAD held in another order,
@@ -128,7 +140,12 @@ together, each is redacted alone, and a text it still skips alone shows as
 `*` whole, since nothing proves what it holds. A text that holds a JSON
 pointer's `~1` or `~0` escapes, as a refusal names a key, is also scanned
 with each run of them decoded and padded to its length, and a finding in a
-run cuts the whole run. The texts are sent in the
+run cuts the whole run. A text with a backslash in a double-quoted string
+is also scanned with each such string decoded as a write's files are,
+once with the first quote of each line opening a string and once with the
+second, so every later string is read whole in one of the two readings,
+whatever quote stands outside a string before it, as in a schema's
+description. A finding in a decoded string cuts the whole string. The texts are sent in the
 same windows as every scan, so a token is cut wherever it sits in a long
 text. gitleaks 8.30.1 gives byte columns from 1 on a fragment's first line
 and from 2 on later lines, and a window can start a fragment, so the span

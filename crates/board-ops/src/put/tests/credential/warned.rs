@@ -6,7 +6,7 @@
 //! scan lets the write through and only the warning could show it.
 
 use board_model::{Refusal, canonical_json, parse_json};
-use board_scenario::credentials::{ESCAPED_AGAIN, gitlab_trigger, shapes};
+use board_scenario::credentials::{gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
 use board_tree::LOCK_WAIT;
 use serde_json::{Value, json};
@@ -73,7 +73,6 @@ fn masked(value: &str, warning: &Warning) -> bool {
 
 #[test]
 fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
-    let mut unmasked = Vec::new();
     for (shape, value) in shapes() {
         let (scenario, held) = holding(&value);
         let board = scanned(&scenario);
@@ -83,12 +82,8 @@ fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
         let report = (board.put(&path("/notes/a"), Expect::Any, held.as_bytes()))
             .unwrap_or_else(|error| panic!("{shape}: {error}"));
         let warning = &report.writes[0].warnings[0];
-        if !masked(&value, warning) {
-            // The refusal of the same write does not mask it either.
-            assert!(!refused.to_string().contains('*'), "{shape}: {warning:?}");
-            unmasked.push(shape);
-            continue;
-        }
+        assert!(masked(&value, warning), "{shape}: {warning:?}");
+        assert!(!refused.to_string().contains(&value), "{shape}: {refused}");
         let task = std::fs::read_to_string(scenario.workdir().join(TASK))
             .unwrap_or_else(|error| panic!("{shape}: the task is filed: {error}"));
         assert!(!task.contains(&value), "{shape}: {task}");
@@ -110,10 +105,6 @@ fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
             "{shape}: {report:?}"
         );
     }
-    assert!(
-        unmasked.iter().all(|shape| ESCAPED_AGAIN.contains(shape)),
-        "{unmasked:?}"
-    );
 }
 
 /// A board whose HEAD holds `/notes/a`, a record of a type named after
@@ -729,5 +720,87 @@ fn a_warned_put_extends_a_task_git_shows_clean_on_a_checkout_that_converts_line_
             held.as_bytes(),
             "{setup}: the commit holds the task as it was committed"
         );
+    }
+}
+
+#[test]
+fn a_key_right_after_an_escaped_control_character_shows_as_a_star_in_each_warning_and_strict_refusal()
+ {
+    for escape in ["\n", "\t", "\r", "\u{c}", "\u{8}", "\u{1}", "\n\t"] {
+        let key = board_scenario::credentials::aws();
+        let value = format!("x{escape}{key}");
+        let (scenario, held) = holding(&value);
+        let mut strict = scanned(&scenario);
+        strict.put_strictly();
+        let refused = (strict.put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
+        let fields = board_model::Fields {
+            faults: Vec::new(),
+            ..refused.fields()
+        };
+        let shown = format!("{refused} {fields:?}");
+        assert!(
+            !shown.contains(&key) && shown.contains('*'),
+            "{escape:?}: {shown}"
+        );
+        let board = scanned(&scenario);
+        let report = (board.put(&path("/notes/a"), Expect::Any, held.as_bytes()))
+            .unwrap_or_else(|error| panic!("{escape:?}: {error}"));
+        assert!(
+            masked(&key, &report.writes[0].warnings[0]),
+            "{escape:?}: {report:?}"
+        );
+        let line = json!({"path": "/notes/a", "record": parse_json(held.as_bytes()).unwrap()})
+            .to_string()
+            + "\n";
+        let report = (board.put_batch(&mut line.as_bytes()))
+            .unwrap_or_else(|error| panic!("{escape:?}: {error}"));
+        assert!(
+            masked(&key, &report.writes[0].warnings[0]),
+            "{escape:?}: {report:?}"
+        );
+    }
+}
+
+/// A type whose `a` has a description holding one double quote, then an
+/// integer `b`, filed under `/notes/`.
+const QUOTED: &str = r#"{"type": "object", "properties": {"a": {"type": "integer", "description": "a 12\" pipe"}, "b": {"type": "integer"}}, "x-board-folder": "/notes/"}"#;
+
+#[test]
+fn a_key_after_a_description_with_one_quote_shows_as_a_star_in_the_strict_refusal_and_the_warning()
+{
+    let key = board_scenario::credentials::aws();
+    let scenario = board();
+    let record = json!({"$type": "lr/count/v1", "a": "s", "b": format!("x\n{key}")}).to_string();
+    let held =
+        String::from_utf8(canonical_json(&parse_json(record.as_bytes()).unwrap()).into_bytes())
+            .unwrap();
+    let files = [
+        (".board/board.json", CONFIG),
+        (".board/types/lr/count/v1.schema.json", QUOTED),
+        (".board/types/tasks/task/v3.schema.json", TASK_V3),
+        ("notes/a.json", held.as_str()),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    let mut strict = scanned(&scenario);
+    strict.put_strictly();
+    let refused = (strict.put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
+    let fields = board_model::Fields {
+        faults: Vec::new(),
+        ..refused.fields()
+    };
+    let shown = format!("{refused} {fields:?}");
+    assert!(
+        shown.contains("12\\\" pipe") || shown.contains("12\" pipe"),
+        "{shown}"
+    );
+    assert!(!shown.contains(&key), "{shown}");
+    let report = (scanned(&scenario).put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap();
+    let warning = &report.writes[0].warnings[0];
+    assert!(!warning.refusal.contains(&key), "{}", warning.refusal);
+    for text in texts(warning) {
+        assert!(!text.contains(&key), "{text}");
     }
 }

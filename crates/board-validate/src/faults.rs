@@ -538,6 +538,19 @@ fn sized(value: &Value) -> String {
     }
 }
 
+/// What `error` says with its value given only by type and size, as
+/// `it is a string of 180 bytes; give an integer`, so a reason too long to
+/// quote the value whole never quotes part of it.
+pub(crate) fn brief(error: &ValidationError<'_>) -> String {
+    let value = sized(error.instance());
+    match error.kind() {
+        ValidationErrorKind::Type {
+            kind: TypeKind::Single(one),
+        } => format!("it is {value}; give {}", article(&one.to_string())),
+        kind => format!("{value} fails its schema's `{}`", kind.keyword()),
+    }
+}
+
 /// About how many bytes `value` takes as JSON, counting no escapes, read
 /// only until the count passes `most`.
 pub(crate) fn printed_len(value: &Value, most: usize) -> usize {

@@ -432,6 +432,8 @@ impl Gitleaks {
 }
 
 mod spans;
+mod strings;
+pub(crate) use strings::{Pairing, decoded_strings};
 
 #[cfg(test)]
 mod tests;

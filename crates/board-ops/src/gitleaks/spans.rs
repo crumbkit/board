@@ -2,13 +2,17 @@
 //! the input it builds from many texts, where each line starts, the range
 //! each finding covers, and the cutting itself.
 
-use super::{Gitleaks, REDACTED, Reported, Unscanned, decoded_pointers};
+use super::{Gitleaks, Pairing, REDACTED, Reported, Unscanned, decoded_pointers, decoded_strings};
 
 impl Gitleaks {
     /// [`Gitleaks::redact`] with one gitleaks process for all of `texts`.
     /// Each text that holds a JSON pointer's `~1` or `~0` escapes is also
     /// scanned as [`decoded_pointers`] gives it, and a span found in one of
-    /// its runs cuts the whole run.
+    /// its runs cuts the whole run. Each text with a backslash in a quoted
+    /// string is also scanned as [`decoded_strings`] gives it under each
+    /// [`Pairing`], so a quote outside any string, as in a schema's
+    /// description, leaves every later string read whole in one of them,
+    /// and a span found in one of those strings cuts the whole string.
     pub(super) fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
         let mut changed = false;
         for round in 0..2 {
@@ -16,7 +20,12 @@ impl Gitleaks {
             let mut owner: Vec<usize> = (0..texts.len()).collect();
             let mut runs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
             for (at, text) in texts.iter().enumerate() {
-                if let Some((decoded, decoded_runs)) = decoded_pointers(text) {
+                let copies = [
+                    decoded_pointers(text),
+                    decoded_strings(text, Pairing::First),
+                    decoded_strings(text, Pairing::Second),
+                ];
+                for (decoded, decoded_runs) in copies.into_iter().flatten() {
                     scanned.push(decoded);
                     owner.push(at);
                     runs.push(decoded_runs);

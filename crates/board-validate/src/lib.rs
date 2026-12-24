@@ -234,15 +234,52 @@ pub enum RecordError {
 const MAX_REASON: usize = 200;
 
 impl RecordError {
-    /// The message, cut to 200 characters.
+    /// The message, when it fits in 200 characters. Otherwise the first
+    /// shorter form that fits: the first fault whole, then the first fault
+    /// with its value given only by type and size, then only its place,
+    /// then only how many faults there are. A reason is never cut, so it
+    /// never holds part of a value.
     pub fn reason(&self) -> String {
-        let reason = self.to_string();
-        if reason.chars().count() <= MAX_REASON {
-            return reason;
+        let fits = |text: &String| text.chars().count() <= MAX_REASON;
+        let whole = self.to_string();
+        if fits(&whole) {
+            return whole;
         }
-        let mut cut: String = reason.chars().take(MAX_REASON - 1).collect();
-        cut.push('…');
-        cut
+        let shorter = match self {
+            Self::Invalid {
+                pointer,
+                source,
+                faults,
+            } => {
+                let (head, total) = match faults.as_deref() {
+                    Some(faults) if faults.total > 1 => (
+                        format!("fails its schema in {} places, first", faults.total),
+                        faults.total,
+                    ),
+                    _ => ("fails its schema".to_owned(), 1),
+                };
+                let first = (faults.as_deref())
+                    .and_then(|faults| faults.listed.first())
+                    .map_or_else(|| format!("at {}: {source}", place(pointer)), Fault::line);
+                let last = if total > 1 {
+                    format!("fails its schema in {total} places")
+                } else {
+                    "fails its schema".to_owned()
+                };
+                vec![
+                    format!("{head} {first}"),
+                    format!("{head} at {}: {}", place(pointer), faults::brief(source)),
+                    format!("{head} at {}", place(pointer)),
+                    last,
+                ]
+            }
+            Self::MalformedReference { pointer, .. } => vec![
+                format!("holds a reference at {pointer:?} that is not a logical path"),
+                "holds a reference that is not a logical path".to_owned(),
+            ],
+        };
+        let last = shorter.last().cloned().unwrap_or_default();
+        shorter.into_iter().find(fits).unwrap_or(last)
     }
 
     /// The refusal of a record or an input the caller wrote, which names

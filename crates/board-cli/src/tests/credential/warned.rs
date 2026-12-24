@@ -8,7 +8,7 @@
 use board_model::{CapabilityName, RecordType, canonical_json, parse_json};
 use board_ops::{BuiltIn, Host, Offered, Plugin, PluginError, Shipped, run_shipped};
 use board_plugin::Manifest;
-use board_scenario::credentials::{ESCAPED_AGAIN, gitlab_trigger, shapes};
+use board_scenario::credentials::{gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
@@ -40,9 +40,6 @@ fn holding(value: &str) -> (Scenario, String) {
 #[test]
 fn a_put_warning_on_stderr_in_json_and_for_a_batch_line_shows_each_credential_shape_as_a_star() {
     for (shape, value) in shapes() {
-        if ESCAPED_AGAIN.contains(&shape) {
-            continue;
-        }
         let (scenario, held) = holding(&value);
         let line = json!({"path": "/notes/a", "record": parse_json(held.as_bytes()).unwrap()})
             .to_string()
@@ -73,6 +70,50 @@ fn a_put_warning_on_stderr_in_json_and_for_a_batch_line_shows_each_credential_sh
             assert!(
                 warned.contains("board::record::invalid") && warned.contains('*'),
                 "{shape} {arguments:?}: {stdout}{stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_strict_refusal_and_a_warning_show_a_key_right_after_an_escaped_control_character_as_a_star() {
+    for escape in ["\n", "\t", "\r", "\u{c}", "\u{8}", "\u{1}", "\n\t"] {
+        let key = board_scenario::credentials::aws();
+        let (scenario, held) = holding(&format!("x{escape}{key}"));
+        let line = json!({"path": "/notes/a", "record": parse_json(held.as_bytes()).unwrap()})
+            .to_string()
+            + "\n";
+        for (arguments, stdin, code) in [
+            (&["put", "--strict", "/notes/a"][..], held.as_str(), 1),
+            (
+                &["--json", "put", "--strict", "/notes/a"][..],
+                held.as_str(),
+                1,
+            ),
+            (
+                &["--json", "put", "--strict", "--batch"][..],
+                line.as_str(),
+                1,
+            ),
+            (&["put", "/notes/a"][..], held.as_str(), 0),
+            (&["put", "--batch"][..], line.as_str(), 0),
+        ] {
+            let ran = scanned(
+                scenario.workdir(),
+                gitleaks(),
+                None,
+                arguments,
+                stdin.as_bytes(),
+            );
+            let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+            assert_eq!(ran.code, code, "{escape:?} {arguments:?}: {stdout}{stderr}");
+            assert!(
+                !stdout.contains(&key) && !stderr.contains(&key),
+                "{escape:?} {arguments:?}: {stdout}{stderr}"
+            );
+            assert!(
+                stdout.contains('*') || stderr.contains('*'),
+                "{escape:?} {arguments:?}: {stdout}{stderr}"
             );
         }
     }
@@ -633,4 +674,84 @@ fn two_nested_calls_whose_puts_each_warn_once_and_whose_scan_exits_wrongly_show_
     nested_put_warns_twice(
         "def count(input):\n    board.call('tally.show', {'loop': '/notes/a'})\n    board.call('tally.show', {'loop': '/notes/b'})\n    return {}\n",
     );
+}
+
+#[test]
+fn board_check_prints_a_long_reason_by_type_and_size_and_a_short_reason_whole() {
+    let token = board_scenario::credentials::github();
+    // The token spans characters 195 to 235 of the record's whole message.
+    let prefix = r#"fails its schema at "/n": ""#.len();
+    let (scenario, _) = holding(&format!("{}{token}", "x".repeat(195 - prefix)));
+    let ran = scanned(scenario.workdir(), gitleaks(), None, &["check"], b"");
+    let printed = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert_eq!(ran.code, 1, "{printed}");
+    let chars: Vec<char> = token.chars().collect();
+    for run in chars.windows(8) {
+        let run: String = run.iter().collect();
+        assert!(!printed.contains(&run), "{printed}");
+    }
+    assert!(printed.contains("it is a string of"), "{printed}");
+    let (scenario, _) = holding("short");
+    let ran = scanned(scenario.workdir(), gitleaks(), None, &["check"], b"");
+    let printed = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert!(
+        printed.contains(r#""short" is not of type "integer""#),
+        "{printed}"
+    );
+}
+
+/// A type whose `a` has a description holding one double quote, then an
+/// integer `b`.
+const QUOTED: &str = r#"{"type": "object", "properties": {"a": {"type": "integer", "description": "a 12\" pipe"}, "b": {"type": "integer"}}}"#;
+
+#[test]
+fn a_key_after_a_description_with_one_quote_shows_in_no_message_line_or_reason() {
+    let key = board_scenario::credentials::aws();
+    let scenario = Scenario::board();
+    let record = json!({"$type": "lr/count/v1", "a": "s", "b": format!("x\n{key}")}).to_string();
+    let held =
+        String::from_utf8(canonical_json(&parse_json(record.as_bytes()).unwrap()).into_bytes())
+            .unwrap();
+    let files = [
+        (".board/types/lr/count/v1.schema.json", QUOTED),
+        ("notes/a.json", held.as_str()),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    scenario.commit(&files);
+    scenario.identified();
+    let line = json!({"path": "/notes/a", "record": parse_json(held.as_bytes()).unwrap()})
+        .to_string()
+        + "\n";
+    for (arguments, stdin, code) in [
+        (
+            &["--json", "put", "--strict", "/notes/a"][..],
+            held.as_str(),
+            1,
+        ),
+        (
+            &["--json", "put", "--strict", "--batch"][..],
+            line.as_str(),
+            1,
+        ),
+        (&["--json", "put", "/notes/a"][..], held.as_str(), 0),
+        (&["put", "--batch"][..], line.as_str(), 0),
+        (&["check"][..], "", 1),
+        (&["--json", "check"][..], "", 1),
+    ] {
+        let ran = scanned(
+            scenario.workdir(),
+            gitleaks(),
+            None,
+            arguments,
+            stdin.as_bytes(),
+        );
+        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+        assert_eq!(ran.code, code, "{arguments:?}: {stdout}{stderr}");
+        assert!(
+            !stdout.contains(&key) && !stderr.contains(&key),
+            "{arguments:?}: {stdout}{stderr}"
+        );
+    }
 }

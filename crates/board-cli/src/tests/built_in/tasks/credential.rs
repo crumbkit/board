@@ -3,7 +3,7 @@
 //! report's warnings, for each row of the shared table of credential
 //! shapes.
 
-use board_scenario::credentials::{ESCAPED_AGAIN, shapes};
+use board_scenario::credentials::shapes;
 
 use super::super::super::credential::gitleaks;
 use super::*;
@@ -11,9 +11,6 @@ use super::*;
 #[test]
 fn a_calls_warning_shows_each_credential_shape_as_a_star() {
     for (shape, value) in shapes() {
-        if ESCAPED_AGAIN.contains(&shape) {
-            continue;
-        }
         let tasks = Tasks::new();
         *tasks.gitleaks.borrow_mut() = Some(gitleaks());
         tasks.write("tasks/held.md", &open("Held", json!({"repeat": value})));
