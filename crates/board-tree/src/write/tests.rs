@@ -377,3 +377,133 @@ fn a_replace_that_cannot_rename_leaves_the_target_and_removes_its_temporary_file
     assert!(scenario.workdir().join("d/kept.json").exists());
     assert!(!scenario.workdir().join(".d.board-tmp").exists());
 }
+
+/// The temporary files `store_outside` or `replace` could leave beside
+/// the file `name` in `directory`.
+fn temporary_files(directory: &Path, name: &str) -> Vec<String> {
+    let prefix = format!(".{name}.");
+    fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|entry| entry.starts_with(&prefix))
+        .collect()
+}
+
+/// Five mebibytes, so that a write takes long enough to overlap others.
+fn five_mebibytes() -> Vec<u8> {
+    (0..5u32 * 1024 * 1024)
+        .map(|i| u8::try_from(i % 251).unwrap_or_default())
+        .collect()
+}
+
+#[test]
+fn concurrent_stores_of_one_name_leave_it_whole_and_no_temporary_file() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier};
+    let store = tempfile::tempdir().unwrap();
+    let directory = store.path().join("objects");
+    let bytes = Arc::new(five_mebibytes());
+    let writers = 8;
+    let barrier = Arc::new(Barrier::new(writers + 1));
+    let done = Arc::new(AtomicBool::new(false));
+    let reader = std::thread::spawn({
+        let (target, bytes, barrier, done) = (
+            directory.join("digest"),
+            Arc::clone(&bytes),
+            Arc::clone(&barrier),
+            Arc::clone(&done),
+        );
+        move || {
+            barrier.wait();
+            let mut seen = 0;
+            while !done.load(Ordering::Acquire) {
+                match fs::read(&target) {
+                    Ok(read) => {
+                        assert!(read == *bytes, "a reader saw part of the stored file");
+                        seen += 1;
+                    }
+                    Err(error) => assert_eq!(error.kind(), io::ErrorKind::NotFound),
+                }
+            }
+            seen
+        }
+    });
+    let handles: Vec<_> = (0..writers)
+        .map(|_| {
+            let (directory, bytes, barrier) =
+                (directory.clone(), Arc::clone(&bytes), Arc::clone(&barrier));
+            std::thread::spawn(move || {
+                barrier.wait();
+                for _ in 0..20 {
+                    outside::store_outside(&directory, "digest", &bytes).unwrap();
+                }
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    done.store(true, Ordering::Release);
+    reader.join().unwrap();
+    assert!(fs::read(directory.join("digest")).unwrap() == *bytes);
+    assert_eq!(temporary_files(&directory, "digest"), Vec::<String>::new());
+}
+
+/// A file another writer is filling, or one a killed writer left, sits at
+/// a temporary name; a store opens, truncates, renames and removes neither.
+#[test]
+fn a_store_never_touches_a_temporary_file_another_writer_is_filling() {
+    use std::os::unix::fs::MetadataExt;
+    let store = tempfile::tempdir().unwrap();
+    let directory = store.path();
+    let bytes = five_mebibytes();
+    let half = &bytes[..bytes.len() / 2];
+    let planted = [
+        directory.join(format!(".digest.{}.0.tmp", std::process::id())),
+        directory.join(".digest.board-tmp"),
+    ];
+    let inodes: Vec<u64> = planted
+        .iter()
+        .map(|path| {
+            fs::write(path, half).unwrap();
+            fs::metadata(path).unwrap().ino()
+        })
+        .collect();
+    let target = outside::store_outside(directory, "digest", &bytes).unwrap();
+    assert_eq!(target, directory.join("digest"));
+    assert!(fs::read(&target).unwrap() == bytes);
+    for (path, inode) in planted.iter().zip(inodes) {
+        assert_eq!(
+            fs::metadata(path).unwrap().ino(),
+            inode,
+            "{}",
+            path.display()
+        );
+        assert!(fs::read(path).unwrap() == half, "{}", path.display());
+    }
+    assert_eq!(temporary_files(directory, "digest").len(), 2);
+}
+
+#[test]
+fn a_store_that_cannot_rename_leaves_the_target_and_removes_only_its_own_temporary_file() {
+    let store = tempfile::tempdir().unwrap();
+    let directory = store.path();
+    fs::create_dir(directory.join("digest")).unwrap();
+    fs::write(directory.join("digest/kept"), b"kept").unwrap();
+    let other = directory.join(".digest.board-tmp");
+    fs::write(&other, b"another writer's").unwrap();
+    let error = outside::store_outside(directory, "digest", b"new").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::IsADirectory);
+    assert!(
+        error
+            .to_string()
+            .starts_with("cannot rename the temporary file over "),
+        "{error}"
+    );
+    assert_eq!(fs::read(directory.join("digest/kept")).unwrap(), b"kept");
+    assert_eq!(fs::read(&other).unwrap(), b"another writer's");
+    assert_eq!(
+        temporary_files(directory, "digest"),
+        vec![".digest.board-tmp".to_owned()]
+    );
+}

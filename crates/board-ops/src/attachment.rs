@@ -51,7 +51,7 @@ impl Board {
             reason: error.to_string(),
         })?;
         let upload = move || {
-            board_tree::write_outside(&directory, &digest.hex(), bytes)
+            board_tree::store_outside(&directory, &digest.hex(), bytes)
                 .map(drop)
                 .map_err(|source| PutError::Upload {
                     path: path.clone(),

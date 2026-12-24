@@ -6,6 +6,9 @@
   evaluation deadline equal its ceiling, is now always refused for the
   deadline. It was sometimes refused for the ceiling when the thread
   paused while Board read the clock.
+- Two puts of the same large or binary file at once no longer leave its
+  stored attachment corrupt. A killed upload leaves the stored bytes
+  complete or absent.
 
 ## 0.4.1 (2026-12-24)
 
