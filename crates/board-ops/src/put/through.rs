@@ -109,8 +109,9 @@ impl Board {
                 .collect(),
         });
         // The mounted board refreshes the schemas of the built-in plugins
-        // it enables, as a put made in it would.
-        mounted.built_in = self.built_in;
+        // it enables, as a put made in it would. `build_in` also resets the
+        // names it cached, so it never judges a manifest by an empty list.
+        mounted.build_in(self.built_in.0);
         // Refuses a `follow` that names nothing, as `mount update` does.
         let pin = self.repositories().pin(mount)?;
         let root = match sent {
