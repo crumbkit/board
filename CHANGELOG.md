@@ -14,6 +14,14 @@
 - `journeys tree` gives one node for a steps record that two journeys
   reach by different routes under one parent, holding both journeys. It
   used to give two sibling nodes with the same path.
+- The example pre-push hook of the boundary plugin no longer quotes a
+  match when it refuses a push. For each of the first 20 matches it names
+  the boundary, the pushed file and line, or the kind of line and its
+  commit or tag, and the numbers of the pattern-file lines that match,
+  then says how many it left out. A match in a branch name, tag name or
+  file path names only the kind and the commit. `boundary.check` called
+  directly and the gh wrapper still quote each match. Replace an
+  installed copy of the hook with the new example to get this.
 
 ## 0.4.2 (2026-12-24)
 

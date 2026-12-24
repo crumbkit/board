@@ -65,6 +65,18 @@ answers.
 Every failure refuses, so a check that cannot run never lets text through.
 The message quotes the matched text and never the pattern.
 
+To check text you have not read, such as a file, without copying a match
+to your terminal, ask for JSON, discard stderr and print only the code and
+each match's boundary and line:
+
+    jq -Rs '{to: "github:octo/board", text: .}' < file.txt | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'
+
+`code` null with a non-empty `checked` list means the text passed. `code`
+null with an empty `checked` list means no boundary covers the
+destination, so nothing was checked. The example pre-push hook refuses
+the same way: it names the place and the pattern-file lines of each
+match and quotes none of them.
+
 ## Developing
 
 The folder holds `plugin.json`, the record schema under `types/`,
