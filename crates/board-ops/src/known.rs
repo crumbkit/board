@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Board, BuiltIn, OpenError};
 
 mod personal;
-mod uri;
+pub(crate) mod uri;
 
 pub use personal::Naming;
 

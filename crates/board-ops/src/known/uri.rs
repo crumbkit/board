@@ -14,7 +14,7 @@ use crate::{Board, BuiltIn};
 
 /// What follows `remote` in `rest` when `rest` begins with it and then a
 /// `/`. A GitHub remote, `owner/name`, matches in any case, as GitHub does.
-fn after<'a>(rest: &'a str, remote: &str) -> Option<&'a str> {
+pub(crate) fn after<'a>(rest: &'a str, remote: &str) -> Option<&'a str> {
     let head = rest.get(..remote.len())?;
     let same = if github_remote(remote).is_some() {
         head.eq_ignore_ascii_case(remote)
