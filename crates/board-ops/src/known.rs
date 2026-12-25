@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Board, BuiltIn, OpenError};
 
 mod personal;
-mod uri;
+pub(crate) mod uri;
 
 pub use personal::Naming;
 
@@ -144,16 +144,7 @@ impl KnownBoards {
         let Some(root) = self.known.personal.as_ref().map(|root| against(file, root)) else {
             return Ok(None);
         };
-        let canonical = root.canonicalize().ok();
-        let found = match Board::open(&root, home.map(Path::to_path_buf)) {
-            Ok(board) => Some(board.repository().path().to_path_buf()),
-            Err(OpenError::NotFound { .. } | OpenError::NoRepository { .. }) => None,
-            Err(error) => {
-                let refusal = Refusal::new(error.code(), &error, &Fields::default());
-                return Err(Box::new(refusal));
-            }
-        };
-        if canonical.is_some() && found == canonical {
+        if board_root(&root, home)?.is_some() {
             return Ok(Some(root));
         }
         let message = format!(
@@ -363,27 +354,31 @@ pub(crate) fn open_built(
 /// refusal when `root` is not a board's root, which names `root` and
 /// `--board`.
 fn root_of(root: &Path, home: Option<&Path>) -> Result<PathBuf, Box<Refusal>> {
-    let canonical = root.canonicalize().ok();
+    if let Some(found) = board_root(root, home)? {
+        return Ok(found);
+    }
+    let message = format!(
+        "--board names {}, which is not the root of a board",
+        lexical(root).display()
+    );
+    let hint = "give --board the root of a board, the directory that holds .board/board.json, such as one of the boards in the known boards file";
+    let refusal = Refusal::new(Code::ConfigNotFound, message, &Fields::default());
+    Err(Box::new(refusal.with_hint(hint)))
+}
+
+/// The root of the board at `root`, as an opened board names it, when that
+/// is `root` itself; none when no board is there or `root` is inside one.
+/// Any other failure to open the board is refused.
+fn board_root(root: &Path, home: Option<&Path>) -> Result<Option<PathBuf>, Box<Refusal>> {
     let found = match Board::open(root, home.map(Path::to_path_buf)) {
-        Ok(board) => Some(board.repository().path().to_path_buf()),
-        Err(OpenError::NotFound { .. } | OpenError::NoRepository { .. }) => None,
+        Ok(board) => board.repository().path().to_path_buf(),
+        Err(OpenError::NotFound { .. } | OpenError::NoRepository { .. }) => return Ok(None),
         Err(error) => {
             let refusal = Refusal::new(error.code(), &error, &Fields::default());
             return Err(Box::new(refusal));
         }
     };
-    match (canonical, found) {
-        (Some(canonical), Some(found)) if canonical == found => Ok(found),
-        _ => {
-            let message = format!(
-                "--board names {}, which is not the root of a board",
-                lexical(root).display()
-            );
-            let hint = "give --board the root of a board, the directory that holds .board/board.json, such as one of the boards in the known boards file";
-            let refusal = Refusal::new(Code::ConfigNotFound, message, &Fields::default());
-            Err(Box::new(refusal.with_hint(hint)))
-        }
-    }
+    Ok((root.canonicalize().ok().as_ref() == Some(&found)).then_some(found))
 }
 
 /// The refusal when `root`, the board `--board` names, has no mount or repo

@@ -3,13 +3,12 @@
 //! its target by a board URI and keeps the target's blob when it was made
 //! or last marked seen (docs/architecture/records/foreign.md).
 
-use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Write as _;
 use std::str::FromStr;
 use std::time::SystemTime;
 
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
@@ -123,19 +122,7 @@ impl fmt::Display for BoardUri {
     }
 }
 
-impl JsonSchema for BoardUri {
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn schema_name() -> Cow<'static, str> {
-        "BoardUri".into()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"type": "string", "pattern": "^board://"})
-    }
-}
+crate::string_schema!(BoardUri, "BoardUri", {"type": "string", "pattern": "^board://"});
 
 /// The slug of the foreign ref to `target`: the target's last path
 /// segment without its extension, `-`, and the first 8 hex digits of the
@@ -209,55 +196,27 @@ impl<'de> Deserialize<'de> for ForeignTag {
     }
 }
 
-impl JsonSchema for ForeignTag {
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn schema_name() -> Cow<'static, str> {
-        "Tag".into()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"type": "string", "const": FOREIGN_TYPE})
-    }
-}
+crate::string_schema!(ForeignTag, "Tag", {"type": "string", "const": FOREIGN_TYPE});
 
 /// The shared shape `ObjectId` of `board_plugin::shape`, which this crate
 /// cannot name.
 enum BlobShape {}
 
-impl JsonSchema for BlobShape {
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn schema_name() -> Cow<'static, str> {
-        "ObjectId".into()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"})
-    }
-}
+crate::string_schema!(
+    BlobShape,
+    "ObjectId",
+    {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"}
+);
 
 /// The shared shape `Timestamp` of `board_plugin::shape`, which this crate
 /// cannot name.
 enum MomentShape {}
 
-impl JsonSchema for MomentShape {
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn schema_name() -> Cow<'static, str> {
-        "Timestamp".into()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"type": "string", "format": "date-time", "pattern": "Z$"})
-    }
-}
+crate::string_schema!(
+    MomentShape,
+    "Timestamp",
+    {"type": "string", "format": "date-time", "pattern": "Z$"}
+);
 
 /// What a foreign ref holds as it is written.
 #[derive(Deserialize)]

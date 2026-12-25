@@ -308,7 +308,7 @@ fn board_types_covers_every_property_and_recovery_kind_the_report_schemas_name()
             dropped: Vec::new(),
             removed: Vec::new(),
             warnings: Vec::new(),
-            writes: Vec::new(),
+            writes: Vec::<Write>::new(),
         },
         failures: Some(every_recovery()),
     };

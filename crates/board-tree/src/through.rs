@@ -141,19 +141,7 @@ impl Repository {
         head: ObjectId,
         file: &str,
     ) -> Result<[Option<ObjectId>; 3], GitError> {
-        let at = |commit: ObjectId| -> Result<Option<ObjectId>, GitError> {
-            let tree = self
-                .git()
-                .find_commit(self.gix_id(commit)?)
-                .and_then(|found| found.tree())
-                .map_err(|error| self.missing(commit, error))?;
-            let entry = tree
-                .lookup_entry_by_path(file)
-                .map_err(|error| self.missing(commit, error))?;
-            Ok(entry
-                .filter(|entry| entry.mode().is_blob())
-                .map(|entry| model_id(entry.oid())))
-        };
+        let at = |commit| self.blob_at(Some(commit), file);
         Ok([at(pin)?, at(head)?, self.working_held(file)?])
     }
 }

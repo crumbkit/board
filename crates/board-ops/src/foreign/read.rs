@@ -4,8 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use board_model::{
-    BoardUri, Code, ForeignRecord, Location, LogicalPath, Object, ObjectId, RefusalCode,
-    URI_SCHEME, github_remote,
+    BoardUri, Code, ForeignRecord, Location, LogicalPath, Object, ObjectId, RefusalCode, URI_SCHEME,
 };
 use board_tree::ResolveError;
 use serde_json::Value;
@@ -234,16 +233,7 @@ impl Foreign<'_> {
 /// as the known boards match it.
 fn after(uri: &str, remote: &str) -> Option<LogicalPath> {
     let rest = uri.strip_prefix(URI_SCHEME)?;
-    let head = rest.get(..remote.len())?;
-    let same = if github_remote(remote).is_some() {
-        head.eq_ignore_ascii_case(remote)
-    } else {
-        head == remote
-    };
-    let tail = &rest[remote.len()..];
-    (same && tail.starts_with('/'))
-        .then(|| tail.parse().ok())
-        .flatten()
+    crate::known::uri::after(rest, remote)?.parse().ok()
 }
 
 /// The blob a foreign ref keeps at a location found, none when the board

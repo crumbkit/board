@@ -64,7 +64,11 @@ impl Repository {
 
     /// The blob the `/`-separated `file` holds at `commit`; `None` where it
     /// is absent or `commit` is `None`.
-    fn blob_at(&self, commit: Option<ObjectId>, file: &str) -> Result<Option<ObjectId>, GitError> {
+    pub(crate) fn blob_at(
+        &self,
+        commit: Option<ObjectId>,
+        file: &str,
+    ) -> Result<Option<ObjectId>, GitError> {
         let Some(commit) = commit else {
             return Ok(None);
         };

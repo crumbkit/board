@@ -1,11 +1,9 @@
 //! A program a plugin runs, which a manifest's `programs` names.
 
-use std::borrow::Cow;
 use std::fmt;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
 
 /// The pattern a [`ProgramName`] matches: a file name with no `/`,
@@ -59,16 +57,4 @@ impl fmt::Display for ProgramName {
     }
 }
 
-impl JsonSchema for ProgramName {
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn schema_name() -> Cow<'static, str> {
-        "ProgramName".into()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"type": "string", "pattern": PATTERN})
-    }
-}
+board_model::string_schema!(ProgramName, "ProgramName", {"type": "string", "pattern": PATTERN});
