@@ -4,11 +4,15 @@
 # entry in any other file as out of scope. To mutate the whole tree locally,
 # run cargo mutants with --no-config, which also drops exclude_re below.
 examine_globs = [
+  "crates/board-ops/src/attachment.rs",
+  "crates/board-ops/src/init.rs",
+  "crates/board-ops/src/mount.rs",
   "crates/board-ops/src/put.rs",
   "crates/board-ops/src/put/**",
   "crates/board-ops/src/sync.rs",
   "crates/board-ops/src/gitleaks.rs",
   "crates/board-ops/src/gitleaks/**",
+  "crates/board-tree/src/transport.rs",
   "crates/board-tree/src/write.rs",
   "crates/board-tree/src/write/**",
   "crates/board-cli/src/run/putting.rs",
