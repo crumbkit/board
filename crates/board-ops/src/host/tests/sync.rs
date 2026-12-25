@@ -87,9 +87,7 @@ fn syncing(clone: PathBuf, push: bool, deadline: Duration) -> Fixture {
     answering(
         "fixture",
         Box::new(move |host| {
-            let refused = |command, refusal: &Refusal| {
-                PluginError::board_refused("fixture", command, refusal)
-            };
+            let refused = |command, refusal: &Refusal| board_refused("fixture", command, refusal);
             let elsewhere = Elsewhere::Directory(clone.clone());
             let notes = host
                 .board(&elsewhere)
@@ -285,9 +283,8 @@ fn a_mount_update_past_its_deadline_for_the_lock_is_refused_and_one_with_the_loc
         "fixture",
         Box::new(|host| {
             let at = "/notes".parse().unwrap();
-            let pinned = (host.mount_update(&at, Duration::ZERO)).map_err(|error| {
-                PluginError::board_refused("fixture", "mount update", &error.refusal())
-            })?;
+            let pinned = (host.mount_update(&at, Duration::ZERO))
+                .map_err(|error| board_refused("fixture", "mount update", &error.refusal()))?;
             Ok(json!({"count": 0, "pinned": pinned.new.to_string()}))
         }),
     )]));
@@ -311,9 +308,7 @@ fn fresh(clone: PathBuf, within: Duration) -> Fixture {
     answering(
         "fixture",
         Box::new(move |host| {
-            let refused = |command, refusal: &Refusal| {
-                PluginError::board_refused("fixture", command, refusal)
-            };
+            let refused = |command, refusal: &Refusal| board_refused("fixture", command, refusal);
             let elsewhere = Elsewhere::Directory(clone.clone());
             let notes = host
                 .board(&elsewhere)

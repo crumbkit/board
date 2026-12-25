@@ -15,6 +15,28 @@ mod loads;
 mod lookups;
 mod markdown;
 
+/// `<plugin>::board::refused`, as a process plugin's Python helper
+/// reports it. Its hint is the hint of Board's refusal. When that
+/// refusal has none, the hint says to fix what Board's code names and
+/// to run the command alone to see Board's own refusal.
+fn board_refused(plugin: &str, command: &str, refusal: &board_model::Refusal) -> PluginError {
+    let code = refusal.code.as_str();
+    let hint = (refusal.hint.clone().filter(|hint| !hint.is_empty())).unwrap_or_else(|| {
+        format!(
+            "fix what {code} names, then run `board {command}` on its own to see Board's \
+             refusal and its help"
+        )
+    });
+    let mut fields = refusal.fields.clone();
+    fields.insert("code".to_owned(), Value::from(code));
+    PluginError {
+        code: format!("{plugin}::board::refused"),
+        message: format!("`board {command}` refused with {code}: {}", refusal.message),
+        fields,
+        hint: Some(hint),
+    }
+}
+
 /// Shipped code that counts the plugin records it can read, stamps a
 /// record in its own data folder (returning output its schema refuses when
 /// asked), relays to `note` and then refuses when
@@ -123,7 +145,7 @@ impl Plugin for Sweep {
             });
             return (host.put(&[line]))
                 .map(|_| json!({}))
-                .map_err(|error| PluginError::board_refused("sweep", "put", &error.refusal()));
+                .map_err(|error| board_refused("sweep", "put", &error.refusal()));
         }
         let manifest = self.manifest();
         let found = (manifest.capabilities.iter()).find(|offered| offered.name == *capability);

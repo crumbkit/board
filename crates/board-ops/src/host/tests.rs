@@ -681,11 +681,7 @@ fn querying(sql: &'static str) -> Fixture {
             Ok(report) => Ok(
                 json!({"count": report.rows.len(), "memory": report.memory.is_some(), "rows": report.rows}),
             ),
-            Err(error) => Err(PluginError::board_refused(
-                "fixture",
-                "query",
-                &error.refusal(),
-            )),
+            Err(error) => Err(board_refused("fixture", "query", &error.refusal())),
         }),
     )
 }
@@ -770,6 +766,28 @@ fn plugin_find_leaves_out_a_built_in_plugin_installed_again_and_finds_one_instal
     }
 }
 
+/// `<plugin>::board::refused`, as a process plugin's Python helper
+/// reports it. Its hint is the hint of Board's refusal. When that
+/// refusal has none, the hint says to fix what Board's code names and
+/// to run the command alone to see Board's own refusal.
+fn board_refused(plugin: &str, command: &str, refusal: &Refusal) -> PluginError {
+    let code = refusal.code.as_str();
+    let hint = (refusal.hint.clone().filter(|hint| !hint.is_empty())).unwrap_or_else(|| {
+        format!(
+            "fix what {code} names, then run `board {command}` on its own to see Board's \
+             refusal and its help"
+        )
+    });
+    let mut fields = refusal.fields.clone();
+    fields.insert("code".to_owned(), Value::from(code));
+    PluginError {
+        code: format!("{plugin}::board::refused"),
+        message: format!("`board {command}` refused with {code}: {}", refusal.message),
+        fields,
+        hint: Some(hint),
+    }
+}
+
 #[test]
 fn a_board_refused_error_carries_the_refusals_hint_and_one_without_a_hint_says_how_to_see_it() {
     let mut refusal = Refusal::new(
@@ -780,7 +798,7 @@ fn a_board_refused_error_carries_the_refusals_hint_and_one_without_a_hint_says_h
     let code = refusal.code.as_str().to_owned();
     let message = format!("`board query` refused with {code}: the path is bad");
     refusal.hint = Some("give another path".to_owned());
-    let hinted = PluginError::board_refused("fixture", "query", &refusal);
+    let hinted = board_refused("fixture", "query", &refusal);
     assert_eq!(hinted.code, "fixture::board::refused");
     assert_eq!(hinted.message, message);
     assert_eq!(hinted.hint.as_deref(), Some("give another path"));
@@ -789,7 +807,7 @@ fn a_board_refused_error_carries_the_refusals_hint_and_one_without_a_hint_says_h
     );
     for none in [None, Some(String::new())] {
         refusal.hint = none;
-        let bare = PluginError::board_refused("fixture", "query", &refusal);
+        let bare = board_refused("fixture", "query", &refusal);
         assert_eq!(bare.message, message);
         assert_eq!(bare.hint.as_deref(), Some(remedy.as_str()));
     }
