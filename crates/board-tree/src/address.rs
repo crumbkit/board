@@ -108,6 +108,9 @@ pub(crate) struct Pointers<'p> {
     pub(crate) read: usize,
     /// Each mount crossed or tried, in order, until taken.
     pub(crate) crossed: Vec<crate::Crossing>,
+    /// Whether a path that names nothing is refused without the names near
+    /// it, which only a refusal shown to someone needs.
+    pub(crate) unranked: bool,
 }
 
 /// What a record holds as a pointer: one, none, or why it is not a valid one.

@@ -43,6 +43,10 @@ fn symlink(entry: &Entry, code: Code) -> Option<Detail> {
 /// The key each mounted source not walked keeps its decision under.
 pub(crate) type Keys = Vec<(Source, Digest)>;
 
+/// Which of a source's rows a scoped run reports, by an entry's physical
+/// path and its logical path from the root; `None` reports every row.
+pub(super) type Keep<'k> = Option<&'k dyn Fn(&str, Option<&LogicalPath>) -> bool>;
+
 /// What a run decided: the report's entries and the rows of `resolved`,
 /// built together so they cannot disagree.
 #[derive(Default)]
@@ -74,14 +78,15 @@ impl Decisions {
     }
 
     /// Reads what the index keeps under `key` of the board `own`, as `need`
-    /// reports it: each row of the report and, for refs, each reference,
-    /// named by its entry's logical path from the kept row, and the key of
-    /// a mounted source.
+    /// reports it: each row of the report that `keep` admits and, for refs,
+    /// each reference such a row makes, named by its entry's logical path
+    /// from the kept row, and the key of a mounted source.
     pub(super) fn read_kept(
         &mut self,
         writer: &Writer,
         (own, key): (&Board, &Digest),
         need: Need,
+        keep: Keep<'_>,
     ) -> Result<(), IndexError> {
         if !need.reports_kept() {
             return Ok(());
@@ -90,6 +95,9 @@ impl Decisions {
         let refs = need.refs_kept();
         let mut logical = HashMap::new();
         for row in writer.decision(key)? {
+            if keep.is_some_and(|keep| !keep(&row.path, row.logical.as_ref())) {
+                continue;
+            }
             if refs {
                 logical.insert(row.path.clone(), row.logical.clone());
             }
@@ -102,6 +110,10 @@ impl Decisions {
             self.keys.push((source.clone(), *key));
         }
         for (path, reached) in writer.references(key, own)? {
+            // Each row `keep` admits is named in `logical`.
+            if keep.is_some() && !logical.contains_key(&path) {
+                continue;
+            }
             let logical = logical.get(&path).cloned().flatten();
             self.references
                 .extend(reached.into_iter().map(|reached| Referenced {

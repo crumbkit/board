@@ -106,7 +106,7 @@ pub(crate) fn attempt<T>(
 ) -> Result<(T, bool, Writer, Vec<Resolved>), RefreshError> {
     let writer = index.deferred()?;
     let first = run(&writer);
-    let (writer, result) = if busy(&first) {
+    let (writer, result) = if first.as_ref().is_err_and(busy) {
         let (writer, waited) = writer.rollback()?.write_waiting(limit());
         crate::usage::lock_waited(waited);
         let writer = match writer {
@@ -126,12 +126,12 @@ pub(crate) fn attempt<T>(
     Ok((value, wrote, writer, entries))
 }
 
-/// Whether `result` failed because another process held the index.
-fn busy<T>(result: &Result<T, RefreshError>) -> bool {
+/// Whether `error` says another process held the index.
+pub(crate) fn busy(error: &RefreshError) -> bool {
     matches!(
-        result,
-        Err(RefreshError::Index {
+        error,
+        RefreshError::Index {
             source: IndexError::Busy { .. }
-        })
+        }
     )
 }

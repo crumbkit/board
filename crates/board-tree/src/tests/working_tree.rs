@@ -1231,3 +1231,52 @@ fn the_walk_gives_the_same_entries_with_one_thread_and_with_eight() {
         (None, Status::Degraded(Code::PathMalformed))
     );
 }
+
+#[test]
+fn an_unranked_resolver_names_no_near_entries_for_a_missing_path_and_its_ranked_twin_names_them() {
+    let scenario = Scenario::new();
+    scenario
+        .write("tasks/alpha.json", Item::File("{}"))
+        .write("tasks/alphabet.json", Item::File("{}"));
+    let library = Scenario::new();
+    let commit = library.commit(&[("notes/alpha.md", "a")]);
+    let repository = scenario.repositories();
+    let nearest = |unranked: bool, text: &str| {
+        let mut known = |_: &str, _: &board_model::Stat| None;
+        let resolver = repository
+            .resolver(&mut known, crate::Listings::default())
+            .unwrap();
+        let mut resolver = if unranked {
+            resolver.unranked()
+        } else {
+            resolver
+        };
+        let missing = resolver.resolve(&path(text)).unwrap_err();
+        assert_eq!(missing.code(), Code::PathNotFound, "{text}");
+        missing.fields().nearest
+    };
+    let names = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(nearest(false, "/tasks/alph"), names(&["alpha", "alphabet"]));
+    assert_eq!(nearest(true, "/tasks/alph"), Vec::<String>::new());
+    let library = library.repositories();
+    let in_commit = |unranked: bool| {
+        let resolver = library.in_commit(library.root(), commit).unwrap();
+        let mut resolver = if unranked {
+            resolver.unranked()
+        } else {
+            resolver
+        };
+        resolver
+            .resolve(&path("/notes/alph"))
+            .unwrap_err()
+            .fields()
+            .nearest
+    };
+    assert_eq!(in_commit(false), names(&["alpha.md"]));
+    assert_eq!(in_commit(true), Vec::<String>::new());
+}

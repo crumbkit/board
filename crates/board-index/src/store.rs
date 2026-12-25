@@ -280,60 +280,52 @@ impl Writer {
         Ok(())
     }
 
-    /// What checking `record` against `schema` found, if it has been
-    /// checked.
-    pub fn validation(
+    /// What checking each record against its schema found, of each pair
+    /// that has been checked, read 400 pairs to a query.
+    /// Each pair counts as one lookup, however many times it is asked.
+    pub fn validations(
         &self,
-        record: ObjectId,
-        schema: ObjectId,
-    ) -> Result<Option<ValidationFact>, IndexError> {
-        type Outcome = (Option<String>, Option<String>, Option<String>, Option<i64>);
-        type Row = (Outcome, Option<(String, String, Option<String>, bool)>);
-        self.validations_read.set(self.validations_read.get() + 1);
-        let rows = self
-            .connection()
-            .prepare_cached(
-                "SELECT v.code, v.pointer, v.reason, v.failures, r.pointer, r.target, r.accepts,
-                        r.local
-                 FROM main.validations AS v LEFT JOIN main.refs AS r
-                 ON r.record = v.record AND r.schema = v.schema
-                 WHERE v.record = ?1 AND v.schema = ?2 ORDER BY r.ordinal",
-            )?
-            .query_map(params![record.to_string(), schema.to_string()], |row| {
-                let reference = match row.get::<_, Option<String>>(4)? {
-                    Some(pointer) => Some((pointer, row.get(5)?, row.get(6)?, row.get(7)?)),
+        pairs: &[(ObjectId, ObjectId)],
+    ) -> Result<HashMap<(ObjectId, ObjectId), ValidationFact>, IndexError> {
+        self.validations_read
+            .set(self.validations_read.get() + pairs.len());
+        let mut found = HashMap::new();
+        let mut seen = std::collections::HashSet::new();
+        let unique: Vec<(ObjectId, ObjectId)> = (pairs.iter().copied())
+            .filter(|pair| seen.insert(*pair))
+            .collect();
+        for batch in unique.chunks(VALIDATION_BATCH) {
+            // Every batch binds the same number of pairs, so one statement
+            // serves them all; a pair of empty texts names no row.
+            let mut values: Vec<String> = Vec::with_capacity(2 * VALIDATION_BATCH);
+            let mut named = HashMap::new();
+            for (record, schema) in batch {
+                let texts = (record.to_string(), schema.to_string());
+                values.extend([texts.0.clone(), texts.1.clone()]);
+                named.insert(texts, (*record, *schema));
+            }
+            values.resize(2 * VALIDATION_BATCH, String::new());
+            let mut statement = self.connection().prepare_cached(&VALIDATIONS)?;
+            let read = statement.query_map(rusqlite::params_from_iter(&values), |row| {
+                let reference = match row.get::<_, Option<String>>(6)? {
+                    Some(pointer) => Some((pointer, row.get(7)?, row.get(8)?, row.get(9)?)),
                     None => None,
                 };
                 Ok((
-                    (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?),
+                    (row.get(0)?, row.get(1)?),
+                    (row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?),
                     reference,
                 ))
-            })?
-            .collect::<Result<Vec<Row>, _>>()?;
-        let Some(((code, pointer, reason, failures), _)) = rows.first() else {
-            return Ok(None);
-        };
-        if let Some(code) = code {
-            return Ok(Code::parse(code).map(|code| ValidationFact::Invalid {
-                code,
-                pointer: pointer.clone().unwrap_or_default(),
-                reason: reason.clone().unwrap_or_default(),
-                failures: failures.unwrap_or_default().cast_unsigned(),
-            }));
+            })?;
+            let rows = read.collect::<Result<Vec<ValidationRow>, _>>()?;
+            for each in rows.chunk_by(|a, b| a.0 == b.0) {
+                let pair = named.get(&each[0].0);
+                if let (Some(pair), Some(fact)) = (pair, validation_fact(each)) {
+                    found.insert(*pair, fact);
+                }
+            }
         }
-        let references = rows
-            .into_iter()
-            .filter_map(|(_, reference)| reference)
-            .map(|(pointer, target, accepts, local)| {
-                target.parse().ok().map(|target| RefFact {
-                    pointer,
-                    target,
-                    accepts: accepts.and_then(|text| serde_json::from_str(&text).ok()),
-                    local,
-                })
-            })
-            .collect::<Option<Vec<RefFact>>>();
-        Ok(references.map(ValidationFact::Valid))
+        Ok(found)
     }
 
     /// How many validations this transaction has looked up. Work-count
@@ -631,3 +623,60 @@ fn name(name: &[u8]) -> ToSqlOutput<'_> {
 
 #[cfg(test)]
 mod tests;
+
+/// The most record and schema pairs one query reads validations for: 800
+/// bound values, far under `SQLite`'s limit of 32,766.
+pub(crate) const VALIDATION_BATCH: usize = 400;
+
+/// The query that reads the validations of [`VALIDATION_BATCH`] distinct
+/// pairs, each pair's rows together, its references in order. The cross
+/// join looks each pair up by the primary key, rather than reading every
+/// validation.
+static VALIDATIONS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let pairs: Vec<&str> = std::iter::repeat_n("(?, ?)", VALIDATION_BATCH).collect();
+    format!(
+        "WITH wanted (record, schema) AS (VALUES {})
+         SELECT v.record, v.schema, v.code, v.pointer, v.reason, v.failures, r.pointer, r.target,
+                r.accepts, r.local
+         FROM wanted AS w
+         CROSS JOIN main.validations AS v ON v.record = w.record AND v.schema = w.schema
+         LEFT JOIN main.refs AS r ON r.record = v.record AND r.schema = v.schema
+         ORDER BY v.record, v.schema, r.ordinal",
+        pairs.join(", ")
+    )
+});
+
+/// One row of the validations query: the pair, the outcome, and one
+/// reference when the record makes any.
+type ValidationRow = (
+    (String, String),
+    (Option<String>, Option<String>, Option<String>, Option<i64>),
+    Option<(String, String, Option<String>, bool)>,
+);
+
+/// What one pair's `rows`, in order, say checking it found, or `None`
+/// when a column does not parse.
+fn validation_fact(rows: &[ValidationRow]) -> Option<ValidationFact> {
+    let (_, (code, pointer, reason, failures), _) = rows.first()?;
+    if let Some(code) = code {
+        return Code::parse(code).map(|code| ValidationFact::Invalid {
+            code,
+            pointer: pointer.clone().unwrap_or_default(),
+            reason: reason.clone().unwrap_or_default(),
+            failures: failures.unwrap_or_default().cast_unsigned(),
+        });
+    }
+    let references = rows
+        .iter()
+        .filter_map(|(_, _, reference)| reference.clone())
+        .map(|(pointer, target, accepts, local)| {
+            target.parse().ok().map(|target| RefFact {
+                pointer,
+                target,
+                accepts: accepts.and_then(|text| serde_json::from_str(&text).ok()),
+                local,
+            })
+        })
+        .collect::<Option<Vec<RefFact>>>();
+    references.map(ValidationFact::Valid)
+}

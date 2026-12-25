@@ -7,6 +7,7 @@ use board_model::{Code, Fields, LogicalPath, ObjectId, PointerError};
 use super::MAX_HOPS;
 use crate::git::GitError;
 use crate::symlink::Refused;
+use crate::tree::Tree;
 
 /// How many names a refusal for a path that names nothing offers.
 pub(crate) const MAX_NEAREST: usize = 5;
@@ -186,6 +187,20 @@ impl ResolveError {
             | Self::TooManyHops { path } => Fields::at(path),
             Self::Git(error) => error.fields(),
         }
+    }
+}
+
+/// `missing` with the names in `directory` of `tree` near the segment that
+/// missed, unless `pointers` resolve for a decision, which names none.
+pub(crate) fn offered<T: Tree>(
+    pointers: &crate::address::Pointers<'_>,
+    missing: ResolveError,
+    (tree, directory): (&mut T, &T::Directory),
+) -> ResolveError {
+    if pointers.unranked {
+        missing
+    } else {
+        missing.beside(|at| tree.beside(directory, at))
     }
 }
 

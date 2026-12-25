@@ -9,6 +9,7 @@ use board_model::{Change, Digest, FieldHasher, LogicalPath, ObjectId, Source};
 use board_tree::reads::{ANY, changed};
 use board_tree::{Crossing, Entry, Listings, Status, TreeRow};
 
+use super::decide::Keep;
 use super::{Decisions, Facts, Mounts, Need, is_repo};
 use crate::board::Board;
 use crate::index::{RefreshError, Refreshed};
@@ -406,13 +407,14 @@ impl Board {
     }
 
     /// Replaces what `decided` reports of the working tree with every row
-    /// and reference the slot keeps, as `need` reports a tree the slot
-    /// holds, when it reports kept rows.
+    /// and reference the slot keeps that `keep` admits, as `need` reports a
+    /// tree the slot holds, when it reports kept rows.
     pub(super) fn report_slot(
         writer: &Writer,
         slotted: &Slotted,
         need: Need,
         decided: &mut Decisions,
+        keep: Keep<'_>,
     ) -> Result<(), RefreshError> {
         if !need.reports_kept() {
             return Ok(());
@@ -420,7 +422,46 @@ impl Board {
         decided.checked.clear();
         decided.references.clear();
         let kept = (&slotted.board, &slotted.slot);
-        Ok(decided.read_kept(writer, kept, need)?)
+        Ok(decided.read_kept(writer, kept, need, keep)?)
+    }
+
+    /// Reports what [`Board::keep_slot`] would keep in the slot and
+    /// [`Board::report_slot`] then report, without writing it: the slot's
+    /// rows and references other than those of `gone`, each of `flipped`
+    /// with its `change` set, and what `decided` decided now, in path
+    /// order, those `keep` admits.
+    pub(super) fn unkept_slot(
+        writer: &Writer,
+        (slotted, gone, flipped): (&Slotted, &[&str], &[(String, Change)]),
+        need: Need,
+        decided: &mut Decisions,
+        keep: &dyn Fn(&str, Option<&LogicalPath>) -> bool,
+    ) -> Result<(), RefreshError> {
+        let gone: HashSet<&str> = gone.iter().copied().collect();
+        let flipped: HashMap<&str, Change> = (flipped.iter())
+            .map(|(path, change)| (path.as_str(), *change))
+            .collect();
+        let checked = std::mem::take(&mut decided.checked);
+        let references = std::mem::take(&mut decided.references);
+        let kept =
+            |path: &str, logical: Option<&LogicalPath>| !gone.contains(path) && keep(path, logical);
+        let slot = (&slotted.board, &slotted.slot);
+        decided.read_kept(writer, slot, need, Some(&kept))?;
+        for row in &mut decided.checked {
+            if let Some(change) = flipped.get(row.path.as_str()) {
+                row.change = *change;
+            }
+        }
+        let now = checked.into_iter();
+        (decided.checked).extend(now.filter(|row| keep(&row.path, row.logical.as_ref())));
+        decided.checked.sort_by(|a, b| a.path.cmp(&b.path));
+        if need.refs_kept() {
+            let made = references.into_iter();
+            (decided.references)
+                .extend(made.filter(|made| keep(&made.path, made.logical.as_ref())));
+            decided.references.sort_by(|a, b| a.path.cmp(&b.path));
+        }
+        Ok(())
     }
 }
 
