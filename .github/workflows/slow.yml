@@ -1,6 +1,6 @@
 # STANDARDS.md 21: the slow lane. It runs what costs too much or catches too
-# little to run on every pull request: the gates on macOS, mutation testing,
-# fuzzing and the timing job. It runs nightly on main and by hand. The jobs on
+# little to run on every pull request: the gates on macOS, the ignored tests,
+# mutation testing, fuzzing and the timing job. It runs nightly on main and by hand. The jobs on
 # macOS run in the Monday night run only, and in every hand-run.
 name: slow
 
@@ -154,6 +154,23 @@ jobs:
       - run: bin/install-rg
       - run: bin/lint rust
       - run: bin/test rust && bin/test doc
+
+  # The tests marked #[ignore], which take too long for every pull request,
+  # such as the cold build over 7,000 tracked files in
+  # crates/board-cli/tests/building.rs.
+  ignored:
+    needs: base
+    if: needs.base.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
+        with:
+          tool: cargo-nextest@0.9.146
+      - run: bin/test rust --run-ignored only
 
   # Fuzzing is randomised, so it runs every night, even on an unchanged main.
   fuzz:
@@ -570,7 +587,7 @@ jobs:
   # the job comments on its issue or opens one. A run cancelled by hand makes cancelled() true and reports
   # nothing. Only scheduled runs report.
   report:
-    needs: [base, macos, fuzz, timing, mutants-baseline, mutants-crate, mutants-misses, mutants-workspace, missed-mutants]
+    needs: [base, macos, ignored, fuzz, timing, mutants-baseline, mutants-crate, mutants-misses, mutants-workspace, missed-mutants]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

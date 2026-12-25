@@ -31,6 +31,8 @@
   value. A run given `--secret` ends with a list of the pictures and page
   copies in its folder, to look at before recording, because they are saved
   as the page looked.
+- The first command over a large board whose index is built from nothing
+  says so on stderr, because the build can take a minute or more.
 
 ## 0.4.3 (2026-12-25)
 

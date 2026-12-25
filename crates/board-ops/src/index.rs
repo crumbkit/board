@@ -218,7 +218,7 @@ impl Board {
     ) -> Result<(Vec<Entry>, Listings), RefreshError> {
         let timed = self.timed("index.refresh.load");
         let mut worktree = writer.worktree()?;
-        kept.stored = worktree.take_facts();
+        kept.stored = self.loaded(worktree.take_facts());
         let plain = plain_stored(&kept.stored);
         let directories = writer.directories()?;
         drop(timed);

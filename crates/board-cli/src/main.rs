@@ -33,6 +33,7 @@ fn main() -> ExitCode {
     // The guard writes the run's line, if `ended` has not, when main returns
     // (docs/architecture/usage-log.md).
     let _log = board_plugin::start_usage_log();
+    board_ops::on_building(report::building);
     let context = config::Context::read();
     let output = run::run(std::env::args_os(), &context, &mut std::io::stdin().lock());
     report::emit(&output);
