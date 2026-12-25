@@ -87,18 +87,18 @@ def sweep(input):
     return clear(input)
 
 def decider(input):
-    """Who decided: the session, person or agent the flags name, else the
-    session the environment names, with the program the flags name."""
+    """Who decided: the session, person, program and agent the flags name,
+    with the session the environment names when no session is given."""
     by = author(input, ["session", "person", "program", "agent"])
-    if by.get("session") == None and by.get("person") == None and by.get("agent") == None:
-        session = board.context()["session"]
-        if session == None:
-            refuse(
-                "plans::decide::no_author",
-                "the decision names no author: give the deciding session, person or agent",
-                NO_AUTHOR,
-            )
+    session = by.get("session") or board.context()["session"]
+    if session != None:
         by["session"] = session
+    if by.get("session") == None and by.get("person") == None and by.get("agent") == None:
+        refuse(
+            "plans::decide::no_author",
+            "the decision names no author: give the deciding session, person or agent",
+            NO_AUTHOR,
+        )
     return by
 
 def decide(input):
