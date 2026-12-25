@@ -80,6 +80,94 @@ fn step_run(workflow: &str, name: &str) -> String {
     run.to_owned()
 }
 
+/// The value the workflow's `env` gives `key`.
+fn env_value(workflow: &str, key: &str) -> String {
+    let prefix = format!("{key}: ");
+    workflow
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix(&prefix))
+        .unwrap_or_else(|| panic!("no {key}\n{workflow}"))
+        .to_owned()
+}
+
+/// Asserts `version` has the form `<major>.<minor>.<patch>`.
+fn assert_version(version: &str) {
+    let parts: Vec<&str> = version.split('.').collect();
+    assert_eq!(parts.len(), 3, "{version}");
+    assert!(
+        parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())),
+        "{version}"
+    );
+}
+
+/// Asserts `sum` is 64 lowercase hex digits.
+fn assert_sha256(sum: &str) {
+    assert_eq!(sum.len(), 64, "{sum}");
+    assert!(
+        sum.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        "{sum}"
+    );
+}
+
+/// The names of the workflow's steps that have one, in order.
+fn step_names(workflow: &str) -> Vec<String> {
+    workflow
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- name: "))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The lines of the step named `name`, after its `- name:` line, up to the
+/// next step or the end of the workflow.
+fn step_lines(workflow: &str, name: &str) -> Vec<String> {
+    let mut lines = workflow
+        .lines()
+        .skip_while(|line| line.trim() != format!("- name: {name}"));
+    let start = lines
+        .next()
+        .unwrap_or_else(|| panic!("no step {name:?}\n{workflow}"));
+    let indent = start.len() - start.trim_start().len();
+    lines
+        .take_while(|line| {
+            let own = line.len() - line.trim_start().len();
+            line.trim().is_empty() || own > indent
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The gitleaks version `bin/install-gitleaks` builds for Board's CI.
+fn ci_gitleaks_version() -> String {
+    read("bin/install-gitleaks")
+        .lines()
+        .find_map(|line| line.strip_prefix("version="))
+        .expect("bin/install-gitleaks sets no version=")
+        .to_owned()
+}
+
+/// The directory a workflow's `tar -xzf ... -C <dir> gitleaks` line extracts
+/// gitleaks into.
+fn gitleaks_dir(lines: &[String]) -> String {
+    let tar = lines
+        .iter()
+        .find(|line| line.contains("tar -xzf") && line.trim_end().ends_with(" gitleaks"))
+        .unwrap_or_else(|| panic!("no tar line extracts gitleaks\n{}", lines.join("\n")));
+    let words: Vec<&str> = tar.split_whitespace().collect();
+    let at = words
+        .iter()
+        .position(|word| *word == "-C")
+        .unwrap_or_else(|| panic!("the tar line names no -C\n{tar}"));
+    words
+        .get(at + 1)
+        .unwrap_or_else(|| panic!("-C ends the tar line\n{tar}"))
+        .to_string()
+}
+
 /// A fresh home. With `identity`, its git config names a person, as the
 /// owner's machine does; without, it is empty, as a GitHub runner's is.
 fn home(identity: bool) -> TempDir {
@@ -244,7 +332,10 @@ fn the_check_step_fails_on_a_runner_once_the_named_file_is_deleted_and_prints_wh
     assert_eq!(ran.status.code(), Some(1), "{printed}");
     assert!(printed.contains("board::ref::dangling"), "{printed}");
     assert!(printed.contains(&repo.decision), "{printed}");
-    assert!(printed.contains(&format!("nothing is at /{NAMED}")), "{printed}");
+    assert!(
+        printed.contains(&format!("nothing is at /{NAMED}")),
+        "{printed}"
+    );
 
     let shown = fenced(
         &read(PAGE),
@@ -262,32 +353,52 @@ fn the_workflow_runs_on_pull_requests_reads_only_and_installs_a_pinned_checked_r
     for needed in ["pull_request:", "contents: read", "runs-on: ubuntu-latest"] {
         assert!(lines.contains(&needed), "no {needed:?}\n{workflow}");
     }
-    let value = |key: &str| {
-        let prefix = format!("{key}: ");
-        lines
-            .iter()
-            .find_map(|line| line.strip_prefix(&prefix))
-            .unwrap_or_else(|| panic!("no {key}\n{workflow}"))
-            .to_owned()
-    };
-    let version = value("BOARD_VERSION");
-    let parts: Vec<&str> = version.split('.').collect();
-    assert_eq!(parts.len(), 3, "{version}");
+    assert_version(&env_value(&workflow, "BOARD_VERSION"));
+    assert_sha256(&env_value(&workflow, "BOARD_SHA256"));
     assert!(
-        parts
-            .iter()
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())),
-        "{version}"
+        workflow.contains("x86_64-unknown-linux-gnu.tar.gz"),
+        "{workflow}"
     );
-    let sum = value("BOARD_SHA256");
-    assert_eq!(sum.len(), 64, "{sum}");
-    assert!(
-        sum.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
-        "{sum}"
-    );
-    assert!(workflow.contains("x86_64-unknown-linux-gnu.tar.gz"), "{workflow}");
     assert!(workflow.contains("sha256sum -c -"), "{workflow}");
     assert_eq!(step_run(&workflow, CHECK_STEP), "board check /decisions");
+}
+
+#[test]
+fn the_workflow_installs_a_checked_gitleaks_where_board_runs_it() {
+    let workflow = workflow();
+    let steps = step_names(&workflow);
+    let install = steps
+        .iter()
+        .position(|name| name == "Install gitleaks")
+        .unwrap_or_else(|| panic!("no step Install gitleaks\n{workflow}"));
+    let check = steps
+        .iter()
+        .position(|name| name == CHECK_STEP)
+        .unwrap_or_else(|| panic!("no step {CHECK_STEP}\n{workflow}"));
+    assert!(
+        install < check,
+        "gitleaks is installed after the check\n{workflow}"
+    );
+
+    let version = env_value(&workflow, "GITLEAKS_VERSION");
+    assert_version(&version);
+    assert_eq!(version, ci_gitleaks_version());
+    assert_sha256(&env_value(&workflow, "GITLEAKS_SHA256"));
+
+    let lines = step_lines(&workflow, "Install gitleaks");
+    let run = lines.join("\n");
+    assert!(
+        run.contains("https://github.com/gitleaks/gitleaks/releases/download/"),
+        "{run}"
+    );
+    assert!(run.contains("sha256sum -c -"), "{run}");
+    let dir = gitleaks_dir(&lines);
+    let trusted = if cfg!(target_os = "linux") {
+        board_ops::gitleaks::TRUSTED
+    } else {
+        "/home/linuxbrew/.linuxbrew/bin/gitleaks"
+    };
+    assert_eq!(format!("{dir}/gitleaks"), trusted);
 }
 
 /// The step finder refuses a step whose `run` spans lines, so the check the
