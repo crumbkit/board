@@ -11,7 +11,7 @@ const APPROVER: &str = "owner";
 impl Journeys {
     /// A board that enables journeys, runs and plans, which files the
     /// approval questions.
-    fn pinning() -> Self {
+    pub(super) fn pinning() -> Self {
         Self {
             board: Fixture::enabling(&["journeys", "runs", "plans"]),
             runs: tempfile::tempdir().unwrap(),
@@ -220,7 +220,7 @@ fn pin_refuses_a_run_that_failed_once_its_output_needs_no_rewrite() {
 }
 
 /// A web journey of one step that sees a button and takes a shot.
-fn web(journeys: &Journeys) -> String {
+pub(super) fn web(journeys: &Journeys) -> String {
     let steps = "### 1. Open the app\n\nOpen it.\n\n- see: button \"Sign in\"\n- shot: start\n";
     journeys.journey("w", "reads", steps)
 }
@@ -230,7 +230,7 @@ const SNAPSHOT: &[u8] = b"- banner:\n  - button \"Sign in\" [ref=e1]\n  - link \
 /// Runs the web journey into `name` with `snapshot`, a screenshot of
 /// `image`, and the difference ratio the agent's browser tool measured,
 /// when given, then with `flags`.
-fn web_run(
+pub(super) fn web_run(
     journeys: &Journeys,
     path: &str,
     name: &str,
@@ -256,7 +256,7 @@ fn web_run(
 
 /// Pins a run of the web journey at `path` as `p1` with a threshold of
 /// 0.01, puts the pin, and gives the run's folder and what `pin` gave.
-fn web_pin(journeys: &Journeys, path: &str) -> (String, Value) {
+pub(super) fn web_pin(journeys: &Journeys, path: &str) -> (String, Value) {
     let (out, _) = web_run(journeys, path, "first", SNAPSHOT, b"image-one", None, &[]);
     let pinned = journeys.pin(
         &out,

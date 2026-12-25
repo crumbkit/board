@@ -158,14 +158,22 @@ fn a_secret_with_no_value_a_bad_name_or_no_equals_sign_is_refused_without_its_va
     let journeys = Journeys::new();
     let path = journeys.journey("j", "reads", &echoes_the_token());
     let out = journeys.out("j");
-    for (given, name) in [
-        ("t=".to_owned(), json!("t")),
-        (format!("Token={SECRET}"), json!("Token")),
-        (SECRET.to_owned(), Value::Null),
+    for (given, name, shown) in [
+        ("t=".to_owned(), json!("t"), "--secret t is"),
+        (
+            format!("Token={SECRET}"),
+            json!("Token"),
+            "--secret Token is",
+        ),
+        (format!("1t={SECRET}"), json!("1t"), "--secret 1t is"),
+        (format!("_t={SECRET}"), json!("_t"), "--secret _t is"),
+        (format!("={SECRET}"), json!(""), "--secret with no name is"),
+        (SECRET.to_owned(), Value::Null, "--secret with no = is"),
     ] {
         let (refusal, printed) = journeys.printed_refusal(&path, &out, &["--secret", &given]);
         assert_eq!(refusal["code"], "journeys::run::bad_secret", "{refusal}");
         assert_eq!(refusal["fields"]["name"], name, "{refusal}");
+        assert!(printed.contains(shown), "{printed}");
         assert!(!printed.contains(SECRET), "{printed}");
     }
     let secret = format!("t={SECRET}");
@@ -193,4 +201,95 @@ fn a_run_given_a_secret_lists_its_pictures_and_page_copies_to_review_and_a_var_r
     );
     let (summary, _) = journeys.printed_run(&path, &out, &["--var", &secret]);
     assert_eq!(summary.get("review"), None, "{summary}");
+}
+
+#[test]
+fn a_secret_printed_as_a_json_number_is_in_no_out_file_record_line_or_printed_line() {
+    let journeys = Journeys::new();
+    let steps = console(
+        "1. Read the code",
+        "$ echo '{\"code\": {n}}'",
+        "- json: /code = {n}\n- keep: kept = /code\n",
+    );
+    let path = journeys.journey("j", "reads", &steps);
+    let out = journeys.out("j");
+    let (summary, printed) = journeys.printed_run(&path, &out, &["--secret", "n=918273645"]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert!(!printed.contains("918273645"), "{printed}");
+    assert!(!out_files(&out).contains("918273645"));
+    assert!(!journeys.recorded(&out).contains("918273645"));
+    let checks = &steps_file(&out)["steps"][0]["checks"];
+    assert_eq!(checks[1]["got"], json!(["{n}"]), "{checks}");
+    assert_eq!(checks[2]["got"], json!(["{n}"]), "{checks}");
+}
+
+#[test]
+fn a_secret_inside_a_verdict_an_id_or_a_field_name_leaves_the_run_as_it_was() {
+    let journeys = Journeys::new();
+    let steps = format!(
+        "{}{}",
+        console("1. Fail", "$ false\n? 0", ""),
+        console("2. Pass", "$ true", "")
+    );
+    let path = journeys.journey("j", "reads", &steps);
+    let out = journeys.out("j");
+    let flags = [
+        "--secret", "x=ail", "--secret", "y=erdi", "--secret", "z=ass",
+    ];
+    let (summary, _) = journeys.printed_run(&path, &out, &flags);
+    assert_eq!(summary["verdict"], "fail", "{summary}");
+    assert_eq!(summary["steps"][0]["id"], "fail", "{summary}");
+    assert_eq!(summary["steps"][0]["verdict"], "fail", "{summary}");
+    assert_eq!(summary["steps"][1]["verdict"], "pass", "{summary}");
+    assert_eq!(
+        verdicts(&out),
+        [
+            ("fail".into(), "fail".into()),
+            ("pass".into(), "pass".into())
+        ]
+    );
+    assert_eq!(steps_file(&out)["verdict"], "fail");
+}
+
+#[test]
+fn a_pinned_run_given_a_secret_lists_its_picture_once_and_the_difference_picture() {
+    let journeys = Journeys::pinning();
+    let path = pins::web(&journeys);
+    pins::web_pin(&journeys, &path);
+    let secret = format!("t={SECRET}");
+    let flags = ["--pin", "/journeys/app/pins/w/p1.md", "--secret", &secret];
+    let (out, summary) = pins::web_run(
+        &journeys,
+        &path,
+        "different",
+        b"- banner:\n  - button \"Sign in\" [ref=e1]\n  - link \"Help\" [ref=e2]\n",
+        b"image-two",
+        Some(0.2),
+        &flags,
+    );
+    assert_eq!(summary["steps"][0]["looks"], "different", "{summary}");
+    assert_eq!(
+        summary["review"]["files"],
+        json!([
+            format!("{out}/start.png"),
+            format!("{out}/start.diff.png"),
+            format!("{out}/open-the-app.yml"),
+        ])
+    );
+}
+
+#[test]
+fn a_shot_named_by_a_secret_gets_no_review_path_that_names_no_file() {
+    let journeys = Journeys::new();
+    let steps = "### 1. Open\n\nOpen it.\n\n- see: button \"Go\"\n- shot: {t}\n";
+    let path = journeys.journey("j", "reads", steps);
+    let out = journeys.out("j");
+    save(&out, "open.yml", b"- button \"Go\" [ref=e1]\n");
+    save(&out, "shotq7z.png", b"png");
+    let (summary, printed) = journeys.printed_run(&path, &out, &["--secret", "t=shotq7z"]);
+    assert!(!printed.contains("shotq7z"), "{printed}");
+    assert_eq!(
+        summary["review"]["files"],
+        json!([format!("{out}/open.yml")])
+    );
 }
