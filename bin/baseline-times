@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Reads the output of one nextest run, the slow lane's mutants baseline.
+# STANDARDS.md 21.
+#
+#   bin/baseline-times check <fail> <list> <log>
+#       prints, slowest first, each test that took over <list> seconds, with
+#       its time and its result, and fails when one took over <fail> seconds
+#   bin/baseline-times timeout <log>
+#       prints each mutant's time limit in whole seconds: five times the
+#       run's test time, rounded up, and at least 180
+#
+# The test time is the one on nextest's `Summary [ <seconds>s]` line. Both
+# commands refuse a log without that line, because a run that never got to
+# its tests says nothing about their times. A test's line is
+# `<RESULT> [ <seconds>s] [(<n>/<total>)] <binary> <test>`; nextest names a
+# failed test again after its summary, so each test counts once, at its
+# longest time. Colour codes are ignored. It needs awk and sort.
+set -euo pipefail
+
+# Prints `<seconds>\t<result>\t<test>` for each test, and fails when the log
+# has no summary line.
+times() {
+  awk '
+    { gsub(/\033\[[0-9;]*m/, "") }
+    /^ *Summary \[ *[0-9.]+s\] / { summary = 1; next }
+    match($0, /^ *[A-Z][A-Z -]* \[ *[0-9.]+s\] /) {
+      head = substr($0, 1, RLENGTH); test = substr($0, RLENGTH + 1)
+      sub(/^\( *[0-9]+\/[0-9]+\) /, "", test)
+      result = head; sub(/^ */, "", result); sub(/ *\[.*/, "", result)
+      seconds = head; sub(/.*\[ */, "", seconds); sub(/s\] *$/, "", seconds)
+      if (!(test in time) || seconds + 0 > time[test]) { time[test] = seconds + 0; kind[test] = result }
+    }
+    END {
+      if (!summary) exit 1
+      for (test in time) printf "%s\t%s\t%s\n", time[test], kind[test], test
+    }
+  ' "$1"
+}
+
+no_summary() {
+  echo "baseline-times: $1 has no Summary line, so nextest did not finish its tests" >&2
+  exit 1
+}
+
+check() {
+  local fail=$1 list=$2 log=$3 rows
+  rows=$(times "$log") || no_summary "$log"
+  printf '%s\n' "$rows" | LC_ALL=C sort -t "$(printf '\t')" -k1,1gr -k3,3 | awk -F '\t' -v fail="$fail" -v list="$list" '
+    $1 > list { slow[++n] = sprintf("- %.1f s, %s: `%s`", $1, $2, $3); if ($1 > fail) over++ }
+    END {
+      if (!n) { printf "No test took over %d s.\n", list; exit 0 }
+      printf "Tests that took over %d s under the mutants settings, slowest first:\n\n", list
+      for (i = 1; i <= n; i++) print slow[i]
+      if (over) {
+        printf "\n%d tests took over %d s. Every mutant would fail a test that nears the settings'"'"' limit and count as caught, so make each of them quicker or divide it into parts.\n", over, fail
+        exit 1
+      }
+    }
+  '
+}
+
+timeout() {
+  awk '
+    { gsub(/\033\[[0-9;]*m/, "") }
+    match($0, /^ *Summary \[ *[0-9.]+s\] /) {
+      seconds = substr($0, 1, RLENGTH); sub(/.*\[ */, "", seconds); sub(/s\] *$/, "", seconds)
+      whole = int(seconds); if (whole < seconds + 0) whole++
+      limit = whole * 5; if (limit < 180) limit = 180
+      print limit; found = 1; exit
+    }
+    END { if (!found) exit 1 }
+  ' "$1" || no_summary "$1"
+}
+
+case "${1:-}" in
+  check) [ $# = 4 ] || { echo "usage: bin/baseline-times check <fail> <list> <log>" >&2; exit 2; }; check "$2" "$3" "$4" ;;
+  timeout) [ $# = 2 ] || { echo "usage: bin/baseline-times timeout <log>" >&2; exit 2; }; timeout "$2" ;;
+  *) echo "usage: bin/baseline-times check <fail> <list> <log> | timeout <log>" >&2; exit 2 ;;
+esac

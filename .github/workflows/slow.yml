@@ -167,6 +167,84 @@ jobs:
     with:
       macos: ${{ needs.base.outputs.macos == 'true' }}
 
+  # Runs the tests of the packages that hold a mutant of the changes once, on
+  # the unmutated tree, under nextest's mutants profile, as cargo-mutants'
+  # own baseline did in each first-pass shard. It fails when a test takes over
+  # 45 s, below the profile's 60 s limit, and its summary lists each test over
+  # 30 s, so a test that grows shows here before it hides missed mutants.
+  # --no-fail-fast overrides the profile's stop at the first failure, so the
+  # summary names every slow test and not only the first. The first pass
+  # waits for this job, which tests the same tree, so a broken tree still
+  # stops it. The job prints each mutant's test timeout, five times its test
+  # time and at least 180 s; with no mutant to test it prints 180 s and runs
+  # no test.
+  mutants-baseline:
+    needs: base
+    if: needs.base.outputs.run == 'true' && needs.base.outputs.base != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      timeout: ${{ steps.times.outputs.timeout }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.146
+      # bin/install-gitleaks builds gitleaks from source with Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      # The build, by the script that makes it, the Go that builds it and
+      # the platform, so a warm job does not rebuild it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/install-gitleaks
+          key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - run: bin/install-gitleaks
+      # boundary.check runs ripgrep, and its tests need it on PATH.
+      - run: bin/install-rg
+      # The build matches the first pass's, without debug info.
+      - id: times
+        run: |
+          git diff --end-of-options "$BASE...HEAD" -- '*.rs' > changes.diff
+          packages=()
+          if [ -s changes.diff ]; then
+            cargo mutants --list --json --in-diff changes.diff --exclude 'crates/board-scenario/**' > mutants.json
+            mapfile -t packages < <(jq -r '[.[].package] | unique | .[]' mutants.json)
+          fi
+          if [ "${#packages[@]}" = 0 ]; then
+            echo "No mutant of the changes since $BASE, so no test runs." >> "$GITHUB_STEP_SUMMARY"
+            echo "timeout=180" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Testing ${packages[*]} on the unmutated tree." >> "$GITHUB_STEP_SUMMARY"
+          cargo nextest run --no-fail-fast --no-tests=pass --color never "${packages[@]/#/--package=}" 2>&1 | tee nextest.log
+          status=${PIPESTATUS[0]}
+          echo >> "$GITHUB_STEP_SUMMARY"
+          checked=0
+          bin/baseline-times check 45 30 nextest.log > times.md || checked=$?
+          cat times.md >> "$GITHUB_STEP_SUMMARY"
+          cat times.md
+          if [ "$checked" != 0 ]; then
+            grep '^- ' times.md | while IFS= read -r line; do echo "::error title=Slow test under the mutants profile::${line#- }"; done
+            exit "$checked"
+          fi
+          if [ "$status" != 0 ]; then
+            echo "A test failed on the unmutated tree, so no mutant is tested." >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+          timeout=$(bin/baseline-times timeout nextest.log)
+          echo "Each mutant's test timeout is $timeout s." >> "$GITHUB_STEP_SUMMARY"
+          echo "timeout=$timeout" >> "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ needs.base.outputs.base }}
+          NEXTEST_PROFILE: mutants
+          CARGO_PROFILE_DEV_DEBUG: "0"
+
   # Mutation testing of the lines changed since the base commit.
   # board-scenario is test support with no tests of its own, and
   # cargo-mutants runs its baseline on the mutated crates only, so it is not
@@ -180,24 +258,22 @@ jobs:
   # in the one "Missed mutants" issue. Together the passes catch what one whole-workspace pass
   # catches, in fewer runner minutes.
   #
-  # cargo-mutants sets each mutant's test timeout to five times its baseline,
-  # which can be shorter than one run of the whole workspace, so the timeout
-  # is at least 180 s. Nextest's mutants profile fails a test that runs past a
-  # minute and stops at the first failure, so a mutant that makes a walk wait
-  # forever fails its run and counts as caught. The baseline runs only the
-  # mutated crates' tests, so it does not check that every test finishes
-  # within that minute. Once a correct test approaches 60 s here, every mutant
-  # fails it and counts as caught, which would hide missed mutants.
+  # Nextest's mutants profile fails a test that runs past a minute and stops
+  # at the first failure, so a mutant that makes a walk wait forever fails its
+  # run and counts as caught. Once a correct test nears 60 s, every mutant
+  # fails it and counts as caught, which would hide missed mutants, so the
+  # mutants-baseline job checks the tests' times first. The first pass's
+  # shards skip their own baseline, and each mutant's test timeout is the one
+  # that job prints: five times its test time, and at least 180 s.
   #
   # The first pass shards round-robin, so mutant i runs on shard i mod 12.
   # cargo-mutants' default gives each shard one slice of the sorted list, and
   # every board-cli mutant then lands on the first shards. board-cli's own
   # tests take about ten minutes, and a mutant they catch late or miss costs
   # that much, so those shards ran past their timeout while the rest finished
-  # in minutes. Round-robin spreads the board-cli mutants over every shard;
-  # each shard's baseline then runs board-cli's tests once.
+  # in minutes. Round-robin spreads the board-cli mutants over every shard.
   mutants-crate:
-    needs: base
+    needs: [base, mutants-baseline]
     if: needs.base.outputs.run == 'true' && needs.base.outputs.base != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -241,10 +317,11 @@ jobs:
       - if: steps.diff.outputs.changed == 'true'
         run: |
           status=0
-          cargo mutants --in-diff changes.diff --test-tool nextest --test-workspace=false --exclude 'crates/board-scenario/**' --minimum-test-timeout 180 --sharding round-robin --shard "${SHARD}/12" || status=$?
+          cargo mutants --in-diff changes.diff --test-tool nextest --test-workspace=false --exclude 'crates/board-scenario/**' --baseline=skip --timeout "$TIMEOUT" --sharding round-robin --shard "${SHARD}/12" || status=$?
           [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$status" = 3 ]
         env:
           SHARD: ${{ matrix.shard }}
+          TIMEOUT: ${{ needs.mutants-baseline.outputs.timeout }}
           NEXTEST_PROFILE: mutants
           CARGO_PROFILE_DEV_DEBUG: "0"
       - if: always() && steps.diff.outputs.changed == 'true'
@@ -500,7 +577,7 @@ jobs:
   # the job comments on its issue or opens one. A run cancelled by hand makes cancelled() true and reports
   # nothing. Only scheduled runs report.
   report:
-    needs: [base, macos, fuzz, timing, mutants-crate, mutants-misses, mutants-workspace, missed-mutants]
+    needs: [base, macos, fuzz, timing, mutants-baseline, mutants-crate, mutants-misses, mutants-workspace, missed-mutants]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
