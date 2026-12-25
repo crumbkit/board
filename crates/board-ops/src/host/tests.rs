@@ -951,8 +951,10 @@ fn the_callers_remote_is_its_repositorys_origin_and_none_outside_a_repository_or
     let repository = Scenario::new();
     let config = "[remote \"origin\"]\n\turl = git@github.com:acme/x.git\n";
     repository.write(".git/config", Item::Appended(config));
+    repository.write("inner/a.txt", Item::File("a"));
     let url = Origin::Url("git@github.com:acme/x.git".to_owned());
     assert_eq!(remote(Some(repository.workdir())), url);
+    assert_eq!(remote(Some(&repository.workdir().join("inner"))), url);
 }
 
 #[test]
@@ -968,25 +970,6 @@ fn a_caller_repository_without_origin_says_why_as_git_would_and_its_twin_with_on
     assert_eq!(remote(&bare), Origin::Unread(why));
     let url = Origin::Url("https://github.com/acme/x".to_owned());
     assert_eq!(remote(&originated), url);
-}
-
-#[test]
-fn a_clones_origin_is_read_at_the_clone_itself_and_a_directory_inside_another_repository_has_none()
-{
-    let repository = Scenario::new();
-    let config = "[remote \"origin\"]\n\turl = https://github.com/acme/x\n";
-    repository.write(".git/config", Item::Appended(config));
-    repository.write("inner/a.txt", Item::File("a"));
-    let origin = |directory: &std::path::Path| Caller::at(None).clone_origin(directory);
-    assert_eq!(
-        origin(repository.workdir()),
-        Origin::Url("https://github.com/acme/x".to_owned())
-    );
-    assert_eq!(origin(&repository.workdir().join("inner")), Origin::Outside);
-    assert_eq!(
-        Caller::at(Some(&repository.workdir().join("inner"))).caller_remote(),
-        Origin::Url("https://github.com/acme/x".to_owned())
-    );
 }
 
 #[test]
