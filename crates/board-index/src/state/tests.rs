@@ -140,10 +140,16 @@ fn leftover_scratch_directories_are_removed_and_others_kept() {
     let left = scratch_directory(directory.path(), "scan-").unwrap().keep();
     let other = directory.path().join("other");
     std::fs::create_dir(&other).unwrap();
-    remove_scratch(directory.path(), "scan-").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    remove_scratch_older(directory.path(), "scan-", std::time::Duration::ZERO).unwrap();
     assert!(!left.exists());
     assert!(other.exists());
-    remove_scratch(&directory.path().join("absent"), "scan-").unwrap();
+    remove_scratch_older(
+        &directory.path().join("absent"),
+        "scan-",
+        std::time::Duration::ZERO,
+    )
+    .unwrap();
 }
 
 #[test]

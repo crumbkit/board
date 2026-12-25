@@ -114,28 +114,6 @@ pub fn scratch_directory(parent: &Path, prefix: &str) -> io::Result<tempfile::Te
         .tempdir_in(parent)
 }
 
-/// Removes every directory in `parent` whose name starts with `prefix`,
-/// such as one a killed run left. A missing `parent` holds none.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "board-index owns the files a plugin keeps outside every board"
-)]
-pub fn remove_scratch(parent: &Path, prefix: &str) -> io::Result<()> {
-    let entries = match std::fs::read_dir(parent) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    for entry in entries {
-        let entry = entry?;
-        let named = entry.file_name().to_string_lossy().starts_with(prefix);
-        if named && entry.file_type()?.is_dir() {
-            std::fs::remove_dir_all(entry.path())?;
-        }
-    }
-    Ok(())
-}
-
 /// Removes each directory in `parent` whose name starts with `prefix` and
 /// that was last changed more than `age` ago, such as one a killed run
 /// left, and keeps a newer one, which another run may still be using. A
