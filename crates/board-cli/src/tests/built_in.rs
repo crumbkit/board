@@ -112,6 +112,7 @@ pub(super) fn ran_in_built(
         boards: None,
         environment,
         terminal: false,
+        shows_person: false,
         built_in,
     };
     let arguments = std::iter::once(BINARY_NAME)
@@ -917,6 +918,7 @@ impl Personal {
                 ..board_plugin::Environment::default()
             },
             terminal: false,
+            shows_person: false,
             built_in: board_plugins::BUILT_IN,
         };
         adjust(&mut context);
@@ -1094,6 +1096,7 @@ fn personal_without_a_board(arguments: &[&str]) -> Output {
         boards: Some(xdg.workdir().join("board/config.json")),
         environment: board_plugin::Environment::default(),
         terminal: false,
+        shows_person: false,
         built_in: board_plugins::BUILT_IN,
     };
     let arguments = std::iter::once(BINARY_NAME)

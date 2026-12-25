@@ -217,6 +217,7 @@ fn a_directory_that_is_not_utf8_still_prints_a_groups_help() {
         boards: None,
         environment: board_plugin::Environment::default(),
         terminal: false,
+        shows_person: false,
         built_in: board_ops::BuiltIn::default(),
     };
     let arguments = [

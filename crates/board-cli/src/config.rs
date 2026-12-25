@@ -26,6 +26,8 @@ pub(crate) struct Context {
     pub(crate) environment: Environment,
     /// Whether stdin is a terminal, which `call` does not wait to read.
     pub(crate) terminal: bool,
+    /// Whether stdout is a terminal, where a call prints text (STANDARDS.md 26).
+    pub(crate) shows_person: bool,
     /// The plugins built into this binary, which the in-process tests leave
     /// out.
     pub(crate) built_in: BuiltIn,
@@ -80,6 +82,7 @@ impl Context {
                 gitleaks: Some(board_ops::gitleaks::TRUSTED.into()),
             },
             terminal: std::io::stdin().is_terminal(),
+            shows_person: std::io::stdout().is_terminal(),
             built_in: board_plugins::BUILT_IN,
         }
     }

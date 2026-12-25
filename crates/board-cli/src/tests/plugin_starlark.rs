@@ -502,6 +502,7 @@ impl Code {
                 |programs| programs.environment(self.xdg.workdir(), self.cache.path()),
             ),
             terminal: false,
+            shows_person: false,
             built_in: BuiltIn(PLUGINS),
         };
         if let Some(gitleaks) = gitleaks {

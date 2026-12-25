@@ -16,6 +16,8 @@ use super::kit::{Printer, Refused, Said};
 use crate::report::Output;
 use crate::run::Page;
 
+pub(crate) mod plain;
+
 /// `plugin list`: as text, a line per plugin with its status, version,
 /// whether the board enables it, any schema it lacks or holds differently,
 /// and the names of its capabilities. Broken or missing plugins come first
@@ -327,19 +329,26 @@ fn env(capability: &Capability) -> Option<Vec<String>> {
     })
 }
 
-/// `call`: the output as canonical JSON, and as `data` with `--json`,
-/// where `warnings` lists each warning the call printed on stderr.
-pub(crate) fn call(printer: Printer, report: &CallReport) -> Output {
+/// What the help of `call` and of each plugin word says prints.
+pub(crate) const PRINTS: &str = "At a terminal the output prints as text, through a pipe as \
+                                 canonical JSON, and with --json as the call report.";
+
+/// `call`: the output as [`plain::plain`] text when stdout `shows_person`, else
+/// as canonical JSON, and as `data` with `--json`, where `warnings` lists
+/// each warning the call printed on stderr.
+pub(crate) fn call(printer: Printer, report: &CallReport, shows_person: bool) -> Output {
     let value = json!({
         "plugin": report.plugin,
         "capability": report.capability,
         "output": report.output,
         "warnings": report.warnings,
     });
-    let answer = Prose::new(Said::new(
-        value,
-        board_model::json_shown(canonical_json(&report.output).as_str()).into_owned(),
-    ));
+    let text = if shows_person {
+        plain::plain(&report.output)
+    } else {
+        board_model::json_shown(canonical_json(&report.output).as_str()).into_owned()
+    };
+    let answer = Prose::new(Said::new(value, text));
     let warnings = (report.warnings.iter())
         .map(|line| Note::warning(line))
         .collect();

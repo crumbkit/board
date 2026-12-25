@@ -228,7 +228,7 @@ pub(crate) fn call(
     };
     let plugins = plugin_context(context, &known);
     let output = match board.call(target, &input, &plugins) {
-        Ok(report) => render::call(printer, &report),
+        Ok(report) => render::call(printer, &report, context.shows_person),
         Err(error) => {
             let mut refusal = error.refusal();
             let bad = refusal.code.as_str().ends_with("::bad_input");

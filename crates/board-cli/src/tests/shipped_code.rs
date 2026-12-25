@@ -146,6 +146,7 @@ impl Racing {
                 ..board_plugin::Environment::default()
             },
             terminal: false,
+            shows_person: false,
             built_in: self.built_in,
         };
         let arguments = std::iter::once(BINARY_NAME)

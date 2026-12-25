@@ -97,6 +97,7 @@ fn call(fixture: &Fixture, capability: &str, flags: &[&str], stdin: &str) -> (bo
             ..board_plugin::Environment::default()
         },
         terminal: false,
+        shows_person: false,
         built_in: board_plugins::BUILT_IN,
     };
     let arguments = std::iter::once(BINARY_NAME)

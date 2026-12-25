@@ -301,10 +301,21 @@ Then Board:
 5. reads exactly one document from the plugin's stdout: `board/call-result/v1`
    holding `output`, or `board/error/v1` holding `code`, `message`, typed
    `fields` and an optional `hint`;
-6. validates `output` against `outputSchema` and prints it: as JSON in text
-   mode, and with `--json` as `data` `{plugin, capability, output, warnings}`
-   of a `board/call-report/v2`. `warnings` lists each warning the call also
-   prints on stderr, such as one for a write its `board.put` made.
+6. validates `output` against `outputSchema` and prints it: as text when
+   stdout is a terminal, as canonical JSON when it is not, and with
+   `--json`, terminal or not, as `data`
+   `{plugin, capability, output, warnings}` of a `board/call-report/v2`.
+   `warnings` lists each warning the call also prints on stderr, such as one
+   for a write its `board.put` made.
+
+The text form needs nothing from the plugin. An output with a string `line`
+prints that line alone. Otherwise each field prints in name order, indented
+two spaces a level: a value as `key: value`, a null not at all, an empty
+list or object as `key: none`, a list as `key (n):` and one line per item,
+and an object as `key:` and its own fields. A list item that is an object
+prints its `path`, two spaces and the first of its `title`, `question`,
+`name` or `line`; an item without a `path` or any of those prints as JSON
+on one line. Hidden and control characters print escaped, such as `\n`.
 
 A plugin exits 0 with a result, or 1 with an error whose code is
 `<plugin>::<area>::<reason>`, starting with its own name. Board reports that
@@ -331,7 +342,7 @@ with `board::plugin::too_deep`.
 
 Each plugin that the board Board runs as enables is also a command:
 `board tasks available` runs exactly what
-`board call tasks.available` runs. A manifest's `"alias": "t"` adds a
+`board call tasks.available` runs, and prints the same way. A manifest's `"alias": "t"` adds a
 second word, so board t available runs `board call tasks.available`. A
 mounted board's plugins provide none. A built-in plugin's name runs as
 `board call` even when not enabled, so its refusal shows. `board -h`

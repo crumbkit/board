@@ -38,6 +38,35 @@ fn h_of_plans_ask_tasks_add_and_tasks_available_prints_its_golden_page() {
 }
 
 #[test]
+fn the_help_of_call_and_of_a_plugin_word_says_what_prints_at_a_terminal_a_pipe_and_with_json() {
+    let pages = [
+        &["call", "-h"][..],
+        &["call", "--help"],
+        &["call", "tasks.available", "-h"],
+        &["call", "tasks.available", "--help"],
+        &["call", "plans.ask", "--help"],
+    ];
+    for arguments in pages {
+        let page = page(arguments);
+        let said = [
+            "At a terminal",
+            "text",
+            "through a pipe",
+            "canonical JSON",
+            "with --json",
+        ];
+        let missing: Vec<&str> = said
+            .into_iter()
+            .filter(|words| !page.contains(words))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{arguments:?} lacks {missing:?}:\n{page}"
+        );
+    }
+}
+
+#[test]
 fn h_of_a_command_that_takes_stdin_pipes_its_smallest_input_with_printf() {
     let page = page(&["call", "artifacts.import", "-h"]);
     let line = (page.lines()).find(|line| line.trim_start().starts_with("printf '%s' '"));
@@ -53,8 +82,8 @@ fn fnv(bytes: &[u8]) -> u64 {
     })
 }
 
-/// The `--help` page of every built-in plugin command hashes as it did on
-/// main 27ead00a, before `-h` printed a short page.
+/// The `--help` page of every built-in plugin command hashes as its golden
+/// says, so that a change to any of them shows in review.
 #[test]
 fn long_help_of_every_built_in_plugin_command_is_unchanged() {
     let mut hashes = String::new();

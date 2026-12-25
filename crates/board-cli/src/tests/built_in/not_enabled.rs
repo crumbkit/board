@@ -88,6 +88,7 @@ impl Worktree {
                 ..board_plugin::Environment::default()
             },
             terminal: false,
+            shows_person: false,
             built_in: board_plugins::BUILT_IN,
         };
         let arguments = [BINARY_NAME, "--json"]
