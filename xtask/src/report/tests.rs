@@ -23,12 +23,15 @@ fn a_passing_line_shows_usage_and_the_largest_parts_first() {
 #[test]
 fn a_failing_line_names_its_code_and_what_to_change() {
     let report = Report {
-        checks: vec![check(CheckKind::SourceLines, Limit::AtMost(1), &[2])],
+        checks: vec![check(CheckKind::CodeLiteral, Limit::AtMost(0), &[2])],
     };
     let text = render(&report);
     assert!(text.starts_with("FAIL"), "{text}");
-    assert!(text.contains("xtask::source::too_long"), "{text}");
-    assert!(text.contains("split the files above"), "{text}");
+    assert!(text.contains("xtask::code::literal"), "{text}");
+    assert!(
+        text.contains("name the board_model::Code variant"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -75,13 +78,4 @@ fn a_test_branch_count_above_says_to_move_the_branches_and_below_to_lower_it() {
     );
     assert!(above.contains("STANDARDS.md 8"), "{above}");
     assert!(below.contains("lower TEST_BRANCH_COUNT to 1"), "{below}");
-}
-
-#[test]
-fn a_long_starlark_file_fails_with_its_own_code() {
-    let text = render(&Report {
-        checks: vec![check(CheckKind::StarlarkLines, Limit::AtMost(1), &[2])],
-    });
-    assert!(text.contains("xtask::starlark::too_long"), "{text}");
-    assert!(text.contains("split the files above"), "{text}");
 }

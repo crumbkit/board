@@ -44,12 +44,6 @@ impl Check {
         Self::sorted(kind, limit, used, parts)
     }
 
-    /// A check whose usage is its largest part.
-    pub(crate) fn largest(kind: CheckKind, limit: Limit, parts: Vec<Part>) -> Self {
-        let used = parts.iter().map(|part| part.amount).max().unwrap_or(0);
-        Self::sorted(kind, limit, used, parts)
-    }
-
     fn sorted(kind: CheckKind, limit: Limit, used: usize, mut parts: Vec<Part>) -> Self {
         parts.sort_by(|left, right| {
             right
@@ -80,27 +74,22 @@ impl Check {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CheckKind {
-    SourceLines,
     Expect,
     CodeLiteral,
     TestBranch,
-    StarlarkLines,
 }
 
 impl CheckKind {
     fn name(self) -> &'static str {
         match self {
-            Self::SourceLines => "source",
             Self::Expect => "expect",
             Self::CodeLiteral => "codes",
             Self::TestBranch => "test-branch",
-            Self::StarlarkLines => "starlark-source",
         }
     }
 
     fn unit(self) -> &'static str {
         match self {
-            Self::SourceLines | Self::StarlarkLines => "lines",
             Self::Expect | Self::TestBranch => "attributes",
             Self::CodeLiteral => "literals",
         }
@@ -109,11 +98,9 @@ impl CheckKind {
     /// The code a failure of this check carries.
     pub(crate) fn code(self) -> &'static str {
         match self {
-            Self::SourceLines => "xtask::source::too_long",
             Self::Expect => "xtask::expect::count_changed",
             Self::CodeLiteral => "xtask::code::literal",
             Self::TestBranch => "xtask::test_branch::count_changed",
-            Self::StarlarkLines => "xtask::starlark::too_long",
         }
     }
 }
@@ -308,9 +295,6 @@ fn advice(check: &Check) -> String {
             "lower EXPECT_COUNT to {} in xtask/src/source.rs",
             check.used
         ),
-        (CheckKind::SourceLines | CheckKind::StarlarkLines, _) => {
-            "split the files above".to_owned()
-        }
         (CheckKind::TestBranch, Limit::Exactly(count)) if check.used > count => {
             "move each #[cfg(test)] out of the production bodies above, into a test module, a parameter or a seam defined in column 0 (STANDARDS.md 8)".to_owned()
         }

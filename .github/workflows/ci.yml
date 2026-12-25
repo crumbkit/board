@@ -224,15 +224,29 @@ jobs:
     with:
       gate: true
 
+  # REPO-12: crumbkit/standards' file-size.yml runs bin/file-size from the
+  # commit that standards/repo-standards.toml names, and fails a pull
+  # request that adds a source file over 400 lines, takes one past 400, or
+  # grows one already over 400. Board has no merge queue, so the job runs on
+  # pull requests alone; the `if` also skips release.yml's call. The ruleset
+  # requires its check, `file-size / file-size`. xtask/tests/ci.rs checks
+  # that the pin below equals the index's `commit`.
+  file-size:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read # The reusable workflow's actions/checkout reads the repository.
+    uses: crumbkit/standards/.github/workflows/file-size.yml@b32c7266a366e3a69cf931d0f392aa4d7ee71606
+
   # The results file of standards.toml's suite `gates`, whose cases are the
   # jobs below that run on main. bin/gate-results writes it from their
   # results, and `compliance` reports with it. The `test` gates repeat
-  # `test-shard` and `standards` runs on pull requests only, so neither is a
-  # case. The job runs when a gate failed, was skipped or was cancelled too, so
-  # the report says so; a run that a newer push cancelled writes none, and
-  # the newer run does. xtask/tests/ci.rs checks that the jobs here are the
-  # suite's cases and that the condition names this workflow's own `name:`,
-  # so renaming the workflow cannot silently skip the job.
+  # `test-shard`, and `standards` and `file-size` run on pull requests only,
+  # so none of them is a case. The job runs when a gate failed, was skipped
+  # or was cancelled too, so the report says so; a run that a newer push
+  # cancelled writes none, and the newer run does. xtask/tests/ci.rs checks
+  # that the jobs here are the suite's cases and that the condition names
+  # this workflow's own `name:`, so renaming the workflow cannot silently
+  # skip the job.
   # When release.yml calls this workflow, github.workflow, github.event_name
   # and github.ref are release.yml's, so the job skips a release's run
   # through the workflow's name. A tag's ref is not main, but a release run
