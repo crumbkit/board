@@ -44,13 +44,10 @@
   each noncharacter such as U+FFFF, with U+FFFD.
 - The review skill stores briefs and reports with `board put --strict`, so a
   report that breaks its schema is refused with the values it allows.
-- docs/guide/check-in-ci.md shows how to run `board check /decisions` on
-  each pull request with GitHub Actions, for a repository that keeps its
-  decisions in its own tree. Its workflow installs a pinned Board release
-  and checks the archive's SHA-256, and a pull request that deletes a file
-  a decision names fails with the decision and the file in the log. The
-  page says when to widen the step to `board check`. README.md's worked
-  example links to it.
+- docs/guide/check-in-ci.md gives a GitHub Actions workflow that runs
+  `board check /decisions` on each pull request, so a pull request that
+  deletes a file a decision names fails and its log names both. The
+  workflow installs pinned, checksummed releases of Board and gitleaks.
 
 ## 0.5.0 (2026-12-26)
 
