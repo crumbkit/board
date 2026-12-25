@@ -403,10 +403,6 @@ DECIDING = ["approve", "withdraw", "release"]
 SOURCES = ["plans/answer/v1", "plans/answer/v2", "plans/decision/v1"]
 HOUR = 3600
 
-# The codes of a call to another plugin that mean the board does not run
-# it, so there is nothing of it to read.
-ABSENT = ["board::plugin::not_enabled", "board::plugin::not_installed", "board::plugin::no_capability"]
-
 # What each cause of a stalled change means, for the backlog.
 CAUSES = {
     "no_activity": "nothing has happened on it within its workflow's window",
