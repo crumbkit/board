@@ -116,6 +116,7 @@ pub(crate) fn context_in(directory: &Path) -> Context {
         boards: None,
         environment: board_plugin::Environment::default(),
         terminal: false,
+        shows_person: false,
         built_in: board_ops::BuiltIn::default(),
     }
 }
@@ -2541,6 +2542,7 @@ mod hints;
 mod history;
 mod known;
 mod not_found;
+mod plain;
 mod plugin_starlark;
 mod plugins;
 mod put_warning;

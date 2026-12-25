@@ -5,7 +5,7 @@
 use clap::{Arg, ArgAction, Command};
 
 use super::short::Short;
-use super::{Grafted, STDIN_FLAG};
+use super::{Grafted, PRINTS, STDIN_FLAG};
 
 /// The heading under which `-h` lists the flags whose properties the input
 /// schema requires.
@@ -27,10 +27,10 @@ impl Grafted {
 impl Short {
     /// `leaf`, a grafted command whose help on stdin is `stdin`, as `-h`
     /// prints it: the usage line, the required flags under their own
-    /// heading, no other flag, and the text after them. Its `--help` still
+    /// heading, no other flag, the text after them and what prints where. Its `--help` still
     /// lists every flag and how stdin is read.
     pub(super) fn page(&self, leaf: Command, stdin: &str) -> Command {
-        let mut leaf = (leaf.after_help(self.after.clone()))
+        let mut leaf = (leaf.after_help(format!("{}\n\n{PRINTS}", self.after)))
             .after_long_help(stdin.to_owned())
             .disable_help_flag(true)
             .mut_arg(STDIN_FLAG, |arg| arg.hide_short_help(true))

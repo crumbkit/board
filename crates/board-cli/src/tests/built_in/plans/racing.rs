@@ -172,6 +172,7 @@ fn raced(
         boards: None,
         environment: board.environment(&[]),
         terminal: false,
+        shows_person: false,
         built_in: BuiltIn(Vec::leak(plugins)),
     };
     let arguments = ([BINARY_NAME, "--json", "call", target].into_iter())

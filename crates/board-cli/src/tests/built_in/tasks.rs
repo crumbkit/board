@@ -351,6 +351,7 @@ impl Tasks {
                 ..running_board(environment(PATH, &[]), &self.cache.path().join("home"))
             },
             terminal: false,
+            shows_person: false,
             built_in: board_plugins::BUILT_IN,
         };
         let mut ran = Ran::default();

@@ -263,6 +263,7 @@ fn run_known(start: &Path, data: &Scenario, xdg: &Scenario, arguments: &[&str]) 
             ..board_plugin::Environment::default()
         },
         terminal: false,
+        shows_person: false,
         built_in: board_ops::BuiltIn::default(),
     };
     let arguments = std::iter::once(BINARY_NAME)

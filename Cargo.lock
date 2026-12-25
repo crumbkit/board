@@ -207,6 +207,7 @@ dependencies = [
  "jiff 0.2.37",
  "mimalloc",
  "proptest",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",

@@ -16,7 +16,7 @@ use crumbkit::Tool;
 use crumbkit::help::{Effects, RuntimeLeaf};
 use serde_json::{Map, Value};
 
-use crate::render::{CALL_REPORT, TOOL};
+use crate::render::{CALL_REPORT, PRINTS, TOOL};
 use crate::run::{Cli, Prefix};
 use crate::stdin::Input;
 
@@ -369,9 +369,9 @@ fn graft(name: &str, offered: &Capability, program: bool) -> Grafted {
     // A list may still come on stdin, as it did before it was a flag.
     let listed = flags.iter().any(|flag| flag.holds == Holds::List);
     let help = match rest.as_slice() {
-        [] if open || listed => STDIN.to_owned(),
-        [] => NO_STDIN.to_owned(),
-        rest => format!("{STDIN}\n\n{}", stdin::listed(rest, properties)),
+        [] if open || listed => format!("{STDIN}\n\n{PRINTS}"),
+        [] => format!("{NO_STDIN}\n\n{PRINTS}"),
+        rest => format!("{STDIN}\n\n{}\n\n{PRINTS}", stdin::listed(rest, properties)),
     };
     let effects = effects(offered, program);
     Grafted {

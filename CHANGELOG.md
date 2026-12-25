@@ -15,6 +15,9 @@
   `board plugin run` and each installed plugin's capabilities run a program.
 - `board plugin findings`, given a path that a board:// clone lacks, says the
   clone may be behind its remote.
+- `board call` and plugin words such as `board tasks available` print
+  readable text at a terminal. Through a pipe they print the same JSON as
+  before, and `--json` is unchanged.
 
 ## 0.4.3 (2026-12-25)
 

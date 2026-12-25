@@ -432,6 +432,7 @@ fn context(board: &Scenario, data: &Scenario, terminal: bool) -> Context {
             ..board_plugin::Environment::default()
         },
         terminal,
+        shows_person: false,
         built_in: board_ops::BuiltIn::default(),
     }
 }

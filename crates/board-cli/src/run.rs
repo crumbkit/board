@@ -249,19 +249,19 @@ Examples:
     /// Call a plugin's capability.
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
-        after_help = "\
+        after_help = format!("\
 With no flag, Board reads the input as JSON on stdin when the capability
 admits an input property that is not a flag; `-h` on the capability says
 which. With flags, Board reads stdin only when --stdin or - is given, and
 sets the flags over the JSON object there. With --capability, the input
 goes on stdin. An enabled plugin's name, or its alias, runs a capability
-too: `board tasks available` is `board call tasks.available`.
+too: `board tasks available` is `board call tasks.available`.\n\n{}
 
 Examples:
   board call tasks.available
   board call tasks.add < input.json
   board call --capability available < input.json
-  board call tasks.available -h")]
+  board call tasks.available -h", render::PRINTS))]
     Call {
         /// `<plugin>.<capability>`, such as tasks.available.
         target: Option<Target>,

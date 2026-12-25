@@ -11,5 +11,7 @@ Example:
 
 `board call plans.ask --help` lists every flag.
 
+At a terminal the output prints as text, through a pipe as canonical JSON, and with --json as the call report.
+
 Effects: additive, idempotent, closed-world.
 Global flags: --json, --no-input. `board call plans.ask --help` describes them.

@@ -164,8 +164,11 @@ make it concrete. Rule 17 already fixes the report, the exit codes and `--json`.
     the plugin's message and the plugin's own hint when it gives one, never a
     hint from Board.
 26. **Output does not depend on the terminal.** Board prints the same bytes to a
-    terminal as to a pipe. It does not use colour, wrap lines or detect a
-    terminal on stdout or stderr. `board call` takes a terminal on stdin as no
+    terminal as to a pipe, with one exception: a plugin capability called
+    without `--json` prints its output as text when stdout is a terminal, and
+    as canonical JSON when it is not (`crates/board-cli/tests/terminal.rs`).
+    Board does not use colour, wrap lines or detect a terminal on stderr.
+    `board call` takes a terminal on stdin as no
     input, and does not read stdin for a capability whose schema admits only
     flag properties, or for a target nobody offers, so it does not wait for input nobody will type. The report goes to stdout. Notes, hints and text errors go to
     stderr.
