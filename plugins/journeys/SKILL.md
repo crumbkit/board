@@ -54,6 +54,14 @@ number, as a slug. A step holds:
 Values in braces are filled at run time: `{run}` (a short unique id),
 `{board}` (the board's root), `keep:` values and each `--var`.
 
+`run` saves each `--var` value in steps.json, and `record` puts it into the
+board. Give a token or password with `--secret name=value`: it fills
+`{name}` the same way, and the run saves `{name}` in place of the value.
+Encoded forms of the value, such as base64 or URL encoding, are saved as
+printed, and a short value also replaces matching text, so use distinctive
+values. A run given `--secret` lists under `review` the pictures and page
+copies it saved as the page looked; look at each before you record.
+
 Write `json:` lines from real output or from the tool's published schema.
 Pass `--all` or check `/truncated = false` on a paged list. Read only the
 journey's own data, so evidence names nothing outside it.

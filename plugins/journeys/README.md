@@ -46,6 +46,20 @@ blob (`uses`), and how long each command and each step with commands took
 in milliseconds (`ms`), timed with `perl -MTime::HiRes` in the step's bash;
 `ms` is null when perl is missing.
 
+`run` saves each `--var` value in `vars` and wherever a command, its
+output or a check line holds it, and `record` copies steps.json into the
+board. A `--secret name=value` fills `{name}` like `--var`, but before
+steps.json and the summary are written each secret value, longest first,
+becomes `{name}` in every string, and `vars` never holds it, so a later
+`--parts` run without it is blocked on the unbound `{name}`. Encoded forms
+of the value (base64, URL encoding) are saved as printed, and a short value
+also replaces unrelated matching text, so give distinctive values. A
+`--secret` with no name, no `=` or no value is refused with
+`journeys::run::bad_secret`, which names only the name. A run given
+`--secret` ends with `review`: each `<name>.png` a shot line found and each
+`<step>.yml` in its folder, which are saved as the page looked, to look at
+before recording the run.
+
 `run` executes the shell commands a journey holds, as the person who calls
 it, with only the variables Board passes a program. It refuses a journey
 reached through a mount, and one that uses a steps record reached through

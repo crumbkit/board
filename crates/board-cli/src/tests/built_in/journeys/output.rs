@@ -13,10 +13,7 @@ impl Journeys {
     /// `journeys.run` of `path` into `out` with `flags`, giving its output
     /// and every line it printed on stdout and stderr.
     fn printed_run(&self, path: &str, out: &str, flags: &[&str]) -> (Value, String) {
-        let mut arguments = vec!["--json", "call", "journeys.run", "--path", path, "--out", out];
-        arguments.extend_from_slice(flags);
-        let output = self.board.run(&arguments);
-        let printed = text(&output.stdout) + &text(&output.stderr);
+        let (output, printed) = self.printed(path, out, flags);
         assert_eq!(output.code, 0, "{printed}");
         (json(&output)["data"]["output"].clone(), printed)
     }
@@ -24,12 +21,18 @@ impl Journeys {
     /// `journeys.run` of `path` into `out` with `flags`, which must refuse,
     /// giving the refusal and every line it printed.
     fn printed_refusal(&self, path: &str, out: &str, flags: &[&str]) -> (Value, String) {
-        let mut arguments = vec!["--json", "call", "journeys.run", "--path", path, "--out", out];
+        let (output, printed) = self.printed(path, out, flags);
+        assert_ne!(output.code, 0, "{printed}");
+        (json(&output), printed)
+    }
+
+    fn printed(&self, path: &str, out: &str, flags: &[&str]) -> (Output, String) {
+        let mut arguments = vec!["--json", "call", "journeys.run", "--path", path];
+        arguments.extend_from_slice(&["--out", out]);
         arguments.extend_from_slice(flags);
         let output = self.board.run(&arguments);
         let printed = text(&output.stdout) + &text(&output.stderr);
-        assert_ne!(output.code, 0, "{printed}");
-        (json(&output), printed)
+        (output, printed)
     }
 
     /// The lines `journeys.record` gives for the run in `out`, as JSON
