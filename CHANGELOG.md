@@ -6,6 +6,9 @@
   mount pin names, so reads through that mount work at once.
 - `cargo xtask lint` no longer limits the length of a source file,
   because the file-size check on each pull request now does.
+- A `plans/asked-elsewhere/v1` record can list mounts whose own lead asks
+  the owner elsewhere. `plans open` and `plans waiting` then leave out
+  those mounts' questions and count them in `elsewhere`.
 
 ## 0.4.3 (2026-12-25)
 

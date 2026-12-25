@@ -4,6 +4,7 @@
 QUESTIONS = ["plans/question/v1", "plans/question/v2"]
 DECISIONS = ["plans/decision/v1"]
 ANSWERS = ["plans/answer/v1", "plans/answer/v2"]
+ELSEWHERE = "plans/asked-elsewhere/v1"
 
 # The codes of a record that Board reads whole although one of its
 # references is broken, such as a question whose blocked change was deleted.
@@ -110,6 +111,27 @@ def unanswered(rows, named):
     """Those of the questions `rows` that are open and that no answer among
     `named` names."""
     return [row for row in rows if fields(row).get("status") == "open" and not naming(named, row)]
+
+def asked_here(rows, context):
+    """Those of the questions `rows` that no other board's lead asks, and
+    those left out. A `plans/asked-elsewhere/v1` record of this
+    board that `board check` does not fault lists the mounts whose
+    questions, and those of every board mounted inside them, are left out,
+    except a mount that `context` lies inside."""
+    wanted = base(context or "") + "/"
+    mounts = []
+    for row in board.records(type = ELSEWHERE):
+        if mount(row) == "" and row["degraded"] == None:
+            listed = [base(each) + "/" for each in row["body"]["mounts"]]
+            mounts.extend([each for each in listed if not wanted.startswith(each)])
+    hidden = lambda row: any([(mount(row) + "/").startswith(each) for each in mounts])
+    return [row for row in rows if not hidden(row)], [row for row in rows if hidden(row)]
+
+def sessions(row):
+    """The sessions that ask the question `row`, in `by` and `also_by`."""
+    body = fields(row)
+    also = body.get("also_by") if type(body.get("also_by")) == "list" else []
+    return [each.get("session") for each in [body.get("by")] + also if type(each) == "dict"]
 
 def part(ref):
     """What `ref` names in any spelling: the base of its path, and the part
