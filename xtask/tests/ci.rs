@@ -794,7 +794,10 @@ fn a_file_size_job_without_the_pull_request_condition_is_refused_and_ci_yml_is_a
         "  file-size:\n",
         1,
     );
-    assert_ne!(workflow, written);
+    assert!(
+        workflow != written,
+        "ci.yml has no `file-size` job with that `if:`"
+    );
     let problems = file_size_problems(&workflow, &commit);
     assert!(
         problems.len() == 1 && problems[0].contains("pull requests alone"),

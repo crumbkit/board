@@ -27,19 +27,19 @@ fn reading_stops_at_the_inline_test_module() {
     assert_eq!(test_branches(declared), 1);
 }
 
-fn run(fixture: &Fixture, max_lines: usize, count: usize) -> [Check; 2] {
-    checks(&fixture.root(), max_lines, count).unwrap()
+fn run(fixture: &Fixture, count: usize) -> Check {
+    check(&fixture.root(), count).unwrap()
 }
 
 #[test]
 fn the_test_branch_count_must_match_exactly_and_names_each_file() {
     let fixture = Fixture::new();
     fixture.write("src/a.rs", "fn f() {\n    #[cfg(test)]\n    g();\n}\n");
-    let [branches, _] = run(&fixture, 10, 1);
+    let branches = run(&fixture, 1);
     assert!(branches.passed());
     assert_eq!(branches.parts, [Part::new("src/a.rs".to_owned(), 1)]);
-    assert!(!run(&fixture, 10, 0)[0].passed());
-    assert!(!run(&fixture, 10, 2)[0].passed());
+    assert!(!run(&fixture, 0).passed());
+    assert!(!run(&fixture, 2).passed());
 }
 
 #[test]
@@ -50,30 +50,5 @@ fn test_files_are_exempt_from_the_test_branch_count() {
         .write("src/a/tests.rs", branch)
         .write("crates/b/tests/c.rs", branch)
         .write("vendor/d/src/lib.rs", branch);
-    assert!(run(&fixture, 10, 0)[0].passed());
-}
-
-#[test]
-fn a_starlark_file_at_the_line_limit_passes_and_one_line_over_fails() {
-    let fixture = Fixture::new();
-    fixture.write("plugins/a/main.star", "1\n2\n3\n");
-    assert!(run(&fixture, 3, 0)[1].passed());
-    let [_, lines] = run(&fixture, 2, 0);
-    assert!(!lines.passed());
-    assert_eq!(
-        lines.parts,
-        [Part::new("plugins/a/main.star".to_owned(), 3)]
-    );
-}
-
-#[test]
-fn starlark_test_files_and_vendored_starlark_are_exempt_from_the_line_limit() {
-    let fixture = Fixture::new();
-    let long = "x\n".repeat(10);
-    fixture
-        .write("crates/a/tests/probes.star", &long)
-        .write("vendor/starlark/hello.star", &long)
-        .write("target/b.star", &long)
-        .write("plugins/c/main.star", "x\n");
-    assert!(run(&fixture, 1, 0)[1].passed());
+    assert!(run(&fixture, 0).passed());
 }

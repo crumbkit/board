@@ -1,9 +1,5 @@
-//! The source file length cap and the `#[expect]` ratchet. Both cover
-//! production source only: files named `tests.rs` and files under a `tests`
-//! directory are exempt.
-
-/// The most lines a production source file may hold.
-pub(crate) const MAX_LINES: usize = 800;
+//! The `#[expect]` ratchet. It covers production source only: files named
+//! `tests.rs` and files under a `tests` directory are exempt.
 
 /// The exact number of `#[expect]` attributes in production source. Adding
 /// one means raising this in the same change; removing one means lowering it.
@@ -18,28 +14,22 @@ pub(crate) mod codes;
 use crate::files::{self, FilesError, Root};
 use crate::report::{Check, CheckKind, Limit, Part};
 
-pub(crate) fn checks(
-    root: &Root,
-    max_lines: usize,
-    expect_count: usize,
-) -> Result<[Check; 2], FilesError> {
-    let mut lines = Vec::new();
+pub(crate) fn check(root: &Root, expect_count: usize) -> Result<Check, FilesError> {
     let mut expects = Vec::new();
     for path in root.rust_sources()? {
         if is_test(root.relative(&path)) {
             continue;
         }
-        let text = files::read(&path)?;
-        lines.push(Part::new(root.display(&path), text.lines().count()));
-        let count = expect_attributes(&text);
+        let count = expect_attributes(&files::read(&path)?);
         if count > 0 {
             expects.push(Part::new(root.display(&path), count));
         }
     }
-    Ok([
-        Check::largest(CheckKind::SourceLines, Limit::AtMost(max_lines), lines),
-        Check::total(CheckKind::Expect, Limit::Exactly(expect_count), expects),
-    ])
+    Ok(Check::total(
+        CheckKind::Expect,
+        Limit::Exactly(expect_count),
+        expects,
+    ))
 }
 
 fn is_test(relative: &Path) -> bool {

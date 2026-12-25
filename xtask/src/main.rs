@@ -1,6 +1,6 @@
-//! Repository lints that clippy cannot express: the source file length cap,
-//! the `#[expect]` ratchet, the test-branch ratchet and the Starlark file
-//! length cap, whose numbers live in the source module.
+//! Repository lints that clippy cannot express: the `#[expect]` ratchet,
+//! the code-literal check and the test-branch ratchet, whose numbers live
+//! in the source module.
 //! `bin/lint` runs it as `cargo xtask lint`. It also times Board and
 //! profiles it.
 
@@ -75,13 +75,11 @@ fn finish<E: std::error::Error>(
 /// Runs every check against the repository at `root`.
 fn lint(root: &Path) -> Result<Report, LintError> {
     let root = Root::open(root)?;
-    let mut checks: Vec<_> = source::checks(&root, source::MAX_LINES, source::EXPECT_COUNT)?.into();
-    checks.push(source::codes::check(&root)?);
-    checks.extend(source::branches::checks(
-        &root,
-        source::MAX_LINES,
-        source::branches::TEST_BRANCH_COUNT,
-    )?);
+    let checks = vec![
+        source::check(&root, source::EXPECT_COUNT)?,
+        source::codes::check(&root)?,
+        source::branches::check(&root, source::branches::TEST_BRANCH_COUNT)?,
+    ];
     Ok(Report { checks })
 }
 
