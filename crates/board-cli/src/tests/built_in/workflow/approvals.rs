@@ -483,7 +483,7 @@ fn an_approve_takes_a_markdown_decision_by_its_md_path_or_without_md_and_a_json_
             "plans.decide",
             &[
                 "--decision",
-                "Land the sync fix.",
+                "Land the sync change.",
                 "--why",
                 "The owner asked.",
                 "--person",
