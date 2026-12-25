@@ -522,8 +522,8 @@ fn cases() -> std::io::Result<Vec<String>> {
 
 /// What is wrong with the `results` and `compliance` jobs, which report the
 /// gates named in `cases`. Every other job is a gate, but for `test`, which
-/// repeats the shards' result, and `standards`, which runs on pull requests
-/// alone.
+/// repeats the shards' result, and `standards` and `file-size`, which run on
+/// pull requests alone.
 fn report_problems(workflow: &str, cases: &[String]) -> Vec<String> {
     let jobs = jobs(workflow);
     let job = |id: &str| {
@@ -541,7 +541,7 @@ fn report_problems(workflow: &str, cases: &[String]) -> Vec<String> {
     let gates: Vec<&str> = jobs
         .iter()
         .map(|(id, _)| id.as_str())
-        .filter(|id| ![GATE, "standards", "results", "compliance"].contains(id))
+        .filter(|id| ![GATE, "standards", "file-size", "results", "compliance"].contains(id))
         .collect();
     if gates != cases {
         problems.push(format!(
@@ -720,4 +720,85 @@ fn a_standards_job_without_the_gate_is_refused_and_ci_yml_with_it_is_admitted() 
             .any(|problem| problem.contains("`gate: true`"))
     );
     assert_eq!(standards_problems(&ci().unwrap()), Vec::<String>::new());
+}
+
+/// The start of the `uses:` of crumbkit/standards' reusable file-size
+/// workflow, which ends with the commit it runs.
+const FILE_SIZE: &str = "crumbkit/standards/.github/workflows/file-size.yml@";
+
+/// The `commit` of standards/repo-standards.toml, the crumbkit/standards
+/// commit whose bin/file-size the file-size workflow downloads.
+fn index_commit() -> std::io::Result<String> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../standards/repo-standards.toml");
+    let index: toml::Table = std::fs::read_to_string(path)?
+        .parse()
+        .map_err(std::io::Error::other)?;
+    index
+        .get("commit")
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| std::io::Error::other("the index has no `commit`"))
+}
+
+/// What is wrong with the `file-size` job, which runs crumbkit/standards'
+/// bin/file-size (REPO-12) on each pull request from `commit`, the commit
+/// the index names.
+fn file_size_problems(workflow: &str, commit: &str) -> Vec<String> {
+    let jobs = jobs(workflow);
+    let Some((_, job)) = jobs.iter().find(|(name, _)| name == "file-size") else {
+        return vec!["there is no `file-size` job".to_owned()];
+    };
+    let mut problems = Vec::new();
+    if key(job, "if") != Some("github.event_name == 'pull_request'") {
+        problems.push("the `file-size` job does not run on pull requests alone".to_owned());
+    }
+    if key(job, "uses") != Some(&format!("{FILE_SIZE}{commit}")) {
+        problems.push(format!(
+            "the `file-size` job does not call `{FILE_SIZE}{commit}`, the commit standards/repo-standards.toml names"
+        ));
+    }
+    problems
+}
+
+#[test]
+fn ci_yml_runs_the_file_size_job_on_each_pull_request_at_the_commit_the_index_names() {
+    assert_eq!(
+        file_size_problems(&ci().unwrap(), &index_commit().unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_file_size_job_pinned_to_another_commit_is_refused_and_ci_yml_is_admitted() {
+    let commit = index_commit().unwrap();
+    let written = ci().unwrap();
+    let workflow = edited(
+        &written,
+        &format!("uses: {FILE_SIZE}{commit}"),
+        &format!("uses: {FILE_SIZE}{}", "0".repeat(40)),
+    );
+    let problems = file_size_problems(&workflow, &commit);
+    assert!(
+        problems.len() == 1 && problems[0].contains(&commit),
+        "{problems:?}"
+    );
+    assert_eq!(file_size_problems(&written, &commit), Vec::<String>::new());
+}
+
+#[test]
+fn a_file_size_job_without_the_pull_request_condition_is_refused_and_ci_yml_is_admitted() {
+    let commit = index_commit().unwrap();
+    let written = ci().unwrap();
+    let workflow = written.replacen(
+        "  file-size:\n    if: github.event_name == 'pull_request'\n",
+        "  file-size:\n",
+        1,
+    );
+    assert_ne!(workflow, written);
+    let problems = file_size_problems(&workflow, &commit);
+    assert!(
+        problems.len() == 1 && problems[0].contains("pull requests alone"),
+        "{problems:?}"
+    );
+    assert_eq!(file_size_problems(&written, &commit), Vec::<String>::new());
 }
