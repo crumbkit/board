@@ -1,60 +1,31 @@
-//! A plugin's own findings in `check` (docs/plugins.md, Checks): the check
-//! capability of each plugin the root board enables, called with `{}`, and
-//! the findings the index keeps for it until an entry of a type it reads
-//! changes or `HEAD` moves. A mounted board's plugins are never called
-//! (AGENTS.md rule 5), nor is the copy of a built-in plugin's code that a
-//! board holds, and `check` writes nothing to the board, so a built-in
-//! plugin whose schemas the board holds out of date is not called.
+//! A plugin's own findings in `check` and `plugin findings` (docs/plugins.md,
+//! Checks): the check capability of each plugin the root board enables,
+//! called with `{}`, and the findings the index keeps for it until an entry
+//! of a type it reads changes or `HEAD` moves. An installed plugin's check
+//! is a program, so `check` calls only the checks built into Board and
+//! `plugin findings` only the installed ones. A mounted board's plugins are
+//! never called (AGENTS.md rule 5), nor is the copy of a built-in plugin's
+//! code that a board holds, and `check` writes nothing to the board, so a
+//! built-in plugin whose schemas the board holds out of date is not called.
 
 use std::path::Path;
 
 use board_index::View;
-use board_model::{Code, Digest, LogicalPath, PluginName, RecordType, Refusal};
+use board_model::{Code, Digest, Fields, LogicalPath, PluginName, RecordType, Refusal};
 use board_plugin::{CallError, Installed, MANIFEST_FILE, Manifest, ManifestError, Origin, Target};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::check::{CheckError, CheckReport};
+use crate::check::findings::{Kept, beneath, findings};
+use crate::check::{CheckError, CheckReport, Finding};
 use crate::host::warning_line;
 use crate::plugins::refresh_hint;
 use crate::snapshot::Need;
 use crate::starlark::{record_path, unrun_copy};
 use crate::{Board, Plugins};
 
-/// The most findings `check` lists from one plugin's check.
-pub const MAX_FINDINGS: usize = 1000;
-/// The most bytes a check's output may take as JSON, as a process plugin's
-/// output may.
-const MAX_OUTPUT: usize = 16 << 20;
 /// The plugin a finding names when Board could not list the plugins
 /// directory, so it cannot tell which checks to call.
 const BOARD: &str = "board";
-
-/// One finding a plugin's check reported, or, when `failed`, why the check
-/// gave none: its code is then Board's or the plugin's refusal, and its
-/// path the plugin's manifest.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Finding {
-    #[serde(skip)]
-    pub plugin: String,
-    pub code: String,
-    pub path: String,
-    pub says: String,
-    #[serde(default)]
-    pub hint: Option<String>,
-    #[serde(skip)]
-    pub failed: bool,
-}
-
-/// What the index keeps of one check: the findings it listed and how many
-/// it dropped past [`MAX_FINDINGS`].
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Kept {
-    findings: Vec<Finding>,
-    dropped: usize,
-}
 
 /// A plugin that declares a check, where it is installed, and the schemas
 /// it ships.
@@ -66,6 +37,9 @@ struct Checking {
     /// refused whatever findings the index keeps.
     contested: bool,
 }
+
+/// A check's report, or why Board could not check.
+type Outcome = Result<CheckReport, CheckError>;
 
 /// Why a check gave no findings: its code, what it says and its hint.
 type Failed = (String, String, Option<String>);
@@ -92,14 +66,17 @@ fn failed_item(plugin: &PluginName, path: String, (code, says, hint): Failed) ->
     }
 }
 
-/// A finding as a check returns it: `hint` may be left out.
-#[derive(Deserialize)]
-struct Returned {
-    path: String,
-    code: String,
-    says: String,
-    #[serde(default)]
-    hint: Option<String>,
+/// The warning that `check` did not run the check of the installed plugin
+/// `plugin` and the index keeps no current findings of it.
+fn not_run(plugin: &PluginName) -> String {
+    let message = format!(
+        "board check runs only the checks built into Board, so it did not run the check of the installed {plugin} plugin, whose findings the index does not keep for the board as it is"
+    );
+    warning_line(&Refusal::new(
+        Code::CheckPluginNotRun,
+        message,
+        &Fields::default(),
+    ))
 }
 
 impl Board {
@@ -108,15 +85,27 @@ impl Board {
     /// after its own entries. With a `scope`, only findings at or beneath it
     /// are kept, and a check whose call failed is kept whatever the scope.
     /// An enabled plugin whose manifest is refused is a failed check too,
-    /// because Board cannot tell whether it declares one.
-    pub fn check_with(
-        &self,
-        scope: Option<&LogicalPath>,
-        plugins: &Plugins<'_>,
-    ) -> Result<CheckReport, CheckError> {
+    /// because Board cannot tell whether it declares one. Only the checks
+    /// built into Board are called: an installed plugin's findings are those
+    /// the index keeps for the board as it is, or else a warning names it.
+    pub fn check_with(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
+        self.checked(scope, plugins, false)
+    }
+
+    /// [`Board::check_with`] as `plugin findings` runs it: only the checks of
+    /// installed plugins are called and kept, and no entries are listed.
+    pub fn check_installed(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
+        self.checked(scope, plugins, true)
+    }
+
+    /// [`Board::check_installed`] when `installed`, else [`Board::check_with`].
+    fn checked(&self, scope: Option<&LogicalPath>, plugins: &Plugins, installed: bool) -> Outcome {
         let index = self.index(plugins.cache)?;
         let snapshot = self.snapshot(index, scope, Need::CHECK)?;
         let mut report = snapshot.report;
+        if installed {
+            report.entries.clear();
+        }
         let offered = self.offered(plugins.directory).or_else(|error| {
             let directory = plugins.directory.unwrap_or(Path::new(""));
             report.findings.push(Finding {
@@ -130,7 +119,11 @@ impl Board {
             crate::plugins::offered(self.built_in, None)
         });
         let offered = offered.unwrap_or_default();
-        let stale = self.stale_copies(&offered, scope, &mut report.findings);
+        let stale = if installed {
+            Vec::new()
+        } else {
+            self.stale_copies(&offered, scope, &mut report.findings)
+        };
         let checking = self.checking(offered);
         if checking.is_empty() {
             return Ok(report);
@@ -160,6 +153,7 @@ impl Board {
                 }
             };
             match &origin {
+                Origin::BuiltIn { .. } if installed => continue,
                 // A stale schema copy stops a built-in plugin's check, and
                 // `stale_copies` has reported it.
                 Origin::BuiltIn { .. } if stale.contains(&manifest.name) => continue,
@@ -175,9 +169,12 @@ impl Board {
                 }
             }
             let view = view.as_ref().filter(|_| !contested);
-            let called = self.plugin_findings(&manifest, &origin, scope, view, &plugins);
+            let builtin = matches!(origin, Origin::BuiltIn { .. });
+            let calling = (builtin || installed).then_some(&plugins);
+            let called = self.plugin_findings(&manifest, &origin, scope, view, calling);
             match called {
-                Ok(Kept { findings, dropped }) => {
+                Ok(None) => report.warnings.push(not_run(&manifest.name)),
+                Ok(Some(Kept { findings, dropped })) => {
                     let plugin = manifest.name.to_string();
                     (report.findings).extend(findings.into_iter().map(|finding| Finding {
                         plugin: plugin.clone(),
@@ -368,7 +365,8 @@ impl Board {
     /// The findings of `manifest`'s check: those the index keeps under its
     /// version, its code as [`Board::code_of`] gives it for `origin`, the
     /// commit `HEAD` names and the digest of the entries of the types it
-    /// reads, or else those a call returns, which the index then keeps.
+    /// reads, or else those a call returns, which the index then keeps, or
+    /// `None` without `plugins`, which makes no call.
     /// `HEAD` is in the key because a check may read history, as the
     /// loops check reads `board log`, which a rewritten commit changes
     /// while every entry stays the same. A failed call gives its code, what
@@ -381,8 +379,8 @@ impl Board {
         origin: &Origin,
         scope: Option<&LogicalPath>,
         view: Option<&View>,
-        plugins: &Plugins<'_>,
-    ) -> Result<Kept, Failed> {
+        plugins: Option<&Plugins<'_>>,
+    ) -> Result<Option<Kept>, Failed> {
         let check = manifest.check.as_ref().expect("checking keeps only checks");
         let plugin = manifest.name.as_str();
         let version = manifest.version.as_str();
@@ -400,8 +398,11 @@ impl Board {
             && let Ok(Some(text)) = view.kept_findings(plugin, version, digest)
             && let Ok(kept) = serde_json::from_str::<Kept>(&text)
         {
-            return Ok(kept);
+            return Ok(Some(kept));
         }
+        let Some(plugins) = plugins else {
+            return Ok(None);
+        };
         let target = Target::Named {
             plugin: manifest.name.clone(),
             capability: check.capability.clone(),
@@ -419,75 +420,8 @@ impl Board {
             // only called for again.
             let _kept = view.keep_findings(plugin, version, &digest, &text);
         }
-        Ok(kept)
+        Ok(Some(kept))
     }
-}
-
-/// The findings in a check's `output` at or beneath `scope`, the first
-/// [`MAX_FINDINGS`] of them and how many more there were, or why the output
-/// is refused: past 16 MiB, not `{"findings": [...]}`, or with a finding,
-/// in the scope or not, whose path is not a board path or whose code the
-/// manifest does not list.
-fn findings(
-    manifest: &Manifest,
-    scope: Option<&LogicalPath>,
-    output: &Value,
-) -> Result<Kept, (Code, String)> {
-    let bytes = serde_json::to_vec(output).map_or(0, |bytes| bytes.len());
-    if bytes > MAX_OUTPUT {
-        return Err((Code::PluginTooLarge, format!("{bytes} bytes, past 16 MiB")));
-    }
-    let bad = |says: String| (Code::PluginBadOutput, says);
-    let Some(listed) = output.get("findings").and_then(Value::as_array) else {
-        return Err(bad("no findings list".to_owned()));
-    };
-    let codes = &manifest.check.as_ref().expect("a check").codes;
-    let (mut findings, mut dropped) = (Vec::new(), 0);
-    for (at, item) in listed.iter().enumerate() {
-        let returned = Returned::deserialize(item).map_err(|error| {
-            bad(format!(
-                "finding {at}, which is not a path, a code, what it says and a hint: {error}"
-            ))
-        })?;
-        let Ok(path) = returned.path.parse::<LogicalPath>() else {
-            return Err(bad(format!(
-                "finding {at} at {:?}, which is not a board path such as /tasks/a",
-                board_model::escaped(&returned.path)
-            )));
-        };
-        if !codes.contains_key(&returned.code) {
-            return Err(bad(format!(
-                "finding {at} with the code {:?}, which its manifest's check does not list",
-                board_model::escaped(&returned.code)
-            )));
-        }
-        // The cap counts only what the scope holds, so findings outside it
-        // never push out one inside it.
-        if scope.is_some_and(|scope| !beneath(&path, scope)) {
-            continue;
-        }
-        if findings.len() == MAX_FINDINGS {
-            dropped += 1;
-        } else {
-            findings.push(Finding {
-                plugin: String::new(),
-                code: returned.code,
-                path: returned.path,
-                says: returned.says,
-                hint: returned.hint,
-                failed: false,
-            });
-        }
-    }
-    Ok(Kept { findings, dropped })
-}
-
-/// Whether `path` is `scope` or beneath it.
-fn beneath(path: &LogicalPath, scope: &LogicalPath) -> bool {
-    let mut segments = path.segments();
-    scope
-        .segments()
-        .all(|segment| segments.next() == Some(segment))
 }
 
 /// The plugin of `enabled` whose manifest `error` refuses: the one named

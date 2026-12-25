@@ -3,7 +3,7 @@ use board_model::Code;
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 36] = [
+pub const NOT_REPRODUCED: [(Code, &str); 37] = [
     (
         Code::SchemaDiffers,
         "only a line of `put --batch` gives it, and the batch then refuses as a whole with \
@@ -134,6 +134,11 @@ pub const NOT_REPRODUCED: [(Code, &str); 36] = [
         "a call of a built-in plugin prints it as a warning and refuses nothing; \
          board-cli/src/tests/plugin_starlark.rs ships a fixture's code and calls it beside a \
          remixed copy",
+    ),
+    (
+        Code::CheckPluginNotRun,
+        "check prints it as a warning about an installed plugin and refuses nothing; \
+         board-cli/src/tests/check_warning.rs installs a plugin with a check and runs check",
     ),
     (
         Code::PluginPrinted,

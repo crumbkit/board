@@ -185,8 +185,8 @@ fn a_call_made_during_a_check_refuses_a_stale_or_missing_copy_and_writes_nothing
             refusal.hint.as_deref(),
             Some(
                 "run any `board call` of the notes plugin with valid input outside `board check` \
-                 to replace the board's copies of the notes plugin's schemas, then run `board \
-                 check` again"
+                 and `board plugin findings` to replace the board's copies of the notes plugin's \
+                 schemas, then run the check again"
             )
         );
         assert!(
@@ -298,8 +298,8 @@ fn the_refresh_hint_names_a_capability_that_reads_and_takes_no_input() {
     .unwrap();
     assert_eq!(
         refresh_hint(&manifest),
-        "run `board call notes.list` outside `board check` to replace the board's copies of the \
-         notes plugin's schemas, then run `board check` again"
+        "run `board call notes.list` outside `board check` and `board plugin findings` to replace \
+         the board's copies of the notes plugin's schemas, then run the check again"
     );
 }
 

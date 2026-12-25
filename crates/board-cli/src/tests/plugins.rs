@@ -1101,20 +1101,20 @@ fn check_prints_a_plugin_s_finding_and_hint_escaped_and_exits_1() {
     });
     install(&data, "tasks", &answering(&result.to_string(), 0));
     data.write("plugins/tasks/plugin.json", Item::File(&checking()));
-    let output = call(&board, &data, &["check"], "");
+    let output = call(&board, &data, &["plugin", "findings"], "");
     assert_eq!(output.code, 1, "{}", text(&output.stderr));
     let stdout = text(&output.stdout);
     assert!(
         stdout.contains("\nfinding tasks::task::late /tasks/a late\\u{1b}[2K\\nok /tasks/a\n"),
         "{stdout}"
     );
-    assert!(stdout.contains(", 0 degraded, 1 finding"), "{stdout}");
+    assert!(stdout.contains("1 finding"), "{stdout}");
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("hint: /tasks/a: close it\\u{202e}\n"),
         "{stderr}"
     );
-    let report = json(&call(&board, &data, &["--json", "check"], ""));
+    let report = json(&call(&board, &data, &["--json", "plugin", "findings"], ""));
     assert_eq!(
         report["data"][0],
         serde_json::json!({
@@ -1134,7 +1134,7 @@ fn check_lists_a_plugin_check_that_failed_with_its_code_and_manifest_and_exits_1
     let (board, data) = installed();
     install(&data, "tasks", "#!/bin/sh\nexit 3\n");
     data.write("plugins/tasks/plugin.json", Item::File(&checking()));
-    let report = json(&call(&board, &data, &["--json", "check"], ""));
+    let report = json(&call(&board, &data, &["--json", "plugin", "findings"], ""));
     let manifest = data.workdir().join("plugins/tasks/plugin.json");
     assert_eq!(report["data"][0]["kind"], "finding", "{report}");
     assert_eq!(
@@ -1143,6 +1143,6 @@ fn check_lists_a_plugin_check_that_failed_with_its_code_and_manifest_and_exits_1
     );
     assert_eq!(report["data"][0]["path"], manifest.display().to_string());
     assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");
-    let output = call(&board, &data, &["check"], "");
+    let output = call(&board, &data, &["plugin", "findings"], "");
     assert_eq!(output.code, 1);
 }

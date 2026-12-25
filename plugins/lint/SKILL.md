@@ -37,7 +37,8 @@ A lint is a capability that takes an object and returns
       | board -C <board> put /lints/handoffs
 
 - `call` names the capability as `<plugin>.<capability>`. It must be a
-  capability whose manifest sets `readOnlyHint` true, and not `lint.run`;
+  capability that `board commands list` gives as read-only, which one that
+  runs a program is not, and not `lint.run`;
   `lint.run` reports any other as `lint::lint::invalid` and does not call it.
 - `input` is the object it is called with; leave it out for `{}`.
 - `says` is what the lint looks for and why. `lint.run` shows it beside the

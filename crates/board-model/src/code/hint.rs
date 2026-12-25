@@ -599,8 +599,9 @@ fn generic(code: Code) -> &'static str {
         Code::PluginNotStarted => {
             "check that the program the plugin's `run` names exists and can be executed; a name without a `/` is looked up on `PATH`"
         }
-        Code::PluginTimeout => {
-            "the plugin ran past its time limit, 30 seconds unless its capability's `timeout` in plugin.json sets another; narrow its input or report it to the plugin's author"
+        Code::PluginTimeout | Code::PluginTooLarge | Code::PluginTooDeep => plugin::limit(code),
+        Code::CheckPluginNotRun => {
+            "run `board plugin findings`, which runs each installed plugin's check and keeps what it reports, so that `board check` shows it until HEAD moves, an entry it reads changes, or the plugin's folder path or manifest changes"
         }
         Code::PluginCodeInvalid
         | Code::PluginCodeMissing
@@ -621,17 +622,11 @@ fn generic(code: Code) -> &'static str {
         | Code::PluginProgramFailed
         | Code::PluginProgramTimeout
         | Code::PluginNeedsMissing => starlark::starlark(code),
-        Code::PluginTooLarge => {
-            "the plugin wrote more than 16 MiB; narrow its input or report it to the plugin's author"
-        }
         Code::AttachmentMissing => {
             "nothing is at the location the attachment names; put the file again with `board put <path> --file`, which uploads it under its digest and rewrites the record, or restore the store"
         }
         Code::AttachmentMismatch => {
             "the bytes at the location the attachment names do not hash to its digest; put the file again with `board put <path> --file`, which uploads it under its digest and rewrites the record"
-        }
-        Code::PluginTooDeep => {
-            "plugins called each other too deeply; look for a plugin that calls itself"
         }
         Code::SettingsFromPlugin => {
             "only the owner, outside a plugin, writes `.board/` in any board, apart from a new schema in a `put --batch` line, links and mounts in any board, and runs init and plugin enable; ask the owner"

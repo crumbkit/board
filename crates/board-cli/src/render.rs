@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 
-use board_model::{Code, Fields, Location, LogicalPath, Refusal, escaped};
+use board_model::{Code, Fields, Location, LogicalPath, Refusal};
 use board_ops::MAX_LIMIT;
 use board_ops::{
-    Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Finding, Listed, LsReport,
-    MAX_FINDINGS, MountUpdateReport, source_name,
+    Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Listed, LsReport, MAX_FINDINGS,
+    MountUpdateReport, source_name,
 };
 use board_tree::{Status, Synced};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
@@ -25,6 +25,7 @@ use kit::{Flagged, Refused, Said, Whole};
 pub(crate) use kit::{Note, warning_line};
 pub(crate) use kit::{Printer, TOOL};
 
+mod findings;
 mod foreign;
 mod get;
 mod kit;
@@ -36,6 +37,7 @@ mod query;
 mod refs;
 mod starlark;
 
+use findings::{FINDINGS, finding_row};
 pub(crate) use foreign::{foreign_add, foreign_list, foreign_seen};
 pub(crate) use get::{GET_HELP, get};
 pub(crate) use log::{LOG_HELP, log};
@@ -90,7 +92,8 @@ pub(crate) const LEAVES: &[Leaf] = &[
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),
     starlark::COPY.effects(ADDS),
     starlark::CHECK.effects(READS),
-    starlark::RUN.effects(CHANGES),
+    starlark::RUN.effects(CHANGES.runs_program()),
+    findings::LEAF.effects(ADDS.idempotent().runs_program()),
     plugins::CALL.effects(CHANGES.runs_program()),
     Leaf::new(&["query"]).document(query::QUERY).effects(READS),
     (Leaf::new(&["search"]).document(crate::run::SEARCH)).effects(READS),
@@ -200,15 +203,17 @@ pub(crate) fn said(value: Value, text: String) -> Answer {
 /// listing never hides one behind healthy entries. The summary counts the
 /// entries checked, the degraded ones and how many sit under each top-level
 /// folder, the findings and the plugins whose check failed. Each degraded entry and each finding reports a problem,
-/// so the run exits 1.
+/// so the run exits 1. Without `healthy` it is `plugin findings`, whose
+/// report holds no entries and whose summary counts only the findings and
+/// the checks that failed.
 pub(crate) fn check(
     printer: Printer,
     report: &CheckReport,
-    healthy: bool,
+    healthy: Option<bool>,
     page: &crate::run::Page,
 ) -> Output {
     let mut entries: Vec<&Checked> = (report.entries.iter())
-        .filter(|entry| healthy || entry.status != Status::Ok)
+        .filter(|entry| healthy == Some(true) || entry.status != Status::Ok)
         .collect();
     entries.sort_by_key(|entry| entry.status == Status::Ok);
     let degraded = entries.iter().filter(|entry| entry.status != Status::Ok);
@@ -227,15 +232,40 @@ pub(crate) fn check(
     for entry in fine {
         rows.push(checked_row(entry, rows.len() < shown, &mut hints));
     }
+    let command = if healthy.is_some() {
+        "board check"
+    } else {
+        "board plugin findings"
+    };
+    let mut notes = notes(report.memory, hints);
+    notes.extend((report.dropped.iter()).map(|(plugin, dropped)| {
+        Note::Always(format!(
+            "note: the {plugin} plugin's check returned {dropped} more findings after the first {MAX_FINDINGS}, and {command} does not list them"
+        ))
+    }));
+    notes.extend(report.warnings.iter().map(|text| Note::warning(text)));
+    let (findings, failed) = (report.findings.len(), report.plugins_failed());
+    let found = format!(
+        "{findings} {}",
+        if findings == 1 { "finding" } else { "findings" }
+    );
+    if healthy.is_none() {
+        let value = json!({"findings": findings, "plugins_failed": failed});
+        let text = match failed {
+            0 => found,
+            _ => format!("{found}, {failed} failed"),
+        };
+        let listing = page.first_of(rows).described("findings");
+        return printer.noted(FINDINGS, listing.summary(Said::new(value, text)), notes);
+    }
     let listing = page.first_of(rows).described("entries");
     let checked = report.entries.len();
-    let findings = report.findings.len();
     let folders = degraded_folders(&report.entries);
     let mut value = json!({
         "checked": checked,
         "degraded": degraded,
         "findings": findings,
-        "plugins_failed": report.plugins_failed(),
+        "plugins_failed": failed,
     });
     if !folders.is_empty() {
         value["folders"] = json!(folders.iter().cloned().collect::<BTreeMap<_, _>>());
@@ -253,22 +283,10 @@ pub(crate) fn check(
         let _ = write!(text, " ({})", counts.join(", "));
     }
     if findings > 0 {
-        let _ = write!(
-            text,
-            ", {findings} {}",
-            if findings == 1 { "finding" } else { "findings" }
-        );
+        let _ = write!(text, ", {found}");
     }
     let summary = Said::new(value, text);
     let listing = listing.summary(summary);
-    let dropped = (report.dropped.iter()).map(|(plugin, dropped)| {
-        Note::Always(format!(
-            "note: the {plugin} plugin's check returned {dropped} more findings after the first {MAX_FINDINGS}, and board check does not list them"
-        ))
-    });
-    let mut notes = notes(report.memory, hints);
-    notes.extend(dropped);
-    notes.extend(report.warnings.iter().map(|text| Note::warning(text)));
     printer.noted(CHECK, listing, notes)
 }
 
@@ -322,29 +340,6 @@ fn checked_row(entry: &Checked, shown: bool, hints: &mut Vec<String>) -> Flagged
         hints.push(format!("hint: {path}: {hint}"));
         object.insert("hint".to_owned(), json!(hint));
     }
-    Flagged(Whole::lined(value, line))
-}
-
-/// A plugin finding's row, as `finding <code> <path> <says>`, its hint
-/// added to `hints` when it is `shown`. What a plugin wrote is escaped, so
-/// it cannot hide or reorder what the line says.
-fn finding_row(finding: &Finding, shown: bool, hints: &mut Vec<String>) -> Flagged {
-    if !shown {
-        return Flagged(Whole::new(json!({"code": finding.code})));
-    }
-    let (code, path) = (escaped(&finding.code), escaped(&finding.path));
-    let line = format!("finding {code} {path} {}", escaped(&finding.says));
-    if let Some(hint) = &finding.hint {
-        hints.push(format!("hint: {path}: {}", escaped(hint)));
-    }
-    let value = json!({
-        "kind": "finding",
-        "plugin": finding.plugin,
-        "code": finding.code,
-        "path": finding.path,
-        "says": finding.says,
-        "hint": finding.hint,
-    });
     Flagged(Whole::lined(value, line))
 }
 

@@ -1,8 +1,8 @@
 # The lint plugin (README.md): lint.run calls each lint a lint/lint/v1
 # record under /lints/ names and lists its findings; lint.handoffs and
 # lint.root-files are lints. Nothing here writes, and no finding refuses
-# anything: lint.run calls only a capability Board lists with readOnlyHint
-# true.
+# anything: lint.run calls only a capability whose effects `board commands
+# list` gives as read-only, which no capability that runs a program is.
 
 LINT_TYPE = "lint/lint/v1"
 
@@ -37,19 +37,19 @@ def run(input):
     return output
 
 def _read_only():
-    """Each installed capability as `<plugin>.<capability>`, mapped to
-    whether its manifest sets readOnlyHint true, as `board plugin find`
-    lists them."""
+    """Each capability of an enabled plugin as `<plugin>.<capability>`,
+    mapped to whether `board commands list` gives its effects as read-only,
+    which they are not when it runs a program."""
     out, error = board.run(programs.capabilities)
     if error != None:
-        refuse("lint::query::failed", "board plugin find could not run: " + error["message"])
+        refuse("lint::query::failed", "board commands list could not run: " + error["message"])
     if out["exit"] != 0:
-        refuse("lint::query::failed", "board plugin find failed: " + _failure(out))
-    hints = {}
+        refuse("lint::query::failed", "board commands list failed: " + _failure(out))
+    read_only = {}
     for row in json.decode(out["stdout"])["data"]:
-        annotations = row.get("annotations") or {}
-        hints["%s.%s" % (row["plugin"], row["capability"])] = annotations.get("readOnlyHint") == True
-    return hints
+        if row["path"].startswith("board call ") and row.get("effects") != None:
+            read_only[row["path"][len("board call "):]] = row["effects"].get("read_only") == True
+    return read_only
 
 def _entry(record, read_only):
     """One lint's entry: its findings, or why it could not run."""
@@ -89,14 +89,15 @@ def _unreadable(record):
 
 def _uncallable(target, read_only):
     """Why lint.run does not call `target`, or None: a lint must write
-    nothing, so a capability Board does not list as read-only is not
-    called, and lint.run is not called from itself."""
+    nothing, so a capability Board does not list as read-only, such as one
+    that runs a program, is not called, and lint.run is not called from
+    itself."""
     if target == "lint.run":
         return "it names lint.run itself, which would run every lint again; name a lint's capability"
     if target not in read_only:
-        return "Board lists no capability %s, so lint.run cannot tell that it writes nothing" % target
+        return "Board lists no capability %s of an enabled plugin, so lint.run cannot tell that it writes nothing" % target
     if not read_only[target]:
-        return "%s does not set readOnlyHint true, so it may write and lint.run does not call it" % target
+        return "Board does not list %s as read-only, because it may write or runs a program, so lint.run does not call it" % target
     return None
 
 def _well_formed(findings):

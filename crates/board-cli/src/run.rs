@@ -137,10 +137,10 @@ Examples:
     Init(crate::init::Initing),
     /// Check every entry, or the entries under a path, and exit 1 on a degraded entry or a plugin finding.
     #[command(after_help = "\
-By default it lists the degraded entries, then each enabled plugin's
-findings as `finding <CODE> <PATH> <SAYS>`; the summary counts the
-entries checked. --healthy adds the healthy entries last. --limit and
---all page the rows.
+By default it lists the degraded entries, then as `finding <CODE> <PATH>
+<SAYS>` the findings of each built-in check and those `board plugin
+findings` kept from an installed one. --healthy adds the healthy entries
+last. --limit and --all page the rows.
 
 Examples:
   board check
@@ -244,17 +244,7 @@ Examples:
     #[command(subcommand, after_help = foreign::HELP)]
     Foreign(ForeignCommand),
     /// Work with plugins.
-    #[command(
-        subcommand,
-        after_help = "\
-Examples:
-  board plugin list
-  board plugin find --capability available
-  board plugin enable tasks
-  board plugin copy --name plans
-  board plugin check --name count
-  board plugin run --name count --capability count"
-    )]
+    #[command(subcommand, after_help = crate::plugin::HELP)]
     Plugin(crate::plugin::PluginCommand),
     /// Call a plugin's capability.
     #[command(
@@ -636,19 +626,12 @@ fn command(
             path,
             healthy,
             page,
-        } => {
-            let path = or_refuse!(path.map(|path| read(prefix, &path, "check")).transpose());
-            // A known boards file that cannot be read stops no check; the
-            // plugins it calls then run without what it names.
-            let known = context.known().unwrap_or_default();
-            match board.check_with(
-                path.as_ref(),
-                &crate::stdin::plugin_context(context, &known),
-            ) {
-                Ok(report) => render::check(printer, &report, healthy, &page),
-                Err(error) => render::refused(printer, behind(error.refusal())),
-            }
-        }
+        } => crate::plugin::check(
+            board,
+            (context, printer),
+            (prefix, &behind),
+            (path, Some(healthy), &page),
+        ),
         Command::Get {
             paths,
             fetch,
@@ -677,7 +660,9 @@ fn command(
             }
         }
         Command::Search(asked) => search::search(board, context, printer, &asked),
-        Command::Plugin(command) => crate::plugin::plugin(command, board, context, printer),
+        Command::Plugin(command) => {
+            crate::plugin::plugin(command, board, (context, printer), (prefix, &behind))
+        }
         Command::Call { target, capability } => {
             let target = match (target, capability) {
                 (Some(target), _) => target,

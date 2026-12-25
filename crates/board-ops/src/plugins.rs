@@ -265,7 +265,7 @@ pub(crate) fn refresh_hint(manifest: &Manifest) -> String {
         None => format!("any `board call` of the {plugin} plugin with valid input"),
     };
     format!(
-        "run {call} outside `board check` to replace the board's copies of the {plugin} plugin's schemas, then run `board check` again"
+        "run {call} outside `board check` and `board plugin findings` to replace the board's copies of the {plugin} plugin's schemas, then run the check again"
     )
 }
 

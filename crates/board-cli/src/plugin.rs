@@ -1,5 +1,5 @@
-//! `board plugin list`, `find` and `enable`, and `copy`, `check` and `run`
-//! for a plugin's starlark code.
+//! `board plugin list`, `find`, `enable` and `findings`, and `copy`, `check`
+//! and `run` for a plugin's starlark code.
 
 use std::ffi::OsString;
 
@@ -12,7 +12,18 @@ use serde_json::Value;
 use crate::config::Context;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::run::{Page, plain};
+use crate::run::{Given, Page, Prefix, plain};
+
+/// The examples of `board plugin --help`.
+pub(crate) const HELP: &str = "\
+Examples:
+  board plugin list
+  board plugin find --capability available
+  board plugin enable tasks
+  board plugin findings
+  board plugin copy --name plans
+  board plugin check --name count
+  board plugin run --name count --capability count";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum PluginCommand {
@@ -51,6 +62,22 @@ Examples:
     Enable {
         /// The installed plugin's name, as `board plugin list` shows it.
         name: PluginName,
+    },
+    /// Run the check of each enabled installed plugin, keep its findings for board check, and exit 1 on a finding.
+    #[command(after_help = "\
+An installed plugin's check is a program, which board check does not run.
+board check shows the findings kept here until HEAD moves, an entry the
+check reads changes, or the plugin's folder path or manifest changes. A
+change to the plugin's program alone leaves them in place.
+
+Examples:
+  board plugin findings
+  board plugin findings /tasks --json")]
+    Findings {
+        /// List only the findings at or beneath this logical path, such as /tasks; a check of one path keeps nothing.
+        path: Option<Given>,
+        #[command(flatten)]
+        page: Page,
     },
     /// Copy a built-in plugin's starlark code into the board to customise it.
     #[command(after_help = "\
@@ -142,14 +169,50 @@ fn warned(mut output: Output, warnings: &[String]) -> Output {
     output
 }
 
-/// `board plugin <command>`.
+/// `board check`, or without `healthy` `board plugin findings`: the check
+/// of the entries and each built-in plugin, or of each enabled installed
+/// plugin, at or beneath `path` read from `prefix`, with the known boards.
+pub(crate) fn check(
+    board: &Board,
+    (context, printer): (&Context, Printer),
+    (prefix, behind): (Option<&Prefix>, &dyn Fn(Refusal) -> Refusal),
+    (path, healthy, page): (Option<Given>, Option<bool>, &Page),
+) -> Output {
+    let name = if healthy.is_some() {
+        "check"
+    } else {
+        "plugin findings"
+    };
+    let path = path.map(|path| crate::run::read(prefix, &path, name));
+    let path = match path.transpose() {
+        Ok(path) => path,
+        Err(refusal) => return render::refused(printer, *refusal),
+    };
+    // A known boards file that cannot be read stops no check; the plugins
+    // it calls then run without what it names.
+    let known = context.known().unwrap_or_default();
+    let plugins = crate::stdin::plugin_context(context, &known);
+    let checked = match healthy {
+        Some(_) => board.check_with(path.as_ref(), &plugins),
+        None => board.check_installed(path.as_ref(), &plugins),
+    };
+    match checked {
+        Ok(report) => render::check(printer, &report, healthy, page),
+        Err(error) => render::refused(printer, behind(error.refusal())),
+    }
+}
+
+/// `board plugin <command>`, with relative paths read from `prefix`.
 pub(crate) fn plugin(
     command: PluginCommand,
     board: &Board,
-    context: &Context,
-    printer: Printer,
+    (context, printer): (&Context, Printer),
+    read: (Option<&Prefix>, &dyn Fn(Refusal) -> Refusal),
 ) -> Output {
     match command {
+        PluginCommand::Findings { path, page } => {
+            check(board, (context, printer), read, (path, None, &page))
+        }
         PluginCommand::Enable { name } => {
             let commands = crate::alias::commands();
             let commands: Vec<&str> = commands.iter().map(String::as_str).collect();

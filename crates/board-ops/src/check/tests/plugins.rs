@@ -104,7 +104,13 @@ impl Fixture {
         std::fs::read_to_string(self.calls_file(name)).map_or(0, |text| text.lines().count())
     }
 
+    /// `plugin findings`, which runs each installed check.
     fn check(&self, scope: Option<&str>) -> CheckReport {
+        self.checked(scope, true)
+    }
+
+    /// `plugin findings` when `installed`, else `check`.
+    fn checked(&self, scope: Option<&str>, installed: bool) -> CheckReport {
         let directory = self.data.workdir().join("plugins");
         let plugins = Plugins {
             directory: Some(&directory),
@@ -113,9 +119,13 @@ impl Fixture {
             ..Plugins::default()
         };
         let scope: Option<LogicalPath> = scope.map(|scope| scope.parse().unwrap());
-        open(&self.board)
-            .check_with(scope.as_ref(), &plugins)
-            .unwrap()
+        let board = open(&self.board);
+        let checked = if installed {
+            board.check_installed(scope.as_ref(), &plugins)
+        } else {
+            board.check_with(scope.as_ref(), &plugins)
+        };
+        checked.unwrap()
     }
 }
 
@@ -447,4 +457,50 @@ fn the_plain_check_calls_no_plugin() {
         .unwrap();
     assert_eq!(report.findings, []);
     assert_eq!(fixture.calls("probe"), 0);
+}
+
+#[test]
+fn check_starts_no_installed_check_shows_its_kept_findings_and_warns_once_when_none_are_kept() {
+    let fixture = Fixture::new(&["probe"]);
+    fixture.install("probe", &answering(&late()), None);
+    let report = fixture.checked(None, false);
+    assert_eq!(fixture.calls("probe"), 0);
+    assert_eq!(report.findings, []);
+    assert!(
+        !report.problems(),
+        "a check it did not run sets no exit code"
+    );
+    let [warning] = report.warnings.as_slice() else {
+        panic!("{:?}", report.warnings);
+    };
+    assert!(
+        warning.starts_with("board::check::plugin_not_run: ") && warning.contains("probe"),
+        "{warning}"
+    );
+    assert!(warning.contains("`board plugin findings`"), "{warning}");
+    assert_eq!(found(&fixture.check(None)).len(), 1);
+    assert_eq!(fixture.calls("probe"), 1);
+    let report = fixture.checked(None, false);
+    assert_eq!(
+        found(&report),
+        [("probe", "probe::task::late", "/tasks/a", false)]
+    );
+    assert_eq!(report.warnings, Vec::<String>::new());
+    assert_eq!(fixture.calls("probe"), 1);
+    // A scoped check keys no findings, so it shows none and warns again.
+    let scoped = fixture.checked(Some("/tasks"), false);
+    assert_eq!((scoped.findings.len(), scoped.warnings.len()), (0, 1));
+    fixture.board.write("tasks/c.json", Item::File(&task("")));
+    assert_eq!(fixture.checked(None, false).warnings.len(), 1, "a new task");
+    assert_eq!(fixture.calls("probe"), 1);
+}
+
+#[test]
+fn plugin_findings_lists_no_entry_and_check_still_lists_degraded_entries() {
+    let fixture = Fixture::new(&["probe"]);
+    fixture.install("probe", &answering(&json!({"findings": []})), None);
+    fixture.board.write("tasks/b.json", Item::File("{"));
+    let installed = fixture.check(None);
+    assert_eq!((installed.entries.len(), installed.problems()), (0, false));
+    assert!(fixture.checked(None, false).degraded());
 }

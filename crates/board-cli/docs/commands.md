@@ -352,6 +352,7 @@ Work with plugins
 - [`board plugin list`](#board-plugin-list): List the installed plugins, their capabilities and whether this board enables them
 - [`board plugin find`](#board-plugin-find): List the installed plugins' capabilities, or those that match every filter
 - [`board plugin enable`](#board-plugin-enable): Enable an installed plugin: write the schemas it ships, then name it in .board/board.json
+- [`board plugin findings`](#board-plugin-findings): Run the check of each enabled installed plugin, keep its findings for board check, and exit 1 on a finding
 - [`board plugin copy`](#board-plugin-copy): Copy a built-in plugin's starlark code into the board to customise it
 - [`board plugin check`](#board-plugin-check): Check that a plugin's starlark code parses and defines each capability
 - [`board plugin run`](#board-plugin-run): Run a capability of a board's own plugin
@@ -423,6 +424,27 @@ Enable an installed plugin: write the schemas it ships, then name it in .board/b
 
 Effects: additive, idempotent, closed-world.
 
+## `board plugin findings`
+
+Run the check of each enabled installed plugin, keep its findings for board check, and exit 1 on a finding
+
+### Arguments
+
+- `<PATH>`: List only the findings at or beneath this logical path, such as /tasks; a check of one path keeps nothing
+- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--all`: Print every row
+
+### Columns
+
+- `logical`
+- `kind`
+- `code`
+- `hint`
+
+Effects: additive, idempotent, open-world, runs a program the caller names.
+
+Text: one line per row, `<ENTRY>`; --fields prints a table.
+
 ## `board plugin copy`
 
 Copy a built-in plugin's starlark code into the board to customise it
@@ -453,7 +475,7 @@ Run a capability of a board's own plugin
 - `--capability <CAPABILITY>`: The capability its record offers. Required.
 - `--input <INPUT>`: The capability's input as a JSON object; `{}` when left out. Default: `{}`.
 
-Effects: destructive, not idempotent, closed-world.
+Effects: destructive, not idempotent, open-world, runs a program the caller names.
 
 ## `board call`
 

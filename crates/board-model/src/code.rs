@@ -146,6 +146,7 @@ codes! {
     PluginTimeout => "board::plugin::timeout",
     PluginTooLarge => "board::plugin::too_large",
     PluginTooDeep => "board::plugin::too_deep",
+    CheckPluginNotRun => "board::check::plugin_not_run",
     PluginCodeInvalid => "board::plugin::code_invalid",
     PluginCodeMissing => "board::plugin::code_missing",
     PluginCodeExists => "board::plugin::code_exists",

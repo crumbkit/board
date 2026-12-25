@@ -116,9 +116,16 @@ Each code is `<plugin>::<area>::<reason>`. A capability the manifest lacks,
 one whose `readOnlyHint` is not true, or a code outside the plugin is
 `board::plugin::bad_manifest`. A plugin has one check and no severities.
 
-`board check` calls the check of each plugin the root board enables, with
-`{}`, after deciding its own entries. A mounted board's plugins are never
-called. The capability returns `{"findings": [{"path", "code", "says",
+`board check` calls the check of each plugin built into Board that the
+root board enables, with `{}`, after deciding its own entries. An
+installed plugin's check is a program, so `board check` never starts it.
+It lists the findings the index keeps for that check when their key, below,
+is current, and otherwise warns with `board::check::plugin_not_run`, which
+names the plugin and does not change the exit code.
+`board plugin findings [PATH]` calls the check of each installed plugin the root board enables,
+lists and keeps its findings as `board check` does a built-in plugin's,
+lists no entry, and exits 1 on a finding or a failed check. A mounted
+board's plugins are never called. The capability returns `{"findings": [{"path", "code", "says",
 "hint"}]}`, with `hint` optional. A finding makes `check` exit 1; with a
 path, `check` keeps only findings at or beneath it. A call that is refused,
 times out or returns more than 16 MiB, a finding whose code the manifest
@@ -177,12 +184,13 @@ plugin call started, as `BOARD_CALL_DEPTH` shows, and only the value
 `1`. Set in a person's own shell, it changes nothing.
 
 If the board lacks an installed plugin's schema, or its copy differs
-from the plugin's schema, `board check` still runs that plugin's check.
+from the plugin's schema, `board plugin findings` still runs that plugin's
+check, and `board check` still lists its kept findings.
 It prints a warning to standard error that names the schema and the
 command to write the plugin's schema into the board. The warning does
 not change the exit code. If the board's `refuse` list includes the
-warning's code, `board check` reports the plugin as failed and does not
-run its check. `board check` gives no warning for a schema that a newer
+warning's code, `board plugin findings` reports the plugin as failed and
+does not run its check. `board check` gives no warning for a schema that a newer
 Board wrote, or for a plugin that has no check.
 
 The index keeps each check's findings under the plugin's name and version,
@@ -241,6 +249,10 @@ capability of each enabled plugin, with its flags. Its effects follow MCP's
 hints and defaults: read-only with `readOnlyHint: true`, otherwise additive
 with `destructiveHint: false` and destructive without it, idempotent with
 `idempotentHint: true`, and open-world unless `openWorldHint` is `false`.
+A capability of an installed plugin, which is not built into Board, also
+runs a program, whatever its hints say: it is never read-only, so with
+`readOnlyHint: true` it is additive, and it is open-world. A built-in
+plugin shadows an installed plugin of its name.
 Only these commands read the manifests for it. They skip a plugin they
 cannot read, and a board that does not open, with a note on stderr naming
 the code.

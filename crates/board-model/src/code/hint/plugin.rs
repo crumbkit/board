@@ -38,3 +38,16 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
         _ => return None,
     })
 }
+
+/// The hint for a plugin that ran past one of its limits.
+pub(super) fn limit(code: Code) -> &'static str {
+    match code {
+        Code::PluginTimeout => {
+            "the plugin ran past its time limit, 30 seconds unless its capability's `timeout` in plugin.json sets another; narrow its input or report it to the plugin's author"
+        }
+        Code::PluginTooLarge => {
+            "the plugin wrote more than 16 MiB; narrow its input or report it to the plugin's author"
+        }
+        _ => "plugins called each other too deeply; look for a plugin that calls itself",
+    }
+}
