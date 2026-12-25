@@ -886,3 +886,5 @@ fn a_path_in_git_is_refused_with_the_syncs_own_recovery() {
     );
     assert_ne!(hint, Code::PathMalformed.hint(&Fields::default()));
 }
+
+mod pinned;

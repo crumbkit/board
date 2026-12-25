@@ -1,5 +1,6 @@
 //! A sync that runs no fetch when the clone was fetched a moment ago
-//! (docs/architecture/writes/sync/fresh.md).
+//! (docs/architecture/writes/sync/fresh.md), and the fetch of a mounted
+//! clone that a sync starts.
 
 use std::time::{Duration, SystemTime};
 
@@ -7,9 +8,33 @@ use board_model::ObjectId;
 
 use super::{SyncError, Synced};
 use crate::git::Repository;
-use crate::transport::{Deadline, Upstream};
+use crate::transport::{self, Deadline, Upstream};
+
+/// What a fetch of a mounted clone adds so that git asks for nothing: with
+/// these, git runs no askpass program, wherever one is named. The owner's
+/// credential helpers stay, because a private clone cannot be fetched
+/// without them.
+const ASKS_NOTHING: &[&str] = &["-c", "core.askPass=", "-c", "credential.interactive=false"];
 
 impl Repository {
+    /// Fetches the branch HEAD follows into its tracking ref, as a sync's
+    /// fetch does, within `deadline` and asking for nothing
+    /// (`ASKS_NOTHING`). It takes no lock and changes no branch, index or
+    /// working tree: git moves the tracking ref only after the objects it
+    /// names have landed, and its ref lock refuses a second fetch at once.
+    pub fn fetch_upstream(&self, deadline: Deadline) -> Result<(), SyncError> {
+        let upstream = self.upstream()?;
+        let (ssh, maintenance) = (self.ssh(), self.maintenance());
+        transport::fetch_with(
+            self.path(),
+            &upstream,
+            &ssh,
+            maintenance,
+            deadline,
+            ASKS_NOTHING,
+        )
+    }
+
     /// As [`Self::sync`], but runs no fetch when the clone was fetched less
     /// than `within` ago and nothing is left to do: without `push`, HEAD
     /// holds what that fetch brought; with `push`, HEAD is what it brought,
