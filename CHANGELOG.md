@@ -4,6 +4,8 @@
 
 - `board sync` now fetches a mounted clone that lacks the commit a merged
   mount pin names, so reads through that mount work at once.
+- `cargo xtask lint` no longer limits the length of a source file,
+  because the file-size check on each pull request now does.
 
 ## 0.4.3 (2026-12-25)
 
