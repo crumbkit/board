@@ -167,24 +167,26 @@ jobs:
     with:
       macos: ${{ needs.base.outputs.macos == 'true' }}
 
-  # Runs the tests of the packages that hold a mutant of the changes once, on
-  # the unmutated tree, under nextest's mutants profile, as cargo-mutants'
-  # own baseline did in each first-pass shard. It fails when a test takes over
-  # 45 s, below the profile's 60 s limit, and its summary lists each test over
-  # 30 s, so a test that grows shows here before it hides missed mutants.
+  # Runs the tests of the whole workspace once, on the unmutated tree, under
+  # nextest's mutants profile: first those of the packages that hold a
+  # mutant of the changes, as cargo-mutants' own baseline did in each
+  # first-pass shard, then the rest, which the second pass runs for each
+  # mutant it tests again. It fails when a test takes over 45 s, below the
+  # profile's 60 s limit, and its summary lists each test over 30 s, so a test
+  # that grows shows here before it hides missed mutants in either pass.
   # --no-fail-fast overrides the profile's stop at the first failure, so the
-  # summary names every slow test and not only the first. The first pass
-  # waits for this job, which tests the same tree, so a broken tree still
-  # stops it. The job prints each mutant's test timeout, five times its test
-  # time and at least 180 s; with no mutant to test it prints 180 s and runs
-  # no test.
+  # summary names every slow test and not only the first. Both passes wait
+  # for this job, which tests the same tree, so a broken tree still stops
+  # them. The job prints each mutant's test timeout, five times the first
+  # run's test time and at least 180 s. With no mutant to test it prints
+  # 180 s, sets up no tools and runs no test.
   mutants-baseline:
     needs: base
     if: needs.base.outputs.run == 'true' && needs.base.outputs.base != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
-      timeout: ${{ steps.times.outputs.timeout }}
+      timeout: ${{ steps.list.outputs.timeout || steps.times.outputs.timeout }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -193,22 +195,7 @@ jobs:
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.146
-      # bin/install-gitleaks builds gitleaks from source with Go.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-      # The build, by the script that makes it, the Go that builds it and
-      # the platform, so a warm job does not rebuild it.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/install-gitleaks
-          key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
-      - run: bin/install-gitleaks
-      # boundary.check runs ripgrep, and its tests need it on PATH.
-      - run: bin/install-rg
-      # The build matches the first pass's, without debug info.
-      - id: times
+      - id: list
         run: |
           git diff --end-of-options "$BASE...HEAD" -- '*.rs' > changes.diff
           packages=()
@@ -219,29 +206,35 @@ jobs:
           if [ "${#packages[@]}" = 0 ]; then
             echo "No mutant of the changes since $BASE, so no test runs." >> "$GITHUB_STEP_SUMMARY"
             echo "timeout=180" >> "$GITHUB_OUTPUT"
-            exit 0
+          else
+            echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
           fi
-          echo "Testing ${packages[*]} on the unmutated tree." >> "$GITHUB_STEP_SUMMARY"
-          cargo nextest run --no-fail-fast --no-tests=pass --color never "${packages[@]/#/--package=}" 2>&1 | tee nextest.log
-          status=${PIPESTATUS[0]}
-          echo >> "$GITHUB_STEP_SUMMARY"
-          checked=0
-          bin/baseline-times check 45 30 nextest.log > times.md || checked=$?
-          cat times.md >> "$GITHUB_STEP_SUMMARY"
-          cat times.md
-          if [ "$checked" != 0 ]; then
-            grep '^- ' times.md | while IFS= read -r line; do echo "::error title=Slow test under the mutants profile::${line#- }"; done
-            exit "$checked"
-          fi
-          if [ "$status" != 0 ]; then
-            echo "A test failed on the unmutated tree, so no mutant is tested." >> "$GITHUB_STEP_SUMMARY"
-            exit "$status"
-          fi
-          timeout=$(bin/baseline-times timeout nextest.log)
-          echo "Each mutant's test timeout is $timeout s." >> "$GITHUB_STEP_SUMMARY"
-          echo "timeout=$timeout" >> "$GITHUB_OUTPUT"
         env:
           BASE: ${{ needs.base.outputs.base }}
+      # bin/install-gitleaks builds gitleaks from source with Go.
+      - if: steps.list.outputs.packages != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      # The build, by the script that makes it, the Go that builds it and
+      # the platform, so a warm job does not rebuild it.
+      - if: steps.list.outputs.packages != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/install-gitleaks
+          key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - if: steps.list.outputs.packages != ''
+        run: bin/install-gitleaks
+      # boundary.check runs ripgrep, and its tests need it on PATH.
+      - if: steps.list.outputs.packages != ''
+        run: bin/install-rg
+      # The build matches the first pass's, without debug info.
+      - id: times
+        if: steps.list.outputs.packages != ''
+        run: bin/baseline-times run $PACKAGES
+        env:
+          PACKAGES: ${{ steps.list.outputs.packages }}
           NEXTEST_PROFILE: mutants
           CARGO_PROFILE_DEV_DEBUG: "0"
 
