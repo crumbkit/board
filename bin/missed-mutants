@@ -10,12 +10,17 @@
 #                 this run's commit, with the runs' --exclude, in colour or not
 #   caught.txt, unviable.txt, missed.txt, timeout.txt
 #                 this run's outcomes, from both passes
+#   scope.txt     `cargo mutants --list-files` with the runs' --exclude: the
+#                 files the lane mutates, which .cargo/mutants.toml's
+#                 examine_globs choose
 #   body.md       the issue's body now
 #   legacy/*      texts of the old "Mutants missed in <file>" issues, a body
 #                 or a comment each, oldest first by name
 #
-# A line of the lists is `<file>:<line>:<column>: <mutant>`. This run's
-# outcomes sit at positions that list.txt names. An earlier entry, in body.md
+# A line of the lists is `<file>:<line>:<column>: <mutant>`. When scope.txt
+# is given, an earlier entry in a file it does not name is removed as out of
+# scope, and the rest of this paragraph applies to the other entries. This
+# run's outcomes sit at positions that list.txt names. An earlier entry, in body.md
 # or a legacy text, is matched to one of list.txt's positions of the same
 # file and mutant: within each text, its entries of one file and mutant are
 # matched in order to the nearest positions, so an entry follows its code
@@ -30,9 +35,10 @@
 # commit it mutated the changes since.
 #
 # `body` also writes <dir>/full.md, the whole body, and <dir>/summary.md,
-# which counts the entries and lists each one removed with the reason. When
-# the body is over LIMIT bytes, which is under GitHub's 65,536 characters
-# for an issue body, it prints nothing and fails. The texts it reads are
+# which counts the entries and lists each one removed with the reason, and
+# the entries removed as out of scope on their own. When the body is over
+# LIMIT bytes, which is under GitHub's 65,536 characters for an issue body,
+# it prints nothing and fails. The texts it reads are
 # data: awk parses them and nothing evaluates them. It needs awk and sort.
 set -euo pipefail
 
@@ -53,7 +59,7 @@ body() {
   fi
   : "${RUN:?RUN names the run}" "${SHA:?SHA names its commit}" "${BASE:?BASE names the commit it mutated since}"
   local files=()
-  for name in caught unviable missed timeout; do
+  for name in caught unviable missed timeout scope; do
     if [ -f "$dir/$name.txt" ]; then files+=("$dir/$name.txt"); fi
   done
   local legacy=()
@@ -122,7 +128,10 @@ body() {
     }
     function removal(why, i,    text) {
       text = "- " why ": `" efile[i] ":" eline[i] ":" ecol[i] ": " emut[i] "`"
-      if (!(text in said)) { said[text] = 1; removals = removals text "\n"; removed++ }
+      if (text in said) return
+      said[text] = 1
+      if (why == "out of scope") { outside = outside text "\n"; scoped++ }
+      else { removals = removals text "\n"; removed++ }
     }
     FNR == 1 {
       source++
@@ -143,6 +152,7 @@ body() {
       lline[id, n] = P["line"]; lcol[id, n] = P["col"]
       next
     }
+    role == "scope.txt" { if ($0 != "") { inscope[$0] = 1; scope = 1 }; next }
     role == "caught.txt" || role == "unviable.txt" || role == "missed.txt" || role == "timeout.txt" {
       if (!parse($0)) next
       key = P["file"] SUBSEP P["mutant"] SUBSEP P["line"] SUBSEP P["col"]
@@ -168,7 +178,10 @@ body() {
     END {
       # Groups the earlier entries by text, file and mutant, each sorted by
       # position, and matches each group to list.txt.
+      added = updated = kept = removed = scoped = 0
+      removals = outside = ""
       for (i = 1; i <= e; i++) {
+        if (scope && !(efile[i] in inscope)) { out[i] = 1; removal("out of scope", i); continue }
         g = esrc[i] SUBSEP efile[i] SUBSEP emut[i]
         if (!(g in gn)) group[++groups] = g
         n = ++gn[g]
@@ -176,8 +189,6 @@ body() {
         gi[g, n] = i
       }
       for (q = 1; q <= groups; q++) align(group[q])
-      added = updated = kept = removed = 0
-      removals = ""
       # Texts come in order, oldest first, so a later one wins a position.
       for (i = 1; i <= e; i++) {
         if (!at[i]) continue
@@ -189,7 +200,7 @@ body() {
       # An entry left over is gone, unless another text matched the same entry.
       for (i = 1; i <= e; i++) if (at[i]) matched[efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]] = 1
       for (i = 1; i <= e; i++)
-        if (!at[i] && !((efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]) in matched)) removal("gone", i)
+        if (!at[i] && !out[i] && !((efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]) in matched)) removal("gone", i)
       for (k = 1; k <= keys; k++) {
         key = order[k]; i = prior[key]
         split(key, kp, SUBSEP)
@@ -212,13 +223,15 @@ body() {
       }
       printf "This run added %d entries, updated %d, kept %d it did not test and removed %d.\n", added, updated, kept, removed > summary
       if (removed) printf "\nRemoved, with the reason: caught or unviable in this run, or gone from the code.\n\n%s", removals > summary
+      noun = scoped == 1 ? "entry" : "entries"
+      if (scoped) printf "\nOut of scope: %d %s removed, in files the slow lane does not mutate.\n\n%s", scoped, noun, outside > summary
     }
   ' dir="$dir" list="$dir/list.txt" body="${current[0]:-}" "$dir/list.txt" ${files[@]+"${files[@]}"} ${legacy[@]+"${legacy[@]}"} ${current[@]+"${current[@]}"} \
     | LC_ALL=C sort -u -t "$(printf '\t')" -k1,1 -k2,2n -k3,3n -k5,5 \
     | awk -F '\t' -v run="$RUN" -v sha="$SHA" -v base="$BASE" '
       { file[NR] = $1; text[NR] = "- " $4 ": `" $2 ":" $3 ": " $5 "`"; if ($4 == "missed") missed++; else late++ }
       END {
-        print "The slow lane keeps this list of the mutants that the whole workspace'"'"'s tests did not catch, grouped by file. Each night it mutates the Rust lines changed since the previous night, adds what it misses, updates what it tests again and removes an entry when it catches the mutant or finds it unviable, or when the mutant'"'"'s code is gone. It keeps an entry that it did not test again."
+        print "The slow lane keeps this list of the mutants that the whole workspace'"'"'s tests did not catch, grouped by file. Each night it mutates the Rust lines changed since the previous night, adds what it misses, updates what it tests again and removes an entry when it catches the mutant or finds it unviable, when the mutant'"'"'s code is gone, or when its file is not one the lane mutates. It keeps an entry that it did not test again."
         print ""
         print "Last run: " run ", at commit " sha ", mutated the changes since " base "."
         print ""

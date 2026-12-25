@@ -734,3 +734,97 @@ fn an_untested_entry_follows_its_mutant_over_nights_of_small_moves() {
         ]
     );
 }
+
+#[test]
+fn an_entry_in_a_file_out_of_scope_is_removed_as_out_of_scope_and_one_whose_code_is_gone_as_gone() {
+    let dir = fixture(&[
+        ("scope.txt", &format!("{A}\n")),
+        ("list.txt", &format!("{A}:20:1: replace keep with ()\n")),
+        (
+            "body.md",
+            &earlier(&[
+                (
+                    A,
+                    &[
+                        "- missed: `3:5: replace > with >= in prune`",
+                        "- missed: `7:1: replace keep with ()`",
+                    ],
+                ),
+                (B, &["- timed out: `9:1: replace main with ()`"]),
+            ]),
+        ),
+    ]);
+    assert_eq!(
+        entries(&body(&dir)),
+        [format!("{A} - missed: `20:1: replace keep with ()`")]
+    );
+    let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
+    assert!(
+        summary.contains(&format!("- gone: `{A}:3:5: replace > with >= in prune`")),
+        "{summary}"
+    );
+    assert!(
+        summary.contains(&format!(
+            "\nOut of scope: 1 entry removed, in files the slow lane does not mutate.\n\n- out of scope: `{B}:9:1: replace main with ()`\n"
+        )),
+        "{summary}"
+    );
+    assert!(!summary.contains(&format!("- gone: `{B}")), "{summary}");
+    assert!(
+        !summary.contains(&format!("- out of scope: `{A}")),
+        "{summary}"
+    );
+}
+
+#[test]
+fn without_a_scope_an_entry_in_a_file_the_list_lacks_is_still_removed_as_gone() {
+    let dir = fixture(&[
+        ("list.txt", &format!("{A}:20:1: replace keep with ()\n")),
+        (
+            "body.md",
+            &earlier(&[(B, &["- timed out: `9:1: replace main with ()`"])]),
+        ),
+    ]);
+    assert_eq!(entries(&body(&dir)), Vec::<String>::new());
+    let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
+    assert!(
+        summary.contains(&format!("- gone: `{B}:9:1: replace main with ()`")),
+        "{summary}"
+    );
+    assert!(!summary.contains("Out of scope"), "{summary}");
+}
+
+#[test]
+fn slow_yml_gives_missed_mutants_the_files_cargo_mutants_examines() {
+    assert!(
+        job().iter().any(|line| line.trim()
+            == "cargo mutants --list-files --exclude 'crates/board-scenario/**' > in/scope.txt"),
+        "the missed-mutants job does not write in/scope.txt"
+    );
+}
+
+/// The globs of `.cargo/mutants.toml`'s `examine_globs`.
+fn examine_globs() -> Vec<String> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.cargo/mutants.toml");
+    let config: toml::Table = std::fs::read_to_string(path).unwrap().parse().unwrap();
+    config["examine_globs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|glob| glob.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn every_examine_glob_names_a_file_or_folder_that_exists() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let globs = examine_globs();
+    assert_ne!(globs, Vec::<String>::new());
+    for glob in globs {
+        let exists = match glob.strip_suffix("/**") {
+            Some(folder) => root.join(folder).is_dir(),
+            None => !glob.contains('*') && root.join(&glob).is_file(),
+        };
+        assert!(exists, "{glob} names nothing in the tree");
+    }
+}
