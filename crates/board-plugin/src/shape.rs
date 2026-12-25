@@ -13,14 +13,6 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
-/// Codes that depend on the tree, not the record: a record holding one is still read.
-pub const TREE_CODES: [&str; 4] = [
-    board_model::Code::RefDangling.as_str(),
-    board_model::Code::RefUnreadable.as_str(),
-    board_model::Code::RefWrongType.as_str(),
-    board_model::Code::RefThroughMount.as_str(),
-];
-
 /// Reads a JSON number, such as `5` or `5.0`, as a `u16`.
 #[expect(
     clippy::cast_possible_truncation,

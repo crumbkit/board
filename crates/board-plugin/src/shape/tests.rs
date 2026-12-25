@@ -1107,16 +1107,3 @@ fn a_host_path_that_is_relative_or_not_normalised_is_refused_and_its_twin_is_adm
         assert_eq!((admitted, code(json!(admitted))), (admitted, None));
     }
 }
-
-#[test]
-fn the_tree_codes_keep_their_spellings() {
-    assert_eq!(
-        TREE_CODES,
-        [
-            "board::ref::dangling",
-            "board::ref::unreadable",
-            "board::ref::wrong_type",
-            "board::ref::through_mount",
-        ]
-    );
-}
