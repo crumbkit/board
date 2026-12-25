@@ -10,7 +10,7 @@ descriptions hold the meaning of every field.
 | --- | --- | --- |
 | `plans/question/v2` | `/questions/<id>` | a question, its options and who asked |
 | `plans/answer/v2` | `answers/<id>` beside the question's `questions/`, so `/answers/<id>` | the owner's answer |
-| `plans/decision/v1` | `/decisions/<id>` | what was decided, why and by whom |
+| `plans/decision/v1` | `/decisions/<id>.md` | what was decided, why and by whom |
 | `plans/asked-elsewhere/v1` | any path, such as `/plans/asked-elsewhere` | the mounts whose questions their own board's lead asks the owner elsewhere |
 
 `<id>` is the UTC minute and four hexadecimal digits, such as

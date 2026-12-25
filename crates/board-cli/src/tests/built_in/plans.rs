@@ -14,6 +14,7 @@ mod deciding;
 mod digest;
 mod elsewhere;
 mod linting;
+mod markdown;
 mod racing;
 mod sweeping;
 mod syncing;

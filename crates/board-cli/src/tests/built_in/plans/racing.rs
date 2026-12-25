@@ -27,6 +27,9 @@ thread_local! {
     static EARLY: Cell<bool> = const { Cell::new(false) };
     /// How many queries and `refs` calls a [`Between`] host has answered.
     static ASKED: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    /// A Markdown decision that a [`Between`] host gives for the first
+    /// other `.md` path in /decisions/ a call reads, and that path once read.
+    static TAKEN: RefCell<(Option<LogicalPath>, Option<String>)> = const { RefCell::new((None, None)) };
 }
 
 /// The built-in plugin it holds, called with a [`Between`] host.
@@ -56,7 +59,8 @@ impl Plugin for Racing {
 }
 
 /// The host it holds, which runs [`BETWEEN`] before a put, or before a read
-/// of an answer's path when [`EARLY`] says so.
+/// of an answer's path when [`EARLY`] says so, and reads what [`TAKEN`]
+/// holds in place of a new decision's Markdown path.
 struct Between<'a>(&'a dyn Host);
 
 impl Between<'_> {
@@ -64,6 +68,21 @@ impl Between<'_> {
         if let Some(write) = BETWEEN.take() {
             write();
         }
+    }
+
+    /// `path`, or the Markdown decision [`TAKEN`] holds when `path` is the
+    /// first other `.md` path in /decisions/ the call reads.
+    fn taken(path: &LogicalPath) -> LogicalPath {
+        TAKEN.with_borrow_mut(|(held, read)| {
+            let candidate = path.as_str().starts_with("/decisions/") && is_markdown(path.as_str());
+            match held {
+                Some(held) if candidate && read.is_none() && held != path => {
+                    *read = Some(path.as_str().to_owned());
+                    held.clone()
+                }
+                _ => path.clone(),
+            }
+        })
     }
 }
 
@@ -92,7 +111,8 @@ impl Host for Between<'_> {
         if EARLY.get() && paths.iter().any(|path| path.as_str().contains("/answers/")) {
             Self::land();
         }
-        self.0.get_each(paths)
+        let paths: Vec<LogicalPath> = (paths.iter()).map(Self::taken).collect();
+        self.0.get_each(&paths)
     }
 
     fn put(&self, lines: &[Value]) -> Result<PutReport, PutError> {
@@ -557,4 +577,34 @@ fn a_mounted_question_is_withdrawn_and_one_answered_after_the_read_is_not() {
             assert_eq!(question["status"], "withdrawn");
         }
     }
+}
+
+/// The id of a new decision is free only when neither its JSON nor its
+/// Markdown spelling holds a file. The plugin's clock cannot be pinned, so
+/// the host answers the first Markdown path the call reads with a decision
+/// that is there, as if an earlier call with the same seed had written it.
+#[test]
+fn a_decision_whose_first_id_holds_a_markdown_decision_takes_the_next_id() {
+    let board = Fixture::enabling(&["plans"]);
+    board.write("projects/a.md", "# A\n");
+    let flags = [
+        "--decision",
+        "Ship it.",
+        "--why",
+        "It is ready.",
+        "--person",
+        "pat",
+        "--refs",
+        "/projects/a",
+    ];
+    let earlier = board.call("plans.decide", &flags)["path"].clone();
+    let earlier = earlier.as_str().unwrap();
+    TAKEN.set((Some(earlier.parse().unwrap()), None));
+    let printed = raced(&board, "plans.decide", &flags, Some(Box::new(|| {})));
+    let (_, read) = TAKEN.take();
+    let first = read.expect("the call read whether the Markdown path of its first id is taken");
+    let path = printed["data"]["output"]["path"].as_str().unwrap();
+    assert!(is_markdown(path), "{printed}");
+    assert_ne!(path, first, "{printed}");
+    assert_eq!(board.checked("/decisions/").len(), 2);
 }

@@ -43,16 +43,35 @@ def author(input, names):
     return {name: input[name] for name in names if input.get(name) != None and input[name].strip() != ""}
 
 def new(folder, now, content):
-    """A path in `folder` that holds nothing: the minute of `now` and four
-    hexadecimal digits taken from `content`, or the next free ones. The put
-    expects none there, so a write that takes the path first makes this
-    one's put stale."""
+    """A path in `folder` that holds nothing, with or without `.md`: the
+    minute of `now` and four hexadecimal digits taken from `content`, or the
+    next free ones. The put expects none there, so a write that takes the
+    path first makes this one's put stale."""
     minute = now[:16].replace("-", "").replace(":", "") + "Z-"
     seed = hash(json.encode(content) + now)
     for step in range(0x10000):
         number = (seed + step) % 0x10000
         digits = "".join(["0123456789abcdef"[(number >> shift) & 15] for shift in (12, 8, 4, 0)])
         path = folder + minute + digits
-        if board.get(path) == None:
+        if board.get(path) == None and board.get(path + ".md") == None:
             return path
     return path
+
+def printable(c):
+    """Whether YAML prints `c` in a literal block as it is: a line break,
+    a tab, or a character that is neither a control nor a line separator."""
+    return c in "\t\n" or (c >= " " and c != "\x7f" and not ("\x80" <= c and c < "\xa0") and c not in "\u2028\u2029\ufeff\ufffe\uffff")
+
+def block(text):
+    """`text` as a YAML literal block indented two spaces, which keeps its
+    line breaks unquoted, or as one JSON line when the block would not
+    return it unchanged: empty, its first text indented, ending with a
+    line break, or holding a character YAML does not print."""
+    if text.lstrip("\n")[:1] in " \t" or text.endswith("\n") or not all([printable(c) for c in text.elems()]):
+        return json.encode(text)
+    return "|-\n" + "\n".join(["  " + line if line else "" for line in text.split("\n")])
+
+def markdown(record):
+    """A decision's file: a header with `decision` and `why` as blocks and
+    every other field as one JSON line, and an empty body."""
+    return "---\n%s---\n" % "".join(["%s: %s\n" % (key, block(held) if key in ("decision", "why") else json.encode(held)) for key, held in record.items()])

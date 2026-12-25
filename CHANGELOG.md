@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `plans decide` writes each new decision as a Markdown file,
+  `/decisions/<id>.md`, whose header shows the decision and its reason as
+  plain lines. Older JSON decisions stay as they are, so a script that
+  reads only `.json` files should ask Board for decisions by type, or read
+  each one with `board get --json`.
 - `board sync` now fetches a mounted clone that lacks the commit a merged
   mount pin names, so reads through that mount work at once.
 - `cargo xtask lint` no longer limits the length of a source file,
