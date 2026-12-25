@@ -293,3 +293,74 @@ fn a_shot_named_by_a_secret_gets_no_review_path_that_names_no_file() {
         json!([format!("{out}/open.yml")])
     );
 }
+
+/// A journey whose one step prints an object keyed by `{t}` and one
+/// holding `{t}` as a key two levels down, read by a json: line each.
+const KEYED: &str = "$ echo '{\"sessions\": {\"{t}\": \"live\"}, \"deep\": {\"a\": {\"{t}\": 1}}}'";
+
+#[test]
+fn a_secret_printed_as_an_object_key_at_any_depth_is_in_no_out_file_record_line_or_printed_line() {
+    let journeys = Journeys::new();
+    let lines = "- json: /sessions is object\n- json: /deep is object\n";
+    let path = journeys.journey("j", "reads", &console("1. Read", KEYED, lines));
+    let out = journeys.out("j");
+    let secret = format!("t={SECRET}");
+    let (summary, printed) = journeys.printed_run(&path, &out, &["--secret", &secret]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert!(!printed.contains(SECRET), "{printed}");
+    assert!(!out_files(&out).contains(SECRET));
+    assert!(!journeys.recorded(&out).contains(SECRET));
+    let checks = &steps_file(&out)["steps"][0]["checks"];
+    assert_eq!(checks[1]["got"], json!([{"{t}": "live"}]), "{checks}");
+    assert_eq!(checks[2]["got"], json!([{"a": {"{t}": 1}}]), "{checks}");
+}
+
+/// The field names of `check`, sorted.
+fn names(check: &Value) -> Vec<String> {
+    let mut names: Vec<String> = check.as_object().unwrap().keys().cloned().collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_secret_equal_to_a_field_name_leaves_every_field_name_whole() {
+    let journeys = Journeys::new();
+    let steps = console(
+        "1. Open",
+        "$ echo '{\"a\": 1}'",
+        "- json: /a = 1\n- shot: open\n",
+    );
+    let path = journeys.journey("j", "reads", &steps);
+    let out = journeys.out("j");
+    save(&out, "open.png", b"png");
+    let flags = [
+        "--secret", "g=got", "--secret", "f=file", "--secret", "l=line",
+    ];
+    let (summary, _) = journeys.printed_run(&path, &out, &flags);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert_eq!(summary["file"], format!("{out}/steps.json"), "{summary}");
+    let checks = &steps_file(&out)["steps"][0]["checks"];
+    assert_eq!(names(&checks[1]), ["got", "line", "ok"], "{checks}");
+    assert_eq!(names(&checks[2]), ["file", "line", "ok"], "{checks}");
+}
+
+#[test]
+fn a_secret_as_an_object_key_and_one_equal_to_a_field_name_in_one_run_save_neither_change() {
+    let journeys = Journeys::new();
+    let lines = "- json: /sessions is object\n- json: /deep is object\n";
+    let path = journeys.journey("j", "reads", &console("1. Read", KEYED, lines));
+    let out = journeys.out("j");
+    let secret = format!("t={SECRET}");
+    let flags = [
+        "--secret", &secret, "--secret", "g=got", "--secret", "l=line",
+    ];
+    let (summary, printed) = journeys.printed_run(&path, &out, &flags);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert!(!printed.contains(SECRET), "{printed}");
+    assert!(!out_files(&out).contains(SECRET));
+    assert!(!journeys.recorded(&out).contains(SECRET));
+    let checks = &steps_file(&out)["steps"][0]["checks"];
+    assert_eq!(names(&checks[1]), ["got", "line", "ok"], "{checks}");
+    assert_eq!(checks[1]["got"], json!([{"{t}": "live"}]), "{checks}");
+    assert_eq!(checks[2]["got"], json!([{"a": {"{t}": 1}}]), "{checks}");
+}

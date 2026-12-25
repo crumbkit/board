@@ -5,6 +5,7 @@ load("outs.star", "file_exists")
 
 LOWER = "abcdefghijklmnopqrstuvwxyz"
 DEPTH = 64
+OUTPUT = ("got", "vars")
 KEEP = ("journey", "journey_blob", "uses", "pin", "started", "finished", "verdict", "id", "from", "cause", "looks", "look", "pinned", "ratio", "status", "ms")
 NOTE = "This run was given --secret. Pictures and page copies are saved as the page looked; look at each file below before you record this run."
 
@@ -21,7 +22,9 @@ def secrets(pairs):
 
 def redact(state, found):
     """Puts `{name}` for each secret value, longest first, in each string and number
-    of `state` outside the KEEP fields; a part deeper than DEPTH becomes redacted JSON."""
+    of `state` outside the KEEP fields; a part deeper than DEPTH becomes redacted JSON.
+    A value under an OUTPUT field came from a command's output, so its dict keys are
+    cleaned too and its fields are never KEEP; the run's own field names stay whole."""
     pairs = sorted(found.items(), key = lambda p: -len(p[1]))
 
     def clean(text):
@@ -29,19 +32,20 @@ def redact(state, found):
             text = text.replace(value, "{%s}" % name)
         return text
 
-    level = [(state, k) for k in state] if pairs else []
-    for depth in range(DEPTH):
+    level = [(state, k, False) for k in state] if pairs else []
+    for _ in range(DEPTH):
         deeper = []
-        for holder, key in [(h, k) for h, k in level if depth not in (0, 2, 4) or k not in KEEP]:
+        for holder, key, output in [e for e in level if e[2] or e[1] not in KEEP]:
             item = holder[key]
             if type(item) in ("string", "int", "float"):
                 holder[key] = clean(item) if type(item) == "string" else (item if clean(str(item)) == str(item) else clean(str(item)))
             elif type(item) == "dict":
-                deeper.extend([(item, k) for k in item])
+                item.update([(clean(k), item.pop(k)) for k in list(item)] if output else [])
+                deeper.extend([(item, k, output or key in OUTPUT) for k in item])
             elif type(item) == "list":
-                deeper.extend([(item, i) for i in range(len(item))])
+                deeper.extend([(item, i, output or key in OUTPUT) for i in range(len(item))])
         level = deeper
-    for holder, key in level:
+    for holder, key, _ in level:
         holder[key] = clean(holder[key] if type(holder[key]) == "string" else json.encode(holder[key]))
 
 def finish(summary, state, folder, found):
