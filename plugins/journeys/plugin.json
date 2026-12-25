@@ -512,7 +512,7 @@
             }
           },
           "secret": {
-            "description": "A value for a `{name}` the journey uses, as name=value, like var, which the run saves as `{name}` in steps.json and in the summary; vars never holds it, so a later run needs it again. A value with no name, no = or no value is refused without showing it. Encoded forms of the value, pictures and page copies are saved as they were printed or shown.",
+            "description": "A value for a `{name}` the journey uses, as name=value, like var, which the run saves as `{name}` in steps.json and in the summary; vars never holds it, so a later run needs it again. A value with a bad name, no = or no value is refused without showing it. Encoded forms of the value, pictures and page copies are saved as they were printed or shown.",
             "type": "array",
             "items": {
               "description": "name=value, with a name of a-z, 0-9 and _ that starts with a letter.",

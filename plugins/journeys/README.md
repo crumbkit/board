@@ -46,19 +46,27 @@ blob (`uses`), and how long each command and each step with commands took
 in milliseconds (`ms`), timed with `perl -MTime::HiRes` in the step's bash;
 `ms` is null when perl is missing.
 
-`run` saves each `--var` value in `vars` and wherever a command, its
-output or a check line holds it, and `record` copies steps.json into the
-board. A `--secret name=value` fills `{name}` like `--var`, but before
-steps.json and the summary are written each secret value, longest first,
-becomes `{name}` in every string, and `vars` never holds it, so a later
-`--parts` run without it is blocked on the unbound `{name}`. Encoded forms
-of the value (base64, URL encoding) are saved as printed, and a short value
-also replaces unrelated matching text, so give distinctive values. A
-`--secret` with no name, no `=` or no value is refused with
+`run` saves each `--var` value and each value a `keep:` line takes in
+`vars` and wherever a command, its output or a check line holds it, and
+`record` copies steps.json into the board. A `--secret name=value` fills
+`{name}` like `--var`, but before steps.json and the summary are written
+each secret value, longest first, becomes `{name}` in every string and
+number the run saved from a command, its output, a check line or `vars`.
+The run's own fields, such as step ids and verdicts, keep their text.
+`vars` never holds a secret, so a later `--parts` run without it is
+blocked on the unbound `{name}`. A `keep:` value that is exactly a secret
+value is saved as `{name}`, but a token a step gets for itself, such as
+one a sign-in command prints, is saved as kept, so give a token the
+journey needs with `--secret`. Encoded forms of the value (base64, URL
+encoding) are saved as printed. A very short value also replaces matching
+text in the saved commands and output, so give distinctive values. A
+`--secret` with a bad name, no `=` or no value is refused with
 `journeys::run::bad_secret`, which names only the name. A run given
-`--secret` ends with `review`: each `<name>.png` a shot line found and each
-`<step>.yml` in its folder, which are saved as the page looked, to look at
-before recording the run.
+`--secret` ends with `review`: each picture `record` would copy (a shot's
+`<name>.png` and a pinned shot's `<name>.diff.png`) and each `<step>.yml`
+in its folder, which are saved as the page looked, to look at before
+recording the run. A shot named with a secret is not listed, because its
+file name holds the value.
 
 `run` executes the shell commands a journey holds, as the person who calls
 it, with only the variables Board passes a program. It refuses a journey
