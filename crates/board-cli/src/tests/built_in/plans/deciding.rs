@@ -97,8 +97,73 @@ fn decide_reads_its_input_on_stdin_and_refuses_one_with_no_session_person_or_age
     assert_eq!(written.code, 0, "{}", text(&written.stdout));
 }
 
+/// A program alone names no author, so the call is refused when the
+/// environment names no session either.
 #[test]
-fn decide_names_an_agent_by_program_and_name_else_the_session_the_environment_names() {
+fn decide_refuses_a_call_that_gives_only_a_program_and_no_session_in_the_environment() {
+    let board = board();
+    board.write("projects/a.md", "# A\n");
+    let flags = [
+        &DECIDING[..],
+        &["--refs", "/projects/a", "--program", "codex"],
+    ]
+    .concat();
+    let refused = board.refusal("plans.decide", &flags);
+    assert_eq!(refused["code"], "plans::decide::no_author", "{refused}");
+    assert!(!board.board.workdir().join("decisions").exists());
+}
+
+/// The decision of `--person` run in a session names both the session
+/// that recorded it and the person who made it.
+#[test]
+fn decide_names_the_environment_session_beside_a_person_who_decided() {
+    let board = board();
+    board.write("projects/a.md", "# A\n");
+    let flags = [&DECIDING[..], &["--refs", "/projects/a", "--person", "pat"]].concat();
+    let arguments = [&["--json", "call", "plans.decide"][..], &flags].concat();
+    let session = [("BOARD_SESSION", "local_5e55")];
+    let written = board.run_inheriting(&arguments, "", &session);
+    assert_eq!(written.code, 0, "{}", text(&written.stdout));
+    let output = json(&written)["data"]["output"].clone();
+    assert_eq!(
+        stored(&board, output["path"].as_str().unwrap())["by"],
+        json!({"session": "local_5e55", "person": "pat"})
+    );
+    let alone = board.call("plans.decide", &flags);
+    assert_eq!(
+        stored(&board, alone["path"].as_str().unwrap())["by"],
+        json!({"person": "pat"})
+    );
+}
+
+#[test]
+fn decide_keeps_a_given_session_over_the_environments() {
+    let board = board();
+    board.write("projects/a.md", "# A\n");
+    let flags = [
+        &DECIDING[..],
+        &[
+            "--refs",
+            "/projects/a",
+            "--session",
+            "local_0a1b",
+            "--person",
+            "pat",
+        ],
+    ]
+    .concat();
+    let arguments = [&["--json", "call", "plans.decide"][..], &flags].concat();
+    let written = board.run_inheriting(&arguments, "", &[("BOARD_SESSION", "local_5e55")]);
+    assert_eq!(written.code, 0, "{}", text(&written.stdout));
+    let output = json(&written)["data"]["output"].clone();
+    assert_eq!(
+        stored(&board, output["path"].as_str().unwrap())["by"],
+        json!({"session": "local_0a1b", "person": "pat"})
+    );
+}
+
+#[test]
+fn decide_names_an_agent_by_program_and_name_and_the_session_the_environment_names() {
     let board = board();
     board.write("projects/a.md", "# A\n");
     let flags = [
@@ -112,15 +177,20 @@ fn decide_names_an_agent_by_program_and_name_else_the_session_the_environment_na
         stored(&board, decided["path"].as_str().unwrap())["by"],
         json!({"program": "codex", "agent": "release checker"})
     );
-    let arguments = [&["--json", "call", "plans.decide"][..], &flags].concat();
     let session = [("BOARD_SESSION", "local_5e55")];
-    let written = board.run_inheriting(&arguments, "", &session);
-    assert_eq!(written.code, 0, "{}", text(&written.stdout));
-    let output = json(&written)["data"]["output"].clone();
-    assert_eq!(
-        stored(&board, output["path"].as_str().unwrap())["by"],
-        json!({"session": "local_5e55", "program": "codex"})
-    );
+    for (given, by) in [
+        (&flags, json!({"session": "local_5e55", "program": "codex"})),
+        (
+            &named,
+            json!({"session": "local_5e55", "program": "codex", "agent": "release checker"}),
+        ),
+    ] {
+        let arguments = [&["--json", "call", "plans.decide"][..], given].concat();
+        let written = board.run_inheriting(&arguments, "", &session);
+        assert_eq!(written.code, 0, "{}", text(&written.stdout));
+        let output = json(&written)["data"]["output"].clone();
+        assert_eq!(stored(&board, output["path"].as_str().unwrap())["by"], by);
+    }
 }
 
 #[test]
