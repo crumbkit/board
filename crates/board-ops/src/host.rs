@@ -81,12 +81,6 @@ pub trait Host {
     /// command does under `BOARD_PLUGIN`: every line checked, the owner's
     /// paths checked as the plugin's, and one commit or nothing.
     fn put(&self, lines: &[Value]) -> Result<PutReport, PutError>;
-    /// Writes `lines` as [`Host::put`] does, with the trailer
-    /// `Board-Bulk: <reason>` that `bulk` gives on its commit. A host that
-    /// makes no commit, as a test's does, writes as [`Host::put`] does.
-    fn put_bulk(&self, lines: &[Value], _bulk: &crate::Bulk) -> Result<PutReport, PutError> {
-        self.put(lines)
-    }
     /// The blob git gives `bytes` in this host's board. A host with no
     /// repository, as a test's, gives git's default SHA-1 blob.
     fn blob_id(&self, bytes: &[u8]) -> ObjectId {
@@ -352,12 +346,8 @@ impl Host for Hosted<'_> {
     /// does.
     fn put(&self, lines: &[Value]) -> Result<PutReport, PutError> {
         self.memo.forget();
-        self.put_marked(lines, None)
-    }
-
-    fn put_bulk(&self, lines: &[Value], bulk: &crate::Bulk) -> Result<PutReport, PutError> {
-        self.memo.forget();
-        self.put_marked(lines, Some(bulk))
+        let (board, text) = self.batch_of(lines)?;
+        board.put_batch(&mut text.as_bytes())
     }
 
     fn blob_id(&self, bytes: &[u8]) -> ObjectId {
@@ -371,7 +361,7 @@ impl Host for Hosted<'_> {
         code: &ObjectId,
     ) -> Result<PutReport, PutError> {
         self.memo.forget();
-        let (mut board, text) = self.batch_of(lines, None)?;
+        let (mut board, text) = self.batch_of(lines)?;
         board.mark_traced(crate::PluginTrailer {
             name: name.clone(),
             blob: *code,
@@ -380,7 +370,7 @@ impl Host for Hosted<'_> {
     }
 
     fn check(&self, lines: &[Value]) -> Result<(), PutError> {
-        let (board, text) = self.batch_of(lines, None)?;
+        let (board, text) = self.batch_of(lines)?;
         board.check_batch(&mut text.as_bytes())
     }
 

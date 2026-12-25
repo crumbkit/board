@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::Settings;
 use crate::guard::Asker;
 use crate::plugins::Plugins;
-use crate::put::{PutError, PutReport};
+use crate::put::PutError;
 use crate::{Board, OpenError};
 
 use super::Memo;
@@ -92,24 +92,8 @@ impl Hosted<'_> {
         Ok(board)
     }
 
-    /// Opens the board again as the plugin, as a put through a mount opens
-    /// the mounted board, so every check reads the plugin where it already
-    /// does, and writes `lines` there, marking the commit with `bulk`.
-    pub(super) fn put_marked(
-        &self,
-        lines: &[Value],
-        bulk: Option<&crate::Bulk>,
-    ) -> Result<PutReport, PutError> {
-        let (board, text) = self.batch_of(lines, bulk)?;
-        board.put_batch(&mut text.as_bytes())
-    }
-
     /// The board opened as the plugin, and `lines` as the text of a batch.
-    pub(super) fn batch_of(
-        &self,
-        lines: &[Value],
-        bulk: Option<&crate::Bulk>,
-    ) -> Result<(Board, String), PutError> {
+    pub(super) fn batch_of(&self, lines: &[Value]) -> Result<(Board, String), PutError> {
         let plugin = self.plugin()?;
         let mut board = self
             .again()
@@ -118,9 +102,6 @@ impl Hosted<'_> {
             plugin: Some(plugin),
             ..Asker::default()
         });
-        if let Some(bulk) = bulk {
-            board.mark_bulk(bulk.clone());
-        }
         let text = lines
             .iter()
             .map(Value::to_string)

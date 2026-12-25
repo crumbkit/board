@@ -46,9 +46,8 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `
     the plugin `BOARD_PLUGIN` names, else the called one, so it is refused
     what only a person writes: `.board/`, a path that is not ASCII, and a
     link or mount.
-    `put_bulk(lines, bulk)` writes them as `board put --batch --bulk`
-    does, ending the commit's message in the `Board-Bulk:` trailer, and
-    `put_traced` ends it in the `Board-Plugin:` trailer of starlark code.
+    `put_traced` writes them as `put` does, ending the commit's message
+    in the `Board-Plugin:` trailer of starlark code.
   - `call`, `board`, `sync` and `mount_update` act as the plugin's own
     `board call`, `board --personal`, `board -C`, `board sync` and `board
     mount update` do
