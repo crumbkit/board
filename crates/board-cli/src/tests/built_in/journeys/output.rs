@@ -7,6 +7,8 @@
 
 use super::*;
 
+mod escaped;
+
 const SECRET: &str = "hunter2-marker-q7z";
 
 impl Journeys {
