@@ -588,7 +588,7 @@ fn the_waiting_line_counts_stalled_approved_changes_and_drops_the_clause_when_no
     assert_eq!(
         line(&board),
         json!({"total": 0, "blocking": 0, "unreadable": 0, "stalled": 0,
-            "approvals_unreadable": false, "line": "No questions are waiting for you."})
+            "approvals_unreadable": false, "elsewhere": 0, "line": "No questions are waiting for you."})
     );
     let blob = plan_blob(&board);
     aged(&board, "plan");
@@ -620,7 +620,7 @@ fn the_waiting_line_of_a_board_without_the_workflow_plugin_counts_no_stalled_cha
     assert_eq!(
         board.call("plans.waiting", &[]),
         json!({"total": 0, "blocking": 0, "unreadable": 0, "stalled": 0,
-            "approvals_unreadable": false, "line": "No questions are waiting for you."})
+            "approvals_unreadable": false, "elsewhere": 0, "line": "No questions are waiting for you."})
     );
 }
 

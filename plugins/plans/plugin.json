@@ -11,7 +11,8 @@
     "plans/answer/v1",
     "plans/decision/v1",
     "plans/question/v2",
-    "plans/answer/v2"
+    "plans/answer/v2",
+    "plans/asked-elsewhere/v1"
   ],
   "capabilities": [
     {
@@ -225,7 +226,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Open questions in digest order: grouped by project, a project holding a critical question first, and within a project the critical questions first, each oldest first.\n\n`total` counts every readable open question of the context and `truncated` says whether the limit left some out. `unreadable` is how many open questions were left out because Board marks them degraded or this plugin cannot read them.",
+        "description": "Open questions in digest order: grouped by project, a project holding a critical question first, and within a project the critical questions first, each oldest first.\n\n`total` counts every readable open question of the context and `truncated` says whether the limit left some out. `unreadable` is how many open questions were left out because Board marks them degraded or this plugin cannot read them. `elsewhere` is how many were left out because a `plans/asked-elsewhere/v1` record of this board lists the mount that holds them.",
         "properties": {
           "questions": {
             "items": {
@@ -243,13 +244,18 @@
           "unreadable": {
             "minimum": 0,
             "type": "integer"
+          },
+          "elsewhere": {
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
           "questions",
           "total",
           "truncated",
-          "unreadable"
+          "unreadable",
+          "elsewhere"
         ],
         "title": "OpenOutput",
         "type": "object"
@@ -483,6 +489,11 @@
           "approvals_unreadable": {
             "description": "Whether `workflow.approved` failed, so `stalled` is 0 and the line says it cannot read the approved changes.",
             "type": "boolean"
+          },
+          "elsewhere": {
+            "description": "The open questions left out because a `plans/asked-elsewhere/v1` record of this board lists the mount that holds them, `plans.open`'s elsewhere.",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -491,6 +502,7 @@
           "unreadable",
           "stalled",
           "approvals_unreadable",
+          "elsewhere",
           "line"
         ],
         "title": "WaitingOutput",

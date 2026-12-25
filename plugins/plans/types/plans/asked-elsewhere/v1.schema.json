@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "description": "`plans/asked-elsewhere/v1`: mounts whose questions `plans.open` and\n`plans.waiting` leave out, because each mounted board's own lead asks the\nowner itself.\n\nOnly a record stored in the board the call runs in counts, so a mounted\nboard cannot hide questions from the board that mounts it. A record that\n`board check` faults, such as one naming a path that is no mount, lists\nnothing.",
+  "properties": {
+    "$type": {
+      "const": "plans/asked-elsewhere/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "mounts": {
+      "description": "The mounts, such as `/repos/notes`, whose questions, and those of every\nboard mounted inside them, are left out.",
+      "items": {
+        "format": "board-ref",
+        "type": "string",
+        "x-board-type": "board/mount/v1"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "why": {
+      "description": "Why their questions are asked elsewhere, such as where their lead works.",
+      "minLength": 1,
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "$type",
+    "mounts",
+    "why"
+  ],
+  "title": "AskedElsewhereV1Record",
+  "type": "object"
+}

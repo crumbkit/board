@@ -1,21 +1,28 @@
 //! How many host queries and `refs` calls the plans plugin makes. One query
 //! reads the work every open question blocks, however many questions name
 //! some, and a ref to a folder or a mount resolves without `refs`, which
-//! reads the whole board.
+//! reads the whole board. Reading the mounts a `plans/asked-elsewhere/v1`
+//! record lists takes one query too.
 
 use std::rc::Rc;
 
 use super::racing::{counted, ended, holding};
 use super::*;
 
-/// A board with `blocked` open questions, each blocking the done change.
+/// A board with `blocked` open questions, each blocking the done change,
+/// and a record listing a mount whose questions are asked elsewhere.
 fn blocking(blocked: usize) -> Rc<Fixture> {
-    let records: Vec<(String, Value)> = (0..blocked)
+    let mut records: Vec<(String, Value)> = (0..blocked)
         .map(|n| {
             let words = json!({"question": format!("Which way, number {n}?")});
             (format!("/questions/q{n}"), ended(&words))
         })
         .collect();
+    let why = "Its lead asks elsewhere.";
+    records.push((
+        "/plans/asked-elsewhere".to_owned(),
+        json!({"$type": "plans/asked-elsewhere/v1", "mounts": ["/repos/lib"], "why": why}),
+    ));
     let records: Vec<(&str, Value)> = (records.iter())
         .map(|(path, body)| (path.as_str(), body.clone()))
         .collect();

@@ -12,6 +12,7 @@ mod context;
 mod counting;
 mod deciding;
 mod digest;
+mod elsewhere;
 mod linting;
 mod racing;
 mod sweeping;
@@ -476,8 +477,8 @@ fn board_lists_plans_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
     let shipped = shipped("plans");
     assert_eq!(
         shipped.len(),
-        5,
-        "question and answer at v1 and v2, and decision"
+        6,
+        "question and answer at v1 and v2, decision, and asked-elsewhere"
     );
     for (path, text) in shipped {
         assert_eq!(unstamped(&board.read(&path)), text, "{path}");

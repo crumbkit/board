@@ -11,6 +11,7 @@ descriptions hold the meaning of every field.
 | `plans/question/v2` | `/questions/<id>` | a question, its options and who asked |
 | `plans/answer/v2` | `answers/<id>` beside the question's `questions/`, so `/answers/<id>` | the owner's answer |
 | `plans/decision/v1` | `/decisions/<id>` | what was decided, why and by whom |
+| `plans/asked-elsewhere/v1` | any path, such as `/plans/asked-elsewhere` | the mounts whose questions their own board's lead asks the owner elsewhere |
 
 `<id>` is the UTC minute and four hexadecimal digits, such as
 `20261024T1830Z-4f1c`, and an answer takes its question's id. Each is written
@@ -133,6 +134,16 @@ question is critical when `blocks` names a change that is not done or
 dropped, or a task that is open. `limit` keeps the first 100 unless given.
 `unreadable` counts the open questions that Board marks degraded or whose
 fields have another shape.
+
+A `plans/asked-elsewhere/v1` record lists in `mounts` the mounts whose
+board has its own lead that asks the owner itself, and says why in `why`. `open` and `waiting` leave out the questions stored in a listed
+mount and in every board mounted inside it, and count them in `elsewhere`.
+A `--context` that lies inside a listed mount lists that mount's questions
+as before. Only records stored in this board count, so a mounted board
+cannot hide questions from the board that mounts it. A record that
+`board check` faults lists nothing, so a path that is no mount, such as
+the folder above a mount, leaves nothing out. Deleting the record brings
+the questions back.
 
 `waiting` counts what `open` lists, as `total`, `blocking` and `unreadable`,
 and gives `line`, one sentence an agent can end its reply with. It also
