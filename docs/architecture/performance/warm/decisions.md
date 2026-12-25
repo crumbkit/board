@@ -59,7 +59,7 @@ order.
 - `query`, `call` and `enable` read kept rows in place and decide only the
   sources whose key the index does not hold.
 - `check` reads, in path order, the kept rows of each source its scope
-  reaches, and keeps those in its scope. It walks and decides the other
+  reaches, and reports those in its scope. It walks and decides the other
   sources its scope reaches, and keeps what it decided, except for a
   source it decided only in part. A
   row that cannot be read fails the run with `board::index::failed`.
