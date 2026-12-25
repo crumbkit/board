@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use board_model::{Code, Fields, Location, LogicalPath, Refusal};
 use board_ops::MAX_LIMIT;
 use board_ops::{
-    Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Listed, LsReport,
+    Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Listed, LsReport, MAX_FINDINGS,
     MountUpdateReport, source_name,
 };
 use board_tree::{Status, Synced};
@@ -37,8 +37,7 @@ mod query;
 mod refs;
 mod starlark;
 
-pub(crate) use findings::plugin_findings;
-use findings::{dropped, finding_row};
+use findings::{FINDINGS, finding_row};
 pub(crate) use foreign::{foreign_add, foreign_list, foreign_seen};
 pub(crate) use get::{GET_HELP, get};
 pub(crate) use log::{LOG_HELP, log};
@@ -204,15 +203,17 @@ pub(crate) fn said(value: Value, text: String) -> Answer {
 /// listing never hides one behind healthy entries. The summary counts the
 /// entries checked, the degraded ones and how many sit under each top-level
 /// folder, the findings and the plugins whose check failed. Each degraded entry and each finding reports a problem,
-/// so the run exits 1.
+/// so the run exits 1. Without `healthy` it is `plugin findings`, whose
+/// report holds no entries and whose summary counts only the findings and
+/// the checks that failed.
 pub(crate) fn check(
     printer: Printer,
     report: &CheckReport,
-    healthy: bool,
+    healthy: Option<bool>,
     page: &crate::run::Page,
 ) -> Output {
     let mut entries: Vec<&Checked> = (report.entries.iter())
-        .filter(|entry| healthy || entry.status != Status::Ok)
+        .filter(|entry| healthy == Some(true) || entry.status != Status::Ok)
         .collect();
     entries.sort_by_key(|entry| entry.status == Status::Ok);
     let degraded = entries.iter().filter(|entry| entry.status != Status::Ok);
@@ -231,15 +232,40 @@ pub(crate) fn check(
     for entry in fine {
         rows.push(checked_row(entry, rows.len() < shown, &mut hints));
     }
+    let command = if healthy.is_some() {
+        "board check"
+    } else {
+        "board plugin findings"
+    };
+    let mut notes = notes(report.memory, hints);
+    notes.extend((report.dropped.iter()).map(|(plugin, dropped)| {
+        Note::Always(format!(
+            "note: the {plugin} plugin's check returned {dropped} more findings after the first {MAX_FINDINGS}, and {command} does not list them"
+        ))
+    }));
+    notes.extend(report.warnings.iter().map(|text| Note::warning(text)));
+    let (findings, failed) = (report.findings.len(), report.plugins_failed());
+    let found = format!(
+        "{findings} {}",
+        if findings == 1 { "finding" } else { "findings" }
+    );
+    if healthy.is_none() {
+        let value = json!({"findings": findings, "plugins_failed": failed});
+        let text = match failed {
+            0 => found,
+            _ => format!("{found}, {failed} failed"),
+        };
+        let listing = page.first_of(rows).described("findings");
+        return printer.noted(FINDINGS, listing.summary(Said::new(value, text)), notes);
+    }
     let listing = page.first_of(rows).described("entries");
     let checked = report.entries.len();
-    let findings = report.findings.len();
     let folders = degraded_folders(&report.entries);
     let mut value = json!({
         "checked": checked,
         "degraded": degraded,
         "findings": findings,
-        "plugins_failed": report.plugins_failed(),
+        "plugins_failed": failed,
     });
     if !folders.is_empty() {
         value["folders"] = json!(folders.iter().cloned().collect::<BTreeMap<_, _>>());
@@ -257,17 +283,10 @@ pub(crate) fn check(
         let _ = write!(text, " ({})", counts.join(", "));
     }
     if findings > 0 {
-        let _ = write!(
-            text,
-            ", {findings} {}",
-            if findings == 1 { "finding" } else { "findings" }
-        );
+        let _ = write!(text, ", {found}");
     }
     let summary = Said::new(value, text);
     let listing = listing.summary(summary);
-    let mut notes = notes(report.memory, hints);
-    notes.extend(dropped(report, "board check"));
-    notes.extend(report.warnings.iter().map(|text| Note::warning(text)));
     printer.noted(CHECK, listing, notes)
 }
 

@@ -626,19 +626,12 @@ fn command(
             path,
             healthy,
             page,
-        } => {
-            let path = or_refuse!(path.map(|path| read(prefix, &path, "check")).transpose());
-            // A known boards file that cannot be read stops no check; the
-            // plugins it calls then run without what it names.
-            let known = context.known().unwrap_or_default();
-            match board.check_with(
-                path.as_ref(),
-                &crate::stdin::plugin_context(context, &known),
-            ) {
-                Ok(report) => render::check(printer, &report, healthy, &page),
-                Err(error) => render::refused(printer, behind(error.refusal())),
-            }
-        }
+        } => crate::plugin::check(
+            board,
+            (context, printer),
+            (prefix, &behind),
+            (path, Some(healthy), &page),
+        ),
         Command::Get {
             paths,
             fetch,
@@ -667,7 +660,9 @@ fn command(
             }
         }
         Command::Search(asked) => search::search(board, context, printer, &asked),
-        Command::Plugin(command) => crate::plugin::plugin(command, board, context, printer, prefix),
+        Command::Plugin(command) => {
+            crate::plugin::plugin(command, board, (context, printer), (prefix, &behind))
+        }
         Command::Call { target, capability } => {
             let target = match (target, capability) {
                 (Some(target), _) => target,

@@ -25,7 +25,7 @@ mod page;
 mod short;
 mod stdin;
 
-use effects::{Runs, effects};
+use effects::effects;
 pub(crate) use page::one_example;
 pub(crate) use short::short_only;
 use short::{Short, short};
@@ -280,11 +280,7 @@ fn found(
     let answers =
         |manifest: &Manifest| manifest.name == plugin || manifest.former_names.contains(&plugin);
     let built = (built_in.0.iter().map(|built| built.manifest())).find(answers);
-    let runs = if built.is_some() {
-        Runs::BuiltIn
-    } else {
-        Runs::Program
-    };
+    let program = built.is_none();
     let manifest = built.or_else(|| {
         (board_plugin::installed(plugins?).ok()?.into_iter())
             .filter_map(|entry| entry.manifest.ok())
@@ -301,7 +297,7 @@ fn found(
             short: None,
         },
         |offered| {
-            let mut grafted = graft(name, offered, runs);
+            let mut grafted = graft(name, offered, program);
             if short && let Some((_, flags, ..)) = &grafted.offered {
                 grafted.short = Some(self::short(name, offered, flags));
             }
@@ -310,15 +306,10 @@ fn found(
     ))
 }
 
-/// Every capability of each plugin that `board` enables, in `built_in` or
+/// Every capability of each plugin that `board` enables, built in or
 /// installed in `plugins`, and a note for each enabled plugin whose
 /// capabilities cannot be read.
-pub(crate) fn enabled(
-    board: &Board,
-    built_in: BuiltIn,
-    plugins: Option<&Path>,
-) -> (Vec<Grafted>, Vec<String>) {
-    let built_in = effects::names(built_in);
+pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, Vec<String>) {
     let mut notes = Vec::new();
     let listed = board.plugin_list(plugins).or_else(|error| {
         notes.push(format!(
@@ -332,9 +323,14 @@ pub(crate) fn enabled(
         match &entry.state {
             _ if !entry.enabled => {}
             PluginState::Installed(manifest) => {
-                let runs = Runs::of(&entry.name, &built_in);
+                // A built-in plugin shadows an installed one of its name.
+                let program = !board.built_in_names().contains(&entry.name);
                 grafted.extend((manifest.capabilities.iter()).map(|offered| {
-                    graft(&format!("{}.{}", entry.name, offered.name), offered, runs)
+                    graft(
+                        &format!("{}.{}", entry.name, offered.name),
+                        offered,
+                        program,
+                    )
                 }));
             }
             PluginState::BadManifest(error) => notes.push(format!(
@@ -356,8 +352,8 @@ pub(crate) fn enabled(
 }
 
 /// The graft of `offered`, the capability that `call` names `name`, whose
-/// plugin `runs` inside Board or as a program.
-fn graft(name: &str, offered: &Capability, runs: Runs) -> Grafted {
+/// plugin runs as a `program` or inside Board.
+fn graft(name: &str, offered: &Capability, program: bool) -> Grafted {
     let flags = flags(offered);
     let document = offered.input.document();
     let properties = document.get("properties").and_then(Value::as_object);
@@ -377,7 +373,7 @@ fn graft(name: &str, offered: &Capability, runs: Runs) -> Grafted {
         [] => NO_STDIN.to_owned(),
         rest => format!("{STDIN}\n\n{}", stdin::listed(rest, properties)),
     };
-    let effects = effects(offered, runs);
+    let effects = effects(offered, program);
     Grafted {
         name: name.to_owned(),
         offered: Some((offered.description.clone(), flags, help, effects)),

@@ -177,8 +177,7 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         | Code::PluginAmbiguous
         | Code::PluginDuplicate
         | Code::PluginNoCapability
-        | Code::PluginBadInput
-        | Code::CheckPluginNotRun => plugin(code, fields)?,
+        | Code::PluginBadInput => plugin(code, fields)?,
         Code::QueryInvalid => query(fields.known.as_ref()?),
         _ => return at_offset(code, fields),
     })
@@ -601,7 +600,9 @@ fn generic(code: Code) -> &'static str {
             "check that the program the plugin's `run` names exists and can be executed; a name without a `/` is looked up on `PATH`"
         }
         Code::PluginTimeout | Code::PluginTooLarge | Code::PluginTooDeep => plugin::limit(code),
-        Code::CheckPluginNotRun => plugin::not_run(),
+        Code::CheckPluginNotRun => {
+            "run `board plugin findings`, which runs each installed plugin's check and keeps what it reports, so that `board check` shows it until the board or the plugin changes"
+        }
         Code::PluginCodeInvalid
         | Code::PluginCodeMissing
         | Code::PluginCodeExists

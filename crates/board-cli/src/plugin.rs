@@ -168,24 +168,32 @@ fn warned(mut output: Output, warnings: &[String]) -> Output {
     output
 }
 
-/// `board plugin findings`: the check of each enabled installed plugin,
-/// with the known boards, as `board check` gives a built-in one.
-fn findings(
+/// `board check`, or without `healthy` `board plugin findings`: the check
+/// of the entries and each built-in plugin, or of each enabled installed
+/// plugin, at or beneath `path` read from `prefix`, with the known boards.
+pub(crate) fn check(
     board: &Board,
-    (context, prefix): (&Context, Option<&Prefix>),
-    printer: Printer,
-    (path, page): (Option<Given>, &Page),
+    (context, printer): (&Context, Printer),
+    (prefix, behind): (Option<&Prefix>, &dyn Fn(Refusal) -> Refusal),
+    (path, healthy, page): (Option<Given>, Option<bool>, &Page),
 ) -> Output {
-    let path = path.map(|path| crate::run::read(prefix, &path, "plugin findings"));
+    let name = if healthy.is_some() {
+        "check"
+    } else {
+        "plugin findings"
+    };
+    let path = path.map(|path| crate::run::read(prefix, &path, name));
     let path = match path.transpose() {
         Ok(path) => path,
         Err(refusal) => return render::refused(printer, *refusal),
     };
+    // A known boards file that cannot be read stops no check; the plugins
+    // it calls then run without what it names.
     let known = context.known().unwrap_or_default();
     let plugins = crate::stdin::plugin_context(context, &known);
-    match board.check_installed(path.as_ref(), &plugins) {
-        Ok(report) => render::plugin_findings(printer, &report, page),
-        Err(error) => render::refused(printer, error.refusal()),
+    match board.check_with(path.as_ref(), &plugins, healthy.is_none()) {
+        Ok(report) => render::check(printer, &report, healthy, page),
+        Err(error) => render::refused(printer, behind(error.refusal())),
     }
 }
 
@@ -193,13 +201,12 @@ fn findings(
 pub(crate) fn plugin(
     command: PluginCommand,
     board: &Board,
-    context: &Context,
-    printer: Printer,
-    prefix: Option<&Prefix>,
+    (context, printer): (&Context, Printer),
+    read: (Option<&Prefix>, &dyn Fn(Refusal) -> Refusal),
 ) -> Output {
     match command {
         PluginCommand::Findings { path, page } => {
-            findings(board, (context, prefix), printer, (path, &page))
+            check(board, (context, printer), read, (path, None, &page))
         }
         PluginCommand::Enable { name } => {
             let commands = crate::alias::commands();

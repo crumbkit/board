@@ -31,9 +31,6 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
         {
             "the runs plugin reads suite runs and does not write them. Write the run as a `runs/run/v1` on stdin to `board put --new --var suite=<name>`, which prints its path, then link it from its change with `board workflow next --change /changes/<name> --stay --link run=<path>`".to_owned()
         }
-        Code::CheckPluginNotRun => format!(
-            "run `board plugin findings`, which runs the {plugin} plugin's check and keeps what it reports, so that `board check` shows it until the board or the plugin changes"
-        ),
         Code::PluginBadInput => format!(
             "give the input as the flags that `board call {plugin}.{0} -h` lists, or as JSON on stdin that matches the capability's `inputSchema`; `board plugin find --capability {0} --json` shows the schema",
             capability()?
@@ -53,10 +50,4 @@ pub(super) fn limit(code: Code) -> &'static str {
         }
         _ => "plugins called each other too deeply; look for a plugin that calls itself",
     }
-}
-
-/// The hint for an installed plugin's check that `board check` did not run,
-/// when the plugin is not named.
-pub(super) const fn not_run() -> &'static str {
-    "run `board plugin findings`, which runs each installed plugin's check and keeps what it reports, so that `board check` shows it until the board or the plugin changes"
 }

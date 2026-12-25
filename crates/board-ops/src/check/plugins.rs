@@ -27,14 +27,6 @@ use crate::{Board, Plugins};
 /// directory, so it cannot tell which checks to call.
 const BOARD: &str = "board";
 
-/// Whose checks a check calls: `check` calls those built into Board, and
-/// `plugin findings` those installed in the plugins directory.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Calls {
-    BuiltIn,
-    Installed,
-}
-
 /// A plugin that declares a check, where it is installed, and the schemas
 /// it ships.
 struct Checking {
@@ -77,11 +69,11 @@ fn not_run(plugin: &PluginName) -> String {
     let message = format!(
         "board check runs only the checks built into Board, so it did not run the check of the installed {plugin} plugin, whose findings the index does not keep for the board as it is"
     );
-    let fields = Fields {
-        plugin: Some(plugin.clone()),
-        ..Fields::default()
-    };
-    warning_line(&Refusal::new(Code::CheckPluginNotRun, message, &fields))
+    warning_line(&Refusal::new(
+        Code::CheckPluginNotRun,
+        message,
+        &Fields::default(),
+    ))
 }
 
 impl Board {
@@ -90,41 +82,21 @@ impl Board {
     /// after its own entries. With a `scope`, only findings at or beneath it
     /// are kept, and a check whose call failed is kept whatever the scope.
     /// An enabled plugin whose manifest is refused is a failed check too,
-    /// because Board cannot tell whether it declares one. An installed
-    /// plugin's check is never called: the findings the index keeps of it
-    /// are listed when their key is current, and otherwise a warning names
-    /// the plugin.
+    /// because Board cannot tell whether it declares one. Only the checks
+    /// built into Board are called: an installed plugin's findings are those
+    /// the index keeps for the board as it is, or else a warning names the
+    /// plugin. With `installed`, as `plugin findings` asks, only the checks of
+    /// installed plugins are called and kept, and no entries are listed.
     pub fn check_with(
         &self,
         scope: Option<&LogicalPath>,
         plugins: &Plugins<'_>,
-    ) -> Result<CheckReport, CheckError> {
-        self.check_plugins(scope, plugins, Calls::BuiltIn)
-    }
-
-    /// `plugin findings`: the findings of the check of each plugin installed
-    /// in `plugins.directory` that the board enables, each called and kept
-    /// as [`Board::check_with`] keeps a built-in plugin's, without the
-    /// entries or the findings of a plugin built into Board.
-    pub fn check_installed(
-        &self,
-        scope: Option<&LogicalPath>,
-        plugins: &Plugins<'_>,
-    ) -> Result<CheckReport, CheckError> {
-        self.check_plugins(scope, plugins, Calls::Installed)
-    }
-
-    /// The check of the plugins whose checks `calls` names.
-    fn check_plugins(
-        &self,
-        scope: Option<&LogicalPath>,
-        plugins: &Plugins<'_>,
-        calls: Calls,
+        installed: bool,
     ) -> Result<CheckReport, CheckError> {
         let index = self.index(plugins.cache)?;
         let snapshot = self.snapshot(index, scope, Need::CHECK)?;
         let mut report = snapshot.report;
-        if calls == Calls::Installed {
+        if installed {
             report.entries.clear();
         }
         let offered = self.offered(plugins.directory).or_else(|error| {
@@ -140,9 +112,10 @@ impl Board {
             crate::plugins::offered(self.built_in, None)
         });
         let offered = offered.unwrap_or_default();
-        let stale = match calls {
-            Calls::BuiltIn => self.stale_copies(&offered, scope, &mut report.findings),
-            Calls::Installed => Vec::new(),
+        let stale = if installed {
+            Vec::new()
+        } else {
+            self.stale_copies(&offered, scope, &mut report.findings)
         };
         let checking = self.checking(offered);
         if checking.is_empty() {
@@ -173,7 +146,7 @@ impl Board {
                 }
             };
             match &origin {
-                Origin::BuiltIn { .. } if calls == Calls::Installed => continue,
+                Origin::BuiltIn { .. } if installed => continue,
                 // A stale schema copy stops a built-in plugin's check, and
                 // `stale_copies` has reported it.
                 Origin::BuiltIn { .. } if stale.contains(&manifest.name) => continue,
@@ -190,7 +163,7 @@ impl Board {
             }
             let view = view.as_ref().filter(|_| !contested);
             let builtin = matches!(origin, Origin::BuiltIn { .. });
-            let calling = (builtin || calls == Calls::Installed).then_some(&plugins);
+            let calling = (builtin || installed).then_some(&plugins);
             let called = self.plugin_findings(&manifest, &origin, scope, view, calling);
             match called {
                 Ok(None) => report.warnings.push(not_run(&manifest.name)),

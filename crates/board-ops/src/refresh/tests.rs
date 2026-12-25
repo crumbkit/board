@@ -185,8 +185,8 @@ fn a_call_made_during_a_check_refuses_a_stale_or_missing_copy_and_writes_nothing
             refusal.hint.as_deref(),
             Some(
                 "run any `board call` of the notes plugin with valid input outside `board check` \
-                 to replace the board's copies of the notes plugin's schemas, then run `board \
-                 check` again"
+                 and `board plugin findings` to replace the board's copies of the notes plugin's \
+                 schemas, then run the check again"
             )
         );
         assert!(
@@ -255,7 +255,7 @@ fn a_call_that_a_built_in_plugin_s_check_makes_refuses_a_stale_copy_and_one_outs
         .write(NOTE_COPY, Item::File(OLD))
         .identified();
     let board = built(&scenario, &PROBES_NOTES);
-    board.check_with(None, &Plugins::default()).unwrap();
+    board.check_with(None, &Plugins::default(), false).unwrap();
     assert_eq!(
         std::mem::take(&mut *PROBED.lock().unwrap()),
         [Err(RefusalCode::Board(Code::PluginSchemaDiffers))]
@@ -298,8 +298,8 @@ fn the_refresh_hint_names_a_capability_that_reads_and_takes_no_input() {
     .unwrap();
     assert_eq!(
         refresh_hint(&manifest),
-        "run `board call notes.list` outside `board check` to replace the board's copies of the \
-         notes plugin's schemas, then run `board check` again"
+        "run `board call notes.list` outside `board check` and `board plugin findings` to replace \
+         the board's copies of the notes plugin's schemas, then run the check again"
     );
 }
 

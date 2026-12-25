@@ -773,7 +773,7 @@ fn board_check_reports_a_stale_loops_schema_and_writes_nothing() {
     );
     assert_eq!(
         failed[0]["hint"],
-        "run `board call loops.list` outside `board check` to replace the board's copies of the loops plugin's schemas, then run `board check` again",
+        "run `board call loops.list` outside `board check` and `board plugin findings` to replace the board's copies of the loops plugin's schemas, then run the check again",
         "{report}"
     );
     assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");

@@ -613,7 +613,7 @@ fn a_board_call_that_an_installed_plugin_s_check_makes_refuses_a_stale_tasks_sch
     assert_eq!(called["code"], "board::plugin::schema_differs", "{called}");
     assert_eq!(
         called["recovery"],
-        json!({"kind": "hint", "text": "run `board call tasks.available` outside `board check` to replace the board's copies of the tasks plugin's schemas, then run `board check` again"}),
+        json!({"kind": "hint", "text": "run `board call tasks.available` outside `board check` and `board plugin findings` to replace the board's copies of the tasks plugin's schemas, then run the check again"}),
         "{called}"
     );
 }
@@ -645,7 +645,7 @@ fn board_check_reports_a_stale_tasks_schema_once_and_writes_nothing() {
     assert_eq!(found[0]["path"], copy, "{report}");
     assert_eq!(
         found[0]["hint"],
-        "run `board call tasks.available` outside `board check` to replace the board's copies of the tasks plugin's schemas, then run `board check` again",
+        "run `board call tasks.available` outside `board check` and `board plugin findings` to replace the board's copies of the tasks plugin's schemas, then run the check again",
         "{report}"
     );
     assert_eq!(report["summary"]["plugins_failed"], 0, "{report}");
@@ -685,7 +685,7 @@ fn board_check_reports_an_absent_tasks_schema_once_and_writes_nothing() {
     );
     assert_eq!(
         found[0]["hint"],
-        "run `board call tasks.available` outside `board check` to replace the board's copies of the tasks plugin's schemas, then run `board check` again",
+        "run `board call tasks.available` outside `board check` and `board plugin findings` to replace the board's copies of the tasks plugin's schemas, then run the check again",
         "{report}"
     );
     assert_eq!(board.head(), commit, "check made no commit");

@@ -524,7 +524,7 @@ impl Board {
     /// The name of each plugin built into this Board. Each name comes from
     /// parsing the plugin's manifest, so this parses them on the first call
     /// only.
-    pub(crate) fn built_in_names(&self) -> &[String] {
+    pub fn built_in_names(&self) -> &[String] {
         self.built_in_names.get_or_init(|| self.built_in.names())
     }
 }
