@@ -38,6 +38,9 @@ struct Checking {
     contested: bool,
 }
 
+/// A check's report, or why Board could not check.
+type Outcome = Result<CheckReport, CheckError>;
+
 /// Why a check gave no findings: its code, what it says and its hint.
 type Failed = (String, String, Option<String>);
 
@@ -84,15 +87,19 @@ impl Board {
     /// An enabled plugin whose manifest is refused is a failed check too,
     /// because Board cannot tell whether it declares one. Only the checks
     /// built into Board are called: an installed plugin's findings are those
-    /// the index keeps for the board as it is, or else a warning names the
-    /// plugin. With `installed`, as `plugin findings` asks, only the checks of
+    /// the index keeps for the board as it is, or else a warning names it.
+    pub fn check_with(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
+        self.checked(scope, plugins, false)
+    }
+
+    /// [`Board::check_with`] as `plugin findings` runs it: only the checks of
     /// installed plugins are called and kept, and no entries are listed.
-    pub fn check_with(
-        &self,
-        scope: Option<&LogicalPath>,
-        plugins: &Plugins<'_>,
-        installed: bool,
-    ) -> Result<CheckReport, CheckError> {
+    pub fn check_installed(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
+        self.checked(scope, plugins, true)
+    }
+
+    /// [`Board::check_installed`] when `installed`, else [`Board::check_with`].
+    fn checked(&self, scope: Option<&LogicalPath>, plugins: &Plugins, installed: bool) -> Outcome {
         let index = self.index(plugins.cache)?;
         let snapshot = self.snapshot(index, scope, Need::CHECK)?;
         let mut report = snapshot.report;

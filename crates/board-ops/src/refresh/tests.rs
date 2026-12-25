@@ -255,7 +255,7 @@ fn a_call_that_a_built_in_plugin_s_check_makes_refuses_a_stale_copy_and_one_outs
         .write(NOTE_COPY, Item::File(OLD))
         .identified();
     let board = built(&scenario, &PROBES_NOTES);
-    board.check_with(None, &Plugins::default(), false).unwrap();
+    board.check_with(None, &Plugins::default()).unwrap();
     assert_eq!(
         std::mem::take(&mut *PROBED.lock().unwrap()),
         [Err(RefusalCode::Board(Code::PluginSchemaDiffers))]

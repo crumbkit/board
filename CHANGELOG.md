@@ -13,6 +13,8 @@
   plugin check, it lists the findings that `board plugin findings` kept, or
   names the check when none are current. `board commands list` says that
   `board plugin run` and each installed plugin's capabilities run a program.
+- `board plugin findings`, given a path that a board:// clone lacks, says the
+  clone may be behind its remote.
 
 ## 0.4.3 (2026-12-25)
 

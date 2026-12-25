@@ -137,10 +137,10 @@ Examples:
     Init(crate::init::Initing),
     /// Check every entry, or the entries under a path, and exit 1 on a degraded entry or a plugin finding.
     #[command(after_help = "\
-By default it lists the degraded entries, then each built-in plugin's
-findings as `finding <CODE> <PATH> <SAYS>`; `board plugin findings` runs
-each installed plugin's check. --healthy adds the healthy entries last.
---limit and --all page the rows.
+By default it lists the degraded entries, then as `finding <CODE> <PATH>
+<SAYS>` the findings of each built-in check and those `board plugin
+findings` kept from an installed one. --healthy adds the healthy entries
+last. --limit and --all page the rows.
 
 Examples:
   board check

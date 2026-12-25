@@ -234,7 +234,7 @@ pub(crate) fn run(
                         .map(drop)
                         .map_err(|e| failed(&e)),
                     "`board check`, warm, nothing changed" => board
-                        .check_with(None, &checking(warm.path()), false)
+                        .check_with(None, &checking(warm.path()))
                         .map(drop)
                         .map_err(|e| failed(&e)),
                     "simple `board query`, warm" => count(&board, warm.path()),
@@ -272,7 +272,7 @@ pub(crate) fn warmed(root: &Path) -> Result<(Board, tempfile::TempDir, CheckRepo
     board.build_in(board_plugins::BUILT_IN.0);
     let warm = tempfile::tempdir().map_err(|error| failed(&error))?;
     let checked = board
-        .check_with(None, &checking(warm.path()), false)
+        .check_with(None, &checking(warm.path()))
         .map_err(|error| failed(&error))?;
     Ok((board, warm, checked))
 }

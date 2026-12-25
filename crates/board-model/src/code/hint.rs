@@ -601,7 +601,7 @@ fn generic(code: Code) -> &'static str {
         }
         Code::PluginTimeout | Code::PluginTooLarge | Code::PluginTooDeep => plugin::limit(code),
         Code::CheckPluginNotRun => {
-            "run `board plugin findings`, which runs each installed plugin's check and keeps what it reports, so that `board check` shows it until the board or the plugin changes"
+            "run `board plugin findings`, which runs each installed plugin's check and keeps what it reports, so that `board check` shows it until HEAD moves, an entry it reads changes, or the plugin's folder path or manifest changes"
         }
         Code::PluginCodeInvalid
         | Code::PluginCodeMissing

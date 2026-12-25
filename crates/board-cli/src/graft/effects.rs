@@ -8,8 +8,8 @@ use crumbkit::help::Effects;
 /// The effects of `offered`, from MCP's hints with MCP's defaults: a
 /// capability that declares none is destructive and open-world, as the
 /// `call` leaf is too. A capability whose plugin runs as a `program` runs a
-/// program whatever its manifest says, so it is never read-only: with
-/// `readOnlyHint` it is additive.
+/// program whatever its manifest says, so it is open-world and never
+/// read-only: with `readOnlyHint` it is additive.
 pub(super) fn effects(offered: &Capability, program: bool) -> Effects {
     let hints = offered.annotations.clone().unwrap_or_default();
     let effects = match (hints.read_only_hint, hints.destructive_hint) {
@@ -21,13 +21,9 @@ pub(super) fn effects(offered: &Capability, program: bool) -> Effects {
         Some(true) => effects.idempotent(),
         _ => effects,
     };
-    let effects = match hints.open_world_hint {
+    match hints.open_world_hint {
+        _ if program => effects.runs_program(),
         Some(false) => effects,
         _ => effects.open_world(),
-    };
-    if program {
-        effects.runs_program()
-    } else {
-        effects
     }
 }

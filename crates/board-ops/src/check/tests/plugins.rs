@@ -120,9 +120,12 @@ impl Fixture {
         };
         let scope: Option<LogicalPath> = scope.map(|scope| scope.parse().unwrap());
         let board = open(&self.board);
-        board
-            .check_with(scope.as_ref(), &plugins, installed)
-            .unwrap()
+        let checked = if installed {
+            board.check_installed(scope.as_ref(), &plugins)
+        } else {
+            board.check_with(scope.as_ref(), &plugins)
+        };
+        checked.unwrap()
     }
 }
 

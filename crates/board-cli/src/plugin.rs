@@ -66,8 +66,9 @@ Examples:
     /// Run the check of each enabled installed plugin, keep its findings for board check, and exit 1 on a finding.
     #[command(after_help = "\
 An installed plugin's check is a program, which board check does not run.
-board check shows the findings kept here until the board or the plugin
-changes.
+board check shows the findings kept here until HEAD moves, an entry the
+check reads changes, or the plugin's folder path or manifest changes. A
+change to the plugin's program alone leaves them in place.
 
 Examples:
   board plugin findings
@@ -191,7 +192,11 @@ pub(crate) fn check(
     // it calls then run without what it names.
     let known = context.known().unwrap_or_default();
     let plugins = crate::stdin::plugin_context(context, &known);
-    match board.check_with(path.as_ref(), &plugins, healthy.is_none()) {
+    let checked = match healthy {
+        Some(_) => board.check_with(path.as_ref(), &plugins),
+        None => board.check_installed(path.as_ref(), &plugins),
+    };
+    match checked {
         Ok(report) => render::check(printer, &report, healthy, page),
         Err(error) => render::refused(printer, behind(error.refusal())),
     }
