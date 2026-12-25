@@ -1,53 +1,35 @@
 # Changelog
 
-## Unreleased
+## 0.4.3 (2026-12-25)
 
-- An agent name can no longer be blank, start or end with a space, or contain
-  invisible characters.
+- An agent name can no longer be blank, start or end with a space, or
+  contain invisible characters.
 - `board commands list` says that `board call` runs a program, the one a
   plugin's manifest names.
 - `board check` counts a mounted board's file whose path is too long under
   the mount point's folder, and says why the path is malformed.
 - `plans decide` now names the calling session also when `--person` or
-  `--agent` is given.
+  `--agent` is given without `--session`.
 - The `board-runs` Claude Code mod no longer writes a run each time a
-  subagent stops or a task is completed. It logs each stop in a small file
-  in the Claude Code config folder, under `board-runs/stops/`, and the first
-  stop of a later day writes one run per board and machine with that day's
-  counts and summed duration. Recorded days older than 14 days are deleted;
-  a day not yet recorded is kept.
-- `journeys tree` skips a run result that has no outcome or no case, such
-  as a result that holds only measures, and no longer fails for the whole
-  app.
-- `journeys tree` gives one node for a steps record that two journeys
-  reach by different routes under one parent, holding both journeys. It
-  used to give two sibling nodes with the same path.
-- The example pre-push hook of the boundary plugin no longer quotes a
-  match when it refuses a push. For each of the first 20 matches it names
-  the boundary, the pushed file and line, or the kind of line and its
-  commit or tag, and the numbers of the pattern-file lines that match,
-  then says how many it left out. A match in a branch name, tag name or
-  file path names only the kind and the commit. `boundary.check` called
-  directly and the gh wrapper still quote each match. Replace an
-  installed copy of the hook with the new example to get this.
-- `journeys check` reports a shot name that is not a plain word (letters,
-  digits, `-` and `_`, starting with a letter or digit), and a step heading
-  that has no letter or digit or is named Before or After; `journeys run`
-  refuses such a journey. When a `--var` value fills a shot name that is
-  not a plain word, `run` blocks that step before its commands run. It used
-  to end the whole call.
+  subagent stops or a task is completed. It counts stops locally and writes
+  one run per board, machine and day.
+- `journeys tree` skips a run result that has no outcome or no case, and no
+  longer fails for the whole app.
+- `journeys tree` gives one node, holding both journeys, for a steps record
+  that two journeys reach by different routes under one parent.
+- The boundary plugin's example pre-push hook no longer quotes a match when
+  it refuses a push; it names where each match is. Replace an installed
+  copy of the hook with the new example to get this.
+- `journeys check` reports, and `journeys run` refuses, a shot name that is
+  not a plain word and a step heading that cannot name a step. A `--var`
+  value that makes a bad shot name now blocks only that step.
 - Journey output patterns match the command's stdout lines and then its
   stderr lines, so output with no final newline no longer joins two lines.
 - A journey step whose shell stops before its first command, or that Board
-  cannot run, is blocked with the cause. It used to fail, or to read "bash
-  could not start" whatever the cause.
-- The codes `journeys::run::bad_var` and `journeys::record::bad_version`,
-  which could never occur, are gone.
-- Board reads each line decoded up to four times when it scans a write
-  and masks output for credentials. It refuses or withholds a line still
-  escaped after that. A write refuses such a line with
-  `board::put::credential` and the rule `board-escape-depth`, unless HEAD
-  already holds it.
+  cannot run, is blocked with the cause.
+- Board decodes escaped text when it scans a write and masks output for
+  credentials. A line that is still escaped after that is refused on a
+  write and withheld from output.
 
 ## 0.4.2 (2026-12-24)
 
