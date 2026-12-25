@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `board sync` now fetches a mounted clone that lacks the commit a merged
+  mount pin names, so reads through that mount work at once.
+
 ## 0.4.3 (2026-12-25)
 
 - An agent name can no longer be blank, start or end with a space, or

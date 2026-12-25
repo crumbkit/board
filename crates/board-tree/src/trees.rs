@@ -196,6 +196,11 @@ impl Repository {
         Ok(Some(self.commit_tree(commit)?.root()))
     }
 
+    /// The root tree of `commit`.
+    pub fn root_of(&self, commit: ObjectId) -> Result<ObjectId, GitError> {
+        Ok(self.commit_tree(commit)?.root())
+    }
+
     /// `root` and every tree beneath it, except the empty tree, those
     /// `known` already holds and the trees beneath them. Only `root` must be readable: a tree
     /// beneath it that cannot be read is left out.

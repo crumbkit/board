@@ -9,6 +9,8 @@ pub use board_tree::{BeforePush, Conflicted, Guard, Pushing, SyncMode, Synced};
 
 use crate::board::Board;
 
+mod pinned;
+
 impl Board {
     /// Fetches the branch HEAD follows, merges the commits only this
     /// board has with it, moves HEAD, the index and the working tree to
@@ -16,7 +18,9 @@ impl Board {
     /// board lock, waiting for it up to [`board_tree::LOCK_WAIT`], so puts
     /// run while git fetches and pushes. A second sync of this board
     /// while one runs is refused at once. git still fetching or pushing
-    /// `deadline` after the sync began is stopped.
+    /// `deadline` after the sync began is stopped. Once every lock is
+    /// released, a mounted clone that lacks the commit a moved mount
+    /// pointer pins fetches its upstream branch within the same deadline.
     pub fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {
         self.sync_waiting(push, deadline, Duration::ZERO)
     }
@@ -41,9 +45,9 @@ impl Board {
         (self.repositories())
             .writable()
             .map_err(board_tree::SyncError::from)?;
-        Ok(self
-            .repository()
-            .sync_in(mode, push, deadline, Duration::ZERO)?)
+        let synced = (self.repository()).sync_in(mode, push, deadline, Duration::ZERO)?;
+        self.fetch_moved_pins(&synced, deadline);
+        Ok(synced)
     }
 
     /// As [`Self::sync`], but a sync already running is waited for up to
@@ -58,7 +62,9 @@ impl Board {
         (self.repositories())
             .writable()
             .map_err(board_tree::SyncError::from)?;
-        Ok(self.repository().sync(push, deadline, wait)?)
+        let synced = self.repository().sync(push, deadline, wait)?;
+        self.fetch_moved_pins(&synced, deadline);
+        Ok(synced)
     }
 
     /// As [`Self::sync_waiting`], but without `push` a clone fetched less
@@ -76,9 +82,9 @@ impl Board {
         (self.repositories())
             .writable()
             .map_err(board_tree::SyncError::from)?;
-        Ok(self
-            .repository()
-            .sync_unless_fetched(push, within, deadline, wait)?)
+        let synced = (self.repository()).sync_unless_fetched(push, within, deadline, wait)?;
+        self.fetch_moved_pins(&synced, deadline);
+        Ok(synced)
     }
 }
 

@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 use crumbkit_process::{Capture, Escalation, Outcome, RunError, RunOptions, Signal, Status};
 
-use crate::git::Repository;
 use crate::write::sync::SyncError;
+
+mod settings;
+pub(crate) use settings::{Maintenance, Ssh};
 
 /// How long `board sync` may run before Board stops git. It starts before
 /// the wait for the board lock and covers every fetch, push and replay. The
@@ -77,66 +79,6 @@ pub struct Upstream {
     pub(crate) tracking: String,
 }
 
-/// Whether git's auto-maintenance runs after a fetch, as the repository's
-/// `maintenance.auto` says. It is on unless set to false.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Maintenance {
-    Auto,
-    Off,
-}
-
-/// How git reaches a remote over ssh, as `GIT_SSH_COMMAND` gives it: the
-/// owner's command with `-o BatchMode=yes` added, so ssh asks for no
-/// passphrase or host key. git runs in a process group of its own, where a
-/// prompt would stop it until the deadline, so a sync that needs one fails
-/// at once instead.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Ssh(pub(crate) String);
-
-impl Repository {
-    /// Whether a fetch here starts git's auto-maintenance afterwards.
-    pub(crate) fn maintenance(&self) -> Maintenance {
-        match self.git().config_snapshot().boolean("maintenance.auto") {
-            Some(false) => Maintenance::Off,
-            _ => Maintenance::Auto,
-        }
-    }
-
-    /// The ssh command git would run, as git chooses it: `GIT_SSH_COMMAND`
-    /// or `core.sshCommand`, then `GIT_SSH`, then `ssh`, with `BatchMode`
-    /// added unless `ssh.variant`, or the program's name, says it is not
-    /// OpenSSH. gix reads the variables through git's config, as git does.
-    pub(crate) fn ssh(&self) -> Ssh {
-        let config = self.git().config_snapshot();
-        let shell = |key: &str| config.string(key).map(|value| value.to_string());
-        let command = (shell("core.sshCommand").filter(|command| !command.is_empty()))
-            .or_else(|| {
-                shell("gitoxide.ssh.commandWithoutShellFallback")
-                    .filter(|program| !program.is_empty())
-                    .map(|program| format!("'{}'", program.replace('\'', "'\\''")))
-            })
-            .unwrap_or_else(|| "ssh".to_owned());
-        let variant = shell("ssh.variant").unwrap_or_default().to_lowercase();
-        let program = command.split_whitespace().next().unwrap_or_default();
-        let name = program
-            .trim_matches(['\'', '"'])
-            .rsplit('/')
-            .next()
-            .unwrap_or_default();
-        let openssh = match variant.as_str() {
-            "" | "auto" => !["plink", "putty", "tortoiseplink"]
-                .iter()
-                .any(|other| name.to_lowercase().starts_with(other)),
-            other => other == "ssh",
-        };
-        if openssh {
-            Ssh(format!("{command} -o BatchMode=yes"))
-        } else {
-            Ssh(command)
-        }
-    }
-}
-
 /// What a push did: moved the remote branch, or was refused by the remote
 /// with the reason git printed, such as `[rejected] (fetch first)`.
 #[derive(Debug, PartialEq, Eq)]
@@ -155,8 +97,25 @@ pub(crate) fn fetch(
     maintenance: Maintenance,
     deadline: Deadline,
 ) -> Result<(), SyncError> {
+    fetch_with(workdir, upstream, ssh, maintenance, deadline, &[])
+}
+
+/// As [`fetch`], with `options`, such as `-c` settings, before git's
+/// subcommand.
+pub(crate) fn fetch_with(
+    workdir: &Path,
+    upstream: &Upstream,
+    ssh: &Ssh,
+    maintenance: Maintenance,
+    deadline: Deadline,
+    options: &[&str],
+) -> Result<(), SyncError> {
     let arguments = fetch_arguments(upstream);
-    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let arguments: Vec<&str> = options
+        .iter()
+        .copied()
+        .chain(arguments.iter().map(String::as_str))
+        .collect();
     let output = run(workdir, &arguments, "fetch", upstream, ssh, deadline)?;
     if output.status.success() {
         if maintenance == Maintenance::Auto {

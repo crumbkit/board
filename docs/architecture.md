@@ -275,6 +275,16 @@ or a batch writes through a mount and moves the pin, how `board mount update`
 moves a pin to the commit its `follow` ref names, and how `board sync`
 merges this clone's commits with the branch it follows.
 
+When `board sync` moves HEAD, it compares the board's own mount pointers at
+the old and new HEAD. For each changed pointer whose repository opens here
+and lacks the pinned commit, it fetches that repository's upstream branch
+into its tracking ref after the sync has released every lock, so a read
+straight after the sync finds the commit. The fetch passes
+`-c core.askPass= -c credential.interactive=false`, so git runs no askpass
+program, and keeps the owner's credential helpers. A failed fetch leaves
+the sync's result unchanged, and reads report `board::mount::commit_missing`
+as before. Pointers inside mounted boards are not compared.
+
 ## Commands
 
 [crates/board-cli/docs/commands.md](../crates/board-cli/docs/commands.md)

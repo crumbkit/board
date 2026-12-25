@@ -260,7 +260,7 @@ impl Repositories {
 
     /// The path of the repository `mount`, a pointer in the repository at
     /// `from`, names, or `None` for a `~/` path without a home.
-    pub(crate) fn named(&self, from: &Path, mount: &Mount) -> Option<PathBuf> {
+    pub fn named(&self, from: &Path, mount: &Mount) -> Option<PathBuf> {
         Some(match mount.repo.strip_prefix("~/") {
             Some(rest) => self.home.as_deref()?.join(rest),
             None => from.join(&mount.repo),
