@@ -136,8 +136,10 @@ dropped, or a task that is open. `limit` keeps the first 100 unless given.
 fields have another shape.
 
 A `plans/asked-elsewhere/v1` record lists in `mounts` the mounts whose
-board has its own lead that asks the owner itself, and says why in `why`. `open` and `waiting` leave out the questions stored in a listed
-mount and in every board mounted inside it, and count them in `elsewhere`.
+board has its own lead that asks the owner itself, and says why in `why`.
+`open` and `waiting` leave out the questions stored in a listed mount and
+in every board mounted inside it, and count them in `elsewhere`. With
+`--by`, `open` counts in `elsewhere` only that session's questions.
 A `--context` that lies inside a listed mount lists that mount's questions
 as before. Only records stored in this board count, so a mounted board
 cannot hide questions from the board that mounts it. A record that

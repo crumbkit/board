@@ -114,7 +114,7 @@ def unanswered(rows, named):
 
 def asked_here(rows, context):
     """Those of the questions `rows` that no other board's lead asks, and
-    how many are left out. A `plans/asked-elsewhere/v1` record of this
+    those left out. A `plans/asked-elsewhere/v1` record of this
     board that `board check` does not fault lists the mounts whose
     questions, and those of every board mounted inside them, are left out,
     except a mount that `context` lies inside."""
@@ -124,8 +124,14 @@ def asked_here(rows, context):
         if mount(row) == "" and row["degraded"] == None:
             listed = [base(each) + "/" for each in row["body"]["mounts"]]
             mounts.extend([each for each in listed if not wanted.startswith(each)])
-    kept = [row for row in rows if not any([(mount(row) + "/").startswith(each) for each in mounts])]
-    return kept, len(rows) - len(kept)
+    hidden = lambda row: any([(mount(row) + "/").startswith(each) for each in mounts])
+    return [row for row in rows if not hidden(row)], [row for row in rows if hidden(row)]
+
+def sessions(row):
+    """The sessions that ask the question `row`, in `by` and `also_by`."""
+    body = fields(row)
+    also = body.get("also_by") if type(body.get("also_by")) == "list" else []
+    return [each.get("session") for each in [body.get("by")] + also if type(each) == "dict"]
 
 def part(ref):
     """What `ref` names in any spelling: the base of its path, and the part

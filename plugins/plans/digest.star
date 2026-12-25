@@ -99,7 +99,7 @@ def readable(rows):
 
 def waits(context):
     """The questions of `context` that wait for the owner, how many of them
-    cannot be read, and how many another board's lead asks."""
+    cannot be read, and those another board's lead asks."""
     mine, elsewhere = asked_here(of_context(unanswered(questions(), answers()), context), context)
     found, unreadable = readable(mine)
     return found, unreadable, elsewhere

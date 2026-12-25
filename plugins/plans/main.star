@@ -10,7 +10,7 @@
 load("answer.star", "answer_path", "asked_at", "record_answer", "still_open", "withdrawn")
 load("ask.star", "file")
 load("digest.star", "digest", "line", "readable", "waits")
-load("read.star", "answers", "asked_here", "of_context", "questions", "unanswered", "without_why")
+load("read.star", "answers", "asked_here", "of_context", "questions", "sessions", "unanswered", "without_why")
 load("sweep.star", "clear")
 load("write.star", "NO_AUTHOR", "author", "new", "own_context", "resolved")
 
@@ -19,13 +19,14 @@ def open(input):
     found, unreadable, elsewhere = waits(input.get("context"))
     by = input.get("by")
     if by != None:
-        found = [each for each in found if by in [actor.get("session") for actor in [each.by] + each.also]]
+        found = [each for each in found if by in sessions(each.row)]
+        elsewhere = [row for row in elsewhere if by in sessions(row)]
     return {
         "questions": [each.listed for each in digest(found)[:limit]],
         "total": len(found),
         "truncated": len(found) > limit,
         "unreadable": unreadable,
-        "elsewhere": elsewhere,
+        "elsewhere": len(elsewhere),
     }
 
 # The codes of a call to another plugin that mean the board does not run
@@ -67,7 +68,7 @@ def waiting(input):
         "unreadable": unreadable,
         "stalled": count,
         "approvals_unreadable": unknown,
-        "elsewhere": elsewhere,
+        "elsewhere": len(elsewhere),
         "line": line(len(found), blocking, unreadable, count, unknown),
     }
 

@@ -27,6 +27,16 @@ fn three_boards(inside: &[(&str, String)]) -> (Fixture, [Scenario; 2]) {
     (board, [inner, library])
 }
 
+/// Mounts at `path` in `board` a new board holding one open question, and
+/// gives its repository. The question names `path`, so the repository
+/// differs from the others.
+fn also_mount(board: &Fixture, path: &str) -> Scenario {
+    let words = json!({"question": format!("Which way at {path}?")});
+    let (repository, commit) = repository(&["plans"], &[("questions/q.json", open(&words))]);
+    mount(board, path, &repository, commit);
+    repository
+}
+
 /// A `plans/asked-elsewhere/v1` record listing `path`.
 fn listing(path: &str) -> String {
     json!({
@@ -101,30 +111,45 @@ fn a_context_inside_a_listed_mount_lists_that_mounts_questions() {
     }
 }
 
+/// The mounted board's record lists its own mount /repos/inner, and this
+/// board has a mount at /repos/inner too, whose question stays listed.
 #[test]
 fn a_record_stored_in_a_mounted_board_leaves_nothing_out_of_this_boards_count() {
     let (board, _mounted) =
         three_boards(&[("plans/asked-elsewhere.json", listing("/repos/inner"))]);
+    let _inner = also_mount(&board, "repos/inner.json");
     assert_eq!(
         counts(&board, &[]),
         (
-            vec![ROOT.to_owned(), MOUNTED.to_owned(), NESTED.to_owned()],
+            vec![
+                ROOT.to_owned(),
+                "/repos/inner/questions/q".to_owned(),
+                MOUNTED.to_owned(),
+                NESTED.to_owned()
+            ],
             json!(0),
-            json!(3),
+            json!(4),
             json!(0)
         )
     );
 }
 
-/// A record Board faults lists nothing: one whose body is no object of
-/// its type, and one naming a path that is no mount, such as the board's
-/// root or the folder above a mount.
+/// A record Board faults lists nothing: one with no `mounts`, one with an
+/// empty or malformed `mounts`, and one naming a path that is no mount,
+/// such as the board's root or the folder above a mount.
 #[test]
 fn a_record_that_board_faults_leaves_nothing_out() {
     let (board, _mounted) = three_boards(&[]);
     let kind = "plans/asked-elsewhere/v1";
     board
-        .write("plans/list.json", r#"["/repos/lib"]"#)
+        .write(
+            "plans/none.json",
+            &json!({"$type": kind, "why": "No mounts."}).to_string(),
+        )
+        .write(
+            "plans/empty.json",
+            &json!({"$type": kind, "mounts": [], "why": "No mounts."}).to_string(),
+        )
         .write(
             "plans/text.json",
             &json!({"$type": kind, "mounts": "/repos/lib"}).to_string(),
@@ -148,4 +173,54 @@ fn a_record_that_board_faults_leaves_nothing_out() {
             json!(0)
         )
     );
+}
+
+/// Two records listing different mounts both leave out their questions,
+/// and a mount a third record lists again leaves its questions out once.
+#[test]
+fn records_listing_different_mounts_add_up_and_a_mount_listed_twice_counts_once() {
+    let (board, _mounted) = three_boards(&[]);
+    let _two = also_mount(&board, "repos/two.json");
+    board
+        .write("plans/lib.json", &listing("/repos/lib"))
+        .write("plans/two.json", &listing("/repos/two"))
+        .write("plans/again.json", &listing("/repos/lib"));
+    assert_eq!(
+        counts(&board, &[]),
+        (vec![ROOT.to_owned()], json!(3), json!(1), json!(3))
+    );
+}
+
+/// Listing /repos/lib leaves the questions of /repos/libx listed.
+#[test]
+fn a_listed_mount_leaves_out_nothing_of_a_mount_whose_name_it_begins() {
+    let (board, _mounted) = three_boards(&[]);
+    let _libx = also_mount(&board, "repos/libx.json");
+    board.write("plans/asked-elsewhere.json", &listing("/repos/lib"));
+    assert_eq!(
+        counts(&board, &[]),
+        (
+            vec![ROOT.to_owned(), "/repos/libx/questions/q".to_owned()],
+            json!(2),
+            json!(2),
+            json!(2)
+        )
+    );
+}
+
+/// With `--by`, `elsewhere` counts only the left-out questions that
+/// session asks, as `total` counts only its listed ones.
+#[test]
+fn by_counts_only_that_sessions_questions_in_elsewhere() {
+    let other = json!({"by": {"session": "local_ffff"}});
+    let (board, _mounted) = three_boards(&[("questions/other.json", open(&other))]);
+    board.write("plans/asked-elsewhere.json", &listing("/repos/lib"));
+    for (session, total, elsewhere) in [("local_0a1b", 1, 2), ("local_ffff", 0, 1)] {
+        let (_, open) = listed(&board, &["--by", session]);
+        assert_eq!(
+            (open["total"].clone(), open["elsewhere"].clone()),
+            (json!(total), json!(elsewhere)),
+            "{session} {open}"
+        );
+    }
 }
