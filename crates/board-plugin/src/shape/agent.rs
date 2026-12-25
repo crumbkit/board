@@ -1,9 +1,5 @@
 //! The name an agent was given, as a capability's `agent` input takes it.
 
-use std::borrow::Cow;
-
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-
 /// The pattern an [`AgentName`] matches: no control character, no format
 /// character, no line or paragraph separator, no character that Unicode
 /// lists as default-ignorable, such as a Hangul filler, a zero-width joiner
@@ -25,21 +21,9 @@ pub const AGENT_NAME_CHARS: usize = 4096;
 #[derive(Debug)]
 pub enum AgentName {}
 
-impl JsonSchema for AgentName {
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn schema_name() -> Cow<'static, str> {
-        "AgentName".into()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({
-            "type": "string",
-            "minLength": 1,
-            "maxLength": AGENT_NAME_CHARS,
-            "pattern": AGENT_NAME_PATTERN,
-        })
-    }
-}
+board_model::string_schema!(AgentName, "AgentName", {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": AGENT_NAME_CHARS,
+    "pattern": AGENT_NAME_PATTERN
+});

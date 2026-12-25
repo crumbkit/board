@@ -79,3 +79,26 @@ pub type FastState = foldhash::fast::RandomState;
 /// A set of blobs, such as those known to hold no pointer, hashed as a
 /// [`FastMap`] is.
 pub type BlobSet = std::collections::HashSet<ObjectId, FastState>;
+
+/// Implements `schemars::JsonSchema` for `$type` as an inline string schema
+/// named `$name`, whose JSON is `$schema`, such as
+/// `string_schema!(Date, "Date", {"type": "string", "format": "date"});`.
+/// The calling crate depends on schemars.
+#[macro_export]
+macro_rules! string_schema {
+    ($type:ty, $name:expr, $schema:tt) => {
+        impl ::schemars::JsonSchema for $type {
+            fn inline_schema() -> bool {
+                true
+            }
+
+            fn schema_name() -> ::std::borrow::Cow<'static, str> {
+                $name.into()
+            }
+
+            fn json_schema(_: &mut ::schemars::SchemaGenerator) -> ::schemars::Schema {
+                ::schemars::json_schema!($schema)
+            }
+        }
+    };
+}

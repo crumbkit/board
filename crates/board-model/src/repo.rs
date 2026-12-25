@@ -352,19 +352,7 @@ impl Serialize for RepositoryTag {
     }
 }
 
-impl JsonSchema for RepositoryTag {
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn schema_name() -> Cow<'static, str> {
-        "Tag".into()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"type": "string", "const": REPOSITORY_TYPE})
-    }
-}
+crate::string_schema!(RepositoryTag, "Tag", {"type": "string", "const": REPOSITORY_TYPE});
 
 /// What a repository record holds as it is written.
 #[derive(Deserialize)]
