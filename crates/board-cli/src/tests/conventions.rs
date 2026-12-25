@@ -50,6 +50,7 @@ const ALLOW: &[Allow] = &[
     Allow::new(Rule::RowsWhole, "query", WHOLE),
     Allow::new(Rule::RowsWhole, "plugin list", WHOLE),
     Allow::new(Rule::RowsWhole, "plugin find", WHOLE),
+    Allow::new(Rule::RowsWhole, "plugin findings", WHOLE),
     Allow::new(Rule::RowsWhole, "foreign list", WHOLE),
 ];
 
@@ -63,7 +64,8 @@ const ROOT_VERBS: &[&str] = &[
 
 /// The verbs below a resource that crumbkit's own list does not hold.
 const VERBS: &[&str] = &[
-    "update", "find", "enable", "add", "install", "check", "copy", "run", "seen", "usage", "export",
+    "update", "find", "enable", "add", "install", "check", "copy", "run", "seen", "usage",
+    "export", "findings",
 ];
 
 /// Why an option takes repeats but not commas.

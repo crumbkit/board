@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 
-use board_model::{Code, Fields, Location, LogicalPath, Refusal, escaped};
+use board_model::{Code, Fields, Location, LogicalPath, Refusal};
 use board_ops::MAX_LIMIT;
 use board_ops::{
-    Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Finding, Listed, LsReport,
-    MAX_FINDINGS, MountUpdateReport, source_name,
+    Budget, CheckReport, Checked, Detail, EnableReport, Fallback, Listed, LsReport,
+    MountUpdateReport, source_name,
 };
 use board_tree::{Status, Synced};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
@@ -25,6 +25,7 @@ use kit::{Flagged, Refused, Said, Whole};
 pub(crate) use kit::{Note, warning_line};
 pub(crate) use kit::{Printer, TOOL};
 
+mod findings;
 mod foreign;
 mod get;
 mod kit;
@@ -36,6 +37,8 @@ mod query;
 mod refs;
 mod starlark;
 
+pub(crate) use findings::plugin_findings;
+use findings::{dropped, finding_row};
 pub(crate) use foreign::{foreign_add, foreign_list, foreign_seen};
 pub(crate) use get::{GET_HELP, get};
 pub(crate) use log::{LOG_HELP, log};
@@ -90,7 +93,8 @@ pub(crate) const LEAVES: &[Leaf] = &[
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),
     starlark::COPY.effects(ADDS),
     starlark::CHECK.effects(READS),
-    starlark::RUN.effects(CHANGES),
+    starlark::RUN.effects(CHANGES.runs_program()),
+    findings::LEAF.effects(ADDS.idempotent().runs_program()),
     plugins::CALL.effects(CHANGES.runs_program()),
     Leaf::new(&["query"]).document(query::QUERY).effects(READS),
     (Leaf::new(&["search"]).document(crate::run::SEARCH)).effects(READS),
@@ -261,13 +265,8 @@ pub(crate) fn check(
     }
     let summary = Said::new(value, text);
     let listing = listing.summary(summary);
-    let dropped = (report.dropped.iter()).map(|(plugin, dropped)| {
-        Note::Always(format!(
-            "note: the {plugin} plugin's check returned {dropped} more findings after the first {MAX_FINDINGS}, and board check does not list them"
-        ))
-    });
     let mut notes = notes(report.memory, hints);
-    notes.extend(dropped);
+    notes.extend(dropped(report, "board check"));
     notes.extend(report.warnings.iter().map(|text| Note::warning(text)));
     printer.noted(CHECK, listing, notes)
 }
@@ -322,29 +321,6 @@ fn checked_row(entry: &Checked, shown: bool, hints: &mut Vec<String>) -> Flagged
         hints.push(format!("hint: {path}: {hint}"));
         object.insert("hint".to_owned(), json!(hint));
     }
-    Flagged(Whole::lined(value, line))
-}
-
-/// A plugin finding's row, as `finding <code> <path> <says>`, its hint
-/// added to `hints` when it is `shown`. What a plugin wrote is escaped, so
-/// it cannot hide or reorder what the line says.
-fn finding_row(finding: &Finding, shown: bool, hints: &mut Vec<String>) -> Flagged {
-    if !shown {
-        return Flagged(Whole::new(json!({"code": finding.code})));
-    }
-    let (code, path) = (escaped(&finding.code), escaped(&finding.path));
-    let line = format!("finding {code} {path} {}", escaped(&finding.says));
-    if let Some(hint) = &finding.hint {
-        hints.push(format!("hint: {path}: {}", escaped(hint)));
-    }
-    let value = json!({
-        "kind": "finding",
-        "plugin": finding.plugin,
-        "code": finding.code,
-        "path": finding.path,
-        "says": finding.says,
-        "hint": finding.hint,
-    });
     Flagged(Whole::lined(value, line))
 }
 

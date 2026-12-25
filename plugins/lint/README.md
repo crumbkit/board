@@ -29,10 +29,10 @@ A lint is any capability that takes an object and returns
 
 A plugin contributes a lint by shipping such a capability and saying in its
 skill which record to write. A lint must write nothing: lint.run calls a
-capability only when `board plugin find` lists it with `readOnlyHint` true,
-and never calls lint.run itself. It reads those hints through a second
-declared program, `board plugin find --json --all --fields
-plugin,capability,annotations`, once per run. Lints run through
+capability only when `board commands list` gives its effects as read-only,
+which a capability that runs a program never is, and never calls lint.run
+itself. It reads those effects through a second declared program, `board
+commands list call --json --all --fields path,effects`, once per run. Lints run through
 `board.records` and `board.call`, so the host needs nothing new.
 
 ## Capabilities
@@ -82,8 +82,8 @@ in them are not looked at. It reads the index's `entries` through the same
 | Step | What fails | Result |
 | --- | --- | --- |
 | read | a record under `/lints/` is not a whole `lint/lint/v1` | its entry's failure is `lint::lint::invalid`; the other lints run |
-| read | a record's `call` is lint.run, a capability `board plugin find` does not list, or one without `readOnlyHint` true | its entry's failure is `lint::lint::invalid`, and the capability is not called |
-| read | `board plugin find` fails or does not start | lint.run refuses with `lint::query::failed`, before any lint runs |
+| read | a record's `call` is lint.run, a capability of no enabled plugin, or one whose effects `board commands list` does not give as read-only | its entry's failure is `lint::lint::invalid`, and the capability is not called |
+| read | `board commands list` fails or does not start | lint.run refuses with `lint::query::failed`, before any lint runs |
 | call | the capability is not enabled, or refuses | its entry carries the refusal's code and message; the run goes on |
 | call | a lint returns no `findings` list of `{path, says}` | its entry's failure is `lint::run::bad_findings` |
 | program | `board query` refuses lint.handoffs' or lint.root-files' SQL, or does not start | the lint refuses with `lint::query::failed` and the query's failure; lint.run reports it in that lint's entry |

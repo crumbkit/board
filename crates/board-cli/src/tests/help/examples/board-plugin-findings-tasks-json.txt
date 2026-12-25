@@ -1,0 +1,1 @@
+{"schema":"board/plugin-findings-report/v1","data":[],"total":0,"truncated":false,"summary":{"findings":0,"plugins_failed":0}}

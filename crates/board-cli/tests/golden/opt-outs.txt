@@ -1,4 +1,4 @@
-board has 29 opt-outs from the conventions and sets 9 budgets.
+board has 30 opt-outs from the conventions and sets 9 budgets.
 
 effects/yes: board put
   Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
@@ -71,6 +71,10 @@ documents/rows-whole: board plugin list
   Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
 
 documents/rows-whole: board plugin find
+  Reason: an agent that asks for --json gets every field without needing a second flag
+  Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
+
+documents/rows-whole: board plugin findings
   Reason: an agent that asks for --json gets every field without needing a second flag
   Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
 
@@ -165,7 +169,7 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 36 declarations.
+board has 38 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
@@ -254,6 +258,12 @@ document-name: board plugin check
 
 document-name: board plugin run
   Declares: The command prints board/plugin-run-report/v2, where its path gives the name plugin-run.
+
+document-name: board plugin findings
+  Declares: The command prints board/plugin-findings-report/v1, where its path gives the name plugin-findings.
+
+text-line: board plugin findings
+  Declares: The text prints each row as the line <ENTRY> in place of a table row.
 
 document-name: board call
   Declares: The command prints board/call-report/v2, where its path gives the name call.

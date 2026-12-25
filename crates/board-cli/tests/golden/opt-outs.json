@@ -167,6 +167,15 @@
     },
     {
       "rule": "documents/rows-whole",
+      "applies_to": "board plugin findings",
+      "reason": "an agent that asks for --json gets every field without needing a second flag",
+      "costs": [
+        "--json prints every field of each row, so the document costs more tokens than the compact columns."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "documents/rows-whole",
       "applies_to": "board foreign list",
       "reason": "an agent that asks for --json gets every field without needing a second flag",
       "costs": [
@@ -539,6 +548,16 @@
       "declaration": "document-name",
       "applies_to": "board plugin run",
       "declares": "The command prints board/plugin-run-report/v2, where its path gives the name plugin-run."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board plugin findings",
+      "declares": "The command prints board/plugin-findings-report/v1, where its path gives the name plugin-findings."
+    },
+    {
+      "declaration": "text-line",
+      "applies_to": "board plugin findings",
+      "declares": "The text prints each row as the line <ENTRY> in place of a table row."
     },
     {
       "declaration": "document-name",

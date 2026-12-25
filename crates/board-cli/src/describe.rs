@@ -105,7 +105,7 @@ pub(crate) fn grafted(
     };
     board.build_in(context.built_in.0);
     let listing = std::time::Instant::now();
-    let (grafted, notes) = graft::enabled(&board, context.plugins.as_deref());
+    let (grafted, notes) = graft::enabled(&board, context.built_in, context.plugins.as_deref());
     traced.trace.add("plugin.list", listing);
     traced.trace.count("capabilities", grafted.len());
     let tool = graft::tool(&grafted);

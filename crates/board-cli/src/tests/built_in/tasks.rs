@@ -576,14 +576,15 @@ impl StaleProbe {
         }
     }
 
-    /// Runs `board --json check` in the board with the probe plugin installed.
+    /// Runs `board --json plugin findings`, which runs the installed probe's
+    /// check, in the board.
     fn check(&self) -> Output {
         let (output, _) = ran_in(
             self.board.board.workdir(),
             Some(&self.data),
             Some(self.board.cache.path()),
             self.board.environment(&[]),
-            &["--json", "check"],
+            &["--json", "plugin", "findings"],
             b"",
         );
         output
@@ -871,7 +872,7 @@ fn a_tasks_call_two_plugin_calls_deep_in_board_check_refuses_a_stale_schema_and_
     let relayed = Relayed::new();
     let board = &relayed.board;
     let (commit, status, held) = (board.head(), board.status(), board.read(STALE_COPY));
-    let checked = relayed.run(None, &["--json", "check"]);
+    let checked = relayed.run(None, &["--json", "plugin", "findings"]);
     let report = json(&checked);
     assert_eq!(board.head(), commit, "board check made no commit: {report}");
     assert_eq!(board.status(), status, "{report}");

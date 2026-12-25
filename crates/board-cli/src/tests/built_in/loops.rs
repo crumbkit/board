@@ -1004,6 +1004,19 @@ fn a_board_call_that_an_installed_plugin_makes_runs_the_built_in_code_in_a_check
     let (code, report) = checked_with(&board, &data);
     assert_eq!(code, 1, "{report}");
     assert_eq!(report["summary"]["plugins_failed"], 0, "{report}");
+    assert!(
+        !seen.exists(),
+        "board check starts no installed plugin's check"
+    );
+    let (output, _) = ran_in(
+        board.board.workdir(),
+        Some(&data),
+        Some(board.cache.path()),
+        board.environment(&[]),
+        &["--json", "plugin", "findings"],
+        b"",
+    );
+    assert_eq!(output.code, 0, "{}", text(&output.stdout));
     let built_in = |called: &Value| {
         let listed = called["data"]["output"]["findings"].as_array().unwrap();
         assert_eq!(listed.len(), 2, "{called}");

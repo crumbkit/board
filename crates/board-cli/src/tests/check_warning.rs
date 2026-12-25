@@ -1,7 +1,9 @@
 //! What `board check` prints on stderr when the board lacks an installed
 //! plugin's schema or holds a different copy: one warning for each schema,
 //! in text and with `--json`, which changes neither the report nor the exit
-//! code.
+//! code. And that `board check` starts no installed plugin's check, which
+//! `board plugin findings` runs: it shows the findings that run kept, or
+//! warns that it did not run the check.
 
 use board_scenario::{Item, Scenario};
 use serde_json::json;
@@ -126,16 +128,44 @@ impl Fixture {
     }
 }
 
-/// `output`'s stderr without the note that text prints for an empty report.
+/// The start of the warning that `board check` did not run a check.
+const NOT_RUN: &str = "warning: board::check::plugin_not_run: ";
+
+/// `output`'s stderr without the note that text prints for an empty report
+/// and the warnings that `board check` did not run an installed check, which
+/// the tests of `board plugin findings` below read.
 fn beside(output: &Output) -> String {
-    text(&output.stderr).replace("note: no entry is degraded\n", "")
+    let stderr = text(&output.stderr)
+        .replace("note: no entry is degraded\n", "")
+        .replace("note: no installed check reports a finding\n", "")
+        .replace(
+            "note: 1 of the findings reports a problem, so the command exits with 1.\n",
+            "",
+        );
+    (stderr.lines())
+        .filter(|line| !line.starts_with(NOT_RUN))
+        .flat_map(|line| [line, "\n"])
+        .collect()
 }
 
-/// The lines of `output`'s stderr that are warnings.
+/// The lines of `output`'s stderr that are warnings, but for those that
+/// `board check` did not run an installed check.
 fn warnings(output: &Output) -> String {
     (text(&output.stderr).lines())
-        .filter(|line| line.starts_with("warning: "))
+        .filter(|line| line.starts_with("warning: ") && !line.starts_with(NOT_RUN))
         .flat_map(|line| [line, "\n"])
+        .collect()
+}
+
+/// The warnings of `output` that `board check` did not run an installed
+/// check, each cut to the plugin it names.
+fn not_run(output: &Output) -> Vec<String> {
+    (text(&output.stderr).lines())
+        .filter_map(|line| line.strip_prefix(NOT_RUN))
+        .map(|line| {
+            let named = line.split(" plugin, ").next().unwrap_or(line);
+            named.rsplit(' ').next().unwrap_or(named).to_owned()
+        })
         .collect()
 }
 
@@ -188,7 +218,7 @@ fn two_plugins_schemas_are_each_warned_about_beside_a_finding_which_alone_sets_t
     let finding = json!([{"path": "/a", "code": "probe::note::late", "says": "late"}]);
     fixture.install("probe", &finding);
     fixture.note("probe", "a");
-    let output = fixture.run(&["check"]);
+    let output = fixture.run(&["plugin", "findings"]);
     assert_eq!(warnings(&output), both);
     assert_eq!(output.code, 1, "{}", text(&output.stdout));
     assert!(text(&output.stdout).contains("finding probe::note::late /a late\n"));
@@ -212,6 +242,8 @@ fn json_prints_the_warning_on_stderr_and_the_same_document() {
 fn a_check_on_kept_findings_calls_nothing_and_still_warns() {
     let fixture = Fixture::new(&["probe"]);
     fixture.holds("probe", DIFFERENT).note("probe", "a");
+    let ran = fixture.run(&["plugin", "findings"]);
+    assert_eq!((beside(&ran), ran.code), (differs("probe"), 0));
     for _ in 0..2 {
         let output = fixture.run(&["check"]);
         assert_eq!(beside(&output), differs("probe"));
@@ -243,7 +275,7 @@ fn a_code_the_board_refuses_is_a_failed_item_without_a_warning_and_the_other_cod
         &["journal", "probe"],
         &json!([{"code": "board::plugin::schema_differs"}]),
     );
-    let output = fixture.run(&["check"]);
+    let output = fixture.run(&["plugin", "findings"]);
     assert_eq!(warnings(&output), missing("journal"));
     assert_eq!(output.code, 1);
     let stdout = text(&output.stdout);
@@ -305,4 +337,90 @@ fn no_text_a_manifest_or_a_schema_holds_reaches_the_terminal_through_the_warning
         assert!(!printed.contains("\nhelp: run this"), "{printed}");
         assert!(!printed.contains("\ncode: board::forged"), "{printed}");
     }
+}
+
+/// A finding of `<plugin>`'s check at `/a`.
+fn late(plugin: &str) -> serde_json::Value {
+    json!([{"path": "/a", "code": format!("{plugin}::note::late"), "says": "late"}])
+}
+
+#[test]
+fn board_check_starts_no_installed_plugin_program_and_prints_each_check_it_skips() {
+    let fixture = Fixture::new(&["journal", "probe"]);
+    fixture.holds("journal", SHIPPED).holds("probe", SHIPPED);
+    fixture.install("probe", &late("probe"));
+    fixture.note("probe", "a");
+    for arguments in [&["check"][..], &["--json", "check"], &["check", "/a"]] {
+        let output = fixture.run(arguments);
+        assert_eq!(output.code, 0, "{arguments:?}: {}", text(&output.stdout));
+        assert_eq!(not_run(&output), ["journal", "probe"], "{arguments:?}");
+        assert_eq!(beside(&output), "", "{arguments:?}");
+        assert!(!text(&output.stdout).contains("probe::note::late"));
+    }
+    let stderr = text(&fixture.run(&["check"]).stderr);
+    assert!(stderr.contains("run `board plugin findings`"), "{stderr}");
+    assert_eq!((fixture.calls("journal"), fixture.calls("probe")), (0, 0));
+}
+
+#[test]
+fn board_plugin_findings_declares_that_it_runs_a_program_and_runs_each_installed_check() {
+    let fixture = Fixture::new(&["journal", "probe"]);
+    fixture.holds("journal", SHIPPED).holds("probe", SHIPPED);
+    let listed = fixture.run(&["--json", "commands", "list", "plugin", "--all", "--full"]);
+    let rows = document(&listed)["data"].as_array().unwrap().clone();
+    let effects = |path: &str| {
+        let row = rows.iter().find(|row| row["path"] == path).unwrap();
+        let effects = &row["effects"];
+        ["read_only", "destructive", "idempotent", "runs_program"]
+            .map(|name| effects[name].as_bool().unwrap())
+    };
+    assert_eq!(effects("board plugin findings"), [false, false, true, true]);
+    assert!(!effects("board plugin list")[3]);
+    fixture.install("probe", &late("probe"));
+    (fixture.board).write("broken.json", Item::File("{"));
+    let output = fixture.run(&["plugin", "findings"]);
+    assert_eq!(output.code, 1, "{}", text(&output.stderr));
+    assert_eq!(beside(&output), "");
+    assert_eq!(not_run(&output), Vec::<String>::new());
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.contains("finding probe::note::late /a late\n"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("broken"), "it lists no entry: {stdout}");
+    assert_eq!((fixture.calls("journal"), fixture.calls("probe")), (1, 1));
+    let json = fixture.run(&["--json", "plugin", "findings"]);
+    assert_eq!(json.code, 1);
+    assert_eq!(document(&json)["schema"], "board/plugin-findings-report/v1");
+    // A board whose installed checks find nothing exits 0. A new note makes
+    // the kept findings stale, since the program alone changed.
+    fixture.install("probe", &json!([]));
+    fixture.note("probe", "c");
+    assert_eq!(fixture.run(&["plugin", "findings"]).code, 0);
+}
+
+#[test]
+fn board_check_shows_the_kept_findings_of_an_installed_check_without_running_it() {
+    let fixture = Fixture::new(&["probe"]);
+    fixture.holds("probe", SHIPPED).note("probe", "a");
+    fixture.install("probe", &late("probe"));
+    assert_eq!(fixture.run(&["plugin", "findings"]).code, 1);
+    assert_eq!(fixture.calls("probe"), 1);
+    let output = fixture.run(&["check"]);
+    assert_eq!(output.code, 1, "a kept finding fails the check");
+    assert_eq!(not_run(&output), Vec::<String>::new());
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.contains("finding probe::note::late /a late\n"),
+        "{stdout}"
+    );
+    assert_eq!(fixture.calls("probe"), 1);
+    // A changed record of a type the check reads makes the kept findings stale.
+    fixture.note("probe", "b");
+    let output = fixture.run(&["check"]);
+    assert_eq!(
+        (output.code, not_run(&output)),
+        (0, vec!["probe".to_owned()])
+    );
+    assert_eq!(fixture.calls("probe"), 1);
 }

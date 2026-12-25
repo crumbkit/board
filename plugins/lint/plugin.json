@@ -8,7 +8,7 @@
   "capabilities": [
     {
       "name": "run",
-      "description": "Call each lint a record under /lints/ names, or only the one `lint` names, and list each with its findings, or with why it could not run. A record whose capability Board does not list as read-only, or that names lint.run, is reported as invalid and not called, so nothing is written. Failed lints come first, then lints with findings, then clean ones. Nothing is refused because of a finding.",
+      "description": "Call each lint a record under /lints/ names, or only the one `lint` names, and list each with its findings, or with why it could not run. A record whose capability Board does not list as read-only, such as one that runs a program, or that names lint.run, is reported as invalid and not called, so nothing is written. Failed lints come first, then lints with findings, then clean ones. Nothing is refused because of a finding.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -174,7 +174,7 @@
   "programs": {
     "capabilities": {
       "program": "board",
-      "args": ["plugin", "find", "--json", "--all", "--fields", "plugin,capability,annotations"]
+      "args": ["commands", "list", "call", "--json", "--all", "--fields", "path,effects"]
     },
     "query": {
       "program": "board",

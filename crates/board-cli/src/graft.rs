@@ -20,10 +20,12 @@ use crate::render::{CALL_REPORT, TOOL};
 use crate::run::{Cli, Prefix};
 use crate::stdin::Input;
 
+mod effects;
 mod page;
 mod short;
 mod stdin;
 
+use effects::{Runs, effects};
 pub(crate) use page::one_example;
 pub(crate) use short::short_only;
 use short::{Short, short};
@@ -277,13 +279,17 @@ fn found(
     // A former name reaches the renamed plugin, as `call` does.
     let answers =
         |manifest: &Manifest| manifest.name == plugin || manifest.former_names.contains(&plugin);
-    let manifest = (built_in.0.iter().map(|built| built.manifest()))
-        .find(answers)
-        .or_else(|| {
-            (board_plugin::installed(plugins?).ok()?.into_iter())
-                .filter_map(|entry| entry.manifest.ok())
-                .find(answers)
-        });
+    let built = (built_in.0.iter().map(|built| built.manifest())).find(answers);
+    let runs = if built.is_some() {
+        Runs::BuiltIn
+    } else {
+        Runs::Program
+    };
+    let manifest = built.or_else(|| {
+        (board_plugin::installed(plugins?).ok()?.into_iter())
+            .filter_map(|entry| entry.manifest.ok())
+            .find(answers)
+    });
     let offered = (manifest.iter().flat_map(|manifest| &manifest.capabilities))
         .find(|offered| offered.name == capability);
     // Board refuses a target nobody offers, whatever its input.
@@ -295,7 +301,7 @@ fn found(
             short: None,
         },
         |offered| {
-            let mut grafted = graft(name, offered);
+            let mut grafted = graft(name, offered, runs);
             if short && let Some((_, flags, ..)) = &grafted.offered {
                 grafted.short = Some(self::short(name, offered, flags));
             }
@@ -304,10 +310,15 @@ fn found(
     ))
 }
 
-/// Every capability of each plugin that `board` enables, built in or
+/// Every capability of each plugin that `board` enables, in `built_in` or
 /// installed in `plugins`, and a note for each enabled plugin whose
 /// capabilities cannot be read.
-pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, Vec<String>) {
+pub(crate) fn enabled(
+    board: &Board,
+    built_in: BuiltIn,
+    plugins: Option<&Path>,
+) -> (Vec<Grafted>, Vec<String>) {
+    let built_in = effects::names(built_in);
     let mut notes = Vec::new();
     let listed = board.plugin_list(plugins).or_else(|error| {
         notes.push(format!(
@@ -320,10 +331,12 @@ pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, V
     for entry in listed.map_or_default(|listed| listed.plugins) {
         match &entry.state {
             _ if !entry.enabled => {}
-            PluginState::Installed(manifest) => grafted.extend(
-                (manifest.capabilities.iter())
-                    .map(|offered| graft(&format!("{}.{}", entry.name, offered.name), offered)),
-            ),
+            PluginState::Installed(manifest) => {
+                let runs = Runs::of(&entry.name, &built_in);
+                grafted.extend((manifest.capabilities.iter()).map(|offered| {
+                    graft(&format!("{}.{}", entry.name, offered.name), offered, runs)
+                }));
+            }
             PluginState::BadManifest(error) => notes.push(format!(
                 "{}: plugin {} is skipped: {error}",
                 error.code(),
@@ -342,8 +355,9 @@ pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, V
     (grafted, notes)
 }
 
-/// The graft of `offered`, the capability that `call` names `name`.
-fn graft(name: &str, offered: &Capability) -> Grafted {
+/// The graft of `offered`, the capability that `call` names `name`, whose
+/// plugin `runs` inside Board or as a program.
+fn graft(name: &str, offered: &Capability, runs: Runs) -> Grafted {
     let flags = flags(offered);
     let document = offered.input.document();
     let properties = document.get("properties").and_then(Value::as_object);
@@ -363,22 +377,7 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
         [] => NO_STDIN.to_owned(),
         rest => format!("{STDIN}\n\n{}", stdin::listed(rest, properties)),
     };
-    // MCP's hints, with MCP's defaults: a capability that declares none
-    // is destructive and open-world, as the `call` leaf is too.
-    let hints = offered.annotations.clone().unwrap_or_default();
-    let effects = match (hints.read_only_hint, hints.destructive_hint) {
-        (Some(true), _) => Effects::read_only(),
-        (_, Some(false)) => Effects::additive(),
-        _ => Effects::destructive(),
-    };
-    let effects = match hints.idempotent_hint {
-        Some(true) => effects.idempotent(),
-        _ => effects,
-    };
-    let effects = match hints.open_world_hint {
-        Some(false) => effects,
-        _ => effects.open_world(),
-    };
+    let effects = effects(offered, runs);
     Grafted {
         name: name.to_owned(),
         offered: Some((offered.description.clone(), flags, help, effects)),

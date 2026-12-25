@@ -32,6 +32,7 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("plugin list", &[], &[]),
     ("plugin find", &[], &[]),
     ("plugin enable", &[], &["tasks"]),
+    ("plugin findings", &[], &[]),
     ("plugin copy", &["--name", "tasks"], &[]),
     ("plugin check", &["--name", "count"], &[]),
     (
@@ -74,6 +75,7 @@ const WHOLE: &[&str] = &[
     "plugin list",
     "plugin find",
     "plugin enable",
+    "plugin findings",
     "plugin copy",
     "plugin check",
     "plugin run",
@@ -224,6 +226,7 @@ fn commands_list_of_a_path_lists_that_branch_and_a_path_that_names_nothing_is_re
             "board plugin list",
             "board plugin find",
             "board plugin enable",
+            "board plugin findings",
             "board plugin copy",
             "board plugin check",
             "board plugin run"
@@ -638,6 +641,63 @@ fn commands_list_in_a_board_enabling_a_built_in_plugin_lists_a_call_row_for_each
     assert!(flag(available, "--context")["help"].is_string());
 }
 
+/// `rows`' effects at `path`: `read_only`, `destructive`, `idempotent`,
+/// `open_world` and `runs_program`.
+fn effects_at(rows: &[Value], path: &str) -> [bool; 5] {
+    let effects = &row(rows, path)["effects"];
+    let names = [
+        "read_only",
+        "destructive",
+        "idempotent",
+        "open_world",
+        "runs_program",
+    ];
+    names.map(|name| effects[name].as_bool().unwrap())
+}
+
+#[test]
+fn a_process_plugin_capability_row_declares_that_it_runs_a_program_even_when_its_manifest_says_read_only()
+ {
+    let (board, data) = enabling(r#""chores""#);
+    let (rows, _, stderr) = capability_rows(&board, &data);
+    assert_eq!(stderr, "");
+    // chores.list's manifest sets readOnlyHint true and nothing else.
+    assert_eq!(
+        effects_at(&rows, "board call chores.list"),
+        [false, false, false, true, true]
+    );
+    assert!(effects_at(&rows, "board call chores.add")[4]);
+}
+
+#[test]
+fn a_built_in_plugin_capability_row_stays_read_only() {
+    let (board, data) = enabling(r#""tasks""#);
+    // An installed plugin of a built-in plugin's name runs nothing: the
+    // built-in plugin shadows it.
+    let shadow = super::plugins::TASKS.replace(r#""due""#, r#""available""#);
+    data.write("plugins/tasks/plugin.json", Item::File(&shadow));
+    let (rows, ..) = capability_rows(&board, &data);
+    assert_eq!(
+        effects_at(&rows, "board call tasks.available"),
+        [true, false, true, false, false]
+    );
+    assert!(!effects_at(&rows, "board call tasks.add")[4]);
+}
+
+#[test]
+fn board_plugin_run_declares_that_it_runs_a_program() {
+    let board = Scenario::new();
+    let arguments = ["commands", "list", "plugin", "--json", "--full", "--all"];
+    let (output, _) = super::built_in::built_in(board.workdir(), None, &arguments);
+    assert_eq!(output.code, 0, "{}", text(&output.stderr));
+    let rows = json(&output)["data"].as_array().unwrap().clone();
+    assert_eq!(
+        effects_at(&rows, "board plugin run"),
+        [false, true, false, true, true]
+    );
+    assert!(!effects_at(&rows, "board plugin check")[4]);
+}
+
 #[test]
 fn commands_list_lists_an_installed_plugins_capabilities_with_the_effects_their_hints_declare() {
     let (board, data) = enabling(r#""chores", "hintless", "tasks""#);
@@ -653,11 +713,13 @@ fn commands_list_lists_an_installed_plugins_capabilities_with_the_effects_their_
         let names = ["read_only", "destructive", "idempotent", "open_world"];
         names.map(|name| effects[name].as_bool().unwrap())
     };
+    // An installed plugin's capability runs a program, so it is open-world
+    // and never read-only.
+    assert_eq!(effects("board call chores.add"), [false, false, true, true]);
     assert_eq!(
-        effects("board call chores.add"),
-        [false, false, true, false]
+        effects("board call chores.list"),
+        [false, false, false, true]
     );
-    assert_eq!(effects("board call chores.list"), [true, false, true, true]);
     assert_eq!(
         effects("board call tasks.add"),
         [false, false, false, false]

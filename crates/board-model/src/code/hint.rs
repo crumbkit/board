@@ -177,7 +177,8 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         | Code::PluginAmbiguous
         | Code::PluginDuplicate
         | Code::PluginNoCapability
-        | Code::PluginBadInput => plugin(code, fields)?,
+        | Code::PluginBadInput
+        | Code::CheckPluginNotRun => plugin(code, fields)?,
         Code::QueryInvalid => query(fields.known.as_ref()?),
         _ => return at_offset(code, fields),
     })
@@ -599,9 +600,8 @@ fn generic(code: Code) -> &'static str {
         Code::PluginNotStarted => {
             "check that the program the plugin's `run` names exists and can be executed; a name without a `/` is looked up on `PATH`"
         }
-        Code::PluginTimeout => {
-            "the plugin ran past its time limit, 30 seconds unless its capability's `timeout` in plugin.json sets another; narrow its input or report it to the plugin's author"
-        }
+        Code::PluginTimeout | Code::PluginTooLarge | Code::PluginTooDeep => plugin::limit(code),
+        Code::CheckPluginNotRun => plugin::not_run(),
         Code::PluginCodeInvalid
         | Code::PluginCodeMissing
         | Code::PluginCodeExists
@@ -621,17 +621,11 @@ fn generic(code: Code) -> &'static str {
         | Code::PluginProgramFailed
         | Code::PluginProgramTimeout
         | Code::PluginNeedsMissing => starlark::starlark(code),
-        Code::PluginTooLarge => {
-            "the plugin wrote more than 16 MiB; narrow its input or report it to the plugin's author"
-        }
         Code::AttachmentMissing => {
             "nothing is at the location the attachment names; put the file again with `board put <path> --file`, which uploads it under its digest and rewrites the record, or restore the store"
         }
         Code::AttachmentMismatch => {
             "the bytes at the location the attachment names do not hash to its digest; put the file again with `board put <path> --file`, which uploads it under its digest and rewrites the record"
-        }
-        Code::PluginTooDeep => {
-            "plugins called each other too deeply; look for a plugin that calls itself"
         }
         Code::SettingsFromPlugin => {
             "only the owner, outside a plugin, writes `.board/` in any board, apart from a new schema in a `put --batch` line, links and mounts in any board, and runs init and plugin enable; ask the owner"

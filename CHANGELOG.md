@@ -9,6 +9,10 @@
 - A `plans/asked-elsewhere/v1` record can list mounts whose own lead asks
   the owner elsewhere. `plans open` and `plans waiting` then leave out
   those mounts' questions and count them in `elsewhere`.
+- `board check` runs only the checks built into Board. For each installed
+  plugin check, it lists the findings that `board plugin findings` kept, or
+  names the check when none are current. `board commands list` says that
+  `board plugin run` and each installed plugin's capabilities run a program.
 
 ## 0.4.3 (2026-12-25)
 

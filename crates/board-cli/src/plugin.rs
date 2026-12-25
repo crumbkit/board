@@ -1,5 +1,5 @@
-//! `board plugin list`, `find` and `enable`, and `copy`, `check` and `run`
-//! for a plugin's starlark code.
+//! `board plugin list`, `find`, `enable` and `findings`, and `copy`, `check`
+//! and `run` for a plugin's starlark code.
 
 use std::ffi::OsString;
 
@@ -12,7 +12,18 @@ use serde_json::Value;
 use crate::config::Context;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::run::{Page, plain};
+use crate::run::{Given, Page, Prefix, plain};
+
+/// The examples of `board plugin --help`.
+pub(crate) const HELP: &str = "\
+Examples:
+  board plugin list
+  board plugin find --capability available
+  board plugin enable tasks
+  board plugin findings
+  board plugin copy --name plans
+  board plugin check --name count
+  board plugin run --name count --capability count";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum PluginCommand {
@@ -51,6 +62,21 @@ Examples:
     Enable {
         /// The installed plugin's name, as `board plugin list` shows it.
         name: PluginName,
+    },
+    /// Run the check of each enabled installed plugin, keep its findings for board check, and exit 1 on a finding.
+    #[command(after_help = "\
+An installed plugin's check is a program, which board check does not run.
+board check shows the findings kept here until the board or the plugin
+changes.
+
+Examples:
+  board plugin findings
+  board plugin findings /tasks --json")]
+    Findings {
+        /// List only the findings at or beneath this logical path, such as /tasks; a check of one path keeps nothing.
+        path: Option<Given>,
+        #[command(flatten)]
+        page: Page,
     },
     /// Copy a built-in plugin's starlark code into the board to customise it.
     #[command(after_help = "\
@@ -142,14 +168,39 @@ fn warned(mut output: Output, warnings: &[String]) -> Output {
     output
 }
 
-/// `board plugin <command>`.
+/// `board plugin findings`: the check of each enabled installed plugin,
+/// with the known boards, as `board check` gives a built-in one.
+fn findings(
+    board: &Board,
+    (context, prefix): (&Context, Option<&Prefix>),
+    printer: Printer,
+    (path, page): (Option<Given>, &Page),
+) -> Output {
+    let path = path.map(|path| crate::run::read(prefix, &path, "plugin findings"));
+    let path = match path.transpose() {
+        Ok(path) => path,
+        Err(refusal) => return render::refused(printer, *refusal),
+    };
+    let known = context.known().unwrap_or_default();
+    let plugins = crate::stdin::plugin_context(context, &known);
+    match board.check_installed(path.as_ref(), &plugins) {
+        Ok(report) => render::plugin_findings(printer, &report, page),
+        Err(error) => render::refused(printer, error.refusal()),
+    }
+}
+
+/// `board plugin <command>`, with relative paths read from `prefix`.
 pub(crate) fn plugin(
     command: PluginCommand,
     board: &Board,
     context: &Context,
     printer: Printer,
+    prefix: Option<&Prefix>,
 ) -> Output {
     match command {
+        PluginCommand::Findings { path, page } => {
+            findings(board, (context, prefix), printer, (path, &page))
+        }
         PluginCommand::Enable { name } => {
             let commands = crate::alias::commands();
             let commands: Vec<&str> = commands.iter().map(String::as_str).collect();

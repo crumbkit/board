@@ -286,7 +286,8 @@ pub struct CheckReport {
     /// One warning for each schema that an enabled installed plugin with a
     /// check ships and the board lacks or holds a different copy of, and one
     /// for each enabled built-in plugin with a check whose code the board
-    /// holds its own copy of.
+    /// holds its own copy of. `check` also warns for each enabled installed
+    /// plugin with a check that it did not run and has no current findings of.
     pub warnings: Vec<String>,
 }
 
@@ -372,8 +373,9 @@ impl CheckError {
     }
 }
 
+mod findings;
 mod plugins;
-pub use plugins::{Finding, MAX_FINDINGS};
+pub use findings::{Finding, MAX_FINDINGS};
 
 #[cfg(test)]
 mod tests;
