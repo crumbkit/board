@@ -89,7 +89,10 @@ fn a_context_inside_a_listed_mount_lists_that_mounts_questions() {
             json!(0)
         )
     );
-    for (context, question) in [("/repos/lib/questions", MOUNTED), ("/repos/lib/repos/inner", NESTED)] {
+    for (context, question) in [
+        ("/repos/lib/questions", MOUNTED),
+        ("/repos/lib/repos/inner", NESTED),
+    ] {
         assert_eq!(
             counts(&board, &["--context", context]),
             (vec![question.to_owned()], json!(0), json!(1), json!(0)),
@@ -100,7 +103,8 @@ fn a_context_inside_a_listed_mount_lists_that_mounts_questions() {
 
 #[test]
 fn a_record_stored_in_a_mounted_board_leaves_nothing_out_of_this_boards_count() {
-    let (board, _mounted) = three_boards(&[("plans/asked-elsewhere.json", listing("/repos/inner"))]);
+    let (board, _mounted) =
+        three_boards(&[("plans/asked-elsewhere.json", listing("/repos/inner"))]);
     assert_eq!(
         counts(&board, &[]),
         (
@@ -127,7 +131,8 @@ fn a_record_that_board_faults_leaves_nothing_out() {
         )
         .write(
             "plans/paths.json",
-            &json!({"$type": kind, "mounts": [{"path": "/repos/lib"}], "why": "Moved."}).to_string(),
+            &json!({"$type": kind, "mounts": [{"path": "/repos/lib"}], "why": "Moved."})
+                .to_string(),
         )
         .write(
             "plans/root.json",
