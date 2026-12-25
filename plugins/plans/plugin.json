@@ -226,7 +226,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Open questions in digest order: grouped by project, a project holding a critical question first, and within a project the critical questions first, each oldest first.\n\n`total` counts every readable open question of the context and `truncated` says whether the limit left some out. `unreadable` is how many open questions were left out because Board marks them degraded or this plugin cannot read them. `elsewhere` is how many were left out because a `plans/asked-elsewhere/v1` record of this board lists the mount that holds them.",
+        "description": "Open questions in digest order: grouped by project, a project holding a critical question first, and within a project the critical questions first, each oldest first.\n\n`total` counts every readable open question of the context and `truncated` says whether the limit left some out. `unreadable` is how many open questions were left out because Board marks them degraded or this plugin cannot read them. `elsewhere` is how many were left out because a `plans/asked-elsewhere/v1` record of this board lists the mount that holds them. With `--by`, `total` and `elsewhere` count only the questions that session asks.",
         "properties": {
           "questions": {
             "items": {
