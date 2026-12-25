@@ -132,8 +132,6 @@ pub enum BadOutput {
     Exit { exit: i32, written: &'static str },
     #[error("its output {source}")]
     Output { source: board_validate::RecordError },
-    #[error("it names blob {blob:?}, which it was not sent")]
-    Unsent { blob: String },
 }
 
 #[cfg(test)]
