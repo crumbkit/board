@@ -125,7 +125,7 @@ fn leaves() -> Vec<String> {
 
 /// The rows `board commands list --json --full --all --no-input` prints
 /// outside any board.
-fn commands() -> Vec<Value> {
+pub(super) fn commands() -> Vec<Value> {
     let outside = Scenario::new();
     let output = board_in(
         outside.workdir(),
@@ -623,6 +623,7 @@ fn commands_list_in_a_board_enabling_a_built_in_plugin_lists_a_call_row_for_each
     assert_eq!(add["form"], "document");
     assert_eq!(add["columns"], bare["columns"]);
     assert_eq!(add["effects"]["destructive"], false);
+    assert_eq!(add["effects"]["runs_program"], false);
     let flag = |row: &Value, name: &str| -> Value {
         let arguments = row["arguments"].as_array().unwrap();
         (arguments.iter().find(|argument| argument["name"] == name))

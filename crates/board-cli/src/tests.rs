@@ -2525,6 +2525,7 @@ fn committing() -> Scenario {
 mod aliases;
 mod board_id;
 mod built_in;
+mod check_mounted;
 mod check_warning;
 mod cli;
 mod consistency;
@@ -2550,6 +2551,7 @@ mod refused;
 mod relative;
 mod removing;
 mod repo;
+mod runs_program;
 mod search;
 #[cfg(unix)]
 mod shells;
