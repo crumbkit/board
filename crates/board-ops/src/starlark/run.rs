@@ -288,8 +288,8 @@ pub(super) fn writes_refused(mut refusal: Refusal) -> Refusal {
 
 /// `refusal` as the built-in plugin `plugin` gives it: its own code as it
 /// is, and Board's as `<plugin>::board::refused` with the code in
-/// `fields.code`, as [`PluginError::board_refused`] gives a refusal of a
-/// `board` command.
+/// `fields.code`, as docs/plugins/starlark/builtins.md describes a refusal
+/// of a `board` command.
 fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
     let mut fields = refusal.fields;
     let code = match refusal.code {

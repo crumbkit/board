@@ -15,8 +15,7 @@ fn calling(input: &'static str, elsewhere: Option<Elsewhere>) -> Fixture {
     answering(
         "outer",
         Box::new(move |host| {
-            let refused =
-                |command, refusal: &Refusal| PluginError::board_refused("outer", command, refusal);
+            let refused = |command, refusal: &Refusal| board_refused("outer", command, refusal);
             let other;
             let host = match &elsewhere {
                 Some(elsewhere) => {
@@ -307,8 +306,7 @@ fn putting_elsewhere(path: &'static str) -> Fixture {
     answering(
         "outer",
         Box::new(move |host| {
-            let refused =
-                |command, refusal: &Refusal| PluginError::board_refused("outer", command, refusal);
+            let refused = |command, refusal: &Refusal| board_refused("outer", command, refusal);
             let other = (host.board(&Elsewhere::Personal))
                 .map_err(|refusal| refused("--personal", &refusal))?;
             let line = json!({"path": path, "record": {"$type": "outer/item/v1"}});

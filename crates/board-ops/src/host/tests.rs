@@ -681,11 +681,7 @@ fn querying(sql: &'static str) -> Fixture {
             Ok(report) => Ok(
                 json!({"count": report.rows.len(), "memory": report.memory.is_some(), "rows": report.rows}),
             ),
-            Err(error) => Err(PluginError::board_refused(
-                "fixture",
-                "query",
-                &error.refusal(),
-            )),
+            Err(error) => Err(board_refused("fixture", "query", &error.refusal())),
         }),
     )
 }
@@ -770,6 +766,28 @@ fn plugin_find_leaves_out_a_built_in_plugin_installed_again_and_finds_one_instal
     }
 }
 
+/// `<plugin>::board::refused`, as a process plugin's Python helper
+/// reports it. Its hint is the hint of Board's refusal. When that
+/// refusal has none, the hint says to fix what Board's code names and
+/// to run the command alone to see Board's own refusal.
+fn board_refused(plugin: &str, command: &str, refusal: &Refusal) -> PluginError {
+    let code = refusal.code.as_str();
+    let hint = (refusal.hint.clone().filter(|hint| !hint.is_empty())).unwrap_or_else(|| {
+        format!(
+            "fix what {code} names, then run `board {command}` on its own to see Board's \
+             refusal and its help"
+        )
+    });
+    let mut fields = refusal.fields.clone();
+    fields.insert("code".to_owned(), Value::from(code));
+    PluginError {
+        code: format!("{plugin}::board::refused"),
+        message: format!("`board {command}` refused with {code}: {}", refusal.message),
+        fields,
+        hint: Some(hint),
+    }
+}
+
 #[test]
 fn a_board_refused_error_carries_the_refusals_hint_and_one_without_a_hint_says_how_to_see_it() {
     let mut refusal = Refusal::new(
@@ -780,7 +798,7 @@ fn a_board_refused_error_carries_the_refusals_hint_and_one_without_a_hint_says_h
     let code = refusal.code.as_str().to_owned();
     let message = format!("`board query` refused with {code}: the path is bad");
     refusal.hint = Some("give another path".to_owned());
-    let hinted = PluginError::board_refused("fixture", "query", &refusal);
+    let hinted = board_refused("fixture", "query", &refusal);
     assert_eq!(hinted.code, "fixture::board::refused");
     assert_eq!(hinted.message, message);
     assert_eq!(hinted.hint.as_deref(), Some("give another path"));
@@ -789,7 +807,7 @@ fn a_board_refused_error_carries_the_refusals_hint_and_one_without_a_hint_says_h
     );
     for none in [None, Some(String::new())] {
         refusal.hint = none;
-        let bare = PluginError::board_refused("fixture", "query", &refusal);
+        let bare = board_refused("fixture", "query", &refusal);
         assert_eq!(bare.message, message);
         assert_eq!(bare.hint.as_deref(), Some(remedy.as_str()));
     }
@@ -951,8 +969,10 @@ fn the_callers_remote_is_its_repositorys_origin_and_none_outside_a_repository_or
     let repository = Scenario::new();
     let config = "[remote \"origin\"]\n\turl = git@github.com:acme/x.git\n";
     repository.write(".git/config", Item::Appended(config));
+    repository.write("inner/a.txt", Item::File("a"));
     let url = Origin::Url("git@github.com:acme/x.git".to_owned());
     assert_eq!(remote(Some(repository.workdir())), url);
+    assert_eq!(remote(Some(&repository.workdir().join("inner"))), url);
 }
 
 #[test]
@@ -968,55 +988,6 @@ fn a_caller_repository_without_origin_says_why_as_git_would_and_its_twin_with_on
     assert_eq!(remote(&bare), Origin::Unread(why));
     let url = Origin::Url("https://github.com/acme/x".to_owned());
     assert_eq!(remote(&originated), url);
-}
-
-#[test]
-fn a_clones_origin_is_read_at_the_clone_itself_and_a_directory_inside_another_repository_has_none()
-{
-    let repository = Scenario::new();
-    let config = "[remote \"origin\"]\n\turl = https://github.com/acme/x\n";
-    repository.write(".git/config", Item::Appended(config));
-    repository.write("inner/a.txt", Item::File("a"));
-    let origin = |directory: &std::path::Path| Caller::at(None).clone_origin(directory);
-    assert_eq!(
-        origin(repository.workdir()),
-        Origin::Url("https://github.com/acme/x".to_owned())
-    );
-    assert_eq!(origin(&repository.workdir().join("inner")), Origin::Outside);
-    assert_eq!(
-        Caller::at(Some(&repository.workdir().join("inner"))).caller_remote(),
-        Origin::Url("https://github.com/acme/x".to_owned())
-    );
-}
-
-#[test]
-fn the_caller_is_in_the_board_at_its_root_and_below_and_not_outside_it_in_a_nested_repository_or_without_a_caller()
- {
-    let scenario = board(&[("fixture", true)], &["fixture"], Holds::Same);
-    scenario.write("below/a.txt", Item::File("a"));
-    let nested = Scenario::within(&scenario);
-    let outside = tempfile::tempdir().unwrap();
-    let mut board = open(&scenario);
-    board.build_in(built(vec![answering(
-        "fixture",
-        Box::new(|host| Ok(json!({"count": i64::from(host.caller_in_board())}))),
-    )]));
-    let in_board = |caller: Option<&std::path::Path>| {
-        let plugins = Plugins {
-            environment: Environment {
-                caller: caller.map(|caller| caller.as_os_str().to_owned()),
-                ..Environment::default()
-            },
-            ..Plugins::default()
-        };
-        call_base(&board, &plugins).unwrap().output["count"].clone()
-    };
-    assert_eq!(in_board(Some(scenario.workdir())), json!(1));
-    assert_eq!(in_board(Some(&scenario.workdir().join("below"))), json!(1));
-    assert_eq!(in_board(Some(outside.path())), json!(0));
-    assert_eq!(in_board(Some(nested.workdir())), json!(0));
-    assert_eq!(in_board(None), json!(0));
-    assert!(!Caller::at(Some(scenario.workdir())).caller_in_board());
 }
 
 #[test]

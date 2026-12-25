@@ -5,7 +5,7 @@ load("dates.star", "defers", "start")
 load("repos.star", "TASKS", "logical", "pointers")
 
 # The codes of a record that Board reads whole although one of its
-# references is broken, as board_plugin::shape::TREE_CODES lists them.
+# references is broken.
 TREE_CODES = [
     "board::ref::dangling",
     "board::ref::unreadable",

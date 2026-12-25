@@ -112,14 +112,6 @@ pub(crate) fn declared() -> Running {
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").parse().unwrap_or_default())
 }
 
-/// The release number of the Board this process runs as, such as `0.1.1`:
-/// the declared build's `major.minor.patch`, without a pre-release or build
-/// suffix.
-pub fn running_release() -> String {
-    let [major, minor, patch] = declared().version.numbers;
-    format!("{major}.{minor}.{patch}")
-}
-
 mod min_board;
 pub use min_board::MinBoard;
 

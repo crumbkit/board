@@ -56,11 +56,7 @@ fn putting(lines: Vec<Value>) -> Fixture {
                 "count": report.writes.len(),
                 "commit": report.commit.map(|commit| commit.to_string()),
             })),
-            Err(error) => Err(PluginError::board_refused(
-                "fixture",
-                "put --batch",
-                &error.refusal(),
-            )),
+            Err(error) => Err(board_refused("fixture", "put --batch", &error.refusal())),
         }),
     )
 }
@@ -297,11 +293,7 @@ fn a_put_through_a_board_the_host_opens_elsewhere_is_scanned_for_credentials() {
                 .unwrap();
             match opened.put(std::slice::from_ref(&line)) {
                 Ok(_) => Ok(json!({"count": 1})),
-                Err(error) => Err(PluginError::board_refused(
-                    "fixture",
-                    "put --batch",
-                    &error.refusal(),
-                )),
+                Err(error) => Err(board_refused("fixture", "put --batch", &error.refusal())),
             }
         }),
     );
@@ -329,11 +321,7 @@ fn tracing(lines: Vec<Value>, source: &'static str) -> Fixture {
             let name = "sweep".parse().unwrap();
             match host.put_traced(&lines, &name, &host.blob_id(source.as_bytes())) {
                 Ok(report) => Ok(json!({"count": report.writes.len()})),
-                Err(error) => Err(PluginError::board_refused(
-                    "fixture",
-                    "put --batch",
-                    &error.refusal(),
-                )),
+                Err(error) => Err(board_refused("fixture", "put --batch", &error.refusal())),
             }
         }),
     )
