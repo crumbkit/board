@@ -76,7 +76,8 @@ needs to know.
     `board::ref::through_mount` when such a reference resolves through a
     mount, naming the field and the mount. That code is one of the
     reference codes in a plugin's `TREE_CODES` list, so a plugin still
-    reads the record, as it reads one with a dangling reference. A crossing between boards is an exchange message
+    reads the record, as it reads one with a dangling reference. A
+    crossing between boards is an exchange message
     (docs/guide/exchange.md), and the record names its own copy.
 
 `xtask/tests/shapes.rs` checks rules 1, 2, 5, 10, 11, 12 and 14 on every
