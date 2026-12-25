@@ -1,0 +1,193 @@
+//! What `journeys.run --secret` keeps out of what a run saves and prints:
+//! each secret value is `{name}` in steps.json, in the lines `record`
+//! gives and in every printed line, while the same value given as a
+//! `--var` is saved as it is; and the `review` list a run given `--secret`
+//! ends with. The secret is a marker no command, path or blob holds by
+//! chance, so finding it anywhere is the mistake.
+
+use super::*;
+
+const SECRET: &str = "hunter2-marker-q7z";
+
+impl Journeys {
+    /// `journeys.run` of `path` into `out` with `flags`, giving its output
+    /// and every line it printed on stdout and stderr.
+    fn printed_run(&self, path: &str, out: &str, flags: &[&str]) -> (Value, String) {
+        let mut arguments = vec!["--json", "call", "journeys.run", "--path", path, "--out", out];
+        arguments.extend_from_slice(flags);
+        let output = self.board.run(&arguments);
+        let printed = text(&output.stdout) + &text(&output.stderr);
+        assert_eq!(output.code, 0, "{printed}");
+        (json(&output)["data"]["output"].clone(), printed)
+    }
+
+    /// `journeys.run` of `path` into `out` with `flags`, which must refuse,
+    /// giving the refusal and every line it printed.
+    fn printed_refusal(&self, path: &str, out: &str, flags: &[&str]) -> (Value, String) {
+        let mut arguments = vec!["--json", "call", "journeys.run", "--path", path, "--out", out];
+        arguments.extend_from_slice(flags);
+        let output = self.board.run(&arguments);
+        let printed = text(&output.stdout) + &text(&output.stderr);
+        assert_ne!(output.code, 0, "{printed}");
+        (json(&output), printed)
+    }
+
+    /// The lines `journeys.record` gives for the run in `out`, as JSON
+    /// text, after showing it printed nothing else holding the secret.
+    fn recorded(&self, out: &str) -> String {
+        let output = self.board.run(&[
+            "--json",
+            "call",
+            "journeys.record",
+            "--outs",
+            out,
+            "--suite",
+            "/suites/journeys-app",
+        ]);
+        let printed = text(&output.stdout) + &text(&output.stderr);
+        assert_eq!(output.code, 0, "{printed}");
+        json(&output)["data"]["output"]["lines"].to_string()
+    }
+}
+
+/// Every file the run wrote into `out`, joined.
+fn out_files(out: &str) -> String {
+    let mut all = String::new();
+    for entry in std::fs::read_dir(out).unwrap() {
+        all += &String::from_utf8_lossy(&std::fs::read(entry.unwrap().path()).unwrap());
+    }
+    all
+}
+
+fn echoes_the_token() -> String {
+    console(
+        "1. Use the token",
+        "$ echo token {t}\n$ echo {t} >&2\n? 0",
+        "",
+    )
+}
+
+#[test]
+fn a_secret_is_in_no_out_file_record_line_or_printed_line_and_its_var_twin_is_in_both() {
+    let journeys = Journeys::new();
+    let path = journeys.journey("j", "reads", &echoes_the_token());
+    let hidden = journeys.out("hidden");
+    let secret = format!("t={SECRET}");
+    let (summary, printed) = journeys.printed_run(&path, &hidden, &["--secret", &secret]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert!(!printed.contains(SECRET), "{printed}");
+    assert!(!out_files(&hidden).contains(SECRET));
+    let written = steps_file(&hidden);
+    let commands = &written["steps"][0]["commands"];
+    assert_eq!(commands[0]["command"], "echo token {t}");
+    assert_eq!(commands[0]["stdout"], "token {t}\n");
+    assert_eq!(commands[1]["stderr"], "{t}\n");
+    assert_eq!(written["vars"].get("t"), None, "{written}");
+    assert!(!journeys.recorded(&hidden).contains(SECRET));
+    let shown = journeys.out("shown");
+    journeys.printed_run(&path, &shown, &["--var", &secret]);
+    assert!(out_files(&shown).contains(SECRET));
+    assert!(journeys.recorded(&shown).contains(SECRET));
+}
+
+#[test]
+fn a_later_parts_run_without_the_secret_is_blocked_on_its_name() {
+    let journeys = Journeys::new();
+    let before = format!("{FENCE}console\n$ true\n{FENCE}\n");
+    let path = journeys.journey_with("j", "reads", &echoes_the_token(), &before, "");
+    let out = journeys.out("j");
+    let secret = format!("t={SECRET}");
+    journeys.printed_run(&path, &out, &["--parts", "before", "--secret", &secret]);
+    let (summary, _) = journeys.printed_run(&path, &out, &["--parts", "steps"]);
+    assert_eq!(summary["steps"][1]["verdict"], "blocked", "{summary}");
+    assert_eq!(summary["steps"][1]["reason"], "unbound {t}");
+}
+
+#[test]
+fn a_secret_inside_a_longer_secret_leaves_neither_readable() {
+    let journeys = Journeys::new();
+    let path = journeys.journey(
+        "j",
+        "reads",
+        &console("1. Both", "$ echo {long} {short}", ""),
+    );
+    let out = journeys.out("j");
+    journeys.printed_run(
+        &path,
+        &out,
+        &["--secret", "short=qrs", "--secret", "long=qrstuv"],
+    );
+    let command = &steps_file(&out)["steps"][0]["commands"][0];
+    assert_eq!(command["command"], "echo {long} {short}");
+    assert_eq!(command["stdout"], "{long} {short}\n");
+}
+
+#[test]
+fn a_failing_step_that_prints_a_secret_to_stderr_shows_its_name_in_the_command_stderr_and_summary()
+{
+    let journeys = Journeys::new();
+    let path = journeys.journey(
+        "j",
+        "reads",
+        &console(
+            "1. Fail",
+            "$ echo {t} >&2; false\n? 0",
+            "- json: /t = \"{t}\"\n",
+        ),
+    );
+    let out = journeys.out("j");
+    let secret = format!("t={SECRET}");
+    let (summary, printed) = journeys.printed_run(&path, &out, &["--secret", &secret]);
+    assert!(!printed.contains(SECRET), "{printed}");
+    assert_eq!(
+        summary["steps"][0]["failed"],
+        json!(["1: ? 0", "json: /t = \"{t}\""])
+    );
+    let command = &steps_file(&out)["steps"][0]["commands"][0];
+    assert_eq!(command["command"], "echo {t} >&2; false");
+    assert_eq!(command["stderr"], "{t}\n");
+    assert!(!out_files(&out).contains(SECRET));
+}
+
+#[test]
+fn a_secret_with_no_value_a_bad_name_or_no_equals_sign_is_refused_without_its_value_and_a_good_one_runs()
+ {
+    let journeys = Journeys::new();
+    let path = journeys.journey("j", "reads", &echoes_the_token());
+    let out = journeys.out("j");
+    for (given, name) in [
+        ("t=".to_owned(), json!("t")),
+        (format!("Token={SECRET}"), json!("Token")),
+        (SECRET.to_owned(), Value::Null),
+    ] {
+        let (refusal, printed) = journeys.printed_refusal(&path, &out, &["--secret", &given]);
+        assert_eq!(refusal["code"], "journeys::run::bad_secret", "{refusal}");
+        assert_eq!(refusal["fields"]["name"], name, "{refusal}");
+        assert!(!printed.contains(SECRET), "{printed}");
+    }
+    let secret = format!("t={SECRET}");
+    let (summary, _) = journeys.printed_run(&path, &out, &["--secret", &secret]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+}
+
+#[test]
+fn a_run_given_a_secret_lists_its_pictures_and_page_copies_to_review_and_a_var_run_does_not() {
+    let journeys = Journeys::new();
+    let steps = "### 1. Open\n\nOpen it.\n\n- see: button \"Go\"\n- shot: home\n";
+    let path = journeys.journey("j", "reads", steps);
+    let out = journeys.out("j");
+    save(&out, "open.yml", b"- button \"Go\" [ref=e1]\n");
+    save(&out, "home.png", b"png");
+    let secret = format!("t={SECRET}");
+    let (summary, _) = journeys.printed_run(&path, &out, &["--secret", &secret]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert_eq!(
+        summary["review"],
+        json!({
+            "note": "This run was given --secret. Pictures and page copies are saved as the page looked; look at each file below before you record this run.",
+            "files": [format!("{out}/home.png"), format!("{out}/open.yml")],
+        })
+    );
+    let (summary, _) = journeys.printed_run(&path, &out, &["--var", &secret]);
+    assert_eq!(summary.get("review"), None, "{summary}");
+}

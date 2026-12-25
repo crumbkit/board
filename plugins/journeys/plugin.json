@@ -511,6 +511,14 @@
               "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?=.*$"
             }
           },
+          "secret": {
+            "description": "A value for a `{name}` the journey uses, as name=value, like var, which the run saves as `{name}` in steps.json and in the summary; vars never holds it, so a later run needs it again. A value with no name, no = or no value is refused without showing it. Encoded forms of the value, pictures and page copies are saved as they were printed or shown.",
+            "type": "array",
+            "items": {
+              "description": "name=value, with a name of a-z, 0-9 and _ that starts with a letter.",
+              "type": "string"
+            }
+          },
           "parts": {
             "description": "Which parts to run: before, steps and after; all three when left out.",
             "type": "array",
@@ -568,6 +576,29 @@
           "file": {
             "description": "The steps.json the run wrote.",
             "type": "string"
+          },
+          "review": {
+            "description": "Only after a run given secret: the pictures and page copies in its folder, saved as the page looked, to look at before the run is recorded.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "note",
+              "files"
+            ],
+            "properties": {
+              "note": {
+                "description": "Why to look at each file.",
+                "type": "string"
+              },
+              "files": {
+                "description": "Each <name>.png a shot line found and each <step>.yml, as absolute paths.",
+                "type": "array",
+                "items": {
+                  "description": "One file.",
+                  "type": "string"
+                }
+              }
+            }
           },
           "steps": {
             "description": "Each step that ran or was skipped, in order.",

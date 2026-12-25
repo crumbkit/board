@@ -7,6 +7,7 @@
 use super::*;
 
 mod lines;
+mod output;
 mod pins;
 mod running;
 mod tree;
