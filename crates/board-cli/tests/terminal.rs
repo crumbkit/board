@@ -12,8 +12,6 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use rustix::fs::{Mode, OFlags};
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -53,40 +51,49 @@ fn piped(home: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// What `board <arguments>` printed on stdout to a pseudo-terminal, with
-/// the terminal's `\r\n` read as `\n`, after it exited 0.
+/// `word` in single quotes for `sh`.
+fn quoted(word: &str) -> String {
+    assert!(!word.contains('\''), "{word}");
+    format!("'{word}'")
+}
+
+/// What `board <arguments>` printed on stdout to a terminal, after it
+/// exited 0. The system's `script` gives board a pseudo-terminal; a missing
+/// `script` fails the test. The shell inside turns off the terminal's
+/// `\r\n` translation, gives board an empty stdin and sends its stderr to
+/// a file, so the terminal carries board's stdout alone, byte for byte.
+/// `script`'s own stdin stays open until board exits, because macOS's
+/// `script` echoes the end of its input into the terminal as `^D`.
 fn on_terminal(home: &Path, arguments: &[&str]) -> String {
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
-    grantpt(&master).unwrap();
-    unlockpt(&master).unwrap();
-    let name = ptsname(&master, Vec::new()).unwrap();
-    // NOCTTY: the terminal never becomes the test process's own.
-    let terminal = rustix::fs::open(
-        name.as_c_str(),
-        OFlags::RDWR | OFlags::NOCTTY,
-        Mode::empty(),
+    let stderr = home.join("terminal-stderr");
+    let words: Vec<String> = arguments.iter().map(|word| quoted(word)).collect();
+    let shell = format!(
+        "stty -onlcr && exec board {} 2>{} </dev/null",
+        words.join(" "),
+        quoted(stderr.to_str().unwrap())
     );
-    let terminal = std::fs::File::from(terminal.unwrap());
-    // The command, which holds the terminal's other end, ends with this
-    // block, so the reader sees the end once board exits.
-    let child = command(home, "board", arguments)
-        .stdout(terminal)
+    let script: Vec<&str> = if cfg!(target_os = "macos") {
+        vec!["-q", "/dev/null", "sh", "-c", &shell]
+    } else {
+        vec!["-qec", &shell, "/dev/null"]
+    };
+    let mut child = command(home, "script", &script)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut file = std::fs::File::from(master);
-        let (mut read, mut chunk) = (Vec::new(), [0; 4096]);
-        // macOS and Linux end a terminal whose other end closed with EIO.
-        while let Ok(count @ 1..) = file.read(&mut chunk) {
-            read.extend_from_slice(&chunk[..count]);
-        }
-        read
-    });
+    let open = child.stdin.take();
+    let mut read = Vec::new();
+    child.stdout.take().unwrap().read_to_end(&mut read).unwrap();
     let output = child.wait_with_output().unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{arguments:?}: {stderr}");
-    let read = String::from_utf8(reader.join().unwrap()).unwrap();
-    read.replace("\r\n", "\n")
+    drop(open);
+    let said = std::fs::read_to_string(&stderr).unwrap_or_default();
+    let script_said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{arguments:?}: {said}{script_said}"
+    );
+    String::from_utf8(read).unwrap()
 }
 
 /// A home with a git identity and a board made by `board init` in
@@ -161,6 +168,7 @@ fn plans_waiting_prints_its_line_alone_to_a_terminal_and_canonical_json_to_a_pip
     let piped_before = "{
   \"approvals_unreadable\": false,
   \"blocking\": 0,
+  \"elsewhere\": 0,
   \"line\": \"No questions are waiting for you.\",
   \"stalled\": 0,
   \"total\": 0,

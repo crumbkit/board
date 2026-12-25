@@ -56,8 +56,6 @@ board-scenario.workspace = true
 board-validate.workspace = true
 crumbkit-test.workspace = true
 proptest.workspace = true
-# tests/terminal.rs gives the real binary a pseudo-terminal for stdout.
-rustix = { workspace = true, features = ["pty"] }
 tempfile.workspace = true
 unicode-general-category.workspace = true
 
