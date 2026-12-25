@@ -8,11 +8,11 @@ use crate::report::Data;
 
 pub mod v2;
 
-/// The data of a `board/put-report/v3`, which `put` and `rm` print.
-/// `plugin enable` prints `board/plugin-enable-report/v2`, which this type
-/// does not read.
+/// The data of a `board/put-report/v3`, which `put` and `rm` print, or of
+/// a `board/put-report/v2` with `W` as [`v2::Write`]. `plugin enable`
+/// prints `board/plugin-enable-report/v2`, which this type does not read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PutReport {
+pub struct PutReport<W = Write> {
     /// The paths a removal that ignores what names nothing found absent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub absent: Vec<String>,
@@ -27,7 +27,7 @@ pub struct PutReport {
     /// Each referrer that still names a path rm removed, which rm warned of.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<Warning>,
-    pub writes: Vec<Write>,
+    pub writes: Vec<W>,
 }
 
 impl PutReport {

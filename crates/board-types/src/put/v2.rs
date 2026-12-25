@@ -3,31 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Dropped, Location, Removed, Warning};
+use super::Location;
 use crate::report::Data;
 
-/// The data of a `board/put-report/v2`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PutReport {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub absent: Vec<String>,
-    pub commit: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dropped: Vec<Dropped>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub removed: Vec<Removed>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub warnings: Vec<Warning>,
-    pub writes: Vec<Write>,
-}
+/// The data of a `board/put-report/v2`, whose writes are v2 writes.
+pub type PutReport = super::PutReport<Write>;
 
-impl PutReport {
-    /// The report's id.
-    pub const SCHEMA: &'static str = "board/put-report/v2";
-}
-
+/// The v2 report's id is only its `Data` schema: an inherent `SCHEMA` here
+/// would make the v3 report's `PutReport::SCHEMA` ambiguous.
 impl Data for PutReport {
-    const SCHEMA: &'static str = Self::SCHEMA;
+    const SCHEMA: &'static str = "board/put-report/v2";
 }
 
 /// One file a v2 put wrote, and what `board check` found wrong with it,
