@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Runs and reads the slow lane's mutants baseline. STANDARDS.md 21.
+#
+#   bin/baseline-times run <package>...
+#       the mutants-baseline job's step: runs the tests of the packages that
+#       hold a mutant, then those of every other workspace package, each once
+#       with `cargo nextest run --no-fail-fast`, under the profile
+#       NEXTEST_PROFILE names; checks both runs with `check 45 30`; and writes
+#       `timeout=` with the first run's `timeout` to GITHUB_OUTPUT. The second
+#       pass runs every package's tests under the same profile, so a slow test
+#       anywhere in the workspace fails this job. It writes what it finds to
+#       GITHUB_STEP_SUMMARY, and fails when a test is slow, a run has no
+#       summary or a test fails.
+#   bin/baseline-times check <fail> <list> <log>...
+#       prints, slowest first, each test that took over <list> seconds, with
+#       its time and its result, and fails when one took over <fail> seconds
+#   bin/baseline-times timeout <log>
+#       prints each mutant's time limit in whole seconds: five times the
+#       run's test time, rounded up, and at least 180
+#
+# The test time is the one on nextest's `Summary [ <seconds>s]` line. `check`
+# and `timeout` refuse a log without that line, because a run that never got
+# to its tests says nothing about their times. A test's line is
+# `<RESULT> [ <seconds>s] [(<n>/<total>)] <binary> <test>`; nextest names a
+# failed test again after its summary, so each test counts once, at its
+# longest time. Colour codes are ignored. It needs awk and sort, and `run`
+# needs cargo, jq and tee.
+set -euo pipefail
+
+# Prints `<seconds>\t<result>\t<test>` for each test, and fails when the log
+# has no summary line.
+times() {
+  awk '
+    { gsub(/\033\[[0-9;]*m/, "") }
+    /^ *Summary \[ *[0-9.]+s\] / { summary = 1; next }
+    match($0, /^ *[A-Z][A-Z -]* \[ *[0-9.]+s\] /) {
+      head = substr($0, 1, RLENGTH); test = substr($0, RLENGTH + 1)
+      sub(/^\( *[0-9]+\/[0-9]+\) /, "", test)
+      result = head; sub(/^ */, "", result); sub(/ *\[.*/, "", result)
+      seconds = head; sub(/.*\[ */, "", seconds); sub(/s\] *$/, "", seconds)
+      if (!(test in time) || seconds + 0 > time[test]) { time[test] = seconds + 0; kind[test] = result }
+    }
+    END {
+      if (!summary) exit 1
+      for (test in time) printf "%s\t%s\t%s\n", time[test], kind[test], test
+    }
+  ' "$1"
+}
+
+no_summary() {
+  echo "baseline-times: $1 has no Summary line, so nextest did not finish its tests" >&2
+  exit 1
+}
+
+check() {
+  local fail=$1 list=$2 log rows=''
+  shift 2
+  for log in "$@"; do
+    rows+=$(times "$log") || no_summary "$log"
+    rows+=$'\n'
+  done
+  printf '%s' "$rows" | sed '/^$/d' | LC_ALL=C sort -t "$(printf '\t')" -k1,1gr -k3,3 | awk -F '\t' -v fail="$fail" -v list="$list" '
+    $1 > list { slow[++n] = sprintf("- %.1f s, %s: `%s`", $1, $2, $3); if ($1 > fail) over++ }
+    END {
+      if (!n) { printf "No test took over %d s.\n", list; exit 0 }
+      printf "Tests that took over %d s under the mutants settings, slowest first:\n\n", list
+      for (i = 1; i <= n; i++) print slow[i]
+      if (over) {
+        printf "\n%d tests took over %d s. Every mutant would fail a test that nears the settings'"'"' limit and count as caught, so make each of them quicker or divide it into parts.\n", over, fail
+        exit 1
+      }
+    }
+  '
+}
+
+timeout() {
+  awk '
+    { gsub(/\033\[[0-9;]*m/, "") }
+    match($0, /^ *Summary \[ *[0-9.]+s\] /) {
+      seconds = substr($0, 1, RLENGTH); sub(/.*\[ */, "", seconds); sub(/s\] *$/, "", seconds)
+      whole = int(seconds); if (whole < seconds + 0) whole++
+      limit = whole * 5; if (limit < 180) limit = 180
+      print limit; found = 1; exit
+    }
+    END { if (!found) exit 1 }
+  ' "$1" || no_summary "$1"
+}
+
+# Runs `cargo nextest run` for the packages it is given, writing its output
+# to the log $1 and to stdout, and prints nothing else. Its status is
+# nextest's.
+nextest() {
+  local log=$1
+  shift
+  cargo nextest run --no-fail-fast --no-tests=pass --color never "${@/#/--package=}" 2>&1 | tee "$log"
+  return "${PIPESTATUS[0]}"
+}
+
+run() {
+  local summary=${GITHUB_STEP_SUMMARY:-/dev/null} output=${GITHUB_OUTPUT:-/dev/null}
+  local package status=0 checked=0 timeout line names
+  local -a rest=() logs=(mutated.log)
+  names=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name')
+  while IFS= read -r package; do
+    [[ " $* " == *" $package "* ]] || rest+=("$package")
+  done <<< "$names"
+  echo "Testing $* on the unmutated tree, then the rest of the workspace, whose tests the second pass runs for each mutant it tests again." >> "$summary"
+  nextest mutated.log "$@" || status=$?
+  if [ "${#rest[@]}" != 0 ]; then
+    logs+=(rest.log)
+    nextest rest.log "${rest[@]}" || status=$?
+  fi
+  echo >> "$summary"
+  # check exits on a log without a summary, so it runs in a subshell.
+  (check 45 30 "${logs[@]}") > times.md 2> reason.txt || checked=$?
+  cat times.md reason.txt >> "$summary"
+  cat times.md
+  cat reason.txt >&2
+  if [ "$checked" != 0 ]; then
+    { grep '^- ' times.md || true; } | while IFS= read -r line; do echo "::error title=Slow test under the mutants profile::${line#- }"; done
+    if [ -s reason.txt ]; then echo "::error title=The mutants baseline did not finish::$(head -n 1 reason.txt)"; fi
+    exit "$checked"
+  fi
+  if [ "$status" != 0 ]; then
+    echo "A test failed on the unmutated tree, so no mutant is tested." >> "$summary"
+    exit "$status"
+  fi
+  timeout=$(timeout mutated.log)
+  echo "Each mutant's test timeout is $timeout s." >> "$summary"
+  echo "timeout=$timeout" >> "$output"
+}
+
+case "${1:-}" in
+  run) [ $# -ge 2 ] || { echo "usage: bin/baseline-times run <package>..." >&2; exit 2; }; shift; run "$@" ;;
+  check) [ $# -ge 4 ] || { echo "usage: bin/baseline-times check <fail> <list> <log>..." >&2; exit 2; }; shift; check "$@" ;;
+  timeout) [ $# = 2 ] || { echo "usage: bin/baseline-times timeout <log>" >&2; exit 2; }; timeout "$2" ;;
+  *) echo "usage: bin/baseline-times run <package>... | check <fail> <list> <log>... | timeout <log>" >&2; exit 2 ;;
+esac
