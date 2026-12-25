@@ -220,11 +220,6 @@ pub trait Host {
             read => read,
         }
     }
-    /// Whether the caller's directory is in the called board's own git
-    /// working tree, not a repository nested in it. By default it is not.
-    fn caller_in_board(&self) -> bool {
-        false
-    }
     /// Runs `run` through board-plugin's process module with the settings'
     /// `environment` and nothing else, as the leader of its own process
     /// group. Every process still in the group is killed when it exits, past
@@ -402,16 +397,6 @@ impl Host for Hosted<'_> {
 
     fn warn_written(&self, refusal: &Refusal) {
         self.add_written(warning_line(refusal));
-    }
-
-    /// The canonical working-tree roots above each are the same one.
-    fn caller_in_board(&self) -> bool {
-        let caller = self
-            .settings
-            .caller
-            .as_deref()
-            .and_then(board_tree::repository_root);
-        caller.is_some_and(|caller| board_tree::repository_root(self.root) == Some(caller))
     }
 
     fn board(&self, elsewhere: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
