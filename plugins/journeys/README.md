@@ -51,8 +51,11 @@ in milliseconds (`ms`), timed with `perl -MTime::HiRes` in the step's bash;
 `record` copies steps.json into the board. A `--secret name=value` fills
 `{name}` like `--var`, but before steps.json and the summary are written
 each secret value, longest first, becomes `{name}` in every string and
-number the run saved from a command, its output, a check line or `vars`.
-The run's own fields, such as step ids and verdicts, keep their text.
+number the run saved from a command, its output, a check line or `vars`,
+and in each key of an object a `json:` or `keep:` line read from output.
+The run's own fields and field names, such as step ids and verdicts, keep
+their text. A secret that a command prints as a JSON number may be saved
+in another form, such as `1.5` for `1.50`, so print it as a string.
 `vars` never holds a secret, so a later `--parts` run without it is
 blocked on the unbound `{name}`. A `keep:` value that is exactly a secret
 value is saved as `{name}`, but a token a step gets for itself, such as
@@ -62,8 +65,9 @@ encoding) are saved as printed. A very short value also replaces matching
 text in the saved commands and output, so give distinctive values. A
 `--secret` with a bad name, no `=` or no value is refused with
 `journeys::run::bad_secret`, which names only the name. A run given
-`--secret` ends with `review`: each picture `record` would copy (a shot's
-`<name>.png` and a pinned shot's `<name>.diff.png`) and each `<step>.yml`
+`--secret` ends with `review`: each picture a shot line or a pinned shot
+saved (a shot's `<name>.png` and a pinned shot's `<name>.diff.png`, on a
+passing step too) and each `<step>.yml`
 in its folder, which are saved as the page looked, to look at before
 recording the run. A shot named with a secret is not listed, because its
 file name holds the value.
