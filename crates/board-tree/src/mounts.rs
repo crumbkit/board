@@ -181,8 +181,9 @@ impl Repositories {
     /// then walked from it. A repository that several pointers name is
     /// opened once. A source whose pointers `cache` lists is walked only
     /// when `scope` reaches it. When `skip_kept` is true, such a source is
-    /// also not walked when its decision is kept and `scope` holds all of
-    /// it. `build` names the code that decides, for the keys. With an empty
+    /// also not walked when its decision is kept, even when `scope` holds
+    /// only part of it: its kept rows are read and filtered instead. `build`
+    /// names the code that decides, for the keys. With an empty
     /// `build`, nothing is read from or stored in the cache's pointer lists
     /// or kept decisions.
     pub fn walk_mounts<C: Cache>(
@@ -273,7 +274,7 @@ impl Repositories {
             let states = reached.scopes.get(&Source::Commit(mounted.commit));
             mounted.whole = states.is_some_and(|states| states.contains(&None));
             let wanted = states.is_some();
-            let skip = skip_kept && mounted.kept && mounted.whole;
+            let skip = skip_kept && mounted.kept;
             if mounted.walked.is_none() && wanted && !skip {
                 let opened = self.open_at(&mounted.repository)?;
                 let (entries, facts, absent) = walk(&opened, mounted.commit, mounted.root, cache)?;

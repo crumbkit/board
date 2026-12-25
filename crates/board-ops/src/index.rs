@@ -584,19 +584,26 @@ fn validate_all(
             schemas.insert(record_type.clone(), schema);
         }
     }
-    let mut records: Vec<(&String, &mut Indexed)> =
-        (facts.iter_mut()).filter(|(path, _)| which(path)).collect();
-    records.sort_unstable_by_key(|(_, record)| record.blob);
-    for (path, record) in records {
-        let Some((schema_path, schema)) = schema_type(record)
-            .and_then(|record_type| schemas.get(record_type))
-            .and_then(Option::as_ref)
-        else {
-            continue;
-        };
+    let mut records: Vec<(&String, &mut Indexed, &(String, ObjectId))> = (facts.iter_mut())
+        .filter(|(path, _)| which(path))
+        .filter_map(|(path, record)| {
+            let schema = schema_type(record)
+                .and_then(|record_type| schemas.get(record_type))
+                .and_then(Option::as_ref)?;
+            Some((path, record, schema))
+        })
+        .collect();
+    records.sort_unstable_by_key(|(_, record, _)| record.blob);
+    let pairs: Vec<(ObjectId, ObjectId)> = (records.iter())
+        .map(|(_, record, (_, schema))| (record.blob, *schema))
+        .collect();
+    let mut held = writer.validations(&pairs)?;
+    for (path, record, (schema_path, schema)) in records {
         let schema = *schema;
-        if let Some(validation) = writer.validation(record.blob, schema)? {
-            record.validation = Some(validation);
+        // Two paths may hold one blob, so a pair read or validated once
+        // serves each.
+        if let Some(validation) = held.get(&(record.blob, schema)) {
+            record.validation = Some(validation.clone());
             continue;
         }
         if !kept.schemas.contains_key(&schema) {
@@ -621,6 +628,7 @@ fn validate_all(
         let validation = validate(compiled, &value);
         writer.put_validation(record.blob, schema, &validation)?;
         *validated += 1;
+        held.insert((record.blob, schema), validation.clone());
         record.validation = Some(validation);
     }
     Ok(())
@@ -730,6 +738,6 @@ mod built_in;
 mod tests;
 mod transaction;
 
-pub(crate) use transaction::{LockWait, Run};
+pub(crate) use transaction::{LockWait, Run, busy};
 #[cfg(test)]
 pub(crate) use transaction::{short_wait, transact};

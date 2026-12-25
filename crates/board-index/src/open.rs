@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use board_model::{Code, LogicalPath};
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
@@ -348,6 +349,11 @@ fn prepare(connection: &mut Connection, wait: Duration) -> Result<bool, Prepared
     connection.busy_timeout(wait)?;
     // Room for every statement the writer runs, so each is compiled once.
     connection.set_prepared_statement_cache_capacity(32);
+    // The bundled SQLite has STAT4, so without the stable planner it plans
+    // a cached statement again each time it binds a new value. On a copy of
+    // the owner's index that was 38,260 plans in one `ls /changes`, about
+    // 0.35 s of its 1.8 s CPU.
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)?;
     // So a prune can give pages back to the file, and a body of a few KiB
     // fits a page. Both take effect only before the file has pages, and
     // setting them on a filled one waits to write.

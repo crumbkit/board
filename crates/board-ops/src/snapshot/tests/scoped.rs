@@ -173,13 +173,38 @@ fn a_warm_check_reads_each_kept_source_and_after_one_moves_walks_only_that_one()
 }
 
 #[test]
-fn a_warm_check_of_a_mount_reads_its_kept_rows_and_one_of_a_directory_inside_it_walks_it() {
+fn a_warm_check_of_a_mount_or_of_a_directory_inside_it_reads_its_kept_rows_and_a_cold_one_walks_it()
+{
     let (scenario, _libraries) = mounting();
     let cache = tempfile::tempdir().unwrap();
     let work = |path| check_work(&scenario, path, cache.path());
+    let cold = tempfile::tempdir().unwrap();
+    assert_eq!(
+        check_work(&scenario, "/repos/a/tasks", cold.path()).0,
+        0,
+        "cold"
+    );
     work("/");
     assert_eq!(work("/repos/a"), (2, 0, 0));
-    assert_eq!(work("/repos/a/tasks"), (0, 1, 0));
+    assert_eq!(
+        work("/repos/a/tasks"),
+        (1, 0, 0),
+        "a is only partly in scope"
+    );
+    assert_eq!(work("/repos/a/i/projects"), (2, 0, 0));
+    for path in ["/repos/a/tasks", "/repos/a/i/projects", "/z/b"] {
+        let warm = checked(&scenario, path, Some(cache.path()));
+        assert_eq!(warm, checked(&scenario, path, None), "{path}");
+        let scope = path.trim_start_matches('/');
+        let outside = (warm.iter()).filter(|entry| entry.source != Source::WorkingTree);
+        let shown = |entry: &Checked| entry.logical.as_ref().map(ToString::to_string);
+        let named: Vec<String> = outside.filter_map(shown).collect();
+        assert!(!named.is_empty(), "{path}");
+        assert!(
+            named.iter().all(|logical| logical[1..].starts_with(scope)),
+            "{path}: {named:?}"
+        );
+    }
 }
 
 #[test]
@@ -201,7 +226,7 @@ fn a_warm_ls_of_the_root_reads_the_kept_working_tree_and_decides_nothing() {
 }
 
 #[test]
-fn a_warm_ls_reads_each_kept_source_wholly_in_its_scope_and_walks_only_the_others() {
+fn a_warm_ls_reads_each_kept_source_its_scope_reaches_and_walks_only_the_others() {
     let (scenario, [_a, (_, b, _), _inner]) = mounting();
     let cache = tempfile::tempdir().unwrap();
     let work = |path: &str| {
@@ -215,8 +240,8 @@ fn a_warm_ls_reads_each_kept_source_wholly_in_its_scope_and_walks_only_the_other
     assert_eq!(work("/repos/a"), (2, 0, 0));
     assert_eq!(
         work("/repos/a/tasks"),
-        (0, 1, 0),
-        "a is only partly in scope"
+        (1, 0, 0),
+        "a is only partly in scope, and its kept rows are filtered"
     );
     let moved = b.commit(&[("notes.md", "moved")]);
     let pointer = mount(&b.path(), moved);
@@ -225,7 +250,14 @@ fn a_warm_ls_reads_each_kept_source_wholly_in_its_scope_and_walks_only_the_other
         .write("z/b.json", Item::File(&pointer));
     let (kept, walked, _) = work("/");
     assert_eq!((kept, walked), (2, 1), "only the moved mount is walked");
-    for path in ["/", "/repos", "/repos/b", "/z/b"] {
+    for path in [
+        "/",
+        "/repos",
+        "/repos/b",
+        "/z/b",
+        "/repos/a/tasks",
+        "/repos/a/i",
+    ] {
         let warm = listed(&scenario, path, Some(cache.path()));
         assert_eq!(warm, listed(&scenario, path, None), "ls {path}");
     }

@@ -555,3 +555,226 @@ fn after_a_record_beside_its_directory_becomes_a_pointer_a_warm_run_hides_the_di
         board_tree::Status::Degraded(board_model::Code::PathShadowed)
     );
 }
+
+/// A check of `scenario` scoped to `path`, through the index in `cache` or
+/// a cold one.
+fn scoped(scenario: &Scenario, path: &str, cache: Option<&Path>) -> crate::CheckReport {
+    let scope: board_model::LogicalPath = path.parse().unwrap();
+    open(scenario).check(Some(&scope), cache).unwrap()
+}
+
+/// The entry at the physical `path` that `report` holds.
+fn entry<'r>(report: &'r crate::CheckReport, path: &str) -> &'r crate::Checked {
+    let found = report.entries.iter().find(|entry| entry.path == path);
+    found.unwrap_or_else(|| panic!("{path} is not reported"))
+}
+
+#[test]
+fn after_a_record_in_a_folder_breaks_a_reference_a_warm_check_of_the_folder_decides_it_alone_and_reports_it()
+ {
+    let (scenario, _vendor) = crowded(60);
+    let cache = tempfile::tempdir().unwrap();
+    decided(&scenario, cache.path());
+    assert_eq!(decided(&scenario, cache.path()), 0, "the slot is kept");
+    scenario.write(
+        "tasks/b.json",
+        Item::File(&task(r#", "see": "/tasks/gone""#)),
+    );
+    let first = scoped(&scenario, "/tasks", Some(cache.path()));
+    assert_eq!(first.work.decided, 1, "only the changed record");
+    let dangling = board_tree::Status::Degraded(board_model::Code::RefDangling);
+    assert_eq!(entry(&first, "tasks/b.json").status, dangling);
+    assert_eq!(first.entries, scoped(&scenario, "/tasks", None).entries);
+    let second = scoped(&scenario, "/tasks", Some(cache.path()));
+    assert_eq!(second.work.decided, 0, "it reads the slot the first kept");
+    assert_eq!(second.entries, first.entries);
+}
+
+#[test]
+fn after_a_record_outside_a_folder_is_deleted_a_warm_check_of_the_folder_reports_the_reference_to_it_dangling()
+ {
+    let (scenario, _vendor) = crowded(60);
+    let cache = tempfile::tempdir().unwrap();
+    decided(&scenario, cache.path());
+    let ok = scoped(&scenario, "/tasks", Some(cache.path()));
+    assert_eq!(ok.work.decided, 0, "the slot holds this tree");
+    assert_eq!(entry(&ok, "tasks/a.json").status, board_tree::Status::Ok);
+    scenario.write("projects/p.json", Item::Deleted);
+    let report = scoped(&scenario, "/tasks", Some(cache.path()));
+    let dangling = board_tree::Status::Degraded(board_model::Code::RefDangling);
+    assert_eq!(entry(&report, "tasks/a.json").status, dangling);
+    assert_eq!(report.entries, scoped(&scenario, "/tasks", None).entries);
+    assert!(
+        report
+            .entries
+            .iter()
+            .all(|entry| entry.path.starts_with("tasks/")),
+        "only the folder is reported"
+    );
+}
+
+#[test]
+fn a_warm_check_of_each_scope_answers_as_a_cold_one_before_and_after_a_change() {
+    let (scenario, _vendor) = crowded(60);
+    let cache = tempfile::tempdir().unwrap();
+    decided(&scenario, cache.path());
+    let scopes = [
+        "/tasks",
+        "/topics",
+        "/projects",
+        "/tasks/a",
+        "/vendor",
+        "/vendor/tasks",
+    ];
+    let each = |when: &str| {
+        for path in scopes {
+            let warm = scoped(&scenario, path, Some(cache.path()));
+            let cold = scoped(&scenario, path, None);
+            assert!(!cold.entries.is_empty(), "{when}: {path}");
+            assert_eq!(warm.entries, cold.entries, "{when}: {path}");
+        }
+    };
+    each("unchanged");
+    scenario.write(
+        "topics/t1.json",
+        Item::File(&task(r#", "see": "/tasks/z""#)),
+    );
+    each("after a change");
+}
+
+#[test]
+fn with_more_than_one_in_twenty_entries_changed_a_scoped_check_decides_its_folder_and_leaves_the_slot_alone()
+ {
+    for (changed, fresh) in [(10, true), (1, false)] {
+        let (scenario, _vendor) = crowded(60);
+        let cache = tempfile::tempdir().unwrap();
+        decided(&scenario, cache.path());
+        for at in 0..changed {
+            let fields = format!(r#", "note": "changed {at}""#);
+            scenario.write(&format!("topics/t{at}.json"), Item::File(&task(&fields)));
+        }
+        let report = scoped(&scenario, "/tasks", Some(cache.path()));
+        let tasks = report.entries.len();
+        assert_eq!(report.entries, scoped(&scenario, "/tasks", None).entries);
+        // A run that decides the folder fresh decides each entry in it; one
+        // that keeps the slot decides only what changed.
+        let expected = if fresh { tasks } else { changed };
+        assert_eq!(report.work.decided, expected, "{changed} changed");
+        // An unscoped run after a scoped one that left the slot alone
+        // decides every entry; after one that kept it, none.
+        let after = decided(&scenario, cache.path());
+        assert_eq!(after > 60, fresh, "{changed} changed: {after}");
+        assert_eq!(after == 0, !fresh, "{changed} changed: {after}");
+    }
+}
+
+/// The key of the working tree's decision that a run scoped to `scope`
+/// computes through the index in `cache`, or a cold one.
+fn slot_key(scenario: &Scenario, cache: Option<&Path>, scope: Option<&str>) -> Option<String> {
+    let board = open(scenario);
+    let index = board.index(cache).unwrap();
+    let scope: Option<board_model::LogicalPath> = scope.map(|scope| scope.parse().unwrap());
+    let (key, _, _) = crate::index::transact(index, crate::index::short_wait, |writer| {
+        let mut refresh = board.refresh(writer)?;
+        let mut indexing = super::super::Indexing {
+            writer,
+            work: &mut refresh.work,
+            board: &board,
+        };
+        let mounts = board.repositories().walk_mounts(
+            &refresh.entries,
+            &refresh.facts,
+            &mut indexing,
+            (board.build, true),
+            scope.as_ref(),
+        )?;
+        let listed = (refresh.entries.as_slice(), &refresh.listings);
+        let slotted = board.slotted(writer, &mounts, listed, refresh.head)?;
+        Ok((slotted.map(|slotted| slotted.now.key), Vec::new()))
+    })
+    .unwrap();
+    key
+}
+
+#[test]
+fn a_scoped_run_computes_the_slot_key_an_unscoped_run_does_with_a_mount_outside_its_scope() {
+    let (scenario, _vendor) = crowded(60);
+    let cold = slot_key(&scenario, None, None);
+    assert!(cold.is_some(), "the working tree's decision has a key");
+    for scope in [Some("/tasks"), Some("/vendor"), Some("/vendor/tasks"), None] {
+        let fresh = slot_key(&scenario, None, scope);
+        assert_eq!(fresh, cold, "cold, scoped to {scope:?}");
+    }
+    // A warm index lists the mount's pointers, so a scoped walk does not
+    // walk the mount the scope does not reach.
+    let cache = tempfile::tempdir().unwrap();
+    decided(&scenario, cache.path());
+    for scope in [Some("/tasks"), Some("/vendor/tasks"), None] {
+        let warm = slot_key(&scenario, Some(cache.path()), scope);
+        assert_eq!(warm, cold, "warm, scoped to {scope:?}");
+    }
+    let report = scoped(&scenario, "/tasks", Some(cache.path()));
+    assert_eq!(
+        report.work.walked, 0,
+        "the mount outside /tasks is not walked"
+    );
+    assert_eq!(report.work.decided, 0, "and the slot holds the tree");
+}
+
+/// A board whose slot is kept, then a new task whose bytes a task already
+/// holds, refreshed into the index without being decided, so the next run
+/// writes nothing until it keeps the slot.
+fn copied() -> (Scenario, Library, tempfile::TempDir) {
+    let (scenario, vendor) = crowded(60);
+    let cache = tempfile::tempdir().unwrap();
+    decided(&scenario, cache.path());
+    let copy = task(r#", "see": "/tasks/a""#);
+    scenario.write("tasks/copy.json", Item::File(&copy));
+    let board = open(&scenario);
+    let index = board.index(Some(cache.path())).unwrap();
+    crate::index::transact(index, crate::index::short_wait, |writer| {
+        board.refresh(writer)?;
+        Ok(((), Vec::new()))
+    })
+    .unwrap();
+    (scenario, vendor, cache)
+}
+
+#[test]
+fn a_scoped_check_that_finds_the_write_lock_held_answers_without_waiting_or_keeping_the_slot() {
+    let (scenario, _vendor, cache) = copied();
+    let board = open(&scenario);
+    let other = Index::open(Some(cache.path()), board.repository().path()).unwrap();
+    let holding = other.write().unwrap();
+    let started = std::time::Instant::now();
+    let report = scoped(&scenario, "/tasks", Some(cache.path()));
+    let waited = started.elapsed();
+    drop(holding);
+    // An unscoped run waits 5 seconds for the lock, then works in memory.
+    assert!(waited < std::time::Duration::from_secs(5), "{waited:?}");
+    assert_eq!(report.memory, None, "it read the index file");
+    assert_eq!(report.work.decided, 1, "only the copy");
+    assert_eq!(report.entries, scoped(&scenario, "/tasks", None).entries);
+    let next = scoped(&scenario, "/tasks", Some(cache.path()));
+    assert_eq!(
+        next.work.decided, 1,
+        "the slot was not kept, so it decides the copy again"
+    );
+    let then = scoped(&scenario, "/tasks", Some(cache.path()));
+    assert_eq!(then.work.decided, 0, "the run that could write kept it");
+}
+
+#[test]
+fn an_unscoped_check_that_finds_the_write_lock_held_waits_for_it_and_works_in_memory() {
+    let (scenario, _vendor, cache) = copied();
+    let board = open(&scenario);
+    let other = Index::open(Some(cache.path()), board.repository().path()).unwrap();
+    let holding = other.write().unwrap();
+    let started = std::time::Instant::now();
+    let report = board.check(None, Some(cache.path())).unwrap();
+    let waited = started.elapsed();
+    drop(holding);
+    assert!(waited >= std::time::Duration::from_secs(5), "{waited:?}");
+    assert_eq!(report.memory, Some(board_index::Fallback::Busy));
+    assert_eq!(report.entries, board.check(None, None).unwrap().entries);
+}

@@ -19,8 +19,16 @@ use crate::write::Target;
 
 mod error;
 
-pub(crate) use error::{MAX_NEAREST, nearest, ranked};
+pub(crate) use error::{MAX_NEAREST, nearest, offered, ranked};
 pub use error::{MAX_NEAREST_LISTED, ResolveError};
+
+/// The board `tree` is the source of.
+fn board_of<T: Tree>(tree: &T) -> Board {
+    Board {
+        repository: tree.repository().to_path_buf(),
+        source: tree.source(),
+    }
+}
 
 /// The most pointers one resolution follows, as POSIX allows symlinks.
 pub const MAX_HOPS: usize = 40;
@@ -168,10 +176,7 @@ impl Repositories {
         (pointers, chains): (&mut Pointers, &mut Chains<T::Directory>),
     ) -> Result<Location, ResolveError> {
         let path = &trail.path.clone();
-        let board = Board {
-            repository: tree.repository().to_path_buf(),
-            source: tree.source(),
-        };
+        let board = board_of(tree);
         let mut directory = Some((tree.root(), ROOT));
         let mut physical: Vec<String> = Vec::new();
         let mut object = Object::Directory;
@@ -198,7 +203,8 @@ impl Repositories {
                 pointers,
             )?
             else {
-                return Err(missing(from_link, trail).beside(|at| tree.beside(&current, at)));
+                let missed = missing(from_link, trail);
+                return Err(offered(pointers, missed, (tree, &current)));
             };
             let entry = tree.settle(&current, entry);
             from_link = usize::saturating_sub(from_link, 1);
@@ -450,6 +456,15 @@ impl<'k> Resolver<'_, 'k> {
         self
     }
 
+    /// This resolver, whose refusal of a path that names nothing names no
+    /// entry near it, as a decision reports none: ranking them lists the
+    /// directory.
+    #[must_use]
+    pub fn unranked(mut self) -> Self {
+        self.pointers.unranked = true;
+        self
+    }
+
     pub(crate) fn repository(&self) -> &Repository {
         self.repositories.root()
     }
@@ -580,6 +595,14 @@ impl<'r> InCommit<'r> {
     #[must_use]
     pub fn knowing(mut self, plain: &'r BlobSet) -> Self {
         self.pointers = self.pointers.knowing(plain);
+        self
+    }
+
+    /// This resolver, whose refusal of a path that names nothing names no
+    /// entry near it, as [`Resolver::unranked`] does.
+    #[must_use]
+    pub fn unranked(mut self) -> Self {
+        self.pointers.unranked = true;
         self
     }
 

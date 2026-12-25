@@ -122,10 +122,13 @@ alter, and the states of each.
   - the working tree's mount probes, as a mounted source's key holds them.
 - Each entry's blob names its record, schema or file, so a changed record or
   schema changes the key.
-- A run that is not scoped computes the key after it walks the mounts. When
-  the slot holds that key and the command reads kept rows (`query`, `call`,
-  `enable` and `check`), the run reads the rows in place of deciding, and
-  checks no record against its schema.
+- A run computes the key after it walks the mounts. A scoped run computes
+  the same key as an unscoped one: the key holds what each mount names and
+  reaches, which the run knows from the index's pointer lists even for a
+  mount its scope does not reach. When the slot holds that key and the
+  command reads kept rows (`query`, `call`, `enable`, `check` and `ls`),
+  the run reads the rows in place of deciding, and checks no record against
+  its schema. A scoped run reports only the rows in its scope.
 - Otherwise the run reads `HEAD`'s tree and decides again only the entries
   below. It checks against its schema only each record it decides. It decides every entry when the
   slot holds nothing, two entries share a path, or more
@@ -135,6 +138,15 @@ alter, and the states of each.
   resolutions crossed is one the key's probes hold. Otherwise it decides
   every entry and keeps none. The slot keeps the rows, inputs and key of
   the earlier tree it holds, and the next run compares the walk with them.
+- A scoped run decides again only when at most one entry in 20 would be
+  decided. It decides those entries with the whole tree in scope, keeps
+  the slot, and reports the slot's rows in its scope. Otherwise it decides
+  only the entries in its scope, as a cold run does, and neither reads nor
+  writes the slot.
+- A scoped run that would keep the slot while another process holds the
+  index's write lock does not wait for it. It reports the rows the slot
+  would hold, read from the slot and decided now, and keeps nothing. An
+  unscoped run waits up to 5 seconds, then works in memory.
 - A run that does not keep its rows records no reads.
 - The `decided` work count of a run's trace (`board_ops::Trace`) is the entries a run
   decided. A warm `query` or `check` of an unchanged board decides none.
@@ -243,7 +255,10 @@ split, so a step can take as long as the largest decision.
 | holds key K | a run computes K2, and at most one entry in 20 is decided | changed rows, references and inputs replaced; holds K2; a prune counted | board-ops snapshot |
 | holds key K | a run computes K2, and more is decided | every row, reference and input replaced; holds K2; a prune counted | board-ops snapshot |
 | holds key K | the new rows may not be kept | the slot keeps key K, its rows and its inputs; no prune counted | board-ops snapshot |
-| holds key K | a scoped run | not read and not written | board-ops snapshot |
+| holds key K | a scoped run computes K | rows in scope read; nothing written | board-ops snapshot |
+| holds key K | a scoped run computes K2, and at most one entry in 20 is decided | as for an unscoped run; the rows in scope reported | board-ops snapshot |
+| holds key K | as above, and another process holds the write lock | not written; the rows it would hold reported without waiting | board-ops snapshot |
+| holds key K | a scoped run computes K2, and more is decided | not read and not written | board-ops snapshot |
 | any | a run keeps a third set for the working tree | the oldest set, its rows, references and inputs deleted; a prune counted | board-index sets |
 | any | a prune in a run that did not reach the slot | slot, rows, references and inputs deleted | board-index prune |
 

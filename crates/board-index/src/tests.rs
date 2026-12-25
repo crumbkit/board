@@ -28,6 +28,16 @@ fn blob(byte: u8) -> ObjectId {
     ObjectId::Sha1([byte; 20])
 }
 
+/// What checking `record` against `schema` found, read as a batch of one.
+fn validation(
+    writer: &Writer,
+    record: ObjectId,
+    schema: ObjectId,
+) -> Result<Option<ValidationFact>, IndexError> {
+    let found = writer.validations(&[(record, schema)])?;
+    Ok(found.into_values().next())
+}
+
 fn record() -> BlobFact {
     BlobFact {
         kind: Kind::Record,
@@ -232,8 +242,8 @@ fn a_writer_counts_each_validation_lookup_whether_or_not_the_index_holds_it() {
         .put_validation(blob(1), blob(2), &ValidationFact::Valid(Vec::new()))
         .unwrap();
     assert_eq!(writer.validations_read(), 0);
-    assert!(writer.validation(blob(1), blob(2)).unwrap().is_some());
-    assert!(writer.validation(blob(3), blob(2)).unwrap().is_none());
+    assert!(validation(&writer, blob(1), blob(2)).unwrap().is_some());
+    assert!(validation(&writer, blob(3), blob(2)).unwrap().is_none());
     assert_eq!(writer.validations_read(), 2);
 }
 
@@ -679,12 +689,15 @@ fn a_validation_stores_its_outcome_and_the_references_it_found_in_order() {
         reason: "5 is not of type \"string\"".to_owned(),
         failures: 2,
     };
-    assert_eq!(writer.validation(blob(1), blob(2)).unwrap(), None);
+    assert_eq!(validation(&writer, blob(1), blob(2)).unwrap(), None);
     writer.put_validation(blob(1), blob(2), &valid).unwrap();
     writer.put_validation(blob(3), blob(2), &invalid).unwrap();
-    assert_eq!(writer.validation(blob(1), blob(2)).unwrap(), Some(valid));
-    assert_eq!(writer.validation(blob(3), blob(2)).unwrap(), Some(invalid));
-    assert_eq!(writer.validation(blob(1), blob(4)).unwrap(), None);
+    assert_eq!(validation(&writer, blob(1), blob(2)).unwrap(), Some(valid));
+    assert_eq!(
+        validation(&writer, blob(3), blob(2)).unwrap(),
+        Some(invalid)
+    );
+    assert_eq!(validation(&writer, blob(1), blob(4)).unwrap(), None);
     writer.decide(Vec::new()).unwrap();
     let file = Connection::open(location(cache.path(), Path::new(ROOT))).unwrap();
     let rows: Vec<Row> = file
@@ -1133,14 +1146,14 @@ fn a_validation_reads_back_with_none_one_or_many_references_in_order_and_only_it
     writer.put_validation(blob(1), blob(8), &many).unwrap();
     writer.put_validation(blob(2), blob(9), &one).unwrap();
     writer.put_validation(blob(3), blob(9), &many).unwrap();
-    assert_eq!(writer.validation(blob(1), blob(9)).unwrap(), Some(none));
-    assert_eq!(writer.validation(blob(2), blob(9)).unwrap(), Some(one));
+    assert_eq!(validation(&writer, blob(1), blob(9)).unwrap(), Some(none));
+    assert_eq!(validation(&writer, blob(2), blob(9)).unwrap(), Some(one));
     assert_eq!(
-        writer.validation(blob(3), blob(9)).unwrap(),
+        validation(&writer, blob(3), blob(9)).unwrap(),
         Some(many.clone())
     );
-    assert_eq!(writer.validation(blob(1), blob(8)).unwrap(), Some(many));
-    assert_eq!(writer.validation(blob(2), blob(8)).unwrap(), None);
+    assert_eq!(validation(&writer, blob(1), blob(8)).unwrap(), Some(many));
+    assert_eq!(validation(&writer, blob(2), blob(8)).unwrap(), None);
 }
 
 #[test]
@@ -1156,4 +1169,76 @@ fn an_index_keeps_temporary_tables_in_memory_when_created_reopened_or_held_in_me
     assert_eq!(temp_store(open()), 2, "created");
     assert_eq!(temp_store(open()), 2, "reopened");
     assert_eq!(temp_store(Index::fall_back().unwrap()), 2, "in memory");
+}
+
+/// A blob id from `number`, so a test can name more than 256.
+fn numbered(number: u32) -> ObjectId {
+    let mut bytes = [0; 20];
+    bytes[..4].copy_from_slice(&number.to_be_bytes());
+    ObjectId::Sha1(bytes)
+}
+
+#[test]
+fn validations_read_in_batches_are_what_one_lookup_each_reads() {
+    let writer = Index::fall_back().unwrap().write().unwrap();
+    let schema = blob(200);
+    let reference = |at: u32| RefFact {
+        pointer: format!("/see/{at}"),
+        target: format!("/tasks/t{at}").parse().unwrap(),
+        accepts: at
+            .is_multiple_of(2)
+            .then(|| vec!["test/task/v1".parse().unwrap()]),
+        local: at.is_multiple_of(3),
+    };
+    // Every third record is invalid, every third valid with two
+    // references, every third never checked.
+    let mut pairs = Vec::new();
+    for at in 0..1_000 {
+        let record = numbered(at);
+        pairs.push((record, schema));
+        let fact = match at % 3 {
+            0 => ValidationFact::Invalid {
+                code: Code::RecordInvalid,
+                pointer: format!("/n/{at}"),
+                reason: "wrong".to_owned(),
+                failures: u64::from(at % 7),
+            },
+            1 => ValidationFact::Valid(vec![reference(at), reference(at + 1)]),
+            _ => continue,
+        };
+        writer.put_validation(record, schema, &fact).unwrap();
+    }
+    // A pair asked twice, and one under another schema, read as one each.
+    pairs.push((numbered(1), schema));
+    pairs.push((numbered(1), blob(201)));
+    let batched = writer.validations(&pairs).unwrap();
+    assert_eq!(writer.validations_read(), pairs.len());
+    let mut held = 0;
+    for (record, schema) in &pairs {
+        let one = validation(&writer, *record, *schema).unwrap();
+        held += usize::from(one.is_some());
+        assert_eq!(batched.get(&(*record, *schema)), one.as_ref(), "{record}");
+    }
+    assert_eq!(batched.len(), 667);
+    assert_eq!(held, 668, "the pair asked twice counts twice");
+}
+
+#[test]
+fn an_index_opened_on_a_file_or_in_memory_plans_each_statement_once_whatever_it_binds() {
+    use rusqlite::config::DbConfig;
+    let cache = tempfile::tempdir().unwrap();
+    let file = Index::open(Some(cache.path()), Path::new(ROOT)).unwrap();
+    let memory = Index::fall_back().unwrap();
+    for index in [file, memory] {
+        let stable = index
+            .connection
+            .db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG);
+        assert!(stable.unwrap(), "{:?}", index.storage());
+    }
+    let plain = Connection::open_in_memory().unwrap();
+    let default = plain.db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG);
+    assert!(
+        !default.unwrap(),
+        "SQLite's default replans on a new binding"
+    );
 }

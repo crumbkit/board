@@ -35,8 +35,9 @@ use crate::index::{
 
 mod decide;
 mod partial;
+mod scoped;
 
-use decide::{Decide, Decisions, Keys};
+use decide::{Decide, Decisions, Keep, Keys};
 pub(crate) use decide::{Referenced, read_type};
 use partial::{Again, Heads, REMOTES, Slotted, listed};
 
@@ -84,9 +85,10 @@ impl Need {
         reads_kept: true,
         from_kept: FromKept::Views,
     };
-    /// A report only. A mounted source wholly in scope whose decision the
-    /// index keeps is neither walked nor decided, and its kept rows fill
-    /// the report.
+    /// A report only. The working tree's kept decision and each mounted
+    /// source whose decision the index keeps and the scope reaches are
+    /// neither walked nor decided, and their kept rows in scope fill the
+    /// report.
     pub(crate) const CHECK: Self = Self {
         reads_kept: true,
         from_kept: FromKept::Report,
@@ -246,25 +248,25 @@ impl Board {
         }
         drop(timed);
         let _timed = self.timed("snapshot.decide");
-        // A scoped run decides the working tree only in part.
-        let slotted = match scope {
-            None => self.slotted(writer, &mounts, (&entries, &listings), head)?,
-            Some(_) => None,
-        };
+        // A scoped run computes the slot as an unscoped one does, since the
+        // key holds every entry and every mount however far its walk went.
+        let slotted = self.slotted(writer, &mounts, (&entries, &listings), head)?;
         let held = slotted.as_ref().is_some_and(Slotted::held);
         let mut decided = Decisions::default();
         let root = Source::WorkingTree;
+        let scopes = &mounts.scopes;
+        let in_root = |_: &str, logical: Option<&LogicalPath>| in_scope(scopes, &root, logical);
+        let keep: Keep<'_> = scope.map(|_| &in_root as _);
         let (validating, kept) =
             if let Some(slotted) = slotted.as_ref().filter(|_| held && need.reads_kept()) {
                 unvalidated(&kept, &mut work);
-                decided.read_kept(writer, (&slotted.board, &slotted.slot), need)?;
+                decided.read_kept(writer, (&slotted.board, &slotted.slot), need, keep)?;
                 writer.reach(&root, Some(&slotted.slot), None)?;
                 (None, Some(kept))
             } else {
                 (Some(Validating::new(self.repository(), kept)), None)
             };
         let mut listings = Some(listings);
-        let scopes = &mounts.scopes;
         let walked_facts = mounts
             .sources
             .iter()
@@ -277,27 +279,22 @@ impl Board {
         {
             let listed = (entries.as_slice(), &mut facts, listings, head);
             let read = (writer, &plain, scopes, &mounts.cycles);
-            let slotted = (slotted.as_ref(), held);
             let into = (&mut decided, &mut work);
-            self.decide_slotted(read, listed, slotted, (need, &mut validating), into)?;
+            let deciding = (need, &mut validating);
+            match keep {
+                None => {
+                    self.decide_slotted(read, listed, (slotted.as_ref(), held), deciding, into)?;
+                }
+                Some(keep) => {
+                    self.decide_scoped(read, listed, slotted.as_ref(), deciding, into, keep)?;
+                }
+            }
             validating.finish(&mut work);
         }
         for mounted in &mounts.sources {
-            let read_kept = need.reads_kept() && mounted.kept && mounted.whole;
-            // A source was not walked when its decision is kept or the scope
-            // does not reach it.
-            let Some(walked) = (mounted.walked.as_ref()).filter(|_| !read_kept) else {
-                let source = Source::Commit(mounted.commit);
-                let key = mounted.key.as_ref().filter(|_| mounted.kept);
-                if let Some(key) = key.filter(|_| read_kept) {
-                    work.kept += 1;
-                    decided.read_kept(writer, (&decide::board(mounted), key), need)?;
-                }
-                writer.reach(&source, key, Some(&mounted.scan))?;
-                continue;
-            };
             let read = (writer, &plain, scopes, &mounts.cycles);
-            work.pointers_read += self.decide_mounted(read, mounted, walked, &mut decided)?;
+            let into = (&mut decided, &mut work);
+            self.decide_source(read, mounted, need, into)?;
         }
         record(&mounts, writer, self.repository())?;
         // Every source is now stored, so a prune keeps what this run reached.
@@ -387,7 +384,7 @@ impl Board {
                 let gone: Vec<&str> = (only.iter().chain(&removed)).map(String::as_str).collect();
                 let kept = (&rows.inputs[..], &flipped[..]);
                 Self::keep_slot(writer, (slotted, Some(&gone)), kept, decided)?;
-                Self::report_slot(writer, slotted, need, decided)?;
+                Self::report_slot(writer, slotted, need, decided, None)?;
             }
             return Ok(());
         }
@@ -436,7 +433,8 @@ impl Board {
         let mut known = known(entries, &mut work.hashed);
         let reads = crossings.map(|_| Reads::default());
         let resolver = self.repositories().resolver(&mut known, listings)?;
-        let resolver = resolver.knowing(plain);
+        // A decision prints no name near a path that names nothing.
+        let resolver = resolver.knowing(plain).unranked();
         let mut resolver = match &reads {
             Some(reads) => resolver.reading(Rc::clone(reads)),
             None => resolver,
@@ -559,7 +557,7 @@ impl Board {
         let source = Source::Commit(mounted.commit);
         let repository = self.repositories().open_at(&mounted.repository)?;
         let in_commit = (self.repositories()).in_commit(&repository, mounted.commit)?;
-        let mut in_commit = in_commit.knowing(plain);
+        let mut in_commit = in_commit.knowing(plain).unranked();
         let decide = Decide {
             board: self,
             mounted: Some(mounted),

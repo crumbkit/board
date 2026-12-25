@@ -58,16 +58,18 @@ order.
 
 - `query`, `call` and `enable` read kept rows in place and decide only the
   sources whose key the index does not hold.
-- `check` reads, in path order, the kept rows of each source wholly in its
-  scope. It walks and decides the other sources its scope reaches, and
-  keeps what it decided, except for a source it decided only in part. A
+- `check` reads, in path order, the kept rows of each source its scope
+  reaches, and keeps those in its scope. It walks and decides the other
+  sources its scope reaches, and keeps what it decided, except for a
+  source it decided only in part. A
   row that cannot be read fails the run with `board::index::failed`.
 - `refs` reads the kept rows and references of each source whose key the
   index holds, and checks the blob of a target there against its kept row.
   It decides only the other sources, and keeps what it decided.
-- A scoped run decides the working tree only in part, and keeps none of it.
+- A scoped run reads the working tree's kept decision as
+  performance/warm/index.md says.
 - `ls` reads kept rows as `check` does: the kept rows of each mounted
-  source wholly in its scope, walking only the directory it lists there.
+  source its scope reaches, walking only the directory it lists there.
   It walks and decides the other sources its scope reaches, and keeps
   nothing for a source it decided only in part. An `ls` of the root is
   unscoped, so it also reads the working tree's kept decision.

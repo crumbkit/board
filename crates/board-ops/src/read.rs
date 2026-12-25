@@ -129,9 +129,8 @@ impl Board {
     /// one level deep, without following pointers inside it. A path that
     /// ends at a file lists that file. Each entry has the kind and status
     /// `check` gives it, from the index kept under `cache`. Like `check`, it
-    /// reads the kept rows of each mounted source wholly in its scope
-    /// instead of deciding that source again. An `ls` of the root is
-    /// unscoped, so it reads the working tree's kept decision too.
+    /// reads the kept rows in its scope of the working tree and of each
+    /// mounted source its scope reaches, instead of deciding them again.
     pub fn ls(&self, path: &LogicalPath, cache: Option<&Path>) -> Result<LsReport, ReadError> {
         let location = self.locate(path)?;
         let display = display(&location, path);
