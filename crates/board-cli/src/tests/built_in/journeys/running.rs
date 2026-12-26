@@ -82,7 +82,7 @@ fn a_keep_line_fills_the_next_command_of_its_own_step() {
 fn a_failed_keep_line_fails_its_step_and_the_command_that_needs_its_value_does_not_run() {
     let journeys = Journeys::new();
     let kept = format!(
-        "### 1. Keep\n\n{FENCE}console\n$ printf '{{\"n\":\"ana\"}}'\n{FENCE}\n\n- keep: name = /missing\n\n{FENCE}console\n$ echo hi {{name}}\n{FENCE}\n"
+        "### 1. Keep\n\n{FENCE}console\n$ printf '{{\"n\":\"ana\"}}'\n{FENCE}\n\n- keep: name = /missing\n\n{FENCE}console\n$ echo hi {{name}}\n{FENCE}\n\n- keep: dir = stdout\n\n### 2. Use\n\n{FENCE}console\n$ echo {{dir}}\n{FENCE}\n"
     );
     let path = journeys.journey("j", "reads", &kept);
     let out = journeys.out("j");
@@ -90,8 +90,13 @@ fn a_failed_keep_line_fails_its_step_and_the_command_that_needs_its_value_does_n
     assert_eq!(summary["steps"][0]["verdict"], "fail", "{summary}");
     assert_eq!(
         summary["steps"][0]["failed"],
-        json!(["2: unbound {name}", "keep: name = /missing"])
+        json!([
+            "2: unbound {name}",
+            "keep: name = /missing",
+            "keep: dir = stdout"
+        ])
     );
+    assert_eq!(summary["steps"][1]["verdict"], "blocked", "{summary}");
     assert_eq!(
         steps_file(&out)["steps"][0]["commands"]
             .as_array()

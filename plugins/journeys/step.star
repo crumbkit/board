@@ -110,7 +110,7 @@ def run_step(step, folder, values, pinned = None):
         left = sorted(set([n for f in fills for n in f[1]]))
         if left:
             result["checks"].append({"line": "%d: unbound %s" % (start + 1, ", ".join(["{%s}" % n for n in left])), "ok": False})
-            outs.extend([""] * (len(step["commands"]) - start))
+            outs.extend([None] * (len(step["commands"]) - start))
             break
         ran, err = board.run(programs.bash, stdin = _script(filled))
         if err != None and err["code"] != "board::plugin::program_timeout":
@@ -161,6 +161,10 @@ def _check(line, step, folder, values, outs):
     check = {"line": "%s: %s" % (line["kind"], text)}
     if line["kind"] in ("json", "keep"):
         stdout = outs[(line["after"] or len(outs)) - 1] if outs else ""
+        if stdout == None:
+            check["ok"] = False
+            check["got"] = "the command did not run"
+            return check
         doc = json.decode(stdout, default = NOT_JSON)
         if line["kind"] == "json":
             if doc == NOT_JSON:
