@@ -85,8 +85,11 @@ Board shares with Flare holds no case for them.
 ## Mounts of one repository
 
 When the board and a board it mounts both mount one repository at different
-commits, a file both commits hold shows once, at its shortest logical path,
-which is the outer board's mount. The outer board is the repository's home.
+commits, a file both commits hold shows once, at its shorter logical path in
+characters, which is usually the outer board's mount. The outer board is the
+repository's home. The copy shown is the outer one even when the two differ,
+so a word that only the nested copy holds finds nothing without a `path:`
+part.
 A file only the nested mount's commit holds still shows at its nested path.
 Two mounts of one repository whose paths are equally long, such as
 `/a` and `/b` mounted side by side, both show their files. Copies are matched

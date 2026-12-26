@@ -1088,6 +1088,15 @@ fn a_file_only_the_nested_mount_holds_is_found_at_its_nested_path() {
 }
 
 #[test]
+fn a_word_only_the_hidden_nested_copy_holds_is_found_only_with_a_path_filter() {
+    let (outer, _inner, _library) = nested();
+    let board = open(&outer);
+    assert_eq!(sorted(&board, "revised"), Vec::<String>::new());
+    let found = sorted(&board, "path:/inner revised");
+    assert_eq!(found, ["/inner/lib/notes/shared.md"]);
+}
+
+#[test]
 fn two_mounts_of_one_repository_at_the_same_depth_both_show_their_files() {
     let (library, [first, second]) = library();
     let board = Scenario::board();
