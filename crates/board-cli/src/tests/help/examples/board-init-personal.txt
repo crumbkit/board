@@ -1,3 +1,3 @@
 [ROOT] is already a board
-enabled tasks, runs, evals, rules, plans and workflow
+enabled tasks, runs, evals, rules, plans, workflow and projects
 named [ROOT] as the personal board in [XDG_CONFIG_HOME]/board/config.json

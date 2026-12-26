@@ -9,15 +9,19 @@ load("write.star", "in_repo", "joined", "local_ref", "parented", "written")
 
 # How many names a new task tries, `<slug>.md`, then `<slug>-2.md` and on.
 NAMES = 10
+ABSENT = ["board::plugin::not_enabled", "board::plugin::not_installed", "board::plugin::no_capability"]
+
+def prefix():
+    root = board.context()["root"]
+    return "board -C %s" % (board.quote(root) or "<dir>") if root != None else "board"
 
 def command(input, repo):
     """The command that adds the task to `repo` from any directory. The
     title is given with `=`, so one that starts with `-` is no flag."""
-    root = board.context()["root"]
     contexts = input.get("context")
     context = "".join([" --context " + (board.quote(each) or "<record>") for each in contexts]) if contexts else " --context <record>"
     return "`%s tasks add --title=%s%s --repo %s%s`" % (
-        "board -C %s" % (board.quote(root) or "<dir>") if root != None else "board",
+        prefix(),
         board.quote(input["title"]) or "<title>",
         context,
         board.quote(repo) or "<repo>",
@@ -122,14 +126,22 @@ def about(input, path, root, remote):
     said = "Wrote %s to this board's own tree%s. It leaves this computer when this board is pushed." % (path, why)
     return said + (" The reason given: %s." % reason if reason else "")
 
+def no_context(input):
+    """Refuses a task without a context, naming a command that runs on this
+    board: enabling projects, making one, or listing those it holds."""
+    out, err = board.call("projects.list", {})
+    new = "`%s projects new --name <name> --title '<title>'`, then give --context /projects/<name>.md" % prefix()
+    hint = "give --context for each, such as --context /projects/<name>.md; `board projects list` lists the projects"
+    if err != None and err["code"] in ABSENT:
+        hint = "run `%s plugin enable projects`, then %s" % (prefix(), new)
+    elif err == None and not out["projects"]:
+        hint = "run " + new
+    message = "the task %s names no record it belongs to; nothing was written" % json.encode(input["title"])
+    refuse("tasks::add::no_context", message, hint, fields = {"title": input["title"]})
+
 def add(input):
     if not input.get("context"):
-        refuse(
-            "tasks::add::no_context",
-            "the task %s names no record it belongs to; nothing was written" % json.encode(input["title"]),
-            "give --context for each, such as --context /projects/<name>.md; `board projects list` lists the projects",
-            fields = {"title": input["title"]},
-        )
+        no_context(input)
     if input.get("kind") == "project":
         refuse(
             "tasks::add::project_kind",

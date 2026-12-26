@@ -11,7 +11,9 @@ use crate::board::read_config;
 
 /// The plugins `board init --personal` enables, in this order: those the
 /// first shareable Board ships (docs/architecture/paths/personal.md).
-pub const PERSONAL_PLUGINS: [&str; 6] = ["tasks", "runs", "evals", "rules", "plans", "workflow"];
+pub const PERSONAL_PLUGINS: [&str; 7] = [
+    "tasks", "runs", "evals", "rules", "plans", "workflow", "projects",
+];
 
 /// The board `init` made, or found already made.
 #[derive(Clone, Debug, PartialEq, Eq)]

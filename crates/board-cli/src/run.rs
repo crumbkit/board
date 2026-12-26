@@ -126,8 +126,8 @@ enum Command {
     #[command(after_help = "\
 It writes a minimal .board/board.json, or leaves an existing one as it is,
 and commits nothing. --personal also enables seven plugins, one commit
-each: tasks, runs, evals, rules, plans and workflow. It names the
-board in the known boards file.
+each: tasks, runs, evals, rules, plans, workflow and projects. It names
+the board in the known boards file.
 
 Examples:
   board init
