@@ -16,6 +16,8 @@ board-search.workspace = true
 board-tree.workspace = true
 board-types.workspace = true
 board-validate.workspace = true
+# Finds the file a link at the known boards file leads to.
+crumbkit-durable.workspace = true
 # A run's usage line records its index lock wait and any fallback.
 crumbkit-usage.workspace = true
 getrandom.workspace = true

@@ -7,7 +7,7 @@ use board_ops::{Credentials, Expect};
 
 use super::Given;
 use crate::config::Context;
-use crate::values::{duration, expect, var};
+use crate::values::{expect, var};
 
 /// `put`'s arguments.
 #[derive(Debug, clap::Args)]
@@ -55,7 +55,7 @@ pub(crate) struct Putting {
     #[arg(long, conflicts_with = "batch")]
     pub(crate) file: bool,
     /// How long to wait for the board's lock, with a unit: 500ms, 30s, 2m or 1h.
-    #[arg(long, value_name = "DURATION", value_parser = duration, default_value = "5s")]
+    #[arg(long, value_name = "DURATION", value_parser = crumbkit::parse_duration, default_value = "5s")]
     pub(crate) wait: Duration,
     #[command(flatten)]
     pub(crate) checking: Checking,

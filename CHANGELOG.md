@@ -12,6 +12,7 @@
   spell out a `board` command.
 - `board self runs list -h` shows `--since 1d --all`, `self runs export -h`
   shows `--after`, and `self figures list -h` no longer shows `--json`.
+- `--wait` also takes forms such as `1h 30m`, `2 minutes`, `1.5s` and `0`.
 
 ## 0.5.0 (2026-12-26)
 

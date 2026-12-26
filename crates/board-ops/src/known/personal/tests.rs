@@ -212,3 +212,22 @@ fn writing_through_a_symlinked_file_rewrites_its_target_and_keeps_the_link() {
     assert!(naming.write().unwrap());
     assert!(std::fs::symlink_metadata(&plain.file).unwrap().is_file());
 }
+
+/// A link that leads back to itself is refused, naming the link, and the
+/// link stays as it was.
+#[test]
+fn a_symlinked_file_whose_links_loop_is_refused_and_left_alone() {
+    let place = place();
+    place.xdg.write(FILE, Item::Symlink("config.json"));
+    let missing = Err(io::Error::from(ErrorKind::NotFound));
+    let naming = Naming::plan(&place.file, missing, &place.root).unwrap();
+    let refusal = naming.write().unwrap_err();
+    assert_eq!(refusal.code.as_str(), "board::put::failed");
+    assert!(
+        refusal.message.contains(&place.file.display().to_string()),
+        "{}",
+        refusal.message
+    );
+    assert!(refusal.hint.is_some());
+    assert!(std::fs::symlink_metadata(&place.file).unwrap().is_symlink());
+}

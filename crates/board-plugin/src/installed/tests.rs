@@ -165,3 +165,17 @@ fn a_built_in_plugin_offers_the_schema_it_ships_for_each_declared_type_unchecked
     assert!(missing.manifest.is_ok());
     assert_eq!(missing.schemas, [task]);
 }
+
+/// A manifest past the record bound is refused as too large, as the parse
+/// words it, and not as missing.
+#[test]
+fn a_manifest_past_the_record_bound_is_refused_as_too_large() {
+    let scenario = Scenario::new();
+    let big = " ".repeat(MAX_RECORD_BYTES + 10);
+    scenario.write("plugins/big/plugin.json", Item::File(&big));
+    let found = installed(&plugins(&scenario)).unwrap();
+    let error = found[0].manifest.as_ref().unwrap_err();
+    assert!(matches!(error, ManifestError::Json { .. }), "{error}");
+    let over = format!("{} bytes, over {MAX_RECORD_BYTES}", MAX_RECORD_BYTES + 1);
+    assert!(error.to_string().contains(&over), "{error}");
+}

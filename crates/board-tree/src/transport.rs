@@ -2,14 +2,14 @@
 //! `board sync` (docs/architecture.md, Writes). git carries credentials,
 //! SSH and hosts as the owner set them up; gix reads what it brings.
 
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crumbkit_process::{Capture, Escalation, Outcome, RunError, RunOptions, Signal, Status};
+use crumbkit_process::{Capture, Escalation, Outcome, RunError, RunOptions, Signal};
 
 use crate::write::sync::SyncError;
 
@@ -275,16 +275,12 @@ fn run(
             return Err(failure(status, Vec::new()));
         }
     };
-    let outcome = finished.outcome();
-    // git can exit before the reader sees its stdout pass the bound, so the
-    // kept stdout decides, not only the exit.
-    let whole = !finished.stdout().over_limit();
+    // An exit whose stdout passed the bound counts as stopped over it.
+    let ended = finished.ended();
     let (stdout, stderr) = finished.into_output();
     let (stdout, stderr) = (stdout.into_bytes(), stderr.into_bytes());
-    // The raw wait status, so the status reads as git's exit status prints.
-    let status = match outcome {
-        Outcome::Ended(Status::Code(code)) if whole => ExitStatus::from_raw(code << 8),
-        Outcome::Ended(Status::Signal(signal)) if whole => ExitStatus::from_raw(signal),
+    let status = match ended {
+        Outcome::Ended(status) => status.exit_status(),
         Outcome::TimedOut => {
             return Err(SyncError::TimedOut {
                 operation,

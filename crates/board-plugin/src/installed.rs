@@ -1,12 +1,12 @@
 //! Finding the plugins installed on this machine (docs/plugins.md, Installing
 //! and enabling).
 
-use std::fs::File;
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use board_model::{Code, MAX_RECORD_BYTES, RecordType, parse_json};
 use board_validate::Schema;
+use crumbkit_durable::read_capped;
 use serde_json::Value;
 
 use crate::manifest::{Manifest, ManifestError};
@@ -144,16 +144,15 @@ fn shipped(
     }
 }
 
-/// A file's bytes, one past the record bound so the parse sees one too
-/// large.
+/// A file's bytes, or for a file past the record bound one byte more than
+/// the bound, which the parse refuses by its length alone as too large.
 fn read_bounded(path: &Path) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    File::open(path)
-        .ok()?
-        .take(MAX_RECORD_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    Some(bytes)
+    match read_capped(path, MAX_RECORD_BYTES as u64) {
+        Err(error) if error.kind() == ErrorKind::FileTooLarge => {
+            Some(vec![0; MAX_RECORD_BYTES + 1])
+        }
+        read => read.ok(),
+    }
 }
 
 /// A plugins directory that cannot be listed.

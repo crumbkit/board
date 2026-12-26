@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use board_model::{Code, Fields, Refusal};
 use board_tree::lexical;
+use crumbkit_durable::link_target;
 
 use super::{KnownBoards, against, shown};
 
@@ -84,13 +85,19 @@ impl Naming {
     /// Writes the file when it changes, as `board_tree::write_outside`
     /// writes: making its directory when missing, through a temporary file
     /// beside it, truncated if a killed run left one, renamed into place.
-    /// A symbolic link at the file is followed, so the link survives and its
-    /// target is rewritten. Whether it wrote.
+    /// A symbolic link at the file is followed, at most 40, so the link
+    /// survives and its target is rewritten; a link another user owns, a
+    /// loop, or a path that cannot be read is refused. Whether it wrote.
     pub fn write(&self) -> Result<bool, Box<Refusal>> {
         let Some(bytes) = &self.rewritten else {
             return Ok(false);
         };
-        let target = followed(&self.file);
+        let target = link_target(&self.file).map_err(|error| {
+            let message = format!("cannot follow the link at `{}`: {error}", self.file.display());
+            let hint = "make it a regular file, or a link you own that reaches a file within 40 links, then run init --personal again";
+            let refusal = Refusal::new(Code::PutFailed, message, &Fields::default());
+            Box::new(refusal.with_hint(hint))
+        })?;
         let directory = target.parent().unwrap_or(Path::new("."));
         let name = target.file_name().unwrap_or_default().to_string_lossy();
         board_tree::write_outside(directory, &name, bytes).map_err(|error| {
@@ -101,19 +108,6 @@ impl Naming {
         })?;
         Ok(true)
     }
-}
-
-/// The file a symbolic link at `file` leads to, following at most 40
-/// links as the kernel does; `file` itself when it is no link.
-fn followed(file: &Path) -> PathBuf {
-    let mut target = file.to_path_buf();
-    for _ in 0..40 {
-        let Ok(link) = std::fs::read_link(&target) else {
-            break;
-        };
-        target = target.parent().unwrap_or(Path::new(".")).join(link);
-    }
-    target
 }
 
 /// Whether `entry` and `root` are one directory: each with its `..` taken

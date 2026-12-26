@@ -154,9 +154,11 @@ fn ctrl_c_on_a_stalled_sync_stops_git_and_what_it_started_and_leaves_the_board_a
 /// detaching for longer than Board waits, then removes it and exits. With
 /// `STUB_MAINTENANCE=old` it refuses `--detach` as git before 2.47 does,
 /// and writes `undetached` when it runs without it. It writes the
-/// `GIT_TERMINAL_PROMPT` it was given to `started`.
+/// `GIT_TERMINAL_PROMPT` it was given to `started`. A fetch writes the
+/// `GIT_ASKPASS` it was given to `askpass`.
 const STAND_IN: &str = r#"#!/bin/sh
 real=REAL
+case " $* " in *" fetch "*) echo "${GIT_ASKPASS-unset}" > "$STUB_DIR/askpass" ;; esac
 case " $* " in
 *" maintenance run "*)
   if [ "$STUB_MAINTENANCE" = old ]; then
@@ -250,6 +252,7 @@ fn sync_through_stand_in(
         .env("PATH", std::env::join_paths(paths).unwrap())
         .env("STUB_DIR", stub)
         .env("STUB_MAINTENANCE", maintenance)
+        .env("GIT_ASKPASS", "the-callers-askpass")
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_STATE_HOME", &cache)
         .env("XDG_CONFIG_HOME", cache.join("config"))
@@ -380,4 +383,15 @@ fn the_maintenance_may_ask_nothing_at_a_terminal() {
     sync_through_stand_in(&clone, stub.path(), "lock", Caller::Shell);
     let prompt = std::fs::read_to_string(stub.path().join("started")).unwrap();
     assert_eq!(prompt.trim(), "0");
+}
+
+/// git keeps the caller's own askpass helper, such as the one an editor's
+/// terminal sets, so a fetch over HTTPS can still ask it.
+#[test]
+fn a_fetch_keeps_the_callers_git_askpass() {
+    let (_remote, clone) = behind();
+    let stub = tempfile::tempdir().unwrap();
+    sync_through_stand_in(&clone, stub.path(), "lock", Caller::Shell);
+    let askpass = std::fs::read_to_string(stub.path().join("askpass")).unwrap();
+    assert_eq!(askpass.trim(), "the-callers-askpass");
 }
