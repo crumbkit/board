@@ -9,7 +9,7 @@ JSON value and accessibility-snapshot line; the agent judges the rest.
 
 Run `board plugin enable journeys` in a board, beside `runs`, whose run
 records it reads and gives, and `plans`, which files approval questions. It
-writes three schemas:
+writes four schemas:
 
 - `journeys/journey/v1`: a journey's frontmatter, at `/journeys/<app>/<name>.md`.
 - `journeys/steps/v1`: a sequence of steps several journeys share, at
@@ -17,6 +17,11 @@ writes three schemas:
   with a line `use: <path> key=value` in its Steps; the steps take that
   line's place with each `{key}` filled from the line or the parameter's
   `default`. A steps record uses no other.
+- `journeys/pin/v1`: a pin's frontmatter, at
+  `/journeys/<app>/pins/<journey>/<pin-id>.md`, what one run showed, kept as
+  the journey's expected results (Pins, below).
+- `journeys/evidence/v1`: the steps record `record` writes for one journey
+  run, described below.
 
 A run of an app's journeys is a `runs/run/v1` in the suite
 `/suites/journeys-<app>`, one result per journey, whose `case` is the
