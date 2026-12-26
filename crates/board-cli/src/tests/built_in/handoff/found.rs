@@ -199,9 +199,12 @@ fn a_deleted_subject_still_lists_its_handoffs_and_one_no_handoff_names_is_refuse
     );
 }
 
-#[test]
-fn a_subject_in_a_mount_board_cannot_read_still_finds_its_handoffs_and_one_no_handoff_names_is_refused()
- {
+/// A subject in the mount `code`, once `pin` points it where Board cannot
+/// read, still finds its handoffs, and one that no handoff names is refused
+/// with the refusal `pin` gives. Each way the mount cannot be read has a test
+/// of its own, so that each stays well below the 45 seconds the slow lane
+/// allows a test.
+fn assert_found_in_a_mount_board_cannot_read(pin: fn(&Fixture) -> (String, &'static str)) {
     let (code, notes) = (notes(), notes());
     let board = board();
     mounting(&board, &notes);
@@ -224,43 +227,53 @@ fn a_subject_in_a_mount_board_cannot_read_still_finds_its_handoffs_and_one_no_ha
         "2026-11-01T00:00:00Z",
     );
     board.write("handoffs/old.md", &marked(&old, "/handoffs/deleted.md"));
-    let unfetched = ObjectId::from_hex(&"1".repeat(40)).unwrap();
-    let absent = format!("{}/absent", code.board.path());
-    for (pin, refusal) in [
-        (
-            mount_of(&code.board.path(), unfetched),
-            "board::mount::commit_missing",
-        ),
-        (mount_of(&absent, code.head()), "board::mount::repo_missing"),
-    ] {
-        board.write("repos/code.json", &pin);
-        board.committing();
-        for (spellings, path) in &subjects {
-            for subject in spellings {
-                let found = current(&board, subject);
-                assert_eq!(found, sorted(&[path]), "{refusal} {subject}");
-                let shown = shown(&board, &["--subject", subject, "--role", "lead"]);
-                assert_eq!((&shown["path"], &shown["body"]), (path, &json!("r\n")));
-            }
+    let (pin, refusal) = pin(&code);
+    board.write("repos/code.json", &pin);
+    board.committing();
+    for (spellings, path) in &subjects {
+        for subject in spellings {
+            let found = current(&board, subject);
+            assert_eq!(found, sorted(&[path]), "{refusal} {subject}");
+            let shown = shown(&board, &["--subject", subject, "--role", "lead"]);
+            assert_eq!((&shown["path"], &shown["body"]), (path, &json!("r\n")));
         }
-        let old = listed(&board, &["--subject", "/repos/code/tasks/fix", "--all"]);
-        assert_eq!(paths(&old), ["/handoffs/old.md"], "{refusal}");
-        // A subject there that no handoff names is refused, and so is one
-        // that is wrong in the mount beside it, which reads as before.
-        for capability in ["handoff.list", "handoff.show"] {
-            for (subject, expected) in [
-                ("/repos/code/projects/board.md", refusal),
-                ("/repos/notes/never.md", "board::path::not_found"),
-            ] {
-                let refused = board.refusal(capability, &["--subject", subject]);
-                assert_eq!(refused["fields"]["code"], json!(expected), "{refused}");
-            }
-        }
-        assert_eq!(
-            current(&board, "/repos/notes/projects/lead.md"),
-            [format!("/repos/notes/{NOTES_LEAD}")]
-        );
     }
+    let old = listed(&board, &["--subject", "/repos/code/tasks/fix", "--all"]);
+    assert_eq!(paths(&old), ["/handoffs/old.md"], "{refusal}");
+    // A subject there that no handoff names is refused, and so is one
+    // that is wrong in the mount beside it, which reads as before.
+    for capability in ["handoff.list", "handoff.show"] {
+        for (subject, expected) in [
+            ("/repos/code/projects/board.md", refusal),
+            ("/repos/notes/never.md", "board::path::not_found"),
+        ] {
+            let refused = board.refusal(capability, &["--subject", subject]);
+            assert_eq!(refused["fields"]["code"], json!(expected), "{refused}");
+        }
+    }
+    assert_eq!(
+        current(&board, "/repos/notes/projects/lead.md"),
+        [format!("/repos/notes/{NOTES_LEAD}")]
+    );
+}
+
+#[test]
+fn a_subject_in_a_mount_whose_commit_is_missing_still_finds_its_handoffs_and_one_no_handoff_names_is_refused()
+ {
+    assert_found_in_a_mount_board_cannot_read(|code| {
+        let unfetched = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+        let pin = mount_of(&code.board.path(), unfetched);
+        (pin, "board::mount::commit_missing")
+    });
+}
+
+#[test]
+fn a_subject_in_a_mount_whose_repository_is_missing_still_finds_its_handoffs_and_one_no_handoff_names_is_refused()
+ {
+    assert_found_in_a_mount_board_cannot_read(|code| {
+        let absent = format!("{}/absent", code.board.path());
+        (mount_of(&absent, code.head()), "board::mount::repo_missing")
+    });
 }
 
 #[test]
