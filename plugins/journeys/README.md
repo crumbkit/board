@@ -62,12 +62,17 @@ value is saved as `{name}`, but a token a step gets for itself, such as
 one a sign-in command prints, is saved as kept, so give a token the
 journey needs with `--secret`. Encoded forms of the value (base64, URL
 encoding) are saved as printed. A very short value also replaces matching
-text in the saved commands and output, so give distinctive values. Each
+text in the saved commands and output, so give distinctive values. The
+value is also replaced in the forms it takes inside JSON text and in the
+text it decodes to as a JSON string, so a value made mostly of escapes
+such as `\n` or `\u0041` also replaces the shorter text it decodes to. Each
 command's output is cut at 64 KiB before the values are replaced, so a
 value printed across the cut keeps its first part, and when two secrets
 overlap without one holding the other, the part of the shorter one past
 the longer one stays. A kept value that holds a secret is saved with
 `{name}` in it, and a later `--parts` run uses that text as saved. A
+`--secret` is always `name=value`: text before the first `=` that is a
+good name is taken as the name, so never give a value alone. A
 `--secret` with a bad name, no `=` or no value is refused with
 `journeys::run::bad_secret`, which shows the name only when it is a good
 one. A run given

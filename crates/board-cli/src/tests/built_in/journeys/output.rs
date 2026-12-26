@@ -199,7 +199,7 @@ fn a_run_given_a_secret_lists_its_pictures_and_page_copies_to_review_and_a_var_r
     assert_eq!(
         summary["review"],
         json!({
-            "note": "This run was given --secret. Pictures and page copies are saved as the page looked; look at each file below before you record this run.",
+            "note": "This run was given --secret. Pictures and page copies are saved as the page looked; look at each file below before you record or pin this run.",
             "files": [format!("{out}/home.png"), format!("{out}/open.yml")],
         })
     );

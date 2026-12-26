@@ -7,7 +7,7 @@ LOWER = "abcdefghijklmnopqrstuvwxyz"
 DEPTH = 64
 OUTPUT = ("got", "vars")
 KEEP = ("journey", "changes", "journey_blob", "uses", "pin", "started", "finished", "verdict", "id", "from", "cause", "looks", "look", "pinned", "ratio", "status", "ms")
-NOTE = "This run was given --secret. Pictures and page copies are saved as the page looked; look at each file below before you record this run."
+NOTE = "This run was given --secret. Pictures and page copies are saved as the page looked; look at each file below before you record or pin this run."
 
 def secrets(pairs):
     """Each `--secret name=value` as name to value, refusing a bad one by its name alone."""
@@ -25,7 +25,7 @@ def redact(state, found):
     of `state` outside the KEEP fields; a part deeper than DEPTH becomes redacted JSON.
     A value under an OUTPUT field came from a command's output, so its dict keys are
     cleaned too and its fields are never KEEP; the run's own field names stay whole."""
-    pairs = sorted([(n, w) for n, v in found.items() for w in (v, json.encode(v)[1:-1], json.decode('"%s"' % v, default = v))], key = lambda p: -len(p[1]))
+    pairs = sorted([(n, w) for n, v in found.items() for w in (v, json.encode(v)[1:-1], json.decode('"%s"' % v, default = v), json.encode(json.decode('"%s"' % v, default = v))[1:-1])], key = lambda p: -len(p[1]))
 
     def clean(text):
         for name, value in pairs:

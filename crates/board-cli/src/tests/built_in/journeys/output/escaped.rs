@@ -1,7 +1,8 @@
 //! What `journeys.run --secret` saves for a secret whose JSON-escaped
 //! form differs from its plain text, and for secrets printed under field
 //! names the run itself uses or equal to the names of its variables, or
-//! one that a command prints raw inside JSON, where it decodes to other text.
+//! one that a command prints raw inside JSON, where it decodes to other text
+//! or is written again in another spelling.
 
 use super::*;
 
@@ -134,7 +135,30 @@ fn a_secret_inside_the_journeys_changes_word_leaves_it_whole() {
     let journeys = Journeys::new();
     let path = journeys.journey("j", "reads", &echoes_the_token());
     let out = journeys.out("j");
-    let (summary, _) = journeys.printed_run(&path, &out, &["--secret", "x=ead"]);
+    let secret = format!("t={SECRET}");
+    let (summary, _) =
+        journeys.printed_run(&path, &out, &["--secret", "x=ead", "--secret", &secret]);
     assert_eq!(summary["verdict"], "pass", "{summary}");
     assert_eq!(steps_file(&out)["changes"], "reads");
+}
+
+#[test]
+fn a_secret_with_an_escape_in_another_spelling_kept_as_json_text_is_saved_as_its_name() {
+    let journeys = Journeys::new();
+    let raw = r"ab\u000acd-marker-q7z";
+    let respelled = r"ab\ncd-marker-q7z";
+    let block = format!("$ printf '%s\\n' '{{\"o\": {{\"p\": \"{raw}\"}}}}'");
+    let lines = "- json: /o is object\n- keep: k = /o\n";
+    let path = journeys.journey("j", "reads", &console("1. Read", &block, lines));
+    let out = journeys.out("j");
+    let secret = format!("t={raw}");
+    let (summary, printed) = journeys.printed_run(&path, &out, &["--secret", &secret]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    for form in [raw, respelled] {
+        assert!(!printed.contains(form), "{printed}");
+        assert!(!out_files(&out).contains(form));
+        assert!(!journeys.recorded(&out).contains(form));
+    }
+    let written = steps_file(&out);
+    assert_eq!(written["vars"]["k"], "{\"p\":\"{t}\"}", "{written}");
 }
