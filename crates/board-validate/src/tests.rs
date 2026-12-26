@@ -134,6 +134,18 @@ fn a_schema_compiled_later_that_does_not_compile_stops_at_its_first_use() {
     let _ = broken.validate(&json!({}));
 }
 
+/// The first use runs every check [`Schema::compile`] runs, such as the
+/// record types `x-board-type` names, and not only the validator's build.
+#[test]
+#[should_panic(expected = "tests compile it")]
+fn a_schema_compiled_later_is_checked_as_compile_checks_it() {
+    let property = json!({"type": "string", "x-board-type": "not a type"});
+    let document = json!({"type": "object", "properties": {"p": property}});
+    assert!(Schema::compile_document(document.clone()).is_ok());
+    let unchecked = Schema::later(document).unwrap();
+    let _ = unchecked.validate(&json!({}));
+}
+
 #[test]
 fn a_failure_says_why_in_at_most_200_characters_and_counts_every_failure() {
     let schema = task_schema();

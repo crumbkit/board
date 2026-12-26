@@ -86,8 +86,8 @@ impl Schema {
         Ok(schema)
     }
 
-    /// A schema built into Board, which Board's tests compile: it is checked
-    /// and compiled as [`Schema::compile`] does when first used.
+    /// A schema built into Board, checked and compiled as [`Schema::compile`]
+    /// does when first used; one Board's tests would refuse panics then.
     pub fn later(document: Value) -> Result<Self, SchemaError> {
         Ok(Self {
             document,
