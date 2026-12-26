@@ -78,6 +78,41 @@ fn a_keep_line_fills_the_next_command_of_its_own_step() {
     assert_eq!(written["vars"]["name"], "ana");
 }
 
+#[test]
+fn a_failed_keep_line_fails_its_step_and_the_command_that_needs_its_value_does_not_run() {
+    let journeys = Journeys::new();
+    let kept = format!(
+        "### 1. Keep\n\n{FENCE}console\n$ printf '{{\"n\":\"ana\"}}'\n{FENCE}\n\n- keep: name = /missing\n\n{FENCE}console\n$ echo hi {{name}}\n{FENCE}\n"
+    );
+    let path = journeys.journey("j", "reads", &kept);
+    let out = journeys.out("j");
+    let summary = journeys.run(&path, &out, &[]);
+    assert_eq!(summary["steps"][0]["verdict"], "fail", "{summary}");
+    assert_eq!(
+        summary["steps"][0]["failed"],
+        json!(["2: unbound {name}", "keep: name = /missing"])
+    );
+    assert_eq!(
+        steps_file(&out)["steps"][0]["commands"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_shot_name_a_keep_line_rebinds_to_a_path_fails_its_check() {
+    let journeys = Journeys::new();
+    let shot = format!(
+        "### 1. Shot\n\n{FENCE}console\n$ printf '../x'\n{FENCE}\n\n- shot: {{name}}\n- keep: name = stdout\n"
+    );
+    let path = journeys.journey("j", "reads", &shot);
+    let summary = journeys.run(&path, &journeys.out("j"), &["--var", "name=ok"]);
+    assert_eq!(summary["steps"][0]["verdict"], "fail", "{summary}");
+    assert_eq!(summary["steps"][0]["failed"], json!(["shot: ../x"]));
+}
+
 fn fail_then_pass() -> String {
     format!(
         "{}{}",

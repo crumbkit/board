@@ -372,7 +372,7 @@ fn a_screenshot_differing_past_the_threshold_looks_different_and_never_fails_the
     assert_eq!(close["steps"][0]["looks"], Value::Null, "{close}");
     let (_, same) = web_run(&journeys, &path, "same", SNAPSHOT, b"image-one", None, &pin);
     assert_eq!(same["steps"][0]["looks"], Value::Null, "{same}");
-    let (_, unmeasured) = web_run(
+    let (unmeasured_out, unmeasured) = web_run(
         &journeys,
         &path,
         "unmeasured",
@@ -386,6 +386,16 @@ fn a_screenshot_differing_past_the_threshold_looks_different_and_never_fails_the
         "{unmeasured}"
     );
     assert_eq!(unmeasured["verdict"], "pass");
+    let steps = steps_file(&unmeasured_out)["steps"].clone();
+    let mut checks = steps
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["checks"].as_array().unwrap().clone());
+    assert!(
+        checks.all(|c| c.get("ratio") != Some(&Value::Null)),
+        "{steps}"
+    );
 }
 
 #[test]
