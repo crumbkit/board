@@ -672,7 +672,7 @@ fn gate_results_refuses_an_input_that_does_not_name_each_jobs_result() {
 
 /// The `uses:` of trew's reusable compliance workflow at its release v0.9.0,
 /// which judges a word limit such as REPO-1, reads the profile of each rule
-/// from a `trew/index/v3` index, and lists each adopted standard's commit in
+/// from a `trew/index/v4` index, and lists each adopted standard's commit in
 /// its report.
 const TREW: &str = "crumbkit/trew/.github/workflows/compliance.yml@16e6aa0a8a2824a3da36bc54a9dad624fff3eac2 # v0.9.0";
 
