@@ -16,6 +16,8 @@
 - `board check` fails on a Markdown file in which a line outside a fenced
   code block opens with a git conflict marker, and names the line. `board get
   --json` gives such a file the code `board::markdown::merge_conflict`.
+- The example pre-push hook checks a push of more than 16 MiB in parts,
+  and needs its new helper `pre-push-check` installed beside it.
 
 ## 0.5.0 (2026-12-26)
 

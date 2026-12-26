@@ -3,8 +3,8 @@
 A Board plugin, shipped as a Starlark folder, that documents what must not
 reach a destination and checks text against it. Board enforces nothing.
 The owner and their agents decide how to enforce a boundary; the plugin
-ships two example scripts that do, in `examples/`, which SKILL.md says how
-to install.
+ships two example scripts that do, a pre-push hook with its helper and a
+gh wrapper, in `examples/`, which SKILL.md says how to install.
 
 ## The boundary record
 

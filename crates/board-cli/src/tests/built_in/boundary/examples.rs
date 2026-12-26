@@ -15,6 +15,11 @@ const PRE_PUSH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../plugins/boundary/examples/pre-push"
 );
+/// The helper `pre-push` sources from its own folder.
+const PRE_PUSH_CHECK: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../plugins/boundary/examples/pre-push-check"
+);
 const GH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../plugins/boundary/examples/gh"
@@ -573,6 +578,7 @@ fn refused_at(ran: &Ran, places: &[&str], quotes: &[&str]) {
 }
 
 mod hook;
+mod parts;
 mod push;
 mod wrapper;
 

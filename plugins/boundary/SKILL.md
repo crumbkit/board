@@ -32,7 +32,8 @@ the record or file. A destination no boundary covers passes with a `note`.
 
 ## Enforce it
 
-The plugin ships two example scripts in `plugins/boundary/examples/` of
+The plugin ships two example scripts, a pre-push hook with its helper
+`pre-push-check` and a gh wrapper, in `plugins/boundary/examples/` of
 the Board repository. They guard against an agent or a person sending
 text to the wrong repository by mistake, through ordinary gh and git
 settings; they are no defence against someone who sets out to get around
@@ -88,7 +89,9 @@ cannot resolve or whose path is not `owner/repo`.
   which git never writes and which could hide a mergetag's tagger, it
   refuses the push. A header line with no value is read like any other
   header. Each line goes to the check once, where it first appears, so a
-  match is named once.
+  match is named once. Board reads at most 16 MiB from stdin, so the
+  lines go in parts of at most 15 MiB, whole lines only; a line too long
+  for a part refuses the push.
 
   A refused push quotes no matched text, since a pushed file can hold
   text the pusher never read. For each of the first 20 matches the hook
@@ -162,10 +165,11 @@ cannot resolve or whose path is not `owner/repo`.
   call off the list that names no repository, such as `gh auth login`, is
   refused; run it with gh's full path.
 
-Install both, once per machine, with the wrapper in a directory of its
+Install them, once per machine, with the wrapper in a directory of its
 own:
 
     mkdir -p ~/.config/board/hooks ~/.config/board/bin
+    cp plugins/boundary/examples/pre-push-check ~/.config/board/hooks/pre-push-check
     cp plugins/boundary/examples/pre-push ~/.config/board/hooks/pre-push
     cp plugins/boundary/examples/gh ~/.config/board/bin/gh
     chmod +x ~/.config/board/hooks/pre-push ~/.config/board/bin/gh
