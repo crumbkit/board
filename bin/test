@@ -46,7 +46,9 @@ logged() { if [ -e "$account_log" ]; then wc -c < "$account_log"; else echo 0; f
 
 if [ "$part" = all ] || [ "$part" = rust ]; then
   # The search below catches nothing unless the built board names the
-  # marker, so the gate fails first when it does not.
+  # marker, so the gate fails first when it does not. The check builds and
+  # reads the default debug build, so an option that changes the build,
+  # such as --cargo-profile or --target, is checked against that build.
   cargo nextest run --workspace --all-features --locked --no-run
   target=$(cargo metadata --format-version 1 --no-deps --locked | sed -E 's/.*"target_directory":"([^"]*)".*/\1/')
   version=$(HOME="$probe" XDG_CACHE_HOME="$probe" XDG_STATE_HOME="$probe" "$target/debug/board" --version)

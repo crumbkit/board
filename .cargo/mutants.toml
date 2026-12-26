@@ -3,5 +3,6 @@
 # test can catch this mutant.
 exclude_re = ["replace match guard char\\.is_ascii\\(\\) with false in is_hidden"]
 
-# The copy keeps .git, as the baseline's checkout does, so builds name their commit.
+# The copy keeps .git, as the baseline's checkout does, so that the mutants
+# build and test in the same kind of checkout as the baseline.
 copy_vcs = true

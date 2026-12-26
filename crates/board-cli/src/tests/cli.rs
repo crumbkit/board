@@ -1258,6 +1258,10 @@ fn version_prints_the_binary_name_and_its_build() {
             .map_or((build, None), |(commit, changes)| (commit, Some(changes)));
         assert!(hex(commit, 12), "{build}");
         assert!(changes.is_none_or(|changes| hex(changes, 16)), "{build}");
+        assert!(
+            given.is_some() || !cfg!(debug_assertions),
+            "a build without Cargo's release profile names {build}, which BOARD_BUILD_COMMIT did not give"
+        );
         if let Some(given) = given {
             assert_eq!(
                 commit,
