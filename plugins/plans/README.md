@@ -21,7 +21,9 @@ record or `/` for the whole board. Records stored elsewhere, such as under
 `/projects/<project>/questions/`, stay there and are read as before.
 
 A decision's file is Markdown with an empty body. Its frontmatter holds
-`decision` and `why` as plain text and every other field as one JSON line.
+`decision` and `why` as YAML text blocks, or as a JSON string when a block
+would not give back the same text, and each other field as JSON on its own
+line.
 Older decisions stored as JSON stay as they are, so ask for decisions by
 type, or read one with `board get --json`, rather than reading `.json`
 files.

@@ -2,17 +2,16 @@
 
 ## 0.5.0 (2026-12-26)
 
-- Upgrading: install this release on every Mac that shares a board at the
-  same time, before any of them works on the board again. Then raise the
-  shared board's `min_board`, such as your personal board's, to 0.5.0:
+- Upgrading: install this release on every computer that shares a board at
+  the same time, then raise that board's `min_board` to 0.5.0:
 
   ```bash
   board -C <board> get /.board/board | jq '.min_board.version = "0.5.0"' | board -C <board> put /.board/board && board -C <board> sync
   ```
 
-  An older Board does not show questions or approvals that 0.5.0 writes.
-  Once its copy of the board holds the raise, it refuses every write and
-  names the release to install. Reads still work.
+  An older Board does not show the questions, answers and approvals that
+  0.5.0 writes. Once its copy of the board holds the raise, it refuses every
+  write and every sync, and names the release to install.
 - `board check` no longer runs the checks of installed plugins. Run
   `board plugin findings` to run them; `board check` then lists what that
   run kept.
