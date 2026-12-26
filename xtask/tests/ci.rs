@@ -670,10 +670,11 @@ fn gate_results_refuses_an_input_that_does_not_name_each_jobs_result() {
     }
 }
 
-/// The `uses:` of trew's reusable compliance workflow at its release v0.6.0,
-/// which judges a word limit such as REPO-1 and reads the profile of each
-/// rule from a `trew/index/v3` index.
-const TREW: &str = "crumbkit/trew/.github/workflows/compliance.yml@42f3f60ef38a177044b146f2f1d0aa82d0c546d6 # v0.6.0";
+/// The `uses:` of trew's reusable compliance workflow at its release v0.9.0,
+/// which judges a word limit such as REPO-1, reads the profile of each rule
+/// from a `trew/index/v4` index, and lists each adopted standard's commit in
+/// its report.
+const TREW: &str = "crumbkit/trew/.github/workflows/compliance.yml@16e6aa0a8a2824a3da36bc54a9dad624fff3eac2 # v0.9.0";
 
 /// What is wrong with the `standards` job, which runs `trew report --gate`
 /// on each pull request so that an AGENTS.md over REPO-1's limit fails it,
