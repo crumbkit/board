@@ -223,3 +223,66 @@ fn get_returns_a_markdown_records_frontmatter_and_refuses_frontmatter_that_does_
         .unwrap_err();
     assert_eq!(untyped.code.as_str(), Code::RecordNotARecord.as_str());
 }
+
+#[test]
+fn a_git_conflict_marker_in_markdown_degrades_it_with_its_line_and_a_fenced_marker_does_not() {
+    let conflict = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n";
+    let scenario = board();
+    scenario
+        .write("plain.md", Item::File(&format!("# Plain\n\n{conflict}")))
+        .write("tasks/c.md", Item::File(&note("title: c\n", conflict)))
+        .write("ticks.md", Item::File(&format!("```\n{conflict}```\n")))
+        .write("tildes.md", Item::File(&format!("~~~\n{conflict}~~~\n")))
+        .write(
+            "divider.md",
+            Item::File("Title\n=======\n\ntext\n\n=======\n"),
+        )
+        .write("open.md", Item::File(&format!("```\n{conflict}")));
+    let report = check(&scenario);
+    assert!(report.degraded());
+    let entry = |path: &str| {
+        let entry = report.entries.iter().find(|entry| entry.path == path);
+        let entry = entry.unwrap_or_else(|| panic!("{path} is not an entry"));
+        let reason = entry.detail.as_ref().map(|detail| detail.reason.clone());
+        (entry.status, reason)
+    };
+    let degraded = |line: usize| {
+        (
+            Status::Degraded(Code::MarkdownMergeConflict),
+            Some(format!(
+                "is invalid: markdown holds a git conflict marker on line {line}"
+            )),
+        )
+    };
+    assert_eq!(entry("plain.md"), degraded(3));
+    assert_eq!(entry("tasks/c.md"), degraded(5));
+    for admitted in ["ticks.md", "tildes.md", "divider.md", "open.md"] {
+        assert_eq!(entry(admitted), (Status::Ok, None), "{admitted}");
+    }
+}
+
+#[test]
+fn get_returns_the_bytes_of_markdown_that_holds_a_conflict_marker_with_its_code() {
+    let text = "# n\n<<<<<<< HEAD\n";
+    let scenario = noted();
+    scenario
+        .write("conflict.md", Item::File(text))
+        .write("tasks/c.md", Item::File(&note("title: c\n", text)));
+    let board = open(&scenario);
+    let got = board.get(&path("/conflict.md")).unwrap();
+    assert_eq!(got.bytes, text.as_bytes());
+    let refusal = got.record.unwrap_err();
+    assert_eq!(refusal.code.as_str(), Code::MarkdownMergeConflict.as_str());
+    assert_eq!(
+        refusal.message,
+        "/conflict.md is not a record: markdown holds a git conflict marker on line 2"
+    );
+    let refusal = board.get(&path("/tasks/c.md")).unwrap().record.unwrap_err();
+    assert_eq!(
+        (refusal.code.as_str(), refusal.message.as_str()),
+        (
+            Code::MarkdownMergeConflict.as_str(),
+            "/tasks/c.md is not a record: markdown holds a git conflict marker on line 6"
+        )
+    );
+}

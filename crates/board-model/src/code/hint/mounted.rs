@@ -57,7 +57,8 @@ pub(super) fn mounted(code: Code, fields: &Fields, mount: &LogicalPath) -> Optio
         | Code::JsonNotUtf8
         | Code::JsonLossyNumber
         | Code::FrontmatterParse
-        | Code::FrontmatterUnsupported => format!(
+        | Code::FrontmatterUnsupported
+        | Code::MarkdownMergeConflict => format!(
             "{} is {repository}, which Board cannot write; fix the file there as the message says, then {update}",
             fields.path.as_ref()?
         ),

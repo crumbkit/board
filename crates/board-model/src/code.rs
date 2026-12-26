@@ -37,6 +37,7 @@ codes! {
     JsonLossyNumber => "board::json::lossy_number",
     FrontmatterParse => "board::frontmatter::parse",
     FrontmatterUnsupported => "board::frontmatter::unsupported",
+    MarkdownMergeConflict => "board::markdown::merge_conflict",
     RecordBadType => "board::record::bad_type",
     RecordUnknownType => "board::record::unknown_type",
     RecordInvalid => "board::record::invalid",

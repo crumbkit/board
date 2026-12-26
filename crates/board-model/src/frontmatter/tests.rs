@@ -325,3 +325,54 @@ fn prose_is_the_text_after_a_block_that_claims_a_type_and_none_without_one() {
     assert_eq!(frontmatter_prose("---\ntitle: notes\n---\n# Body\n"), None);
     assert_eq!(frontmatter_prose("# Body\n"), None);
 }
+
+/// The line [`checked`] reports a git conflict marker on, or `None` when it
+/// reads the file as [`frontmatter`] does.
+fn marker(text: &str) -> Option<usize> {
+    match checked(text.as_bytes()) {
+        Err(FrontmatterError::MergeConflict { line }) => Some(line),
+        read => {
+            assert_eq!(read, frontmatter(text.as_bytes()), "{text:?}");
+            None
+        }
+    }
+}
+
+#[test]
+fn a_conflict_marker_outside_a_fence_is_refused_with_its_line_and_its_fenced_twin_is_read() {
+    let conflict = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n";
+    assert_eq!(marker(&format!("# Title\n\n{conflict}")), Some(3));
+    assert_eq!(
+        marker(&format!("---\n$type: lr/t/v1\n---\n{conflict}")),
+        Some(4)
+    );
+    assert_eq!(marker("a\n||||||| base\n"), Some(2));
+    assert_eq!(marker("a\r\n>>>>>>> other\r\n"), Some(2));
+    let error = checked(conflict.as_bytes()).unwrap_err();
+    assert_eq!(error.code(), Code::MarkdownMergeConflict);
+    assert_eq!(
+        error.to_string(),
+        "markdown holds a git conflict marker on line 1"
+    );
+    assert_eq!(marker(&format!("```\n{conflict}```\n")), None);
+    assert_eq!(marker(&format!("  ~~~~ text\n{conflict}~~~~~\n")), None);
+    // A closing fence is at least as long, of the same character, with no
+    // info string; until then the marker is inside the block.
+    assert_eq!(
+        marker(&format!("````\n```\n~~~~\n```` x\n{conflict}````\n")),
+        None
+    );
+    assert_eq!(marker(&format!("```\n```\n{conflict}")), Some(3));
+    // Four spaces of indent open no fence.
+    assert_eq!(marker(&format!("    ```\n{conflict}```\n")), Some(2));
+}
+
+#[test]
+fn a_lone_divider_or_a_marker_after_an_unclosed_fence_is_not_a_conflict() {
+    assert_eq!(marker("Title\n=======\n\ntext\n"), None);
+    assert_eq!(marker("text\n\n=======\n\nmore\n"), None);
+    assert_eq!(marker("```rust\nlet a = 1;\n<<<<<<< HEAD\n"), None);
+    assert_eq!(marker("not <<<<<<< a marker\n<<<<<<<\n"), None);
+    assert_eq!(checked(b"\xff\n<<<<<<< HEAD\n"), Ok(None));
+    assert_eq!(marker("---\n$type: lr/t/v1\na: [\n---\n"), None);
+}

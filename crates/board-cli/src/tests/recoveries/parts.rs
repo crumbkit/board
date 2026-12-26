@@ -99,6 +99,7 @@ pub(super) const EARLIER_DEGRADED_ENTRIES: Part = Part {
         Code::JsonMergeConflict,
         Code::JsonNotUtf8,
         Code::JsonParse,
+        Code::MarkdownMergeConflict,
         Code::MountCommitMissing,
         Code::MountCycle,
         Code::MountInvalid,

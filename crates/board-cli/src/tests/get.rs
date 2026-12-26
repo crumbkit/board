@@ -568,3 +568,38 @@ fn get_prints_a_hidden_character_in_a_json_record_as_an_escape_that_reads_back()
     ));
     assert_eq!(json["text"], stored);
 }
+
+/// `put` writes Markdown that holds a git conflict marker without a
+/// warning, and `get` prints its bytes, exits 0 and gives the marker's code
+/// in its JSON answer.
+#[test]
+fn put_and_get_of_markdown_that_holds_a_conflict_marker_print_its_bytes_and_get_names_its_code() {
+    let scenario = board();
+    scenario.write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
+    );
+    let conflicted = "# n\n<<<<<<< HEAD\n";
+    let put = board_with(
+        scenario.workdir(),
+        None,
+        &["put", "/c.md"],
+        conflicted.as_bytes(),
+    );
+    assert_eq!((put.code, text(&put.stderr)), (0, String::new()));
+    assert!(
+        text(&put.stdout).starts_with("wrote /c.md "),
+        "{}",
+        text(&put.stdout)
+    );
+    let printed = board_cached(scenario.workdir(), None, &["get", "/c.md"]);
+    assert_eq!((printed.code, printed.error.as_deref()), (0, None));
+    assert_eq!(text(&printed.stdout), conflicted);
+    let answer = got(&board_cached(
+        scenario.workdir(),
+        None,
+        &["get", "/c.md", "--json"],
+    ));
+    assert_eq!(answer["text"], conflicted);
+    assert_eq!(answer["code"], "board::markdown::merge_conflict");
+}
