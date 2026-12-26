@@ -20,6 +20,12 @@ concerns, its context first: a repository's mount, a project, a person's
 record or `/` for the whole board. Records stored elsewhere, such as under
 `/projects/<project>/questions/`, stay there and are read as before.
 
+A decision's file is Markdown with an empty body. Its frontmatter holds
+`decision` and `why` as plain text and every other field as one JSON line.
+Older decisions stored as JSON stay as they are, so ask for decisions by
+type, or read one with `board get --json`, rather than reading `.json`
+files.
+
 - **Questions.** `status` is `open` or `withdrawn`. A question is answered
   when an answer names it in `question`. `answer` leaves the status as it was.
   `by` names who asked, as any `Actor`, and `also_by` the others who asked

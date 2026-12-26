@@ -21,8 +21,8 @@ writes three schemas:
 A run of an app's journeys is a `runs/run/v1` in the suite
 `/suites/journeys-<app>`, one result per journey, whose `case` is the
 journey's file name without `.md`. Its evidence is each journey's
-`steps.json` under `/suites/journeys-<app>/evidence/<run>/<case>/`. The
-journey never holds its own result.
+`steps.json` under `/suites/journeys-<app>/evidence/<run>/<case>/`, stored
+as a `journeys/evidence/v1`. The journey never holds its own result.
 
 ## Capabilities
 

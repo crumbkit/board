@@ -1,62 +1,41 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-26)
 
-- A development or test build of `board` no longer names a commit in
-  `board --version` unless `BOARD_BUILD_COMMIT` gives one, so a commit
-  that changes no source rebuilds nothing. Release builds print the
-  version as before.
-- `board init --personal` enables the projects plugin as well, and its
-  closing note starts at `projects new`. The hint of
-  `tasks::add::no_context` names a command that runs on that board:
-  `plugin enable projects` when the plugin is off, `projects new` when
-  there is no project, and `projects list` otherwise.
-- `board search` lists a file once, at its shorter path, when the board and
-  a board it mounts both mount one repository from the same clone. A query
-  with `path:` hides neither copy.
-- `plans ask --role` stores the asker's role, such as `lead`, and
-  `plans answer --given_as option|words` stores whether the owner picked an
-  offered option or wrote their own words. The plans pane fills in
-  `given_as`. New questions and answers are version 3; older ones are read
-  as before.
-- `workflow approve`, `withdraw`, `release` and `reopen-approval` write
-  `changes/approval/v2` records, whose source may be a version 3 answer.
-  Older `changes/approval/v1` records are read as before.
+- Upgrading: install this release on every Mac that shares a board at the
+  same time, before any of them works on the board again. Then raise the
+  shared board's `min_board`, such as your personal board's, to 0.5.0:
+
+  ```bash
+  board -C <board> get /.board/board | jq '.min_board.version = "0.5.0"' | board -C <board> put /.board/board && board -C <board> sync
+  ```
+
+  An older Board does not show questions or approvals that 0.5.0 writes.
+  Once its copy of the board holds the raise, it refuses every write and
+  names the release to install. Reads still work.
+- `board check` no longer runs the checks of installed plugins. Run
+  `board plugin findings` to run them; `board check` then lists what that
+  run kept.
 - `plans decide` writes each new decision as a Markdown file,
-  `/decisions/<id>.md`, whose header shows the decision and its reason as
-  plain lines. Older JSON decisions stay as they are, so a script that
-  reads only `.json` files should ask Board for decisions by type, or read
-  each one with `board get --json`.
-- `board sync` now fetches a mounted clone that lacks the commit a merged
-  mount pin names, so reads through that mount work at once.
-- `cargo xtask lint` no longer limits the length of a source file,
-  because the file-size check on each pull request now does.
-- A `plans/asked-elsewhere/v1` record can list mounts whose own lead asks
-  the owner elsewhere. `plans open` and `plans waiting` then leave out
-  those mounts' questions and count them in `elsewhere`.
-- `board check` runs only the checks built into Board. For each installed
-  plugin check, it lists the findings that `board plugin findings` kept, or
-  names the check when none are current. `board commands list` says that
-  `board plugin run` and each installed plugin's capabilities run a program.
-- `board plugin findings`, given a path that a board:// clone lacks, says the
-  clone may be behind its remote.
-- `board call` and plugin words such as `board tasks available` print
-  readable text at a terminal. Through a pipe they print the same JSON as
-  before, and `--json` is unchanged.
-- Plugin code can read `TREE_CODES`, the codes of a record Board still
-  reads although one of its references is broken.
-- `journeys run --secret name=value` fills `{name}` like `--var`, and saves
-  `{name}` in place of the value in steps.json and in the evidence `record`
-  gives. An empty or malformed `--secret` is refused without showing its
-  value. A run given `--secret` ends with a list of the pictures and page
-  copies in its folder, to look at before recording, because they are saved
-  as the page looked.
-- The first command over a large board whose index is built from nothing
-  says so on stderr, because the build can take a minute or more.
+  `/decisions/<id>.md`. A script that reads only `.json` decisions should
+  search by type or read each decision with `board get --json`.
+- `board call` and plugin words such as `board tasks available` print text
+  at a terminal. Through a pipe they print the same JSON as before.
+- `plans ask --role` records the asker's role, and `plans answer --given_as`
+  records whether the owner picked an option or wrote their own words.
+- A `plans/asked-elsewhere/v1` record leaves another lead's mounts out of
+  `plans open` and `plans waiting`.
+- `board search` lists a file once when two boards mount the same clone.
+- `board sync` fetches a mounted clone that lacks the commit its mount pin
+  names.
+- `board init --personal` also enables the projects plugin, and the hint of
+  a task without a context names the next command to run.
+- `journeys run --secret name=value` fills `{name}` like `--var` and saves
+  only the name.
 - Each journeys `json:` and `keep:` line checks the command it follows.
-  When a later command of the step uses a `keep:` value, that command starts
-  a new bash, so shell variables set earlier in the step are gone there.
-  Evidence steps records carry the type `journeys/evidence/v1`.
+- The first command that builds a large board's index from nothing says so.
+- A development or test build names no commit in `board --version` unless
+  `BOARD_BUILD_COMMIT` gives one. Release builds print the version as before.
 
 ## 0.4.3 (2026-12-25)
 
