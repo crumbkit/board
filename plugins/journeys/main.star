@@ -2,17 +2,16 @@
 # shared step sequences as journeys/steps/v1, and capabilities that check,
 # run, judge, record and draw them (plugins/journeys/README.md).
 
-load("parse.star", "fill", "keep_line", "lint", "parse", "plain_word")
-load("checks.star", "check_json", "check_see", "output_matches", "pointer_values")
+load("parse.star", "lint", "parse")
+load("step.star", "run_step", "step_verdict")
+load("secret.star", "finish", "redact", "secrets")
 load("tree.star", "build", "groups_left_out", "stem")
-load("outs.star", "NOT_JSON", "blob_of", "file_exists", "hashed", "load_run", "read_file", "snapshot_diff", "write_file")
-load("pin.star", "PIN", "approvals", "looks", "pin_changed", "pin_checks", "questions", "reapproval", "review", "rewrite", "stale", "tidy_lines")
+load("outs.star", "hashed", "load_run", "read_file", "snapshot_diff", "write_file")
+load("pin.star", "PIN", "approvals", "pin_changed", "questions", "reapproval", "review", "rewrite", "stale", "tidy_lines")
 
 JOURNEY = "journeys/journey/v1"
 STEPS = "journeys/steps/v1"
 RUN = "runs/run/v1"
-MARK = "\x1ejourneys "
-CAP = 65536
 BAD = ("fail", "blocked")
 
 # Reading records.
@@ -75,16 +74,6 @@ def _hex(number, digits):
 
 # Verdicts.
 
-def _step_verdict(result):
-    checks = result["checks"]
-    if [c for c in checks if c["ok"] == False]:
-        return "fail"
-    if [c for c in checks if c.get("missing")]:
-        return "blocked"
-    if [c for c in checks if c["ok"] == None]:
-        return "unjudged"
-    return "pass"
-
 def _journey_verdict(steps):
     verdicts = [s["verdict"] for s in steps]
     for verdict in ["fail", "blocked", "unjudged"]:
@@ -110,157 +99,6 @@ def _summary(state, folder):
 def _save(folder, state):
     state["verdict"] = _journey_verdict(state["steps"])
     write_file(folder + "/steps.json", json.encode(state) + "\n")
-
-# Running one step.
-
-def _script(commands):
-    """One bash script that runs each command with its output kept apart,
-    then prints a framed status, stdout and stderr for it (`_framed`)."""
-    cap = str(CAP)
-    lines = [
-        "set -o pipefail",
-        "journeys_dir=$(mktemp -d) || exit 97",
-        "printf '\\036journeys ready\\n'",
-        "trap 'rm -rf \"$journeys_dir\"' EXIT",
-        "journeys_ms() { perl -MTime::HiRes=time -e 'printf \"%d\", time()*1000' 2>/dev/null; }",
-        "journeys_lap() { journeys_now=$(journeys_ms); if [ -n \"$1\" ] && [ -n \"$journeys_now\" ]; then printf '%s' $((journeys_now - $1)); fi; }",
-        "journeys_start=$(journeys_ms)",
-        "journeys_emit() {",
-        "  printf '\\036journeys status %s %s\\n' \"$1\" \"$2\"",
-        "  printf '\\036journeys ms %s %s\\n' \"$1\" \"$(journeys_lap \"$journeys_t\")\"",
-        "  printf '\\036journeys stdout %s\\n' \"$1\"; head -c " + cap + " \"$journeys_dir/out\"",
-        "  printf '\\n\\036journeys stderr %s\\n' \"$1\"; head -c " + cap + " \"$journeys_dir/err\"",
-        "  printf '\\n\\036journeys size %s %s %s\\n' \"$1\" \"$(($(wc -c < \"$journeys_dir/out\")))\" \"$(($(wc -c < \"$journeys_dir/err\")))\"",
-        "}",
-    ]
-    for n, text in enumerate(commands):
-        lines.append("journeys_t=$(journeys_ms); { " + text + "\n} >\"$journeys_dir/out\" 2>\"$journeys_dir/err\" </dev/null; journeys_emit " + str(n + 1) + " $?")
-    lines.append("printf '\\036journeys ms 0 %s\\n' \"$(journeys_lap \"$journeys_start\")\"")
-    return "\n".join(lines) + "\n"
-
-def _framed(stdout):
-    """Each command's status, stdout and stderr from the step's framed output."""
-    found = {}
-    for chunk in stdout.split(MARK)[1:]:
-        header, _, body = chunk.partition("\n")
-        words = header.split(" ")
-        if len(words) < 2 or not words[1].isdigit():
-            continue
-        entry = found.setdefault(int(words[1]), {"status": None, "stdout": "", "stderr": "", "truncated": False, "ms": None})
-        if words[0] == "ms":
-            entry["ms"] = int(words[2]) if len(words) == 3 and words[2].isdigit() else None
-        elif words[0] == "status" and len(words) == 3 and words[2].isdigit():
-            entry["status"] = int(words[2])
-        elif words[0] in ("stdout", "stderr"):
-            entry[words[0]] = body[:-1] if body.endswith("\n") else body
-        elif words[0] == "size" and len(words) == 4:
-            sizes = [int(w.strip()) for w in words[2:] if w.strip().isdigit()]
-            entry["truncated"] = len([s for s in sizes if s > CAP]) > 0
-    return found
-
-def _lines(text):
-    """`text`'s lines, without the empty one after a final newline."""
-    lines = text.split("\n")
-    return lines[:-1] if lines[-1] == "" else lines
-
-def _run_step(step, folder, values, pinned = None):
-    result = {"id": step["id"], "checks": []}
-    if step["source"] != None:
-        result["from"] = step["source"]
-    texts = [c["text"] for c in step["commands"]] + [l["text"] for l in step["lines"] if l["kind"] != "expect"]
-    unbound = []
-    for text in texts:
-        for name in fill(text, values)[1]:
-            if name not in unbound:
-                unbound.append(name)
-    if unbound:
-        result["verdict"] = "blocked"
-        result["reason"] = "unbound " + ", ".join(["{%s}" % n for n in sorted(unbound)])
-        return result
-    for line in step["lines"]:
-        shot = fill(line["text"], values)[0]
-        if line["kind"] == "shot" and not plain_word(shot):
-            result["verdict"] = "blocked"
-            result["reason"] = "the shot name %s is not letters, digits, - and _, starting with a letter or digit" % shot
-            return result
-    stdout = ""
-    if step["commands"]:
-        filled = [fill(c["text"], values)[0] for c in step["commands"]]
-        ran, err = board.run(programs.bash, stdin = _script(filled))
-        if err != None and err["code"] != "board::plugin::program_timeout":
-            result["verdict"] = "blocked"
-            result["reason"] = err["message"]
-            return result
-        if err == None and (MARK + "ready\n") not in ran["stdout"]:
-            said = [l for l in ran["stderr"].split("\n") if l.strip()]
-            result["verdict"] = "blocked"
-            result["reason"] = "the step's shell stopped before its first command (exit %s): %s" % (ran["exit"], said[-1] if said else "it wrote nothing to stderr")
-            return result
-        if err != None:
-            result["checks"].append({"line": "the step's commands finish: " + err["message"], "ok": False})
-        framed = _framed(ran["stdout"] if ran != None else "")
-        result["ms"] = framed.get(0, {}).get("ms")
-        result["commands"] = []
-        for n, command in enumerate(step["commands"]):
-            got = framed.get(n + 1, {"status": None, "stdout": "", "stderr": "", "truncated": False, "ms": None})
-            status = got["status"]
-            stdout = got["stdout"]
-            result["commands"].append({"command": filled[n], "status": status, "stdout": stdout, "stderr": got["stderr"], "truncated": got["truncated"], "ms": got["ms"]})
-            want = command["status"]
-            ok = status != None and (status != 0 if want == "failed" else str(status) == want)
-            result["checks"].append({"line": "%d: ? %s" % (n + 1, want), "ok": ok, "got": status})
-            if command["output"]:
-                expected = [fill(line, values)[0] for line in command["output"]]
-                lines = _lines(stdout) + _lines(got["stderr"])
-                result["checks"].append({"line": "%d: output" % (n + 1), "ok": output_matches(expected, lines)})
-    doc = None
-    for line in step["lines"]:
-        text = fill(line["text"], values)[0]
-        check = {"line": "%s: %s" % (line["kind"], text)}
-        if line["kind"] in ("json", "keep"):
-            if doc == None:
-                doc = json.decode(stdout, default = NOT_JSON)
-            if line["kind"] == "json":
-                if doc == NOT_JSON:
-                    check["ok"] = False
-                    check["got"] = "stdout is not JSON"
-                else:
-                    ok, got = check_json(text, doc)
-                    check["ok"] = ok
-                    check["got"] = got
-            else:
-                name, where = keep_line(text)
-                got = [stdout.strip()] if where == "stdout" else (pointer_values(doc, where) if doc != NOT_JSON else [])
-                check["ok"] = len(got) == 1
-                check["got"] = got
-                if len(got) == 1:
-                    values[name] = got[0] if type(got[0]) == "string" else json.encode(got[0])
-        elif line["kind"] == "see":
-            snapshot = read_file("%s/%s.yml" % (folder, step["id"]))
-            if snapshot == None:
-                check["ok"] = None
-                check["missing"] = "%s/%s.yml" % (folder, step["id"])
-            else:
-                check["ok"] = check_see(text, snapshot)
-        elif line["kind"] == "shot":
-            shot = "%s/%s.png" % (folder, text)
-            if file_exists(shot):
-                check["ok"] = True
-                check["file"] = text + ".png"
-            else:
-                check["ok"] = None
-                check["missing"] = shot
-        else:
-            check["ok"] = None
-            check["judge"] = True
-        result["checks"].append(check)
-    if pinned != None:
-        pin_checks(result, pinned, folder)
-        result["looks"] = looks(result["checks"])
-    result["verdict"] = _step_verdict(result)
-    if result["verdict"] == "blocked":
-        result["reason"] = "missing " + ", ".join([c["missing"] for c in result["checks"] if c.get("missing")])
-    return result
 
 # Capabilities.
 
@@ -315,13 +153,15 @@ def run(input):
     for pair in input.get("var", []):
         key, _, value = pair.partition("=")
         values[key] = value
+    found = secrets(input.get("secret", []))
+    values.update(found)
     stop = input.get("stop", False) or (not input.get("continue", False) and journey["changes"] != "reads")
     parts = input.get("parts") or ["before", "steps", "after"]
     done = {s["id"]: s for s in state["steps"]}
     before_failed = done.get("before", {}).get("verdict") in BAD
     failed = False
     if "before" in parts and (journey["before"]["commands"] or journey["before"]["lines"]):
-        done["before"] = _run_step(journey["before"], folder, values)
+        done["before"] = run_step(journey["before"], folder, values)
         before_failed = done["before"]["verdict"] in BAD
     if "steps" in parts:
         for step in journey["steps"]:
@@ -330,16 +170,17 @@ def run(input):
                 if step["source"] != None:
                     done[step["id"]]["from"] = step["source"]
                 continue
-            done[step["id"]] = _run_step(step, folder, values, pinned.get(step["id"]))
+            done[step["id"]] = run_step(step, folder, values, pinned.get(step["id"]))
             failed = failed or done[step["id"]]["verdict"] in BAD
     if "after" in parts and (journey["after"]["commands"] or journey["after"]["lines"]):
-        done["after"] = _run_step(journey["after"], folder, values)
+        done["after"] = run_step(journey["after"], folder, values)
     ids = ["before"] + [s["id"] for s in journey["steps"]] + ["after"]
     state["steps"] = [done[i] for i in ids if i in done]
-    state["vars"] = {k: v for k, v in values.items() if not k.startswith("url:") and not k.startswith("port:") and k != "board"}
+    state["vars"] = {k: v for k, v in values.items() if not k.startswith("url:") and not k.startswith("port:") and k != "board" and k not in found}
     state["finished"] = _now()
+    redact(state, found)
     _save(folder, state)
-    return _summary(state, folder)
+    return finish(_summary(state, folder), state, folder, found)
 
 def judge(input):
     folder = input["out"].rstrip("/")
@@ -356,7 +197,7 @@ def judge(input):
             if check.get("judge"):
                 check["ok"] = verdict == "pass"
                 check["why"] = input.get("why", "")
-        step["verdict"] = _step_verdict(step)
+        step["verdict"] = step_verdict(step)
     if input.get("cause"):
         step["cause"] = input["cause"]
     _save(folder, state)

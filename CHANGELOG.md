@@ -25,6 +25,12 @@
   before, and `--json` is unchanged.
 - Plugin code can read `TREE_CODES`, the codes of a record Board still
   reads although one of its references is broken.
+- `journeys run --secret name=value` fills `{name}` like `--var`, and saves
+  `{name}` in place of the value in steps.json and in the evidence `record`
+  gives. An empty or malformed `--secret` is refused without showing its
+  value. A run given `--secret` ends with a list of the pictures and page
+  copies in its folder, to look at before recording, because they are saved
+  as the page looked.
 
 ## 0.4.3 (2026-12-25)
 
