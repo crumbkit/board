@@ -6,11 +6,18 @@ use super::*;
 
 /// A board that commits each put and holds the projects `a` and `b`.
 fn asked_board() -> Fixture {
+    let board = projects_board();
+    board.committing();
+    board
+}
+
+/// A board that holds the projects `a` and `b`, not yet committing, so that
+/// a test can write more files before its one commit.
+fn projects_board() -> Fixture {
     let board = board();
     board
         .write("projects/a.md", "# A\n")
         .write("projects/b.md", "# B\n");
-    board.committing();
     board
 }
 
@@ -549,7 +556,7 @@ const NAMING_B: [(&str, &str); 4] = [
 /// A board with `/questions/q`, open about project `a`, and the same words
 /// at `other` in `status`, whose refs name `named` when it is not empty.
 fn beside_another(other: &str, named: &str, status: &str) -> Fixture {
-    let board = asked_board();
+    let board = projects_board();
     let mut fields = json!({"$type": "plans/question/v2"});
     if !named.is_empty() {
         fields["refs"] = json!([named]);
@@ -596,46 +603,79 @@ fn assert_kept(board: &Fixture) {
 /// `b`, which another in the same words names as one entry of [`NAMING_B`]
 /// does. Each entry has a test of its own, so that each stays well inside
 /// the minute the mutants profile gives a test, and each test takes the
-/// array apart, so that a new entry does not compile without a test.
-fn assert_kept_beside_an_answered((other, named): (&str, &str)) {
-    for status in ["open", "withdrawn"] {
-        for more in ["/projects/b", "/projects/b#part"] {
-            let board = beside_another(other, named, status);
-            let to = other.replace("/questions/", "/answers/");
-            board.write(&format!("{}.json", &to[1..]), &answer(other, &json!({})));
-            join(&board, more);
-            assert_kept(&board);
-        }
+/// array apart, so that a new entry does not compile until every test names
+/// it. The other question is `status`, open or withdrawn, and each status has
+/// a test of its own too.
+fn assert_kept_beside_an_answered((other, named): (&str, &str), status: &str) {
+    for more in ["/projects/b", "/projects/b#part"] {
+        let board = beside_another(other, named, status);
+        let to = other.replace("/questions/", "/answers/");
+        board.write(&format!("{}.json", &to[1..]), &answer(other, &json!({})));
+        join(&board, more);
+        assert_kept(&board);
     }
 }
 
 #[test]
-fn a_question_joined_about_what_an_answered_one_names_by_its_file_stays_open_through_a_sweep() {
+fn a_question_joined_about_what_an_answered_open_one_names_by_its_file_stays_open_through_a_sweep()
+{
     let [case, _, _, _] = NAMING_B;
-    assert_kept_beside_an_answered(case);
+    assert_kept_beside_an_answered(case, "open");
 }
 
 #[test]
-fn a_question_joined_about_what_an_answered_one_names_by_its_path_stays_open_through_a_sweep() {
+fn a_question_joined_about_what_an_answered_withdrawn_one_names_by_its_file_stays_open_through_a_sweep()
+ {
+    let [case, _, _, _] = NAMING_B;
+    assert_kept_beside_an_answered(case, "withdrawn");
+}
+
+#[test]
+fn a_question_joined_about_what_an_answered_open_one_names_by_its_path_stays_open_through_a_sweep()
+{
     let [_, case, _, _] = NAMING_B;
-    assert_kept_beside_an_answered(case);
+    assert_kept_beside_an_answered(case, "open");
 }
 
 #[test]
-fn a_question_joined_about_what_an_answered_one_names_by_a_part_stays_open_through_a_sweep() {
+fn a_question_joined_about_what_an_answered_withdrawn_one_names_by_its_path_stays_open_through_a_sweep()
+ {
+    let [_, case, _, _] = NAMING_B;
+    assert_kept_beside_an_answered(case, "withdrawn");
+}
+
+#[test]
+fn a_question_joined_about_what_an_answered_open_one_names_by_a_part_stays_open_through_a_sweep() {
     let [_, _, case, _] = NAMING_B;
-    assert_kept_beside_an_answered(case);
+    assert_kept_beside_an_answered(case, "open");
 }
 
 #[test]
-fn a_question_joined_about_what_an_answered_one_names_by_its_folder_stays_open_through_a_sweep() {
+fn a_question_joined_about_what_an_answered_withdrawn_one_names_by_a_part_stays_open_through_a_sweep()
+ {
+    let [_, _, case, _] = NAMING_B;
+    assert_kept_beside_an_answered(case, "withdrawn");
+}
+
+#[test]
+fn a_question_joined_about_what_an_answered_open_one_names_by_its_folder_stays_open_through_a_sweep()
+ {
     let [_, _, _, case] = NAMING_B;
-    assert_kept_beside_an_answered(case);
+    assert_kept_beside_an_answered(case, "open");
 }
 
 #[test]
-fn a_question_joined_about_what_another_open_one_names_stays_open_once_that_one_is_answered() {
-    for (other, named) in NAMING_B {
+fn a_question_joined_about_what_an_answered_withdrawn_one_names_by_its_folder_stays_open_through_a_sweep()
+ {
+    let [_, _, _, case] = NAMING_B;
+    assert_kept_beside_an_answered(case, "withdrawn");
+}
+
+/// The other question, open beside `/questions/q` and naming `b` as each of
+/// `cases` does, is answered after another session joined `/questions/q`.
+/// Each half of [`NAMING_B`] has a test of its own.
+fn assert_kept_once_another_open_is_answered(cases: [(&str, &str); 2]) {
+    for (other, named) in cases {
         let board = beside_another(other, named, "open");
         join(&board, "/projects/b");
         assert_eq!(listed(&board, &[]).0.len(), 2);
@@ -645,12 +685,25 @@ fn a_question_joined_about_what_another_open_one_names_stays_open_once_that_one_
     }
 }
 
-/// `board sync` can bring the answer to a question that this copy of the
-/// board withdrew, after another was joined about the same thing.
 #[test]
-fn a_question_joined_about_what_a_withdrawn_one_names_stays_open_when_that_ones_answer_comes_late()
-{
-    for (other, named) in NAMING_B {
+fn a_question_joined_about_what_another_open_one_names_by_its_file_or_path_stays_open_once_that_one_is_answered()
+ {
+    let [file, path, _, _] = NAMING_B;
+    assert_kept_once_another_open_is_answered([file, path]);
+}
+
+#[test]
+fn a_question_joined_about_what_another_open_one_names_by_a_part_or_its_folder_stays_open_once_that_one_is_answered()
+ {
+    let [_, _, part, folder] = NAMING_B;
+    assert_kept_once_another_open_is_answered([part, folder]);
+}
+
+/// `board sync` can bring the answer to a question that this copy of the
+/// board withdrew, after another was joined about the same thing. Each half
+/// of [`NAMING_B`] has a test of its own.
+fn assert_kept_when_a_withdrawn_ones_answer_comes_late(cases: [(&str, &str); 2]) {
+    for (other, named) in cases {
         let board = beside_another(other, named, "open");
         let flags = ["--path", other, "--reason", "Not needed."];
         board.call("plans.withdraw", &flags);
@@ -660,6 +713,20 @@ fn a_question_joined_about_what_a_withdrawn_one_names_stays_open_when_that_ones_
         board.committing();
         assert_kept(&board);
     }
+}
+
+#[test]
+fn a_question_joined_about_what_a_withdrawn_one_names_by_its_file_or_path_stays_open_when_that_ones_answer_comes_late()
+ {
+    let [file, path, _, _] = NAMING_B;
+    assert_kept_when_a_withdrawn_ones_answer_comes_late([file, path]);
+}
+
+#[test]
+fn a_question_joined_about_what_a_withdrawn_one_names_by_a_part_or_its_folder_stays_open_when_that_ones_answer_comes_late()
+ {
+    let [_, _, part, folder] = NAMING_B;
+    assert_kept_when_a_withdrawn_ones_answer_comes_late([part, folder]);
 }
 
 /// The twin: the other question about `b` asks other words, whatever its
@@ -966,19 +1033,42 @@ fn put_new_writes_each_plans_record_in_the_boards_own_folder_and_takes_no_projec
     }
 }
 
+/// When the answers `a` and `z` were given, and which of them is the newest:
+/// two in UTC, two at other offsets, and two of which one time cannot be read.
+const NEWEST: [(&str, &str, &str); 6] = [
+    ("2026-10-02T09:00:00Z", "2026-10-03T09:00:00Z", "z"),
+    ("2026-10-03T09:00:00Z", "2026-10-02T09:00:00Z", "a"),
+    ("2026-10-03T01:00:00+02:00", "2026-10-02T23:30:00Z", "z"),
+    ("2026-10-03T01:00:00Z", "2026-10-03T02:30:00+02:00", "a"),
+    ("soon", "2026-10-02T09:00:00Z", "z"),
+    ("2026-10-02T09:00:00Z", "soon", "a"),
+];
+
+#[test]
+fn the_newest_of_the_matching_answers_in_utc_is_returned_whichever_path_comes_first() {
+    let [z_newer, a_newer, _, _, _, _] = NEWEST;
+    assert_newest_returned([z_newer, a_newer]);
+}
+
+#[test]
+fn the_newest_of_the_matching_answers_at_other_offsets_is_returned_whichever_path_comes_first() {
+    let [_, _, z_newer, a_newer, _, _] = NEWEST;
+    assert_newest_returned([z_newer, a_newer]);
+}
+
+#[test]
+fn a_matching_answer_whose_time_cannot_be_read_comes_after_the_other_whichever_path_comes_first() {
+    let [_, _, _, _, z_newer, a_newer] = NEWEST;
+    assert_newest_returned([z_newer, a_newer]);
+}
+
 /// Several answers to the same words, of several questions or of one, give
 /// the one answered last, at any offset. One whose time cannot be read comes
-/// after the others. `sweep` names the same answer in its reason.
-#[test]
-fn the_newest_of_the_matching_answers_is_returned_whichever_path_comes_first() {
-    let cases = [
-        ("2026-10-02T09:00:00Z", "2026-10-03T09:00:00Z", "z"),
-        ("2026-10-03T09:00:00Z", "2026-10-02T09:00:00Z", "a"),
-        ("2026-10-03T01:00:00+02:00", "2026-10-02T23:30:00Z", "z"),
-        ("2026-10-03T01:00:00Z", "2026-10-03T02:30:00+02:00", "a"),
-        ("soon", "2026-10-02T09:00:00Z", "z"),
-        ("2026-10-02T09:00:00Z", "soon", "a"),
-    ];
+/// after the others. `sweep` names the same answer in its reason. Each test
+/// above takes two entries of [`NEWEST`], so that each stays well below the
+/// 45 seconds the slow lane allows a test, and takes the array apart, so that
+/// a new entry does not compile until every test names it.
+fn assert_newest_returned(cases: [(&str, &str, &str); 2]) {
     for (a, z, newest) in cases {
         for named in [["a", "z"], ["a", "a"]] {
             let board = asked_board();
@@ -1241,38 +1331,47 @@ fn an_asker_of_two_projects_joins_the_one_still_open_for_both_when_no_other_ques
 
 /// Nobody answered the question about `b`, so `line` says to ask about `b`
 /// alone. That joins the question about `b` when it is open, and files one
-/// when it was withdrawn.
-#[test]
-fn an_asker_is_told_to_ask_alone_about_what_the_joined_question_leaves_out_and_nobody_answered() {
-    for (status, outcome) in [("open", "merged"), ("withdrawn", "filed")] {
-        for (other, named) in NAMING_B {
-            let board = beside_another(other, named, status);
-            let about = |refs: &[&str]| {
-                let flags = [&["--session", "local_0c2d"][..], &refs[1..]].concat();
-                ask(&board, "Which way?", refs[0], &flags)
-            };
-            for _ in 0..2 {
-                let joined = about(&["/projects/a", "--refs", "/projects/b"]);
-                assert_eq!(
-                    joined,
-                    json!({
-                        "outcome": "merged",
-                        "path": "/questions/q",
-                        "line": "/questions/q already asks this, but its answer will not be \
-                            about /projects/b. The owner has not answered about /projects/b: \
-                            ask the same with only that in --refs.",
-                    })
-                );
-            }
-            let alone = about(&["/projects/b"]);
-            assert_eq!(alone["outcome"], outcome, "{alone}");
-            if outcome == "merged" {
-                assert_eq!(alone["line"], reaches(other));
-            }
-            let waiting = listed(&board, &["--context", "/projects/b"]).0;
-            assert_eq!(waiting, [path(&alone)]);
+/// when it was withdrawn. Each status has a test of its own.
+fn assert_told_to_ask_alone(status: &str, outcome: &str) {
+    for (other, named) in NAMING_B {
+        let board = beside_another(other, named, status);
+        let about = |refs: &[&str]| {
+            let flags = [&["--session", "local_0c2d"][..], &refs[1..]].concat();
+            ask(&board, "Which way?", refs[0], &flags)
+        };
+        for _ in 0..2 {
+            let joined = about(&["/projects/a", "--refs", "/projects/b"]);
+            assert_eq!(
+                joined,
+                json!({
+                    "outcome": "merged",
+                    "path": "/questions/q",
+                    "line": "/questions/q already asks this, but its answer will not be \
+                        about /projects/b. The owner has not answered about /projects/b: \
+                        ask the same with only that in --refs.",
+                })
+            );
         }
+        let alone = about(&["/projects/b"]);
+        assert_eq!(alone["outcome"], outcome, "{alone}");
+        if outcome == "merged" {
+            assert_eq!(alone["line"], reaches(other));
+        }
+        let waiting = listed(&board, &["--context", "/projects/b"]).0;
+        assert_eq!(waiting, [path(&alone)]);
     }
+}
+
+#[test]
+fn an_asker_is_told_to_ask_alone_about_what_the_joined_open_question_leaves_out_and_nobody_answered()
+ {
+    assert_told_to_ask_alone("open", "merged");
+}
+
+#[test]
+fn an_asker_is_told_to_ask_alone_about_what_the_joined_withdrawn_question_leaves_out_and_nobody_answered()
+ {
+    assert_told_to_ask_alone("withdrawn", "filed");
 }
 
 /// Questions about two parts of a record are open and the whole is asked.
@@ -1425,14 +1524,14 @@ fn assert_asks(stored: &str, asked: &str, same: bool) {
     let about = |words: &str| {
         open(&json!({"$type": "plans/question/v2", "question": words, "refs": ["/projects/a.md"]}))
     };
-    let board = asked_board();
+    let board = projects_board();
     board.write("questions/first.json", &about(stored));
     board.committing();
     let joined = ask(&board, asked, "/projects/a", &["--session", "local_0c2d"]);
     let outcome = if same { "merged" } else { "filed" };
     assert_eq!(joined["outcome"], outcome, "{stored:?} {asked:?}: {joined}");
 
-    let board = asked_board();
+    let board = projects_board();
     board
         .write("questions/first.json", &about(stored))
         .write(
@@ -1461,18 +1560,33 @@ fn assert_all_ask_the_same(texts: &[&str]) {
 /// `ask` and `sweep` compare in full only texts in which a few letters occur
 /// equally often, so texts with the same words must all pass that, and other
 /// texts that pass it must still be told apart.
+///
+/// Each group of [`SAME_WORDS`] has a test of its own, so that each stays
+/// well below the 45 seconds the slow lane allows a test, and each test takes
+/// the array apart, so that a new group does not compile until every test
+/// names it.
 #[test]
 fn texts_of_the_same_english_words_ask_the_same() {
-    let [english, ..] = SAME_WORDS;
+    let [english, _, _, _] = SAME_WORDS;
     assert_all_ask_the_same(english);
 }
 
 #[test]
-fn texts_of_the_same_words_in_other_languages_ask_the_same() {
-    let [_, others @ ..] = SAME_WORDS;
-    for texts in others {
-        assert_all_ask_the_same(texts);
-    }
+fn texts_of_the_same_words_with_an_umlaut_or_a_dotted_capital_i_ask_the_same() {
+    let [_, umlauts, _, _] = SAME_WORDS;
+    assert_all_ask_the_same(umlauts);
+}
+
+#[test]
+fn texts_of_the_same_greek_words_ask_the_same() {
+    let [_, _, greek, _] = SAME_WORDS;
+    assert_all_ask_the_same(greek);
+}
+
+#[test]
+fn texts_of_the_same_chinese_words_ask_the_same() {
+    let [_, _, _, chinese] = SAME_WORDS;
+    assert_all_ask_the_same(chinese);
 }
 
 #[test]
