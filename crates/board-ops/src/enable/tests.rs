@@ -577,7 +577,7 @@ fn enable_stamps_each_schema_with_its_release_whatever_min_board_names() {
             format!(r#"{{"$type": "board/config/v1", "commit_on_put": false{min_board}}}"#);
         let (board, _data, plugins) = installed_with(&config, MANIFEST, SCHEMA);
         let mut opened = open(&board);
-        opened.running("0.4.2");
+        opened.running_as("0.4.2".parse().unwrap());
         opened
             .plugin_enable(Some(&plugins), None, &notes(), &[])
             .unwrap();
@@ -586,7 +586,7 @@ fn enable_stamps_each_schema_with_its_release_whatever_min_board_names() {
         // The stamped schema is the shipped one, so a Board of any release
         // finds nothing to replace.
         let mut again = open(&board);
-        again.running("0.4.2");
+        again.running_as("0.4.2".parse().unwrap());
         let again = again
             .plugin_enable(Some(&plugins), None, &notes(), &[])
             .unwrap();
@@ -602,7 +602,7 @@ fn enable_refuses_to_replace_a_schema_stamped_newer_and_replaces_one_stamped_old
     let newer = r#"{"type": "object", "x-board-release": "0.5.0"}"#;
     board.write(at, Item::File(newer));
     let mut opened = open(&board);
-    opened.running("0.4.2");
+    opened.running_as("0.4.2".parse().unwrap());
     let refused = opened
         .plugin_enable(Some(&plugins), None, &notes(), &[])
         .unwrap_err();
@@ -611,7 +611,7 @@ fn enable_refuses_to_replace_a_schema_stamped_newer_and_replaces_one_stamped_old
     assert_eq!(read(&board, at), newer.as_bytes(), "nothing is written");
     assert_eq!(open(&board).config().plugins, Vec::<PluginName>::new());
     let mut opened = open(&board);
-    opened.running("0.5.1");
+    opened.running_as("0.5.1".parse().unwrap());
     let report = opened
         .plugin_enable(Some(&plugins), None, &notes(), &[])
         .unwrap();

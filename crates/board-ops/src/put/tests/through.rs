@@ -1188,11 +1188,12 @@ fn a_new_record_through_a_mount_draws_again_past_a_name_the_pin_holds() {
     let scenario = mounting(&library, commit);
     let mut names = ["b", "a"].map(str::to_owned).to_vec();
     let report = open(&scenario)
-        .put_named(
+        .put_named_unused(
             &path("/vendor/projects"),
             br#"{"$type": "lr/project/v1"}"#,
             LOCK_WAIT,
             &mut || names.pop().unwrap(),
+            None,
         )
         .unwrap();
     assert_eq!(report.writes[0].display, path("/vendor/projects/b"));

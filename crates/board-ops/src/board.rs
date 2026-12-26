@@ -301,16 +301,6 @@ impl Board {
         Ok(board)
     }
 
-    /// Names the Board this run is: its version, as `major.minor.patch`
-    /// with an optional `-` or `+` suffix. A board whose `min_board` this
-    /// Board is older than refuses every write and sync from now on. Text
-    /// that is no version leaves the running version as it was.
-    pub fn running(&mut self, version: &str) {
-        if let Ok(running) = version.parse() {
-            self.running_as(running);
-        }
-    }
-
     /// Opens the board at `start` as the Board this one is running as, so
     /// that a board reached from this one, such as a mounted one or the
     /// personal board, gates its writes the same way.
@@ -323,7 +313,8 @@ impl Board {
         Ok(board)
     }
 
-    /// [`Board::running`] for a Board already parsed.
+    /// Names the Board this run is. A board whose `min_board` this Board is
+    /// older than refuses every write and sync from now on.
     pub(crate) fn running_as(&mut self, running: Running) {
         self.running = running;
         self.gate_writes();

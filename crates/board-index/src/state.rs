@@ -9,13 +9,6 @@ use std::time::Instant;
 
 use crumbkit_durable::Mode;
 
-/// Writes `bytes` at `file`, readable only by its owner, in a directory only
-/// its owner can enter, renamed into place so a reader never sees it half
-/// written.
-pub fn write_state(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_private(file, bytes)
-}
-
 /// Writes `bytes` at `file` with `mode` through
 /// `crumbkit_durable::write_atomically`, which syncs the new file, renames
 /// it into place and syncs the directory, so a crash or a power loss leaves
@@ -93,15 +86,6 @@ fn private_directory(directory: &Path) -> io::Result<&Path> {
     std::fs::create_dir_all(directory)?;
     std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))?;
     Ok(directory)
-}
-
-/// Writes `bytes` at `file`, readable only by its owner, in a directory only
-/// its owner can enter, through `crumbkit_durable::write_atomically`, so a
-/// reader, and after a crash or a power loss the file, holds the old bytes
-/// or the new ones.
-fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    private_directory(file.parent().unwrap_or(Path::new(".")))?;
-    write_durably(file, bytes, Mode::Private)
 }
 
 /// A new directory whose name starts with `prefix` in `parent`, made only

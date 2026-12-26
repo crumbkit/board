@@ -64,11 +64,12 @@ fn a_folder_is_given_with_one_trailing_slash() {
 fn a_new_record_is_written_under_its_folder_at_the_name_drawn() {
     let scenario = board();
     let report = open(&scenario)
-        .put_named(
+        .put_named_unused(
             &path("/tasks"),
             task("").as_bytes(),
             LOCK_WAIT,
             &mut fixed(&["20261030T1405Z-c2e1"]),
+            None,
         )
         .unwrap();
     assert_eq!(
@@ -84,11 +85,12 @@ fn a_taken_name_is_drawn_again_and_every_name_taken_is_refused() {
     let scenario = board();
     let board = open(&scenario);
     let put = |names: &[&str]| {
-        board.put_named(
+        board.put_named_unused(
             &path("/tasks"),
             task("").as_bytes(),
             LOCK_WAIT,
             &mut fixed(names),
+            None,
         )
     };
     put(&["a"]).unwrap();

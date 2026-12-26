@@ -6,7 +6,7 @@ use board_model::Code;
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
-use crate::query::retried;
+use crate::query::{TYPED_QUERY_TIME, retried};
 use crate::snapshot::Need;
 use crate::tests::{board, open, task};
 use crate::{Board, QueryReport};
@@ -224,7 +224,7 @@ fn queried_while_another_handle_prunes(
                 writer.decide(Vec::new()).unwrap();
             }
         }
-        board.run(&view, memory, sql, 100, None)
+        board.run_within(&view, memory, sql, 100, None, TYPED_QUERY_TIME)
     })
     .map(|report| report.rows)
     .map_err(|error| (error.code(), error.to_string()));

@@ -488,12 +488,6 @@ impl Repo {
 /// What begins a record's URI (docs/architecture/paths/uris.md).
 pub const URI_SCHEME: &str = "board://";
 
-/// The URI of the record at `path` in a board whose origin's stored form is
-/// `remote`, such as `board://acme/team-board/tasks/a`.
-pub fn record_uri(remote: &str, path: &LogicalPath) -> String {
-    format!("{URI_SCHEME}{remote}{path}")
-}
-
 /// `remote`, a git origin URL, as it may be shown and stored: `owner/name`
 /// for GitHub, and otherwise the URL without its user and password. Two
 /// clones of one repository give the same value. Its tests read the table in
