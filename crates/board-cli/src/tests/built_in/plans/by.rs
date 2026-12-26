@@ -173,9 +173,9 @@ fn names_agent(output: &Value) -> bool {
 /// the character, and one of exactly 4,096 characters, pass the input check.
 ///
 /// Each test below takes two entries of [`AGENT_CAPABILITIES`], so that each
-/// stays well inside the minute the mutants profile gives a test. Each takes
+/// stays well below the 45 seconds the slow lane allows a test. Each takes
 /// the array apart with a pattern that names all ten places, so that a new
-/// entry does not compile without a test.
+/// entry does not compile until every pattern names it.
 fn assert_refuses_a_hidden_character_and_admits_its_twin(capabilities: [(&str, &[&str]); 2]) {
     let board = Fixture::enabling(&["plans", "workflow", "tasks", "handoff"]);
     board.write("projects/a.md", "# A\n");
