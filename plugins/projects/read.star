@@ -8,15 +8,6 @@ TYPE = "projects/project/v1"
 TASK = "tasks/task/v3"
 TASK_V2 = "tasks/task/v2"
 
-# The codes of a record that Board reads whole although one of its
-# references is broken.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 STATUSES = ["active", "paused", "done", "dropped"]
 
 # The keys a project's frontmatter may hold.

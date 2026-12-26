@@ -127,9 +127,12 @@ impl Runtime {
     }
 
     /// The Starlark standard with `print`, `json`, `set` and `struct`, the
-    /// `board` namespace and `refuse`, which [`Runtime::serve`] answers.
+    /// `board` namespace, `refuse`, which [`Runtime::serve`] answers, and `TREE_CODES`.
     pub fn board() -> Self {
-        Self::with(crate::board::builtins)
+        Self::with(|builder| {
+            crate::board::builtins(builder);
+            crate::codes::builtins(builder);
+        })
     }
 
     /// The standard builtins plus the ones `extend` adds, such as the

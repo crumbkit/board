@@ -133,3 +133,27 @@ fn each_run_error_keeps_its_code_spelling() {
         assert_eq!(error.code().as_str(), spelling, "{error}");
     }
 }
+
+#[test]
+fn a_board_plugin_sees_the_four_reference_codes_as_tree_codes_in_order() {
+    let limits = Limits::default();
+    let source = "def f(input):\n    return {'codes': TREE_CODES}\n";
+    let program = Program::parse("codes.star", source, &limits).expect("parses");
+    let returned = Runtime::board().run(&program, "f", &json!({}), &HostState(()), &limits);
+    let codes = [
+        "board::ref::dangling",
+        "board::ref::unreadable",
+        "board::ref::wrong_type",
+        "board::ref::through_mount",
+    ];
+    assert_eq!(returned.map(|r| r.output), Ok(json!({ "codes": codes })));
+}
+
+#[test]
+fn a_plugin_that_defines_its_own_tree_codes_reads_its_own() {
+    let limits = Limits::default();
+    let source = "TREE_CODES = ['mine']\n\ndef f(input):\n    return {'codes': TREE_CODES}\n";
+    let program = Program::parse("codes.star", source, &limits).expect("parses");
+    let returned = Runtime::board().run(&program, "f", &json!({}), &HostState(()), &limits);
+    assert_eq!(returned.map(|r| r.output), Ok(json!({ "codes": ["mine"] })));
+}

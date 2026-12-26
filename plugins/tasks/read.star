@@ -4,15 +4,6 @@
 load("dates.star", "defers", "start")
 load("repos.star", "TASKS", "logical", "pointers")
 
-# The codes of a record that Board reads whole although one of its
-# references is broken.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 STATUSES = ["open", "done", "dropped"]
 ACTOR = ["agent", "person", "program", "session"]
 

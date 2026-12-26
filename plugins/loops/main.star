@@ -5,15 +5,6 @@
 LOOP = "loops/loop/v1"
 RUN = "loops/run/v1"
 
-# The codes Board gives a record whose own fields are valid but whose links
-# do not resolve. A loop or run with one is still read.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 DAY = 86400
 
 # How long after a run's start the next run is due, by cadence.

@@ -13,15 +13,6 @@ VERSIONS = "/versions/"
 # The most artifacts the Artifact tool lists.
 LIST_LIMIT = 200
 
-# The codes of a record that Board reads whole although one of its
-# references is broken, such as an artifact whose change was deleted.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 # Each type's fields with the Starlark type of their values: the ones every
 # record holds, then the ones a record may leave out.
 ARTIFACT_FIELDS = (
