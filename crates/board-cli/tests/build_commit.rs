@@ -1,6 +1,9 @@
 //! `BOARD_BUILD`, the suffix after Board's version, names the commit that
 //! `BOARD_BUILD_COMMIT` gives when it is set, and otherwise the commit git
 //! names; either way the local git says whether the source differs from it.
+//! build.rs asks git for its commit only in a build with Cargo's release
+//! profile, so the tests below that name the commit git names are the
+//! release builds, whose suffix released binaries have always printed.
 
 #[path = "../build/commit.rs"]
 mod commit;
@@ -173,6 +176,28 @@ fn an_unset_variable_names_the_changes_when_the_source_differs_from_git_s_commit
 fn an_unset_variable_outside_a_git_checkout_gives_no_suffix() {
     assert_eq!(suffix(None, no_git(), clean()), Ok(String::new()));
     assert_eq!(suffix(Some(os("")), no_git(), clean()), Ok(String::new()));
+}
+
+/// release.yml builds the released binaries with `--release`, for which
+/// Cargo sets the build script's `PROFILE` to `release`, so build.rs asks git
+/// for the commit and the tests above give their suffix. A `--profile` there
+/// would need its own check.
+#[test]
+fn release_yml_builds_the_released_binary_with_cargo_s_release_profile() {
+    let workflow = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../.github/workflows/release.yml"
+    ))
+    .unwrap();
+    let builds: Vec<&str> = workflow
+        .lines()
+        .filter(|line| line.contains("cargo") && line.contains(" build"))
+        .collect();
+    assert!(!builds.is_empty(), "release.yml builds nothing with cargo");
+    for line in builds {
+        assert!(line.contains(" --release "), "{line}");
+        assert!(!line.contains("--profile"), "{line}");
+    }
 }
 
 proptest! {

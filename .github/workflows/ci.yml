@@ -22,8 +22,6 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  # Line tables keep panic locations and compile faster than full debug info.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   # The Go that bin/install-gitleaks builds gitleaks with, the version
   # /rules/toolchains/go pins; the build's cache key names it.
   GO_VERSION: 1.27.3
@@ -36,6 +34,106 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # Copied from rust-lane.yml of crumbkit/rust-standards at
+      # 7ad4ffecb47e47e3f975d8434d66f67a6d9697f6.
+      # BASE-59: the root manifest keeps line tables for the workspace's own
+      # code and no debug information for dependencies, and neither
+      # `[profile.test]` nor any Cargo config file sets either key back.
+      # Cargo reads `.cargo/config.toml`, and the old name `.cargo/config`, in
+      # the workspace's directory and in each parent directory, so the step
+      # reads both names in every directory from the workspace up to the
+      # checkout's root. It names each key that differs and the values it
+      # accepts.
+      - name: debug profile
+        env:
+          CHECKOUT_ROOT: ${{ github.workspace }}
+        run: |
+          python3 - <<'EOF'
+          import os
+          import pathlib
+          import sys
+          import tomllib
+
+          # Cargo reads 0, false and "none" as no debug information.
+          ACCEPTED = {
+              ("debug",): ("line-tables-only",),
+              ("package", "*", "debug"): (False, 0, "none"),
+          }
+
+
+          def lookup(table, path):
+              for key in path:
+                  if not isinstance(table, dict) or key not in table:
+                      return None
+                  table = table[key]
+              return table
+
+
+          def accepts(value, accepted):
+              return any(type(value) is type(a) and value == a for a in accepted)
+
+
+          def show(value):
+              if value is None:
+                  return "not set"
+              if isinstance(value, bool):
+                  return "true" if value else "false"
+              if isinstance(value, str):
+                  return f'"{value}"'
+              return str(value)
+
+
+          def read(path):
+              if not path.is_file():
+                  return {}
+              with path.open("rb") as file:
+                  return tomllib.load(file)
+
+
+          def config_files(workspace, root):
+              directory = workspace
+              while True:
+                  for name in ("config.toml", "config"):
+                      path = directory / ".cargo" / name
+                      if path.is_file():
+                          yield path
+                  if directory == root or directory == directory.parent:
+                      return
+                  directory = directory.parent
+
+
+          root_setting = os.environ.get("CHECKOUT_ROOT")
+          if not root_setting:
+              print("::error::BASE-59: CHECKOUT_ROOT names no directory")
+              sys.exit(1)
+          workspace = pathlib.Path.cwd().resolve()
+          root = pathlib.Path(root_setting).resolve()
+          if not workspace.is_relative_to(root):
+              root = workspace
+          manifest = read(workspace / "Cargo.toml")
+          tables = [("Cargo.toml", manifest, ("test",))]
+          for path in config_files(workspace, root):
+              tables.append((str(path.relative_to(root)), read(path), ("dev", "test")))
+          problems = []
+          for keys, accepted in ACCEPTED.items():
+              shown = ".".join(f'"{key}"' if key == "*" else key for key in keys)
+              wanted = " or ".join(show(value) for value in accepted)
+              dev = lookup(manifest, ("profile", "dev", *keys))
+              if not accepts(dev, accepted):
+                  problems.append(
+                      f"Cargo.toml: profile.dev.{shown} is {show(dev)}, expected {wanted}"
+                  )
+              for name, table, profiles in tables:
+                  for profile in profiles:
+                      value = lookup(table, ("profile", profile, *keys))
+                      if value is not None and not accepts(value, accepted):
+                          problems.append(
+                              f"{name}: profile.{profile}.{shown} is {show(value)}, expected {wanted} or not set"
+                          )
+          for problem in problems:
+              print(f"::error::BASE-59: {problem}")
+          sys.exit(1 if problems else 0)
+          EOF
       # Caches the dependencies' build, keyed on the toolchain, the CARGO* and
       # RUST* variables and Cargo.lock. A changed Cargo.lock restores the
       # newest cache with the same toolchain and variables. Only main saves,
@@ -98,6 +196,32 @@ jobs:
         env:
           PARTITION: ${{ matrix.partition }}
           BOARD_EVERY_SHELL: "1"
+      # Copied from rust-lane.yml of crumbkit/rust-standards at
+      # 7ad4ffecb47e47e3f975d8434d66f67a6d9697f6.
+      # BASE-60: a commit that changes no build input rebuilds nothing. The
+      # step makes an empty commit in the runner's checkout, which is never
+      # pushed, repeats the test build with Cargo's JSON messages on standard
+      # output, and fails when Cargo reports an artifact that is not fresh.
+      # Each line names the target, its kinds and its manifest.
+      # Board's copy adds one line: it sets BOARD_BUILD_COMMIT to the marker
+      # of the checkout that bin/test built with, so the variable itself
+      # rebuilds nothing.
+      - name: rebuild
+        run: |
+          BOARD_BUILD_COMMIT=$(pwd -P | git hash-object --stdin | cut -c1-12) && export BOARD_BUILD_COMMIT
+          git -c user.name=rust-lane -c user.email=rust-lane@example.invalid \
+            commit --allow-empty --quiet --message "rebuild check"
+          cargo nextest run --locked --workspace --all-features --no-run \
+            --cargo-message-format json > "$RUNNER_TEMP/rebuild.json"
+          rebuilt=$(jq -r 'select(.reason == "compiler-artifact" and .fresh == false)
+            | "\(.target.name) (\(.target.kind | join(", "))\(if .profile.test and (.target.kind | all(. != "test")) then ", test" else "" end)) in \(.manifest_path)"' \
+            "$RUNNER_TEMP/rebuild.json")
+          if [ -n "$rebuilt" ]; then
+            echo "::error::BASE-60: these artifacts rebuilt after an empty commit"
+            echo "$rebuilt"
+            exit 1
+          fi
+          echo "Nothing rebuilt after an empty commit."
 
   # The repository's ruleset requires the checks test (1/3) to test (3/3), so
   # these three gates keep those names whatever the shard count. Each reports

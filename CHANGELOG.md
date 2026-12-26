@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A development or test build of `board` no longer names a commit in
+  `board --version` unless `BOARD_BUILD_COMMIT` gives one, so a commit
+  that changes no source rebuilds nothing. Release builds print the
+  version as before.
 - `board init --personal` enables the projects plugin as well, and its
   closing note starts at `projects new`. The hint of
   `tasks::add::no_context` names a command that runs on that board:

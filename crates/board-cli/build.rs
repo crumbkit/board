@@ -4,8 +4,9 @@
 //! the source is that commit: a copy whose own repository committed the
 //! snapshot, or a build with no local git to check for edits, reads as clean
 //! and shares decisions with every build that names the same commit. While
-//! the variable is unset or empty, a build outside a git checkout has no
-//! suffix, so that it keeps no decisions. It also writes `skills.rs`
+//! the variable is unset or empty, a build outside a git checkout, or one
+//! without Cargo's release profile, has no suffix, so that it keeps no
+//! decisions and runs no git. It also writes `skills.rs`
 //! in `OUT_DIR`, which embeds the skills of the plugins this build enables
 //! (docs/plugins.md, Skills).
 #![expect(
@@ -77,7 +78,8 @@ fn main() {
     ]
     .concat();
     let given = std::env::var_os("BOARD_BUILD_COMMIT");
-    let head = || text(&["rev-parse", "--short=12", "HEAD"]);
+    let release = std::env::var_os("PROFILE").is_some_and(|profile| profile == "release");
+    let head = || release.then(|| text(&["rev-parse", "--short=12", "HEAD"]))?;
     let differs = || {
         let dirty = text(&status).is_some_and(|changes| !changes.is_empty());
         dirty.then(changes)
@@ -87,9 +89,10 @@ fn main() {
         Err(message) => fail(&message),
     }
     println!("cargo::rerun-if-env-changed=BOARD_BUILD_COMMIT");
-    // A commit appends to HEAD's reflog, or moves HEAD where git keeps no
-    // reflog; an edit changes the source.
-    let path = |name| text(&["rev-parse", "--path-format=absolute", "--git-path", name]);
+    // In a release build, a commit appends to HEAD's reflog, or moves HEAD
+    // where git keeps no reflog; an edit changes the source.
+    let git_path = ["rev-parse", "--path-format=absolute", "--git-path"];
+    let path = |name| release.then(|| text(&[&git_path[..], &[name]].concat()))?;
     let head = (path("logs/HEAD").filter(|log| Path::new(log).exists())).or_else(|| path("HEAD"));
     for watched in head
         .into_iter()

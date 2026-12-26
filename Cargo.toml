@@ -197,3 +197,16 @@ opt-level = 3
 
 [profile.dev.package.starlark_syntax]
 opt-level = 3
+
+# BASE-59 of crumbkit/rust-standards: development and test builds keep line
+# tables for the workspace's own code and no debug information for
+# dependencies, which makes test builds faster and target/ smaller. A debugger
+# then shows files and lines but no local variables, and
+# `cargo build --config 'profile.dev.debug=true'` builds once with them. CI's
+# `debug profile` step fails when either key differs here, in `[profile.test]`
+# or in a Cargo config file. The fuzz profile inherits both.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

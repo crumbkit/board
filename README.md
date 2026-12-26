@@ -96,7 +96,11 @@ as in a copy with its own git repository or from a source tarball, sets
 and the version names it. Setting it asserts that the source is that commit:
 the local git still decides whether `.dirty.` follows, and with no local git
 the build reads as clean and shares index decisions with every build that
-names the same commit. Every plugin Board ships is built into the binary.
+names the same commit. A development or test build, which does not use
+Cargo's release profile, asks git nothing and names no commit unless
+`BOARD_BUILD_COMMIT` gives one, so it keeps no index decisions; to measure
+how fast Board reads a board, build with `--release` or set the variable.
+Every plugin Board ships is built into the binary.
 Board runs git, and needs git 2.39 or later on `PATH`.
 
 On a Mac, use Homebrew: a browser quarantines a downloaded archive, and
