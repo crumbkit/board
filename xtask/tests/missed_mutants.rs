@@ -795,12 +795,17 @@ fn without_a_scope_an_entry_in_a_file_the_list_lacks_is_still_removed_as_gone() 
 }
 
 #[test]
-fn slow_yml_gives_missed_mutants_the_files_cargo_mutants_examines() {
-    assert!(
-        job().iter().any(|line| line.trim()
-            == "cargo mutants --list-files --exclude 'crates/board-scenario/**' > in/scope.txt"),
-        "the missed-mutants job does not write in/scope.txt"
-    );
+fn slow_yml_gives_missed_mutants_the_files_cargo_mutants_examines_and_its_list_without_colour() {
+    let job = job();
+    for (command, file) in [("--list-files", "in/scope.txt"), ("--list", "in/list.txt")] {
+        let line = format!(
+            "cargo mutants {command} --colors never --exclude 'crates/board-scenario/**' > {file}"
+        );
+        assert!(
+            job.iter().any(|written| written.trim() == line),
+            "the missed-mutants job does not run `{line}`"
+        );
+    }
 }
 
 /// The globs of `.cargo/mutants.toml`'s `examine_globs`.
