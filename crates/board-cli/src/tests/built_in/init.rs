@@ -202,7 +202,7 @@ fn a_new_users_first_project_and_task_on_a_board_init_personal_made_are_admitted
         last = Some(output);
     }
     let added = json(&last.unwrap());
-    let context = &added["data"]["context"];
+    let context = &added["data"]["output"]["context"];
     assert_eq!(context, &json!(["/projects/garden.md"]), "{added}");
 }
 
