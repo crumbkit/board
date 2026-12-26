@@ -18,6 +18,8 @@
 - `board call` and plugin words such as `board tasks available` print
   readable text at a terminal. Through a pipe they print the same JSON as
   before, and `--json` is unchanged.
+- Plugin code can read `TREE_CODES`, the codes of a record Board still
+  reads although one of its references is broken.
 
 ## 0.4.3 (2026-12-25)
 
