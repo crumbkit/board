@@ -6,15 +6,6 @@ DECISIONS = ["plans/decision/v1"]
 ANSWERS = ["plans/answer/v1", "plans/answer/v2"]
 ELSEWHERE = "plans/asked-elsewhere/v1"
 
-# The codes of a record that Board reads whole although one of its
-# references is broken, such as a question whose blocked change was deleted.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 # The field that says whether the work of each type still goes on.
 STATES = {
     "changes/change/v1": "phase",

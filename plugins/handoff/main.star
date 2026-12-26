@@ -15,15 +15,6 @@ BUDGET_RULE = "/rules/handoff/lead-handoff-budget"
 # The most characters of a title a file name keeps.
 SLUG_CHARS = 60
 
-# The codes of a record that Board reads whole although one of its
-# references is broken, such as a handoff whose subject was deleted.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 # The order a record's fields are written in; any other field follows.
 ORDER = ["$type", "title", "kind", "subject", "role", "by", "written", "status", "superseded_by"]
 

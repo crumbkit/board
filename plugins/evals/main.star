@@ -3,15 +3,6 @@
 
 EVAL = "evals/eval/v1"
 
-# The codes Board gives a record whose own fields are valid but whose links
-# do not resolve. An eval with one is still an eval.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 # The most evals a capability lists, and its default `limit`.
 MOST = 100
 

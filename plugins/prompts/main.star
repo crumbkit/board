@@ -4,15 +4,6 @@
 
 PROMPT = "prompts/prompt/v1"
 
-# The codes Board gives a record whose own fields are valid but whose links
-# do not resolve. A prompt with one is still a prompt.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 # The most prompts `list` shows; `total` counts the rest.
 SHOWN = 100
 

@@ -4,15 +4,6 @@
 SUITE = "runs/suite/v1"
 RUN = "runs/run/v1"
 
-# The codes Board gives a record whose own fields are valid but whose links
-# do not resolve. A run with one still counts.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 # The most points `trend` returns, and its default `limit`.
 MOST = 1000
 

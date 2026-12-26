@@ -2,7 +2,7 @@
 # record under its folder, and every record anywhere whose references name
 # it. `list` counts these and `show` lists them.
 
-load("read.star", "TASK", "TASK_V2", "TREE_CODES", "logical", "walk")
+load("read.star", "TASK", "TASK_V2", "logical", "walk")
 
 QUESTIONS = ["plans/question/v1", "plans/question/v2"]
 ANSWERS = ["plans/answer/v1", "plans/answer/v2"]

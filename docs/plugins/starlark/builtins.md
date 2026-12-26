@@ -1,10 +1,17 @@
 # Builtins and limits
 
 This file holds detail for docs/plugins/starlark.md. Besides the Starlark
-standard library, a plugin sees `print`, `json`, `set`, `struct` and the
-builtins below. `crates/board-plugin-runtime` is the only crate that depends
-on starlark; `board.rs`, `put.rs`, `json.rs` and `time.rs` there define
-these.
+standard library, a plugin sees `print`, `json`, `set`, `struct`,
+`TREE_CODES` and the builtins below. `crates/board-plugin-runtime` is the
+only crate that depends on starlark; `board.rs`, `put.rs`, `json.rs`,
+`time.rs` and `codes.rs` there define these.
+
+`TREE_CODES` is the frozen list `["board::ref::dangling",
+"board::ref::unreadable", "board::ref::wrong_type",
+"board::ref::through_mount"]`: the codes of a record whose own fields are
+valid but one of whose references is broken, so code can still read it, as
+in `row["degraded"] == None or row["degraded"] in TREE_CODES`. A module
+that defines its own `TREE_CODES` reads its own.
 
 ## board
 

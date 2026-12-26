@@ -4,15 +4,6 @@
 BRIEF = "review/brief/v1"
 REPORT = "review/report/v1"
 
-# The codes Board gives a record degraded only by what the tree around it
-# holds, such as a reference to a record that is gone, which still reads.
-TREE_CODES = [
-    "board::ref::dangling",
-    "board::ref::unreadable",
-    "board::ref::wrong_type",
-    "board::ref::through_mount",
-]
-
 HEX = "0123456789abcdef"
 
 # How many uncovered commits a refusal names, and how much of a program's

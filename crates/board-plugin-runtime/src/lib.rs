@@ -10,12 +10,13 @@
 //! A run that hits a limit leaves no state behind, so the next run in the same
 //! process starts clean.
 //!
-//! [`Runtime::board`] adds the `board` and `time` builtins and `refuse`, and
-//! [`Runtime::serve`] runs a plugin with a host answering them, within
-//! the [`Reach`] the host gives it.
+//! [`Runtime::board`] adds the `board` and `time` builtins, `refuse` and the
+//! constant `TREE_CODES`, and [`Runtime::serve`] runs a plugin with a host
+//! answering the builtins, within the [`Reach`] the host gives it.
 
 mod board;
 mod budget;
+mod codes;
 mod json;
 mod limits;
 mod loads;

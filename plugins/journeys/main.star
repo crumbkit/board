@@ -4,7 +4,7 @@
 
 load("parse.star", "fill", "keep_line", "lint", "parse", "plain_word")
 load("checks.star", "check_json", "check_see", "output_matches", "pointer_values")
-load("tree.star", "build", "groups_left_out")
+load("tree.star", "build", "groups_left_out", "stem")
 load("outs.star", "NOT_JSON", "blob_of", "file_exists", "hashed", "load_run", "read_file", "snapshot_diff", "write_file")
 load("pin.star", "PIN", "approvals", "looks", "pin_changed", "pin_checks", "questions", "reapproval", "review", "rewrite", "stale", "tidy_lines")
 
@@ -362,10 +362,6 @@ def judge(input):
     _save(folder, state)
     return _summary(state, folder)
 
-def _stem(path):
-    name = path.rpartition("/")[2]
-    return name[:-3] if name.endswith(".md") else name
-
 def _note(state):
     bad = [s for s in state["steps"] if s["verdict"] in BAD]
     if state["verdict"] == "pass" or not bad:
@@ -444,7 +440,7 @@ def record(input):
         if state["verdict"] == "unjudged":
             waiting = [s["id"] for s in state["steps"] if s["verdict"] == "unjudged"]
             refuse("journeys::record::unjudged", "%s has expect lines no one judged, in %s" % (folder, ", ".join(waiting)), "run `board call journeys.judge --out %s --step <step> --verdict pass|fail --why '<evidence>'` for each" % (board.quote(folder) or "<folder>"), fields = {"out": folder, "steps": waiting})
-        case = _stem(state["journey"])
+        case = stem(state["journey"])
         base = "%s/evidence/%s/%s" % (suite, run_id, case)
         lines.extend(_evidence(state, base, folder))
         failed = [s["id"] for s in state["steps"] if s["verdict"] == "fail"]
@@ -542,7 +538,7 @@ def tree(input):
             if step["source"] != None and step["source"] not in titles:
                 found = resolve(step["source"])
                 titles[step["source"]] = found[1].get("title") if type(found) != "string" else None
-        journeys.append((row["path"], body, parsed, last.get(_stem(row["path"]))))
+        journeys.append((row["path"], body, parsed, last.get(stem(row["path"]))))
     nodes, count = build(app, journeys, titles)
     gaps = None
     if "entries" in input:
@@ -607,7 +603,7 @@ def _edited(path, used, changed):
 
 def _pins_folder(path):
     """Where a journey's pins live: `<folder>/pins/<journey name>`."""
-    return "%s/pins/%s" % (path.rpartition("/")[0], _stem(path))
+    return "%s/pins/%s" % (path.rpartition("/")[0], stem(path))
 
 def _actor(session):
     session = session or board.context()["session"]
