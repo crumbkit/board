@@ -601,8 +601,8 @@ fn assert_kept(board: &Fixture) {
 
 /// The answer about `b` is none about `a`. The open question takes no ref to
 /// `b`, which another in the same words names as one entry of [`NAMING_B`]
-/// does. Each entry has a test of its own, so that each stays well inside
-/// the minute the mutants profile gives a test, and each test takes the
+/// does. Each entry has a test of its own, so that each stays well below
+/// the 45 seconds the slow lane allows a test, and each test takes the
 /// array apart, so that a new entry does not compile until every test names
 /// it. The other question is `status`, open or withdrawn, and each status has
 /// a test of its own too.
