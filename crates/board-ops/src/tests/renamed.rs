@@ -23,7 +23,7 @@ impl Plugin for Retyped {
         manifest["former_names"] = serde_json::json!(["controls"]);
         manifest["types"] = serde_json::json!([NEW, OLD]);
         manifest.as_object_mut().unwrap().remove("run");
-        Manifest::built_in(manifest).unwrap()
+        Manifest::built_in(manifest, board_validate::Schema::compile).unwrap()
     }
 
     fn schemas(&self) -> Vec<(RecordType, Value)> {

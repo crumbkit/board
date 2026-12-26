@@ -36,19 +36,22 @@ struct Notes(&'static [(&'static str, &'static str)]);
 impl Plugin for Notes {
     fn manifest(&self) -> Manifest {
         let types: Vec<&str> = self.0.iter().map(|(name, _)| *name).collect();
-        Manifest::built_in(json!({
-            "$type": "board/plugin-manifest/v1",
-            "name": "notes",
-            "version": "0.1.0",
-            "description": "",
-            "types": types,
-            "capabilities": [{
-                "name": "c",
+        Manifest::built_in(
+            json!({
+                "$type": "board/plugin-manifest/v1",
+                "name": "notes",
+                "version": "0.1.0",
                 "description": "",
-                "inputSchema": {"type": "object"},
-                "outputSchema": {"type": "object"},
-            }],
-        }))
+                "types": types,
+                "capabilities": [{
+                    "name": "c",
+                    "description": "",
+                    "inputSchema": {"type": "object"},
+                    "outputSchema": {"type": "object"},
+                }],
+            }),
+            board_validate::Schema::compile,
+        )
         .unwrap()
     }
 
@@ -204,20 +207,23 @@ struct Probe(&'static Mutex<Vec<Result<(), RefusalCode>>>);
 
 impl Plugin for Probe {
     fn manifest(&self) -> Manifest {
-        Manifest::built_in(json!({
-            "$type": "board/plugin-manifest/v1",
-            "name": "probe",
-            "version": "0.1.0",
-            "description": "",
-            "capabilities": [{
-                "name": "findings",
+        Manifest::built_in(
+            json!({
+                "$type": "board/plugin-manifest/v1",
+                "name": "probe",
+                "version": "0.1.0",
                 "description": "",
-                "inputSchema": {"type": "object"},
-                "outputSchema": {"type": "object"},
-                "annotations": {"readOnlyHint": true},
-            }],
-            "check": {"capability": "findings", "codes": {}, "types": []},
-        }))
+                "capabilities": [{
+                    "name": "findings",
+                    "description": "",
+                    "inputSchema": {"type": "object"},
+                    "outputSchema": {"type": "object"},
+                    "annotations": {"readOnlyHint": true},
+                }],
+                "check": {"capability": "findings", "codes": {}, "types": []},
+            }),
+            board_validate::Schema::compile,
+        )
         .unwrap()
     }
 
@@ -284,17 +290,20 @@ fn the_refresh_hint_names_a_capability_that_reads_and_takes_no_input() {
             "annotations": {"readOnlyHint": read_only},
         })
     };
-    let manifest = Manifest::built_in(json!({
-        "$type": "board/plugin-manifest/v1",
-        "name": "notes",
-        "version": "0.1.0",
-        "description": "",
-        "capabilities": [
-            capability("show", true, json!({"type": "object", "required": ["path"]})),
-            capability("add", false, json!({"type": "object"})),
-            capability("list", true, json!({"type": "object"})),
-        ],
-    }))
+    let manifest = Manifest::built_in(
+        json!({
+            "$type": "board/plugin-manifest/v1",
+            "name": "notes",
+            "version": "0.1.0",
+            "description": "",
+            "capabilities": [
+                capability("show", true, json!({"type": "object", "required": ["path"]})),
+                capability("add", false, json!({"type": "object"})),
+                capability("list", true, json!({"type": "object"})),
+            ],
+        }),
+        board_validate::Schema::compile,
+    )
     .unwrap();
     assert_eq!(
         refresh_hint(&manifest),

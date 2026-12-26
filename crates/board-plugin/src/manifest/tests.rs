@@ -166,7 +166,9 @@ fn only_a_built_in_manifest_may_leave_run_out() {
     let mut without = manifest();
     without.as_object_mut().unwrap().remove("run");
     assert_eq!(
-        Manifest::built_in(without.clone()).unwrap().run,
+        Manifest::built_in(without.clone(), board_validate::Schema::compile)
+            .unwrap()
+            .run,
         Vec::<String>::new()
     );
     let refused = Manifest::from_value(without).unwrap_err();
@@ -367,7 +369,7 @@ fn only_a_built_in_plugin_ships_a_type_in_a_former_names_namespace() {
         refused(&renamed),
         ManifestError::ForeignType { .. }
     ));
-    assert!(Manifest::built_in(renamed).is_ok());
+    assert!(Manifest::built_in(renamed, board_validate::Schema::compile).is_ok());
 }
 
 #[test]

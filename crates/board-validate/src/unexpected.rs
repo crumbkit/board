@@ -40,7 +40,7 @@ impl Schema {
     /// and not the field.
     pub fn unexpected(&self, record: &Value) -> Vec<Unexpected> {
         let mut found: Vec<Unexpected> = Vec::new();
-        for error in self.validator.iter_errors(record) {
+        for error in self.validator().iter_errors(record) {
             let (ValidationErrorKind::AdditionalProperties { unexpected }
             | ValidationErrorKind::UnevaluatedProperties { unexpected }) = error.kind()
             else {

@@ -17,7 +17,7 @@ fn manifest(programs: &Value) -> Value {
 }
 
 fn read(programs: &Value) -> Result<Programs, String> {
-    Manifest::built_in(manifest(programs))
+    Manifest::built_in(manifest(programs), board_validate::Schema::compile)
         .map(|manifest| manifest.programs)
         .map_err(|error| error.to_string())
 }
@@ -53,7 +53,7 @@ fn a_declaration_reads_with_its_attribute_name_program_and_timeout() {
 fn a_manifest_without_programs_or_needs_reads_with_neither() {
     let mut value = manifest(&json!({}));
     value.as_object_mut().unwrap().remove("programs");
-    let read = Manifest::built_in(value).unwrap();
+    let read = Manifest::built_in(value, board_validate::Schema::compile).unwrap();
     assert_eq!(read.programs.attributes(), [] as [&str; 0]);
     assert_eq!(read.needs, [] as [PluginName; 0]);
 }
@@ -62,11 +62,11 @@ fn a_manifest_without_programs_or_needs_reads_with_neither() {
 fn needs_lists_plugin_names_and_refuses_text_that_is_not_one() {
     let mut value = manifest(&json!({}));
     value["needs"] = json!(["tasks", "plans"]);
-    let read = Manifest::built_in(value.clone()).unwrap();
+    let read = Manifest::built_in(value.clone(), board_validate::Schema::compile).unwrap();
     let names: Vec<&str> = read.needs.iter().map(PluginName::as_str).collect();
     assert_eq!(names, ["tasks", "plans"]);
     value["needs"] = json!(["Tasks"]);
-    assert!(Manifest::built_in(value).is_err());
+    assert!(Manifest::built_in(value, board_validate::Schema::compile).is_err());
 }
 
 #[test]

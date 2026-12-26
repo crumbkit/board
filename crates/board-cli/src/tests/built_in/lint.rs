@@ -437,7 +437,11 @@ fn run_calls_no_capability_that_may_write_nor_itself_and_runs_its_read_only_twin
 #[test]
 fn the_query_program_refuses_sql_holding_a_semicolon_or_not_a_select_and_admits_a_plain_select() {
     let text = include_str!("../../../../../plugins/lint/plugin.json");
-    let manifest = board_plugin::Manifest::built_in(serde_json::from_str(text).unwrap()).unwrap();
+    let manifest = board_plugin::Manifest::built_in(
+        serde_json::from_str(text).unwrap(),
+        board_validate::Schema::compile,
+    )
+    .unwrap();
     let (_, query) = manifest.programs.attribute("query").unwrap();
     let fill = |sql: &str| {
         let given = json!({"sql": sql});

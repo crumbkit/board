@@ -53,7 +53,7 @@ impl Plugin for Fixture {
         if self.read_only {
             manifest["capabilities"][0]["annotations"] = json!({"readOnlyHint": true});
         }
-        Manifest::built_in(manifest).unwrap()
+        Manifest::built_in(manifest, board_validate::Schema::compile).unwrap()
     }
 
     fn schemas(&self) -> Vec<(RecordType, Value)> {
@@ -132,7 +132,7 @@ impl Reply {
 }
 
 /// Where a case's plugins come from.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     BuiltIn,
     Process,
@@ -400,6 +400,9 @@ const CASES: [(&str, Case, Case); 15] = [
     ),
 ];
 
+/// `board::plugin::bad_manifest` from a built-in plugin is the one exception:
+/// Board leaves its schemas unchecked at a call, since board-plugins' tests
+/// compile every one, so that call runs.
 #[test]
 fn every_refusal_without_a_process_has_the_same_code_built_in_or_installed() {
     for source in [Source::BuiltIn, Source::Process] {
@@ -411,7 +414,11 @@ fn every_refusal_without_a_process_has_the_same_code_built_in_or_installed() {
                 "board::plugin::schema_missing",
                 "board::plugin::schema_differs",
             ];
-            if refreshed.contains(&code) {
+            // Board's tests check that a built-in plugin ships a schema
+            // for each type (`tests/built_in.rs` of board-plugins), so Board
+            // reads a built-in one without checking, and its call runs.
+            let unchecked = code == "board::plugin::bad_manifest" && source == Source::BuiltIn;
+            if refreshed.contains(&code) || unchecked {
                 let report = refused.call(source).unwrap_or_else(|error| {
                     panic!("{source:?} {refused:?}: {}", error.refusal().message)
                 });

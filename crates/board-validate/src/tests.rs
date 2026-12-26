@@ -97,6 +97,55 @@ fn a_record_that_fails_its_schema_names_where() {
     );
 }
 
+/// A schema built into Board, compiled when first used, admits, refuses,
+/// lists and counts as the same schema compiled at once.
+#[test]
+fn a_schema_compiled_later_answers_as_one_compiled_at_once() {
+    let now = task_schema();
+    let later = Schema::later(now.document().clone()).unwrap();
+    assert_eq!(later.document(), now.document());
+    for record in [
+        json!({"title": "t"}),
+        json!({"title": 5}),
+        json!({"parent": 1}),
+        json!({"title": "t", "parent": "projects/p"}),
+        json!({"title": "t", "extra": true}),
+    ] {
+        let reason = |schema: &Schema| schema.validate(&record).map_err(|error| error.reason());
+        assert_eq!(reason(&later), reason(&now), "{record}");
+        let listed = |schema: &Schema| schema.listed(&record).map_err(|error| error.lines());
+        assert_eq!(listed(&later), listed(&now), "{record}");
+        assert_eq!(later.failures(&record), now.failures(&record), "{record}");
+        assert_eq!(
+            later.unexpected(&record),
+            now.unexpected(&record),
+            "{record}"
+        );
+    }
+    assert_eq!(later.smallest(), now.smallest());
+}
+
+/// A schema built into Board that does not compile is a broken build, which
+/// Board's tests find; Board stops at its first use.
+#[test]
+#[should_panic(expected = "tests compile it")]
+fn a_schema_compiled_later_that_does_not_compile_stops_at_its_first_use() {
+    let broken = Schema::later(json!({"type": 5})).unwrap();
+    let _ = broken.validate(&json!({}));
+}
+
+/// The first use runs every check [`Schema::compile`] runs, such as the
+/// record types `x-board-type` names, and not only the validator's build.
+#[test]
+#[should_panic(expected = "tests compile it")]
+fn a_schema_compiled_later_is_checked_as_compile_checks_it() {
+    let property = json!({"type": "string", "x-board-type": "not a type"});
+    let document = json!({"type": "object", "properties": {"p": property}});
+    assert!(Schema::compile_document(document.clone()).is_ok());
+    let unchecked = Schema::later(document).unwrap();
+    let _ = unchecked.validate(&json!({}));
+}
+
 #[test]
 fn a_failure_says_why_in_at_most_200_characters_and_counts_every_failure() {
     let schema = task_schema();

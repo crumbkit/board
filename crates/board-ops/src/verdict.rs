@@ -120,7 +120,7 @@ pub(crate) fn built_in_manifest(value: &Value, built_in: &[String]) -> bool {
     let named = value.get("name").and_then(Value::as_str);
     named.is_some_and(|name| built_in.iter().any(|built| built == name))
         && value.get("run").is_none()
-        && Manifest::built_in(value.clone()).is_ok()
+        && Manifest::built_in(value.clone(), Schema::compile).is_ok()
 }
 
 /// Judges a classified blob by its bytes alone: its classification's code,

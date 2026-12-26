@@ -111,20 +111,23 @@ impl Plugin for Sweep {
             json!({"type": "object", "properties": {"fail": {"type": "boolean"}}});
         let mut linger = capability("linger", true);
         linger["timeout"] = json!(3);
-        Manifest::built_in(json!({
-            "$type": "board/plugin-manifest/v1",
-            "name": "sweep",
-            "version": "0.1.0",
-            "description": "Sweeps the board.",
-            "capabilities": [
-                capability("sweep", true),
-                stamp,
-                relay,
-                note,
-                capability("spin", true),
-                linger,
-            ],
-        }))
+        Manifest::built_in(
+            json!({
+                "$type": "board/plugin-manifest/v1",
+                "name": "sweep",
+                "version": "0.1.0",
+                "description": "Sweeps the board.",
+                "capabilities": [
+                    capability("sweep", true),
+                    stamp,
+                    relay,
+                    note,
+                    capability("spin", true),
+                    linger,
+                ],
+            }),
+            board_validate::Schema::compile,
+        )
         .unwrap()
     }
 

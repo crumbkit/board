@@ -23,7 +23,7 @@ impl Plugin for Named {
         let mut manifest: Value = serde_json::from_str(MANIFEST).unwrap();
         manifest["name"] = json!(self.0);
         manifest.as_object_mut().unwrap().remove("run");
-        Manifest::built_in(manifest).unwrap()
+        Manifest::built_in(manifest, board_validate::Schema::compile).unwrap()
     }
 
     fn schemas(&self) -> Vec<(RecordType, Value)> {

@@ -6,12 +6,11 @@
 mod faults;
 mod minimal;
 mod references;
+mod refuse;
 mod unexpected;
 
-use board_model::{Code, DISPLAY_NAME, Fields, RecordType, SchemaFault};
-use jsonschema::{
-    Draft, PatternOptions, Retrieve, Uri, ValidationError, Validator, error::ValidationErrorKind,
-};
+use board_model::{Code, Fields, RecordType, SchemaFault};
+use jsonschema::{Draft, PatternOptions, ValidationError, Validator, error::ValidationErrorKind};
 use serde_json::{Map, Value};
 use std::sync::OnceLock;
 
@@ -39,7 +38,7 @@ fn check_draft(document: &Value) -> Result<(), SchemaError> {
 #[derive(Debug)]
 pub struct Schema {
     document: Value,
-    validator: Validator,
+    validator: OnceLock<Validator>,
     /// The smallest input, built on the first call of
     /// [`Schema::smallest`], which only a refusal makes.
     smallest: OnceLock<Option<Value>>,
@@ -73,7 +72,7 @@ impl Schema {
         let validator = jsonschema::options()
             .with_draft(Draft::Draft202012)
             .with_pattern_options(PatternOptions::regex())
-            .with_retriever(Refuse)
+            .with_retriever(refuse::Refuse)
             .with_format(REFERENCE_FORMAT, |text: &str| {
                 references::target(text).is_some()
             })
@@ -82,11 +81,24 @@ impl Schema {
             .map_err(|source| SchemaError::Compile {
                 source: Box::new(source),
             })?;
+        let schema = Self::later(document)?;
+        schema.validator.get_or_init(|| validator);
+        Ok(schema)
+    }
+
+    /// A schema built into Board, checked and compiled as [`Schema::compile`] does at first use.
+    /// One that fails those checks panics then, so Board's tests compile every built-in schema.
+    pub fn later(document: Value) -> Result<Self, SchemaError> {
         Ok(Self {
             document,
-            validator,
+            validator: OnceLock::new(),
             smallest: OnceLock::new(),
         })
+    }
+
+    fn validator(&self) -> &Validator {
+        let compiled = || Self::compile(self.document.clone()).expect("tests compile it");
+        (self.validator).get_or_init(|| compiled().validator.into_inner().expect("compiled"))
     }
 
     /// The schema as written.
@@ -99,7 +111,7 @@ impl Schema {
     /// does not depend on the validator's order.
     pub fn validate(&self, record: &Value) -> Result<(), RecordError> {
         let first = self
-            .validator
+            .validator()
             .iter_errors(record)
             .min_by_key(|error| error.instance_path().to_string());
         let Some(error) = first else {
@@ -128,7 +140,7 @@ impl Schema {
     /// the first location is its own refusal, as `validate` makes it. A
     /// record that passes costs no more than `validate`.
     pub fn listed(&self, record: &Value) -> Result<(), RecordError> {
-        let Some((first, faults)) = self.faults(self.validator.iter_errors(record)) else {
+        let Some((first, faults)) = self.faults(self.validator().iter_errors(record)) else {
             return Ok(());
         };
         let pointer = first.instance_path().to_string();
@@ -149,25 +161,13 @@ impl Schema {
 
     /// How many failures `record` has, of which `validate` reports one.
     pub fn failures(&self, record: &Value) -> usize {
-        self.validator.iter_errors(record).count()
+        self.validator().iter_errors(record).count()
     }
 
     /// The references `record` makes, in document order. Call it on a record
     /// that validates.
     pub fn references(&self, record: &Value) -> Vec<Reference> {
         references::collect(&self.document, record)
-    }
-}
-
-/// Refuses every `$ref` that is not inside the schema itself.
-struct Refuse;
-
-impl Retrieve for Refuse {
-    fn retrieve(
-        &self,
-        uri: &Uri<String>,
-    ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
-        Err(format!("{uri} is outside the schema, and {DISPLAY_NAME} fetches nothing").into())
     }
 }
 
