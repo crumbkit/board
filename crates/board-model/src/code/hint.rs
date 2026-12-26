@@ -94,7 +94,7 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         .as_ref()
         .filter(|pointer| !pointer.is_empty());
     Some(match code {
-        Code::JsonMergeConflict => format!(
+        Code::JsonMergeConflict | Code::MarkdownMergeConflict => format!(
             "resolve the git merge conflict in the file, then run `board check {}`",
             quoted()?
         ),
@@ -285,7 +285,7 @@ const BATCH: &str = "fix each line listed, then send the whole batch again; noth
 fn generic(code: Code) -> &'static str {
     match code {
         Code::JsonParse => "fix the JSON syntax at the line and column the message gives",
-        Code::JsonMergeConflict => {
+        Code::JsonMergeConflict | Code::MarkdownMergeConflict => {
             "resolve the git merge conflict in the file, then run `board check <path>`"
         }
         Code::JsonDuplicateKey => {

@@ -9,6 +9,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::code::Code;
 use crate::json::exact;
+use crate::markdown::fenced_lines;
 
 /// How many arrays and objects frontmatter may nest, as many as
 /// `serde_json` reads back: its recursion limit of 128 counts one more than
@@ -100,6 +101,21 @@ pub fn frontmatter(bytes: &[u8]) -> Result<Option<Value>, FrontmatterError> {
         return Ok(None);
     };
     value(yaml).map(Some)
+}
+
+/// [`frontmatter`], after a check that no line outside a fenced code block
+/// opens with a git conflict marker. A conflict's `<<<<<<< ` comes before
+/// its `=======`, so a lone `=======`, a divider, is never a marker.
+pub(crate) fn checked(bytes: &[u8]) -> Result<Option<Value>, FrontmatterError> {
+    let (lines, _) = fenced_lines(std::str::from_utf8(bytes).unwrap_or_default());
+    let marker = lines.iter().position(|line| {
+        let markers = ["<<<<<<< ", "||||||| ", ">>>>>>> "];
+        !line.fenced && markers.iter().any(|marker| line.text.starts_with(marker))
+    });
+    match marker {
+        Some(index) => Err(FrontmatterError::MergeConflict { line: index + 1 }),
+        None => frontmatter(bytes),
+    }
 }
 
 /// The frontmatter of the Markdown file holding `bytes`, read as
@@ -338,6 +354,8 @@ pub enum FrontmatterError {
     DuplicateKey { line: usize, key: String },
     #[error("frontmatter holds {feature} on line {line}, which JSON cannot hold")]
     Unsupported { line: usize, feature: Feature },
+    #[error("markdown holds a git conflict marker on line {line}")]
+    MergeConflict { line: usize },
 }
 
 impl FrontmatterError {
@@ -345,6 +363,7 @@ impl FrontmatterError {
         match self {
             Self::Parse { .. } | Self::DuplicateKey { .. } => Code::FrontmatterParse,
             Self::Unsupported { .. } => Code::FrontmatterUnsupported,
+            Self::MergeConflict { .. } => Code::MarkdownMergeConflict,
         }
     }
 }

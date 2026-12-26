@@ -61,6 +61,11 @@ board check /links/gone
   run board ls /links
     exits 0
 
+board check /markdown/conflict.md
+  fails with board::markdown::merge_conflict
+  run board check /markdown/conflict.md
+    not run, because the chain ran it already
+
 board check /mount/commit
   fails with board::mount::commit_missing
   run board mount update /mount/commit

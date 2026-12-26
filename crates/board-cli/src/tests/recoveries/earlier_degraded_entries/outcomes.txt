@@ -58,6 +58,10 @@ board check /links/gone --json
   exits 1
   board::ref::dangling: the link at /links/gone points to /projects/none, which is missing
 
+board check /markdown/conflict.md --json
+  exits 1
+  board::markdown::merge_conflict: 
+
 board check /mount/commit --json
   exits 1
   board::mount::commit_missing: /mount/commit mounts commit 0909090909090909090909090909090909090909, which its repository does not hold

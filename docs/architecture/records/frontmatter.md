@@ -48,6 +48,16 @@ parser's own limit are `board::frontmatter::parse`.
 Each message names the file's line. Both codes degrade the file, and both
 apply only to a block that claims a type.
 
+A Markdown file, with or without a block, in which a line outside a fenced
+code block opens with a git conflict marker (`<<<<<<< `, `||||||| ` or
+`>>>>>>> `) is `board::markdown::merge_conflict`, and its message names the
+first such line. A conflict's `<<<<<<< ` line comes before its `=======`,
+so a lone `=======` line, a divider, never counts. A fence opens on a line
+of three or more backticks or tildes indented by at most three spaces, and
+closes on a line of at least as many of the same character with nothing
+after them; an unclosed fence runs to the file's end. The code degrades the
+file in `check`; `get` still prints its bytes, and `put` writes it.
+
 ## What the index and the commands show
 
 `bodies` holds the canonical JSON of the frontmatter, so `records.body` is

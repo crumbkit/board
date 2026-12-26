@@ -15,6 +15,7 @@ harm follows:
 | --- | --- | --- |
 | `json` | `parse`, `merge_conflict`, `duplicate_key`, `too_large`, `not_utf8`, `lossy_number` | harmful: `merge_conflict`, `duplicate_key`, `too_large`, `lossy_number`; cannot write: `parse`, `not_utf8` |
 | `frontmatter` | `parse`, `unsupported`; see docs/architecture/records/frontmatter.md | cannot write |
+| `markdown` | `merge_conflict`: a line outside a fenced code block opens with `<<<<<<< `, `\|\|\|\|\|\|\| ` or `>>>>>>> `; `check` degrades the file | `put` neither warns nor refuses: it writes the file |
 | `record` | `bad_type`, `unknown_type`, `invalid`, `not_a_record` | warns: `bad_type`, and `unknown_type` and `invalid` of a type outside the `board` namespace; harmful: `unknown_type` in the `board` namespace, `invalid` of Board's own types, `not_a_record` |
 | `config` | `not_found`, `invalid`, `ambiguous`, `personal_elsewhere`, `board_id_changed` (a put or sync would change the board's id; cannot write) | harmful: `invalid`, `board_id_changed`, `board_too_old`, `min_board_unreadable`; cannot write: `not_found`, `ambiguous`, `personal_elsewhere` |
 | `schema` | `invalid`, `differs` | warns: `invalid` for the schema of a record put; harmful: `invalid` for a schema in the `board` namespace; refuses: `invalid` for a schema put, `differs` for a batch's schema line that differs from the board's copy, stamped by a newer Board or not, which refuses the whole batch with `board::put::invalid` and leaves the copy unchanged; a different schema held through a symlink refuses as `board::put::symlink` |

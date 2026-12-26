@@ -12,7 +12,7 @@ use crate::attachment::ATTACHMENT_TYPE;
 use crate::code::Code;
 use crate::conflict::CONFLICT_TYPE;
 use crate::foreign::FOREIGN_TYPE;
-use crate::frontmatter::frontmatter;
+use crate::frontmatter::checked;
 use crate::json::{JsonError, parse_commented_json, parse_json};
 use crate::pointer::{POINTER_TYPE, Pointer, pointer_from_value};
 use crate::repo::{REPO_TYPE, REPOSITORY_TYPE};
@@ -275,7 +275,7 @@ impl Role {
     /// when they parse.
     pub fn parse_error(self, bytes: &[u8]) -> Option<(Code, String)> {
         match self {
-            Self::Markdown => frontmatter(bytes)
+            Self::Markdown => checked(bytes)
                 .err()
                 .map(|error| (error.code(), error.to_string())),
             _ => parse_json(bytes)
@@ -399,7 +399,7 @@ impl Role {
 /// Classifies a Markdown file: a record when it has frontmatter that claims
 /// a `$type`, else a file. A file over the size limit is a file.
 fn markdown(bytes: Option<&[u8]>) -> Classified {
-    match bytes.map(frontmatter) {
+    match bytes.map(checked) {
         None | Some(Ok(None)) => Classified::ok(Content::File),
         Some(Err(error)) => Classified::unparsed(Kind::File, error.code()),
         Some(Ok(Some(value))) => Classified::frontmatter(value),

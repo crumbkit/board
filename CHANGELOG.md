@@ -13,6 +13,9 @@
 - `board self runs list -h` shows `--since 1d --all`, `self runs export -h`
   shows `--after`, and `self figures list -h` no longer shows `--json`.
 - `--wait` also takes forms such as `1h 30m`, `2 minutes`, `1.5s` and `0`.
+- `board check` fails on a Markdown file in which a line outside a fenced
+  code block opens with a git conflict marker, and names the line. `board get
+  --json` gives such a file the code `board::markdown::merge_conflict`.
 
 ## 0.5.0 (2026-12-26)
 

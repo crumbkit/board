@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use board_model::{
-    Code, Fields, LogicalPath, RecordType, escaped, frontmatter, frontmatter_prose,
+    Code, Fields, LogicalPath, RecordType, escaped, fenced_lines, frontmatter, frontmatter_prose,
     render_frontmatter, several_faults,
 };
 use board_tree::{Judged, Lock, Resolver, Working};
@@ -621,7 +621,7 @@ fn entries(listed: &[(LogicalPath, &Warning)], held: &BTreeSet<String>, newline:
 /// element, or a list item's fence, left open at the end takes the lines
 /// in (docs/architecture/writes/tasks.md lists each case).
 fn appended(prose: &str, listed: &[(LogicalPath, &Warning)], newline: &str) -> Option<String> {
-    let (lines, unclosed) = task_lines(prose);
+    let (lines, unclosed) = fenced_lines(prose);
     let held: BTreeSet<String> = (lines.iter())
         .filter(|line| !line.fenced)
         .filter_map(|line| Some(entry(line.text)?.0))
@@ -638,62 +638,6 @@ fn appended(prose: &str, listed: &[(LogicalPath, &Warning)], newline: &str) -> O
     text.push_str(&added);
     text.push_str(&prose[at..]);
     Some(text)
-}
-
-/// A line of a task's prose: its text with no line ending, and whether it
-/// opens, closes or lies inside a code fence.
-struct TaskLine<'t> {
-    text: &'t str,
-    fenced: bool,
-}
-
-/// The lines of `prose`, each marked when it belongs to a fenced code
-/// block: from a line of three or more backticks or tildes, indented by
-/// at most three spaces, through the line that closes it with at least as
-/// many of the same character, or to the end of `prose`; and where the
-/// line that opens a fence `prose` leaves open starts.
-fn task_lines(prose: &str) -> (Vec<TaskLine<'_>>, Option<usize>) {
-    let mut lines = Vec::new();
-    let mut open: Option<(char, usize, usize)> = None;
-    let mut end = 0;
-    for line in prose.split_inclusive('\n') {
-        let start = end;
-        end += line.len();
-        let text = line.trim_end_matches('\n').trim_end_matches('\r');
-        let fence = fence(text);
-        let fenced = match (open, fence) {
-            (Some((mark, length, _)), Some((closing, run, rest)))
-                if closing == mark && run >= length && rest.trim().is_empty() =>
-            {
-                open = None;
-                true
-            }
-            (Some(_), _) => true,
-            (None, Some((mark, run, rest))) if mark == '~' || !rest.contains('`') => {
-                open = Some((mark, run, start));
-                true
-            }
-            (None, _) => false,
-        };
-        lines.push(TaskLine { text, fenced });
-    }
-    (lines, open.map(|(_, _, start)| start))
-}
-
-/// The fence `line` starts with, when it starts with one: its character,
-/// how many of it, and the rest of the line.
-fn fence(line: &str) -> Option<(char, usize, &str)> {
-    let indent = line.len() - line.trim_start_matches(' ').len();
-    if indent > 3 {
-        return None;
-    }
-    let rest = &line[indent..];
-    let mark = rest
-        .chars()
-        .next()
-        .filter(|mark| matches!(mark, '`' | '~'))?;
-    let run = rest.len() - rest.trim_start_matches(mark).len();
-    (run >= 3).then(|| (mark, run, &rest[run..]))
 }
 
 /// The entry `line` holds, `` - <path as a code span>: <message> ``: the

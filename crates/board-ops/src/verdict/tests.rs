@@ -169,7 +169,7 @@ fn what_the_index_stores_of_a_judged_blob_changes_only_with_its_format() {
     }
     assert_eq!(
         (answers.as_str(), INDEX_VERSION),
-        (STORED, 44),
+        (STORED, 45),
         "what judge answers changed: an index of the current format may hold \
          the old answers, so bump INDEX_VERSION, then update STORED and the \
          version here"
