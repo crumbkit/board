@@ -13,7 +13,7 @@ def _child(node, key, fresh):
         node["order"].append(key)
     return node["kids"][key]
 
-def _stem(path):
+def stem(path):
     name = path.rpartition("/")[2]
     return name[:-3] if name.endswith(".md") else name
 
@@ -36,12 +36,12 @@ def build(app, journeys, titles):
                 if step["use"] == last_use:
                     continue
                 last_use = step["use"]
-                node = _child(node, ("steps", step["source"]), _node("steps", _stem(step["source"]), step["source"], titles.get(step["source"])))
+                node = _child(node, ("steps", step["source"]), _node("steps", stem(step["source"]), step["source"], titles.get(step["source"])))
             else:
                 last_use = None
                 node = _child(node, ("step", step["id"]), _node("step", step["id"], None, step["title"]))
             bound += 1
-        leaf = _node("journey", _stem(path), path, record.get("title"))
+        leaf = _node("journey", stem(path), path, record.get("title"))
         leaf["journey"] = {"surface": record.get("surface"), "changes": record.get("changes"), "last": last}
         _child(node, ("journey", path), leaf)
         bound += 2
