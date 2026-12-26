@@ -90,8 +90,8 @@ impl Board {
     }
 
     /// Runs `sql` over `view`, returning at most `limit` rows, within `budget`
-    /// when there is one, and stopping it past `time`. A
-    /// statement that is [`slow`] is also timed as `query.slow`.
+    /// when there is one, and stopping it past `time`. A statement that is
+    /// [`slow`] is also timed as `query.slow`.
     pub(crate) fn run_within(
         &self,
         view: &View,
