@@ -211,20 +211,20 @@ fn a_record_under_the_folder_that_board_cannot_read_carries_its_code_a_sound_one
 
 /// Writes a question, its answer and a decision that name `project` at the
 /// board's own `/questions/`, `/answers/` and `/decisions/`, each named
-/// `name`.
-fn filed(board: &Personal, name: &str, project: &str, day: u8) {
+/// `name`, the question and answer of type `version`, such as `v3`.
+fn filed(board: &Personal, name: &str, project: &str, day: u8, version: &str) {
     let at = |hour: u8| format!("2026-10-{day:02}T{hour:02}:00:00Z");
     let by = json!({"person": "ana"});
     board
         .write(
             &format!("questions/{name}.json"),
-            &json!({"$type": "plans/question/v2", "question": format!("Which way, {name}?"),
+            &json!({"$type": format!("plans/question/{version}"), "question": format!("Which way, {name}?"),
                 "by": by, "asked": at(8), "status": "open", "refs": [project]})
             .to_string(),
         )
         .write(
             &format!("answers/{name}.json"),
-            &json!({"$type": "plans/answer/v2", "question": format!("/questions/{name}"),
+            &json!({"$type": format!("plans/answer/{version}"), "question": format!("/questions/{name}"),
                 "words": format!("This way, {name}"), "answered": at(9)})
             .to_string(),
         )
@@ -249,8 +249,8 @@ fn paths<'a>(output: &'a Value, section: &str) -> Vec<&'a str> {
 #[test]
 fn a_decision_and_an_answer_filed_outside_the_folder_are_listed_and_counted_with_those_under_it() {
     let boards = Boards::new();
-    filed(&boards.personal, "ours", "/projects/board.md", 6);
-    filed(&boards.personal, "theirs", "/projects/home.md", 7);
+    filed(&boards.personal, "ours", "/projects/board.md", 6, "v3");
+    filed(&boards.personal, "theirs", "/projects/home.md", 7, "v2");
     let output = boards.board();
     assert_eq!(
         paths(&output, "decisions"),
@@ -288,12 +288,27 @@ fn a_decision_and_an_answer_filed_outside_the_folder_are_listed_and_counted_with
     assert_eq!(paths(&home, "answers"), ["/answers/theirs"], "{home}");
 }
 
+/// A Markdown note that claims no type and links to the project is listed
+/// among its records, and the plans plugin's folders are not asked about it.
+#[test]
+fn a_note_with_no_type_that_links_to_the_project_leaves_show_working() {
+    let boards = Boards::new();
+    filed(&boards.personal, "ours", "/projects/board.md", 6, "v3");
+    (boards.personal).write("notes/plain.md", "See [the board](/projects/board.md).\n");
+    let output = boards.board();
+    assert!(
+        paths(&output, "records").contains(&"/notes/plain.md"),
+        "{output}"
+    );
+    assert_eq!(paths(&output, "answers")[0], "/answers/ours", "{output}");
+}
+
 /// A question at `/questions/` that still waits is listed by its refs, and
 /// its answer moves it out.
 #[test]
 fn a_question_filed_outside_the_folder_waits_until_an_answer_names_it() {
     let boards = Boards::new();
-    filed(&boards.personal, "ours", "/projects/board.md", 6);
+    filed(&boards.personal, "ours", "/projects/board.md", 6, "v3");
     (boards.personal.board).write("answers/ours.json", board_scenario::Item::Deleted);
     let output = boards.board();
     assert_eq!(

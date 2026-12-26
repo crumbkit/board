@@ -1,6 +1,6 @@
 {
   "name": "board-plans",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Shows the owner's open Board questions above the prompt, answers them from a pane, tells the model when the count changes, and /yesterday shows the morning report of the previous day's records.",
   "types": "./types/index.d.ts",
   "author": {

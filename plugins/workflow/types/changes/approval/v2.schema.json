@@ -1,0 +1,211 @@
+{
+  "title": "changes/approval/v2",
+  "description": "`changes/approval/v2`: a `changes/approval/v1` whose `source` may also be a `plans/answer/v3` and whose `reverses` may name a v1 or v2 record. It is one record of the owner approving a change to land through a step of its workflow, or of that approval being withdrawn, released or reopened.\n\nIt lives at `/changes/<name>/approvals/<stamp>-<hex>`. `workflow.approve`, `withdraw`, `release` and `reopen-approval` write it, and `workflow.approved` derives the current approval from every record of a change on each read.",
+  "type": "object",
+  "required": [
+    "$type",
+    "kind",
+    "at",
+    "by"
+  ],
+  "properties": {
+    "$type": {
+      "type": "string",
+      "const": "changes/approval/v2",
+      "description": "The record's type."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "approve",
+        "withdraw",
+        "release",
+        "reopen"
+      ],
+      "description": "`approve` approves the change through `through`; `withdraw` takes the approval back; `release` lets the change go unlanded; `reopen` voids the record `reverses` names."
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "When it was recorded. Records sort by `at`, then path."
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who recorded it; an agent gives its session."
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "x-board-prose": true,
+      "description": "Why; required except on `approve`."
+    },
+    "reverses": {
+      "type": "string",
+      "format": "board-ref",
+      "x-board-type": [
+        "changes/approval/v1",
+        "changes/approval/v2"
+      ],
+      "description": "An earlier record of the same change that this one voids, to undo or correct it."
+    },
+    "plan": {
+      "type": "string",
+      "format": "board-ref",
+      "description": "The plan the owner approved, such as /changes/<name>/plan.md, or the task when the plan is its body."
+    },
+    "plan_blob": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "description": "The git blob of `plan` when it was approved; a plan whose blob differs since is `plan_changed`."
+    },
+    "through": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "The step of the change's workflow the approval runs through, or `done`."
+    },
+    "words": {
+      "type": "string",
+      "minLength": 1,
+      "x-board-prose": true,
+      "description": "The owner's words that approved it."
+    },
+    "source": {
+      "type": "string",
+      "format": "board-ref",
+      "x-board-type": [
+        "plans/answer/v1",
+        "plans/answer/v2",
+        "plans/answer/v3",
+        "plans/decision/v1"
+      ],
+      "description": "The answer or decision that holds the words; absent when they came in a message, which `relayed_by` passed on."
+    },
+    "relayed_by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who passed on the message that held the words, when no answer or decision holds them."
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "required": [
+        "kind"
+      ],
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "approve"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "plan",
+          "plan_blob",
+          "through",
+          "words"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "source"
+            ]
+          },
+          {
+            "required": [
+              "relayed_by"
+            ]
+          }
+        ]
+      },
+      "else": {
+        "required": [
+          "why"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "plan"
+              ]
+            },
+            {
+              "required": [
+                "plan_blob"
+              ]
+            },
+            {
+              "required": [
+                "through"
+              ]
+            },
+            {
+              "required": [
+                "words"
+              ]
+            },
+            {
+              "required": [
+                "source"
+              ]
+            },
+            {
+              "required": [
+                "relayed_by"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "required": [
+        "kind"
+      ],
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "reopen"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reverses"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "x-board-folder": "/changes/{change}/approvals/"
+}

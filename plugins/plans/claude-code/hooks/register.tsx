@@ -198,7 +198,7 @@ async function answer($: EngineInterface, options: PluginOptions, local: Local, 
     // The desktop app names this session's `local_` id, the form questions use.
     const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
     // Each input is a flag; the `=` form keeps words that start with `-` as the value.
-    const args = ['call', 'plans.answer', `--path=${q.path}`, `--option=${choice ?? 'none'}`, `--words=${words}`]
+    const args = ['call', 'plans.answer', `--path=${q.path}`, `--option=${choice ?? 'none'}`, `--words=${words}`, `--given_as=${choice === undefined ? 'words' : 'option'}`]
     if (host?.startsWith('local_')) args.push(`--session=${host}`)
     args.push(`--written_by=${WRITTEN_BY}`)
     const ran = await board($, options, args, ANSWER_MS).catch(() => null)

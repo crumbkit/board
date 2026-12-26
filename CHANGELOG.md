@@ -10,6 +10,14 @@
 - `board search` lists a file once, at its shorter path, when the board and
   a board it mounts both mount one repository from the same clone. A query
   with `path:` hides neither copy.
+- `plans ask --role` stores the asker's role, such as `lead`, and
+  `plans answer --given_as option|words` stores whether the owner picked an
+  offered option or wrote their own words. The plans pane fills in
+  `given_as`. New questions and answers are version 3; older ones are read
+  as before.
+- `workflow approve`, `withdraw`, `release` and `reopen-approval` write
+  `changes/approval/v2` records, whose source may be a version 3 answer.
+  Older `changes/approval/v1` records are read as before.
 - `plans decide` writes each new decision as a Markdown file,
   `/decisions/<id>.md`, whose header shows the decision and its reason as
   plain lines. Older JSON decisions stay as they are, so a script that

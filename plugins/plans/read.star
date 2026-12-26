@@ -1,9 +1,9 @@
 # What every capability of the plans plugin reads: questions, the answers
 # that name them, and the records a question concerns.
 
-QUESTIONS = ["plans/question/v1", "plans/question/v2"]
+QUESTIONS = ["plans/question/v1", "plans/question/v2", "plans/question/v3"]
 DECISIONS = ["plans/decision/v1"]
-ANSWERS = ["plans/answer/v1", "plans/answer/v2"]
+ANSWERS = ["plans/answer/v1", "plans/answer/v2", "plans/answer/v3"]
 ELSEWHERE = "plans/asked-elsewhere/v1"
 
 # The field that says whether the work of each type still goes on.

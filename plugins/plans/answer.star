@@ -9,7 +9,7 @@ load("read.star", "ACTOR", "QUESTIONS", "answers", "at", "fields", "naming", "ow
 load("write.star", "author")
 
 # What an answer keeps of itself in `earlier` once another replaces it.
-KEPT = ["choice", "words", "answered", "by", "evidence", "written_by"]
+KEPT = ["choice", "words", "answered", "by", "evidence", "written_by", "given_as"]
 
 LIST = "list the open questions with `board plans open`"
 
@@ -124,13 +124,15 @@ def record_answer(input):
     # A reference is read from the root of the board it is in, and the
     # answer lands in the question's board.
     now = board.clock()["now"]
-    record = {"$type": "plans/answer/v2", "question": own(row), "words": words, "answered": now}
+    record = {"$type": "plans/answer/v3", "question": own(row), "words": words, "answered": now}
     if chosen:
         record["choice"] = option
     if by:
         record["by"] = by
     if input.get("written_by") != None:
         record["written_by"] = input["written_by"]
+    if input.get("given_as") != None:
+        record["given_as"] = input["given_as"]
     if current != None:
         record["earlier"] = history(current["body"])
     board.put(to, record, expect = "none" if current == None else current["blob"])

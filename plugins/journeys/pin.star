@@ -7,8 +7,8 @@ load("checks.star", "line_matches", "output_matches")
 load("outs.star", "blob_of", "file_exists", "ratio_of", "read_file")
 
 PIN = "journeys/pin/v1"
-QUESTIONS = ["plans/question/v2", "plans/question/v1"]
-ANSWERS = ["plans/answer/v2", "plans/answer/v1"]
+QUESTIONS = ["plans/question/v3", "plans/question/v2", "plans/question/v1"]
+ANSWERS = ["plans/answer/v3", "plans/answer/v2", "plans/answer/v1"]
 CHANGED = "%s as pinned: its blob is not the one the pin holds, so the pin was edited after it was taken"
 UNMEASURED = "the screenshot's bytes differ from the pin's and no ratio was measured, so its look was not checked: write <out>/%s.diff.json as {\"ratio\": <share of pixels that differ>} and <out>/%s.diff.png yourself, then run again (plugins/journeys/README.md, Pins, gives a command)"
 

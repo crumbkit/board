@@ -15,7 +15,7 @@ load("read.star", "ACTOR", "answers", "base", "concerns", "part", "questions", "
 load("write.star", "NO_AUTHOR", "author", "new", "resolved")
 
 # The inputs a question stores under their own names.
-STORED = ["recommendation", "why", "blocks", "blocked_work", "note", "context_path"]
+STORED = ["recommendation", "why", "blocks", "blocked_work", "note", "context_path", "role"]
 
 def options(given):
     """Each `<id>=<text>` of `given` as an option."""
@@ -114,8 +114,8 @@ def merge(matches, by, refs, alike, pairs):
     taken = [path for row in alike if row["path"] != into.row["path"] for path in concerns(row)]
     added = [ref for ref in refs if part(ref) not in parts and base(ref) not in taken]
     if added:
-        # A v1 has no refs, and is otherwise a v2.
-        record["$type"] = "plans/question/v2"
+        # A v1 has no refs, and is otherwise a v2; a v2 or v3 keeps its type.
+        record["$type"] = record["$type"].replace("question/v1", "question/v2")
         record["refs"] = held + added
     if added or not asked:
         put_unanswered(into.row, record)
@@ -145,7 +145,7 @@ def recalled(used):
 def file(input):
     now = board.clock()["now"]
     record = {
-        "$type": "plans/question/v2",
+        "$type": "plans/question/v3",
         "question": input["question"],
         "by": asker(input),
         "asked": now,

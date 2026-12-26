@@ -396,11 +396,11 @@ def list(input):
 # owner approved a change to land through a step, and the state each read
 # derives from them (plugins/workflow/README.md, Approvals).
 
-APPROVAL = "changes/approval/v1"
+APPROVAL = "changes/approval/v2"
 REOPEN = "changes/reopen/v1"
 STOP = "changes/stop/v1"
 DECIDING = ["approve", "withdraw", "release"]
-SOURCES = ["plans/answer/v1", "plans/answer/v2", "plans/decision/v1"]
+SOURCES = ["plans/answer/v1", "plans/answer/v2", "plans/answer/v3", "plans/decision/v1"]
 HOUR = 3600
 
 # What each cause of a stalled change means, for the backlog.
@@ -432,8 +432,8 @@ def _sorted(rows):
     return sorted(rows, key = lambda row: (_moment(row), row["path"]))
 
 def _of_change(path):
-    """Every approval record of the change at `path`, by `at`, then path."""
-    return _sorted(board.records(type = APPROVAL, under = path + "/approvals"))
+    """Every approval record of the change at `path`, v1 or v2, by `at`, then path."""
+    return _sorted([row for kind in ["changes/approval/v1", APPROVAL] for row in board.records(type = kind, under = path + "/approvals")])
 
 def _current(rows):
     """What the readable approval records `rows` of one change, sorted, say
@@ -698,7 +698,7 @@ def _backlog(rows):
 def approved(input):
     grouped = {}
     refused = []
-    for row in board.records(type = APPROVAL):
+    for row in [each for kind in ["changes/approval/v1", APPROVAL] for each in board.records(type = kind)]:
         change, sep, _ = row["path"].rpartition("/approvals/")
         if not sep:
             continue

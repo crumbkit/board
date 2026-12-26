@@ -72,6 +72,8 @@ other record it concerns, such as a plan, a task or an answer.
        board -C <board> plans ask --refs <context> --question '<what the owner is asked>' --option 'a=<option a>' --option 'b=<option b>' --recommendation a --why '<why you recommend it>' --blocked_work '<what waits on it, in words>'
 
    - When a change or task waits on the answer, add `--blocks <its path>`.
+   - Add `--role <your role>`, such as `lead` or `orchestrator`, when you
+     have one.
    - Claude Code's session is named for you, from `CLAUDE_CODE_SESSION_ID`
      or, in the desktop app, `CLAUDE_CODE_HOST_SESSION_ID`. Any other agent
      says who asks with `--program <program> --agent '<your name>'`, or
@@ -110,7 +112,8 @@ other record it concerns, such as a plan, a task or an answer.
        board -C <board> plans answer --path <question> --option <id> --words "<the owner's words>" --person '<the owner>'
 
    `--option none` with `--words` records an answer that chooses no option.
-   A different answer later replaces this one and keeps it as history. The
+   Add `--given_as option` when the owner picked an offered option, or
+   `--given_as words` when they wrote their own words. A different answer later replaces this one and keeps it as history. The
    question's stored `status` stays `open`; `board -C <board> refs
    <question>` lists the answer that names it.
 

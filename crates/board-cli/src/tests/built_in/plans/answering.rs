@@ -50,7 +50,7 @@ fn an_answer_is_written_beside_its_question_with_every_author_it_is_given() {
         assert_eq!(
             record,
             json!({
-                "$type": "plans/answer/v2",
+                "$type": "plans/answer/v3",
                 "question": question,
                 "choice": "a",
                 "words": "Yes, go.",
@@ -277,7 +277,7 @@ fn a_replaced_answer_keeps_its_fields_and_its_time_in_utc() {
             .write("projects/a/answers/q.json", &answer(Q, &fields));
         board.call("plans.answer", &["--path", Q, "--option", "a"]);
         let record = stored(&board, "/projects/a/answers/q");
-        assert_eq!(record["$type"], "plans/answer/v2");
+        assert_eq!(record["$type"], "plans/answer/v3");
         assert_eq!(
             record["earlier"],
             json!([{"choice": "b", "words": "Stay.", "answered": kept,

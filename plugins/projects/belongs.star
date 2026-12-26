@@ -4,18 +4,13 @@
 
 load("read.star", "TASK", "TASK_V2", "logical", "walk")
 
-QUESTIONS = ["plans/question/v1", "plans/question/v2"]
-ANSWERS = ["plans/answer/v1", "plans/answer/v2"]
+QUESTIONS = ["plans/question/v1", "plans/question/v2", "plans/question/v3"]
+ANSWERS = ["plans/answer/v1", "plans/answer/v2", "plans/answer/v3"]
 DECISION = "plans/decision/v1"
 
-# The folder that the plans plugin files a record of each type in.
-FILED = {
-    "plans/question/v1": "/questions/",
-    "plans/question/v2": "/questions/",
-    "plans/answer/v1": "/answers/",
-    "plans/answer/v2": "/answers/",
-    "plans/decision/v1": "/decisions/",
-}
+# The folder that the plans plugin files a record of each type in, by the
+# type without its version.
+FILED = {"plans/question": "/questions/", "plans/answer": "/answers/", "plans/decision": "/decisions/"}
 
 def text(body, key):
     value = body.get(key) if type(body) == "dict" else None
@@ -182,11 +177,12 @@ def gather(scanned, held):
     return gathered
 
 def filed(held, path, kind):
-    """Whether the plans plugin filed the record of type `kind` at `path`: in
+    """Whether the plans plugin filed the record of type `kind`, None for a
+    file that claims no type, at `path`: in
     its type's own folder at the root of this board or of the board that
     holds the project `held`. Such a record belongs to a project it names as
     one under the project's folder does."""
-    folder = FILED.get(kind)
+    folder = FILED.get(kind.rpartition("/")[0]) if type(kind) == "string" else None
     return folder != None and (path.startswith(folder) or path.startswith(logical(held["board"], folder)))
 
 def sections(scanned, held, listed, found):
