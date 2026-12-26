@@ -49,6 +49,24 @@ fn a_mount_resolves_into_the_mounted_repository_at_its_commit() {
     assert_eq!(location.pointers[0].board.repository, outer.open().path());
 }
 
+/// A resolver of the working tree names each mount its resolutions
+/// crossed, once: a snapshot's key holds the probes of those mounts.
+#[test]
+fn a_working_tree_resolver_names_the_mount_a_resolution_crossed_once() {
+    let inner = Scenario::new();
+    let pinned = inner.commit(&[("x.json", "1")]);
+    let outer = Scenario::new();
+    outer.write("m.json", Item::File(&mount(&inner.path(), pinned)));
+    let repositories = outer.repositories();
+    let mut known = |_: &str, _: &board_model::Stat| None::<ObjectId>;
+    let mut resolver = (repositories.resolver(&mut known, crate::Listings::default())).unwrap();
+    let location = resolver.resolve(&path("/m/x")).unwrap();
+    assert_eq!(location.object, Object::Blob(inner.blob("1")));
+    let from = outer.open().path().to_path_buf();
+    assert_eq!(resolver.crossed(), [(from, inner.path(), pinned)]);
+    assert!(resolver.crossed().is_empty(), "named once");
+}
+
 #[test]
 fn a_mount_at_the_end_resolves_to_the_mounted_root() {
     let inner = Scenario::new();

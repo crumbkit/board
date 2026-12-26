@@ -368,6 +368,25 @@ fn a_replaced_file_holds_the_new_bytes_keeps_its_permissions_and_leaves_no_tempo
     assert!(!scenario.workdir().join(".t.json.board-tmp").exists());
 }
 
+/// A file made executable gains the bit for each of the owner, the group
+/// and others that may read it, and keeps a bit one of them already has.
+#[test]
+fn a_file_made_executable_keeps_an_executable_bit_it_already_had() {
+    use std::os::unix::fs::PermissionsExt;
+    let scenario = board_scenario::Scenario::new();
+    scenario.write("t.json", board_scenario::Item::File("old"));
+    let target = scenario.workdir().join("t.json");
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o654)).unwrap();
+    let temporary = scenario.workdir().join(".t.json.board-tmp");
+    let executable = Executable {
+        bit: true,
+        replaces: true,
+    };
+    write_temporary(&temporary, &target, b"new", executable).unwrap();
+    let mode = fs::metadata(&temporary).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o755, "the group's bit stays");
+}
+
 #[test]
 fn a_replace_that_cannot_rename_leaves_the_target_and_removes_its_temporary_file() {
     let scenario = board_scenario::Scenario::new();
