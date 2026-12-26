@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use board_model::{Code, Fields, Refusal};
 use board_tree::lexical;
 
-use super::{KnownBoards, against};
+use super::{KnownBoards, against, shown};
 
 /// What naming a board as the personal one does to the known boards file.
 #[derive(Debug)]
@@ -125,6 +125,16 @@ fn same(entry: &Path, root: &Path) -> bool {
         path.canonicalize().unwrap_or(path)
     };
     canonical(entry) == canonical(root)
+}
+
+pub(super) fn no_personal(file: Option<&Path>, message: String) -> Refusal {
+    let shown = shown(file);
+    let hint = format!(
+        "run `board init --personal` in the personal board's directory, or name it in `{shown}` as {{\"personal\": \"<board directory>\"}}, the directory that holds .board/board.json"
+    );
+    let fields = Fields::default().with("file", shown);
+    let refusal = Refusal::new(Code::ConfigNotFound, message, &fields);
+    refusal.with_hint(hint)
 }
 
 #[cfg(test)]

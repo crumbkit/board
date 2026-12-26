@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "Listed": {
+      "description": "A skill's state in `skills list`.",
+      "enum": [
+        "current",
+        "stale",
+        "missing",
+        "not_board",
+        "retired",
+        "copy"
+      ],
+      "type": "string"
+    },
+    "Skilled": {
+      "description": "A skill or Board folder as `skills list` and `skills install` print it.",
+      "properties": {
+        "name": {
+          "description": "The skill's name, which names its folder, or a backup's path within\nthe skills directory.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The folder, in the skills directory as given.",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/Listed",
+          "description": "The folder's state."
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "path"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Each skill this binary ships and each Board folder in a skills directory, with its state.",
+  "properties": {
+    "cut": {
+      "additionalProperties": false,
+      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
+      "properties": {
+        "budget": {
+          "description": "The most bytes that the run printed on standard output.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "code": {
+          "description": "The over-budget code.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "budget"
+      ],
+      "type": "object"
+    },
+    "data": {
+      "description": "The rows of the page, up to the limit.",
+      "items": {
+        "$ref": "#/$defs/Skilled"
+      },
+      "type": "array"
+    },
+    "dry_run": {
+      "const": true,
+      "description": "Present, and true, when the run was a dry run that changed nothing."
+    },
+    "next": {
+      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "description": "The commands that carry out the step, in order.",
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call": {
+                      "description": "A command line of this tool.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "run": {
+                      "description": "A command line of another program.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "The sentence or phrase that the text prints for the step.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "commands"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "board/skills-list-report/v2",
+      "description": "The id of this document."
+    },
+    "total": {
+      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "data",
+    "truncated"
+  ],
+  "title": "board/skills-list-report/v2",
+  "type": "object"
+}

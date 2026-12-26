@@ -134,7 +134,7 @@ impl KnownBoards {
     pub fn personal(&self, home: Option<&Path>) -> Result<PathBuf, Box<Refusal>> {
         let unnamed = format!("`{}` names no personal board", shown(self.file.as_deref()));
         self.named(home)?
-            .ok_or_else(|| Box::new(self.no_personal(unnamed)))
+            .ok_or_else(|| Box::new(personal::no_personal(self.file.as_deref(), unnamed)))
     }
 
     /// The root of the personal board the file names, if it names one,
@@ -152,16 +152,7 @@ impl KnownBoards {
             shown(file),
             root.display()
         );
-        Err(Box::new(self.no_personal(message)))
-    }
-
-    fn no_personal(&self, message: String) -> Refusal {
-        let shown = shown(self.file.as_deref());
-        let hint = format!(
-            "run `board init --personal` in the personal board's directory, or name it in `{shown}` as {{\"personal\": \"<board directory>\"}}, the directory that holds .board/board.json"
-        );
-        let refusal = Refusal::new(Code::ConfigNotFound, message, &Fields::default());
-        refusal.with_hint(hint)
+        Err(Box::new(personal::no_personal(file, message)))
     }
 }
 
@@ -404,7 +395,7 @@ pub fn unopened(
     let refusal = Refusal::new(code, error, fields);
     if outside {
         refusal.with_hint(
-            "run `git init` first to make the directory a repository; for a board elsewhere, run `board -C <dir> check`",
+            "run `git init` first to make the directory a repository; for a board elsewhere, give its directory with -C",
         )
     } else {
         refusal

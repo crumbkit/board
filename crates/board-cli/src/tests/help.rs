@@ -7,7 +7,7 @@ use crumbkit::Tool;
 use crumbkit::help::RuntimeLeaf;
 use crumbkit_test::{Allow, Budget, Budgets, Check, Examples, Suite};
 
-use super::cli::{examples, words};
+use super::cli::{after_help, examples, words};
 use super::*;
 use crate::run::Cli;
 
@@ -47,9 +47,9 @@ pub(super) fn build() -> (Command, Tool) {
                 continue;
             }
             let prefix = format!("board {} ", below.join(" "));
-            let help = sub.get_after_help().map(ToString::to_string);
+            let help = after_help(&below.join(" "), sub);
             let mut leaf = RuntimeLeaf::new(below.clone());
-            for line in examples(&help.unwrap_or_default()) {
+            for line in examples(&help) {
                 if format!("{line} ").starts_with(&prefix) {
                     let rest = words(&line).split_off(below.len() + 1);
                     leaf = leaf.example(rest, "an example from board's help".to_owned());
@@ -87,9 +87,8 @@ const ALLOW: &[Allow] = &[
     Allow::example("self usage", &[], DATED),
     Allow::example("self usage", &["--since", "1d"], DATED),
     Allow::example("self figures list", &[], DATED),
-    Allow::example("self figures list", &["--json"], DATED),
     Allow::example("self runs list", &[], DATED),
-    Allow::example("self runs list", &["--json"], DATED),
+    Allow::example("self runs list", &["--since", "1d", "--all"], DATED),
     Allow::example(
         "foreign add",
         &["/projects/board", "--into", "/notes/tasks/fix"],

@@ -252,7 +252,7 @@ fn resolve(
         let fix = "change or remove `alias` in one plugin's plugin.json";
         let fields = Fields {
             plugin: Some(plugin.clone()),
-            ..Fields::default()
+            ..Fields::default().with("alias", alias)
         };
         let refusal = Refusal::new(Code::PluginAliasConflict, message, &fields)
             .with_steps(vec![Next::Run(next), Next::Hint(fix.to_owned())]);

@@ -163,7 +163,7 @@ impl ResolveError {
     /// The path at fault: the link for a dangling link, else the path.
     pub fn fields(&self) -> Fields {
         match self {
-            Self::Dangling { link, .. } => Fields::at(link),
+            Self::Dangling { link, target, .. } => Fields::at(link).with("target", target),
             Self::NotFound {
                 path,
                 ancestor,

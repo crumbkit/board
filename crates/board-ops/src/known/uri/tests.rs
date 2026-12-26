@@ -81,7 +81,7 @@ fn a_uri_resolves_through_the_personal_boards_mount_and_without_a_personal_board
     let lost = *by_uri(&empty, URI, None).unwrap_err();
     assert_eq!(lost.code.as_str(), "board::uri::not_found");
     let hint = lost.hint.unwrap();
-    assert!(hint.contains("`board -C <dir> get /tasks/a`"), "{hint}");
+    assert!(hint.contains("read /tasks/a with -C naming"), "{hint}");
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn the_board_holding_the_start_wins_over_another_clone_and_without_it_two_clones
     let refusal = *by_uri(&named, URI, Some(outside.workdir())).unwrap_err();
     assert_eq!(refusal.code.as_str(), "board::uri::ambiguous");
     let hint = refusal.hint.unwrap();
-    assert!(hint.contains("`board -C <dir> get /tasks/a`"), "{hint}");
+    assert!(hint.contains("get /tasks/a with -C naming"), "{hint}");
     assert!(hint.contains("inside the clone"), "{hint}");
     let file = xdg.workdir().join("board/config.json");
     assert!(!hint.contains(&file.display().to_string()), "{hint}");

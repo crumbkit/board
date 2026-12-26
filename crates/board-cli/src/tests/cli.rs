@@ -27,6 +27,27 @@ fn leaves() -> Vec<(String, clap::Command)> {
     found
 }
 
+/// The help text after the options of the leaf at `path`: its own
+/// `after_help`, then the examples its leaf in Board's tool record holds,
+/// which the four `self` leaves take from crumbkit in place of their own.
+pub(super) fn after_help(path: &str, command: &clap::Command) -> String {
+    let mut help = command.get_after_help().map_or_default(ToString::to_string);
+    let leaves = crate::render::TOOL.get_help().get_leaves();
+    let leaf = leaves.iter().find(|leaf| leaf.path().join(" ") == path);
+    let examples = leaf.map_or(&[][..], |leaf| leaf.get_examples());
+    if !examples.is_empty() {
+        help.push_str("Examples:");
+    }
+    for example in examples {
+        let words: Vec<&str> = std::iter::once(path)
+            .chain(example.words().iter().copied())
+            .collect();
+        help.push_str("\n  board ");
+        help.push_str(&words.join(" "));
+    }
+    help
+}
+
 /// The arguments of a shell command line: words split on spaces, with
 /// single or double quotes holding a word together.
 pub(super) fn words(line: &str) -> Vec<String> {
@@ -114,7 +135,7 @@ fn every_command_argument_and_option_has_help() {
 #[test]
 fn every_command_that_runs_ends_its_help_in_examples_that_parse() {
     for (name, command) in leaves() {
-        let help = command.get_after_help().map_or_default(ToString::to_string);
+        let help = after_help(&name, &command);
         assert!(help.contains("Examples:\n"), "{name} has no examples");
         let shown = examples(&help);
         assert!(
@@ -233,6 +254,7 @@ fn every_command_a_hint_names_parses() {
         var: Some("project".to_owned()),
         rule: Some("github-pat".to_owned()),
         refusals: Vec::new(),
+        values: Vec::new(),
     };
     let no_blob = Fields {
         blob: None,

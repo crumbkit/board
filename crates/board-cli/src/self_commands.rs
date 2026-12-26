@@ -6,8 +6,9 @@
 use clap::Subcommand;
 use crumbkit::help::{Effects, Leaf};
 use crumbkit_usage::{
-    SELF_FIGURES_LIST, SELF_RUNS_EXPORT, SELF_RUNS_LIST, SELF_USAGE, SelfFigures, SelfRuns,
-    SelfRunsExport, SelfUsage,
+    SELF_FIGURES_LIST, SELF_FIGURES_LIST_EXAMPLES, SELF_RUNS_EXPORT, SELF_RUNS_EXPORT_EXAMPLES,
+    SELF_RUNS_LIST, SELF_RUNS_LIST_EXAMPLES, SELF_USAGE, SELF_USAGE_EXAMPLES, SelfFigures,
+    SelfRuns, SelfRunsExport, SelfUsage,
 };
 
 use crate::render::{Printer, TOOL};
@@ -28,10 +29,6 @@ Examples:
 #[derive(Debug, Subcommand)]
 pub(crate) enum SelfCommand {
     /// Report the patterns in Board's usage log where callers waste effort.
-    #[command(after_help = "\
-Examples:
-  board self usage
-  board self usage --since 1d")]
     Usage(SelfUsage),
     /// Work with the figures of each command in Board's usage log.
     #[command(
@@ -56,10 +53,6 @@ Examples:
 #[derive(Debug, Subcommand)]
 pub(crate) enum FiguresCommand {
     /// List the figures of each command in Board's usage log.
-    #[command(after_help = "\
-Examples:
-  board self figures list
-  board self figures list --json")]
     List(SelfFigures),
 }
 
@@ -67,38 +60,35 @@ Examples:
 #[derive(Debug, Subcommand)]
 pub(crate) enum RunsCommand {
     /// List each run in Board's usage log, grouped by session.
-    #[command(after_help = "\
-Examples:
-  board self runs list
-  board self runs list --json")]
     List(SelfRuns),
     /// Print the records of Board's usage log after a run, oldest first.
-    #[command(after_help = "\
-Examples:
-  board self runs export --json")]
     Export(SelfRunsExport),
 }
 
 /// The leaf of `self usage`, whose notes name the log's file and
-/// `BOARD_USAGE_LOG`. Each leaf's examples are in its `after_help`, as every
-/// other command's are.
+/// `BOARD_USAGE_LOG`. The four `self` leaves take crumbkit's examples, where
+/// every other command keeps its own in its `after_help`.
 pub(crate) const USAGE: Leaf =
-    crumbkit_usage::self_usage_leaf!(&["self", "usage"], "board", "BOARD_USAGE_LOG");
+    crumbkit_usage::self_usage_leaf!(&["self", "usage"], "board", "BOARD_USAGE_LOG")
+        .examples(SELF_USAGE_EXAMPLES);
 
 /// The leaf of `self figures list`.
 pub(crate) const FIGURES: Leaf = Leaf::new(&["self", "figures", "list"])
     .effects(Effects::read_only())
-    .document(SELF_FIGURES_LIST);
+    .document(SELF_FIGURES_LIST)
+    .examples(SELF_FIGURES_LIST_EXAMPLES);
 
 /// The leaf of `self runs list`.
 pub(crate) const RUNS: Leaf = Leaf::new(&["self", "runs", "list"])
     .effects(Effects::read_only())
-    .document(SELF_RUNS_LIST);
+    .document(SELF_RUNS_LIST)
+    .examples(SELF_RUNS_LIST_EXAMPLES);
 
 /// The leaf of `self runs export`.
 pub(crate) const EXPORT: Leaf = Leaf::new(&["self", "runs", "export"])
     .effects(Effects::read_only())
-    .stream(SELF_RUNS_EXPORT);
+    .stream(SELF_RUNS_EXPORT)
+    .examples(SELF_RUNS_EXPORT_EXAMPLES);
 
 /// Runs `command`, printing through `printer`.
 pub(crate) fn run(command: &SelfCommand, printer: Printer) -> Output {

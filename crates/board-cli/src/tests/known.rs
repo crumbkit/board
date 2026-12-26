@@ -417,7 +417,7 @@ fn a_uri_read_inside_a_board_that_mounts_its_clone_prints_the_record_and_from_ou
     assert_eq!(code(&lost), "board::uri::not_found");
     let stderr = text(&lost.stderr);
     assert!(
-        stderr.contains("`board -C <dir> get /projects/p`"),
+        stderr.contains("read /projects/p with -C naming the clone"),
         "{stderr}"
     );
 }

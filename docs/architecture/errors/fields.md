@@ -27,7 +27,10 @@ plugin's own code carries.
 | `tables` | array of strings | `query::invalid` for a missing table | every table and view |
 | `columns` | object of string arrays | `query::invalid` for a missing column | each table or view the statement names, mapped to its columns; `{}` when it names none |
 | `found` | string or null | `put::stale` | the blob the path holds, or `null` for nothing |
-| `target` | string | a `symlink` code | the symlink's text, cut to 100 characters and its length when longer, with backslashes and the characters a logical path may not hold escaped |
+| `target` | string | a `symlink` code; `ref::dangling` | the symlink's text, cut to 100 characters and its length when longer, with backslashes and the characters a logical path may not hold escaped; for a dangling link, the missing path it points to |
+| `uri` | string | `uri::invalid`, `uri::not_found`, `uri::read_only` | the board URI the command was given |
+| `alias` | string | `plugin::alias_conflict` | the alias that more than one enabled plugin declares |
+| `file` | string | `config::not_found` when the known boards file names no personal board | that file |
 | `var` | string | `put::folder_unfilled`, `put::var_unused` | the placeholder, or the `--var` |
 | `offset` | number | `put::nul` | the byte offset of the first NUL in the text, which the hint names |
 | `refusals` | array of objects | `put::invalid` and `put::stale` for a batch | each refused line, in order, with its `line` (from 1), `code`, `message` and, when it names any, its own `fields` |

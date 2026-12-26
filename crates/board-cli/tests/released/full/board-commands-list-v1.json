@@ -1,0 +1,460 @@
+{
+  "$defs": {
+    "CommandRow": {
+      "description": "One visible command of a branch of the command tree.",
+      "properties": {
+        "about": {
+          "description": "The command's one-line description, or its full description when it has no one-line description.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "arguments": {
+          "description": "The arguments that the command's help shows, in definition order.",
+          "items": {
+            "properties": {
+              "after_double_dash": {
+                "description": "Whether the argument takes the values written after `--`, which is clap's `last` setting. A command line that gives the argument values writes `--` before them.",
+                "type": "boolean"
+              },
+              "defaults": {
+                "description": "The values that the argument takes when the caller leaves it out, as help shows them.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "global": {
+                "description": "Whether the argument also works after every subcommand below the command that defines it.",
+                "type": "boolean"
+              },
+              "help": {
+                "description": "The one-line help: the argument's `help`, or its `long_help` when it has no `help`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "long_help": {
+                "description": "The full help that `--help` shows, when the argument has one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "many": {
+                "description": "Whether the argument takes more than one value, through repeats, commas or several words.",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "The name as help writes it: `--all` for an argument with a long name, `-a` for one with only a short name, and `<ID>` for a positional argument.",
+                "type": "string"
+              },
+              "one_of": {
+                "description": "The visible arguments that can be given in place of this one. These are the other arguments of each required group that holds it and, when the argument is required, the arguments it conflicts with. The list is empty when no argument can be given in its place.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "possible_values": {
+                "description": "The values that the argument accepts, as help shows them, and none when it accepts any value.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "required": {
+                "description": "Whether the command refuses a command line without the argument.",
+                "type": "boolean"
+              },
+              "short": {
+                "description": "The short form, such as `-n`, when the argument has one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "value_hint": {
+                "description": "The kind of value that the argument takes, as the kebab-case name of clap's `ValueHint`, such as `file-path`, `dir-path` or `any-path`. It is `any-path` for an argument that parses to a `PathBuf` and declares no hint, and null when clap reports no hint.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "value_names": {
+                "description": "The names of the values that the argument takes, such as `N`, and none for a flag.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "short",
+              "value_names",
+              "required",
+              "many",
+              "defaults",
+              "possible_values",
+              "value_hint",
+              "help",
+              "long_help",
+              "global",
+              "after_double_dash",
+              "one_of"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "built_in": {
+          "description": "true for a command that the tool's command-line library or one of its add-on crates provides, because the tool record's leaf for the command declares a document that the library marks as its own, such as `commands list` or `self usage`, and for a group whose visible commands below it number at least one and are all built in. false for every other command, such as the tool's own command under its `self` group.",
+          "type": "boolean"
+        },
+        "children": {
+          "description": "The field whose items each row prints in text as lines under it, such as `components`, or null when the rows print no such lines or the command declares no document.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "children_help": {
+          "description": "The description of the child lines that help prints after `Children: `, which is the row type's own text or the library's sentence that names the children field, or null when `children` is null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "columns": {
+          "description": "The columns of the result that the command prints, from the document of the tool record's leaf for the command. A headed command's text has no columns, so it lists the JSON fields that `--fields` selects, ending with `text` and `base64` when the row type has them.",
+          "items": {
+            "properties": {
+              "description": {
+                "description": "The first paragraph of the field's doc comment, when it has one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "long": {
+                "description": "Whether `--long` adds the column.",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "The column's name, as the row type serializes the field.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "long",
+              "description"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "effects": {
+          "description": "The command's effects, as the Model Context Protocol's tool annotations name them, or null when the tool declares none, in which case a caller assumes the command may destroy data.",
+          "properties": {
+            "destructive": {
+              "description": "Whether the command may delete or overwrite data.",
+              "type": "boolean"
+            },
+            "idempotent": {
+              "description": "Whether a second run with the same arguments changes nothing more than the first.",
+              "type": "boolean"
+            },
+            "open_world": {
+              "description": "Whether the command reaches systems outside the tool, such as a web service.",
+              "type": "boolean"
+            },
+            "read_only": {
+              "description": "Whether the command changes nothing.",
+              "type": "boolean"
+            },
+            "runs_program": {
+              "description": "Whether the command runs a program that the caller names, such as the program after `--`. It is true only when open_world is true and read_only is false.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "read_only",
+            "destructive",
+            "idempotent",
+            "open_world",
+            "runs_program"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "examples": {
+          "description": "The examples of the tool record's leaf for the command, in declared order.",
+          "items": {
+            "properties": {
+              "about": {
+                "description": "The one-line description, which is empty when the example has none.",
+                "type": "string"
+              },
+              "command": {
+                "description": "The full command line, such as `shelf books list --all`, with each word that a POSIX shell would split or expand between single quotes.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "command",
+              "about"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "exits": {
+          "description": "The exit codes that the tool declares for the command besides 0, 1 and 2, which apply to every command, in declared order. `<tool> help exit-codes` describes every code.",
+          "items": {
+            "properties": {
+              "exit": {
+                "description": "The exit code, or the first code of a range of codes that the command passes on from another program.",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "last": {
+                "description": "The last code of the range, which equals exit for a single code.",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "meaning": {
+                "description": "What the code means, as one sentence.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "exit",
+              "last",
+              "meaning"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "form": {
+          "description": "stream when the command prints a stream, one row on each line as each arrives, bytes when it prints one document that holds bytes, which its text prints unchanged, headed when it prints one document whose text prints each answer's bytes under a header, document when it prints any other document, and null when the tool record's leaf for the command declares no document.",
+          "enum": [
+            "bytes",
+            "document",
+            "headed",
+            "stream",
+            null
+          ]
+        },
+        "goals": {
+          "description": "The goal headings that the command's help page lists its subcommands under, in the page's order. Only the row of a command whose help page prints goal headings for its group, which needs at least one goal that names a visible subcommand, has this field.",
+          "items": {
+            "properties": {
+              "commands": {
+                "description": "The names of the visible subcommands that the help page lists under the heading, in the heading's order.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "heading": {
+                "description": "The heading, such as `Read`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "heading",
+              "commands"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "line": {
+          "description": "The form of the text line that each row prints in place of a table row, such as `<POINTER> -> <TARGET>`, or null when the rows print a table or the command declares no document.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "long_about": {
+          "description": "The full description that the command's `--help` shows, when the command has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "The command line that runs the command, such as `shelf books list`.",
+          "type": "string"
+        },
+        "prints_no_result": {
+          "const": true,
+          "description": "true when the tool record's leaf for the command declares that it prints no result on standard output, so it offers none of --fields, --long and --full and its form is null. Only the row of such a command has this field, which tells it from a command whose leaf declares no document."
+        },
+        "writes": {
+          "description": "How the command guards what it writes, or null when the command is read-only or the tool declares no effects.",
+          "properties": {
+            "expect": {
+              "description": "Whether the command takes `--expect <VERSION>`, which fails with a conflict unless the target's current version is VERSION, or `none` when the target must not exist.",
+              "type": "boolean"
+            },
+            "items": {
+              "description": "all_or_none when the command writes every item or none, per_item when it reports each item and exits 1 when any item fails, and null when the tool declares neither.",
+              "enum": [
+                "all_or_none",
+                "per_item",
+                null
+              ]
+            },
+            "replaces": {
+              "description": "Whether the command replaces existing data.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "replaces",
+            "expect",
+            "items"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "about",
+        "long_about",
+        "arguments",
+        "examples",
+        "columns",
+        "form",
+        "line",
+        "children",
+        "children_help",
+        "exits",
+        "effects",
+        "writes",
+        "built_in"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One branch of the tool's commands with their arguments, examples and columns.",
+  "properties": {
+    "cut": {
+      "additionalProperties": false,
+      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
+      "properties": {
+        "budget": {
+          "description": "The most bytes that the run printed on standard output.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "code": {
+          "description": "The over-budget code.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "budget"
+      ],
+      "type": "object"
+    },
+    "data": {
+      "description": "The rows of the page, up to the limit.",
+      "items": {
+        "$ref": "#/$defs/CommandRow"
+      },
+      "type": "array"
+    },
+    "dry_run": {
+      "const": true,
+      "description": "Present, and true, when the run was a dry run that changed nothing."
+    },
+    "next": {
+      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "description": "The commands that carry out the step, in order.",
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call": {
+                      "description": "A command line of this tool.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "run": {
+                      "description": "A command line of another program.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "The sentence or phrase that the text prints for the step.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "commands"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "board/commands-list/v1",
+      "description": "The id of this document."
+    },
+    "total": {
+      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "data",
+    "truncated"
+  ],
+  "title": "board/commands-list/v1",
+  "type": "object"
+}
