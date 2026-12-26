@@ -5,7 +5,9 @@
 use super::*;
 
 /// The plugins `init --personal` enables, in order.
-const SIX: [&str; 6] = ["tasks", "runs", "evals", "rules", "plans", "workflow"];
+const SEVEN: [&str; 7] = [
+    "tasks", "runs", "evals", "rules", "plans", "workflow", "projects",
+];
 
 /// Runs `board` in `directory` with the built-in plugins and the known
 /// boards file in `xdg`.
@@ -57,7 +59,7 @@ fn enabled(board: &Scenario, xdg: &Path) -> Vec<String> {
 }
 
 #[test]
-fn init_personal_enables_six_plugins_names_the_board_and_a_second_run_changes_nothing() {
+fn init_personal_enables_seven_plugins_names_the_board_and_a_second_run_changes_nothing() {
     let board = Scenario::new();
     board.identified();
     let xdg = tempfile::tempdir().unwrap();
@@ -72,18 +74,18 @@ fn init_personal_enables_six_plugins_names_the_board_and_a_second_run_changes_no
     let shown = root.display().to_string();
     assert_eq!(data["root"], json!(shown));
     assert_eq!(data["created"], true);
-    assert_eq!(data["enabled"], json!(SIX));
+    assert_eq!(data["enabled"], json!(SEVEN));
     let config = file(xdg.path());
     assert_eq!(
         data["personal"],
         json!({"file": config.display().to_string(), "named": true})
     );
-    let mut expected: Vec<String> = SIX.map(str::to_owned).to_vec();
+    let mut expected: Vec<String> = SEVEN.map(str::to_owned).to_vec();
     expected.sort();
     let mut listed = enabled(&board, xdg.path());
     listed.sort();
     assert_eq!(listed, expected);
-    let subjects = SIX.map(|name| format!("Enable the {name} plugin"));
+    let subjects = SEVEN.map(|name| format!("Enable the {name} plugin"));
     assert_eq!(enables(&board, xdg.path()), subjects);
     let written = std::fs::read(&config).unwrap();
     let known: Value = serde_json::from_slice(&written).unwrap();
@@ -117,18 +119,18 @@ fn init_personal_says_what_it_enabled_and_named_and_what_to_run_next() {
     let root = board.workdir().canonicalize().unwrap();
     let config = file(xdg.path());
     let expected = format!(
-        "created .board/board.json in {root}\nenabled tasks, runs, evals, rules, plans and workflow\nnamed {root} as the personal board in {config}\n",
+        "created .board/board.json in {root}\nenabled tasks, runs, evals, rules, plans, workflow and projects\nnamed {root} as the personal board in {config}\n",
         root = root.display(),
         config = config.display()
     );
     assert_eq!(text(&output.stdout), expected);
     assert_eq!(
         text(&output.stderr),
-        "next: run `board --personal plugin enable projects`, then `board --personal projects new --name <name> --title '<title>'`, or ask Claude Code to add a project with the projects skill\n"
+        "next: run `board --personal projects new --name <name> --title '<title>'`, then `board --personal tasks add --title '<title>' --context /projects/<name>.md`, or ask Claude Code to add a project with the projects skill\n"
     );
     let again = personal(board.workdir(), xdg.path(), &["init", "--personal"]);
     let expected = format!(
-        "{root} is already a board\nthe six plugins were already enabled\n{config} already names {root}\n",
+        "{root} is already a board\nthe seven plugins were already enabled\n{config} already names {root}\n",
         root = root.display(),
         config = config.display()
     );
@@ -137,7 +139,7 @@ fn init_personal_says_what_it_enabled_and_named_and_what_to_run_next() {
 }
 
 #[test]
-fn init_personal_on_a_board_with_two_of_the_six_enabled_enables_only_the_other_four() {
+fn init_personal_on_a_board_with_two_of_the_seven_enabled_enables_only_the_other_five() {
     let board = Scenario::new();
     board.identified();
     let elsewhere = "/elsewhere/board";
@@ -155,24 +157,53 @@ fn init_personal_on_a_board_with_two_of_the_six_enabled_enables_only_the_other_f
     let root = board.workdir().canonicalize().unwrap();
     let file = file(xdg);
     let expected = format!(
-        "{root} is already a board\nenabled evals, rules, plans and workflow\nnamed {root} as the personal board in {file}\n",
+        "{root} is already a board\nenabled evals, rules, plans, workflow and projects\nnamed {root} as the personal board in {file}\n",
         root = root.display(),
         file = file.display()
     );
     assert_eq!(text(&output.stdout), expected);
-    assert!(
-        text(&output.stderr).starts_with("next: run `board --personal plugin enable projects`")
-    );
+    assert!(text(&output.stderr).starts_with("next: run `board --personal projects new"));
     let mut listed = enabled(&board, xdg);
     listed.sort();
     assert_eq!(
         listed,
-        ["evals", "plans", "rules", "runs", "tasks", "workflow"]
+        [
+            "evals", "plans", "projects", "rules", "runs", "tasks", "workflow"
+        ]
     );
     let written: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     let shown = root.display().to_string();
     let expected = json!({"boards": [elsewhere, shown], "personal": shown, "day_start": "07:00"});
     assert_eq!(written, expected);
+}
+
+#[test]
+fn a_new_users_first_project_and_task_on_a_board_init_personal_made_are_admitted() {
+    let board = Scenario::new();
+    board.identified();
+    let xdg = tempfile::tempdir().unwrap();
+    let steps: [&[&str]; 3] = [
+        &["init", "--personal"],
+        &["projects", "new", "--name", "garden", "--title", "Garden"],
+        &[
+            "--json",
+            "tasks",
+            "add",
+            "--title",
+            "Dig",
+            "--context",
+            "/projects/garden.md",
+        ],
+    ];
+    let mut last = None;
+    for step in steps {
+        let output = personal(board.workdir(), xdg.path(), step);
+        assert_eq!(output.code, 0, "{step:?}: {}", text(&output.stdout));
+        last = Some(output);
+    }
+    let added = json(&last.unwrap());
+    let context = &added["data"]["context"];
+    assert_eq!(context, &json!(["/projects/garden.md"]), "{added}");
 }
 
 #[test]
@@ -253,6 +284,6 @@ fn init_personal_without_a_git_identity_leaves_the_file_unchanged_and_with_one_f
     );
     let report: Value = serde_json::from_slice(&admitted.stdout).unwrap();
     assert_eq!(report["data"]["created"], false);
-    assert_eq!(report["data"]["enabled"], json!(SIX));
+    assert_eq!(report["data"]["enabled"], json!(SEVEN));
     assert_eq!(report["data"]["personal"]["named"], true);
 }
