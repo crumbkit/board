@@ -92,7 +92,7 @@ board plans decide --refs /repos/example/retries.md --decision 'A failed upload 
 ```
 
 - `plans decide` prints the path of the decision it wrote,
-  `/decisions/<id>`.
+  `/decisions/<id>.md`.
 - `--refs` names what the decision is about, and `--person` names who
   decided, as a lowercase name or an email.
 
@@ -104,7 +104,7 @@ board refs /repos/example/retries.md
 board search 'type:decision upload'
 ```
 
-- `board refs` prints one row, `to /decisions/<id> /refs/0`: the decision
+- `board refs` prints one row, `to /decisions/<id>.md /refs/0`: the decision
   refers to the file in its first `refs` entry.
 - `board search` lists the decision.
 
@@ -129,7 +129,7 @@ board check
 ```
 
 - `board check` exits 1 on purpose here, and names the decision:
-  `degraded board::ref::dangling /decisions/<id> holds a reference at "/refs/0": nothing is at /repos/example/retries.md`.
+  `degraded board::ref::dangling /decisions/<id>.md holds a reference at "/refs/0": nothing is at /repos/example/retries.md`.
 
 `~/board` is the board you keep. Remove the example repository with
 `rm -rf ~/board-example` when you no longer want it.

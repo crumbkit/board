@@ -39,7 +39,7 @@ other record it concerns, such as a plan, a task or an answer.
 
    Claude Code's session is named for you. Any other agent adds
    `--program <program> --agent '<your name>'`.
-   It writes `/decisions/<id>` and prints the path. Repeat `--alternatives`
+   It writes `/decisions/<id>.md` and prints the path. Repeat `--alternatives`
    for each option not chosen and `--urls` for each web page, such as a pull
    request. Give `--decides` with the one record the decision decides, such
    as the plan revision it approves. Add `--review` when the owner should

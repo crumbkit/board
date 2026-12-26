@@ -547,7 +547,7 @@ def approve(input):
     if (source == None) == (relayed == None):
         _refuse("approve", "no_source", "give the owner's words' source: --source for an answer or decision, or --relayed_by for a message, and not both", "pass --source <answer or decision>, or --relayed_by <local_ id> of the session that passed the message on")
     if source != None:
-        held = board.get(source)
+        held = board.get(source) or board.get(source + ".md")
         if held == None or held["type"] not in SOURCES:
             _refuse("approve", "bad_source", "%s is no answer or decision" % source, "name the plans/answer or plans/decision record that holds the owner's words", fields = {"source": source})
         fields["source"] = held["path"]

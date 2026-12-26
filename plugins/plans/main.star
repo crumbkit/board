@@ -1,6 +1,6 @@
 # The plans plugin (plugins/plans/README.md). A question for the owner lies
 # at /questions/<id>, the owner's answer at /answers/<id> with the same id,
-# and a decision at /decisions/<id>. `refs` names the records each question
+# and a decision at /decisions/<id>.md. `refs` names the records each question
 # and decision concerns, its context first. A question stored elsewhere,
 # such as under /projects/<name>/questions/, stays there, and its answer
 # goes in the answers/ folder beside it. A question waits for the owner
@@ -12,7 +12,7 @@ load("ask.star", "file")
 load("digest.star", "digest", "line", "readable", "waits")
 load("read.star", "answers", "asked_here", "of_context", "questions", "sessions", "unanswered", "without_why")
 load("sweep.star", "clear")
-load("write.star", "NO_AUTHOR", "author", "new", "own_context", "resolved")
+load("write.star", "NO_AUTHOR", "author", "markdown", "new", "own_context", "resolved")
 
 def open(input):
     limit = int(input.get("limit", 100))
@@ -122,8 +122,8 @@ def decide(input):
             record[key] = input[key]
     if input.get("review"):
         record["review"] = "wanted"
-    path = new("/decisions/", now, record)
-    board.put(path, record, expect = "none")
+    path = new("/decisions/", now, record) + ".md"
+    board.put(path, text = markdown(record), expect = "none")
     return {"path": path, "line": "Recorded %s." % path}
 
 def decisions_without_why(input):

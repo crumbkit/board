@@ -5,8 +5,9 @@ use super::*;
 
 const DECIDING: [&str; 4] = ["--decision", "Ship it.", "--why", "It is ready."];
 
+/// The decision record `board get` reads at `path`.
 fn stored(board: &Fixture, path: &str) -> Value {
-    serde_json::from_str(&board.read(&format!("{}.json", &path[1..]))).unwrap()
+    board.json(&["get", path])["data"][0]["record"].clone()
 }
 
 #[test]
@@ -43,6 +44,7 @@ fn decide_records_every_flag_and_fills_in_its_type_and_time() {
     let output = board.call("plans.decide", &flags);
     let path = output["path"].as_str().unwrap();
     assert!(path.starts_with("/decisions/"), "{output}");
+    assert!(is_markdown(path), "{output}");
     assert_eq!(
         output,
         json!({"path": path, "line": format!("Recorded {path}.")})
@@ -65,6 +67,32 @@ fn decide_records_every_flag_and_fills_in_its_type_and_time() {
         })
     );
     assert_eq!(board.checked(path), codes(&[(path, None)]));
+}
+
+/// A pull request shows the decision and its reason as plain lines, with
+/// no JSON quoting.
+#[test]
+fn decide_writes_a_markdown_file_whose_decision_and_why_are_literal_blocks() {
+    let board = board();
+    board.write("projects/a.md", "# A\n");
+    let flags = [
+        "--decision",
+        "Ship it.\nThen tell the team.",
+        "--why",
+        "It is ready.",
+        "--person",
+        "pat",
+        "--refs",
+        "/projects/a",
+    ];
+    let path = board.call("plans.decide", &flags)["path"].clone();
+    let text = board.read(&path.as_str().unwrap()[1..]);
+    let head = "---\n$type: \"plans/decision/v1\"\ndecision: |-\n  Ship it.\n  Then tell the team.\nwhy: |-\n  It is ready.\nby: ";
+    assert!(text.starts_with(head), "{text}");
+    assert!(text.ends_with("\n---\n"), "{text}");
+    for quoted in ["decision: \"", "why: \""] {
+        assert!(!text.contains(quoted), "{text}");
+    }
 }
 
 #[test]

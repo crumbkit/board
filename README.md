@@ -59,7 +59,7 @@ board refs /repos/example/retries.md
 ```
 
 `plans decide` prints the path of the decision it wrote,
-`/decisions/<id>`. `board refs` prints one row, `to /decisions/<id> /refs/0`:
+`/decisions/<id>.md`. `board refs` prints one row, `to /decisions/<id>.md /refs/0`:
 the decision refers to the file in its first `refs` entry.
 
 Delete the file, move the mount to the new commit, and check the board:
@@ -76,7 +76,7 @@ board check
 ```
 
 `board check` exits 1 on purpose here, and names the decision:
-`degraded board::ref::dangling /decisions/<id> holds a reference at "/refs/0": nothing is at /repos/example/retries.md`.
+`degraded board::ref::dangling /decisions/<id>.md holds a reference at "/refs/0": nothing is at /repos/example/retries.md`.
 A mount reads its repository at one commit, so `board mount update` is what
 lets the board see the deletion.
 

@@ -472,6 +472,43 @@ fn approved_lists_the_oldest_approval_first_and_stalled_keeps_only_the_stalled()
     );
 }
 
+/// `plans decide` writes `/decisions/<id>.md`, and an approval takes it by
+/// that path or without `.md`, as plans `--refs` does. A decision written
+/// as JSON still passes by its own path.
+#[test]
+fn an_approve_takes_a_markdown_decision_by_its_md_path_or_without_md_and_a_json_one_by_its_path() {
+    for spelling in ["md", "bare", "json"] {
+        let board = approving();
+        let decided = board.call(
+            "plans.decide",
+            &[
+                "--decision",
+                "Land the sync change.",
+                "--why",
+                "The owner asked.",
+                "--person",
+                "ana",
+                "--refs",
+                PLAN,
+            ],
+        );
+        let markdown = decided["path"].as_str().unwrap();
+        assert!(is_markdown(markdown), "{decided}");
+        let (source, held) = match spelling {
+            "md" => (markdown, markdown),
+            "bare" => (markdown.trim_end_matches(".md"), markdown),
+            _ => (DECISION, DECISION),
+        };
+        let output = approve(&board, "build", "none", &["--source", source]);
+        let record: Value =
+            serde_json::from_str(&board.read(&format!("{}.json", &path(&output)[1..]))).unwrap();
+        assert_eq!(record["source"], held, "{spelling}");
+        assert_eq!(state(&board), Some(("moving".to_owned(), Value::Null)));
+        board.call("workflow.next", &["--change", CHANGE]);
+        assert_eq!(state(&board), Some(("reached".to_owned(), Value::Null)));
+    }
+}
+
 #[test]
 fn an_approve_with_a_bad_step_plan_or_source_is_refused_writing_nothing_and_a_good_one_admitted() {
     let board = approving();

@@ -142,14 +142,19 @@ fn run(home: &Path, block: &str) -> Output {
     output
 }
 
-/// The first `/decisions/<id>` path in `text`.
+/// The first `/decisions/<id>.md` path in `text`, without the full stop
+/// that may end its sentence.
 fn decision_path(text: &str) -> Option<String> {
     let start = text.find("/decisions/")?;
     let path: String = text[start..]
         .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_'))
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))
         .collect();
-    (path.len() > "/decisions/".len()).then_some(path)
+    let path = path.trim_end_matches('.');
+    let markdown = Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "md");
+    (path.len() > "/decisions/".len() && markdown).then(|| path.to_owned())
 }
 
 /// Runs every block under each of `headings` of `page`, in order, in one
@@ -390,7 +395,7 @@ fn the_pages_blocks_record_an_eval_about_the_project_concluded_by_its_run() {
 #[test]
 #[should_panic(expected = "Some(1)")]
 fn a_block_tagged_exit_1_that_exits_0_fails() {
-    let page = "## Steps\n\n```sh\necho plans decide /decisions/20260101T0000Z-abcd\n```\n\n```sh exit=1\ntrue\n```\n";
+    let page = "## Steps\n\n```sh\necho plans decide /decisions/20260101T0000Z-abcd.md\n```\n\n```sh exit=1\ntrue\n```\n";
     walk(page, &["## Steps"]);
 }
 

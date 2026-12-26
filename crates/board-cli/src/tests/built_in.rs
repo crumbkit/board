@@ -783,6 +783,13 @@ impl Fixture {
     }
 }
 
+/// Whether `path` names a Markdown file, by its `.md` extension.
+fn is_markdown(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "md")
+}
+
 /// `base` with each of `fields` added or replacing its own, as JSON text.
 fn record(mut base: Value, fields: &Value) -> String {
     for (name, value) in fields.as_object().unwrap() {
