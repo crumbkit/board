@@ -18,21 +18,22 @@
 #                 or a comment each, oldest first by name
 #
 # A line of the lists is `<file>:<line>:<column>: <mutant>`. When scope.txt
-# is given, an earlier entry in a file it does not name is removed as out of
-# scope, and the rest of this paragraph applies to the other entries. This
-# run's outcomes sit at positions that list.txt names. An earlier entry, in body.md
-# or a legacy text, is matched to one of list.txt's positions of the same
-# file and mutant: within each text, its entries of one file and mutant are
-# matched in order to the nearest positions, so an entry follows its code
-# when lines move and identical mutants of one file stay apart. An earlier
-# entry is updated when this run missed or timed out its position, removed
-# when this run caught it or found it unviable, removed as gone when list.txt
-# has fewer positions of its file and mutant than the text has entries and it
-# is the one left over, and otherwise kept with its kind, at the position it
-# matched, so the next night matches it from where its code is now. Where two texts match
-# the same position, the later one wins. This run's other misses and
-# time-outs are added. RUN, SHA and BASE name the run, its commit and the
-# commit it mutated the changes since.
+# names a file, an earlier entry in a file that neither it nor list.txt names
+# is removed as out of scope, and the rest of this paragraph applies to the
+# other entries; an empty or missing scope.txt removes nothing as out of
+# scope. This run's outcomes sit at positions that list.txt names. An earlier
+# entry, in body.md or a legacy text, is matched to one of list.txt's
+# positions of the same file and mutant: within each text, its entries of one
+# file and mutant are matched in order to the nearest positions, so an entry
+# follows its code when lines move and identical mutants of one file stay
+# apart. An earlier entry is updated when this run missed or timed out its
+# position, removed when this run caught it or found it unviable, removed as
+# gone when list.txt has fewer positions of its file and mutant than the text
+# has entries and it is the one left over, and otherwise kept with its kind,
+# at the position it matched, so the next night matches it from where its code
+# is now. Where two texts match the same position, the later one wins. This
+# run's other misses and time-outs are added. RUN, SHA and BASE name the run,
+# its commit and the commit it mutated the changes since.
 #
 # `body` also writes <dir>/full.md, the whole body, and <dir>/summary.md,
 # which counts the entries and lists each one removed with the reason, and
@@ -140,10 +141,11 @@ body() {
       heading = ""
     }
     role == "list" {
-      # With CARGO_TERM_COLOR=always, which slow.yml sets, cargo mutants
-      # colours parts of each name; the colour codes are dropped.
+      # slow.yml asks for no colour; colour codes are dropped all the same,
+      # because with CARGO_TERM_COLOR=always cargo mutants colours names.
       gsub(/\033\[[0-9;]*m/, "")
       if (!parse($0)) next
+      inlist[P["file"]] = 1
       # Each file and mutant keeps its positions in order.
       id = P["file"] SUBSEP P["mutant"]; n = ++listed[id]
       while (n > 1 && before(P["line"], P["col"], lline[id, n - 1], lcol[id, n - 1])) {
@@ -152,7 +154,11 @@ body() {
       lline[id, n] = P["line"]; lcol[id, n] = P["col"]
       next
     }
-    role == "scope.txt" { if ($0 != "") { inscope[$0] = 1; scope = 1 }; next }
+    role == "scope.txt" {
+      gsub(/\033\[[0-9;]*m/, ""); sub(/[ \t\r]+$/, "")
+      if ($0 != "") { inscope[$0] = 1; scope = 1 }
+      next
+    }
     role == "caught.txt" || role == "unviable.txt" || role == "missed.txt" || role == "timeout.txt" {
       if (!parse($0)) next
       key = P["file"] SUBSEP P["mutant"] SUBSEP P["line"] SUBSEP P["col"]
@@ -181,7 +187,7 @@ body() {
       added = updated = kept = removed = scoped = 0
       removals = outside = ""
       for (i = 1; i <= e; i++) {
-        if (scope && !(efile[i] in inscope)) { out[i] = 1; removal("out of scope", i); continue }
+        if (scope && !(efile[i] in inscope) && !(efile[i] in inlist)) { out[i] = 1; removal("out of scope", i); continue }
         g = esrc[i] SUBSEP efile[i] SUBSEP emut[i]
         if (!(g in gn)) group[++groups] = g
         n = ++gn[g]

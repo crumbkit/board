@@ -258,7 +258,8 @@ jobs:
   # Mutation testing of the lines changed since the base commit, in the files
   # .cargo/mutants.toml's examine_globs name, which write, sync or delete files
   # or scan for secrets. board-scenario is test support with no tests of its
-  # own, and cargo-mutants baselines only the mutated crates, so it is not mutated.
+  # own, and cargo-mutants baselines only the mutated crates, so it is not
+  # mutated.
   #
   # It runs in two passes. The first tests each mutant with its own crate's
   # tests only, which rebuilds and tests far less. The second tests the
@@ -464,7 +465,8 @@ jobs:
   # unviable, or whose code is gone because `cargo mutants --list` at this
   # run's commit no longer names it, or as out of scope, listed apart in the
   # summary, when examine_globs leave its file out. The job also runs when the
-  # first pass caught everything and the second is skipped. Scheduled runs and hand-runs file.
+  # first pass caught everything and the second is skipped. Scheduled runs
+  # and hand-runs file.
   #
   # Anyone may comment on a public issue, so the job reads only issue bodies
   # and comments that GitHub's Actions bot wrote, and passes their text

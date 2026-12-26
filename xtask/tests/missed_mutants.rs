@@ -777,6 +777,39 @@ fn an_entry_in_a_file_out_of_scope_is_removed_as_out_of_scope_and_one_whose_code
 }
 
 #[test]
+fn a_scope_line_in_colour_or_with_a_carriage_return_still_names_its_file() {
+    // A file the list names is in scope even when the scope lacks it.
+    const C: &str = "crates/c/src/lib.rs";
+    let dir = fixture(&[
+        ("scope.txt", &format!("\u{1b}[1;32m{A}\u{1b}[0m\r\n")),
+        (
+            "list.txt",
+            &format!("{A}:20:1: replace keep with ()\n{C}:4:1: replace run with ()\n"),
+        ),
+        (
+            "body.md",
+            &earlier(&[
+                (A, &["- missed: `7:1: replace keep with ()`"]),
+                (B, &["- timed out: `9:1: replace main with ()`"]),
+                (C, &["- missed: `4:1: replace run with ()`"]),
+            ]),
+        ),
+    ]);
+    assert_eq!(
+        entries(&body(&dir)),
+        [
+            format!("{A} - missed: `20:1: replace keep with ()`"),
+            format!("{C} - missed: `4:1: replace run with ()`"),
+        ]
+    );
+    let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
+    assert!(
+        summary.contains(&format!("- out of scope: `{B}:9:1: replace main with ()`")),
+        "{summary}"
+    );
+}
+
+#[test]
 fn without_a_scope_an_entry_in_a_file_the_list_lacks_is_still_removed_as_gone() {
     let dir = fixture(&[
         ("list.txt", &format!("{A}:20:1: replace keep with ()\n")),
