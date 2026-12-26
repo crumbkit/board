@@ -1,0 +1,168 @@
+{
+  "$defs": {
+    "Ref": {
+      "description": "A foreign ref as `foreign list` prints it.",
+      "properties": {
+        "at": {
+          "description": "The target's path as this board names it, or null when this board\ndoes not reach the target's board.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blob": {
+          "description": "The blob the ref keeps.",
+          "type": "string"
+        },
+        "now": {
+          "description": "The target's blob now, or null when it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Where the board names the foreign ref, such as /notes/foreign/board-1a2b3c4d.",
+          "type": "string"
+        },
+        "seen": {
+          "description": "When the ref's blob was recorded, in UTC.",
+          "type": "string"
+        },
+        "state": {
+          "description": "The target now against the blob the ref keeps: `same`, `changed`,\n`missing`, or `unreachable` when no board read is the target's.",
+          "type": "string"
+        },
+        "target": {
+          "description": "The target's board URI.",
+          "type": "string"
+        },
+        "why": {
+          "description": "Board's code for why the target is unreachable, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "target",
+        "state",
+        "at",
+        "seen",
+        "blob",
+        "now",
+        "why"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The foreign refs in the board and its mounts, with the state of each target.",
+  "properties": {
+    "cut": {
+      "additionalProperties": false,
+      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
+      "properties": {
+        "budget": {
+          "description": "The most bytes that the run printed on standard output.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "code": {
+          "description": "The over-budget code.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "budget"
+      ],
+      "type": "object"
+    },
+    "data": {
+      "description": "The rows of the page, up to the limit.",
+      "items": {
+        "$ref": "#/$defs/Ref"
+      },
+      "type": "array"
+    },
+    "dry_run": {
+      "const": true,
+      "description": "Present, and true, when the run was a dry run that changed nothing."
+    },
+    "next": {
+      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "description": "The commands that carry out the step, in order.",
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call": {
+                      "description": "A command line of this tool.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "run": {
+                      "description": "A command line of another program.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "The sentence or phrase that the text prints for the step.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "commands"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "board/foreign-list-report/v2",
+      "description": "The id of this document."
+    },
+    "total": {
+      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "data",
+    "truncated"
+  ],
+  "title": "board/foreign-list-report/v2",
+  "type": "object"
+}

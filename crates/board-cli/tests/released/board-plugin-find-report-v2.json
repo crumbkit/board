@@ -1,0 +1,187 @@
+{
+  "$defs": {
+    "Found": {
+      "description": "A capability as `plugin find` prints it: its MCP Tool object without\nits name, with the plugin that offers it. The fields are in name order,\nso the JSON keeps the order it had when each row was a JSON object.",
+      "properties": {
+        "_meta": {
+          "additionalProperties": true,
+          "description": "The capability's `_meta`, which `--meta` matches before the\nplugin's metadata.",
+          "type": "object"
+        },
+        "annotations": {
+          "description": "MCP's hints about the capability, such as `readOnlyHint`."
+        },
+        "capability": {
+          "description": "The capability's name; `board call <plugin>.<capability>` runs it.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What the capability does.",
+          "type": "string"
+        },
+        "enabled": {
+          "description": "Whether this board's configuration enables the plugin.",
+          "type": "boolean"
+        },
+        "env": {
+          "description": "The variables of Board's environment the capability also receives.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "inputSchema": {
+          "description": "The JSON Schema of the input the capability takes."
+        },
+        "outputSchema": {
+          "description": "The JSON Schema of the output the capability returns."
+        },
+        "plugin": {
+          "description": "The plugin that offers the capability.",
+          "type": "string"
+        },
+        "timeout": {
+          "description": "The capability's time limit in seconds, when it sets its own.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The capability's title for people.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "The plugin's version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "_meta",
+        "capability",
+        "description",
+        "enabled",
+        "inputSchema",
+        "outputSchema",
+        "plugin",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The installed capabilities, or those that match every filter given.",
+  "properties": {
+    "cut": {
+      "additionalProperties": false,
+      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
+      "properties": {
+        "budget": {
+          "description": "The most bytes that the run printed on standard output.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "code": {
+          "description": "The over-budget code.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "budget"
+      ],
+      "type": "object"
+    },
+    "data": {
+      "description": "The rows of the page, up to the limit.",
+      "items": {
+        "$ref": "#/$defs/Found"
+      },
+      "type": "array"
+    },
+    "dry_run": {
+      "const": true,
+      "description": "Present, and true, when the run was a dry run that changed nothing."
+    },
+    "next": {
+      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "description": "The commands that carry out the step, in order.",
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call": {
+                      "description": "A command line of this tool.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "run": {
+                      "description": "A command line of another program.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "The sentence or phrase that the text prints for the step.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "commands"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "board/plugin-find-report/v2",
+      "description": "The id of this document."
+    },
+    "total": {
+      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "data",
+    "truncated"
+  ],
+  "title": "board/plugin-find-report/v2",
+  "type": "object"
+}

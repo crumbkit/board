@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use board_model::command::word;
-use board_model::{Code, Refusal, URI_SCHEME};
+use board_model::{Code, Fields, Refusal, URI_SCHEME};
 
 use super::history::Logging;
 use super::lookup::Refs;
@@ -121,7 +121,8 @@ fn read_only((given, name): (&Given, &str)) -> Option<Refusal> {
     }
     let message = format!("{name} writes, and {uri} is a URI, which Board only reads");
     let hint = format!(
-        "{name} in the clone of the board the URI names, with -C and the record's path, such as `board -C <dir> {name} /tasks/a`"
+        "{name} in the clone of the board the URI names, with -C naming the clone and the record's path"
     );
-    Some(plain(Code::UriReadOnly, &message).with_hint(hint))
+    let fields = Fields::default().with("uri", uri);
+    Some(Refusal::new(Code::UriReadOnly, message, &fields).with_hint(hint))
 }

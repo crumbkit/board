@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- More failures carry the values their messages print in `fields`:
+  `ref::dangling` gives the link's `target`; `uri::invalid`,
+  `uri::not_found` and `uri::read_only` give the `uri`;
+  `plugin::alias_conflict` gives the `alias`; and `config::not_found` from
+  `--personal` gives the path of the known boards file as `file`.
+- The hints of `uri::not_found`, `uri::read_only`, `uri::ambiguous`,
+  `put::not_a_file` and `config::not_found` outside a repository no longer
+  spell out a `board` command.
+- `board self runs list -h` shows `--since 1d --all`, `self runs export -h`
+  shows `--after`, and `self figures list -h` no longer shows `--json`.
+
 ## 0.5.0 (2026-12-26)
 
 - Upgrading: install this release on every computer that shares a board at

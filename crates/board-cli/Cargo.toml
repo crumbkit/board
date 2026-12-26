@@ -40,7 +40,7 @@ board-search.workspace = true
 board-tree.workspace = true
 board-types.workspace = true
 clap.workspace = true
-crumbkit = { workspace = true, features = ["complete"] }
+crumbkit = { workspace = true, features = ["complete", "derive"] }
 # The `self` commands read the usage log back.
 crumbkit-usage.workspace = true
 jiff.workspace = true

@@ -657,6 +657,20 @@ Report the patterns in Board's usage log where callers waste effort
 - `--log <FILE>`: Read this usage log instead of the tool's own
 - `--exclude-program <NAME>`: Leave out the runs that a program with this name marked, such as a test runner. Takes more than one value.
 
+### Examples
+
+Report the findings of the last 7 days.
+
+```sh
+board self usage
+```
+
+Report the findings of the last day.
+
+```sh
+board self usage --since 1d
+```
+
 ### Columns
 
 - `finding`: What the pattern is.
@@ -686,6 +700,14 @@ List the figures of each command in Board's usage log
 - `--context <LABEL>`: Keep only the runs that reported this context, such as project. Takes more than one value.
 - `--limit <N>`: Print at most this many rows. Default: `25`.
 - `--all`: Print every row
+
+### Examples
+
+Print the figures of each command over the last 7 days.
+
+```sh
+board self figures list
+```
 
 ### Columns
 
@@ -731,6 +753,20 @@ List each run in Board's usage log, grouped by session
 - `--limit <N>`: Print at most this many rows. Default: `25`.
 - `--all`: Print every row
 
+### Examples
+
+Print each run of the last 7 days, grouped by session.
+
+```sh
+board self runs list
+```
+
+Print every run of the last day.
+
+```sh
+board self runs list --since 1d --all
+```
+
 ### Columns
 
 - `session`: The run's session, numbered from 1 in the order of each session's first run in the listing's window.
@@ -764,6 +800,20 @@ Print the records of Board's usage log after a run, oldest first
 
 - `--after <RUN>`: Print only the records after the run with this span id, the `run` of the last record an earlier export printed
 - `--log <FILE>`: Read this usage log instead of the tool's own
+
+### Examples
+
+Print every line of the usage log as JSON.
+
+```sh
+board self runs export --json
+```
+
+Print the records after the last run that an earlier export printed.
+
+```sh
+board self runs export --json --after 00f067aa0ba902b7
+```
 
 ### Columns
 

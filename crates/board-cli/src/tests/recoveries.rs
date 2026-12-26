@@ -20,6 +20,7 @@ use super::help::{binary, build};
 use super::plugins::{RESULT, TASKS, answering, lacking_a_schema, shipping};
 use super::*;
 
+mod fixed;
 mod hints;
 mod outcomes;
 mod parts;
@@ -27,7 +28,8 @@ mod starlark;
 mod twins;
 
 /// Board's failures as crumbkit reads them: each error document, refused
-/// answer and entry with a code, with its string fields, and with its steps:
+/// answer and entry with a code, with its string fields, its message without
+/// Board's fixed names (`fixed.rs`), and with its steps:
 /// its typed recovery and alternatives, and the `board` commands that the
 /// text of a hint step, or an entry's hint, names in backticks. It records
 /// each `board check` a step says to run after a step Board cannot take
@@ -78,7 +80,9 @@ impl BoardReader {
         } else {
             typed.into_iter().flat_map(|step| self.step(step)).collect()
         };
-        Some(ReadFailure::new(code.to_owned(), steps).with_fields(fields))
+        let message = value["message"].as_str().unwrap_or_default();
+        let failure = ReadFailure::new(code.to_owned(), steps).with_fields(fields);
+        Some(failure.with_message(fixed::without_fixed_names(message)))
     }
 
     /// The steps of one typed step of a failure: a `run` as the command it

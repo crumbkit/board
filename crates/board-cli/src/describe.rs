@@ -284,7 +284,11 @@ impl JsonSchema for Shown {
 
 /// An id that names no document and no built-in record type, which
 /// crumbkit's own `schemas show` refuses in the same words.
-#[derive(Debug)]
+#[derive(Debug, Failure)]
+#[failure(
+    code = codes::SCHEMAS_NOT_FOUND,
+    recovery = Recovery::Run(Call::new(LIST_PATH)),
+)]
 struct NotFound {
     id: String,
 }
@@ -296,13 +300,3 @@ impl fmt::Display for NotFound {
 }
 
 impl std::error::Error for NotFound {}
-
-impl Failure for NotFound {
-    fn code(&self) -> crumbkit::Code<'_> {
-        codes::SCHEMAS_NOT_FOUND
-    }
-
-    fn recovery(&self) -> Recovery {
-        Recovery::Run(Call::new(LIST_PATH))
-    }
-}

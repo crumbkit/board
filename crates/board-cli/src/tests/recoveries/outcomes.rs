@@ -21,7 +21,11 @@ impl FailureReader for Stopping {
         failures
             .map(|failure| {
                 let stop = RecoveryStep::Hint("stop at the start".to_owned());
+                let fields = failure.fields().to_vec();
+                let message = failure.message().unwrap_or_default().to_owned();
                 ReadFailure::new(failure.code().to_owned(), vec![stop])
+                    .with_fields(fields)
+                    .with_message(message)
             })
             .collect()
     }

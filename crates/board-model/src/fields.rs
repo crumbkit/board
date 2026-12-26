@@ -51,6 +51,8 @@ pub struct Fields {
     /// The rule a credential refusal names, which picks a batch's hint.
     /// Its message names the rule, so `json` leaves it out.
     pub rule: Option<String>,
+    /// Each further value the message names, by a name no member above sets.
+    pub values: Vec<(&'static str, String)>,
 }
 
 /// One place a schema refuses a record or an input: the JSON pointer of
@@ -105,6 +107,13 @@ impl Fields {
             path: Some(path.clone()),
             ..Self::default()
         }
+    }
+
+    /// These fields with `value`, which the message names, as `name`.
+    #[must_use]
+    pub fn with(mut self, name: &'static str, value: impl fmt::Display) -> Self {
+        self.values.push((name, value.to_string()));
+        self
     }
 
     /// The values that are known, by their names in a failure's `fields`.
@@ -170,6 +179,9 @@ impl Fields {
                 entry
             });
             json.insert("refusals".to_owned(), refusals.collect());
+        }
+        for (name, value) in &self.values {
+            json.insert((*name).to_owned(), value.clone().into());
         }
         json
     }
@@ -308,6 +320,7 @@ mod tests {
             var: Some("project".to_owned()),
             rule: Some("github-pat".to_owned()),
             refusals: vec![Lined::new(1, Code::PutInvalid, "no", Fields::default())],
+            values: Vec::from(["alias", "file", "uri"].map(|name| (name, name.into()))),
         };
         let columns = Fields {
             known: Some(Known::Columns(BTreeMap::new())),

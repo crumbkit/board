@@ -109,7 +109,7 @@ pub(super) const EARLIER_DEGRADED_ENTRIES: Part = Part {
         Code::ResolveTooManyHops,
         Code::SchemaInvalid,
     ],
-    allow: &[],
+    allow: &[UNFIELDED_CHECK, UNFIELDED_GET, UNFIELDED_LS, UNFIELDED_REFS],
 };
 
 pub(super) const LATER_DEGRADED_ENTRIES: Part = Part {
@@ -141,7 +141,12 @@ pub(super) const LATER_DEGRADED_ENTRIES: Part = Part {
         Code::SymlinkLoop,
         Code::SymlinkOutside,
     ],
-    allow: &[SAME_CODE_CHECK],
+    allow: &[
+        SAME_CODE_CHECK,
+        UNFIELDED_CHECK,
+        UNFIELDED_LS,
+        UNFIELDED_REFS,
+    ],
 };
 
 pub(super) const REFUSALS_ON_THE_SEED: Part = Part {
@@ -172,7 +177,12 @@ pub(super) const REFUSALS_ON_THE_SEED: Part = Part {
         Code::SchemaInvalid,
         Code::SettingsFromPlugin,
     ],
-    allow: &[SAME_CODE_CHECK],
+    allow: &[
+        SAME_CODE_CHECK,
+        UNFIELDED_GET,
+        UNFIELDED_PUT,
+        UNFIELDED_QUERY,
+    ],
 };
 
 pub(super) const WRITES_AND_OTHER_BOARDS: Part = Part {
@@ -206,7 +216,13 @@ pub(super) const WRITES_AND_OTHER_BOARDS: Part = Part {
         Code::RmDirectory,
         Code::RmReferenced,
     ],
-    allow: &[],
+    allow: &[
+        UNFIELDED_CHECK,
+        UNFIELDED_GET,
+        UNFIELDED_INIT,
+        UNFIELDED_PUT,
+        UNFIELDED_RM,
+    ],
 };
 
 pub(super) const PLUGIN_CALLS: Part = Part {
@@ -234,7 +250,7 @@ pub(super) const PLUGIN_CALLS: Part = Part {
         Code::PluginTooDeep,
         Code::PluginTooLarge,
     ],
-    allow: &[NEXT_STEP_PLUGIN_LIST],
+    allow: &[NEXT_STEP_PLUGIN_LIST, UNFIELDED_CALL],
 };
 
 pub(super) const KNOWN_BOARDS_AND_SYNCS: Part = Part {
@@ -276,7 +292,15 @@ pub(super) const KNOWN_BOARDS_AND_SYNCS: Part = Part {
         Code::UriNotFound,
         Code::UriReadOnly,
     ],
-    allow: &[],
+    allow: &[
+        UNFIELDED_CHECK,
+        UNFIELDED_FOREIGN_ADD,
+        UNFIELDED_GET,
+        UNFIELDED_INIT,
+        UNFIELDED_REPO_ADD,
+        UNFIELDED_RM,
+        UNFIELDED_SYNC,
+    ],
 };
 
 pub(super) const STARLARK_PLUGINS: Part = Part {
@@ -294,7 +318,11 @@ pub(super) const STARLARK_PLUGINS: Part = Part {
         Code::PluginRunWrites,
         Code::PluginUndeclaredWrite,
     ],
-    allow: &[NEXT_STEP_PLUGIN_LIST],
+    allow: &[
+        NEXT_STEP_PLUGIN_LIST,
+        UNFIELDED_PLUGIN_CHECK,
+        UNFIELDED_PLUGIN_RUN,
+    ],
 };
 
 /// Every part, each run by one test of the hint walk, the twins and the
@@ -310,7 +338,100 @@ pub(super) const PARTS: [Part; 7] = [
 ];
 
 /// The opt-outs the parts choose from.
-const OPT_OUTS: [Allow; 2] = [SAME_CODE_CHECK, NEXT_STEP_PLUGIN_LIST];
+const OPT_OUTS: [Allow; 16] = [
+    SAME_CODE_CHECK,
+    NEXT_STEP_PLUGIN_LIST,
+    UNFIELDED_CHECK,
+    UNFIELDED_GET,
+    UNFIELDED_LS,
+    UNFIELDED_REFS,
+    UNFIELDED_PUT,
+    UNFIELDED_RM,
+    UNFIELDED_INIT,
+    UNFIELDED_SYNC,
+    UNFIELDED_QUERY,
+    UNFIELDED_CALL,
+    UNFIELDED_PLUGIN_CHECK,
+    UNFIELDED_PLUGIN_RUN,
+    UNFIELDED_FOREIGN_ADD,
+    UNFIELDED_REPO_ADD,
+];
+
+/// The opt-outs from crumbkit's message-value rule, one for each command
+/// whose failures still print a value that no field carries. Each reason
+/// names those codes and the task that gives each value a field; crumbkit
+/// fails the check on an opt-out that excuses nothing, so each one goes when
+/// its command's last value has a field.
+const UNFIELDED_CHECK: Allow = Allow::new(
+    Rule::MessageValue,
+    "check",
+    "board::config::ambiguous, board::config::invalid, board::config::not_found, board::mount::invalid, board::mount::repo_missing and board::repo::unreadable print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_GET: Allow = Allow::new(
+    Rule::MessageValue,
+    "get",
+    "board::cli::usage, board::commit::not_found, board::mount::invalid, board::repo::unreadable and board::uri::ambiguous print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_LS: Allow = Allow::new(
+    Rule::MessageValue,
+    "ls",
+    "board::mount::invalid, board::mount::repo_missing and board::repo::unreadable print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_REFS: Allow = Allow::new(
+    Rule::MessageValue,
+    "refs",
+    "board::mount::invalid, board::mount::repo_missing and board::repo::unreadable print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_PUT: Allow = Allow::new(
+    Rule::MessageValue,
+    "put",
+    "board::mount::not_ancestor, board::mount::stale, board::path::malformed, board::put::bulk_reason, board::put::folder_unfilled, board::put::not_a_file, board::put::through_mount, board::put::var_unused and board::ref::dangling print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_RM: Allow = Allow::new(
+    Rule::MessageValue,
+    "rm",
+    "board::put::through_mount and board::rm::referenced print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_INIT: Allow = Allow::new(
+    Rule::MessageValue,
+    "init",
+    "board::config::invalid, board::config::not_found, board::config::personal_elsewhere and board::put::failed print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_SYNC: Allow = Allow::new(
+    Rule::MessageValue,
+    "sync",
+    "board::sync::edited prints a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_QUERY: Allow = Allow::new(
+    Rule::MessageValue,
+    "query",
+    "board::query::invalid prints a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_CALL: Allow = Allow::new(
+    Rule::MessageValue,
+    "call",
+    "board::plugin::duplicate and board::plugin::schema_differs print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_PLUGIN_CHECK: Allow = Allow::new(
+    Rule::MessageValue,
+    "plugin check",
+    "board::plugin::code_invalid and board::plugin::code_missing print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_PLUGIN_RUN: Allow = Allow::new(
+    Rule::MessageValue,
+    "plugin run",
+    "board::plugin::protected and board::plugin::undeclared_write print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_FOREIGN_ADD: Allow = Allow::new(
+    Rule::MessageValue,
+    "foreign add",
+    "board::foreign::folder, board::foreign::not_found, board::foreign::taken and board::foreign::unnamed_board print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
+const UNFIELDED_REPO_ADD: Allow = Allow::new(
+    Rule::MessageValue,
+    "repo add",
+    "board::mount::no_remote, board::repo::local_remote and board::repo::too_long print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
+);
 
 #[test]
 fn the_parts_run_every_group_once_and_meet_every_code_a_test_can_provoke() {

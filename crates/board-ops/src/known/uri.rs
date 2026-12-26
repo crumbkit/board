@@ -125,7 +125,8 @@ impl KnownBoards {
     ) -> Result<(PathBuf, LogicalPath), Box<Refusal>> {
         let invalid = |why: &str| {
             let message = format!("{uri} is not a board URI: {why}");
-            Box::new(Refusal::new(Code::UriInvalid, message, &Fields::default()))
+            let fields = Fields::default().with("uri", uri);
+            Box::new(Refusal::new(Code::UriInvalid, message, &fields))
         };
         let rest = uri
             .strip_prefix(URI_SCHEME)
@@ -210,12 +211,10 @@ impl KnownBoards {
                 );
                 let choose = choosing(tail);
                 let hint = if second {
-                    format!(
-                        "run the command inside the clone you mean, or choose one with {choose}"
-                    )
+                    format!("run the command inside the clone you mean, or {choose}")
                 } else {
                     format!(
-                        "leave one clone of that remote among the boards in `{}`, or choose one with {choose}",
+                        "leave one clone of that remote among the boards in `{}`, or {choose}",
                         shown(file),
                     )
                 };
@@ -232,9 +231,10 @@ impl KnownBoards {
         let file = shown(self.file.as_deref());
         let message = format!("no board read holds the board id {id} that {uri} names{passed}");
         let hint = format!(
-            "if you have a clone of that board, run `board -C <dir> get` with the clone as <dir> and the record's path; otherwise clone the board and list the clone in `{file}` as {{\"boards\": [\"<board directory>\"]}}"
+            "if you have a clone of that board, read the record with -C naming the clone; otherwise clone the board and list the clone in `{file}` as {{\"boards\": [\"<board directory>\"]}}"
         );
-        Refusal::new(Code::UriNotFound, message, &Fields::default()).with_hint(hint)
+        let fields = Fields::default().with("uri", uri);
+        Refusal::new(Code::UriNotFound, message, &fields).with_hint(hint)
     }
 
     /// `board::uri::not_found` for `uri`. The message names the origins of
@@ -257,27 +257,28 @@ impl KnownBoards {
         let (remote, read) = match (github_remote(&owner_name), path) {
             (Some(_), Some(path)) => (
                 format!("`{owner_name}`"),
-                format!("`board -C <dir> get {path}` with the clone as <dir>"),
+                format!("read {path} with -C naming the clone"),
             ),
             _ => (
                 format!("the part of `{uri}` before the record's path"),
-                "`board -C <dir> get` with the clone as <dir> and the record's path".to_owned(),
+                "read the record with -C naming the clone".to_owned(),
             ),
         };
         let hint = format!(
-            "if you have a clone of that board, run {read}; otherwise clone the board whose remote is {remote} and list the clone in `{file}` as {{\"boards\": [\"<board directory>\"]}}"
+            "if you have a clone of that board, {read}; otherwise clone the board whose remote is {remote} and list the clone in `{file}` as {{\"boards\": [\"<board directory>\"]}}"
         );
-        let refusal = Refusal::new(Code::UriNotFound, message, &Fields::default());
+        let fields = Fields::default().with("uri", uri);
+        let refusal = Refusal::new(Code::UriNotFound, message, &fields);
         refusal.with_hint(hint)
     }
 }
 
-/// The command that reads the record at `tail` from a clone the caller
-/// chooses, or words that say so when `tail` cannot print as one word.
+/// The words that say how to read the record at `tail` from a clone the
+/// caller chooses, naming the record's path when `tail` is not one word.
 fn choosing(tail: &str) -> String {
     match word(tail) {
-        Some(tail) => format!("`board -C <dir> get {tail}`"),
-        None => "`board -C <dir> get` and the record's path".to_owned(),
+        Some(tail) => format!("get {tail} with -C naming one of them"),
+        None => "get the record with -C naming one of them".to_owned(),
     }
 }
 

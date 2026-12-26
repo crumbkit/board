@@ -653,7 +653,8 @@ fn a_dangling_link_hints_at_the_link_and_a_link_to_a_record_is_followed() {
         &["get", "/links/gone", "--json"],
     ));
     assert_eq!(error["code"], "board::ref::dangling");
-    assert_eq!(error["fields"], json!({"path": "/links/gone"}));
+    let fields = json!({"path": "/links/gone", "target": "/projects/none"});
+    assert_eq!(error["fields"], fields);
     assert_eq!(board_in(scenario.workdir(), &["ls", "/links"]).code, 0);
     assert_eq!(board_in(scenario.workdir(), &["get", "/links/p"]).code, 0);
 }
@@ -714,7 +715,8 @@ fn a_put_beneath_a_dangling_link_names_the_link_and_a_put_beside_it_is_written()
     let record = r#"{"$type": "lr/project/v1"}"#;
     let error = json(&put(&scenario, &["put", "/l/new", "--json"], record));
     assert_eq!(error["code"], "board::ref::dangling");
-    assert_eq!(error["fields"], json!({"path": "/l"}));
+    let fields = json!({"path": "/l", "target": "/projects/none"});
+    assert_eq!(error["fields"], fields);
     assert_eq!(board_in(scenario.workdir(), &["ls", "/"]).code, 0);
     assert_eq!(put(&scenario, &["put", "/projects/new"], record).code, 0);
 }

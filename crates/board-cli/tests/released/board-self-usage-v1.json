@@ -1,0 +1,446 @@
+{
+  "$defs": {
+    "CallerRuns": {
+      "description": "The runs of one caller.",
+      "properties": {
+        "caller": {
+          "description": "The coding agent's id, such as claude-code, person or unknown.",
+          "type": "string"
+        },
+        "runs": {
+          "description": "The caller's runs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "caller",
+        "runs"
+      ],
+      "type": "object"
+    },
+    "CodeRuns": {
+      "description": "The runs that tolerated one code.",
+      "properties": {
+        "code": {
+          "description": "The code that the failed runs printed.",
+          "type": "string"
+        },
+        "runs": {
+          "description": "The runs that tolerated the code. A run counts each code once.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "code",
+        "runs"
+      ],
+      "type": "object"
+    },
+    "CommandFigures": {
+      "description": "The figures of one command since the start of the report.",
+      "properties": {
+        "cut_short": {
+          "description": "The runs whose output a listing or stream cut short, because it\nshowed fewer rows than its total or the output budget stopped it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exits": {
+          "description": "The runs that exited with each code from 3, which the tool declares,\nin code order.",
+          "items": {
+            "$ref": "#/$defs/ExitRuns"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "description": "The runs that failed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "help_before": {
+          "description": "The help pages that each run's session read since its last run\nthat printed no help page, summed over the runs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "help_pages": {
+          "description": "The runs that printed the command's help page.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p50_ms": {
+          "description": "The median of the runs' wall time in milliseconds, by the\nnearest-rank method, or null when every run printed help.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "p50_out_bytes": {
+          "description": "The median of the bytes that the runs wrote to standard output, by\nthe nearest-rank method, or null when no run printed a result.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "p95_ms": {
+          "description": "The 95th percentile of the runs' wall time in milliseconds, or null\nwhen every run printed help.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "p95_out_bytes": {
+          "description": "The 95th percentile of the bytes that the runs wrote to standard\noutput, or null when no run printed a result.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "refused": {
+          "description": "The runs whose command line was refused.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runs": {
+          "description": "The runs that did not print a help page.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "typed_all": {
+          "description": "The runs that typed `--all`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "typed_full": {
+          "description": "The runs that typed `--full`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "typed_long": {
+          "description": "The runs that typed `--long`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runs",
+        "help_pages",
+        "help_before",
+        "refused",
+        "failed",
+        "p50_ms",
+        "p95_ms",
+        "p50_out_bytes",
+        "p95_out_bytes",
+        "cut_short",
+        "typed_full",
+        "typed_all",
+        "typed_long",
+        "exits"
+      ],
+      "type": "object"
+    },
+    "ExitRuns": {
+      "description": "The runs of a command that exited with one of the tool's codes.",
+      "properties": {
+        "exit": {
+          "description": "The exit code, from 3 to 255.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "meaning": {
+          "description": "What the tool record says the code means for the command, or null\nwhen the tool record declares no such code for it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runs": {
+          "description": "The runs that exited with the code.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "exit",
+        "meaning",
+        "runs"
+      ],
+      "type": "object"
+    },
+    "FindingRow": {
+      "description": "One finding of `self usage`: a pattern in the runs of one command that\nsuggests where callers waste effort.",
+      "properties": {
+        "code": {
+          "description": "The code of the failure that the runs retried, for a retry after\nfailure only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "description": "The command path below the tool's name, such as `books show`, or the\ntool's name for its root command.",
+          "type": "string"
+        },
+        "figures": {
+          "$ref": "#/$defs/CommandFigures",
+          "description": "The figures of the command since the start of the report."
+        },
+        "finding": {
+          "$ref": "#/$defs/Kind",
+          "description": "What the pattern is."
+        },
+        "runs": {
+          "description": "The runs that show the pattern.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "suggestion": {
+          "description": "What the pattern suggests, or the figure that raised it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "finding",
+        "runs",
+        "command",
+        "suggestion"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "description": "The kinds of finding, with the runs that each one counts. Each kind\nserializes as the name that `self usage` prints, such as\n`one id at a time`.",
+      "oneOf": [
+        {
+          "const": "one id at a time",
+          "description": "A session ran a command that takes many ids with one id at least 3\ntimes within 2 minutes. It counts those runs.",
+          "type": "string"
+        },
+        {
+          "const": "identical repeat",
+          "description": "A session ran the same command line again within 60 seconds. It\ncounts the repeats.",
+          "type": "string"
+        },
+        {
+          "const": "help loop",
+          "description": "A session read at least 3 help pages before its first successful\nrun, or without one. It counts the pages, under the command of the\nlast page.",
+          "type": "string"
+        },
+        {
+          "const": "usage error",
+          "description": "The parser refused the command line. It counts the refused runs.",
+          "type": "string"
+        },
+        {
+          "const": "retry after failure",
+          "description": "A session ran a command again within 60 seconds of its failure. It\ncounts the retries, under the code of the failure.",
+          "type": "string"
+        },
+        {
+          "const": "short page",
+          "description": "A session followed a cut-short listing within 60 seconds with the\nsame command and `--all` or `--limit`. It counts those runs. The\nrecord holds no limit value, so any `--limit` counts, also one that\nasks for fewer rows than the default page.",
+          "type": "string"
+        },
+        {
+          "const": "heavy output",
+          "description": "The 95th percentile of a command's output is at least 20,000 bytes.\nIt counts the runs that wrote that much.",
+          "type": "string"
+        },
+        {
+          "const": "slow command",
+          "description": "The 95th percentile of a command's wall time is at least 1 second.\nIt counts the runs that took that long.",
+          "type": "string"
+        },
+        {
+          "const": "mostly waiting",
+          "description": "A command is a slow command, and some of its runs that took at least\n1 second spent at least half that time waiting on another system, as\nthe tool reported through its facts, or on locks, as it reported\nthrough `lock_waited`. It counts those runs.",
+          "type": "string"
+        }
+      ]
+    },
+    "UsageSummary": {
+      "description": "The summary of the runs that `self usage` read. The text output prints\nit as one line above the table, such as `1,284 runs in 23 sessions since\n30 Sep: claude-code 1,201, person 83.`",
+      "properties": {
+        "callers": {
+          "description": "The runs of each caller, the most first.",
+          "items": {
+            "$ref": "#/$defs/CallerRuns"
+          },
+          "type": "array"
+        },
+        "runs": {
+          "description": "The runs that the report read.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sessions": {
+          "description": "The sessions that the runs came from.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "since": {
+          "description": "The day in UTC on which the report starts, such as 2026-09-30.",
+          "type": "string"
+        },
+        "skipped": {
+          "description": "The records that the report left out, because they named a command,\nflag, code, caller, program or trace id that the tool does not write.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerated": {
+          "description": "The codes of the failures that runs reported and carried on past,\nwith the runs that tolerated each, the most first, at most 10.",
+          "items": {
+            "$ref": "#/$defs/CodeRuns"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs",
+        "sessions",
+        "callers",
+        "since",
+        "skipped",
+        "tolerated"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The patterns in the usage log where callers waste effort, and a summary of the runs read.",
+  "properties": {
+    "cut": {
+      "additionalProperties": false,
+      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
+      "properties": {
+        "budget": {
+          "description": "The most bytes that the run printed on standard output.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "code": {
+          "description": "The over-budget code.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "budget"
+      ],
+      "type": "object"
+    },
+    "data": {
+      "description": "The rows of the page, up to the limit.",
+      "items": {
+        "$ref": "#/$defs/FindingRow"
+      },
+      "type": "array"
+    },
+    "dry_run": {
+      "const": true,
+      "description": "Present, and true, when the run was a dry run that changed nothing."
+    },
+    "next": {
+      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "description": "The commands that carry out the step, in order.",
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call": {
+                      "description": "A command line of this tool.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "run": {
+                      "description": "A command line of another program.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "The sentence or phrase that the text prints for the step.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "commands"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "board/self-usage/v1",
+      "description": "The id of this document."
+    },
+    "summary": {
+      "$ref": "#/$defs/UsageSummary"
+    },
+    "total": {
+      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "data",
+    "truncated",
+    "summary"
+  ],
+  "title": "board/self-usage/v1",
+  "type": "object"
+}

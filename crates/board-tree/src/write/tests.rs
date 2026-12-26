@@ -173,7 +173,7 @@ fn a_write_that_cannot_be_resolved_names_the_resolver_s_path_unless_git_failed()
         dangling.to_string(),
         "/l/x cannot be written: the link at /l points to /y, which is missing"
     );
-    assert_eq!(dangling.fields(), Fields::at(&link));
+    assert_eq!(dangling.fields(), Fields::at(&link).with("target", "/y"));
     let git = WriteError::Unresolved {
         path: path.clone(),
         source: ResolveError::Git(GitError::File {
