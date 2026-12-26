@@ -73,7 +73,7 @@ impl Board {
     ) -> Result<QueryReport, QueryError> {
         retried(|| {
             let (view, memory) = self.decided(cache)?;
-            self.run(&view, memory, sql, limit, budget)
+            self.run_within(&view, memory, sql, limit, budget, TYPED_QUERY_TIME)
         })
     }
 
@@ -90,19 +90,7 @@ impl Board {
     }
 
     /// Runs `sql` over `view`, returning at most `limit` rows, within `budget`
-    /// when there is one, and stopping it past [`TYPED_QUERY_TIME`].
-    pub(crate) fn run(
-        &self,
-        view: &View,
-        memory: Option<Fallback>,
-        sql: &str,
-        limit: usize,
-        budget: Option<Budget>,
-    ) -> Result<QueryReport, QueryError> {
-        self.run_within(view, memory, sql, limit, budget, TYPED_QUERY_TIME)
-    }
-
-    /// Runs `sql` as [`Board::run`] does, but stopping it past `time`. A
+    /// when there is one, and stopping it past `time`. A
     /// statement that is [`slow`] is also timed as `query.slow`.
     pub(crate) fn run_within(
         &self,
@@ -116,7 +104,7 @@ impl Board {
         self.run_until(view, memory, sql, limit, budget, &Deadline::start(time))
     }
 
-    /// Runs `sql` as [`Board::run`] does, but within what is left of
+    /// Runs `sql` as [`Board::run_within`] does, but within what is left of
     /// `deadline`, which the other statements of one answer share.
     pub(crate) fn run_until(
         &self,
