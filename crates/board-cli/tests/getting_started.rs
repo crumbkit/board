@@ -1,6 +1,6 @@
 //! The shell blocks of README.md and docs/guide/getting-started.md run as
-//! written, in order, against the `board` this commit builds, one fresh home
-//! per page. The tests run every block under the README's "Try it" and the
+//! written, in order, against the `board` this commit builds, each walk in a
+//! fresh home. The tests run every block under the README's "Try it" and the
 //! guide's "Make your board", "Your first decision" and "More plugins". A
 //! block tagged `sh` must exit 0. A block tagged `sh exit=1` must exit 1 and
 //! name, as a dangling reference, the decision that `plans decide` printed.
@@ -208,17 +208,98 @@ fn the_readme_blocks_record_a_decision_that_check_names_once_its_file_is_deleted
     assert!(home.path().join("board/.git").is_dir());
 }
 
+/// The page's sections whose blocks the tests run, in the page's order.
+/// "Your first decision" and the sections under "More plugins" need only the
+/// board that "Make your board" makes, so the page's walk runs as three
+/// parts, each in a fresh home.
+const SECTIONS: [&str; 5] = [
+    "## Make your board",
+    "## Your first decision",
+    "### Write a first record",
+    "### Plan a project",
+    "### Test something",
+];
+
+/// The part that records a decision and checks it once its file is deleted.
+const DECISION: &[&str] = &["## Make your board", "## Your first decision"];
+
+/// The part that adds a project and a task, and asks and answers a question.
+const QUESTION: &[&str] = &[
+    "## Make your board",
+    "### Write a first record",
+    "### Plan a project",
+];
+
+/// The part that records an eval about the project.
+const EVAL: &[&str] = &[
+    "## Make your board",
+    "### Write a first record",
+    "### Test something",
+];
+
+/// Every part of the page's walk. Each walk test passes one of these constants
+/// to `walk`, so that the coverage test checks what the tests run.
+const PARTS: [&[&str]; 3] = [DECISION, QUESTION, EVAL];
+
+/// The bodies of every block under each of `headings`, in order.
+fn bodies(page: &str, headings: &[&str]) -> Vec<String> {
+    headings
+        .iter()
+        .flat_map(|heading| blocks(page, heading))
+        .map(|block| block.body)
+        .collect()
+}
+
+/// The parts together run every block of the three sections the page's walk
+/// covers, and each part runs its sections in the page's order.
 #[test]
-fn the_pages_blocks_make_a_board_check_a_decision_and_add_a_project_a_task_a_question_and_an_eval()
-{
-    let home = walk(
-        &page(),
-        &[
-            "## Make your board",
-            "## Your first decision",
-            "## More plugins",
-        ],
+fn the_parts_of_the_pages_walk_run_every_block_of_its_sections() {
+    let page = page();
+    assert_eq!(
+        bodies(&page, &SECTIONS),
+        bodies(
+            &page,
+            &[
+                "## Make your board",
+                "## Your first decision",
+                "## More plugins"
+            ]
+        )
     );
+    for section in SECTIONS {
+        assert!(
+            PARTS.iter().any(|part| part.contains(&section)),
+            "no part walks {section}"
+        );
+    }
+    for part in PARTS {
+        let mut at = SECTIONS.iter();
+        for section in part {
+            assert!(
+                at.any(|other| other == section),
+                "{part:?} walks {section} out of the page's order"
+            );
+        }
+    }
+}
+
+/// The first entry under `folder` that `board ls` lists, such as
+/// `/decisions/<id>`.
+fn first_listed(home: &Path, folder: &str) -> String {
+    let listed = board(home, &["ls", folder]).to_string();
+    let start = (listed.find(&format!("{folder}/20"))).unwrap_or_else(|| panic!("{listed}"));
+    listed[start..].split('"').next().unwrap().to_owned()
+}
+
+#[test]
+fn the_pages_blocks_make_a_board_and_check_a_decision_whose_file_is_deleted() {
+    let home = walk(&page(), DECISION);
+    first_listed(home.path(), "/decisions");
+}
+
+#[test]
+fn the_pages_blocks_add_a_project_a_task_and_a_question_that_is_answered() {
+    let home = walk(&page(), QUESTION);
 
     let plugins = board(home.path(), &["plugin", "list", "--fields", "name,enabled"]);
     let mut enabled: Vec<&str> = plugins["data"]
@@ -260,20 +341,22 @@ fn the_pages_blocks_make_a_board_check_a_decision_and_add_a_project_a_task_a_que
         questions.is_empty(),
         "the answered question is still open: {open}"
     );
-    let listed = |folder: &str| {
-        let listed = board(home.path(), &["ls", folder]).to_string();
-        let start = (listed.find(&format!("{folder}/20"))).unwrap_or_else(|| panic!("{listed}"));
-        listed[start..].split('"').next().unwrap().to_owned()
-    };
-    listed("/answers");
-    listed("/decisions");
-    let got = board(home.path(), &["get", &listed("/questions")]);
+    first_listed(home.path(), "/answers");
+    let got = board(
+        home.path(),
+        &["get", &first_listed(home.path(), "/questions")],
+    );
     let question: Value = serde_json::from_str(got["data"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(question["by"]["person"], "ana@example.com", "{question}");
     assert_eq!(
         question["refs"],
         serde_json::json!(["/projects/my-first-project.md"])
     );
+}
+
+#[test]
+fn the_pages_blocks_record_an_eval_about_the_project_concluded_by_its_run() {
+    let home = walk(&page(), EVAL);
 
     let about = board(
         home.path(),
