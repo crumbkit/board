@@ -7,6 +7,14 @@ use std::path::Path;
 
 use super::*;
 
+/// Writes `bytes` at `file`, readable only by its owner, in a directory only
+/// its owner can enter, renamed into place so a reader never sees it half
+/// written.
+fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    private_directory(file.parent().unwrap_or(Path::new(".")))?;
+    write_durably(file, bytes, Mode::Private)
+}
+
 /// The permission bits of the file at `path`.
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -62,7 +70,7 @@ fn a_replaced_file_whose_directory_refuses_a_new_file_keeps_its_old_bytes_and_on
 fn a_state_file_has_mode_0600_in_a_directory_of_mode_0700() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("state").join("status.json");
-    write_state(&file, b"{}").unwrap();
+    write_private(&file, b"{}").unwrap();
     assert_eq!(mode(&file), 0o600);
     assert_eq!(mode(file.parent().unwrap()), 0o700);
 }
@@ -83,14 +91,14 @@ fn a_state_file_whose_temporary_file_cannot_be_made_keeps_its_old_bytes_and_one_
  {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("state").join("status.json");
-    write_state(&file, b"old").unwrap();
+    write_private(&file, b"old").unwrap();
     take_temporary_names(&file);
-    assert!(write_state(&file, b"new").is_err());
+    assert!(write_private(&file, b"new").is_err());
     assert_eq!(std::fs::read(&file).unwrap(), b"old");
 
     let other = directory.path().join("state").join("other.json");
-    write_state(&other, b"old").unwrap();
-    write_state(&other, b"new").unwrap();
+    write_private(&other, b"old").unwrap();
+    write_private(&other, b"new").unwrap();
     assert_eq!(std::fs::read(&other).unwrap(), b"new");
 }
 

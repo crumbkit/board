@@ -30,7 +30,7 @@ pub use crate::sets::Place;
 pub use crate::slots::{Input, Slot};
 pub use crate::state::{
     append_state, empty_directory, lock_state, remove_scratch_older, remove_state, replace_file,
-    scratch_directory, write_state,
+    scratch_directory,
 };
 pub use crate::store::{
     BlobFact, Decided, RefFact, Resolved, ValidationFact, View, Writer, source_name,
