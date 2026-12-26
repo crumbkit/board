@@ -400,8 +400,9 @@ const CASES: [(&str, Case, Case); 15] = [
     ),
 ];
 
-/// A built-in plugin's bad schema is the one exception: Board leaves it
-/// unchecked at a call, since board-plugins' tests compile every one.
+/// `board::plugin::bad_manifest` from a built-in plugin is the one exception:
+/// Board leaves its schemas unchecked at a call, since board-plugins' tests
+/// compile every one, so that call runs.
 #[test]
 fn every_refusal_without_a_process_has_the_same_code_built_in_or_installed() {
     for source in [Source::BuiltIn, Source::Process] {
