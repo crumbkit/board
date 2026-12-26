@@ -1,6 +1,6 @@
 //! The shell blocks of README.md and docs/guide/getting-started.md run as
-//! written, in order, against the `board` this commit builds, one fresh home
-//! per page. The tests run every block under the README's "Try it" and the
+//! written, in order, against the `board` this commit builds, each walk in a
+//! fresh home. The tests run every block under the README's "Try it" and the
 //! guide's "Make your board", "Your first decision" and "More plugins". A
 //! block tagged `sh` must exit 0. A block tagged `sh exit=1` must exit 1 and
 //! name, as a dangling reference, the decision that `plans decide` printed.
@@ -237,7 +237,8 @@ const EVAL: &[&str] = &[
     "### Test something",
 ];
 
-/// Every part of the page's walk.
+/// Every part of the page's walk. Each walk test passes one of these constants
+/// to `walk`, so that the coverage test checks what the tests run.
 const PARTS: [&[&str]; 3] = [DECISION, QUESTION, EVAL];
 
 /// The bodies of every block under each of `headings`, in order.
@@ -282,9 +283,9 @@ fn the_parts_of_the_pages_walk_run_every_block_of_its_sections() {
     }
 }
 
-/// The newest entry under `folder` that `board ls` lists, such as
+/// The first entry under `folder` that `board ls` lists, such as
 /// `/decisions/<id>`.
-fn newest(home: &Path, folder: &str) -> String {
+fn first_listed(home: &Path, folder: &str) -> String {
     let listed = board(home, &["ls", folder]).to_string();
     let start = (listed.find(&format!("{folder}/20"))).unwrap_or_else(|| panic!("{listed}"));
     listed[start..].split('"').next().unwrap().to_owned()
@@ -293,7 +294,7 @@ fn newest(home: &Path, folder: &str) -> String {
 #[test]
 fn the_pages_blocks_make_a_board_and_check_a_decision_whose_file_is_deleted() {
     let home = walk(&page(), DECISION);
-    newest(home.path(), "/decisions");
+    first_listed(home.path(), "/decisions");
 }
 
 #[test]
@@ -340,8 +341,11 @@ fn the_pages_blocks_add_a_project_a_task_and_a_question_that_is_answered() {
         questions.is_empty(),
         "the answered question is still open: {open}"
     );
-    newest(home.path(), "/answers");
-    let got = board(home.path(), &["get", &newest(home.path(), "/questions")]);
+    first_listed(home.path(), "/answers");
+    let got = board(
+        home.path(),
+        &["get", &first_listed(home.path(), "/questions")],
+    );
     let question: Value = serde_json::from_str(got["data"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(question["by"]["person"], "ana@example.com", "{question}");
     assert_eq!(
