@@ -257,9 +257,9 @@ impl Repository {
     /// How many files git's index tracks: the entry count in the 12-byte
     /// header of the index git uses for this working tree, which for a
     /// linked worktree lies in its own git directory. An index that is
-    /// missing or whose header does not read counts 0. Only a run that
-    /// found Board's index busy asks, to choose how long to wait for it
-    /// (docs/architecture/index.md, A busy index).
+    /// missing or whose header does not read counts 0. A run asks only when
+    /// it found Board's index busy, to choose how long to wait for it, or
+    /// held no facts, to note a build from nothing (docs/architecture/index.md).
     pub fn tracked_files(&self) -> u32 {
         let mut header = [0_u8; 12];
         let read = std::fs::File::open(self.git.index_path())

@@ -47,6 +47,34 @@ pub(crate) fn emit(output: &Output) {
     let _ = std::io::stderr().lock().write_all(&output.stderr);
 }
 
+/// Whether this run gave the note that it builds the index from nothing.
+static BUILDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Gives at once, and only once a run, the note that the run builds a
+/// board's index from nothing over `tracked` files, before the work.
+pub(crate) fn building(tracked: u32) {
+    if !BUILDING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        let note = format!(
+            "note: building this board's index from nothing ({} tracked files); this can take a minute or more, and later runs reuse it\n",
+            grouped(tracked)
+        );
+        emit(&Output::default().noted(&note));
+    }
+}
+
+/// `count` with a comma between each group of three digits, such as 55,194.
+pub(crate) fn grouped(count: u32) -> String {
+    let digits = count.to_string();
+    let mut text = String::new();
+    for (at, digit) in digits.char_indices() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 /// Whether this run's output went straight to stdout as a stream, so its
 /// [`Output`] holds no stdout to count.
 static STREAMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

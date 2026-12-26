@@ -2560,3 +2560,12 @@ mod shells;
 mod shipped_code;
 mod sync;
 mod types;
+
+#[test]
+fn the_note_on_building_the_index_groups_the_tracked_count_in_threes() {
+    let printed: Vec<String> = [999, 7_000, 55_194, 1_000_000]
+        .into_iter()
+        .map(crate::report::grouped)
+        .collect();
+    assert_eq!(printed, ["999", "7,000", "55,194", "1,000,000"]);
+}

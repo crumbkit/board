@@ -97,7 +97,8 @@ A refresh whose first attempt finds another process holding the write
 lock runs again in a transaction that waits for the lock. How long it
 waits depends on how many files the board's git index tracks, which
 board-tree reads from the entry count in the index's 12-byte header
-(`board_tree::Repository::tracked_files`), only on this path. For a linked
+(`board_tree::Repository::tracked_files`), only on this path and on
+a [build from nothing](#building-from-nothing). For a linked
 worktree that is the index in its own git directory.
 
 | Files git tracks | Wait |
@@ -126,6 +127,27 @@ The run's usage-log line records the wait as `lock_ms`, and a fallback as
 the label `busy` under `facts.labels.index_fallback`
 ([usage-log.md](usage-log.md)). Opening is unchanged: with no cache
 directory, or a file that cannot be used, the index is in memory at once.
+
+## Building from nothing
+
+When a refresh starts on an index that holds no facts yet, and the board's
+git index tracks at least 7,000 files, the binary writes one line on stderr
+before the work, once a run, with or without `--json`:
+
+    note: building this board's index from nothing (55,194 tracked files); this can take a minute or more, and later runs reuse it
+
+That covers a new index file, a file a stopped build left empty and an
+index in memory. 7,000 files is about 5 s at the fastest measured rate.
+The count is read from git's index only when the refresh loaded no facts,
+so a warm run reads nothing more. board-ops never writes stderr:
+`board_ops::on_building` takes the binary's printer, and a process that
+sets none, such as an in-process test, prints nothing.
+
+A stopped build keeps nothing, so a hook stopped after a few seconds leaves
+the next run to start again. The notes of a release that changes the
+index's format therefore say: after `brew upgrade`, run
+`board -C <board> ls /` once by hand in each large board before starting
+sessions; it takes about a minute.
 
 ## Commands that read it
 
