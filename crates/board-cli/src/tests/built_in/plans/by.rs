@@ -167,12 +167,16 @@ fn names_agent(output: &Value) -> bool {
             .any(|fault| fault["pointer"] == "/agent")
 }
 
-/// Every capability that takes an agent's name refuses one that holds a
+/// Each capability in `capabilities` refuses an agent's name that holds a
 /// right-to-left override, a bell, a zero-width joiner or nothing, or one
 /// over 4,096 characters, as bad input at `agent`. The same name without
 /// the character, and one of exactly 4,096 characters, pass the input check.
-#[test]
-fn each_capability_refuses_an_agent_name_with_a_hidden_character_and_admits_its_twin() {
+///
+/// Each test below takes two entries of [`AGENT_CAPABILITIES`], so that each
+/// stays well inside the minute the mutants profile gives a test. Each takes
+/// the array apart with a pattern that names all ten places, so that a new
+/// entry does not compile without a test.
+fn assert_refuses_a_hidden_character_and_admits_its_twin(capabilities: [(&str, &[&str]); 2]) {
     let board = Fixture::enabling(&["plans", "workflow", "tasks", "handoff"]);
     board.write("projects/a.md", "# A\n");
     let (longest, over) = ("a".repeat(4096), "a".repeat(4097));
@@ -183,7 +187,7 @@ fn each_capability_refuses_an_agent_name_with_a_hidden_character_and_admits_its_
         ("", "a"),
         (over.as_str(), longest.as_str()),
     ];
-    for (capability, flags) in AGENT_CAPABILITIES {
+    for (capability, flags) in capabilities {
         for (refused, admitted) in pairs {
             let call = |agent: &str| {
                 let arguments: Vec<&str> = (["--json", "call", capability].into_iter())
@@ -202,4 +206,34 @@ fn each_capability_refuses_an_agent_name_with_a_hidden_character_and_admits_its_
             assert!(!names_agent(&twin), "{capability} {admitted:?}: {twin}");
         }
     }
+}
+
+#[test]
+fn asking_and_answering_refuse_an_agent_name_with_a_hidden_character_and_admit_its_twin() {
+    let [ask, answer, _, _, _, _, _, _, _, _] = AGENT_CAPABILITIES;
+    assert_refuses_a_hidden_character_and_admits_its_twin([ask, answer]);
+}
+
+#[test]
+fn deciding_and_approving_refuse_an_agent_name_with_a_hidden_character_and_admit_its_twin() {
+    let [_, _, decide, approve, _, _, _, _, _, _] = AGENT_CAPABILITIES;
+    assert_refuses_a_hidden_character_and_admits_its_twin([decide, approve]);
+}
+
+#[test]
+fn withdrawing_and_releasing_refuse_an_agent_name_with_a_hidden_character_and_admit_its_twin() {
+    let [_, _, _, _, withdraw, release, _, _, _, _] = AGENT_CAPABILITIES;
+    assert_refuses_a_hidden_character_and_admits_its_twin([withdraw, release]);
+}
+
+#[test]
+fn reopening_and_listing_tasks_refuse_an_agent_name_with_a_hidden_character_and_admit_its_twin() {
+    let [_, _, _, _, _, _, reopen, available, _, _] = AGENT_CAPABILITIES;
+    assert_refuses_a_hidden_character_and_admits_its_twin([reopen, available]);
+}
+
+#[test]
+fn claiming_and_handing_off_refuse_an_agent_name_with_a_hidden_character_and_admit_its_twin() {
+    let [_, _, _, _, _, _, _, _, claim, handoff] = AGENT_CAPABILITIES;
+    assert_refuses_a_hidden_character_and_admits_its_twin([claim, handoff]);
 }
