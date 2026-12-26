@@ -86,15 +86,16 @@ impl Naming {
     /// writes: making its directory when missing, through a temporary file
     /// beside it, truncated if a killed run left one, renamed into place.
     /// A symbolic link at the file is followed, at most 40, so the link
-    /// survives and its target is rewritten; a link another user owns, a
-    /// loop, or a path that cannot be read is refused. Whether it wrote.
+    /// survives and its target is rewritten. Only links that the user or
+    /// root owns are followed; any other link, a loop, or a path that cannot
+    /// be read is refused. Whether it wrote.
     pub fn write(&self) -> Result<bool, Box<Refusal>> {
         let Some(bytes) = &self.rewritten else {
             return Ok(false);
         };
         let target = link_target(&self.file).map_err(|error| {
-            let message = format!("cannot follow the link at `{}`: {error}", self.file.display());
-            let hint = "make it a regular file, or a link you own that reaches a file within 40 links, then run init --personal again";
+            let message = format!("cannot find the file `{}` leads to: {error}", self.file.display());
+            let hint = "make it a regular file, or a link that you or root own reaching a file within 40 links, then run init --personal again; the board and its plugins are already set up";
             let refusal = Refusal::new(Code::PutFailed, message, &Fields::default());
             Box::new(refusal.with_hint(hint))
         })?;
