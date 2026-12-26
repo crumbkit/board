@@ -1239,15 +1239,18 @@ fn version_prints_the_binary_name_and_its_build() {
         text(&output.stdout),
         format!("{BINARY_NAME} {}\n", crate::version::BUILD)
     );
-    // A build in a git checkout names its commit after a `+`, and the hash of
-    // its changes after `.dirty.`; one outside a checkout, such as a mutants
-    // copy without `.git`, prints the version alone.
+    // A release build in a git checkout names its commit after a `+`, and
+    // the hash of its changes after `.dirty.`; one outside a checkout, such
+    // as a mutants copy without `.git`, prints the version alone. Any other
+    // build names the commit BOARD_BUILD_COMMIT gives, which bin/test sets
+    // to a marker of the checkout, and otherwise prints the version alone.
     let hex = |text: &str, len: usize| {
         text.len() == len
             && text
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     };
+    let given = option_env!("BOARD_BUILD_COMMIT").filter(|given| !given.is_empty());
     let build = crate::version::BUILD.strip_prefix(env!("CARGO_PKG_VERSION"));
     if let Some(build) = build.unwrap().strip_prefix('+') {
         let (commit, changes) = build
@@ -1255,11 +1258,17 @@ fn version_prints_the_binary_name_and_its_build() {
             .map_or((build, None), |(commit, changes)| (commit, Some(changes)));
         assert!(hex(commit, 12), "{build}");
         assert!(changes.is_none_or(|changes| hex(changes, 16)), "{build}");
+        if let Some(given) = given {
+            assert_eq!(
+                commit,
+                given.get(..12).unwrap_or(given).to_ascii_lowercase()
+            );
+        }
     } else {
         let git = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.git");
         assert!(
-            !Path::new(git).exists(),
-            "{git} exists, but the build names no commit"
+            given.is_none() && (cfg!(debug_assertions) || !Path::new(git).exists()),
+            "{git} exists or BOARD_BUILD_COMMIT is {given:?}, but the build names no commit"
         );
     }
 }

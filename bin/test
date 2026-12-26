@@ -21,7 +21,10 @@ state=$(mktemp -d)
 # Every test runs with an empty config directory, so a
 # board run outside a board never reads the developer's known boards.
 config=$(mktemp -d)
-trap 'rm -rf "$inherited" "$state" "$config"' EXIT
+# `board --version` below runs with directories of its own, apart from the
+# ones the gate checks.
+probe=$(mktemp -d)
+trap 'rm -rf "$inherited" "$state" "$config" "$probe"' EXIT
 export XDG_CONFIG_HOME="$config"
 # Git reads no developer config: an empty global file and no system file,
 # so a global setting such as core.hooksPath cannot replace a test's hooks.
@@ -31,18 +34,32 @@ export GIT_CONFIG_NOSYSTEM=1
 
 # A test that clears HOME and XDG_STATE_HOME makes board fall back to the
 # account's own home, so the gate also fails when the account's usage log
-# gains a line from a build of this commit while the tests run.
+# gains a line from the tests' build while the tests run. A build without
+# Cargo's release profile names no commit, so the tests' build names a
+# marker of this checkout in its place, through BOARD_BUILD_COMMIT: 12 hex
+# digits of the checkout's path. It stays the same from commit to commit, so
+# a commit rebuilds nothing, and CI's `rebuild` step sets the same value.
 account_log="$(perl -e 'print((getpwuid($<))[7])')/.local/state/board/usage.jsonl"
-commit=$(git rev-parse --short=12 HEAD)
+marker=$(pwd -P | git hash-object --stdin | cut -c1-12)
+export BOARD_BUILD_COMMIT="$marker"
 logged() { if [ -e "$account_log" ]; then wc -c < "$account_log"; else echo 0; fi; }
 
 if [ "$part" = all ] || [ "$part" = rust ]; then
+  # The search below catches nothing unless the built board names the
+  # marker, so the gate fails first when it does not.
+  cargo nextest run --workspace --all-features --locked --no-run
+  target=$(cargo metadata --format-version 1 --no-deps --locked | sed -E 's/.*"target_directory":"([^"]*)".*/\1/')
+  version=$(HOME="$probe" XDG_CACHE_HOME="$probe" XDG_STATE_HOME="$probe" "$target/debug/board" --version)
+  case $version in
+    *"+$marker"*) ;;
+    *) echo "error: the tests' board prints \"$version\", which does not name the marker $marker, so the gate could not see it write to $account_log" >&2; exit 1 ;;
+  esac
   before=$(logged)
   XDG_CACHE_HOME="$inherited" XDG_STATE_HOME="$state" cargo nextest run --workspace --all-features --locked "$@"
   # Past 10 MB the log keeps only its newest lines; then it is read whole.
   [ "$(logged)" -ge "$before" ] || before=0
   if [ -e "$account_log" ] &&
-    grep -qE "\"version\":\"[^\"]*\+$commit" < <(tail -c "+$((before + 1))" "$account_log"); then
+    grep -qE "\"version\":\"[^\"]*\+$marker" < <(tail -c "+$((before + 1))" "$account_log"); then
     echo "error: a test ran board with no HOME or XDG_STATE_HOME of its own, and it wrote to $account_log; give it its own XDG_STATE_HOME" >&2
     exit 1
   fi
