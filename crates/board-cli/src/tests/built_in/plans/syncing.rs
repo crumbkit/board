@@ -11,6 +11,8 @@ use super::*;
 
 const Q: &str = "/questions/q";
 const A: &str = "/answers/q";
+/// Git configuration that runs only the repository's own hooks.
+const OWN_HOOKS: Item<'static> = Item::Appended("[core]\n\thooksPath = .git/hooks\n");
 
 const CHOOSE_A: [&str; 4] = ["--path", Q, "--option", "a"];
 const WITHDRAW: [&str; 4] = ["--path", Q, "--reason", "Not needed."];
@@ -23,13 +25,18 @@ const REPEAT: [&str; 6] = [
     "local_bb",
 ];
 
-/// A board that holds `records`, and two clones that sync through it.
+/// A board that holds `records`, and two clones that sync through it. Each
+/// runs only the hooks in its own `.git/hooks`, which is empty, so a hook in
+/// the git configuration of the person running the tests never runs.
 fn clones(records: &[(&str, Value)]) -> (Rc<Fixture>, [Fixture; 2]) {
     let remote = holding(records);
-    remote.board.accepting_pushes();
+    remote
+        .board
+        .accepting_pushes()
+        .write(".git/config", OWN_HOOKS);
     let clones = [(), ()].map(|()| {
         let board = Scenario::clone_of(&remote.board);
-        board.identified();
+        board.identified().write(".git/config", OWN_HOOKS);
         Fixture {
             board,
             cache: tempfile::tempdir().unwrap(),
