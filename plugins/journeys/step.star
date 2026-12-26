@@ -109,9 +109,9 @@ def run_step(step, folder, values, pinned = None):
         filled = [f[0] for f in fills]
         left = sorted(set([n for f in fills for n in f[1]]))
         if left:
-            result["verdict"] = "blocked"
-            result["reason"] = "unbound %s: no keep: line before command %d took a value" % (", ".join(["{%s}" % n for n in left]), start + 1)
-            return result
+            result["checks"].append({"line": "%d: unbound %s" % (start + 1, ", ".join(["{%s}" % n for n in left])), "ok": False})
+            outs.extend([""] * (len(step["commands"]) - start))
+            break
         ran, err = board.run(programs.bash, stdin = _script(filled))
         if err != None and err["code"] != "board::plugin::program_timeout":
             result["verdict"] = "blocked"
@@ -126,7 +126,7 @@ def run_step(step, folder, values, pinned = None):
             result["checks"].append({"line": "the step's commands finish: " + err["message"], "ok": False})
         framed = _framed(ran["stdout"] if ran != None else "")
         ms = framed.get(0, {}).get("ms")
-        result["ms"] = ms if start == 0 else (result["ms"] or 0) + (ms or 0)
+        result["ms"] = ms if start == 0 or result["ms"] == None else result["ms"] + (ms or 0)
         result.setdefault("commands", [])
         for i, command in enumerate(step["commands"][start:end]):
             got = framed.get(i + 1, {"status": None, "stdout": "", "stderr": "", "truncated": False, "ms": None})
@@ -186,7 +186,9 @@ def _check(line, step, folder, values, outs):
             check["ok"] = check_see(text, snapshot)
     elif line["kind"] == "shot":
         shot = "%s/%s.png" % (folder, text)
-        if file_exists(shot):
+        if not plain_word(text):
+            check["ok"] = False
+        elif file_exists(shot):
             check["ok"] = True
             check["file"] = text + ".png"
         else:

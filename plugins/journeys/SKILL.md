@@ -44,7 +44,7 @@ number, as a slug. A step holds:
 
 | Line | Decided by | Meaning |
 | --- | --- | --- |
-| ````console` block | program | trycmd syntax: `$ cmd`, `> ` continues it, `? 0` / `? 1` / `? failed` is the exit status, other lines are expected stdout and stderr, with `[..]` for part of a line and `...` for any lines. The commands of one step share one bash. |
+| ````console` block | program | trycmd syntax: `$ cmd`, `> ` continues it, `? 0` / `? 1` / `? failed` is the exit status, other lines are expected stdout and stderr, with `[..]` for part of a line and `...` for any lines. The commands of one step share one bash, until a command uses a `keep:` value taken earlier in the step. |
 | `- json: <pointer> <op> <value>` | program | A check on the JSON stdout of the command it follows. `op` is `=`, `!=`, `in` or `is` (a JSON type). A pointer with `*` starts with `some` or `every`. |
 | `- keep: <name> = <pointer>` or `= stdout` | program | Binds `{name}` for the step's later commands and later steps. A command that uses it starts a new bash. |
 | `- see: <role> "<name>"` or `text "<text>"` | program | Web: a partial match against the page's accessibility snapshot. |
