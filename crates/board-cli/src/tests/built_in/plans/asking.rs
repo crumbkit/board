@@ -671,62 +671,86 @@ fn a_question_joined_about_what_an_answered_withdrawn_one_names_by_its_folder_st
     assert_kept_beside_an_answered(case, "withdrawn");
 }
 
-/// The other question, open beside `/questions/q` and naming `b` as each of
-/// `cases` does, is answered after another session joined `/questions/q`.
-/// Each half of [`NAMING_B`] has a test of its own.
-fn assert_kept_once_another_open_is_answered(cases: [(&str, &str); 2]) {
-    for (other, named) in cases {
-        let board = beside_another(other, named, "open");
-        join(&board, "/projects/b");
-        assert_eq!(listed(&board, &[]).0.len(), 2);
-        let flags = ["--path", other, "--option", "none", "--words", "Left."];
-        board.call("plans.answer", &flags);
-        assert_kept(&board);
-    }
+/// The other question, open beside `/questions/q` and naming `b` as one entry
+/// of [`NAMING_B`] does, is answered after another session joined
+/// `/questions/q`. Each entry has a test of its own.
+fn assert_kept_once_another_open_is_answered((other, named): (&str, &str)) {
+    let board = beside_another(other, named, "open");
+    join(&board, "/projects/b");
+    assert_eq!(listed(&board, &[]).0.len(), 2);
+    let flags = ["--path", other, "--option", "none", "--words", "Left."];
+    board.call("plans.answer", &flags);
+    assert_kept(&board);
 }
 
 #[test]
-fn a_question_joined_about_what_another_open_one_names_by_its_file_or_path_stays_open_once_that_one_is_answered()
+fn a_question_joined_about_what_another_open_one_names_by_its_file_stays_open_once_that_one_is_answered()
  {
-    let [file, path, _, _] = NAMING_B;
-    assert_kept_once_another_open_is_answered([file, path]);
+    let [case, _, _, _] = NAMING_B;
+    assert_kept_once_another_open_is_answered(case);
 }
 
 #[test]
-fn a_question_joined_about_what_another_open_one_names_by_a_part_or_its_folder_stays_open_once_that_one_is_answered()
+fn a_question_joined_about_what_another_open_one_names_by_its_path_stays_open_once_that_one_is_answered()
  {
-    let [_, _, part, folder] = NAMING_B;
-    assert_kept_once_another_open_is_answered([part, folder]);
+    let [_, case, _, _] = NAMING_B;
+    assert_kept_once_another_open_is_answered(case);
+}
+
+#[test]
+fn a_question_joined_about_what_another_open_one_names_by_a_part_stays_open_once_that_one_is_answered()
+ {
+    let [_, _, case, _] = NAMING_B;
+    assert_kept_once_another_open_is_answered(case);
+}
+
+#[test]
+fn a_question_joined_about_what_another_open_one_names_by_its_folder_stays_open_once_that_one_is_answered()
+ {
+    let [_, _, _, case] = NAMING_B;
+    assert_kept_once_another_open_is_answered(case);
 }
 
 /// `board sync` can bring the answer to a question that this copy of the
-/// board withdrew, after another was joined about the same thing. Each half
+/// board withdrew, after another was joined about the same thing. Each entry
 /// of [`NAMING_B`] has a test of its own.
-fn assert_kept_when_a_withdrawn_ones_answer_comes_late(cases: [(&str, &str); 2]) {
-    for (other, named) in cases {
-        let board = beside_another(other, named, "open");
-        let flags = ["--path", other, "--reason", "Not needed."];
-        board.call("plans.withdraw", &flags);
-        join(&board, "/projects/b");
-        let to = other.replace("/questions/", "/answers/");
-        board.write(&format!("{}.json", &to[1..]), &answer(other, &json!({})));
-        board.committing();
-        assert_kept(&board);
-    }
+fn assert_kept_when_a_withdrawn_ones_answer_comes_late((other, named): (&str, &str)) {
+    let board = beside_another(other, named, "open");
+    let flags = ["--path", other, "--reason", "Not needed."];
+    board.call("plans.withdraw", &flags);
+    join(&board, "/projects/b");
+    let to = other.replace("/questions/", "/answers/");
+    board.write(&format!("{}.json", &to[1..]), &answer(other, &json!({})));
+    board.committing();
+    assert_kept(&board);
 }
 
 #[test]
-fn a_question_joined_about_what_a_withdrawn_one_names_by_its_file_or_path_stays_open_when_that_ones_answer_comes_late()
+fn a_question_joined_about_what_a_withdrawn_one_names_by_its_file_stays_open_when_that_ones_answer_comes_late()
  {
-    let [file, path, _, _] = NAMING_B;
-    assert_kept_when_a_withdrawn_ones_answer_comes_late([file, path]);
+    let [case, _, _, _] = NAMING_B;
+    assert_kept_when_a_withdrawn_ones_answer_comes_late(case);
 }
 
 #[test]
-fn a_question_joined_about_what_a_withdrawn_one_names_by_a_part_or_its_folder_stays_open_when_that_ones_answer_comes_late()
+fn a_question_joined_about_what_a_withdrawn_one_names_by_its_path_stays_open_when_that_ones_answer_comes_late()
  {
-    let [_, _, part, folder] = NAMING_B;
-    assert_kept_when_a_withdrawn_ones_answer_comes_late([part, folder]);
+    let [_, case, _, _] = NAMING_B;
+    assert_kept_when_a_withdrawn_ones_answer_comes_late(case);
+}
+
+#[test]
+fn a_question_joined_about_what_a_withdrawn_one_names_by_a_part_stays_open_when_that_ones_answer_comes_late()
+ {
+    let [_, _, case, _] = NAMING_B;
+    assert_kept_when_a_withdrawn_ones_answer_comes_late(case);
+}
+
+#[test]
+fn a_question_joined_about_what_a_withdrawn_one_names_by_its_folder_stays_open_when_that_ones_answer_comes_late()
+ {
+    let [_, _, _, case] = NAMING_B;
+    assert_kept_when_a_withdrawn_ones_answer_comes_late(case);
 }
 
 /// The twin: the other question about `b` asks other words, whatever its
@@ -1331,9 +1355,10 @@ fn an_asker_of_two_projects_joins_the_one_still_open_for_both_when_no_other_ques
 
 /// Nobody answered the question about `b`, so `line` says to ask about `b`
 /// alone. That joins the question about `b` when it is open, and files one
-/// when it was withdrawn. Each status has a test of its own.
-fn assert_told_to_ask_alone(status: &str, outcome: &str) {
-    for (other, named) in NAMING_B {
+/// when it was withdrawn. Each status has two tests of its own, one for each
+/// half of [`NAMING_B`].
+fn assert_told_to_ask_alone(cases: [(&str, &str); 2], status: &str, outcome: &str) {
+    for (other, named) in cases {
         let board = beside_another(other, named, status);
         let about = |refs: &[&str]| {
             let flags = [&["--session", "local_0c2d"][..], &refs[1..]].concat();
@@ -1363,15 +1388,31 @@ fn assert_told_to_ask_alone(status: &str, outcome: &str) {
 }
 
 #[test]
-fn an_asker_is_told_to_ask_alone_about_what_the_joined_open_question_leaves_out_and_nobody_answered()
+fn an_asker_is_told_to_ask_alone_about_what_the_joined_open_question_leaves_out_when_another_names_it_by_its_file_or_path()
  {
-    assert_told_to_ask_alone("open", "merged");
+    let [file, path, _, _] = NAMING_B;
+    assert_told_to_ask_alone([file, path], "open", "merged");
 }
 
 #[test]
-fn an_asker_is_told_to_ask_alone_about_what_the_joined_withdrawn_question_leaves_out_and_nobody_answered()
+fn an_asker_is_told_to_ask_alone_about_what_the_joined_open_question_leaves_out_when_another_names_it_by_a_part_or_its_folder()
  {
-    assert_told_to_ask_alone("withdrawn", "filed");
+    let [_, _, part, folder] = NAMING_B;
+    assert_told_to_ask_alone([part, folder], "open", "merged");
+}
+
+#[test]
+fn an_asker_is_told_to_ask_alone_about_what_the_joined_withdrawn_question_leaves_out_when_another_names_it_by_its_file_or_path()
+ {
+    let [file, path, _, _] = NAMING_B;
+    assert_told_to_ask_alone([file, path], "withdrawn", "filed");
+}
+
+#[test]
+fn an_asker_is_told_to_ask_alone_about_what_the_joined_withdrawn_question_leaves_out_when_another_names_it_by_a_part_or_its_folder()
+ {
+    let [_, _, part, folder] = NAMING_B;
+    assert_told_to_ask_alone([part, folder], "withdrawn", "filed");
 }
 
 /// Questions about two parts of a record are open and the whole is asked.
