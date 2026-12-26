@@ -11,6 +11,14 @@ fail-fast = false
 filter = 'binary_id(board-cli::kill)'
 slow-timeout = { period = "60s", terminate-after = 2 }
 
+# The pre-push hook tests that push 9 to 36 MiB take up to about a minute
+# each, or about two for the one that pushes four times. A hook that hung on a
+# part would otherwise hold its thread until the shard's limit, so nextest
+# stops and fails one after four minutes.
+[[profile.default.overrides]]
+filter = 'binary_id(board-cli::bin/board) & test(/^tests::built_in::boundary::examples::parts::/)'
+slow-timeout = { period = "60s", terminate-after = 4 }
+
 # The hint-walk tests, one for each part of the starts, start first in their
 # shard, as the override below says, and run each step under crumbkit-test's
 # fixed 10-second limit. Beside three other test threads for its whole run

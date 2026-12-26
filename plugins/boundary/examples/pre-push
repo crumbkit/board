@@ -806,7 +806,7 @@ if [ -n "$to" ] && [ -f "$config" ]; then
     }
     # The check and its refusal are in pre-push-check, in this hook's folder.
     check=${0%/*}/pre-push-check
-    if [ "$check" = "$0" ] || ! [ -f "$check" ] || ! [ -r "$check" ]; then
+    if ! [ -f "$check" ] || ! [ -r "$check" ]; then
       echo "pre-push: pre-push-check, which this hook reads from its own folder, is missing there, so the push to $to was not checked and is refused; copy plugins/boundary/examples/pre-push-check beside this hook" >&2
       exit 1
     fi

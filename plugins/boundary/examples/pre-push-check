@@ -28,7 +28,10 @@ place_of() {
 # The bytes each line takes in the JSON document, its `\n` included, one
 # number a line; then the first and last line of each part, or, alone,
 # `over <n> <bytes>` for a line that does not fit in a part by itself.
-"$jq_at" -R 'tojson | utf8bytelength' < "$text.once" > "$work/sizes" || exit 1
+"$jq_at" -R 'tojson | utf8bytelength' < "$text.once" > "$work/sizes" 2> /dev/null || {
+  echo "pre-push: the hook could not measure the lines it checks, so the push to $to was not checked and is refused" >&2
+  exit 1
+}
 lines=$(LC_ALL=C awk 'END { print NR }' "$text.once") || exit 1
 LC_ALL=C awk -v most="$most" -v lines="$lines" '
   !/^[0-9]+$/ { exit 2 }
@@ -105,7 +108,8 @@ refused=
 done_to=0
 : > "$work/sent" && : > "$work/matches" && : > "$work/warnings" || exit 1
 while read -r first last rest; do
-  case $first$last in *[!0-9]* | '') first=0 ;; esac
+  case $first in *[!0-9]* | '') first=0 ;; esac
+  case $last in *[!0-9]* | '') first=0 last=0 ;; esac
   if [ -n "$rest" ] || [ "$first" -ne $((done_to + 1)) ] || [ "$last" -lt "$first" ] || [ "$last" -gt "$lines" ]; then
     echo "pre-push: the hook could not split the lines it checks into parts, so the push to $to was not checked and is refused" >&2
     exit 1
@@ -127,7 +131,9 @@ while read -r first last rest; do
   PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal --json call boundary.check --stdin < "$work/input.json" > "$work/answer.json" 2> /dev/null
   checked=$?
   code=$("$jq_at" -r '.code // empty' < "$work/answer.json" 2> /dev/null)
-  if [ "$checked" -eq 0 ]; then
+  # A pass is exit 0 with Board's answer, a JSON object whose `data` is
+  # an object; exit 0 with anything else was not checked.
+  if [ "$checked" -eq 0 ] && "$jq_at" -e '.data | type == "object"' < "$work/answer.json" > /dev/null 2>&1; then
     "$jq_at" -r '.data.warnings[]? | "warning: " + .' < "$work/answer.json" >> "$work/warnings" 2> /dev/null
     continue
   fi
@@ -135,7 +141,11 @@ while read -r first last rest; do
   [ "$code" = boundary::check::failed ] || cannot_check
   refused=1
   # shellcheck disable=SC2016 # $moved is jq's variable, not the shell's.
-  "$jq_at" -c --argjson moved "$((first - 1))" '.fields.findings[] | .line += $moved' < "$work/answer.json" >> "$work/matches" || exit 1
+  # jq's errors can quote the answer, so they are discarded.
+  "$jq_at" -c --argjson moved "$((first - 1))" '.fields.findings[] | .line += $moved' < "$work/answer.json" >> "$work/matches" 2> /dev/null || {
+    echo "pre-push: the boundary refused a part of the push to $to with an answer the hook could not read, so the push is refused" >&2
+    exit 1
+  }
 done < "$work/parts"
 if [ "$done_to" -ne "$lines" ]; then
   echo "pre-push: the hook did not check every line it read, so the push to $to was not checked and is refused" >&2

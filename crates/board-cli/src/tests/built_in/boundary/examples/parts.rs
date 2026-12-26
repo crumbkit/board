@@ -11,40 +11,42 @@ use super::*;
 const LIMIT: usize = 16 * 1024 * 1024;
 
 /// A stand-in `board`, which never runs Board. It answers `--version`,
-/// and answers `get` of a boundary with the pattern file PATTERNS. Each
-/// `call boundary.check --stdin` adds one to HERE/calls and keeps its
-/// input as HERE/input-<n>.json. Like Board, it refuses an input over
-/// 16 MiB as `board::plugin::bad_input`. While HERE/answer-<n> holds
-/// `cannot_run`, `bad_input` or `garbage`, call n answers with that
-/// refusal, or with output that is not JSON. Otherwise it refuses, as
+/// and answers `get` of a boundary with the pattern file @PATTERNS@. Each
+/// `call boundary.check --stdin` adds one to @HERE@/calls and keeps its
+/// input as @HERE@/input-<n>.json. Like Board, it refuses an input over
+/// 16 MiB as `board::plugin::bad_input`. While @HERE@/answer-<n> holds
+/// `cannot_run`, `bad_input`, `garbage` or `passes_garbage`, call n
+/// answers with that refusal, or with output that is not JSON and exit 1
+/// or exit 0. Otherwise it refuses, as
 /// `boundary::check::failed`, each line of the input's text that holds
 /// `acme-` and three digits, and passes an input with none.
 const STAND_IN: &str = r#"#!/bin/sh
 case $* in
   --version) echo 'board stand-in'; exit 0 ;;
-  '--personal --json get '*) printf '{"data":[{"record":{"patterns":"%s"}}]}\n' 'PATTERNS'; exit 0 ;;
+  '--personal --json get '*) printf '{"data":[{"record":{"patterns":"%s"}}]}\n' '@PATTERNS@'; exit 0 ;;
   '--personal --json call boundary.check --stdin') ;;
   *) echo "stand-in board: unexpected arguments: $*" >&2; exit 2 ;;
 esac
-n=$(( $(cat 'HERE/calls' 2> /dev/null || echo 0) + 1 ))
-echo "$n" > 'HERE/calls'
-cat > "HERE/input-$n.json"
-size=$(wc -c < "HERE/input-$n.json" | tr -d ' ')
-if [ "$size" -gt LIMIT ]; then
+n=$(( $(cat '@HERE@/calls' 2> /dev/null || echo 0) + 1 ))
+echo "$n" > '@HERE@/calls'
+cat > "@HERE@/input-$n.json"
+size=$(wc -c < "@HERE@/input-$n.json" | tr -d ' ')
+if [ "$size" -gt @LIMIT@ ]; then
   echo '{"code":"board::plugin::bad_input","message":"the input is not JSON"}'
   exit 1
 fi
-case $(cat "HERE/answer-$n" 2> /dev/null) in
+case $(cat "@HERE@/answer-$n" 2> /dev/null) in
   cannot_run) echo '{"code":"boundary::check::cannot_run","fields":{"boundary":"/boundaries/octo"}}'; exit 1 ;;
   bad_input) echo '{"code":"board::plugin::bad_input","message":"the input is not JSON"}'; exit 1 ;;
   garbage) echo 'not JSON'; exit 1 ;;
+  passes_garbage) echo 'not JSON'; exit 0 ;;
 esac
-lines=$('JQ' -j .text < "HERE/input-$n.json" | 'RG' --no-config -n 'acme-[0-9]{3}' | sed 's/:.*//')
+lines=$('@JQ@' -j .text < "@HERE@/input-$n.json" | '@RG@' --no-config -n 'acme-[0-9]{3}' | sed 's/:.*//')
 if [ -z "$lines" ]; then
   echo '{"data":{"warnings":[]}}'
   exit 0
 fi
-printf '%s\n' "$lines" | 'JQ' -R -s -c '{code: "boundary::check::failed", fields: {findings: [split("\n")[] | select(length > 0) | {boundary: "/boundaries/octo", line: tonumber}]}}'
+printf '%s\n' "$lines" | '@JQ@' -R -s -c '{code: "boundary::check::failed", fields: {findings: [split("\n")[] | select(length > 0) | {boundary: "/boundaries/octo", line: tonumber}]}}'
 exit 1
 "#;
 
@@ -61,11 +63,11 @@ fn standing_in() -> Machine {
     let patterns = machine.home.path().join("octo.txt").display().to_string();
     std::fs::remove_file(machine.bin.workdir().join("board")).unwrap();
     let script = STAND_IN
-        .replace("HERE", &here)
-        .replace("PATTERNS", &patterns)
-        .replace("LIMIT", &LIMIT.to_string())
-        .replace("JQ", &super::super::program("jq").display().to_string())
-        .replace("RG", &super::super::rg().display().to_string());
+        .replace("@JQ@", &super::super::program("jq").display().to_string())
+        .replace("@RG@", &super::super::rg().display().to_string())
+        .replace("@LIMIT@", &LIMIT.to_string())
+        .replace("@PATTERNS@", &patterns)
+        .replace("@HERE@", &here);
     machine.bin.write("board", Item::Executable(&script));
     machine
 }
@@ -203,6 +205,7 @@ fn a_part_that_cannot_be_checked_refuses_the_push_and_no_later_part_is_sent() {
         ("cannot_run", "(boundary::check::cannot_run)"),
         ("garbage", "with code none"),
         ("bad_input", "16 MiB"),
+        ("passes_garbage", "exited 0 with code none"),
     ] {
         let machine = standing_in();
         machine.bin.write("answer-2", Item::File(answer));

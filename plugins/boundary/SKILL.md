@@ -32,7 +32,8 @@ the record or file. A destination no boundary covers passes with a `note`.
 
 ## Enforce it
 
-The plugin ships two example scripts in `plugins/boundary/examples/` of
+The plugin ships two example scripts, a pre-push hook with its helper
+`pre-push-check` and a gh wrapper, in `plugins/boundary/examples/` of
 the Board repository. They guard against an agent or a person sending
 text to the wrong repository by mistake, through ordinary gh and git
 settings; they are no defence against someone who sets out to get around
