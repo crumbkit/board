@@ -7,7 +7,7 @@
 # `body` reads these files of <dir>, each optional unless marked:
 #
 #   list.txt      required: `cargo mutants --list` over the whole workspace at
-#                 this run's commit, with the runs' --exclude
+#                 this run's commit, with the runs' --exclude, in colour or not
 #   caught.txt, unviable.txt, missed.txt, timeout.txt
 #                 this run's outcomes, from both passes
 #   body.md       the issue's body now
@@ -131,6 +131,9 @@ body() {
       heading = ""
     }
     role == "list" {
+      # With CARGO_TERM_COLOR=always, which slow.yml sets, cargo mutants
+      # colours parts of each name; the colour codes are dropped.
+      gsub(/\033\[[0-9;]*m/, "")
       if (!parse($0)) next
       # Each file and mutant keeps its positions in order.
       id = P["file"] SUBSEP P["mutant"]; n = ++listed[id]

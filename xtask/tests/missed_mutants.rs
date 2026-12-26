@@ -216,6 +216,38 @@ fn an_entry_whose_code_is_gone_is_removed_and_one_still_listed_is_kept() {
 }
 
 #[test]
+fn a_list_in_colour_matches_entries_as_the_same_list_without_colour_does() {
+    // slow.yml sets CARGO_TERM_COLOR=always, and `cargo mutants --list` then
+    // colours parts of each mutant's name.
+    let dir = fixture(&[
+        (
+            "list.txt",
+            &format!(
+                "{A}:20:1: replace \x1b[95mkeep\x1b[0m with \x1b[33m()\x1b[0m\n{B}:9:1: replace \x1b[95mmain\x1b[0m with \x1b[33m()\x1b[0m\n"
+            ),
+        ),
+        (
+            "body.md",
+            &earlier(&[(A, &["- missed: `7:1: replace keep with ()`"])]),
+        ),
+        (
+            "legacy/00000101-0000.md",
+            &legacy(
+                B,
+                &[&format!("- timed out: `{B}:9:1: replace main with ()`")],
+            ),
+        ),
+    ]);
+    assert_eq!(
+        entries(&body(&dir)),
+        [
+            format!("{A} - missed: `20:1: replace keep with ()`"),
+            format!("{B} - timed out: `9:1: replace main with ()`"),
+        ]
+    );
+}
+
+#[test]
 fn a_time_out_that_is_now_a_miss_changes_its_kind_and_line() {
     let dir = fixture(&[
         (
