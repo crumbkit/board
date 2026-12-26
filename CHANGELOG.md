@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `board init --personal` enables the projects plugin as well, and its
+  closing note starts at `projects new`. The hint of
+  `tasks::add::no_context` names a command that runs on that board:
+  `plugin enable projects` when the plugin is off, `projects new` when
+  there is no project, and `projects list` otherwise.
 - `board search` lists a file once, at its shorter path, when the board and
   a board it mounts both mount one repository from the same clone. A query
   with `path:` hides neither copy.

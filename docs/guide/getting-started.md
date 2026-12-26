@@ -51,8 +51,8 @@ board init --personal
 board --personal check
 ```
 
-- `board init --personal` enables the tasks, runs, evals, rules, plans and
-  workflow plugins, and names the board as your personal board in
+- `board init --personal` enables the tasks, runs, evals, rules, plans,
+  workflow and projects plugins, and names the board as your personal board in
   `~/.config/board/config.json`, so `board --personal` finds it from any
   directory.
 - It refuses when `config.json` already names another personal board. In
@@ -139,27 +139,24 @@ board check
 Each plugin `board init --personal` enabled keeps one kind of record:
 `tasks` keeps tasks, `plans` keeps decisions, questions and answers, `runs`
 and `evals` keep tests and their results, `rules` keeps requirements on
-files, and `workflow` keeps workflows and the changes that move through
-them. The sections below add `projects`, which keeps projects, and use it
-with tasks, questions and evals.
+files, `workflow` keeps workflows and the changes that move through
+them, and `projects` keeps projects. The sections below use projects with
+tasks, questions and evals.
 
 ### Write a first record
 
 A project is a record at `/projects/<name>.md` that lists its root tasks.
-Enable the projects plugin, then add a project, a task that belongs to it,
-and list the task in the project:
+Add a project, a task that belongs to it, and list the task in the
+project:
 
 ```sh
 cd ~/board
-board --personal plugin enable projects
 board --personal projects new --name my-first-project --title 'My first project'
 board --personal tasks add --title 'My first task' --context /projects/my-first-project.md
 board --personal projects edit --path /projects/my-first-project.md --tasks /tasks/my-first-task.md
 board --personal projects show --path /projects/my-first-project.md
 ```
 
-- `board init --personal` does not enable `projects` yet, so the block
-  enables it. The enable is a commit, and running it again changes nothing.
 - `projects new` writes `/projects/my-first-project.md` and a README in
   each folder under `/projects/my-first-project/`.
 - `tasks add` prints the task it wrote, with its path

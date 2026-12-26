@@ -188,8 +188,10 @@ byte. A field whose value is not on one line is refused with
 today.
 
 - `add` needs `--title` and at least one `--context`, and refuses without one
-  as `tasks::add::no_context`. `--repo /` needs `--reason`, which is printed
-  in `about` and stored nowhere.
+  as `tasks::add::no_context`. Its hint names `plugin enable projects` when
+  the board does not run projects, `projects new` when it holds no project,
+  and `projects list` otherwise. `--repo /` needs `--reason`, which is
+  printed in `about` and stored nowhere.
 - `edit` replaces the body with `--text`, the contexts with `--context`, or
   both.
 - `claim` sets `owner`, and refuses a task another owner holds. Two owners

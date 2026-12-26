@@ -18,7 +18,7 @@ use crate::run::plain;
 /// `init`'s arguments.
 #[derive(Debug, clap::Args)]
 pub(crate) struct Initing {
-    /// Also enable tasks, runs, evals, rules, plans and workflow, and name this board as your personal board.
+    /// Also enable tasks, runs, evals, rules, plans, workflow and projects, and name this board as your personal board.
     ///
     /// It sets `personal` in `$XDG_CONFIG_HOME/board/config.json`, adds the board to `boards`, and refuses before writing anything when the file names another personal board. The global `board --personal`, given before the command, runs a command as the personal board instead.
     #[arg(long)]
@@ -41,7 +41,7 @@ impl Personal {
     pub(crate) fn lines(&self, root: &Path) -> String {
         let plugins: Vec<&str> = self.enabled.iter().map(PluginName::as_str).collect();
         let enabled = match plugins.as_slice() {
-            [] => "the six plugins were already enabled".to_owned(),
+            [] => "the seven plugins were already enabled".to_owned(),
             [one] => format!("enabled {one}"),
             [rest @ .., last] => format!("enabled {} and {last}", rest.join(", ")),
         };
@@ -160,4 +160,4 @@ const NO_BOARD_ID: &str = "note: the system's random source could not be read, s
 /// The note after `init` made a board.
 const INIT_NEXT: &str = "next: run `board check`; it checks every file and says how to fix any it cannot read. Then commit .board/board.json";
 /// The note after `init --personal` changed something.
-const PERSONAL_NEXT: &str = "next: run `board --personal plugin enable projects`, then `board --personal projects new --name <name> --title '<title>'`, or ask Claude Code to add a project with the projects skill";
+const PERSONAL_NEXT: &str = "next: run `board --personal projects new --name <name> --title '<title>'`, then `board --personal tasks add --title '<title>' --context /projects/<name>.md`, or ask Claude Code to add a project with the projects skill";

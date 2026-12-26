@@ -70,6 +70,64 @@ fn add_without_a_context_is_refused_before_it_routes_and_its_twin_is_written() {
     assert_eq!(written.unwrap()["context"], json!([GARDEN]));
 }
 
+/// The hint of `add` without a context, given on `tasks`' board.
+fn no_context_hint(tasks: &Tasks) -> String {
+    let outside = tasks.outside.path();
+    let refused = (tasks.call_with("add", &[], 0, outside, r#"{"title":"Dig"}"#)).unwrap_err();
+    assert_eq!(refused["code"], "tasks::add::no_context", "{refused}");
+    refused["recovery"]["text"].as_str().unwrap().to_owned()
+}
+
+/// Runs `arguments` on `tasks`' board as the hint names them, with `-C`.
+fn runs(tasks: &Tasks, arguments: &[&str]) {
+    let output = tasks.run(arguments, 0, Some(tasks.outside.path()), "");
+    assert_eq!(output.code, 0, "{arguments:?}: {}", text(&output.stderr));
+}
+
+#[test]
+fn without_projects_the_hint_names_plugin_enable_projects_and_its_twin_is_admitted() {
+    let tasks = Tasks::new();
+    let hint = no_context_hint(&tasks);
+    assert!(hint.starts_with("run `board -C "), "{hint}");
+    assert!(
+        hint.contains(" plugin enable projects`, then `board -C "),
+        "{hint}"
+    );
+    assert!(
+        hint.contains(" projects new --name <name> --title '<title>'`"),
+        "{hint}"
+    );
+    runs(&tasks, &["plugin", "enable", "projects"]);
+    let written = tasks.call("add", &["--title", "Dig", "--context", GARDEN]);
+    assert_eq!(written.unwrap()["context"], json!([GARDEN]));
+}
+
+#[test]
+fn with_projects_and_none_the_hint_names_projects_new_and_that_command_runs() {
+    let tasks = Tasks::new();
+    runs(&tasks, &["plugin", "enable", "projects"]);
+    let hint = no_context_hint(&tasks);
+    assert!(hint.starts_with("run `board -C "), "{hint}");
+    assert!(!hint.contains("plugin enable"), "{hint}");
+    assert!(hint.contains(" projects new --name <name> --title '<title>'`, then give --context /projects/<name>.md"), "{hint}");
+    runs(
+        &tasks,
+        &["projects", "new", "--name", "shed", "--title", "Shed"],
+    );
+}
+
+#[test]
+fn with_a_project_the_hint_names_projects_list_and_that_command_runs() {
+    let (tasks, _clone) = projects();
+    let hint = no_context_hint(&tasks);
+    assert!(
+        hint.contains("`board projects list` lists the projects"),
+        "{hint}"
+    );
+    assert!(!hint.contains("projects new"), "{hint}");
+    runs(&tasks, &["projects", "list"]);
+}
+
 #[test]
 fn a_context_in_the_tasks_own_repo_is_stored_as_its_path_and_writes_no_foreign_ref() {
     let (tasks, clone) = projects();
