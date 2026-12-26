@@ -81,11 +81,6 @@ impl Naming {
         &self.file
     }
 
-    /// The bytes a write puts in the file, if it changes it.
-    pub fn rewritten(&self) -> Option<&[u8]> {
-        self.rewritten.as_deref()
-    }
-
     /// Writes the file when it changes, as `board_tree::write_outside`
     /// writes: making its directory when missing, through a temporary file
     /// beside it, truncated if a killed run left one, renamed into place.

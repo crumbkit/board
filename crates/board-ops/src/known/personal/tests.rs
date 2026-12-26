@@ -47,7 +47,7 @@ fn named(place: &Place, text: &Value) -> Result<Naming, Box<Refusal>> {
 
 /// The JSON the naming would write.
 fn written(naming: &Naming) -> Value {
-    serde_json::from_slice(naming.rewritten().unwrap()).unwrap()
+    serde_json::from_slice(naming.rewritten.as_deref().unwrap()).unwrap()
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn the_rewrite_keeps_every_other_key_and_board_and_appends_the_root() {
         "agent": ["claude", "-p"],
     });
     assert_eq!(written(&naming), expected);
-    let text = std::str::from_utf8(naming.rewritten().unwrap()).unwrap();
+    let text = std::str::from_utf8(naming.rewritten.as_deref().unwrap()).unwrap();
     let keys: Vec<usize> = ["\"boards\"", "\"personal\"", "\"day_start\"", "\"agent\""]
         .iter()
         .map(|key| text.find(key).unwrap())
@@ -106,7 +106,7 @@ fn a_file_naming_this_board_already_is_left_unchanged() {
     let root = place.root.display().to_string();
     let known = json!({"boards": [root], "personal": root, "day_start": "07:00"});
     let naming = named(&place, &known).unwrap();
-    assert_eq!(naming.rewritten(), None);
+    assert_eq!(naming.rewritten.as_deref(), None);
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn writing_makes_the_directory_and_replaces_the_file_whole_past_a_stray_temporar
     let naming = Naming::plan(&place.file, missing, &place.root).unwrap();
     assert!(naming.write().unwrap());
     let bytes = std::fs::read(&place.file).unwrap();
-    assert_eq!(bytes, naming.rewritten().unwrap());
+    assert_eq!(bytes, naming.rewritten.as_deref().unwrap());
     let directory = place.file.parent().unwrap();
     let temporary = "board/.config.json.board-tmp";
     place.xdg.write(temporary, Item::File("half"));
@@ -185,7 +185,7 @@ fn a_root_json_cannot_hold_is_refused_and_writes_nothing_and_a_utf8_root_is_admi
     assert!(refusal.message.contains("UTF-8"), "{}", refusal.message);
     assert!(!place.file.exists());
     let naming = Naming::plan(&place.file, missing(), &place.root).unwrap();
-    assert!(naming.rewritten().is_some());
+    assert!(naming.rewritten.as_deref().is_some());
 }
 
 #[test]
@@ -201,7 +201,10 @@ fn writing_through_a_symlinked_file_rewrites_its_target_and_keeps_the_link() {
     let link = std::fs::symlink_metadata(&place.file).unwrap();
     assert!(link.is_symlink(), "the link survives");
     let target = place.xdg.workdir().join("dotfiles/config.json");
-    assert_eq!(std::fs::read(target).unwrap(), naming.rewritten().unwrap());
+    assert_eq!(
+        std::fs::read(target).unwrap(),
+        naming.rewritten.as_deref().unwrap()
+    );
     // Its twin, a regular file, is replaced in place.
     let plain = self::place();
     let read = Err(io::Error::from(ErrorKind::NotFound));
