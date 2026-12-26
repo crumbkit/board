@@ -223,7 +223,7 @@ fn a_list_in_colour_matches_entries_as_the_same_list_without_colour_does() {
         (
             "list.txt",
             &format!(
-                "{A}:20:1: replace \x1b[95mkeep\x1b[0m with \x1b[33m()\x1b[0m\n{B}:9:1: replace \x1b[95mmain\x1b[0m with \x1b[33m()\x1b[0m\n"
+                "{A}:20:1: replace \x1b[95mkeep\x1b[0m with \x1b[1;33m()\x1b[0m\n{B}:9:1: replace \x1b[95mmain\x1b[0m with \x1b[33m()\x1b[0m\n"
             ),
         ),
         (
