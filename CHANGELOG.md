@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `board search` lists a file once when a mounted board mounts the same
+  repository as the board does, at the shorter path.
 - `plans decide` writes each new decision as a Markdown file,
   `/decisions/<id>.md`, whose header shows the decision and its reason as
   plain lines. Older JSON decisions stay as they are, so a script that

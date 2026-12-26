@@ -1095,7 +1095,11 @@ fn two_mounts_of_one_repository_at_the_same_depth_both_show_their_files() {
         .write("a.json", Item::File(&mount_of(&library.path(), first)))
         .write("b.json", Item::File(&mount_of(&library.path(), second)));
     let found = sorted(&open(&board), "quokka");
-    let wanted = ["/a/notes/shared.md", "/b/notes/later.md", "/b/notes/shared.md"];
+    let wanted = [
+        "/a/notes/shared.md",
+        "/b/notes/later.md",
+        "/b/notes/shared.md",
+    ];
     assert_eq!(found, wanted);
 }
 

@@ -22,7 +22,7 @@ mod worktree;
 
 pub use crate::decisions::KeptRow;
 pub use crate::mark::{Unmarked, take_unmarked};
-pub use crate::open::{Fallback, Index, IndexError, Storage, location};
+pub use crate::open::{Fallback, Index, IndexError, Storage, hex, location};
 pub use crate::query::{Budget, Clock, Deadline, Rows, Time};
 pub use crate::resolutions::{KeptReferences, Reached, kept_reached};
 pub use crate::schema::INDEX_VERSION;
