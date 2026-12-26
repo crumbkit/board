@@ -66,7 +66,9 @@ Every input is a flag, and JSON on stdin takes the same names.
 It files a question. `--refs` is repeated, and each must name a record or
 folder that exists; `/projects/garden` is stored as `/projects/garden.md` when
 that file is there. `--blocks`, `--blocked_work`, `--note`,
-`--context_path` and `--role` fill the fields of their names. `--session`, `--person`,
+`--context_path` and `--role` fill the fields of their names. `ask` refuses
+`--blocked_work` without `--blocks`, because the waiting line counts a
+question as blocking only through `blocks`. `--session`, `--person`,
 `--program` and `--agent` say who asks. Unless they name a session or a
 person, `by` also names the session the environment names: the `local_` id
 in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`, else `local_` and
