@@ -69,15 +69,28 @@ def _lines(text):
     lines = text.split("\n")
     return lines[:-1] if lines[-1] == "" else lines
 
+def _segments(step):
+    """The step's commands as `(start, end)` runs of one bash each. A new run
+    starts at the first command after a `keep:` line that fills the line's
+    name, so that command gets the kept value."""
+    count = len(step["commands"])
+    cuts = [0, count]
+    for line in step["lines"]:
+        kept = keep_line(line["text"]) if line["kind"] == "keep" else None
+        cuts.extend([n for n in range(line["after"], count) if kept and "{%s}" % kept[0] in step["commands"][n]["text"]][:1])
+    cuts = sorted(set(cuts))
+    return [(cuts[i], cuts[i + 1]) for i in range(len(cuts) - 1)]
+
 def run_step(step, folder, values, pinned = None):
     result = {"id": step["id"], "checks": []}
     if step["source"] != None:
         result["from"] = step["source"]
     texts = [c["text"] for c in step["commands"]] + [l["text"] for l in step["lines"] if l["kind"] != "expect"]
+    kept = [keep_line(l["text"])[0] for l in step["lines"] if l["kind"] == "keep" and keep_line(l["text"])]
     unbound = []
     for text in texts:
         for name in fill(text, values)[1]:
-            if name not in unbound:
+            if name not in unbound and name not in kept:
                 unbound.append(name)
     if unbound:
         result["verdict"] = "blocked"
@@ -89,9 +102,16 @@ def run_step(step, folder, values, pinned = None):
             result["verdict"] = "blocked"
             result["reason"] = "the shot name %s is not letters, digits, - and _, starting with a letter or digit" % shot
             return result
-    stdout = ""
-    if step["commands"]:
-        filled = [fill(c["text"], values)[0] for c in step["commands"]]
+    outs = []
+    checks = {}
+    for start, end in _segments(step):
+        fills = [fill(c["text"], values) for c in step["commands"][start:end]]
+        filled = [f[0] for f in fills]
+        left = sorted(set([n for f in fills for n in f[1]]))
+        if left:
+            result["verdict"] = "blocked"
+            result["reason"] = "unbound %s: no keep: line before command %d took a value" % (", ".join(["{%s}" % n for n in left]), start + 1)
+            return result
         ran, err = board.run(programs.bash, stdin = _script(filled))
         if err != None and err["code"] != "board::plugin::program_timeout":
             result["verdict"] = "blocked"
@@ -105,61 +125,26 @@ def run_step(step, folder, values, pinned = None):
         if err != None:
             result["checks"].append({"line": "the step's commands finish: " + err["message"], "ok": False})
         framed = _framed(ran["stdout"] if ran != None else "")
-        result["ms"] = framed.get(0, {}).get("ms")
-        result["commands"] = []
-        for n, command in enumerate(step["commands"]):
-            got = framed.get(n + 1, {"status": None, "stdout": "", "stderr": "", "truncated": False, "ms": None})
+        ms = framed.get(0, {}).get("ms")
+        result["ms"] = ms if start == 0 else (result["ms"] or 0) + (ms or 0)
+        result.setdefault("commands", [])
+        for i, command in enumerate(step["commands"][start:end]):
+            got = framed.get(i + 1, {"status": None, "stdout": "", "stderr": "", "truncated": False, "ms": None})
             status = got["status"]
-            stdout = got["stdout"]
-            result["commands"].append({"command": filled[n], "status": status, "stdout": stdout, "stderr": got["stderr"], "truncated": got["truncated"], "ms": got["ms"]})
+            outs.append(got["stdout"])
+            result["commands"].append({"command": filled[i], "status": status, "stdout": got["stdout"], "stderr": got["stderr"], "truncated": got["truncated"], "ms": got["ms"]})
             want = command["status"]
             ok = status != None and (status != 0 if want == "failed" else str(status) == want)
-            result["checks"].append({"line": "%d: ? %s" % (n + 1, want), "ok": ok, "got": status})
+            result["checks"].append({"line": "%d: ? %s" % (start + i + 1, want), "ok": ok, "got": status})
             if command["output"]:
                 expected = [fill(line, values)[0] for line in command["output"]]
-                lines = _lines(stdout) + _lines(got["stderr"])
-                result["checks"].append({"line": "%d: output" % (n + 1), "ok": output_matches(expected, lines)})
-    doc = None
-    for line in step["lines"]:
-        text = fill(line["text"], values)[0]
-        check = {"line": "%s: %s" % (line["kind"], text)}
-        if line["kind"] in ("json", "keep"):
-            if doc == None:
-                doc = json.decode(stdout, default = NOT_JSON)
-            if line["kind"] == "json":
-                if doc == NOT_JSON:
-                    check["ok"] = False
-                    check["got"] = "stdout is not JSON"
-                else:
-                    ok, got = check_json(text, doc)
-                    check["ok"] = ok
-                    check["got"] = got
-            else:
-                name, where = keep_line(text)
-                got = [stdout.strip()] if where == "stdout" else (pointer_values(doc, where) if doc != NOT_JSON else [])
-                check["ok"] = len(got) == 1
-                check["got"] = got
-                if len(got) == 1:
-                    values[name] = got[0] if type(got[0]) == "string" else json.encode(got[0])
-        elif line["kind"] == "see":
-            snapshot = read_file("%s/%s.yml" % (folder, step["id"]))
-            if snapshot == None:
-                check["ok"] = None
-                check["missing"] = "%s/%s.yml" % (folder, step["id"])
-            else:
-                check["ok"] = check_see(text, snapshot)
-        elif line["kind"] == "shot":
-            shot = "%s/%s.png" % (folder, text)
-            if file_exists(shot):
-                check["ok"] = True
-                check["file"] = text + ".png"
-            else:
-                check["ok"] = None
-                check["missing"] = shot
-        else:
-            check["ok"] = None
-            check["judge"] = True
-        result["checks"].append(check)
+                lines = _lines(got["stdout"]) + _lines(got["stderr"])
+                result["checks"].append({"line": "%d: output" % (start + i + 1), "ok": output_matches(expected, lines)})
+        for n, line in enumerate(step["lines"]):
+            if line["kind"] in ("json", "keep") and start < line["after"] and line["after"] <= end:
+                checks[n] = _check(line, step, folder, values, outs)
+    for n, line in enumerate(step["lines"]):
+        result["checks"].append(checks[n] if n in checks else _check(line, step, folder, values, outs))
     if pinned != None:
         pin_checks(result, pinned, folder)
         result["looks"] = looks(result["checks"])
@@ -167,3 +152,47 @@ def run_step(step, folder, values, pinned = None):
     if result["verdict"] == "blocked":
         result["reason"] = "missing " + ", ".join([c["missing"] for c in result["checks"] if c.get("missing")])
     return result
+
+def _check(line, step, folder, values, outs):
+    """The check of one of the step's lines. A `json:` or `keep:` line reads
+    the stdout of the command it follows, or of the last one when it follows
+    none."""
+    text = fill(line["text"], values)[0]
+    check = {"line": "%s: %s" % (line["kind"], text)}
+    if line["kind"] in ("json", "keep"):
+        stdout = outs[(line["after"] or len(outs)) - 1] if outs else ""
+        doc = json.decode(stdout, default = NOT_JSON)
+        if line["kind"] == "json":
+            if doc == NOT_JSON:
+                check["ok"] = False
+                check["got"] = "stdout is not JSON"
+            else:
+                ok, got = check_json(text, doc)
+                check["ok"] = ok
+                check["got"] = got
+        else:
+            name, where = keep_line(text)
+            got = [stdout.strip()] if where == "stdout" else (pointer_values(doc, where) if doc != NOT_JSON else [])
+            check["ok"] = len(got) == 1
+            check["got"] = got
+            if len(got) == 1:
+                values[name] = got[0] if type(got[0]) == "string" else json.encode(got[0])
+    elif line["kind"] == "see":
+        snapshot = read_file("%s/%s.yml" % (folder, step["id"]))
+        if snapshot == None:
+            check["ok"] = None
+            check["missing"] = "%s/%s.yml" % (folder, step["id"])
+        else:
+            check["ok"] = check_see(text, snapshot)
+    elif line["kind"] == "shot":
+        shot = "%s/%s.png" % (folder, text)
+        if file_exists(shot):
+            check["ok"] = True
+            check["file"] = text + ".png"
+        else:
+            check["ok"] = None
+            check["missing"] = shot
+    else:
+        check["ok"] = None
+        check["judge"] = True
+    return check

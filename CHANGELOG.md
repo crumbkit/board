@@ -33,6 +33,10 @@
   as the page looked.
 - The first command over a large board whose index is built from nothing
   says so on stderr, because the build can take a minute or more.
+- Each journeys `json:` and `keep:` line checks the command it follows.
+  When a later command of the step uses a `keep:` value, that command starts
+  a new bash, so shell variables set earlier in the step are gone there.
+  Evidence steps records carry the type `journeys/evidence/v1`.
 
 ## 0.4.3 (2026-12-25)
 

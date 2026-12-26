@@ -398,7 +398,11 @@ fn puts_cleanly(journeys: &Journeys, lines: &[Value]) {
     let batch: String = lines.iter().map(|line| line.to_string() + "\n").collect();
     let put = journeys.board.run_with(&["put", "--batch"], &batch);
     assert_eq!(put.code, 0, "{}", text(&put.stderr));
-    assert!(!text(&put.stderr).contains("warning"), "{}", text(&put.stderr));
+    assert!(
+        !text(&put.stderr).contains("warning"),
+        "{}",
+        text(&put.stderr)
+    );
     assert_eq!(
         journeys.board.checked("/suites/"),
         codes(&[
