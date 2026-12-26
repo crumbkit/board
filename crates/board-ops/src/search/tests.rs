@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use board_scenario::seed::mount_of;
 use board_scenario::{Item, Scenario};
 use board_search::{ErrorCode, Span, parse};
 
@@ -1034,4 +1035,88 @@ fn a_typed_file_of_a_mounted_repository_is_found_by_its_text_whether_or_not_it_i
         let found = search(&open(&scenario), "zebra", 10, None);
         assert_eq!(paths(&found.results), ["/m/note"], "{extra:?}");
     }
+}
+
+/// A library committed twice, the second time with `shared.md` changed and
+/// `later.md` added, and the two commits.
+fn library() -> (Scenario, [board_model::ObjectId; 2]) {
+    let library = Scenario::new();
+    let first = library.commit(&[("notes/shared.md", "Quokka.\n")]);
+    let second = library.commit(&[
+        ("notes/shared.md", "Quokka, revised.\n"),
+        ("notes/later.md", "Quokka, later.\n"),
+    ]);
+    (library, [first, second])
+}
+
+/// The sorted paths a search of the board for `text` finds.
+fn sorted(board: &Board, text: &str) -> Vec<String> {
+    let mut found: Vec<String> = (search(board, text, 50, None).results.into_iter())
+        .map(|hit| hit.path)
+        .collect();
+    found.sort();
+    found
+}
+
+/// A board that mounts the library's first commit at `/lib`, and mounts a
+/// second board that mounts its second commit at `/inner/lib`.
+fn nested() -> (Scenario, Scenario, Scenario) {
+    let (library, [first, second]) = library();
+    let inner = Scenario::new();
+    let config = r#"{"$type": "board/config/v1"}"#;
+    let mount = mount_of(&library.path(), second);
+    let commit = inner.commit(&[(".board/board.json", config), ("lib.json", &mount)]);
+    let outer = Scenario::board();
+    outer
+        .write("lib.json", Item::File(&mount_of(&library.path(), first)))
+        .write("inner.json", Item::File(&mount_of(&inner.path(), commit)));
+    (outer, inner, library)
+}
+
+#[test]
+fn a_file_both_mounts_of_one_repository_hold_is_found_once_at_the_outer_board_s_path() {
+    let (outer, _inner, _library) = nested();
+    let found = sorted(&open(&outer), "shared");
+    assert_eq!(found, ["/lib/notes/shared.md"]);
+}
+
+#[test]
+fn a_file_only_the_nested_mount_holds_is_found_at_its_nested_path() {
+    let (outer, _inner, _library) = nested();
+    let found = sorted(&open(&outer), "quokka");
+    assert_eq!(found, ["/inner/lib/notes/later.md", "/lib/notes/shared.md"]);
+}
+
+#[test]
+fn a_word_only_the_hidden_nested_copy_holds_is_found_only_with_a_path_filter() {
+    let (outer, _inner, _library) = nested();
+    let board = open(&outer);
+    assert_eq!(sorted(&board, "revised"), Vec::<String>::new());
+    let found = sorted(&board, "path:/inner revised");
+    assert_eq!(found, ["/inner/lib/notes/shared.md"]);
+}
+
+#[test]
+fn two_mounts_of_one_repository_at_the_same_depth_both_show_their_files() {
+    let (library, [first, second]) = library();
+    let board = Scenario::board();
+    board
+        .write("a.json", Item::File(&mount_of(&library.path(), first)))
+        .write("b.json", Item::File(&mount_of(&library.path(), second)));
+    let found = sorted(&open(&board), "quokka");
+    let wanted = [
+        "/a/notes/shared.md",
+        "/b/notes/later.md",
+        "/b/notes/shared.md",
+    ];
+    assert_eq!(found, wanted);
+}
+
+#[test]
+fn a_path_filter_finds_the_nested_copies_of_a_repository_the_outer_board_also_mounts() {
+    let (outer, _inner, _library) = nested();
+    let board = open(&outer);
+    let wanted = ["/inner/lib/notes/later.md", "/inner/lib/notes/shared.md"];
+    assert_eq!(sorted(&board, "path:/inner quokka"), wanted);
+    assert_eq!(sorted(&board, "-path:/lib quokka"), wanted);
 }

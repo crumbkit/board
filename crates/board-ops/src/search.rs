@@ -92,7 +92,7 @@ impl Cursor {
             self.title_hits,
             self.body_hits,
             self.modified_ns,
-            hex(self.path.as_bytes())
+            board_index::hex(self.path.as_bytes())
         )
     }
 
@@ -225,6 +225,8 @@ pub struct Statement {
     candidates: Vec<String>,
     /// The candidates the entries are narrowed by.
     narrowed: Vec<String>,
+    /// Whether a part filters by path, or else each file shows once, by its shortest path.
+    scoped: bool,
 }
 
 /// The statement for `query`, with `from:me` read as `owner`, the owner the
@@ -289,6 +291,8 @@ pub fn compile(query: &Query, owner: Option<&str>) -> Result<Statement, Vec<Synt
         scans,
         candidates,
         narrowed: Vec::new(),
+        scoped: (query.parts().iter())
+            .any(|part| matches!(&part.term, Term::Filter { field, .. } if *field == Field::Path)),
     })
 }
 
@@ -458,13 +462,18 @@ fn any_of(conditions: &[String]) -> String {
 /// word, so each word queries the index once, and `n0`, `n1` and on, the
 /// blobs that may hold each word the entries are narrowed by.
 const ENTRIES: &str = "\
-WITH {found}e AS (
+WITH twins AS MATERIALIZED (SELECT a.source, b.source AS other FROM main.sources AS a
+    JOIN main.sources AS b USING (repository) WHERE a.source <> b.source), {found}e AS (
     SELECT e.source, e.path AS physical, e.logical AS path, e.blob, e.kind, e.role, o.type
     FROM resolved AS e
     LEFT JOIN main.blobs AS o
         ON o.blob = CASE WHEN e.role IS NOT NULL THEN e.blob END AND o.role = e.role
             AND o.typed = e.typed
     WHERE e.logical IS NOT NULL{narrowed}
+        AND ({scoped} OR NOT EXISTS (SELECT 1 FROM twins AS t LEFT JOIN temp.reached AS r ON r.source = t.other
+            LEFT JOIN main.decided AS d ON d.key = r.key AND d.path = e.path
+            LEFT JOIN temp.fresh AS f ON f.source = t.other AND f.path = e.path
+            WHERE t.source = e.source AND length(coalesce(d.logical, f.logical)) < length(e.logical)))
 ), r AS (
     SELECT e.path, e.type, b.body, {prose} AS prose{flags},
         coalesce(x.heading, '') AS hd,
@@ -597,7 +606,7 @@ impl Statement {
             hits(&|word| format!("({} OR {})", holds("b", word), prose(word, &self.trigrams)));
         // Only a word too short for the trigram index reads the prose.
         let entries = ENTRIES.replace("{prose}", if self.scans { "x.body" } else { "NULL" });
-        let entries = self.found(&entries);
+        let entries = self.found(&entries.replace("{scoped}", if self.scoped { "1" } else { "0" }));
         let mut sql = format!(
             "{entries}, s AS (
     SELECT path, type, substr(title, 1, {TITLE_CHARS}) AS title,
@@ -629,16 +638,7 @@ SELECT path, type, title, title_hits, body_hits, m FROM s",
 /// UTF-8 bytes, cast to text. It holds only hex digits, so no character of
 /// `text` reaches the statement.
 pub(crate) fn literal(text: &str) -> String {
-    format!("CAST(X'{}' AS TEXT)", hex(text.as_bytes()))
-}
-
-/// `bytes` in lower-case hex.
-fn hex(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
+    format!("CAST(X'{}' AS TEXT)", board_index::hex(text.as_bytes()))
 }
 
 /// The text that the lower-case or upper-case hex `text` spells, or `None`

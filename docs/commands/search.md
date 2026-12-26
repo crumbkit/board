@@ -82,6 +82,24 @@ in later versions. `path:`, `type:doc` and the `relative_path` code are
 Board's own. Flare refuses them until it adopts them, and the case file
 Board shares with Flare holds no case for them.
 
+## Mounts of one repository
+
+When the board and a board it mounts both mount one repository at different
+commits, a file both commits hold shows once, at its shorter logical path in
+characters, which is usually the outer board's mount. The outer board is the
+repository's home. The copy shown is the shorter one even when the two differ,
+so a word that only the nested copy holds finds nothing without a `path:`
+part.
+A file only the nested mount's commit holds still shows at its nested path.
+Two mounts of one repository whose paths are equally long, such as
+`/a` and `/b` mounted side by side, both show their files. Copies are matched
+by the clone they come from, so two clones of one repository at different
+paths both show.
+
+A query with a `path:` part, with or without a minus, hides no copy, so
+`board search 'path:/inner/lib quokka'` finds the nested mount's files.
+`board get` and `board ls` read a hidden copy as before.
+
 ## Order and pages
 
 Results come in this order: first the entries whose title holds the most of

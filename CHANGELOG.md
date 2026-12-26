@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `board search` lists a file once, at its shorter path, when the board and
+  a board it mounts both mount one repository from the same clone. A query
+  with `path:` hides neither copy.
 - `plans decide` writes each new decision as a Markdown file,
   `/decisions/<id>.md`, whose header shows the decision and its reason as
   plain lines. Older JSON decisions stay as they are, so a script that
