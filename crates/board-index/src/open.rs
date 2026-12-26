@@ -195,10 +195,7 @@ fn directory(file: &Path, reset: bool) -> io::Result<()> {
         for suffix in ["", "-wal", "-shm"] {
             let mut path = file.as_os_str().to_owned();
             path.push(suffix);
-            match std::fs::remove_file(path) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                _ => {}
-            }
+            crate::state::remove_state(Path::new(&path))?;
         }
     }
     OpenOptions::new()
@@ -247,12 +244,9 @@ fn tidy(cache: &Path, root: &Path, created: bool) -> io::Result<()> {
     )?;
     // Deletes the paths, databases first. A file another run deleted first
     // is gone already.
-    let remove = |paths| {
+    let remove = |paths| -> io::Result<()> {
         for path in databases_first(paths) {
-            match std::fs::remove_file(path) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                _ => {}
-            }
+            crate::state::remove_state(&path)?;
         }
         Ok(())
     };
