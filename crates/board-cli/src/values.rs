@@ -1,7 +1,5 @@
 //! The values the command line's flags take, parsed and checked.
 
-use std::time::Duration;
-
 use board_model::ObjectId;
 use board_ops::{At, Expect, Removing, Unmatched};
 
@@ -55,23 +53,6 @@ pub(crate) fn var(text: &str) -> Result<(String, String), String> {
             "must be `<name>=<value>`, such as project=board, with no / in the value".to_owned(),
         ),
     }
-}
-
-/// A count of milliseconds, seconds, minutes or hours with its unit.
-pub(crate) fn duration(text: &str) -> Result<Duration, String> {
-    let count = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let scale = match &text[count.len()..] {
-        "ms" => Some(1),
-        "s" => Some(1_000),
-        "m" => Some(60_000),
-        "h" => Some(3_600_000),
-        _ => None,
-    };
-    scale
-        .zip(count.parse::<u64>().ok())
-        .and_then(|(scale, count)| count.checked_mul(scale))
-        .map(Duration::from_millis)
-        .ok_or_else(|| "must be a whole number with a unit: 500ms, 30s, 2m or 1h".to_owned())
 }
 
 /// A JSON pointer, by RFC 6901: empty, or each token after a `/`, in which

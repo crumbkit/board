@@ -8,7 +8,7 @@ use board_ops::{Board, Expect, Referrers};
 use super::{Given, Prefix};
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::values::{duration, expect, message, removing, unmatched};
+use crate::values::{expect, message, removing, unmatched};
 
 /// `rm`'s arguments.
 #[derive(Debug, clap::Args)]
@@ -38,7 +38,7 @@ pub(crate) struct Removal {
     #[arg(short = 'm', long, value_name = "TEXT", value_parser = message)]
     message: Option<String>,
     /// How long to wait for the board's lock, with a unit: 500ms, 30s, 2m or 1h.
-    #[arg(long, value_name = "DURATION", value_parser = duration, default_value = "5s")]
+    #[arg(long, value_name = "DURATION", value_parser = crumbkit::parse_duration, default_value = "5s")]
     wait: Duration,
 }
 

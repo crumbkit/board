@@ -563,9 +563,9 @@ fn a_refused_command_line_names_the_value_at_fault_and_its_corrected_twin_runs()
     let cases: [Refusal; 6] = [
         (
             &["put", "--batch", "--wait", "5"],
-            "invalid value '5' for '--wait <DURATION>': must be a whole number with a unit: 500ms, 30s, 2m or 1h",
+            "invalid value '5' for '--wait <DURATION>': must be a length of time: a number and a unit, such as 500ms, 30s, 5m, 1h 30m, 7d or 2w, with days and weeks of 24 hours each, and no months or years",
             None,
-            &["put", "--batch", "--wait", "5s"],
+            &["put", "--batch", "--wait", "1m 30s"],
         ),
         (
             &["ls", "--limt", "5"],

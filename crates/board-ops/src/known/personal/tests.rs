@@ -212,3 +212,43 @@ fn writing_through_a_symlinked_file_rewrites_its_target_and_keeps_the_link() {
     assert!(naming.write().unwrap());
     assert!(std::fs::symlink_metadata(&plain.file).unwrap().is_file());
 }
+
+/// A link that leads back to itself is refused, naming the link, and the
+/// link stays as it was; its twin, led to a file, is written through.
+#[test]
+fn a_symlinked_file_whose_links_loop_is_refused_and_left_alone() {
+    let place = place();
+    place.xdg.write(FILE, Item::Symlink("config.json"));
+    let missing = || Err(io::Error::from(ErrorKind::NotFound));
+    let naming = Naming::plan(&place.file, missing(), &place.root).unwrap();
+    let refusal = naming.write().unwrap_err();
+    assert_eq!(refusal.code.as_str(), "board::put::failed");
+    assert!(
+        refusal.message.contains(&place.file.display().to_string()),
+        "{}",
+        refusal.message
+    );
+    assert!(refusal.hint.is_some());
+    assert!(std::fs::symlink_metadata(&place.file).unwrap().is_symlink());
+    place
+        .xdg
+        .write(FILE, Item::Deleted)
+        .write(FILE, Item::Symlink("kept.json"));
+    let naming = Naming::plan(&place.file, missing(), &place.root).unwrap();
+    assert!(naming.write().unwrap());
+    assert!(place.xdg.workdir().join("board/kept.json").is_file());
+}
+
+/// A path below a regular file, which no link reaches, is refused naming
+/// the file it was asked to write.
+#[test]
+fn a_file_below_a_regular_file_is_refused_naming_it() {
+    let place = place();
+    place.xdg.write("board", Item::File("not a directory"));
+    let missing = Err(io::Error::from(ErrorKind::NotFound));
+    let naming = Naming::plan(&place.file, missing, &place.root).unwrap();
+    let refusal = naming.write().unwrap_err();
+    assert_eq!(refusal.code.as_str(), "board::put::failed");
+    let shown = place.file.display().to_string();
+    assert!(refusal.message.contains(&shown), "{}", refusal.message);
+}

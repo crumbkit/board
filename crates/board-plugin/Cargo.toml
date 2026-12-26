@@ -11,6 +11,8 @@ rust-version.workspace = true
 board-model.workspace = true
 board-validate.workspace = true
 regex.workspace = true
+# Reads each manifest and shipped schema no larger than the record bound.
+crumbkit-durable.workspace = true
 crumbkit-process = { workspace = true, features = ["forward"] }
 crumbkit.workspace = true
 crumbkit-usage.workspace = true
