@@ -49,8 +49,7 @@
   deletes a file a decision names fails and its log names both. The
   workflow installs pinned, checksummed releases of Board and gitleaks.
 - `plans ask` refuses a question that gives `--blocked_work` without
-  `--blocks`, and says to name the waiting change or task, so every question
-  that holds up work counts as blocking.
+  `--blocks`, and says to name the waiting change or task.
 
 ## 0.5.0 (2026-12-26)
 
