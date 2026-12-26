@@ -96,7 +96,7 @@ fn ask_files_a_question_from_its_flags_alone_at_the_boards_own_questions() {
     assert_eq!(
         question,
         json!({
-            "$type": "plans/question/v2",
+            "$type": "plans/question/v3",
             "question": "Ship it?",
             // A project named by its folder is stored as its file.
             "refs": ["/projects/a.md", "/notes/why.md"],

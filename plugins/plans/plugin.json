@@ -1,7 +1,7 @@
 {
   "$type": "board/plugin-manifest/v1",
   "name": "plans",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Records a session's decisions, each question for the owner, and the owner's answers. Use it when you choose between options a later session needs to know about, or when work waits on the owner.",
   "metadata": {
     "area": "planning"
@@ -12,6 +12,8 @@
     "plans/decision/v1",
     "plans/question/v2",
     "plans/answer/v2",
+    "plans/question/v3",
+    "plans/answer/v3",
     "plans/asked-elsewhere/v1"
   ],
   "capabilities": [
@@ -282,6 +284,14 @@
             "maxLength": 4096,
             "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$"
           },
+          "given_as": {
+            "description": "How the owner gave the answer: option when they picked one of the offered options, words when they wrote their own words. Leave it out when you do not know.",
+            "enum": [
+              "option",
+              "words"
+            ],
+            "type": "string"
+          },
           "option": {
             "description": "The id of the option the owner chose, or none when the owner's words choose no option; a question with an option whose id is none chooses that option.",
             "minLength": 1,
@@ -382,7 +392,7 @@
       },
       "_meta": {
         "writes": [
-          "plans/answer/v2"
+          "plans/answer/v3"
         ]
       }
     },
@@ -689,6 +699,11 @@
             "format": "board-path",
             "pattern": "^/"
           },
+          "role": {
+            "type": "string",
+            "description": "Your role, such as lead or orchestrator: lowercase words joined by -.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
           "session": {
             "type": "string",
             "description": "The asking session, by its local_ id; when left out with no --person, the session that BOARD_SESSION or Claude Code names.",
@@ -783,7 +798,8 @@
       ],
       "_meta": {
         "writes": [
-          "plans/question/v2"
+          "plans/question/v2",
+          "plans/question/v3"
         ]
       }
     },

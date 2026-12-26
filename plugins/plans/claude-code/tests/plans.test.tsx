@@ -343,13 +343,14 @@ test('a plans.waiting that comes back absent clears the failure that an earlier 
   expect((await band.find({ key: 'waiting' }))?.text).toBe('Waiting 14 · 11 blocking')
 })
 
-/** The plans.answer call the pane runs for `path`, after the board flag. */
+/** The plans.answer call the pane runs for `path`, after the board flag: an option pressed is given as `option`, and typed words, with option `none`, as `words`. */
 const answerCall = (path: string, option: string, words: string, session?: string) => [
   'call',
   'plans.answer',
   `--path=${path}`,
   `--option=${option}`,
   `--words=${words}`,
+  `--given_as=${option === 'none' ? 'words' : 'option'}`,
   ...(session === undefined ? [] : [`--session=${session}`]),
   '--written_by=plans/pane-answer',
 ]
@@ -513,9 +514,9 @@ test('/yesterday reads the day from 07:00 in one query, opens the report pane an
   expect((await ui.find({ type: 'Markdown' }))?.text).toContain('- Keep the types at v1. `/projects/board/decisions/d1`, review wanted')
 })
 
-test("a question's detail in the report is answered when an answer of either version names it, and its status otherwise", () => {
-  const answers = "IN ('plans/answer/v1', 'plans/answer/v2')"
-  const questions = "IN ('plans/question/v1', 'plans/question/v2')"
+test("a question's detail in the report is answered when an answer of any version names it, and its status otherwise", () => {
+  const answers = "IN ('plans/answer/v1', 'plans/answer/v2', 'plans/answer/v3')"
+  const questions = "IN ('plans/question/v1', 'plans/question/v2', 'plans/question/v3')"
   expect(REPORT_SQL).toContain(`CASE WHEN EXISTS (SELECT 1 FROM records a, records q WHERE q.logical = r.logical AND a.type ${answers} AND ${NAMES})`)
   expect(REPORT_SQL).toContain("THEN 'answered' ELSE json_extract(r.body, '$.status') END")
   expect(REPORT_SQL).toContain(`FROM w, records r WHERE r.type ${questions}`)

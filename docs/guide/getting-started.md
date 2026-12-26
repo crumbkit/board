@@ -171,7 +171,7 @@ board --personal projects show --path /projects/my-first-project.md
 - The project's plan goes in the body of its record.
 - To write it, type in Claude Code: "Write this plan in the body of
   /projects/my-first-project.md: ..."
-- A question waiting on a person is a `plans/question/v2` under `/questions/`.
+- A question waiting on a person is a `plans/question/v3` under `/questions/`.
 - `--refs` names what it concerns, such as the project.
 - `--person` names who asked, as a lowercase name or an email.
 

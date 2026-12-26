@@ -16,6 +16,7 @@ mod elsewhere;
 mod linting;
 mod markdown;
 mod racing;
+mod role;
 mod sweeping;
 mod syncing;
 
@@ -427,7 +428,8 @@ fn an_answer_written_through_a_mount_names_its_question_in_that_board() {
         (".board/types/plans/question/v1.schema.json", any.clone()),
         (".board/types/plans/answer/v1.schema.json", any.clone()),
         (".board/types/plans/question/v2.schema.json", any.clone()),
-        (".board/types/plans/answer/v2.schema.json", any),
+        (".board/types/plans/answer/v2.schema.json", any.clone()),
+        (".board/types/plans/answer/v3.schema.json", any),
         ("projects/m/questions/q.json", open(&json!({}))),
         ("projects/m/questions/waiting.json", open(&json!({}))),
     ];
@@ -478,8 +480,8 @@ fn board_lists_plans_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
     let shipped = shipped("plans");
     assert_eq!(
         shipped.len(),
-        6,
-        "question and answer at v1 and v2, decision, and asked-elsewhere"
+        8,
+        "question and answer at v1, v2 and v3, decision, and asked-elsewhere"
     );
     for (path, text) in shipped {
         assert_eq!(unstamped(&board.read(&path)), text, "{path}");

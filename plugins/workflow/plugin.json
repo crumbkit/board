@@ -137,6 +137,7 @@
     "workflow/workflow/v1",
     "changes/change/v3",
     "changes/approval/v1",
+    "changes/approval/v2",
     "changes/amendment/v1",
     "changes/attempt/v1",
     "changes/change/v1",
@@ -660,7 +661,7 @@
       ],
       "_meta": {
         "writes": [
-          "changes/approval/v1"
+          "changes/approval/v2"
         ]
       }
     },
@@ -758,7 +759,7 @@
       ],
       "_meta": {
         "writes": [
-          "changes/approval/v1"
+          "changes/approval/v2"
         ]
       }
     },
@@ -856,7 +857,7 @@
       ],
       "_meta": {
         "writes": [
-          "changes/approval/v1"
+          "changes/approval/v2"
         ]
       }
     },
@@ -955,7 +956,7 @@
       ],
       "_meta": {
         "writes": [
-          "changes/approval/v1"
+          "changes/approval/v2"
         ]
       }
     },

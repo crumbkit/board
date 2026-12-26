@@ -813,6 +813,13 @@
         "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$",
         "type": "string"
       },
+      "given_as": {
+        "enum": [
+          "option",
+          "words"
+        ],
+        "type": "string"
+      },
       "option": {
         "minLength": 1,
         "type": "string"
@@ -903,6 +910,10 @@
         },
         "minItems": 1,
         "type": "array"
+      },
+      "role": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
       },
       "session": {
         "pattern": "^local_[0-9a-f-]+$",

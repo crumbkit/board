@@ -86,7 +86,7 @@ each step, and when it `started`.
 
 ## Approvals
 
-An approval record is a `changes/approval/v1` at
+An approval record is a `changes/approval/v2`, or an older `changes/approval/v1`, at
 `/changes/<name>/approvals/<stamp>-<hex>`. Its `kind` is `approve`,
 `withdraw`, `release` or `reopen`; it holds `at`, `by`, and `why`, which
 every kind but `approve` needs. An `approve` also holds `plan`, the plan

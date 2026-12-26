@@ -5,7 +5,7 @@ in `plugins/plans/claude-code/` shows the owner and what it writes.
 `plugins/plans/README.md` says how to load it.
 
 Agent sessions file the questions they need the owner to answer as
-`plans/question/v2` records. The mod puts those questions in front of the
+`plans/question/v3` records. The mod puts those questions in front of the
 owner in any session, so no session has to relay them.
 
 ## Where it reads
@@ -56,7 +56,8 @@ When the call times out or ends without Board's failure report, the answer
 may have been written. The toast says so, nothing is sent, and the question
 stays listed until `plans.open` stops listing it.
 
-The answer carries `written_by: "plans/pane-answer"`. In the desktop app the
+The answer carries `written_by: "plans/pane-answer"`, and `given_as`
+`option` for a pressed option or `words` for typed words. In the desktop app the
 mod also passes `--session` with this session's id from
 `CLAUDE_CODE_HOST_SESSION_ID`, so the answer's `by` is
 `{"session": <local_ id>}`. Elsewhere no

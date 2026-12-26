@@ -8,8 +8,8 @@ descriptions hold the meaning of every field.
 
 | Type | Where it is written | What it holds |
 | --- | --- | --- |
-| `plans/question/v2` | `/questions/<id>` | a question, its options and who asked |
-| `plans/answer/v2` | `answers/<id>` beside the question's `questions/`, so `/answers/<id>` | the owner's answer |
+| `plans/question/v3` | `/questions/<id>` | a question, its options and who asked |
+| `plans/answer/v3` | `answers/<id>` beside the question's `questions/`, so `/answers/<id>` | the owner's answer |
 | `plans/decision/v1` | `/decisions/<id>.md` | what was decided, why and by whom |
 | `plans/asked-elsewhere/v1` | any path, such as `/plans/asked-elsewhere` | the mounts whose questions their own board's lead asks the owner elsewhere |
 
@@ -26,19 +26,23 @@ record or `/` for the whole board. Records stored elsewhere, such as under
   the same. `blocks` is the record that cannot proceed until the question is
   answered, and `blocked_work` says so in words. An option may carry
   `approves`, `clears` and `refs`, which say in typed fields what choosing
-  it approves, accepts and concerns.
+  it approves, accepts and concerns. `role` names the asker's role, such as
+  `lead`, which outlasts the asking session.
 - **Answers.** `choice` names an option's `id` and is left out when the
   owner's words choose none. `words` holds the owner's words verbatim.
   `written_by` names the plugin and hook, or the client and surface, that
-  the owner answered through, such as `plans/pane-answer`. `earlier` lists
-  the answers this one replaced, oldest first.
+  the owner answered through, such as `plans/pane-answer`. `given_as` is
+  `option` when the owner picked an offered option and `words` when they
+  wrote their own words. `earlier` lists the answers this one replaced,
+  oldest first.
 - **Decisions.** `decides` is the one record the decision decides, such as
   the plan revision it approves. `review` is `wanted` when the owner should
   look at it. `why` may be empty only in a stub that a hook wrote, which
   names itself in `written_by`. The lint `decisions-without-why` lists such
   stubs.
 
-`plans/question/v1` and `plans/answer/v1` are still read. A reference is read
+`plans/question/v1`, `plans/question/v2`, `plans/answer/v1` and
+`plans/answer/v2` are still read, and never rewritten to a newer version. A reference is read
 from the root of the board that holds it, so an answer in a mounted board
 names its question by the question's path in that board. An answer in this
 board may name a mounted question by its path here.
@@ -53,8 +57,8 @@ Every input is a flag, and JSON on stdin takes the same names.
 
 It files a question. `--refs` is repeated, and each must name a record or
 folder that exists; `/projects/garden` is stored as `/projects/garden.md` when
-that file is there. `--blocks`, `--blocked_work`, `--note` and
-`--context_path` fill the fields of their names. `--session`, `--person`,
+that file is there. `--blocks`, `--blocked_work`, `--note`,
+`--context_path` and `--role` fill the fields of their names. `--session`, `--person`,
 `--program` and `--agent` say who asks. Unless they name a session or a
 person, `by` also names the session the environment names: the `local_` id
 in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`, else `local_` and
@@ -164,7 +168,8 @@ approved changes. The stalled count does not follow `--context`.
 
 It records the owner's answer. `--option none` with `--words` chooses no
 option, unless the question offers an option whose id is `none`. `--words`
-is the chosen option's text when left out. The question is put back unchanged
+is the chosen option's text when left out. `--given_as option` or
+`--given_as words` says how the owner gave it. The question is put back unchanged
 in the same commit, so an edit made after the read refuses the answer.
 
 - **The same option and words again** write nothing and return `outcome`

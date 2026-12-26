@@ -29,7 +29,7 @@ what each records and offers.
   of the plugin declares no programs, so it compares the context as written.
   On a board with about 1,600 changes, following the context adds
   about 0.6 s to a call, and each different target about 0.05 s.
-- `approved` reads every `changes/approval/v1` in one query and returns
+- `approved` reads every `changes/approval/v1` and `v2` in one query each and returns
   before reading anything else when there are none, since `plans.waiting`
   calls it on every waiting line. It reads the reopen and stop records,
   whose times are in their names, and calls `plans.open` once, only when a

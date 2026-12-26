@@ -8,7 +8,7 @@ ok journeys 0.1.0 disabled offers tree, check, affected, run, judge, record, pin
 ok lead 0.1.0 disabled
 ok lint 0.1.0 disabled offers run, handoffs, root-files
 ok loops 0.1.0 disabled offers list, show, check, findings
-ok plans 0.2.0 disabled offers open, answer, withdraw, waiting, sweep, ask, decide, decisions-without-why
+ok plans 0.3.0 disabled offers open, answer, withdraw, waiting, sweep, ask, decide, decisions-without-why
 ok projects 0.2.0 disabled offers list, show, new, edit, check
 ok prompts 0.2.0 disabled offers get, list
 ok review 0.4.0 disabled offers run, post, covered, rounds

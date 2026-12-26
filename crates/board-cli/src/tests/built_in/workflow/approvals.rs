@@ -1,5 +1,5 @@
 //! Approvals through the binary: `workflow.approve`, `withdraw`, `release`
-//! and `reopen-approval` write `changes/approval/v1` records, and
+//! and `reopen-approval` write `changes/approval/v2` records, and
 //! `workflow.approved` derives each approved change's state from them on
 //! every read. The clock is real, so a record meant to be old is written by
 //! hand with a time in 2020, and one meant to be recent is written by a
@@ -322,6 +322,42 @@ fn a_withdraw_ends_the_approval_and_a_later_approval_starts_it_again() {
     assert_eq!(state(&board).unwrap().0, "moving");
 }
 
+/// A change whose approval is a v1 record, from before approvals had a
+/// second version, reads it and the v2 records written after it as one
+/// history: a v2 withdrawal ends the v1 approval, and a v2 reopen that
+/// reverses the withdrawal puts the v1 approval back in force.
+#[test]
+fn v1_and_v2_approval_records_of_one_change_read_as_one_history() {
+    let board = approving();
+    let blob = plan_blob(&board);
+    let first = "/changes/fix-the-sync/approvals/20261221T212500Z-0001";
+    board.write(
+        &format!("{}.json", &first[1..]),
+        &approval_at("2026-12-21T21:25:00Z", "review", &blob),
+    );
+    assert_eq!(state(&board).unwrap().0, "moving");
+    let withdrawn = path(&record_kind(
+        &board,
+        "withdraw",
+        first,
+        &["--person", "ana"],
+    ));
+    let record: Value =
+        serde_json::from_str(&board.read(&format!("{}.json", &withdrawn[1..]))).unwrap();
+    assert_eq!(record["$type"], "changes/approval/v2");
+    assert_eq!(state(&board), None);
+    record_kind(
+        &board,
+        "reopen-approval",
+        &withdrawn,
+        &["--reverses", &withdrawn, "--person", "ana"],
+    );
+    assert_eq!(state(&board).unwrap().0, "moving");
+    let checked = board.checked("/changes/fix-the-sync/approvals/");
+    assert_eq!(checked.len(), 3, "{checked:?}");
+    assert!(checked.values().all(Option::is_none), "{checked:?}");
+}
+
 #[test]
 fn records_at_one_time_are_flagged_simultaneous_until_a_later_record_settles_them() {
     let board = approving();
@@ -506,6 +542,35 @@ fn an_approve_takes_a_markdown_decision_by_its_md_path_or_without_md_and_a_json_
         assert_eq!(state(&board), Some(("moving".to_owned(), Value::Null)));
         board.call("workflow.next", &["--change", CHANGE]);
         assert_eq!(state(&board), Some(("reached".to_owned(), Value::Null)));
+    }
+}
+
+/// An answer of each version the plans plugin writes holds the owner's
+/// words, so each is a source an approval may name.
+#[test]
+fn an_answer_of_each_plans_version_is_a_source_an_approval_names() {
+    for version in ["v1", "v2", "v3"] {
+        let board = approving();
+        board
+            .write(
+                "questions/land.json",
+                &json!({"$type": "plans/question/v2", "question": "Land it?", "by": {"person": "ana"},
+                    "asked": OLD, "status": "open"})
+                .to_string(),
+            )
+            .write(
+                "answers/land.json",
+                &json!({"$type": format!("plans/answer/{version}"), "question": "/questions/land",
+                    "words": "Land it.", "by": {"person": "ana"}, "answered": OLD})
+                .to_string(),
+            );
+        let output = approve(&board, "build", "none", &["--source", "/answers/land"]);
+        let at = path(&output);
+        let record: Value =
+            serde_json::from_str(&board.read(&format!("{}.json", &at[1..]))).unwrap();
+        assert_eq!(record["source"], "/answers/land", "{version}");
+        // The approval's schema accepts an answer of this version as its source.
+        assert_eq!(board.checked(&at), codes(&[(&at, None)]), "{version}");
     }
 }
 
