@@ -173,7 +173,7 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 147] = [
 /// field's pointer in an input. Each entry must still be broken, so a fix
 /// removes its entry.
 #[rustfmt::skip]
-pub(super) const INPUTS: [(&str, &str, Kind, &str); 61] = [
+pub(super) const INPUTS: [(&str, &str, Kind, &str); 62] = [
     ("artifacts.import", "/listing/artifacts/-/updatedAt", Local, "a time as the Artifact tool's listing gives it, which need not end in Z"),
     ("artifacts.import", "/listing/artifacts/-/url", Local, "a claude.ai artifact link, narrower than the shared Url shape"),
     ("artifacts.list", "/account", Local, "a filter that matches the account an artifact record holds, as any text"),
@@ -192,6 +192,7 @@ pub(super) const INPUTS: [(&str, &str, Kind, &str); 61] = [
     ("journeys.pin", "/platform", Local, "an operating system and architecture, a browser build and a viewport, which only journeys compare screenshots by"),
     ("journeys.record", "/run", Local, "a run id made of a time and four hex digits from the clock, as journeys.record names runs"),
     ("journeys.record", "/version/-", Local, "a tool or checkout and its version as name=value, which only journeys.record splits"),
+    ("journeys.run", "/secret/-", Local, "a secret value for a journey's {name} as name=value, which only journeys.run binds and replaces in its output"),
     ("journeys.run", "/var/-", Local, "a value for a journey's {name} as name=value, which only journeys.run binds"),
     ("journeys.tree", "/entries/-", Local, "a command path or a web route, which only the journeys tree compares with each journey's entry"),
     ("lint.handoffs", "/glob", UntilAdopted, "LogicalGlob"),
