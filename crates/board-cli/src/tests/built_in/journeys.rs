@@ -93,6 +93,7 @@ fn enabling_the_plugin_writes_its_schemas_and_journeys_check_against_them() {
     assert_eq!(
         paths,
         [
+            ".board/types/journeys/evidence/v1.schema.json",
             ".board/types/journeys/journey/v1.schema.json",
             ".board/types/journeys/pin/v1.schema.json",
             ".board/types/journeys/steps/v1.schema.json"
