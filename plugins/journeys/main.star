@@ -260,8 +260,7 @@ def _evidence(state, base, folder):
         if snapshot != None:
             copy["snapshot"] = snapshot
         steps.append(copy)
-    written = {"$type": "journeys/evidence/v1"}
-    written.update(state)
+    written = dict({"$type": "journeys/evidence/v1"}, **state)
     written["steps"] = steps
     lines.append({"path": base + "/steps", "record": written})
     return lines
