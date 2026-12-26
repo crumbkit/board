@@ -288,13 +288,22 @@ fn a_fingerprint_on_this_mac_lets_its_finding_push_and_gitleaks_config_from_the_
 }
 
 #[test]
-fn a_gitleaks_file_in_the_board_or_its_working_tree_stops_the_push_naming_it() {
-    for (name, committed) in [
-        (".gitleaks.toml", true),
-        (".gitleaksignore", true),
-        (".gitleaks.toml", false),
-        (".gitleaksignore", false),
-    ] {
+fn a_gitleaks_file_committed_in_the_board_stops_the_push_naming_it() {
+    assert_gitleaks_file_stops_the_push(true);
+}
+
+#[test]
+fn a_gitleaks_file_left_uncommitted_in_the_working_tree_stops_the_push_naming_it() {
+    assert_gitleaks_file_stops_the_push(false);
+}
+
+/// Each gitleaks file, committed in the board or, when `committed` is false,
+/// left uncommitted in its working tree, stops the push and is named in the
+/// refusal. The committed and the uncommitted cases each have a test of their
+/// own, so that each stays well below the 45 seconds the slow lane allows a
+/// test.
+fn assert_gitleaks_file_stops_the_push(committed: bool) {
+    for name in [".gitleaks.toml", ".gitleaksignore"] {
         let (mac, shared) = team();
         let before = shared.remote_head();
         if committed {
