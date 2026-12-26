@@ -11,7 +11,7 @@ use super::*;
 
 const Q: &str = "/questions/q";
 const A: &str = "/answers/q";
-/// Git configuration that runs only the repository's own hooks.
+/// Git configuration that runs no hook from outside the repository.
 const OWN_HOOKS: Item<'static> = Item::Appended("[core]\n\thooksPath = .git/hooks\n");
 
 const CHOOSE_A: [&str; 4] = ["--path", Q, "--option", "a"];
@@ -25,9 +25,11 @@ const REPEAT: [&str; 6] = [
     "local_bb",
 ];
 
-/// A board that holds `records`, and two clones that sync through it. Each
-/// runs only the hooks in its own `.git/hooks`, which is empty, so a hook in
-/// the git configuration of the person running the tests never runs.
+/// A board that holds `records`, and two clones that sync through it. None
+/// of the three runs a hook from the git configuration of the person running
+/// the tests, as `bin/test` also ensures: each clone runs only the hooks in
+/// its own `.git/hooks`, which holds only inactive samples, and the remote
+/// finds none.
 fn clones(records: &[(&str, Value)]) -> (Rc<Fixture>, [Fixture; 2]) {
     let remote = holding(records);
     remote
