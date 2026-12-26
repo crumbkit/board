@@ -408,6 +408,29 @@ fn ask_refuses_an_option_that_is_not_an_id_and_text_or_repeats_an_id_and_files_i
     assert_eq!(filed["outcome"], "filed");
 }
 
+/// The waiting line counts a question as blocking only through `blocks`, so
+/// one that says in `blocked_work` what waits on it must name that work.
+#[test]
+fn ask_refuses_blocked_work_without_blocks_and_files_an_empty_blocked_work_alone() {
+    let board = asked_board();
+    let flags = [
+        &["--question", "Ship it?", "--refs", "/projects/a"][..],
+        &SESSION,
+        &["--blocked_work", "The release."],
+    ]
+    .concat();
+    let refused = board.refusal("plans.ask", &flags);
+    assert_eq!(refused["code"], "plans::ask::no_blocks", "{refused}");
+    assert!(
+        refused["recovery"].to_string().contains("--blocks"),
+        "{refused}"
+    );
+    assert!(!board.board.workdir().join("questions").exists());
+    let flags = [&SESSION[..], &["--blocked_work", ""]].concat();
+    let filed = ask(&board, "Ship it?", "/projects/a", &flags);
+    assert_eq!(filed["outcome"], "filed", "{filed}");
+}
+
 /// JSON on stdin takes the same names as the flags, and the form `ask`
 /// took before, a `project` beside a question object, is refused.
 #[test]

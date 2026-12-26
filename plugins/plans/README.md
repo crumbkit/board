@@ -263,6 +263,7 @@ the first copy, although nobody answered it.
 | --- | --- |
 | `plans::ask::bad_option` | an option is not `<id>=<text>`, or repeats an id |
 | `plans::ask::no_author` | no flag and no environment variable names who asks |
+| `plans::ask::no_blocks` | `--blocked_work` says what waits on the question but no `--blocks` names that change or task, so the waiting line would not count it as blocking |
 | `plans::decide::no_author` | no flag names a session, a person or an agent, and no environment variable names a session |
 | `plans::decide::other_board` | the first ref is in another board, mounted here, that enables this plugin; record the decision there, or give a record of this board or `/` first |
 | `plans::answer::unknown_option` | the question does not offer the option |
