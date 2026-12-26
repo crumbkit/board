@@ -171,7 +171,7 @@ def _read(prose, changes = "reads"):
         if raw.startswith("- "):
             kind, sep, rest = stripped[2:].partition(": ")
             if sep and kind in KINDS:
-                step["lines"].append({"kind": kind, "text": rest.strip()})
+                step["lines"].append({"kind": kind, "text": rest.strip(), "after": len(step["commands"])})
         elif raw.startswith("  ") and stripped and step["lines"] and not stripped.startswith("- "):
             step["lines"][-1]["text"] += " " + stripped
     return journey
@@ -223,7 +223,7 @@ def _expand(journey, path, rest, resolve):
         title = sub(used["title"])
         step = _step(_unique(journey, slug(title)), title, path, occurrence)
         step["commands"] = [{"text": sub(c["text"]), "status": c["status"], "output": [sub(o) for o in c["output"]]} for c in used["commands"]]
-        step["lines"] = [{"kind": l["kind"], "text": sub(l["text"])} for l in used["lines"]]
+        step["lines"] = [{"kind": l["kind"], "text": sub(l["text"]), "after": l["after"]} for l in used["lines"]]
         journey["steps"].append(step)
 
 def json_line(text):

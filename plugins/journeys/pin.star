@@ -322,16 +322,17 @@ def pin_checks(result, pinned, folder):
             check["look"] = "same"
         else:
             ratio = ratio_of(folder, name)
-            check["ratio"] = ratio
             if ratio == None:
                 check["look"] = "not measured"
                 check["note"] = UNMEASURED % (name, name)
             elif ratio > shot["threshold"]:
+                check["ratio"] = ratio
                 check["look"] = "different"
                 check["file"] = name + ".png"
                 if file_exists("%s/%s.diff.png" % (folder, name)):
                     check["diff"] = name + ".diff.png"
             else:
+                check["ratio"] = ratio
                 check["look"] = "within threshold"
         result["checks"].append(check)
 

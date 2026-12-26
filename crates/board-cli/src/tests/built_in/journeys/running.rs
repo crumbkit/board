@@ -52,6 +52,72 @@ fn commands_in_one_step_share_a_shell_and_a_pipeline_fails_when_any_part_fails()
     assert_eq!(summary["steps"][0]["failed"], json!(["1: ? 0"]));
 }
 
+#[test]
+fn each_json_line_checks_the_command_it_follows() {
+    let journeys = Journeys::new();
+    let two = format!(
+        "### 1. Two\n\n{FENCE}console\n$ printf '{{\"a\":1}}'\n{FENCE}\n\n- json: /a = 1\n\n{FENCE}console\n$ printf '{{\"b\":2}}'\n{FENCE}\n\n- json: /b = 2\n"
+    );
+    let path = journeys.journey("j", "reads", &two);
+    let summary = journeys.run(&path, &journeys.out("j"), &[]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+}
+
+#[test]
+fn a_keep_line_fills_the_next_command_of_its_own_step() {
+    let journeys = Journeys::new();
+    let kept = format!(
+        "### 1. Keep\n\n{FENCE}console\n$ printf '{{\"n\":\"ana\"}}'\n{FENCE}\n\n- keep: name = /n\n\n{FENCE}console\n$ echo hi {{name}}\nhi ana\n{FENCE}\n"
+    );
+    let path = journeys.journey("j", "reads", &kept);
+    let out = journeys.out("j");
+    let summary = journeys.run(&path, &out, &[]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    let written = steps_file(&out);
+    assert_eq!(written["steps"][0]["commands"][1]["command"], "echo hi ana");
+    assert_eq!(written["vars"]["name"], "ana");
+}
+
+#[test]
+fn a_failed_keep_line_fails_its_step_and_the_command_that_needs_its_value_does_not_run() {
+    let journeys = Journeys::new();
+    let kept = format!(
+        "### 1. Keep\n\n{FENCE}console\n$ printf '{{\"n\":\"ana\"}}'\n{FENCE}\n\n- keep: name = /missing\n\n{FENCE}console\n$ echo hi {{name}}\n{FENCE}\n\n- keep: dir = stdout\n\n### 2. Use\n\n{FENCE}console\n$ echo {{dir}}\n{FENCE}\n"
+    );
+    let path = journeys.journey("j", "reads", &kept);
+    let out = journeys.out("j");
+    let summary = journeys.run(&path, &out, &[]);
+    assert_eq!(summary["steps"][0]["verdict"], "fail", "{summary}");
+    assert_eq!(
+        summary["steps"][0]["failed"],
+        json!([
+            "2: unbound {name}",
+            "keep: name = /missing",
+            "keep: dir = stdout"
+        ])
+    );
+    assert_eq!(summary["steps"][1]["verdict"], "blocked", "{summary}");
+    assert_eq!(
+        steps_file(&out)["steps"][0]["commands"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_shot_name_a_keep_line_rebinds_to_a_path_fails_its_check() {
+    let journeys = Journeys::new();
+    let shot = format!(
+        "### 1. Shot\n\n{FENCE}console\n$ printf '../x'\n{FENCE}\n\n- shot: {{name}}\n- keep: name = stdout\n"
+    );
+    let path = journeys.journey("j", "reads", &shot);
+    let summary = journeys.run(&path, &journeys.out("j"), &["--var", "name=ok"]);
+    assert_eq!(summary["steps"][0]["verdict"], "fail", "{summary}");
+    assert_eq!(summary["steps"][0]["failed"], json!(["shot: ../x"]));
+}
+
 fn fail_then_pass() -> String {
     format!(
         "{}{}",
@@ -277,6 +343,7 @@ fn record_gives_the_evidence_and_the_run_as_batch_lines_and_board_takes_them() {
     );
     assert_eq!(lines[0]["text"], "ok\n");
     let evidence = &lines[1]["record"];
+    assert_eq!(evidence["$type"], "journeys/evidence/v1");
     assert_eq!(
         evidence["steps"][0]["commands"][0]["stdout"],
         "/suites/journeys-app/evidence/20261221T1000Z-abcd/pass-one/s/1.stdout"
@@ -371,6 +438,11 @@ fn puts_cleanly(journeys: &Journeys, lines: &[Value]) {
     let batch: String = lines.iter().map(|line| line.to_string() + "\n").collect();
     let put = journeys.board.run_with(&["put", "--batch"], &batch);
     assert_eq!(put.code, 0, "{}", text(&put.stderr));
+    assert!(
+        !text(&put.stderr).contains("warning"),
+        "{}",
+        text(&put.stderr)
+    );
     assert_eq!(
         journeys.board.checked("/suites/"),
         codes(&[

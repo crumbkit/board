@@ -1,0 +1,352 @@
+{
+  "$defs": {
+    "Check": {
+      "additionalProperties": false,
+      "description": "One check of a step: a console status or output, a journey line, or a pin.",
+      "properties": {
+        "diff": {
+          "description": "The picture of the pixels that differ from the pinned screenshot, a file in the run folder.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "file": {
+          "description": "The screenshot the check found, a file in the run folder.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "got": {
+          "description": "What the check read: an exit status, the values a pointer named, or the reason it read nothing."
+        },
+        "judge": {
+          "description": "Whether an agent judges the line with `journeys.judge`.",
+          "type": "boolean"
+        },
+        "line": {
+          "description": "The line the check is for, with each `{name}` filled.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "look": {
+          "description": "How the screenshot compares with the pinned one.",
+          "enum": [
+            "same",
+            "within threshold",
+            "different",
+            "not measured"
+          ],
+          "type": "string"
+        },
+        "missing": {
+          "description": "The file or record the check needed and did not find.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "note": {
+          "description": "Why the screenshot was not measured.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "ok": {
+          "description": "Whether the check passed; null while it waits for a file or a judge.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "pinned": {
+          "description": "The pinned screenshot the check compared with.",
+          "format": "board-ref",
+          "type": "string"
+        },
+        "ratio": {
+          "description": "The share of pixels that differ from the pinned screenshot.",
+          "type": "number"
+        },
+        "why": {
+          "description": "The evidence the judge gave.",
+          "type": "string",
+          "x-board-prose": true
+        }
+      },
+      "required": [
+        "line",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "Command": {
+      "additionalProperties": false,
+      "description": "One command of a step as it ran.",
+      "properties": {
+        "command": {
+          "description": "The command, with each `{name}` filled and each secret value replaced by its `{name}`.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "ms": {
+          "description": "How long the command ran, in milliseconds; null when it was not measured.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "The command's exit status; null when it did not finish.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stderr": {
+          "description": "The record that holds the command's stderr; null when it printed nothing there.",
+          "format": "board-ref",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stdout": {
+          "description": "The record that holds the command's stdout; null when it printed nothing there.",
+          "format": "board-ref",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "truncated": {
+          "description": "Whether stdout or stderr was cut at 64 KiB.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command",
+        "status",
+        "stdout",
+        "stderr",
+        "truncated",
+        "ms"
+      ],
+      "type": "object"
+    },
+    "Pinned": {
+      "additionalProperties": false,
+      "description": "A reference to a record pinned to the git blob it was read at, such as\nthe brief a review read.",
+      "properties": {
+        "blob": {
+          "description": "The git blob id of the record as it was read.",
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        },
+        "record": {
+          "description": "The record.",
+          "format": "board-ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record",
+        "blob"
+      ],
+      "type": "object"
+    },
+    "Snapshot": {
+      "additionalProperties": false,
+      "description": "Where the step's accessibility snapshot is kept.",
+      "properties": {
+        "against": {
+          "description": "The step whose snapshot the diff or the sameness is measured from; null for the first.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-board-prose": true
+        },
+        "file": {
+          "description": "The record that holds the whole snapshot or its diff; null when it is the same as the one before.",
+          "format": "board-ref",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "`full` for the whole snapshot, `diff` for a diff from the step before, `same` when nothing changed.",
+          "enum": [
+            "full",
+            "diff",
+            "same"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "file",
+        "against"
+      ],
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "description": "One step of the run: Before, a step of Steps, or After.",
+      "properties": {
+        "cause": {
+          "description": "Whose fault a failure is, as the agent judged it.",
+          "enum": [
+            "product",
+            "journey",
+            "environment"
+          ],
+          "type": "string"
+        },
+        "checks": {
+          "description": "The step's checks, console checks first, then one for each line in order.",
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "type": "array"
+        },
+        "commands": {
+          "description": "The step's commands as they ran.",
+          "items": {
+            "$ref": "#/$defs/Command"
+          },
+          "type": "array"
+        },
+        "from": {
+          "description": "The steps record the step came from through a `use:` line.",
+          "format": "board-ref",
+          "type": "string"
+        },
+        "id": {
+          "description": "The step's id: `before`, `after`, or its heading made a slug.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "looks": {
+          "description": "`different` or `not measured` when a screenshot is, compared with its pin; null otherwise.",
+          "enum": [
+            "different",
+            "not measured",
+            null
+          ]
+        },
+        "ms": {
+          "description": "How long the step's commands ran, in milliseconds, or null when it was not measured."
+        },
+        "reason": {
+          "description": "Why the step was blocked or skipped.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "snapshot": {
+          "$ref": "#/$defs/Snapshot",
+          "description": "Where the step's accessibility snapshot is kept."
+        },
+        "verdict": {
+          "description": "The step's verdict.",
+          "enum": [
+            "pass",
+            "fail",
+            "blocked",
+            "unjudged",
+            "skipped"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "verdict",
+        "checks"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`journeys/evidence/v1`: the steps record `journeys.record` writes for one journey run, at `<suite>/evidence/<run>/<journey>/steps`. It holds the run's steps.json with each command's stdout and stderr moved to records of their own, and each step's accessibility snapshot named.",
+  "properties": {
+    "$type": {
+      "const": "journeys/evidence/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "changes": {
+      "description": "The most the journey changes, as its frontmatter says.",
+      "enum": [
+        "reads",
+        "writes",
+        "destroys"
+      ],
+      "type": "string"
+    },
+    "finished": {
+      "description": "When the run's last part finished.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "journey": {
+      "description": "The journey that ran.",
+      "format": "board-ref",
+      "type": "string"
+    },
+    "journey_blob": {
+      "description": "The git blob id of the journey as it ran.",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "type": "string"
+    },
+    "pin": {
+      "description": "The pin the run compared web steps with.",
+      "format": "board-ref",
+      "type": "string"
+    },
+    "started": {
+      "description": "When the run's first part started.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "steps": {
+      "description": "Each step that ran, in the journey's order.",
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "type": "array"
+    },
+    "uses": {
+      "description": "Each steps record the journey uses, with the blob it was read at.",
+      "items": {
+        "$ref": "#/$defs/Pinned"
+      },
+      "type": "array"
+    },
+    "vars": {
+      "additionalProperties": {
+        "description": "A value.",
+        "type": "string",
+        "x-board-prose": true
+      },
+      "description": "The values of each `--var` and `keep:` line, by name. A secret given with `--secret` is never here.",
+      "type": "object"
+    },
+    "verdict": {
+      "description": "The run's verdict: fail when a step failed, else blocked, else unjudged, else pass.",
+      "enum": [
+        "pass",
+        "fail",
+        "blocked",
+        "unjudged",
+        "skipped"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "journey",
+    "steps",
+    "verdict"
+  ],
+  "type": "object"
+}

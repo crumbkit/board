@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 147] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 149] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -60,6 +60,8 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 147] = [
     ("github/pull/v1", "/owner", Local, "a GitHub repository owner is the github plugin's own identifier"),
     ("github/pull/v1", "/repo", Local, "a GitHub repository name is the github plugin's own identifier"),
     ("github/pull/v1", "/url", UntilAdopted, "Url, when that shape lands"),
+    ("journeys/evidence/v1", "/steps/-/checks/-/got", Local, "any JSON value a check read, such as an exit status or the values a pointer named in a command's output"),
+    ("journeys/evidence/v1", "/steps/-/ms", Local, "a step's duration in milliseconds, null when it was not measured and absent when the step ran no command"),
     ("journeys/journey/v1", "/covers/commands/-", Local, "a command path of a command-line tool, as its command list prints it, which only journeys match"),
     ("journeys/journey/v1", "/covers/endpoints/-", Local, "an HTTP method and an OpenAPI path template, which only journeys match"),
     ("journeys/journey/v1", "/entry", Local, "a command path or a web route where a journey starts, which only the journeys tree groups by"),
