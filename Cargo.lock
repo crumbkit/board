@@ -312,6 +312,7 @@ name = "board-plugins"
 version = "0.0.0"
 dependencies = [
  "board-ops",
+ "board-validate",
  "serde_json",
  "tempfile",
  "toml",

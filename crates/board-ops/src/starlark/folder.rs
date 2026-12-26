@@ -5,6 +5,7 @@
 
 use board_model::{CapabilityName, RecordType, parse_json};
 use board_plugin::Manifest;
+use board_validate::Schema;
 use serde_json::{Map, Value};
 
 use super::load::Shipped;
@@ -26,7 +27,7 @@ impl Plugin for Folder {
     /// every test of the built-in plugins finds.
     fn manifest(&self) -> Manifest {
         let value = parse_json(self.manifest.as_bytes()).expect("the build script read it");
-        Manifest::built_in(value).expect("board-plugins' tests read every shipped manifest")
+        Manifest::built_in(value, Schema::later).expect("board-plugins' tests read every manifest")
     }
 
     /// Each schema the build script read as strict JSON.

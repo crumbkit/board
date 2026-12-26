@@ -551,14 +551,17 @@ impl Plugin for Tally {
                 "annotations": {"readOnlyHint": false},
             })
         };
-        Manifest::built_in(json!({
-            "$type": "board/plugin-manifest/v1",
-            "name": "tally",
-            "version": "0.1.0",
-            "description": "Tallies the board.",
-            "types": ["tally/count/v1"],
-            "capabilities": [capability("findings"), capability("show")],
-        }))
+        Manifest::built_in(
+            json!({
+                "$type": "board/plugin-manifest/v1",
+                "name": "tally",
+                "version": "0.1.0",
+                "description": "Tallies the board.",
+                "types": ["tally/count/v1"],
+                "capabilities": [capability("findings"), capability("show")],
+            }),
+            board_validate::Schema::compile,
+        )
         .unwrap()
     }
 

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -480,7 +480,7 @@ impl Manifest {
 
     /// Reads a parsed manifest by its content alone, wherever it is stored.
     pub fn from_value(value: Value) -> Result<Self, ManifestError> {
-        let manifest = Self::built_in(value)?;
+        let manifest = Self::built_in(value, Schema::compile)?;
         if manifest.run.is_empty() {
             return Err(ManifestError::EmptyRun);
         }
@@ -494,8 +494,9 @@ impl Manifest {
     }
 
     /// Reads the manifest of a plugin built into Board, which runs no
-    /// program, so its `run` may be empty or left out.
-    pub fn built_in(value: Value) -> Result<Self, ManifestError> {
+    /// program, so its `run` may be empty or left out. Each capability's
+    /// schemas are compiled with `compile`.
+    pub fn built_in(value: Value, compile: Compile) -> Result<Self, ManifestError> {
         let raw =
             RawManifest::deserialize(value).map_err(|source| ManifestError::Shape { source })?;
         if raw.tag != MANIFEST_TYPE {
@@ -531,14 +532,14 @@ impl Manifest {
                     name: capability.name,
                 });
             }
-            let compile = |document: Value, side| {
+            let checked = |document: Value, side| {
                 if document.get("type").and_then(Value::as_str) != Some("object") {
                     return Err(ManifestError::NotObject {
                         capability: capability.name.clone(),
                         side,
                     });
                 }
-                Schema::compile(document).map_err(|source| ManifestError::Schema {
+                compile(document).map_err(|source| ManifestError::Schema {
                     capability: capability.name.clone(),
                     side,
                     source,
@@ -547,8 +548,8 @@ impl Manifest {
             let writes = writes_of(&capability.name, &capability.meta, &raw.types)?;
             capabilities.push(Capability {
                 writes,
-                input: compile(capability.input_schema, Side::Input)?,
-                output: compile(capability.output_schema, Side::Output)?,
+                input: checked(capability.input_schema, Side::Input)?,
+                output: checked(capability.output_schema, Side::Output)?,
                 name: capability.name,
                 title: capability.title,
                 description: capability.description,
@@ -600,6 +601,10 @@ impl Manifest {
         });
     }
 }
+
+/// How a manifest's schemas are compiled: [`Schema::compile`], or
+/// [`Schema::later`] for a plugin built into Board, whose schemas its tests compile.
+pub(crate) type Compile = fn(Value) -> Result<Schema, SchemaError>;
 
 /// Which of a capability's schemas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -733,10 +738,10 @@ pub enum ManifestError {
         side: Side,
         source: SchemaError,
     },
-    #[error("the schema the plugin ships for {record_type}{} is missing or cannot be read", at(path.as_deref()))]
+    #[error("the schema the plugin ships for {record_type} at {} is missing or cannot be read", path.display())]
     ShippedMissing {
         record_type: RecordType,
-        path: Option<PathBuf>,
+        path: PathBuf,
     },
     #[error("the schema the plugin ships for {record_type} at {} is not strict JSON: {source}", path.display())]
     ShippedJson {
@@ -744,17 +749,12 @@ pub enum ManifestError {
         path: PathBuf,
         source: JsonError,
     },
-    #[error("the schema the plugin ships for {record_type}{} does not compile: {source}", at(path.as_deref()))]
+    #[error("the schema the plugin ships for {record_type} at {} does not compile: {source}", path.display())]
     ShippedSchema {
         record_type: RecordType,
-        path: Option<PathBuf>,
+        path: PathBuf,
         source: SchemaError,
     },
-}
-
-/// ` at <path>`, or nothing for a schema built into Board.
-fn at(path: Option<&Path>) -> String {
-    path.map_or_else(String::new, |path| format!(" at {}", path.display()))
 }
 
 impl ManifestError {

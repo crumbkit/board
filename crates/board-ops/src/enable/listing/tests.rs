@@ -5,14 +5,17 @@ use super::listing;
 
 /// The built-in plugin `rules`, formerly `controls` and `checks`.
 fn rules() -> Manifest {
-    Manifest::built_in(serde_json::json!({
-        "$type": "board/plugin-manifest/v1",
-        "name": "rules",
-        "version": "0.1.0",
-        "description": "d",
-        "former_names": ["controls", "checks"],
-        "capabilities": [],
-    }))
+    Manifest::built_in(
+        serde_json::json!({
+            "$type": "board/plugin-manifest/v1",
+            "name": "rules",
+            "version": "0.1.0",
+            "description": "d",
+            "former_names": ["controls", "checks"],
+            "capabilities": [],
+        }),
+        board_validate::Schema::compile,
+    )
     .unwrap()
 }
 

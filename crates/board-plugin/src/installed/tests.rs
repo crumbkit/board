@@ -135,19 +135,22 @@ fn a_type_whose_shipped_schema_is_missing_or_unusable_is_a_bad_manifest_naming_t
     );
 }
 
+/// Board's tests compile every schema a built-in plugin ships
+/// (`tests/built_in.rs` of board-plugins), so Board reads them unchecked:
+/// each declared type's schema, in the manifest's order, and nothing else.
 #[test]
-fn a_built_in_plugin_must_ship_a_compiling_schema_for_each_declared_type() {
+fn a_built_in_plugin_offers_the_schema_it_ships_for_each_declared_type_unchecked() {
     let manifest = || {
         let mut value: Value = serde_json::from_str(TASKS).unwrap();
-        value["types"] = serde_json::json!(["tasks/task/v1"]);
-        Manifest::built_in(value).unwrap()
+        value["types"] = serde_json::json!(["tasks/task/v1", "tasks/note/v1"]);
+        Manifest::built_in(value, Schema::compile).unwrap()
     };
-    let shipped = |schema: Value| vec![("tasks/task/v1".parse().unwrap(), schema)];
-    let admitted = built_in(
-        3,
-        manifest(),
-        &shipped(serde_json::json!({"type": "object"})),
-    );
+    let typed = |name: &str, schema: Value| (name.parse().unwrap(), schema);
+    let note = typed("tasks/note/v1", serde_json::json!({"type": 5}));
+    let task = typed("tasks/task/v1", serde_json::json!({"type": "object"}));
+    let other = typed("tasks/other/v1", serde_json::json!({}));
+    let shipped = [note.clone(), other, task.clone()];
+    let admitted = built_in(3, manifest(), &shipped);
     assert_eq!(admitted.name, "tasks");
     assert_eq!(
         admitted.origin,
@@ -156,26 +159,9 @@ fn a_built_in_plugin_must_ship_a_compiling_schema_for_each_declared_type() {
             shadows: None
         }
     );
-    assert_eq!(
-        admitted.schemas,
-        shipped(serde_json::json!({"type": "object"}))
-    );
-    let missing = built_in(3, manifest(), &[]);
-    assert_eq!(missing.name, "tasks");
-    let refused = missing.manifest.unwrap_err();
-    assert_eq!(refused.code(), Code::PluginBadManifest);
-    assert_eq!(
-        refused.to_string(),
-        "the schema the plugin ships for tasks/task/v1 is missing or cannot be read"
-    );
-    let broken = built_in(3, manifest(), &shipped(serde_json::json!({"type": 5})));
-    assert_eq!(broken.schemas, Vec::new());
-    let refused = broken.manifest.unwrap_err();
-    assert_eq!(refused.code(), Code::PluginBadManifest);
-    assert!(
-        refused
-            .to_string()
-            .starts_with("the schema the plugin ships for tasks/task/v1 does not compile: "),
-        "{refused}"
-    );
+    assert!(admitted.manifest.is_ok());
+    assert_eq!(admitted.schemas, [task.clone(), note]);
+    let missing = built_in(3, manifest(), std::slice::from_ref(&task));
+    assert!(missing.manifest.is_ok());
+    assert_eq!(missing.schemas, [task]);
 }

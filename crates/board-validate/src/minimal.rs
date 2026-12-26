@@ -85,7 +85,7 @@ impl Schema {
     /// placeholder, or is an `anyOf` or `oneOf` with a branch that fails
     /// only so.
     pub(crate) fn fails_only_on_placeholders(&self, value: &Value) -> bool {
-        self.validator
+        self.validator()
             .iter_errors(value)
             .all(|error| on_placeholder(&error))
     }

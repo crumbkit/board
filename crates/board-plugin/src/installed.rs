@@ -51,25 +51,20 @@ impl Origin {
 }
 
 /// The plugin built into Board at `index`, with `manifest` and the schema
-/// it ships for each type.
+/// it ships for each type, in the manifest's order. Board's tests check
+/// that each type has one and that each compiles, so Board does not.
 pub fn built_in(index: usize, manifest: Manifest, schemas: &[(RecordType, Value)]) -> Installed {
-    let name = manifest.name.to_string();
-    let (manifest, schemas) = shipped(manifest, |record_type| {
-        let (_, schema) = (schemas.iter())
-            .find(|(shipped, _)| shipped == record_type)
-            .ok_or_else(|| ManifestError::ShippedMissing {
-                record_type: record_type.clone(),
-                path: None,
-            })?;
-        Ok((schema.clone(), None))
-    });
+    let schemas = (manifest.types.iter())
+        .filter_map(|record_type| schemas.iter().find(|(shipped, _)| shipped == record_type))
+        .cloned()
+        .collect();
     Installed {
-        name,
+        name: manifest.name.to_string(),
         origin: Origin::BuiltIn {
             index,
             shadows: None,
         },
-        manifest,
+        manifest: Ok(manifest),
         schemas,
     }
 }
@@ -96,19 +91,7 @@ pub fn installed(plugins: &Path) -> Result<Vec<Installed>, DiscoveryError> {
             .ok_or(ManifestError::Missing)
             .and_then(|bytes| Manifest::parse(&name, &bytes));
         let (manifest, schemas) = match parsed {
-            Ok(manifest) => shipped(manifest, |record_type| {
-                let path = directory.join(shipped_schema_path(record_type));
-                let bytes = read_bounded(&path).ok_or_else(|| ManifestError::ShippedMissing {
-                    record_type: record_type.clone(),
-                    path: Some(path.clone()),
-                })?;
-                let schema = parse_json(&bytes).map_err(|source| ManifestError::ShippedJson {
-                    record_type: record_type.clone(),
-                    path: path.clone(),
-                    source,
-                })?;
-                Ok((schema, Some(path)))
-            }),
+            Ok(manifest) => shipped(manifest, &directory),
             Err(error) => (Err(error), Vec::new()),
         };
         found.push(Installed {
@@ -128,16 +111,25 @@ pub fn shipped_schema_path(record_type: &RecordType) -> String {
     format!("types/{}.schema.json", record_type.as_str())
 }
 
-/// `manifest`, and the schema `load` finds for each of its types, with the
-/// schema's file if it has one, each compiled; the manifest is refused when
-/// one is missing or does not compile.
+/// `manifest`, and the schema it ships in `directory` for each of its
+/// types, each compiled; the manifest is refused when one is missing, is not
+/// strict JSON or does not compile.
 fn shipped(
     manifest: Manifest,
-    load: impl Fn(&RecordType) -> Result<(Value, Option<PathBuf>), ManifestError>,
+    directory: &Path,
 ) -> (Result<Manifest, ManifestError>, Vec<(RecordType, Value)>) {
     let schemas = (manifest.types.iter())
         .map(|record_type| {
-            let (schema, path) = load(record_type)?;
+            let path = directory.join(shipped_schema_path(record_type));
+            let bytes = read_bounded(&path).ok_or_else(|| ManifestError::ShippedMissing {
+                record_type: record_type.clone(),
+                path: path.clone(),
+            })?;
+            let schema = parse_json(&bytes).map_err(|source| ManifestError::ShippedJson {
+                record_type: record_type.clone(),
+                path: path.clone(),
+                source,
+            })?;
             Schema::compile(schema.clone()).map_err(|source| ManifestError::ShippedSchema {
                 record_type: record_type.clone(),
                 path,
