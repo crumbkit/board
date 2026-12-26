@@ -1,6 +1,7 @@
 //! What `journeys.run --secret` saves for a secret whose JSON-escaped
 //! form differs from its plain text, and for secrets printed under field
-//! names the run itself uses or equal to the names of its variables.
+//! names the run itself uses or equal to the names of its variables, or
+//! one that a command prints raw inside JSON, where it decodes to other text.
 
 use super::*;
 
@@ -107,4 +108,33 @@ fn a_secret_equal_to_a_variable_name_leaves_the_names_in_vars_whole() {
     names.sort();
     assert_eq!(names, ["kept", "run"], "{vars}");
     assert_eq!(vars["kept"], "x", "{vars}");
+}
+
+#[test]
+fn a_secret_holding_a_json_escape_printed_raw_inside_json_is_saved_as_its_name() {
+    let journeys = Journeys::new();
+    let raw = r"pa\nss-marker-q7z";
+    let block = format!("$ printf '%s\\n' '{{\"o\": \"{raw}\"}}'");
+    let lines = "- json: /o is string\n- keep: k = /o\n";
+    let path = journeys.journey("j", "reads", &console("1. Read", &block, lines));
+    let out = journeys.out("j");
+    let secret = format!("t={raw}");
+    let (summary, printed) = journeys.printed_run(&path, &out, &["--secret", &secret]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert!(!printed.contains(raw), "{printed}");
+    assert!(!out_files(&out).contains(raw));
+    assert!(!journeys.recorded(&out).contains(raw));
+    let written = steps_file(&out);
+    assert_eq!(written["vars"]["k"], "{t}", "{written}");
+    assert_eq!(written["steps"][0]["checks"][1]["got"], json!(["{t}"]));
+}
+
+#[test]
+fn a_secret_inside_the_journeys_changes_word_leaves_it_whole() {
+    let journeys = Journeys::new();
+    let path = journeys.journey("j", "reads", &echoes_the_token());
+    let out = journeys.out("j");
+    let (summary, _) = journeys.printed_run(&path, &out, &["--secret", "x=ead"]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert_eq!(steps_file(&out)["changes"], "reads");
 }

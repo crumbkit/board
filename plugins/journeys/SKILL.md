@@ -63,7 +63,7 @@ can. Encoded forms of the value, such as base64 or URL encoding, are saved
 as printed. A very short value also replaces matching text in the saved
 output, so use distinctive values. A run given `--secret` lists under
 `review` the pictures and page copies it saved as the page looked; look at
-each before you record.
+each before you record or pin.
 
 Write `json:` lines from real output or from the tool's published schema.
 Pass `--all` or check `/truncated = false` on a paged list. Read only the

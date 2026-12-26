@@ -6,7 +6,7 @@ load("outs.star", "file_exists")
 LOWER = "abcdefghijklmnopqrstuvwxyz"
 DEPTH = 64
 OUTPUT = ("got", "vars")
-KEEP = ("journey", "journey_blob", "uses", "pin", "started", "finished", "verdict", "id", "from", "cause", "looks", "look", "pinned", "ratio", "status", "ms")
+KEEP = ("journey", "changes", "journey_blob", "uses", "pin", "started", "finished", "verdict", "id", "from", "cause", "looks", "look", "pinned", "ratio", "status", "ms")
 NOTE = "This run was given --secret. Pictures and page copies are saved as the page looked; look at each file below before you record this run."
 
 def secrets(pairs):
@@ -14,9 +14,9 @@ def secrets(pairs):
     found = {}
     for pair in pairs:
         name, equals, value = pair.partition("=")
-        if not equals or not value or not name or name[0] not in LOWER or name.lstrip(LOWER + "0123456789_"):
-            shown = name if equals else None
-            refuse("journeys::run::bad_secret", "the --secret %s is not name=value with a value and a name of a-z, 0-9 and _ that starts with a letter" % (shown or ("with no name" if equals else "with no =")), "give it as name=value, such as token=<value>", fields = {"name": shown})
+        shown = name if equals and name and name[0] in LOWER and not name.lstrip(LOWER + "0123456789_") else None
+        if not shown or not value:
+            refuse("journeys::run::bad_secret", "the --secret %s is not name=value with a value and a name of a-z, 0-9 and _ that starts with a letter" % (shown or ("with no =" if not equals else "with no name" if not name else "with a bad name")), "give it as name=value, such as token=<value>", fields = {"name": shown})
         found[name] = value
     return found
 
@@ -25,7 +25,7 @@ def redact(state, found):
     of `state` outside the KEEP fields; a part deeper than DEPTH becomes redacted JSON.
     A value under an OUTPUT field came from a command's output, so its dict keys are
     cleaned too and its fields are never KEEP; the run's own field names stay whole."""
-    pairs = sorted([(n, w) for n, v in found.items() for w in (v, json.encode(v)[1:-1])], key = lambda p: -len(p[1]))
+    pairs = sorted([(n, w) for n, v in found.items() for w in (v, json.encode(v)[1:-1], json.decode('"%s"' % v, default = v))], key = lambda p: -len(p[1]))
 
     def clean(text):
         for name, value in pairs:

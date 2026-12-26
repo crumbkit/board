@@ -157,19 +157,21 @@ fn a_failing_step_that_prints_a_secret_to_stderr_shows_its_name_in_the_command_s
 #[test]
 fn a_secret_with_no_value_a_bad_name_or_no_equals_sign_is_refused_without_its_value_and_a_good_one_runs()
  {
+    const BAD: &str = "--secret with a bad name is";
     let journeys = Journeys::new();
     let path = journeys.journey("j", "reads", &echoes_the_token());
     let out = journeys.out("j");
     for (given, name, shown) in [
         ("t=".to_owned(), json!("t"), "--secret t is"),
+        (format!("Token={SECRET}"), Value::Null, BAD),
+        (format!("1t={SECRET}"), Value::Null, BAD),
+        (format!("_t={SECRET}"), Value::Null, BAD),
+        (format!("{SECRET}=="), Value::Null, BAD),
         (
-            format!("Token={SECRET}"),
-            json!("Token"),
-            "--secret Token is",
+            format!("={SECRET}"),
+            Value::Null,
+            "--secret with no name is",
         ),
-        (format!("1t={SECRET}"), json!("1t"), "--secret 1t is"),
-        (format!("_t={SECRET}"), json!("_t"), "--secret _t is"),
-        (format!("={SECRET}"), json!(""), "--secret with no name is"),
         (SECRET.to_owned(), Value::Null, "--secret with no = is"),
     ] {
         let (refusal, printed) = journeys.printed_refusal(&path, &out, &["--secret", &given]);

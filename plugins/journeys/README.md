@@ -62,15 +62,21 @@ value is saved as `{name}`, but a token a step gets for itself, such as
 one a sign-in command prints, is saved as kept, so give a token the
 journey needs with `--secret`. Encoded forms of the value (base64, URL
 encoding) are saved as printed. A very short value also replaces matching
-text in the saved commands and output, so give distinctive values. A
+text in the saved commands and output, so give distinctive values. Each
+command's output is cut at 64 KiB before the values are replaced, so a
+value printed across the cut keeps its first part, and when two secrets
+overlap without one holding the other, the part of the shorter one past
+the longer one stays. A kept value that holds a secret is saved with
+`{name}` in it, and a later `--parts` run uses that text as saved. A
 `--secret` with a bad name, no `=` or no value is refused with
-`journeys::run::bad_secret`, which names only the name. A run given
+`journeys::run::bad_secret`, which shows the name only when it is a good
+one. A run given
 `--secret` ends with `review`: each picture a shot line or a pinned shot
 saved (a shot's `<name>.png` and a pinned shot's `<name>.diff.png`, on a
 passing step too) and each `<step>.yml`
 in its folder, which are saved as the page looked, to look at before
-recording the run. A shot named with a secret is not listed, because its
-file name holds the value.
+recording or pinning the run. A shot named with a secret is not listed,
+because its file name holds the value.
 
 `run` executes the shell commands a journey holds, as the person who calls
 it, with only the variables Board passes a program. It refuses a journey
