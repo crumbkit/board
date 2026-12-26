@@ -651,6 +651,12 @@
         "pattern": "^/",
         "type": "string"
       },
+      "secret": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
       "stop": {
         "type": "boolean"
       },
