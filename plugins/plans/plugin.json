@@ -685,7 +685,7 @@
           },
           "blocked_work": {
             "type": "string",
-            "description": "What cannot proceed, in words, when no record names it or the record needs more detail.",
+            "description": "What cannot proceed, in words. ask refuses it unless blocks names the change or task that waits.",
             "x-board-prose": true
           },
           "note": {

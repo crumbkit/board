@@ -18,6 +18,8 @@
   --json` gives such a file the code `board::markdown::merge_conflict`.
 - The example pre-push hook checks a push of more than 16 MiB in parts,
   and needs its new helper `pre-push-check` installed beside it.
+- `plans ask` refuses a question that gives `--blocked_work` without
+  `--blocks`, and says to name the waiting change or task.
 
 ## 0.5.0 (2026-12-26)
 

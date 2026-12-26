@@ -119,7 +119,9 @@ ends.
   `board call plans.ask`, with options, your recommendation first, and the
   context in `refs`. Ask one question at a time in the conversation, or
   leave it in the board when the owner is away. The lead never answers a
-  question on the owner's behalf.
+  question on the owner's behalf. Before the owner sees a question, the
+  lead opens the file, test or screen named for each statement about how a
+  product behaves today, and sends back a question that names none.
 - **The owner's answer**:
   `board call plans.answer --path <question> --option <id> --words '<the owner's words>'`.
 - **A plan**: the plan of work on a repository is the plan step of its

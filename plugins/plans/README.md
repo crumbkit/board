@@ -66,7 +66,9 @@ Every input is a flag, and JSON on stdin takes the same names.
 It files a question. `--refs` is repeated, and each must name a record or
 folder that exists; `/projects/garden` is stored as `/projects/garden.md` when
 that file is there. `--blocks`, `--blocked_work`, `--note`,
-`--context_path` and `--role` fill the fields of their names. `--session`, `--person`,
+`--context_path` and `--role` fill the fields of their names. `ask` refuses
+`--blocked_work` without `--blocks`, because the waiting line counts a
+question as blocking only through `blocks`. `--session`, `--person`,
 `--program` and `--agent` say who asks. Unless they name a session or a
 person, `by` also names the session the environment names: the `local_` id
 in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`, else `local_` and
@@ -263,6 +265,7 @@ the first copy, although nobody answered it.
 | --- | --- |
 | `plans::ask::bad_option` | an option is not `<id>=<text>`, or repeats an id |
 | `plans::ask::no_author` | no flag and no environment variable names who asks |
+| `plans::ask::no_blocks` | `--blocked_work` says what waits on the question but no `--blocks` names that change or task, so the waiting line would not count it as blocking |
 | `plans::decide::no_author` | no flag names a session, a person or an agent, and no environment variable names a session |
 | `plans::decide::other_board` | the first ref is in another board, mounted here, that enables this plugin; record the decision there, or give a record of this board or `/` first |
 | `plans::answer::unknown_option` | the question does not offer the option |
