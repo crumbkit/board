@@ -28,7 +28,7 @@ fn gated(min_board: Option<&str>) -> Scenario {
 
 fn running(scenario: &Scenario, version: &str) -> crate::Board {
     let mut board = open(scenario);
-    board.running(version);
+    board.running_as(version.parse().unwrap());
     board
 }
 
