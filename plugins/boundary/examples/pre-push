@@ -804,142 +804,15 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       echo "pre-push: the hook could not tell where each line it checks comes from, so the push to $to was not checked and is refused" >&2
       exit 1
     }
-    # shellcheck disable=SC2016 # $to is jq's variable, not the shell's.
-    "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$text.once" > "$work/input.json" || exit 1
-    # The check's answer is one JSON document on stdout. Its stderr is
-    # discarded, and the refusal below quotes no match: a pushed file can
-    # hold text the pusher never read, such as a person's address, and a
-    # refusal that quoted it would copy it to the terminal. Board's
-    # warnings, which name no pushed text, are printed from the answer.
-    PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal --json call boundary.check --stdin < "$work/input.json" > "$work/answer.json" 2> /dev/null
-    checked=$?
-    code=$("$jq_at" -r '.code // empty' < "$work/answer.json" 2> /dev/null)
-    if [ "$checked" -eq 0 ]; then
-      "$jq_at" -r '.data.warnings[]? | "warning: " + .' < "$work/answer.json" >&2 2> /dev/null
-      exit 0
+    # The check and its refusal are in pre-push-check, in this hook's folder.
+    case $0 in */*) check=${0%/*}/pre-push-check ;; *) check=./pre-push-check ;; esac
+    if ! [ -f "$check" ] || ! [ -r "$check" ]; then
+      echo "pre-push: $check is missing, so the push to $to was not checked and is refused; copy plugins/boundary/examples/pre-push-check beside this hook" >&2
+      exit 1
     fi
-    "$jq_at" -r '.fields.stderr // "" | split("\n")[] | select(startswith("warning: "))' < "$work/answer.json" >&2 2> /dev/null
-    # The pattern file of the boundary at $1, from its record, or nothing.
-    patterns_of() {
-      PATH=$BOARD_HOOK_BOARD_PATH "$board_at" --personal --json get "$1" < /dev/null 2> /dev/null |
-        "$jq_at" -r '.data[0].record.patterns // empty' 2> /dev/null
-    }
-    case $code in
-      boundary::check::failed) ;;
-      boundary::check::cannot_run)
-        boundary=$("$jq_at" -r '.fields.boundary // empty' < "$work/answer.json")
-        file=$(patterns_of "$boundary")
-        if [ -n "$file" ]; then
-          file="'$(printf '%s' "$file" | sed "s/'/'\\\\''/g")'"
-        else
-          file="<the pattern file $boundary names>"
-        fi
-        echo "pre-push: the check of $boundary could not run (boundary::check::cannot_run), so the push to $to was not checked and is refused. rg's error can quote a pattern, so the hook does not show it; to see it, run rg as Board does, in an empty directory:" >&2
-        echo "pre-push:   (cd \"\$(mktemp -d)\" && rg --no-config --text --file $file - < /dev/null)" >&2
-        exit 1
-        ;;
-      boundary::boundary::invalid)
-        echo "pre-push: $("$jq_at" -r '.message' < "$work/answer.json") (boundary::boundary::invalid); the push to $to was not checked and is refused" >&2
-        exit 1
-        ;;
-      *)
-        echo "pre-push: the boundary check exited $checked with code ${code:-none}, so the push to $to was not checked and is refused. To run the check by hand without printing any match, put the pushed text in a file and run, with the file in place of <file>:" >&2
-        echo "pre-push:   jq -Rs '{to: \"$to\", text: .}' < <file> | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'" >&2
-        exit 1
-        ;;
-    esac
-    # A refusal names, for each of the first 20 matches, its boundary,
-    # its place, and the lines of the boundary's pattern file that match
-    # the line it was found on. The text Board checked, as jq gave it,
-    # goes to $work/sent, and the found lines to $work/found, the kth with
-    # `<line in sent><tab><k>` in $work/found.index. Each pattern line is
-    # given to rg on stdin, so no process list shows it, over the found
-    # lines, and only the numbers of the lines it matches are kept, as
-    # `<boundary><tab><pattern line><tab><k>` in $work/hits.
-    total=$("$jq_at" -r '.fields.findings | length' < "$work/answer.json") || exit 1
-    "$jq_at" -r '.fields.findings[:20][] | "\(.boundary)\t\(.line)"' < "$work/answer.json" > "$work/findings" || exit 1
-    "$jq_at" -r '[.fields.findings[].boundary] | unique[]' < "$work/answer.json" > "$work/boundaries" || exit 1
-    "$jq_at" -j '.text' < "$work/input.json" > "$work/sent" || exit 1
-    LC_ALL=C awk -F '\t' -v found="$work/found" -v index_to="$work/found.index" '
-      NR == FNR { wanted[$2] = 1; next }
-      FNR in wanted { k++; print > found; print FNR "\t" k > index_to }
-    ' "$work/findings" "$work/sent" || exit 1
-    : >> "$work/found" && : >> "$work/found.index" && : > "$work/hits" && : > "$work/unread" && : > "$work/files" || exit 1
-    while IFS= read -r boundary; do
-      file=$(patterns_of "$boundary")
-      if [ -z "$file" ] || ! [ -f "$file" ] || ! [ -r "$file" ]; then
-        printf '%s\n' "$boundary" >> "$work/unread"
-        continue
-      fi
-      printf '%s\t%s\n' "$boundary" "$file" >> "$work/files"
-      lines=$(LC_ALL=C awk 'END { print NR }' "$file")
-      number=1
-      while [ "$number" -le "$lines" ]; do
-        LC_ALL=C sed -n "${number}p" "$file" |
-          "$rg_at" --no-config --text --no-filename --color never -n -f - "$work/found" 2> /dev/null |
-          LC_ALL=C sed 's/:.*//' |
-          LC_ALL=C awk -v boundary="$boundary" -v number="$number" '{ print boundary "\t" number "\t" $0 }' >> "$work/hits"
-        number=$((number + 1))
-      done
-    done < "$work/boundaries"
-    # A file's path can hold the matched text too. For each file named by
-    # a match, the lines that name its path are checked with the
-    # pattern file of every boundary with a match; when one matches, or
-    # a pattern file cannot be read, the hook names the line and the
-    # commit and leaves the path out.
-    awk -F '\t' 'NR == FNR { wanted[$2] = 1; next } FNR in wanted && $1 == "F" { print $4 }' "$work/findings" "$text.places" |
-      LC_ALL=C sort -u > "$work/keys" || exit 1
-    : > "$work/named"
-    while IFS= read -r key; do
-      LC_ALL=C awk -F '\t' -v key="$key" '$1 == key { print substr($0, length(key) + 2) }' "$work/heads" > "$work/head"
-      matched=
-      [ -s "$work/unread" ] && matched=1
-      while IFS='	' read -r boundary file; do
-        [ -n "$matched" ] && break
-        if "$rg_at" --no-config --text -q --file "$file" "$work/head" < /dev/null > /dev/null 2>&1; then
-          matched=1
-        fi
-      done < "$work/files"
-      [ -n "$matched" ] && printf '%s\n' "$key" >> "$work/named"
-    done < "$work/keys"
-    echo "pre-push: the boundary refused the push to $to (boundary::check::failed); nothing was pushed. Each of the $total match(es) below names its boundary, where it is and the lines of the boundary's pattern file that match there; the hook quotes none of them:" >&2
-    LC_ALL=C awk -F '\t' -v total="$total" -v findings="$work/findings" -v places="$text.places" \
-      -v index_from="$work/found.index" -v hits="$work/hits" -v named="$work/named" '
-      BEGIN {
-        while ((getline line < places) > 0) place[++count] = line
-        while ((getline line < index_from) > 0) { split(line, pair, "\t"); k[pair[1]] = pair[2] }
-        while ((getline line < hits) > 0) {
-          split(line, hit, "\t")
-          key = hit[1] SUBSEP hit[3]
-          matches[key] = (key in matches) ? matches[key] ", " hit[2] : hit[2]
-        }
-        while ((getline line < named) > 0) path_matched[line] = 1
-        while ((getline line < findings) > 0) {
-          split(line, found, "\t")
-          boundary = found[1]
-          n = found[2]
-          split(place[n], at, "\t")
-          if (at[1] == "F") {
-            rest = place[n]
-            for (i = 1; i <= 4; i++) rest = substr(rest, index(rest, "\t") + 1)
-            if (at[4] in path_matched) where = "line " at[3] " of a file in commit " at[2] ", whose path matches a pattern too"
-            else where = "file " rest " line " at[3] " of commit " at[2]
-          } else if (at[1] == "P") {
-            where = "the path of a file in commit " at[2]
-          } else if (at[1] == "K") {
-            where = substr(place[n], 3)
-          } else {
-            where = "line " n " of the checked text"
-          }
-          key = boundary SUBSEP k[n]
-          if (key in matches) said = (index(matches[key], ",") ? "pattern lines " : "pattern line ") matches[key]
-          else said = "pattern line not found"
-          print "pre-push:   " boundary ": " where "; " said
-        }
-        if (total > 20) print "pre-push:   and " (total - 20) " more"
-      }
-    ' >&2
-    echo "pre-push: reword each named line and push again. When a pattern misreads a line, tell the owner the boundary and the pattern line; only the owner edits a pattern file." >&2
+    # shellcheck source=pre-push-check
+    . "$check"
+    # shellcheck disable=SC2317 # pre-push-check exits; a return refuses.
     exit 1
   fi
 fi

@@ -88,7 +88,9 @@ cannot resolve or whose path is not `owner/repo`.
   which git never writes and which could hide a mergetag's tagger, it
   refuses the push. A header line with no value is read like any other
   header. Each line goes to the check once, where it first appears, so a
-  match is named once.
+  match is named once. Board reads at most 16 MiB from stdin, so the
+  lines go in parts of at most 15 MiB, whole lines only; a line too long
+  for a part refuses the push.
 
   A refused push quotes no matched text, since a pushed file can hold
   text the pusher never read. For each of the first 20 matches the hook
@@ -166,6 +168,7 @@ Install both, once per machine, with the wrapper in a directory of its
 own:
 
     mkdir -p ~/.config/board/hooks ~/.config/board/bin
+    cp plugins/boundary/examples/pre-push-check ~/.config/board/hooks/pre-push-check
     cp plugins/boundary/examples/pre-push ~/.config/board/hooks/pre-push
     cp plugins/boundary/examples/gh ~/.config/board/bin/gh
     chmod +x ~/.config/board/hooks/pre-push ~/.config/board/bin/gh

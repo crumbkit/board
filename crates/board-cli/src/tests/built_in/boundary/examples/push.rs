@@ -69,6 +69,7 @@ fn pushing(machine: &Machine, public: &str) -> String {
     let hooks = machine.home.path().join("hooks");
     std::fs::create_dir(&hooks).unwrap();
     std::os::unix::fs::symlink(PRE_PUSH, hooks.join("pre-push")).unwrap();
+    std::os::unix::fs::symlink(PRE_PUSH_CHECK, hooks.join("pre-push-check")).unwrap();
     machine.git(&["config", "core.hooksPath", &hooks.display().to_string()]);
     machine
         .checkout
