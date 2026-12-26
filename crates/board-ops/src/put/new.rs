@@ -24,22 +24,12 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        self.put_named(folder, bytes, wait, &mut drawn())
+        self.put_named_unused(folder, bytes, wait, &mut drawn(), None)
     }
 
-    /// [`Board::put_new_waiting`] with the names `draw` gives.
-    pub(crate) fn put_named(
-        &self,
-        folder: &LogicalPath,
-        bytes: &[u8],
-        wait: Duration,
-        draw: Draw<'_>,
-    ) -> Result<PutReport, PutError> {
-        self.put_named_unused(folder, bytes, wait, draw, None)
-    }
-
-    /// [`Board::put_named`], with the `--var` that names no placeholder of
-    /// `folder`, if any ([`Board::put_record`]).
+    /// [`Board::put_new_waiting`] with the names `draw` gives, and the
+    /// `--var` that names no placeholder of `folder`, if any
+    /// ([`Board::put_record`]).
     pub(crate) fn put_named_unused(
         &self,
         folder: &LogicalPath,
