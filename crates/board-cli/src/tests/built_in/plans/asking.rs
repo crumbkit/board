@@ -421,10 +421,8 @@ fn ask_refuses_blocked_work_without_blocks_and_files_an_empty_blocked_work_alone
     .concat();
     let refused = board.refusal("plans.ask", &flags);
     assert_eq!(refused["code"], "plans::ask::no_blocks", "{refused}");
-    assert!(
-        refused["recovery"].to_string().contains("--blocks"),
-        "{refused}"
-    );
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(hint.contains("--blocks"), "{refused}");
     assert!(!board.board.workdir().join("questions").exists());
     let flags = [&SESSION[..], &["--blocked_work", ""]].concat();
     let filed = ask(&board, "Ship it?", "/projects/a", &flags);

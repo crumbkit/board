@@ -685,7 +685,7 @@
           },
           "blocked_work": {
             "type": "string",
-            "description": "What cannot proceed, in words, beside the record that blocks names; ask refuses it without blocks.",
+            "description": "What cannot proceed, in words. ask refuses it unless blocks names the change or task that waits.",
             "x-board-prose": true
           },
           "note": {
