@@ -164,7 +164,7 @@ cannot resolve or whose path is not `owner/repo`.
   call off the list that names no repository, such as `gh auth login`, is
   refused; run it with gh's full path.
 
-Install both, once per machine, with the wrapper in a directory of its
+Install them, once per machine, with the wrapper in a directory of its
 own:
 
     mkdir -p ~/.config/board/hooks ~/.config/board/bin

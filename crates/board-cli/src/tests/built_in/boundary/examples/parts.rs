@@ -237,6 +237,29 @@ fn one_line_over_the_limit_refuses_the_push_before_any_check_and_names_the_limit
 }
 
 #[test]
+fn one_line_over_the_limit_after_a_full_part_refuses_the_push_before_any_check() {
+    let machine = standing_in();
+    let base = machine.base();
+    // 16 MiB of short lines fill a first part before the long line, and a
+    // match after it would pass if the hook checked only that part.
+    let mut lines = numbered("d.txt", 16 * 1024 * 1024 / 64);
+    lines.push_str(&"y".repeat(LIMIT + 1024));
+    lines.push_str("\nd.txt mentions acme-123\n");
+    let head = machine.commit("d.txt", &lines, "Add a long line late", "a@example.com");
+    let refused = machine.push(GITHUB, &head, &base);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let stderr = text(&refused.stderr);
+    assert!(stderr.contains("16 MiB"), "{stderr}");
+    assert!(stderr.contains("was not checked"), "{stderr}");
+    let place = format!(
+        "line {} of a file in commit {head}",
+        16 * 1024 * 1024 / 64 + 1
+    );
+    assert!(stderr.contains(&place), "{place}: {stderr}");
+    assert_eq!(calls(&machine), 0);
+}
+
+#[test]
 fn a_small_push_is_one_check_and_passes() {
     let machine = standing_in();
     let base = machine.base();
