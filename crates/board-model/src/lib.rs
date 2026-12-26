@@ -60,7 +60,7 @@ pub use crate::refusal::{Lines, Next, Refusal, RefusalCode, Then};
 pub use crate::repo::{
     IdentityError, MAX_REMOTE_SEGMENT_BYTES, REPO_TYPE, REPOSITORIES, REPOSITORY_TYPE, Remote,
     Repo, RepositoryError, RepositoryRecord, URI_SCHEME, github_remote, origin_identity,
-    record_uri, repo_identity, repository_schema, shown_remote,
+    repo_identity, repository_schema, shown_remote,
 };
 pub use crate::stat::{Change, Stat};
 pub use crate::time::{Placed, Wall, Zone, moment, utc, utc_seconds};

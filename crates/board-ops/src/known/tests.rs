@@ -756,7 +756,7 @@ fn a_uri_without_a_remote_and_a_path_is_invalid_and_one_with_both_is_admitted() 
 fn uri_in(board: &Scenario, path: &str) -> Option<String> {
     let opened = Board::open(board.workdir(), None).unwrap();
     let remote = opened.repository().remote()?;
-    Some(board_model::record_uri(&remote, &path.parse().unwrap()))
+    Some(format!("{}{remote}{path}", board_model::URI_SCHEME))
 }
 
 #[test]
