@@ -382,6 +382,8 @@ fn the_ssh_command_keeps_the_owners_and_adds_batch_mode_only_for_openssh() {
 /// A program that `GIT_SSH` names, which git runs without a shell, is quoted
 /// whole, with `BatchMode` added only for OpenSSH. An empty one names no
 /// program, so git's own `ssh` runs. gix reads `GIT_SSH` as this config key.
+/// The test expects neither `GIT_SSH` nor `GIT_SSH_COMMAND` in its
+/// environment, because gix lets them override the repository's config.
 #[test]
 fn a_git_ssh_program_is_quoted_whole_and_an_empty_one_leaves_plain_ssh() {
     let ssh = |program: &str| {
