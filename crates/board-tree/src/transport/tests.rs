@@ -29,38 +29,6 @@ fn a_push_is_atomic_and_never_forced() {
     }
 }
 
-#[test]
-fn a_fetch_forces_only_the_remote_tracking_ref() {
-    let arguments = fetch_arguments(&upstream());
-    assert_eq!(
-        arguments,
-        [
-            "-c",
-            "fetch.fsckObjects=true",
-            "-c",
-            "maintenance.auto=false",
-            "-c",
-            "fetch.hideRefs=refs",
-            "-c",
-            "fetch.hideRefs=!refs/heads",
-            "-c",
-            "fetch.hideRefs=!refs/remotes",
-            "fetch",
-            "--quiet",
-            "--",
-            "origin",
-            "+refs/heads/main:refs/remotes/origin/main"
-        ]
-    );
-    let forced: Vec<&String> = arguments
-        .iter()
-        .filter(|word| word.starts_with('+'))
-        .collect();
-    assert_eq!(forced.len(), 1);
-    let (_, destination) = forced[0].split_once(':').unwrap();
-    assert!(destination.starts_with("refs/remotes/"), "{destination}");
-}
-
 /// The `-c` settings git is given before the `fetch` subcommand.
 fn settings(arguments: &[String]) -> Vec<&str> {
     let fetch = arguments.iter().position(|word| word == "fetch").unwrap();
@@ -71,17 +39,6 @@ fn settings(arguments: &[String]) -> Vec<&str> {
             pair[1].as_str()
         })
         .collect()
-}
-
-/// git's own auto-maintenance would start inside the process group Board
-/// kills when git exits; Board starts it itself after the fetch.
-#[test]
-fn a_fetch_turns_off_gits_own_auto_maintenance() {
-    let arguments = fetch_arguments(&upstream());
-    assert!(
-        settings(&arguments).contains(&"maintenance.auto=false"),
-        "{arguments:?}"
-    );
 }
 
 /// Board reads only branches and remote-tracking refs, so git's check

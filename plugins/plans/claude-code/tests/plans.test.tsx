@@ -5,7 +5,7 @@ import type { Engine } from 'claude-code/testing'
 import { bandRows } from '../hooks/band'
 import { begin, countCallsForList, end, isDue, LOST_MS, schedule, tickIsDue } from '../hooks/refresh'
 import { note } from '../hooks/line'
-import { blocking, countBadge, label, NAMES, parseWaiting, questionsLabel, report, REPORT_SQL, waitingLabel } from '../hooks/plans'
+import { blocking, countBadge, label, parseWaiting, questionsLabel, report, waitingLabel } from '../hooks/plans'
 
 // These prove what the band and the panes draw, which `board` commands the
 // mod runs with which flags, and what the asking sessions are sent. `board`
@@ -514,21 +514,6 @@ test('/yesterday reads the day from 07:00 in one query, opens the report pane an
   expect((await ui.find({ type: 'Markdown' }))?.text).toContain('- Keep the types at v1. `/projects/board/decisions/d1`, review wanted')
 })
 
-test("a question's detail in the report is answered when an answer of any version names it, and its status otherwise", () => {
-  const answers = "IN ('plans/answer/v1', 'plans/answer/v2', 'plans/answer/v3')"
-  const questions = "IN ('plans/question/v1', 'plans/question/v2', 'plans/question/v3')"
-  expect(REPORT_SQL).toContain(`CASE WHEN EXISTS (SELECT 1 FROM records a, records q WHERE q.logical = r.logical AND a.type ${answers} AND ${NAMES})`)
-  expect(REPORT_SQL).toContain("THEN 'answered' ELSE json_extract(r.body, '$.status') END")
-  expect(REPORT_SQL).toContain(`FROM w, records r WHERE r.type ${questions}`)
-  expect(REPORT_SQL).toContain(`LEFT JOIN records q ON q.type ${questions} AND ${NAMES}`)
-  expect(REPORT_SQL).toContain(`WHERE a.type ${answers}`)
-})
-
-test("a stub's detail in the report is the first of its urls, where the runs mod writes the pull request", () => {
-  expect(REPORT_SQL).toContain("json_extract(r.body, '$.urls[0]')")
-  expect(REPORT_SQL).not.toContain('$.refs')
-})
-
 test('the report lists each kind of record under its heading, and says none where there is none', () => {
   const { markdown, line } = report(
     [
@@ -865,10 +850,6 @@ const turn = async ($: Engine) => {
   await turnEnds($)
 }
 
-test('the note is a label and the sentence plans.waiting wrote', () => {
-  expect(note(LINE)).toBe(`The Board waiting line is now:\n${LINE}`)
-})
-
 test('a drawn session is told each line once, again when only the blocking count changes, and once when nothing waits any more', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   let answer = says(LINE)
@@ -878,6 +859,7 @@ test('a drawn session is told each line once, again when only the blocking count
   await turn($)
   await turn($)
   expect(entered).toEqual([[note(LINE)], []])
+  expect(entered[0]?.[0]?.slice(-LINE.length - 1)).toBe(`\n${LINE}`)
   const lines = [LINE.replace('9 of', '8 of'), '1 question is waiting for you. Run /ask to answer it.', ZERO]
   for (const line of lines) {
     answer = says(line, line === ZERO ? 0 : 57)

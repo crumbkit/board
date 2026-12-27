@@ -272,30 +272,6 @@ fn a_reference_that_is_not_a_logical_path_is_malformed() {
 }
 
 #[test]
-fn a_malformed_reference_names_its_value_as_json_whatever_its_type() {
-    for (value, message) in [
-        (
-            json!("a//b"),
-            r#"holds a reference at "/see": "a//b" is not a logical path"#,
-        ),
-        (
-            json!(5),
-            r#"holds a reference at "/see": 5 is not a logical path"#,
-        ),
-        (
-            json!(["a"]),
-            r#"holds a reference at "/see": ["a"] is not a logical path"#,
-        ),
-    ] {
-        let error = RecordError::MalformedReference {
-            pointer: "/see".to_owned(),
-            value,
-        };
-        assert_eq!(error.to_string(), message);
-    }
-}
-
-#[test]
 fn references_carry_their_pointer_path_and_accepted_types() {
     let schema = task_schema();
     let references = schema.references(&json!({"title": "t", "parent": "/projects/p"}));

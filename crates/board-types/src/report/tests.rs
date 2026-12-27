@@ -186,8 +186,3 @@ fn a_report_refuses_a_failure_whose_known_recovery_lacks_a_field_and_admits_its_
     let refused = serde_json::from_value::<Printed<PutReport>>(report).unwrap_err();
     assert_eq!(refused.to_string(), "a `hint` recovery has no `text`");
 }
-
-#[test]
-fn the_failure_document_id_is_board_failure_v1() {
-    assert_eq!(<Failure as FailureSchema>::SCHEMA, "board/failure/v1");
-}

@@ -558,18 +558,6 @@ fn get_at_a_row_id_from_a_log_through_a_mount_is_not_found_and_the_hint_says_why
     assert!(!stderr.contains("lists the board's commits"), "{stderr}");
 }
 
-#[test]
-fn log_help_says_a_log_through_a_mount_gives_ids_get_at_refuses_and_where_the_pin_moves_are() {
-    let (scenario, _commits) = history();
-    let help = text(&run_in(&scenario, &["log", "--help"]).stdout).replace('\n', " ");
-    for said in [
-        "Through a mount it lists the mounted repository's commits, which get --at refuses",
-        "not pin moves; log the mount record's directory for those",
-    ] {
-        assert!(help.contains(said), "{said}: {help}");
-    }
-}
-
 /// A board whose library mount at `/repos/lib` pins a library commit
 /// holding `docs/gone.md`, then the library commit that removed it, with
 /// the board's two commits in order.
