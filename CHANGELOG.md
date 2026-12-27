@@ -18,6 +18,9 @@
   --json` gives such a file the code `board::markdown::merge_conflict`.
 - The example pre-push hook checks a push of more than 16 MiB in parts,
   and needs its new helper `pre-push-check` installed beside it.
+- The example pre-push hook and gh wrapper write the text they check with
+  a new perl program, `boundary-json`, installed beside each, so every line
+  of a file in an older encoding, such as Latin-1, reaches the check whole.
 
 ## 0.5.0 (2026-12-26)
 

@@ -33,13 +33,15 @@ the record or file. A destination no boundary covers passes with a `note`.
 ## Enforce it
 
 The plugin ships two example scripts, a pre-push hook with its helper
-`pre-push-check` and a gh wrapper, in `plugins/boundary/examples/` of
+`pre-push-check` and a gh wrapper, each with `boundary-json` beside it to
+write the check's JSON, in `plugins/boundary/examples/` of
 the Board repository. They guard against an agent or a person sending
 text to the wrong repository by mistake, through ordinary gh and git
 settings; they are no defence against someone who sets out to get around
 them. Where they cannot tell which repository a push or a write goes to,
 they refuse it. Each calls `board --personal call boundary.check --stdin`
-and refuses when it refuses, or when board, jq or git is missing. Each
+and refuses when it refuses, or when board, jq, git, perl or
+`boundary-json` is missing. Each
 passes unchecked on a machine with no Board config file.
 
 Both read a GitHub URL in every spelling gh reads: any case, `www.` or
@@ -170,9 +172,11 @@ own:
 
     mkdir -p ~/.config/board/hooks ~/.config/board/bin
     cp plugins/boundary/examples/pre-push-check ~/.config/board/hooks/pre-push-check
+    cp plugins/boundary/examples/boundary-json ~/.config/board/hooks/boundary-json
+    cp plugins/boundary/examples/boundary-json ~/.config/board/bin/boundary-json
     cp plugins/boundary/examples/pre-push ~/.config/board/hooks/pre-push
     cp plugins/boundary/examples/gh ~/.config/board/bin/gh
-    chmod +x ~/.config/board/hooks/pre-push ~/.config/board/bin/gh
+    chmod +x ~/.config/board/hooks/pre-push ~/.config/board/bin/gh ~/.config/board/bin/boundary-json
     git config --global core.hooksPath ~/.config/board/hooks
 
 Board runs the first gh on the `PATH` it was started with, so
@@ -250,8 +254,8 @@ The scripts do not catch these:
 - Content stored with Git LFS. The hook reads the pointer files git
   pushes, never the content git-lfs uploads.
 - A file read by a flag the wrapper does not know, such as `--template`.
-- Bytes that are not UTF-8, which jq replaces before the check, so a
-  pattern that spans them may miss.
+- Bytes that are not UTF-8, which `boundary-json` replaces with U+FFFD
+  before the check, so a pattern that spans them may miss.
 - The repository gh picks when it prompts: the wrapper asks gh with
   prompts off.
 - A gh in a directory that a project's own mise config adds to `PATH`, and
