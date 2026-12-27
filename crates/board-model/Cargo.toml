@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+crumbkit-codes.workspace = true
 foldhash.workspace = true
 jiff.workspace = true
 percent-encoding.workspace = true

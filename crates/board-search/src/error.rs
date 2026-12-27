@@ -84,29 +84,6 @@ const LATER: [&str; 8] = [
     "sort",
 ];
 
-/// The number of single-character edits that turn `one` into `two`.
-fn distance(one: &str, two: &str) -> usize {
-    let two: Vec<char> = two.chars().collect();
-    let mut previous: Vec<usize> = (0..=two.len()).collect();
-    for (row, left) in one.chars().enumerate() {
-        let mut current = vec![row + 1];
-        for (column, right) in two.iter().enumerate() {
-            let replace = previous.get(column).copied().unwrap_or(usize::MAX);
-            let delete = previous.get(column + 1).copied().unwrap_or(usize::MAX);
-            let insert = current.get(column).copied().unwrap_or(usize::MAX);
-            let cost = usize::from(left != *right);
-            current.push(
-                replace
-                    .saturating_add(cost)
-                    .min(delete.saturating_add(1))
-                    .min(insert.saturating_add(1)),
-            );
-        }
-        previous = current;
-    }
-    previous.last().copied().unwrap_or(0)
-}
-
 /// The sentence for an unknown filter called `name`.
 fn unknown_field(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
@@ -117,7 +94,7 @@ fn unknown_field(name: &str) -> String {
     }
     let closest = Field::ALL
         .into_iter()
-        .map(|field| (distance(&lower, field.name()), field))
+        .map(|field| (strsim::levenshtein(&lower, field.name()), field))
         .min_by_key(|(edits, _)| *edits);
     match closest {
         Some((edits, field)) if edits <= 2 => format!(

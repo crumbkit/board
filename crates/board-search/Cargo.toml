@@ -14,6 +14,8 @@ rust-version.workspace = true
 # The parsed parts and errors read and write the JSON of the shared case
 # file and of `board search --json`'s `parsed` field.
 serde.workspace = true
+# strsim ranks the filter a misspelt one is nearest to.
+strsim.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
