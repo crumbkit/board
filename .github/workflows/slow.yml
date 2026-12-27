@@ -255,9 +255,10 @@ jobs:
           NEXTEST_PROFILE: mutants
           CARGO_PROFILE_DEV_DEBUG: "0"
 
-  # Mutation testing of the lines changed since the base commit.
-  # board-scenario is test support with no tests of its own, and
-  # cargo-mutants runs its baseline on the mutated crates only, so it is not
+  # Mutation testing of the lines changed since the base commit, in the files
+  # .cargo/mutants.toml's examine_globs name, which write, sync or delete files
+  # or scan for secrets. board-scenario is test support with no tests of its
+  # own, and cargo-mutants baselines only the mutated crates, so it is not
   # mutated.
   #
   # It runs in two passes. The first tests each mutant with its own crate's
@@ -462,9 +463,10 @@ jobs:
   # body: it keeps an entry this run did not test, updates one this run
   # missed or timed out again, and removes one this run caught or found
   # unviable, or whose code is gone because `cargo mutants --list` at this
-  # run's commit no longer names it. The job also runs when the first pass
-  # caught everything and the second pass is skipped. Scheduled runs and
-  # hand-runs file.
+  # run's commit no longer names it, or as out of scope, listed apart in the
+  # summary, when examine_globs leave its file out. The job also runs when the
+  # first pass caught everything and the second is skipped. Scheduled runs
+  # and hand-runs file.
   #
   # Anyone may comment on a public issue, so the job reads only issue bodies
   # and comments that GitHub's Actions bot wrote, and passes their text
@@ -522,7 +524,8 @@ jobs:
           cat /dev/null crate/*/unviable.txt workspace/*/unviable.txt > in/unviable.txt
           cat /dev/null workspace/*/missed.txt > in/missed.txt
           cat /dev/null workspace/*/timeout.txt > in/timeout.txt
-          cargo mutants --list --exclude 'crates/board-scenario/**' > in/list.txt
+          cargo mutants --list --colors never --exclude 'crates/board-scenario/**' > in/list.txt
+          cargo mutants --list-files --colors never --exclude 'crates/board-scenario/**' > in/scope.txt
           gh api --paginate "repos/$GH_REPO/issues?state=open&labels=missed-mutants&per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]" and .pull_request == null) | .number' > issue.txt
           gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]" and .pull_request == null and (.title | startswith("Mutants missed in "))) | .number' > legacy.txt
           number=$(head -n 1 issue.txt)

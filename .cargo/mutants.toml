@@ -1,3 +1,34 @@
+# The slow lane mutates only the code that writes, syncs or deletes a
+# board's files, or scans what it writes for secrets, where a mistake can
+# lose data or let a secret through. The "Missed mutants" issue removes an
+# entry in any other file as out of scope. To mutate the whole tree locally,
+# run cargo mutants with --no-config, which also drops exclude_re below.
+examine_globs = [
+  "crates/board-ops/src/attachment.rs",
+  "crates/board-ops/src/enable.rs",
+  "crates/board-ops/src/guard.rs",
+  "crates/board-ops/src/init.rs",
+  "crates/board-ops/src/mount.rs",
+  "crates/board-ops/src/put.rs",
+  "crates/board-ops/src/put/**",
+  "crates/board-ops/src/refresh.rs",
+  "crates/board-ops/src/repo.rs",
+  "crates/board-ops/src/sync.rs",
+  "crates/board-ops/src/sync/pinned.rs",
+  "crates/board-ops/src/gitleaks.rs",
+  "crates/board-ops/src/gitleaks/**",
+  "crates/board-tree/src/transport.rs",
+  "crates/board-tree/src/transport/settings.rs",
+  "crates/board-tree/src/write.rs",
+  "crates/board-tree/src/write/**",
+  "crates/board-cli/src/run/mount.rs",
+  "crates/board-cli/src/run/putting.rs",
+  "crates/board-cli/src/run/remove.rs",
+  "crates/board-cli/src/run/repo.rs",
+  "crates/board-cli/src/run/syncing.rs",
+  "crates/board-plugin-runtime/src/put.rs",
+]
+
 # The ASCII guard in is_hidden only saves time. Without it, ASCII falls
 # through to the full category lookup, which gives the same answer, so no
 # test can catch this mutant.
