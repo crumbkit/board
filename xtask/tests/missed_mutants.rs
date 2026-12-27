@@ -778,10 +778,15 @@ fn an_entry_in_a_file_out_of_scope_is_removed_as_out_of_scope_and_one_whose_code
 
 #[test]
 fn a_scope_line_in_colour_or_with_a_carriage_return_still_names_its_file() {
-    // A file the list names is in scope even when the scope lacks it.
+    // D's code is gone, so only its scope line keeps it in scope; C is in
+    // scope because the list names it, though the scope lacks it.
     const C: &str = "crates/c/src/lib.rs";
+    const D: &str = "crates/d/src/lib.rs";
     let dir = fixture(&[
-        ("scope.txt", &format!("\u{1b}[1;32m{A}\u{1b}[0m\r\n")),
+        (
+            "scope.txt",
+            &format!("\u{1b}[1;32m{A}\u{1b}[0m\r\n\u{1b}[1;32m{D}\u{1b}[0m \r\n"),
+        ),
         (
             "list.txt",
             &format!("{A}:20:1: replace keep with ()\n{C}:4:1: replace run with ()\n"),
@@ -792,6 +797,7 @@ fn a_scope_line_in_colour_or_with_a_carriage_return_still_names_its_file() {
                 (A, &["- missed: `7:1: replace keep with ()`"]),
                 (B, &["- timed out: `9:1: replace main with ()`"]),
                 (C, &["- missed: `4:1: replace run with ()`"]),
+                (D, &["- missed: `2:1: replace drop with ()`"]),
             ]),
         ),
     ]);
@@ -805,6 +811,10 @@ fn a_scope_line_in_colour_or_with_a_carriage_return_still_names_its_file() {
     let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
     assert!(
         summary.contains(&format!("- out of scope: `{B}:9:1: replace main with ()`")),
+        "{summary}"
+    );
+    assert!(
+        summary.contains(&format!("- gone: `{D}:2:1: replace drop with ()`")),
         "{summary}"
     );
 }
