@@ -8,6 +8,11 @@
 //! may set `continue-on-error` or put an `if:` on a step, and the shard
 //! matrix may not use `include:` or `exclude:`, because each lets a gate pass
 //! while a test fails or goes unrun.
+//!
+//! The `git-floor` shards, which run the tests that spawn git against git
+//! 2.39, run on main and in a release and are skipped on a pull request.
+//! Three gate jobs named `git-floor (1/3)` to `git-floor (3/3)`, which the
+//! ruleset also requires, report their result the same way.
 
 use std::io::{Seek as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -521,9 +526,9 @@ fn cases() -> std::io::Result<Vec<String>> {
 }
 
 /// What is wrong with the `results` and `compliance` jobs, which report the
-/// gates named in `cases`. Every other job is a gate, but for `test`, which
-/// repeats the shards' result, and `standards` and `file-size`, which run on
-/// pull requests alone.
+/// gates named in `cases`. Every other job is a gate, but for `test` and
+/// `git-floor-gate`, which repeat their shards' result, and `standards` and
+/// `file-size`, which run on pull requests alone.
 fn report_problems(workflow: &str, cases: &[String]) -> Vec<String> {
     let jobs = jobs(workflow);
     let job = |id: &str| {
@@ -541,7 +546,17 @@ fn report_problems(workflow: &str, cases: &[String]) -> Vec<String> {
     let gates: Vec<&str> = jobs
         .iter()
         .map(|(id, _)| id.as_str())
-        .filter(|id| ![GATE, "standards", "file-size", "results", "compliance"].contains(id))
+        .filter(|id| {
+            ![
+                GATE,
+                FLOOR_GATE,
+                "standards",
+                "file-size",
+                "results",
+                "compliance",
+            ]
+            .contains(id)
+        })
         .collect();
     if gates != cases {
         problems.push(format!(
@@ -805,4 +820,218 @@ fn a_file_size_job_without_the_pull_request_condition_is_refused_and_ci_yml_is_a
         "{problems:?}"
     );
     assert_eq!(file_size_problems(&written, &commit), Vec::<String>::new());
+}
+
+/// The job that runs the tests that spawn git against git 2.39, and the
+/// gate job that reports its result under the names the ruleset requires.
+const FLOOR: &str = "git-floor";
+const FLOOR_GATE: &str = "git-floor-gate";
+
+/// The names the ruleset requires for git-floor, in order.
+const FLOOR_REQUIRED: &[&str] = &["git-floor (1/3)", "git-floor (2/3)", "git-floor (3/3)"];
+
+/// The `if:` of the `git-floor` job. It names the event, so the job runs on
+/// a push to main and in release.yml's call on a tag push or by hand, and
+/// is skipped on a pull request. A test of the ref would skip a tag's run.
+const NOT_ON_PULL_REQUESTS: &str = "github.event_name != 'pull_request'";
+
+/// The gate step's lines: it expects a skipped `git-floor` on a pull request
+/// and a successful one in every other run.
+const FLOOR_RESULT: &str = "RESULT: ${{ needs.git-floor.result }}";
+const FLOOR_EXPECTED: &str =
+    "EXPECTED: ${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}";
+const FLOOR_TEST: &str = "run: test \"$RESULT\" = \"$EXPECTED\"";
+
+/// What is wrong with `workflow`'s `git-floor` and `git-floor-gate` jobs,
+/// one line each. An empty list admits the workflow.
+///
+/// The ruleset requires `git-floor (1/3)` to `git-floor (3/3)`. A matrix job
+/// that its job-level `if:` skips never expands its matrix, so its check
+/// would not carry those names and a pull request would wait for them. The
+/// shards therefore have other names, and three gates under `if: always()`
+/// report the required names: on a pull request they pass when the shards
+/// were skipped, and in every other run only when every shard succeeded.
+fn floor_problems(workflow: &str) -> Vec<String> {
+    let jobs = jobs(workflow);
+    let job = |id: &str| {
+        jobs.iter()
+            .find(|(name, _)| name == id)
+            .map(|(_, lines)| lines)
+    };
+    let mut problems = Vec::new();
+    match job(FLOOR) {
+        None => problems.push(format!("there is no `{FLOOR}` job")),
+        Some(shard) => {
+            match key(shard, "if") {
+                Some(NOT_ON_PULL_REQUESTS) => {}
+                None => problems.push(format!("the `{FLOOR}` job runs on pull requests")),
+                Some(other) => problems.push(format!(
+                    "the `{FLOOR}` job's `if:` is `{other}`, not `{NOT_ON_PULL_REQUESTS}`, so a release tag's run may skip it"
+                )),
+            }
+            let shard_names: Vec<String> = (1..=3)
+                .map(|leg| format!("git-floor shard ({leg}/3)"))
+                .collect();
+            if names(shard) != shard_names {
+                problems.push(format!(
+                    "the `{FLOOR}` job reports {:?}, not {shard_names:?}",
+                    names(shard)
+                ));
+            }
+            problems.extend(escapes(FLOOR, shard));
+        }
+    }
+    let Some(gate) = job(FLOOR_GATE) else {
+        problems.push(format!("there is no `{FLOOR_GATE}` job"));
+        return problems;
+    };
+    if names(gate) != FLOOR_REQUIRED {
+        problems.push(format!(
+            "the `{FLOOR_GATE}` job reports {:?}, not the required {FLOOR_REQUIRED:?}",
+            names(gate)
+        ));
+    }
+    if key(gate, "if") != Some("always()") {
+        problems.push(format!(
+            "the `{FLOOR_GATE}` job does not run under `if: always()`, so a failed shard skips it and the ruleset counts it as passed"
+        ));
+    }
+    if !gate.iter().any(|line| line.trim() == "fail-fast: false") {
+        problems.push(format!(
+            "the `{FLOOR_GATE}` matrix does not set `fail-fast: false`, so one failing gate cancels the others"
+        ));
+    }
+    if key(gate, "needs") != Some(FLOOR) {
+        problems.push(format!("the `{FLOOR_GATE}` job does not need `{FLOOR}`"));
+    }
+    problems.extend(escapes(FLOOR_GATE, gate));
+    let has = |text: &str| gate.iter().any(|line| line.trim() == text);
+    if !(has(FLOOR_RESULT) && has(FLOOR_EXPECTED) && has(FLOOR_TEST)) {
+        problems.push(format!(
+            "the `{FLOOR_GATE}` job does not fail unless `needs.{FLOOR}.result` is `skipped` on a pull request and `success` in every other run"
+        ));
+    }
+    problems
+}
+
+fn floor_refused(workflow: &str, problem: &str) -> bool {
+    floor_problems(workflow)
+        .iter()
+        .any(|each| each.contains(problem))
+}
+
+#[test]
+fn ci_yml_as_written_skips_git_floor_only_on_pull_requests_behind_three_required_gates() {
+    assert_eq!(floor_problems(&ci().unwrap()), Vec::<String>::new());
+}
+
+#[test]
+fn a_floor_gate_without_if_always_is_refused_and_ci_yml_with_it_is_admitted() {
+    let written = ci().unwrap();
+    let workflow = written.replacen(
+        "    needs: git-floor\n    if: always()\n",
+        "    needs: git-floor\n",
+        1,
+    );
+    assert_ne!(workflow, written, "ci.yml has no gate on `git-floor`");
+    let problem = "`git-floor-gate` job does not run under `if: always()`";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
+}
+
+#[test]
+fn a_floor_gate_that_accepts_a_skipped_shard_outside_pull_requests_is_refused() {
+    let written = ci().unwrap();
+    let workflow = edited(&written, FLOOR_EXPECTED, "EXPECTED: skipped");
+    let problem = "`git-floor-gate` job does not fail unless";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
+}
+
+#[test]
+fn a_floor_gate_that_does_not_need_the_shards_is_refused() {
+    let written = ci().unwrap();
+    let workflow = edited(&written, "needs: git-floor", "needs: lint");
+    let problem = "`git-floor-gate` job does not need";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
+}
+
+#[test]
+fn a_floor_shard_that_runs_on_pull_requests_is_refused() {
+    let written = ci().unwrap();
+    let workflow = edited(&written, &format!("if: {NOT_ON_PULL_REQUESTS}"), "");
+    let problem = "`git-floor` job runs on pull requests";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
+}
+
+#[test]
+fn a_floor_shard_skipped_by_ref_is_refused_because_a_release_tag_would_skip_it() {
+    let written = ci().unwrap();
+    let workflow = edited(
+        &written,
+        &format!("if: {NOT_ON_PULL_REQUESTS}"),
+        "if: github.ref == 'refs/heads/main'",
+    );
+    let problem = "a release tag's run may skip it";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
+}
+
+#[test]
+fn a_floor_shard_named_like_the_required_checks_is_refused() {
+    let written = ci().unwrap();
+    let workflow = edited(
+        &written,
+        "name: git-floor shard (${{ matrix.partition }}/3)",
+        "name: git-floor (${{ matrix.partition }}/3)",
+    );
+    let problem = "`git-floor` job reports";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
+}
+
+#[test]
+fn a_floor_gate_reporting_other_names_than_the_required_three_is_refused() {
+    let written = ci().unwrap();
+    let workflow = written.replacen(
+        "      matrix:\n        gate: [1, 2, 3]\n    name: git-floor (",
+        "      matrix:\n        gate: [1, 2]\n    name: git-floor (",
+        1,
+    );
+    assert_ne!(workflow, written, "ci.yml has no `git-floor-gate` matrix");
+    let problem = "`git-floor-gate` job reports";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
+}
+
+#[test]
+fn a_floor_job_that_continues_on_error_is_refused() {
+    let written = ci().unwrap();
+    for (after, id) in [
+        ("name: git-floor shard (${{ matrix.partition }}/3)", FLOOR),
+        ("name: git-floor (${{ matrix.gate }}/3)", FLOOR_GATE),
+    ] {
+        let workflow = inserted(&written, after, "    continue-on-error: true");
+        assert!(
+            floor_refused(&workflow, &format!("`{id}` job {CONTINUES}")),
+            "{id}"
+        );
+    }
+    assert!(!floor_refused(&written, CONTINUES));
+}
+
+#[test]
+fn a_floor_gate_matrix_that_cancels_the_other_gates_on_a_failure_is_refused() {
+    let written = ci().unwrap();
+    let workflow = written.replacen(
+        "  git-floor-gate:\n    strategy:\n      fail-fast: false\n",
+        "  git-floor-gate:\n    strategy:\n",
+        1,
+    );
+    assert_ne!(workflow, written, "ci.yml has no `git-floor-gate` strategy");
+    let problem = "`git-floor-gate` matrix does not set `fail-fast: false`";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
 }

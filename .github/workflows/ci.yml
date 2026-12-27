@@ -2,10 +2,12 @@
 name: ci
 
 # Pull requests and main run the checks that catch failures often, on Linux,
-# in parallel jobs. slow.yml runs mutants, fuzzing and Linux timing nightly,
-# and the jobs on macOS weekly. release.yml calls this workflow before a
-# release. `compliance` uploads trew's report of standards.toml from every
-# run of this workflow on main that is not a pull request.
+# in parallel jobs. git-floor's tests run on main and in a release only, and
+# its gates pass on a pull request. slow.yml runs mutants, fuzzing and Linux
+# timing nightly, and the jobs on macOS weekly. release.yml calls this
+# workflow before a release. `compliance` uploads trew's report of
+# standards.toml from every run of this workflow on main that is not a pull
+# request.
 on:
   pull_request:
   push:
@@ -261,12 +263,18 @@ jobs:
   # /tmp is a tmpfs, as on a Linux machine, in place of the container's
   # overlay file system, and allows exec, because the tests run stub programs
   # from their temporary folders.
+  # The shards run on a push to main and when release.yml calls this
+  # workflow, on a tag or by hand, and are skipped on a pull request. The
+  # condition names the event, because a test of the ref would skip a tag's
+  # run. To see their result before a merge, run the tests in the same
+  # container locally.
   git-floor:
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
         partition: [1, 2, 3]
-    name: git-floor (${{ matrix.partition }}/3)
+    name: git-floor shard (${{ matrix.partition }}/3)
     runs-on: ubuntu-24.04
     container:
       image: rust:1.100.1-bookworm
@@ -306,6 +314,30 @@ jobs:
         env:
           PARTITION: ${{ matrix.partition }}
           TESTS: package(board-tree) | (package(board-cli) & test(/^tests::built_in::review::/))
+
+  # The repository's ruleset requires the checks git-floor (1/3) to
+  # git-floor (3/3). A matrix job that its own `if:` skips reports no matrix
+  # names, so these three gates keep the required names and report the
+  # shards' result. They run under always(), because the ruleset counts a
+  # skipped required check as passed. On a pull request each passes only when
+  # the shards were skipped; in every other run each fails unless every shard
+  # succeeded, so a failed, cancelled or skipped shard fails all three.
+  git-floor-gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [1, 2, 3]
+    name: git-floor (${{ matrix.gate }}/3)
+    needs: git-floor
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every git-floor shard succeeded, or was skipped on a pull request
+        env:
+          RESULT: ${{ needs.git-floor.result }}
+          EXPECTED: ${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
+        run: test "$RESULT" = "$EXPECTED"
 
   supply-chain:
     runs-on: ubuntu-24.04
