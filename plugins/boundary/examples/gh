@@ -104,9 +104,9 @@ case $1 in
 esac
 command=$1
 
-for program in board jq git; do
+for program in board jq git perl "${0%/*}/boundary-json"; do
   if ! command -v "$program" > /dev/null 2>&1; then
-    echo "gh: $program is not on PATH, so this write was not checked and is refused" >&2
+    echo "gh: $program is missing, so this write was not checked and is refused; the wrapper needs board, jq, git and perl on PATH and boundary-json, executable, beside it" >&2
     exit 1
   fi
 done
@@ -566,7 +566,7 @@ fi
 
 for repo in $(grep . "$destinations" | sort -u); do
   to=github:$repo
-  jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
+  env -u PERL5OPT -u PERL5LIB -u PERLLIB -u PERL_UNICODE -u PERLIO perl "${0%/*}/boundary-json" "$to" < "$text" |
     board --personal call boundary.check --stdin > /dev/null || {
       echo "gh: the boundary refused this write to $to; gh did not run" >&2
       exit 1

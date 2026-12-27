@@ -2,8 +2,8 @@
 # shellcheck disable=SC2154 # pre-push sets work, text, to and the *_at programs.
 # The check of what a push sends, which the example pre-push hook sources
 # from its own folder once it has written each line to check, once, to
-# $text.once and the place of each line to $text.places. Install it beside
-# the hook; a hook without it refuses every push it would check.
+# $text.once and the place of each line to $text.places. Install it and
+# boundary-json beside the hook; without them it refuses every push.
 #
 # Board reads at most 16 MiB (16777216 bytes) from standard input, so the
 # lines go to boundary.check in parts of at most 15 MiB once written as
@@ -14,6 +14,16 @@
 # push passes only at the `exit 0` below, after every part has passed.
 limit=16777216
 most=15728640
+json=${0%/*}/boundary-json
+if ! [ -f "$json" ] || ! [ -r "$json" ]; then
+  echo "pre-push: boundary-json, which this hook reads from its own folder, is missing there, so the push to $to was not checked and is refused; copy plugins/boundary/examples/boundary-json beside this hook" >&2
+  exit 1
+elif ! env -u PERL5OPT -u PERL5LIB -u PERLLIB perl -MEncode -e 1 > /dev/null 2>&1; then
+  echo "pre-push: perl with its Encode module, which runs boundary-json, is not in the folders the hook searches ($PATH), so the push to $to was not checked and is refused" >&2
+  exit 1
+fi
+# boundary-json $1, with perl's settings that could change what it writes unset.
+written() { env -u PERL5OPT -u PERL5LIB -u PERLLIB -u PERL_UNICODE -u PERLIO perl "$json" "$1"; }
 
 # Where line $1 of $text.once comes from, quoting no pushed text.
 place_of() {
@@ -28,7 +38,7 @@ place_of() {
 # The bytes each line takes in the JSON document, its `\n` included, one
 # number a line; then the first and last line of each part, or, alone,
 # `over <n> <bytes>` for a line that does not fit in a part by itself.
-"$jq_at" -R 'tojson | utf8bytelength' < "$text.once" > "$work/sizes" 2> /dev/null || {
+written --sizes < "$text.once" > "$work/sizes" 2> /dev/null || {
   echo "pre-push: the hook could not measure the lines it checks, so the push to $to was not checked and is refused" >&2
   exit 1
 }
@@ -84,7 +94,8 @@ cannot_check() {
       ;;
     *)
       echo "pre-push: the boundary check exited $checked with code ${code:-none}, so the push to $to was not checked and is refused. To run the check by hand without printing any match, put the pushed text in a file and run, with the file in place of <file>:" >&2
-      echo "pre-push:   jq -Rs '{to: \"$to\", text: .}' < <file> | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'" >&2
+      json="'$(printf '%s' "$json" | sed "s/'/'\\\\''/g")'"
+      echo "pre-push:   env -u PERL5OPT -u PERL5LIB -u PERLLIB -u PERL_UNICODE -u PERLIO perl $json \"$to\" < <file> | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'" >&2
       if [ "$code" = board::plugin::bad_input ]; then
         echo "pre-push: Board reads at most 16 MiB (16777216 bytes) from standard input, and this part was $bytes bytes" >&2
       fi
@@ -98,18 +109,19 @@ cannot_check() {
 # file can hold text the pusher never read, such as a person's address,
 # and a refusal that quoted it would copy it to the terminal. Board's
 # warnings, which name no pushed text, are printed from the answers. The
-# text each part sent, as jq gave it, goes to $work/sent, and each match,
-# its line moved to its line in $work/sent, to $work/matches. A part the
-# check refused sets `refused`, so the push is refused even when that
-# answer lists no match.
+# text each part sent, as boundary-json wrote it, goes to $work/sent, and
+# each match, its line moved to its line in $work/sent, to $work/matches.
+# A part the check refused sets `refused`, so the push is refused even
+# when that answer lists no match.
 # Each part must start on the line after the last one ended, and the last
 # part must end on the last line, or the push is refused.
 refused=
 done_to=0
 : > "$work/sent" && : > "$work/matches" && : > "$work/warnings" || exit 1
 while read -r first last rest; do
-  case $first in *[!0-9]* | '') first=0 ;; esac
-  case $last in *[!0-9]* | '') first=0 last=0 ;; esac
+  # A number of 19 or more digits may be past what `[` reads.
+  case $first in *[!0-9]* | '' | ???????????????????*) first=0 ;; esac
+  case $last in *[!0-9]* | '' | ???????????????????*) first=0 last=0 ;; esac
   if [ -n "$rest" ] || [ "$first" -ne $((done_to + 1)) ] || [ "$last" -lt "$first" ] || [ "$last" -gt "$lines" ]; then
     echo "pre-push: the hook could not split the lines it checks into parts, so the push to $to was not checked and is refused" >&2
     exit 1
@@ -120,8 +132,7 @@ while read -r first last rest; do
     echo "pre-push: the hook could not read a part of the lines it checks, so the push to $to was not checked and is refused" >&2
     exit 1
   fi
-  # shellcheck disable=SC2016 # $to is jq's variable, not the shell's.
-  "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$work/part" > "$work/input.json" || exit 1
+  written "$to" < "$work/part" > "$work/input.json" || exit 1
   bytes=$(LC_ALL=C wc -c < "$work/input.json" | tr -d ' ')
   if ! [ "$bytes" -le "$limit" ]; then
     echo "pre-push: a part of the text to check is $bytes bytes, more than the 16 MiB (16777216 bytes) Board reads from standard input, so the push to $to was not checked and is refused" >&2
@@ -142,7 +153,7 @@ while read -r first last rest; do
   refused=1
   # shellcheck disable=SC2016 # $moved is jq's variable, not the shell's.
   # jq's errors can quote the answer, so they are discarded.
-  "$jq_at" -c --argjson moved "$((first - 1))" '.fields.findings[] | .line += $moved' < "$work/answer.json" >> "$work/matches" 2> /dev/null || {
+  "$jq_at" -c --argjson moved "$((first - 1))" '.fields.findings[] | .line |= if type == "number" then . + $moved else error end' < "$work/answer.json" >> "$work/matches" 2> /dev/null || {
     echo "pre-push: the boundary refused a part of the push to $to with an answer the hook could not read, so the push is refused" >&2
     exit 1
   }
@@ -154,10 +165,10 @@ fi
 LC_ALL=C awk '!seen[$0]++' "$work/warnings" >&2
 [ -n "$refused" ] || exit 0
 "$jq_at" -s '{fields: {findings: .}}' < "$work/matches" > "$work/answer.json" || exit 1
-# A refusal names, for each of the first 20 matches, its boundary,
-# its place, and the lines of the boundary's pattern file that match
-# the line it was found on. The text Board checked, as jq gave it,
-# goes to $work/sent, and the found lines to $work/found, the kth with
+# A refusal names, for each of the first 20 matches, its boundary, its
+# place, and the lines of the boundary's pattern file that match the line
+# it was found on. The text Board checked, as boundary-json wrote it, is
+# in $work/sent, and the found lines go to $work/found, the kth with
 # `<line in sent><tab><k>` in $work/found.index. Each pattern line is
 # given to rg on stdin, so no process list shows it, over the found
 # lines, and only the numbers of the lines it matches are kept, as

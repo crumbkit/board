@@ -20,6 +20,11 @@ const PRE_PUSH_CHECK: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../plugins/boundary/examples/pre-push-check"
 );
+/// The program both scripts write the check's JSON with, from beside them.
+const BOUNDARY_JSON: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../plugins/boundary/examples/boundary-json"
+);
 const GH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../plugins/boundary/examples/gh"
@@ -577,6 +582,7 @@ fn refused_at(ran: &Ran, places: &[&str], quotes: &[&str]) {
     }
 }
 
+mod bytes;
 mod hook;
 mod parts;
 mod push;

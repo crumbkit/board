@@ -70,6 +70,7 @@ fn pushing(machine: &Machine, public: &str) -> String {
     std::fs::create_dir(&hooks).unwrap();
     std::os::unix::fs::symlink(PRE_PUSH, hooks.join("pre-push")).unwrap();
     std::os::unix::fs::symlink(PRE_PUSH_CHECK, hooks.join("pre-push-check")).unwrap();
+    std::os::unix::fs::symlink(BOUNDARY_JSON, hooks.join("boundary-json")).unwrap();
     machine.git(&["config", "core.hooksPath", &hooks.display().to_string()]);
     machine
         .checkout
