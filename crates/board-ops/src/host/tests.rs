@@ -1024,6 +1024,7 @@ mod memo;
 mod put;
 mod query;
 mod run;
+mod served;
 mod sync;
 mod typing;
 

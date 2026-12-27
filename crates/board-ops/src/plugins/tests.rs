@@ -299,3 +299,43 @@ fn a_schema_the_board_cannot_read_is_unreadable_and_a_readable_one_is_clean() {
     let report = open(&board).plugin_list(Some(&plugins)).unwrap();
     assert_eq!(listed(&report), [("notes", true, None)]);
 }
+
+/// A problem with the board's copy of `notes/note/v1`'s schema, by `code`.
+fn problem(code: Code) -> SchemaProblem {
+    let record_type: board_model::RecordType = "notes/note/v1".parse().unwrap();
+    SchemaProblem {
+        path: record_type.schema_path(),
+        record_type,
+        code,
+        newer: None,
+    }
+}
+
+/// A call runs with a warning beside a missing, different or newer copy of
+/// a plugin's schema, and any other problem with the copy stops it.
+#[test]
+fn only_a_missing_different_or_newer_schema_copy_lets_a_call_run() {
+    for code in [
+        Code::PluginSchemaMissing,
+        Code::PluginSchemaDiffers,
+        Code::PluginSchemaNewer,
+    ] {
+        assert!(problem(code).warns(), "{code}");
+    }
+    assert!(!problem(Code::SymlinkDangling).warns());
+}
+
+/// The warning for a schema copy the board lacks says that the records are
+/// checked against no schema, which a warning for a different copy does not.
+#[test]
+fn the_warning_for_a_missing_schema_copy_says_the_records_are_checked_against_none() {
+    let notes: PluginName = "notes".parse().unwrap();
+    let missing = problem(Code::PluginSchemaMissing).warning(&notes);
+    assert!(
+        missing.starts_with("board::plugin::schema_missing: the board holds no copy of the notes plugin's notes/note/v1 schema at .board/types/notes/note/v1.schema.json"),
+        "{missing}"
+    );
+    assert!(missing.contains("checked against no schema"), "{missing}");
+    let differs = problem(Code::PluginSchemaDiffers).warning(&notes);
+    assert!(!differs.contains("no copy"), "{differs}");
+}
