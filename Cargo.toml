@@ -49,6 +49,8 @@ crumbkit-test = { version = "0.9.2", default-features = false }
 # re-exports. Its default build depends on serde alone, so board-types stays
 # buildable with serde and this crate.
 crumbkit-client = { version = "0.9.2", default-features = false }
+# crumbkit-codes quotes the words of a command board-model prints, without clap.
+crumbkit-codes = { version = "0.9.2", default-features = false }
 # crumbkit-process runs every child that Board's plugins and sync start, and
 # its `forward` feature, which board-plugin enables, forwards stop signals to
 # their groups.

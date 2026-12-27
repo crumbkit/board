@@ -218,10 +218,12 @@ fn the_handoff_mods_quoting_agrees_with_boards_and_reads_back_whole() {
     }
 }
 
-/// board-model keeps its own copy of crumbkit's quoting, because crumbkit
-/// brings clap; this checks that the two agree on every printable word and
-/// that Board leaves out a command for exactly the characters crumbkit
-/// escapes and for a backtick.
+/// board-model quotes with crumbkit-codes, which does not bring clap, and
+/// crumbkit's `help::quote` is that same function. So the first test checks
+/// only that Board has a word for every printable text without a backtick
+/// or a line or paragraph separator, and the second checks that Board leaves
+/// out a command for exactly the characters crumbkit escapes and for a
+/// backtick.
 mod agrees {
     use proptest::prelude::*;
 

@@ -49,7 +49,9 @@ impl Schema {
             let at = error.instance_path().to_string();
             let named = self.named(&error.schema_path().to_string());
             for name in unexpected {
-                let near = (named.iter()).find(|known| one_edit(known, name)).cloned();
+                let near = (named.iter())
+                    .find(|known| strsim::levenshtein(known, name) == 1)
+                    .cloned();
                 found.push(Unexpected {
                     at: at.clone(),
                     name: name.clone(),
@@ -122,28 +124,6 @@ const MAX_NAME: usize = crate::faults::MAX_REFUSAL;
 /// `name` as one JSON pointer token.
 fn escaped(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
-}
-
-/// Whether `one` becomes `other` by inserting, deleting or replacing one
-/// character.
-fn one_edit(one: &str, other: &str) -> bool {
-    let (one, other): (Vec<char>, Vec<char>) = (one.chars().collect(), other.chars().collect());
-    let (short, long) = if one.len() <= other.len() {
-        (&one, &other)
-    } else {
-        (&other, &one)
-    };
-    if long.len() - short.len() > 1 {
-        return false;
-    }
-    let start = (short.iter().zip(long.iter()))
-        .take_while(|(a, b)| a == b)
-        .count();
-    if short.len() == long.len() {
-        start < short.len() && short[start + 1..] == long[start + 1..]
-    } else {
-        short[start..] == long[start + 1..]
-    }
 }
 
 #[cfg(test)]

@@ -13,6 +13,8 @@ jsonschema.workspace = true
 jsonschema-regex.workspace = true
 regex.workspace = true
 serde_json.workspace = true
+# strsim names the field an unexpected one is one edit from.
+strsim.workspace = true
 thiserror.workspace = true
 
 [lints]

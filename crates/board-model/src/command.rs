@@ -4,14 +4,10 @@
 
 use std::borrow::Cow;
 
-use unicode_general_category::{GeneralCategory, get_general_category};
+use crumbkit_codes::{is_escaped, quote};
 
 #[cfg(test)]
 mod tests;
-
-/// The characters that stand outside the quoted parts of a word, each after a
-/// backslash.
-const OUTSIDE: [char; 2] = ['\'', '\\'];
 
 /// Returns `text` as sh, bash, zsh and fish each read it back as one word, or
 /// `None` when `text` holds a control character, a format character, or the
@@ -22,12 +18,10 @@ const OUTSIDE: [char; 2] = ['\'', '\\'];
 /// backtick in the value would end that code span early, so the span a
 /// reader copies would not be the whole command.
 ///
-/// The quoting is crumbkit's `help::quote`: `text` stays bare when it holds
+/// The quoting is `crumbkit_codes::quote`: `text` stays bare when it holds
 /// only ASCII letters, digits and `-_./:,=+@%` and starts with neither `=`
 /// nor `%`, and otherwise stands between single quotes, with each `'` and
-/// `\` outside them as `\'` and `\\`. An empty text is `''`. board-model
-/// keeps its own copy because crumbkit brings clap, and board-cli's tests
-/// check that the two agree.
+/// `\` outside them as `\'` and `\\`. An empty text is `''`.
 ///
 /// A value given to a flag prints as `--flag=<word>`, so a value that starts
 /// with `-` is never read as a flag. A Board path starts with `/` and a blob
@@ -43,10 +37,10 @@ const OUTSIDE: [char; 2] = ['\'', '\\'];
 /// assert_eq!(word("a`b"), None);
 /// ```
 pub fn word(text: &str) -> Option<Cow<'_, str>> {
-    if text.chars().any(|c| c == '`' || escaped(c)) {
+    if text.chars().any(|c| c == '`' || is_escaped(c)) {
         return None;
     }
-    Some(quote(text))
+    Some(Cow::Owned(quote(text)))
 }
 
 /// Returns `text` as one word, as [`word`] does, for a place in a command
@@ -75,46 +69,4 @@ pub fn operand(text: &str) -> Option<Cow<'_, str>> {
 pub fn plain(text: &str) -> bool {
     let plain = |c: char| c.is_ascii_alphanumeric() || "._-/".contains(c);
     !text.starts_with('-') && text.chars().all(plain)
-}
-
-/// Reports whether crumbkit prints `character` as its escape: a control
-/// character (Cc), a format character (Cf), or U+2028 or U+2029.
-pub fn escaped(character: char) -> bool {
-    if character.is_ascii() {
-        return character.is_ascii_control();
-    }
-    character.is_control()
-        || matches!(character, '\u{2028}' | '\u{2029}')
-        || get_general_category(character) == GeneralCategory::Format
-}
-
-/// `text` quoted as [`word`] says, whatever characters it holds.
-fn quote(text: &str) -> Cow<'_, str> {
-    if text.is_empty() {
-        return Cow::Borrowed("''");
-    }
-    // zsh and fish change a bare word that starts with `=` or `%`, so a
-    // word that starts with either sign is quoted.
-    let bare = !text.starts_with(['=', '%'])
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./:,=+@%".contains(c));
-    if bare {
-        return Cow::Borrowed(text);
-    }
-    let mut quoted = String::with_capacity(text.len() + 2);
-    for part in text.split_inclusive(OUTSIDE) {
-        let inside = part.trim_end_matches(OUTSIDE);
-        if !inside.is_empty() {
-            quoted.push('\'');
-            quoted.push_str(inside);
-            quoted.push('\'');
-        }
-        let sign = &part[inside.len()..];
-        if !sign.is_empty() {
-            quoted.push('\\');
-            quoted.push_str(sign);
-        }
-    }
-    Cow::Owned(quoted)
 }
