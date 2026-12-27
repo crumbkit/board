@@ -894,6 +894,7 @@ fn a_calls_batch_whose_every_line_is_stale_says_to_run_the_command_again_and_one
     assert!(!code.exists("plugins/count/data/0.json"));
 }
 
+#[test]
 fn reading_effects_is_refused_and_reading_beside_it_is_admitted() {
     let code = Code::new();
     code.count(
