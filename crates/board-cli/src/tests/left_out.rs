@@ -12,7 +12,7 @@ fn leaving(version: &str, entries: &Value) -> Scenario {
     let config = json!({"$type": format!("board/config/{version}"), "leave_out": entries});
     scenario
         .write(".board/board.json", Item::File(&config.to_string()))
-        .write("docs/gone.md", Item::File("# a\n\nSee [g](gone.md).\n"));
+        .write("docs/gone.md", Item::File("# a\n\nSee [g](missing.md).\n"));
     scenario
 }
 
@@ -51,7 +51,7 @@ fn a_left_out_entry_is_counted_and_named_with_left_out_and_check_exits_0() {
 #[test]
 fn an_entry_outside_the_paths_still_fails_and_the_count_shows_beside_it() {
     let scenario = leaving("v3", &dangling_in_docs());
-    scenario.write("notes/gone.md", Item::File("# b\n\nSee [g](gone.md).\n"));
+    scenario.write("notes/gone.md", Item::File("# b\n\nSee [g](missing.md).\n"));
     let output = board_in(scenario.workdir(), &["check"]);
     assert_eq!(output.code, 1);
     let printed = text(&output.stdout);
@@ -72,8 +72,8 @@ fn no_printed_or_json_output_names_the_mixed_bit() {
     // A task whose project is a task fails on a wrong type, and its link
     // dangles too, so the index keeps it as failing on two codes.
     scenario.write(
-        "docs/mixed.md",
-        Item::File("---\n$type: lr/task/v1\ntitle: t\nproject: /docs/task\n---\n[g](gone.md)\n"),
+        "docs/two-codes.md",
+        Item::File("---\n$type: lr/task/v1\ntitle: t\nproject: /docs/task\n---\n[g](missing.md)\n"),
     );
     scenario.write(
         "docs/task.json",

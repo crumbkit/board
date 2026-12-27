@@ -172,10 +172,10 @@ fn warned(mut output: Output, warnings: &[String]) -> Output {
 /// What `board check` lists beyond the degraded entries and findings.
 #[derive(Clone, Copy, Debug, clap::Args)]
 pub(crate) struct Shown {
-    /// List the healthy entries too, after the degraded entries and findings.
+    /// List the healthy entries too, last.
     #[arg(long)]
     pub(crate) healthy: bool,
-    /// Name each degraded entry that .board/board.json leaves out.
+    /// Name each entry that .board/board.json leaves out.
     #[arg(long)]
     pub(crate) left_out: bool,
 }

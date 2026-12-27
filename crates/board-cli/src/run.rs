@@ -139,8 +139,7 @@ Examples:
     #[command(after_help = "\
 By default it lists the degraded entries, then as `finding <CODE> <PATH>
 <SAYS>` the findings of each built-in check and those `board plugin
-findings` kept from an installed one. --healthy adds the healthy entries
-last. --limit and --all page the rows.
+findings` kept from an installed one. --limit and --all page the rows.
 
 Examples:
   board check

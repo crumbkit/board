@@ -73,8 +73,8 @@ fn a_listed_entry_is_left_out_and_counted_and_its_twins_outside_the_paths_or_of_
 {
     let scenario = leaving();
     scenario
-        .write("docs/gone.md", Item::File("# a\n\nSee [g](gone.md).\n"))
-        .write("notes/gone.md", Item::File("# b\n\nSee [g](gone.md).\n"))
+        .write("docs/gone.md", Item::File("# a\n\nSee [g](missing.md).\n"))
+        .write("notes/gone.md", Item::File("# b\n\nSee [g](missing.md).\n"))
         .write("docs/wrong.json", Item::File(&pair_json("/tasks/t")));
     let report = check(&scenario, None);
     assert_eq!(
@@ -111,7 +111,7 @@ fn an_entry_failing_on_a_left_out_code_and_another_still_fails_in_either_order()
         .write("docs/second.md", Item::File(&pair("/tasks/t", "/gone")))
         .write(
             "docs/linked.md",
-            Item::File("---\n$type: lr/task/v1\ntitle: t\nproject: /tasks/t\n---\n[g](gone.md)\n"),
+            Item::File("---\n$type: lr/task/v1\ntitle: t\nproject: /tasks/t\n---\n[g](missing.md)\n"),
         )
         // The twin: both references dangle, so only the listed code fails.
         .write("docs/both.md", Item::File(&pair("/gone", "/lost")));
