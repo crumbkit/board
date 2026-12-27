@@ -84,6 +84,10 @@ lets the board see the deletion.
 step, adds `board search`, and then introduces the other plugins. `DOCS.md`
 maps the rest of the documentation.
 
+To run the same check on every pull request of a repository that keeps its
+decisions in its own tree, copy the GitHub Actions workflow in
+[docs/guide/check-in-ci.md](docs/guide/check-in-ci.md).
+
 ## Installing a release
 
 A release is a tag `v<version>`. It attaches `board-<version>-<target>.tar.gz`
