@@ -865,6 +865,23 @@ fn a_calls_batch_whose_every_line_is_stale_says_to_run_the_command_again_and_one
     let mixed = refused_hint(&code, &putting(&mixed));
     assert!(!mixed.contains("run the same command"), "{mixed}");
     assert!(!code.exists("plugins/count/data/0.json"));
+    // A board.absent that finds a file refuses the batch as invalid, with
+    // every line stale.
+    let held = format!("    board.put('/plugins/count/data/held', {NOTE})\n");
+    code.count(
+        "count",
+        &[],
+        &format!("def count(input):\n{held}    return {{'count': 1}}\n"),
+    );
+    code.count_run(&json!({})).unwrap();
+    let absent = "def count(input):\n    board.absent('/plugins/count/data/held')\n";
+    let absent = format!(
+        "{absent}{}    return {{'count': 1}}\n",
+        held.replace("held", "1")
+    );
+    let found = refused_hint(&code, &absent);
+    assert!(found.contains("run the same command again"), "{found}");
+    assert!(!code.exists("plugins/count/data/1.json"));
 }
 
 #[test]

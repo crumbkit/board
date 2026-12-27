@@ -8,8 +8,8 @@
 - The `board-runs` mod 0.1.8 writes no decision for a `gh pr create` marked
   `BOARD_THROWAWAY=1`. In a board that enables plans, it denies a
   `BOARD_WHY` that starts with "throwaway" without that marker.
-- The handoff and artifacts mods treat an empty `CLAUDE_CONFIG_DIR` as unset,
-  as the runs mod does, so they use the default folder under `HOME`.
+- The `board-handoff` mod 0.1.12 and the `board-artifacts` mod 0.1.3 treat an
+  empty `CLAUDE_CONFIG_DIR` as unset, as the runs mod does.
 - A `board/config/v3` may hold `leave_out`, a list of codes and the paths
   where `board check` leaves those degraded entries out. The summary counts
   them, every `check --json` summary now has `left_out`, and `--left-out`

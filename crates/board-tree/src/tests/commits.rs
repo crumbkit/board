@@ -434,13 +434,26 @@ fn a_file_whose_directory_cannot_be_synced_is_put_failed_and_may_already_be_in_p
     let scenario = identified();
     let repository = scenario.open();
     let directory = scenario.workdir().join("tasks");
+    /// Gives the directory back its mode when the test ends, even by a
+    /// panic, so its temporary directory can be removed.
+    struct Restored<'a>(&'a std::path::Path);
+    impl Drop for Restored<'_> {
+        fn drop(&mut self) {
+            let restored = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(self.0, restored).unwrap();
+        }
+    }
     std::fs::create_dir(&directory).unwrap();
-    let mode = |bits| std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(bits));
-    mode(0o300).unwrap();
+    let restored = Restored(&directory);
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o300)).unwrap();
+    // A superuser opens any directory, so the case cannot be made as root.
+    if std::fs::read_dir(&directory).is_ok() {
+        return;
+    }
     let lock = repository.lock(LOCK_WAIT).unwrap();
     let mut head = repository.head_executables().unwrap();
     let written = repository.write_file(&lock, "tasks/b.json", b"{}\n", &mut head);
-    mode(0o755).unwrap();
+    drop(restored);
     let error = written.unwrap_err();
     assert!(matches!(error, WriteError::Unsynced { .. }), "{error}");
     assert_eq!(error.code(), Code::PutFailed);
