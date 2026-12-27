@@ -129,29 +129,31 @@ fn leave_out_before_v3_or_without_paths_is_refused_naming_v3_and_its_v3_twin_is_
 
 #[test]
 fn a_listed_code_at_a_listed_path_in_a_mounted_board_is_still_listed() {
+    // A path of 4,090 bytes, within the limit in the library and over it as
+    // a path from the root under `/repos/lib`, as check_mounted.rs builds.
+    let segment = "a".repeat(200);
+    let long = format!("{}/{}.md", [segment.as_str(); 20].join("/"), "b".repeat(67));
     let library = Scenario::new();
-    let commit = library.commit(&[("docs/bad.json", "{")]);
-    let parse = json!([{"code": "board::json::parse", "paths": ["docs/*"]}]);
-    let scenario = leaving("v3", &parse);
+    let commit = library.commit(&[(long.as_str(), "text")]);
+    let malformed = json!([{"code": "board::path::malformed", "paths": ["*"]}]);
+    let scenario = leaving("v3", &malformed);
     let mount = json!({"$type": "board/mount/v1", "repo": library.path(), "follow": "main", "commit": commit.to_string()});
     scenario
         .write("repos/lib.json", Item::File(&mount.to_string()))
-        // The root board's own file at the same path is left out.
-        .write("docs/bad.json", Item::File("{"));
-    let output = board_in(scenario.workdir(), &["check", "--left-out"]);
+        // The root board's own malformed path is left out.
+        .write("zz/.json", Item::File("{"));
+    let output = board_in(scenario.workdir(), &["check", "--left-out", "--json"]);
     assert_eq!(output.code, 1, "{}", text(&output.stderr));
-    let printed = text(&output.stdout);
-    assert!(
-        printed.contains(", 1 left out by .board/board.json\n"),
-        "{printed}"
+    let report = json(&output);
+    let rows = report["data"].as_array().unwrap();
+    let mounted = rows.iter().find(|row| row["path"] == long.as_str());
+    assert_eq!(
+        mounted.map(|row| row["code"].clone()),
+        Some(json!("board::path::malformed")),
+        "{report}"
     );
-    assert!(
-        printed.contains("degraded board::json::parse /repos/lib/docs/bad "),
-        "{printed}"
-    );
-    let named = text(&output.stderr);
-    assert!(
-        named.contains("left out: degraded board::json::parse docs/bad.json\n"),
-        "{named}"
+    assert_eq!(
+        report["summary"]["left_out_entries"],
+        json!([{"path": "zz/.json", "code": "board::path::malformed"}])
     );
 }
