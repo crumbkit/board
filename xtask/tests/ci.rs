@@ -1021,3 +1021,17 @@ fn a_floor_job_that_continues_on_error_is_refused() {
     }
     assert!(!floor_refused(&written, CONTINUES));
 }
+
+#[test]
+fn a_floor_gate_matrix_that_cancels_the_other_gates_on_a_failure_is_refused() {
+    let written = ci().unwrap();
+    let workflow = written.replacen(
+        "  git-floor-gate:\n    strategy:\n      fail-fast: false\n",
+        "  git-floor-gate:\n    strategy:\n",
+        1,
+    );
+    assert_ne!(workflow, written, "ci.yml has no `git-floor-gate` strategy");
+    let problem = "`git-floor-gate` matrix does not set `fail-fast: false`";
+    assert!(floor_refused(&workflow, problem));
+    assert!(!floor_refused(&written, problem));
+}

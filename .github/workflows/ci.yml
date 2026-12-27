@@ -3,10 +3,11 @@ name: ci
 
 # Pull requests and main run the checks that catch failures often, on Linux,
 # in parallel jobs. git-floor's tests run on main and in a release only, and
-# its gates pass on a pull request. slow.yml runs mutants, fuzzing and Linux timing nightly,
-# and the jobs on macOS weekly. release.yml calls this workflow before a
-# release. `compliance` uploads trew's report of standards.toml from every
-# run of this workflow on main that is not a pull request.
+# its gates pass on a pull request. slow.yml runs mutants, fuzzing and Linux
+# timing nightly, and the jobs on macOS weekly. release.yml calls this
+# workflow before a release. `compliance` uploads trew's report of
+# standards.toml from every run of this workflow on main that is not a pull
+# request.
 on:
   pull_request:
   push:
