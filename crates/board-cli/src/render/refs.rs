@@ -18,9 +18,9 @@ use crate::report::Output;
 /// `board refs --help` after its options.
 pub(crate) const REFS_HELP: &str = "\
 Lines are `from <pointer> <target> <status>` for each reference the entry
-makes, then `to <path> <pointer>` for each entry that reaches it. Several
-paths print each after a `==> <path> <==` line; --limit applies to each. A
-refused path does not stop the others; the exit code is 1.
+makes, then `to <path> <pointer>` for each entry that reaches it. --limit
+applies to each path. A refused path does not stop the others; the exit
+code is 1.
 
 --field adds ` target=<code>`, or ` target=-` when healthy, then
 ` <pointer>=<value>` to each `from` line that resolves: the pointer as a

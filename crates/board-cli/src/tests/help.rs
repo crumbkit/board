@@ -340,8 +340,23 @@ pub(super) const BUDGETS: Budgets = Budgets::new()
         ),
         Budget::new(
             "search",
-            1_700,
-            "search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md.",
+            1_750,
+            "search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+        ),
+        Budget::new(
+            "log",
+            1_250,
+            "log says on one page what its walk follows, what it does through a mount and when its summary is incomplete. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+        ),
+        Budget::new(
+            "query",
+            1_250,
+            "query names its tables and views and its 64 MiB limit on one page, so a reader can write a statement without opening the docs. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+        ),
+        Budget::new(
+            "plugin findings",
+            1_250,
+            "plugin findings says on one page that board check runs no installed check and when the findings it keeps go stale. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
         ),
         Budget::new(
             "plugin",

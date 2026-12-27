@@ -1,4 +1,4 @@
-board has 31 opt-outs from the conventions and sets 9 budgets.
+board has 31 opt-outs from the conventions and sets 12 budgets.
 
 effects/yes: board put
   Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
@@ -143,9 +143,24 @@ help-budget/command: board refs
   Cost: Each read of the page can cost 800 bytes more than the default, about 200 tokens.
 
 help-budget/command: board search
-  Budget: 1700 bytes, where the default is 1200 bytes.
-  Reason: search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md.
-  Cost: Each read of the page can cost 500 bytes more than the default, about 125 tokens.
+  Budget: 1750 bytes, where the default is 1200 bytes.
+  Reason: search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.
+  Cost: Each read of the page can cost 550 bytes more than the default, about 138 tokens.
+
+help-budget/command: board log
+  Budget: 1250 bytes, where the default is 1200 bytes.
+  Reason: log says on one page what its walk follows, what it does through a mount and when its summary is incomplete. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.
+  Cost: Each read of the page can cost 50 bytes more than the default, about 13 tokens.
+
+help-budget/command: board query
+  Budget: 1250 bytes, where the default is 1200 bytes.
+  Reason: query names its tables and views and its 64 MiB limit on one page, so a reader can write a statement without opening the docs. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.
+  Cost: Each read of the page can cost 50 bytes more than the default, about 13 tokens.
+
+help-budget/command: board plugin findings
+  Budget: 1250 bytes, where the default is 1200 bytes.
+  Reason: plugin findings says on one page that board check runs no installed check and when the findings it keeps go stale. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.
+  Cost: Each read of the page can cost 50 bytes more than the default, about 13 tokens.
 
 help-budget/command: board plugin
   Budget: 1150 bytes, where the default is 800 bytes.
