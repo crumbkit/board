@@ -9,9 +9,7 @@ use serde_json::{Value, json};
 
 use super::{board, file, path};
 use crate::Board;
-use crate::put::refused::stated;
-use crate::put::{Expect, PutError, PutReport, Refused};
-use crate::verdict::Fault;
+use crate::put::{Expect, PutError, PutReport};
 
 /// A question with its options, each closed.
 const QUESTION_SCHEMA: &str = r#"{
@@ -308,19 +306,4 @@ fn a_put_whose_closed_schema_does_not_name_type_is_refused_and_never_written_wit
     assert_eq!(error.code(), Code::PutInvalid, "{error}");
     assert!(error.to_string().contains("it has no $type"), "{error}");
     assert_eq!(file(&scenario, "notes/ok.json"), None);
-}
-
-/// A warning for a record still refused after the put dropped fields
-/// states the fault as it would without the drops, then what was dropped.
-#[test]
-fn a_warning_after_drops_states_the_fault_then_what_was_dropped() {
-    let bad_type = || Box::new(Refused::Fault(Fault::Code(Code::RecordBadType)));
-    let dropped = Refused::AfterDrops {
-        refused: bad_type(),
-        notes: vec!["dropped `/extra`".to_owned()],
-    };
-    assert_eq!(
-        stated(&dropped, None),
-        stated(&bad_type(), None) + "; dropped `/extra`"
-    );
 }

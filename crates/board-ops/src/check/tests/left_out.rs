@@ -215,6 +215,7 @@ fn leave_out_is_refused_before_v3_with_an_unknown_code_or_without_paths_and_its_
             crate::board::Config::from_value(&config).is_none(),
             "{config}"
         );
+        assert!(!crate::board::Config::holds(&config), "{config}");
     }
     let admitted = json!({"$type": "board/config/v3", "leave_out": [entry]});
     let config = crate::board::Config::from_value(&admitted).unwrap();

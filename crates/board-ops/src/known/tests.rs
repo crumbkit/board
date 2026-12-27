@@ -1088,3 +1088,15 @@ fn outside_a_git_repository_no_known_board_is_found() {
 fn config_listing(roots: &[PathBuf]) -> Scenario {
     config(Some(&json!({"boards": roots}).to_string()))
 }
+
+/// A board the known boards file lists by a relative path is read against
+/// the file's directory, and one listed by an absolute path as it is.
+#[test]
+fn the_boards_a_known_boards_file_lists_are_read_against_its_directory() {
+    let xdg = config(Some(r#"{"boards": ["boards/a", "/srv/b"]}"#));
+    let directory = file(&xdg).parent().unwrap().to_path_buf();
+    assert_eq!(
+        known(&xdg).unwrap().boards(),
+        [directory.join("boards/a"), PathBuf::from("/srv/b")]
+    );
+}

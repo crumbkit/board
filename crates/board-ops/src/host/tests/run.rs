@@ -243,3 +243,14 @@ fn a_place_too_long_to_be_a_logical_path_is_refused_and_its_shorter_twin_is_name
     let named = prefixes(&[short]).unwrap();
     assert_eq!(named, [format!("{}/notes", long(10)).parse().unwrap()]);
 }
+
+/// The variables a plugin's environment holds show their names in debug
+/// output and never their values, which may be secrets.
+#[test]
+fn debug_output_of_the_variables_names_each_one_and_shows_no_value() {
+    let shown = format!(
+        "{:?}",
+        settings(&[("TOKEN", "s3cret"), ("HOME", "/h")]).environment
+    );
+    assert_eq!(shown, r#"["TOKEN", "HOME"]"#);
+}

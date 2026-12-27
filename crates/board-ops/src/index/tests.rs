@@ -699,3 +699,13 @@ fn a_refresh_after_one_markdown_file_changes_indexes_the_trigrams_of_exactly_one
     );
     assert_eq!(found, [json!([scenario.blob("# Orchard\n").to_string()])]);
 }
+
+/// What a refresh keeps shows its counts in debug output, and none of the
+/// records and schemas it holds.
+#[test]
+fn debug_output_of_what_a_refresh_keeps_shows_its_counts() {
+    assert_eq!(
+        format!("{:?}", Kept::default()),
+        "Kept { facts: 0, compiled: 0, .. }"
+    );
+}
