@@ -379,6 +379,52 @@ fn the_ssh_command_keeps_the_owners_and_adds_batch_mode_only_for_openssh() {
     );
 }
 
+/// A program that `GIT_SSH` names, which git runs without a shell, is quoted
+/// whole, with `BatchMode` added only for OpenSSH. An empty one names no
+/// program, so git's own `ssh` runs. gix reads `GIT_SSH` as this config key.
+#[test]
+fn a_git_ssh_program_is_quoted_whole_and_an_empty_one_leaves_plain_ssh() {
+    let ssh = |program: &str| {
+        let scenario = Scenario::new();
+        let config = format!("[gitoxide \"ssh\"]\n\tcommandWithoutShellFallback = {program}\n");
+        scenario.write(".git/config", Item::Appended(&config));
+        scenario.open().ssh()
+    };
+    let command = |text: &str| crate::transport::Ssh(text.to_owned());
+    assert_eq!(
+        ssh("/opt/it's/ssh"),
+        command("'/opt/it'\\''s/ssh' -o BatchMode=yes")
+    );
+    assert_eq!(ssh("/usr/bin/plink"), command("'/usr/bin/plink'"));
+    assert_eq!(ssh(""), command("ssh -o BatchMode=yes"));
+}
+
+/// Fetching a clone's upstream brings the remote's new commit and moves the
+/// remote-tracking ref to it, and leaves HEAD where it was.
+#[test]
+fn fetching_the_upstream_brings_the_remote_commit_and_leaves_head() {
+    let remote = Scenario::new();
+    let first = remote.commit(&[("a.json", "{}")]);
+    let clone = Scenario::clone_of(&remote);
+    let second = remote.commit(&[("a.json", "[]")]);
+    let missing = clone.open().commit(second);
+    assert!(
+        matches!(missing, Err(crate::GitError::NoCommit { .. })),
+        "{missing:?}"
+    );
+    clone
+        .open()
+        .fetch_upstream(Deadline::after(GIT_DEADLINE))
+        .unwrap();
+    assert_eq!(clone.open().commit(second).unwrap(), second);
+    let tracking = clone.workdir().join(".git/refs/remotes/origin/main");
+    assert_eq!(
+        std::fs::read_to_string(tracking).unwrap(),
+        format!("{second}\n")
+    );
+    assert_eq!(clone.head().unwrap().id, first);
+}
+
 /// A `sync.lock` file left by a process that was killed holds nothing: the
 /// kernel dropped its lock with the process.
 #[test]
