@@ -23,7 +23,7 @@ in.
    lists what the author wants answered, and `follows` names the previous
    report.
 
-       echo '{"$type": "review/brief/v1", "range": "<base>..<head>", "focus": "<what to check first>"}' | board -C <board> put /reviews/<id>/brief
+       echo '{"$type": "review/brief/v1", "range": "<base>..<head>", "focus": "<what to check first>"}' | board -C <board> put --strict /reviews/<id>/brief
 
 2. Run the review, passing the absolute path of a checkout that holds the
    range's commits, such as the repository you changed:
@@ -38,7 +38,7 @@ in.
 3. Write the report, a `review/report/v1`, whenever a review ran outside
    `review.run`, including one that found nothing:
 
-       echo '{"$type": "review/report/v1", "brief": "/reviews/<id>/brief", "range": "<base>..<head>", "patch_ids": ["<patch id>"], "findings": [{"severity": "high", "text": "<what is wrong>", "file": "<path>", "line": 12}], "verdict": "changes", "by": {"program": "claude-code"}}' | board -C <board> put /reviews/<id>/report
+       echo '{"$type": "review/report/v1", "brief": "/reviews/<id>/brief", "range": "<base>..<head>", "patch_ids": ["<patch id>"], "findings": [{"severity": "high", "text": "<what is wrong>", "file": "<path>", "line": 12}], "verdict": "changes", "by": {"program": "claude-code"}}' | board -C <board> put --strict /reviews/<id>/report
 
    Each finding has `severity` (`high`, `medium` or `low`) and `text`, and
    `file` and `line` when it is about one place. `verdict` is `approve`,
@@ -48,6 +48,12 @@ in.
    repository that holds the range, this line prints them:
 
        git log --reverse -p --diff-algorithm=myers --full-index --no-renames --no-ext-diff --no-textconv <base>..<head> | git patch-id --verbatim | cut -d' ' -f1
+
+   `--strict` refuses a record that breaks its schema and writes nothing.
+   The refusal lists each field to add, drop or change, with the values it
+   allows. Change those fields and put the record again; never leave out
+   `--strict` to get it stored. Put text the schema has no field for, such
+   as a summary, in a finding's `text`.
 
    When the review follows an earlier report, set `follows` to it. Give each
    finding an `id`, such as `f1`. List the earlier findings you judged fixed
@@ -63,8 +69,8 @@ in.
    `closes` and `repeats`; the reviewer never does. The commissioner leaves
    `follows` out of the brief and restates each earlier finding as a
    question, without naming the report. After the report lands, the
-   commissioner adds the three fields to it with `board put`, from the
-   reviewer's answers.
+   commissioner adds the three fields to it with `board put --strict`, from
+   the reviewer's answers.
 4. When the review belongs to a change that has a plan, read the plan and
    check what it says against the code. The change's `links` or its brief
    name the plan. File each gap as a finding, with `file` and `line`.
