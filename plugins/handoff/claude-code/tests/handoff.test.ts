@@ -34,7 +34,7 @@ const usageText = (percent: number) =>
   'Current week (Fable): 0% used · resets Dec 27 at 5am (Europe/London)\n'
 
 /** Stands in for `board`, `claude /usage`, the disk under `STATE` and the session's prompt submission. A write to a path in `failing` throws. */
-function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 280_000, usage: 97 }, disk = new Map<string, string>(), failing = new Set<string>(), account: { now: Account; starts?: string[] } = { now: 97 }) {
+function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 280_000, usage: 97 }, disk = new Map<string, string>(), failing = new Set<string>(), account: { now: Account; starts?: string[] } = { now: 97 }, env: Record<string, string> = { HOME: '/home/user' }) {
   const me = typeof who === 'string' ? { id: who } : who
   const submitted: string[] = []
   const logs: string[] = []
@@ -77,7 +77,7 @@ function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 2
   on('ui.log', (_, e) => (logs.push(e.text), { value: undefined }))
   on('command.register', () => ({ value: { command: 'handoff-lines' } }))
   on('session.id', () => ({ value: me.id }))
-  mock.env(on, { HOME: '/home/user' })
+  mock.env(on, env)
   return { disk, submitted, logs, calls, usageRuns }
 }
 
@@ -126,6 +126,16 @@ test('279,999 tokens do not prompt; 280,000 tokens prompt once, name the count a
   // The limits are fixed in the mod, so it runs no `board params` to read them.
   expect(calls).toEqual([])
   expect(JSON.parse(disk.get(`${STATE}/sessions/s1.json`)!)).toMatchObject({ cwd: '/work/a', asked: ['context-tokens'], status: 'asked' })
+})
+
+test('an empty CLAUDE_CONFIG_DIR keeps the state under $HOME/.claude', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk } = host(on, 's1', 'refused', undefined, undefined, undefined, { HOME: '/home/user', CLAUDE_CONFIG_DIR: '' })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+  await $.session.measure(usage(280_000))
+  expect([...disk.keys()]).toEqual([`${STATE}/sessions/s1.json`])
 })
 
 test('a session below both shares is left alone', async ($, on) => {
@@ -203,17 +213,18 @@ test('every other running session on the account is told within one poll of the 
 
 test('a five_hour trigger an earlier version left tells no session', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 97% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })]])
-  const { submitted } = host(on, 's2', undefined, disk)
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 97% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z', confirmed: true })]])
+  const { submitted, logs } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($, '/work/b')
   await clock.advance(30_000)
   expect(submitted).toEqual([])
+  expect(logs).toEqual([])
 })
 
 test('a trigger whose window has reset tells nobody', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 10, 19, 12, 0, 1) })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${RESET}`, why: 'x', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${RESET}`, why: 'x', resetsAt: RESET, at: '2026-11-19T09:00:00Z', confirmed: true })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
@@ -363,7 +374,7 @@ test('a turn that ends with no handoff line, or was aborted, is not recorded as 
 
 test('a trigger with no reset time stops telling sessions five hours after it was written', async ($, on) => {
   const clock = mock.clock(on, { now: NOW + 5 * 3_600_000 + 1 })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@undefined', why: 'x', at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@undefined', why: 'x', at: '2026-11-19T09:00:00Z', confirmed: true })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
@@ -423,7 +434,7 @@ test('after /clear the new session id starts with no state of the old one', asyn
 
 test('a trigger whose reset time cannot be read tells nobody', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@soon', why: 'x', resetsAt: 'soon', at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@soon', why: 'x', resetsAt: 'soon', at: '2026-11-19T09:00:00Z', confirmed: true })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
