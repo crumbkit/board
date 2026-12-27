@@ -1,14 +1,9 @@
 #!/usr/bin/env perl
-# Writes the text on standard input as the JSON `board call boundary.check
-# --stdin` reads, {"to": <address>, "text": <text>}, for the example
-# pre-push hook and gh wrapper, which install it beside themselves. It
-# reads the text as bytes and decodes all of it at once, each sequence
-# that is not UTF-8 becoming U+FFFD, so every other byte, newlines
-# included, reaches the check as it was. With --sizes it prints, one line
-# each, the bytes each line of the text takes in that JSON, its `\n`
-# included. It refuses empty text, a missing address and a failed read or
-# write. Run it with core perl as `perl boundary-json`, with PERL5OPT,
-# PERL5LIB, PERLLIB, PERL_UNICODE and PERLIO unset.
+# Writes standard input as the JSON `board call boundary.check --stdin`
+# reads, {"to": <address>, "text": <text>}, for the example pre-push hook
+# and gh wrapper. It decodes the bytes as UTF-8 all at once, each invalid
+# sequence becoming U+FFFD, so every other byte arrives as it was. With
+# --sizes it prints the bytes each line takes in that JSON, `\n` included.
 use strict;
 use warnings;
 use Encode qw(decode encode FB_DEFAULT);
