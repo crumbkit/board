@@ -22,6 +22,8 @@
   a new perl program, `boundary-json`, installed beside each, which reads the
   text as bytes and replaces each byte sequence that is not valid UTF-8, and
   each noncharacter such as U+FFFF, with U+FFFD.
+- The review skill stores briefs and reports with `board put --strict`, so a
+  report that breaks its schema is refused with the values it allows.
 
 ## 0.5.0 (2026-12-26)
 
