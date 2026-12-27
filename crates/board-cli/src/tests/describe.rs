@@ -356,6 +356,18 @@ fn board_s_schemas_show_document_has_crumbkit_s_schema() {
     );
 }
 
+/// A schema generator treats Board's `schemas show` row and crumbkit's as
+/// one type, so a schema that holds both defines the row once.
+#[test]
+fn board_s_schemas_show_row_and_crumbkit_s_share_one_definition() {
+    let mut generator = schemars::SchemaGenerator::default();
+    let crumbkit = generator.subschema_for::<crumbkit::schemas::SchemaShowRow>();
+    let board = generator.subschema_for::<crate::describe::Shown>();
+    assert_eq!(board, crumbkit);
+    let names: Vec<_> = generator.definitions().keys().collect();
+    assert_eq!(names, ["SchemaShowRow"]);
+}
+
 #[test]
 fn commands_list_marks_schemas_show_as_crumbkit_s_command() {
     let outside = Scenario::new();
