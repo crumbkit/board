@@ -44,6 +44,7 @@ fn least_time(gitleaks: &Gitleaks, lines: usize) -> (Vec<(usize, Credential)>, D
         let started = Instant::now();
         (found, _) = scan(gitleaks, &files, "", &[]).unwrap();
         least = least.min(started.elapsed());
+        assert_eq!(found.len(), lines);
     }
     (found, least)
 }
@@ -73,8 +74,7 @@ fn a_record_with_many_lines_still_escaped_is_refused_in_linear_time_naming_each_
     let last = u64::try_from(LINES).unwrap() + 4;
     assert_eq!(lines, (4..last).collect::<Vec<u64>>());
     assert_eq!(found[0].1.pointer.as_deref(), Some("/lines/0"));
-    let (found, long) = least_time(&gitleaks, 4 * LINES);
-    assert_eq!(found.len(), 4 * LINES);
+    let (_, long) = least_time(&gitleaks, 4 * LINES);
     assert!(
         long < short * 5,
         "{LINES} lines took {short:?} and {} took {long:?}",
