@@ -175,7 +175,7 @@ pub(crate) struct Shown {
     /// List the healthy entries too, after the degraded entries and findings.
     #[arg(long)]
     pub(crate) healthy: bool,
-    /// Name each degraded entry that .board/board.json's leave_out list leaves out.
+    /// Name each degraded entry that .board/board.json leaves out.
     #[arg(long)]
     pub(crate) left_out: bool,
 }

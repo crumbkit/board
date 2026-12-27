@@ -67,7 +67,7 @@ Check every entry, or the entries under a path, and exit 1 on a degraded entry o
 
 - `<PATH>`: Check only the entries at or beneath this logical path, such as /projects, or . for the current directory
 - `--healthy`: List the healthy entries too, after the degraded entries and findings
-- `--left-out`: Name each degraded entry that .board/board.json's leave_out list leaves out
+- `--left-out`: Name each degraded entry that .board/board.json leaves out
 - `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
 - `--all`: Print every row
 
