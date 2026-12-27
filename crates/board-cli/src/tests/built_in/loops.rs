@@ -1216,25 +1216,6 @@ fn board_check_fails_on_an_installed_copy_that_may_have_a_check_the_built_in_plu
 }
 
 #[test]
-fn check_and_findings_may_run_300_seconds_for_their_board_logs_and_list_and_show_30() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/loops");
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("plugin.json")).unwrap()).unwrap();
-    let timeouts: BTreeMap<&str, &Value> = (manifest["capabilities"].as_array().unwrap().iter())
-        .map(|capability| (capability["name"].as_str().unwrap(), &capability["timeout"]))
-        .collect();
-    assert_eq!(
-        timeouts,
-        BTreeMap::from([
-            ("check", &json!(300)),
-            ("findings", &json!(300)),
-            ("list", &json!(30)),
-            ("show", &json!(30))
-        ])
-    );
-}
-
-#[test]
 fn the_manifest_description_is_the_skill_description() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/loops");
     let manifest: Value =

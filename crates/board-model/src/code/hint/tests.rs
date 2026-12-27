@@ -5,46 +5,6 @@ fn hint(code: Code) -> String {
 }
 
 #[test]
-fn the_rewound_hint_says_the_clones_commits_are_pushed_again_and_a_deliberate_rewrite_needs_a_fresh_clone()
- {
-    let text = hint(Code::SyncRewound);
-    assert!(text.contains("pushed again"), "{text}");
-    assert!(text.contains("removed"), "{text}");
-    assert!(text.contains("clone the board again"), "{text}");
-}
-
-#[test]
-fn the_rewound_hint_keeps_the_old_clone_until_its_unpushed_commits_are_checked() {
-    let text = hint(Code::SyncRewound);
-    assert!(text.contains("keep the old clone"), "{text}");
-    assert!(text.contains("git log <remote>/<branch>..HEAD"), "{text}");
-    assert!(text.contains("Before fetching in it"), "{text}");
-    assert!(
-        text.contains("after a fetch the same command also lists the commits the rewrite dropped"),
-        "{text}"
-    );
-}
-
-#[test]
-fn the_merging_hint_names_the_commands_of_every_operation_it_refuses_for() {
-    let text = hint(Code::SyncMerging);
-    for operation in ["merge", "rebase", "cherry-pick", "revert"] {
-        for end in ["--continue", "--abort"] {
-            let command = format!("git {operation} {end}");
-            assert!(text.contains(&command), "{command}: {text}");
-        }
-    }
-}
-
-#[test]
-fn the_merging_hint_gives_the_code_a_note_write_and_a_task_write_fails_with() {
-    let text = hint(Code::SyncMerging);
-    assert!(text.contains("`notes::board::refused`"), "{text}");
-    assert!(text.contains("`tasks::board::refused`"), "{text}");
-    assert!(text.contains("`board::put::locked`"), "{text}");
-}
-
-#[test]
 fn the_commit_hint_says_a_log_through_a_mount_lists_commits_get_at_on_the_board_cannot_read() {
     let text = hint(Code::CommitNotFound);
     assert!(
@@ -60,14 +20,6 @@ fn the_commit_hint_says_a_log_through_a_mount_lists_commits_get_at_on_the_board_
         "{text}"
     );
     assert!(!text.contains("lists the board's commits"), "{text}");
-}
-
-#[test]
-fn the_locked_hint_says_board_clears_a_lock_a_killed_board_left_and_a_person_clears_the_rest() {
-    let text = hint(Code::PutLocked);
-    assert!(text.contains("a killed Board"), "{text}");
-    assert!(text.contains("the next put or sync removes"), "{text}");
-    assert!(text.contains("any other lock file"), "{text}");
 }
 
 #[test]

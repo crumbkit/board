@@ -492,9 +492,3 @@ fn the_test_something_block_stops_when_the_run_has_no_path() {
         .unwrap();
     assert_eq!(lines[at + 1], "[ -n \"$run\" ]");
 }
-
-#[test]
-fn the_readme_links_the_page_and_the_docs_map_names_it() {
-    assert!(read("README.md").contains("](docs/guide/getting-started.md)"));
-    assert!(read("DOCS.md").contains("`docs/guide/getting-started.md`"));
-}

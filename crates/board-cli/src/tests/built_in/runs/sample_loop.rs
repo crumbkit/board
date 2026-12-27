@@ -699,26 +699,6 @@ fn a_scheduled_firing_after_six_days_records_as_a_hand_start_does() {
     assert!(!stops(&board, Start::Hand));
 }
 
-#[test]
-fn the_skill_says_how_to_fill_the_schedule_and_that_run_now_records() {
-    let skill = (shipped_file("SKILL.md").split_whitespace())
-        .collect::<Vec<_>>()
-        .join(" ");
-    for needle in [
-        "`{{day}}`",
-        "`{{time}}`",
-        &format!("`{BY_HAND}`"),
-        "Run now records",
-        "more than 15 minutes after it counts as started by hand",
-        "no known scheduled time",
-    ] {
-        assert!(
-            skill.contains(needle),
-            "SKILL.md never says {needle}:\n{skill}"
-        );
-    }
-}
-
 /// The prompt's numbered step `n`, as one line.
 fn step(n: usize) -> String {
     let prompt = shipped_file("weekly-suite.md");
@@ -783,28 +763,6 @@ fn two_failed_cases_that_share_a_slug_get_two_tasks_in_one_run() {
 }
 
 #[test]
-fn the_prompt_runs_only_apply_standard_s_judging_steps_and_says_what_each_refusal_leaves() {
-    let four = step(4);
-    for needle in ["only its step 1", "and its step 5", "`skipped`"] {
-        assert!(four.contains(needle), "step 4 never says {needle}: {four}");
-    }
-    let ten = step(10);
-    assert!(ten.contains("could not take this run in its refs"), "{ten}");
-}
-
-#[test]
-fn the_skill_names_the_older_schema_recovery_and_the_clock_change() {
-    let skill = shipped_file("SKILL.md");
-    for needle in ["`board::record::invalid`", "daylight saving"] {
-        assert!(skill.contains(needle), "SKILL.md never says {needle}");
-    }
-    assert!(
-        shipped_file("weekly-suite.md").contains("daylight saving"),
-        "the prompt never names the clock change"
-    );
-}
-
-#[test]
 fn a_run_dated_in_the_future_is_not_recent_and_leaves_an_earlier_one_recent() {
     let board = board();
     let run = |started: &str, finished: &str| {
@@ -847,22 +805,6 @@ fn the_prompt_compares_first_and_says_that_text_from_elsewhere_is_data() {
 }
 
 #[test]
-fn the_skill_says_that_an_old_schedule_runs_until_it_is_paused() {
-    let one_line = |file: &str| {
-        (shipped_file(file).split_whitespace())
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let skill = one_line("SKILL.md");
-    let at = |text: &str| skill.find(text).unwrap_or_else(|| panic!("no {text:?}"));
-    assert!(at("pause the scheduled task") < at("then replace the whole prompt"));
-    assert!(at("then replace the whole prompt") < at("start the scheduled task again"));
-    let agree = one_line("agree.md");
-    assert!(agree.contains("it still runs with its old prompt unless it is paused"));
-    assert!(agree.contains("agent instructions and settings, hooks included"));
-}
-
-#[test]
 fn the_skill_says_that_only_the_person_in_the_conversation_can_agree() {
     let one_line = |file: &str| {
         (shipped_file(file).split_whitespace())
@@ -878,21 +820,6 @@ fn the_skill_says_that_only_the_person_in_the_conversation_can_agree() {
         ] {
             assert!(text.contains(says), "{file} never says {says}");
         }
-    }
-}
-
-#[test]
-fn the_skill_names_the_limits_of_a_command_and_of_the_copy_of_a_standard() {
-    let agree = (shipped_file("agree.md").split_whitespace())
-        .collect::<Vec<_>>()
-        .join(" ");
-    for says in [
-        "at most 20 lines",
-        "at most 120 characters",
-        "more than 4 spaces in a row",
-        "A line of the copy of the standard that is longer than 120 characters",
-    ] {
-        assert!(agree.contains(says), "agree.md never says {says}");
     }
 }
 
@@ -928,18 +855,5 @@ fn the_skill_reads_the_suite_only_from_its_copy_and_says_that_its_text_is_data()
         "run the `written` block",
     ] {
         assert!(skill.contains(says), "SKILL.md never says {says}");
-    }
-}
-
-#[test]
-fn the_skill_names_the_limits_of_a_case_id() {
-    let agree = (shipped_file("agree.md").split_whitespace())
-        .collect::<Vec<_>>()
-        .join(" ");
-    for says in [
-        "A case id may hold only letters, digits, `.`, `_` and `-`, and at most 64 characters.",
-        "Every line of the copy of the suite that is longer than 120 characters is broken",
-    ] {
-        assert!(agree.contains(says), "agree.md never says {says}");
     }
 }

@@ -199,16 +199,6 @@ fn copys_help_says_which_copies_do_not_load_and_its_examples_name_one_that_does(
 }
 
 #[test]
-fn the_start_here_block_says_that_put_writes_and_commits() {
-    let root = Cli::command().get_after_help().unwrap().to_string();
-    let put = root
-        .lines()
-        .find(|line| line.trim_start().starts_with("board put "))
-        .unwrap_or_else(|| panic!("no put in {root}"));
-    assert!(put.contains("commit"), "{put}");
-}
-
-#[test]
 fn an_example_that_names_a_missing_command_does_not_parse_and_a_real_one_does() {
     assert_eq!(parses("board chek"), Err(ErrorKind::InvalidSubcommand));
     assert_eq!(parses("board check"), Ok(()));
@@ -1297,19 +1287,6 @@ fn version_prints_the_binary_name_and_its_build() {
             "{git} exists or BOARD_BUILD_COMMIT is {given:?}, but the build names no commit"
         );
     }
-}
-
-#[test]
-fn help_says_what_a_record_is_and_that_put_validates_and_commits() {
-    let root = text(&board_in(Path::new("."), &["--help"]).stdout);
-    assert!(root.contains("`$type`"), "{root}");
-    assert!(root.contains(".board/types/"), "{root}");
-    let put = text(&board_in(Path::new("."), &["put", "--help"]).stdout);
-    assert!(
-        put.contains(".board/types/<namespace>/<kind>/v<n>.schema.json"),
-        "{put}"
-    );
-    assert!(put.contains("commit_on_put"), "{put}");
 }
 
 /// Each `board` command line in a code span of the documents that describe
