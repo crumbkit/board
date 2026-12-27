@@ -482,6 +482,15 @@ test('a filed artifact that may replace nothing owes nothing, and one with no su
   )
 })
 
+test('an empty CLAUDE_CONFIG_DIR reads the account from $HOME/.claude.json', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { commands, recorded } = host(on, { env: { HOME: '/home/owner', CLAUDE_CONFIG_DIR: '', CLAUDE_CODE_HOST_SESSION_ID: 'local_cd34' } })
+  on('tool.call', () => published('1793473476-1c42'))
+  await $.tool.call({ tool: 'Artifact', file_path: SOURCE, description: 'The plan for the next release.' })
+  expect(commands).toContainEqual(['jq', '-r', '.oauthAccount.emailAddress // empty', '/home/owner/.claude.json'])
+  expect(recorded).toEqual([{ url: URL, account: 'owner@example.com', subject: [] }])
+})
+
 test('outside the desktop app a recorded version keeps the session id as its agent', async ($, on) => {
   mock.clock(on, { now: NOW })
   const { writes } = host(on, { env: { HOME: '/home/owner' } })

@@ -815,6 +815,85 @@ def count(input):
     assert_eq!(ran["output"], json(&swept)["data"]["output"]);
 }
 
+/// The source of `count`, which runs each of `checks`, such as a
+/// `board.absent`, then queues a put of each of `lines`, a record and the
+/// blob it expects there, if any, at its number under its data folder.
+fn putting(checks: &[&str], lines: &[(&str, Option<&str>)]) -> String {
+    let checks = (checks.iter())
+        .map(|check| format!("    {check}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let puts = (lines.iter().enumerate())
+        .map(|(line, (record, expect))| {
+            let expect = expect.map_or_else(String::new, |blob| format!(", expect = '{blob}'"));
+            format!("    board.put('/plugins/count/data/{line}', {record}{expect})\n")
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    format!("def count(input):\n{checks}{puts}    return {{'count': 1}}\n")
+}
+
+/// A record under `count`'s data folder.
+const NOTE: &str = "{'$type': 'board/plugin/v1', 'summary': 'A note.', 'customises': 'sweep'}";
+
+/// A second put of the file `putting` writes first, which Board refuses
+/// with the batch.
+fn again() -> String {
+    format!("board.put('/plugins/count/data/0', {NOTE})")
+}
+
+/// The hint Board gives a batch it refuses for a fault in its lines.
+const FIX_EACH: &str = "fix each line listed, then send the whole batch again; nothing was written";
+
+/// The hint of `count`'s refused run, which ran `source`.
+fn refused_hint(code: &Code, source: &str) -> String {
+    code.count("count", &[], source);
+    let refused = code.count_run(&json!({})).expect_err("refused");
+    refused["recovery"]["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Writes `/plugins/count/data/held` through `count`, for a `board.absent`
+/// of it to find.
+fn held(code: &Code) -> &'static str {
+    let put = format!("board.put('/plugins/count/data/held', {NOTE})");
+    code.count("count", &[], &putting(&[&put], &[]));
+    code.count_run(&json!({})).unwrap();
+    "board.absent('/plugins/count/data/held')"
+}
+
+#[test]
+fn a_calls_write_refused_as_stale_says_to_run_the_command_again_and_one_refused_otherwise_keeps_its_hint()
+ {
+    let code = Code::new();
+    let blob = "1".repeat(40);
+    let stale = refused_hint(&code, &putting(&[], &[(NOTE, Some(&blob))]));
+    assert!(stale.contains("run the same command again"), "{stale}");
+    let twice = refused_hint(&code, &putting(&[&again()], &[(NOTE, None)]));
+    assert_eq!(twice, FIX_EACH);
+    assert!(!code.exists("plugins/count/data/0.json"));
+}
+
+#[test]
+fn a_calls_batch_whose_every_line_is_stale_says_to_run_the_command_again_and_one_with_another_fault_does_not()
+ {
+    let code = Code::new();
+    let blob = "1".repeat(40);
+    let lines = [(NOTE, Some(blob.as_str())), (NOTE, Some(blob.as_str()))];
+    let stale = refused_hint(&code, &putting(&[], &lines));
+    assert!(stale.contains("run the same command again"), "{stale}");
+    // A board.absent that finds a file refuses the batch as invalid, with
+    // every line stale, or with a stale line beside a second put of one file.
+    let absent = held(&code);
+    let found = refused_hint(&code, &putting(&[absent], &[(NOTE, None)]));
+    assert!(found.contains("run the same command again"), "{found}");
+    let mixed = refused_hint(&code, &putting(&[absent, &again()], &[(NOTE, None)]));
+    assert_eq!(mixed, FIX_EACH);
+    assert!(!code.exists("plugins/count/data/0.json"));
+}
+
 #[test]
 fn reading_effects_is_refused_and_reading_beside_it_is_admitted() {
     let code = Code::new();
@@ -1404,8 +1483,12 @@ fn run_each_runs_its_programs_together_each_under_its_own_timeout_in_input_order
     let dozed = code.json(&["call", "runner.dozes"]).unwrap();
     let elapsed = started.elapsed();
     // In turn, three 2 s sleeps and one stopped at 3 s take 9 s; together,
-    // about 3 s.
-    assert!(elapsed < std::time::Duration::from_secs(6), "{elapsed:?}");
+    // about 3 s, so anything under 9 s ran them together, however loaded the
+    // machine.
+    assert!(
+        elapsed < std::time::Duration::from_millis(8_500),
+        "{elapsed:?}"
+    );
     let pairs = dozed["output"]["pairs"].as_array().unwrap();
     let codes: Vec<&Value> = (pairs.iter())
         .map(|pair| match &pair["out"] {

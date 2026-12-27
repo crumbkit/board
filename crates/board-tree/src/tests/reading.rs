@@ -6,7 +6,7 @@
 use board_model::MAX_RECORD_BYTES;
 
 use super::*;
-use crate::{Contents, Directory, GitError, Judged, Listings, Working};
+use crate::{Contents, Directory, GitError, Judged, Listings, ResolveError, Working};
 
 /// The blob the walk of `repository`'s working tree gave each file.
 fn walked(repository: &Repository) -> impl Fn(&str) -> ObjectId {
@@ -278,6 +278,32 @@ fn a_directory_on_the_way_that_cannot_be_listed_is_refused_and_one_that_can_hold
         directory("searchable/x.json"),
         Err(GitError::File { .. })
     ));
+}
+
+/// A write beneath a directory the walk cannot list fails in git, so it
+/// names the path it was asked to write and no resolver's path.
+#[test]
+fn a_write_beneath_a_directory_that_cannot_be_listed_is_unreadable_and_names_its_own_path() {
+    let scenario = Scenario::new();
+    scenario.write("locked", Item::Locked);
+    if std::fs::read_dir(scenario.workdir().join("locked")).is_ok() {
+        return;
+    }
+    let repository = scenario.repositories();
+    let at = path("/locked/x");
+    let error = repository.target(&at, false).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            WriteError::Unresolved {
+                source: ResolveError::Git(_),
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), Code::RepoUnreadable);
+    assert_eq!(error.fields(), board_model::Fields::at(&at));
 }
 
 #[test]

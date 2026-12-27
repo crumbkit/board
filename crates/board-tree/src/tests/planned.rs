@@ -289,4 +289,16 @@ fn a_directory_with_its_own_code_says_what_is_wrong_with_it_instead_of_the_code(
     for (said, expected) in cases {
         assert_eq!(said, expected);
     }
+    // A real write gives the wording of a directory it would create.
+    let scenario = Scenario::new();
+    scenario.write("D/x.json", Item::File("{}"));
+    let error = scenario
+        .repositories()
+        .target(&path("/d/x"), false)
+        .unwrap_err();
+    assert_eq!(error.code(), Code::PathCaseCollision);
+    assert_eq!(
+        error.to_string(),
+        "/d/x cannot be written: the directory d it would create would differ only in case from D"
+    );
 }

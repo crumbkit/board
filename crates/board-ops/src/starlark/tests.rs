@@ -2,7 +2,6 @@
 //! writable types a plugin's code gets, and the records `board.records`
 //! selects.
 
-use board_model::{Code, Fields, Lined, Refusal};
 use serde_json::{Value, json};
 
 use super::load::Origin;
@@ -177,42 +176,4 @@ fn a_records_row_names_the_mount_of_its_board_and_a_row_reached_another_way_name
         json!("/repos/notes")
     );
     assert_eq!(row("/crew/d", "projects/team/d.json"), Value::Null);
-}
-
-#[test]
-fn a_stale_refusal_of_a_calls_writes_says_to_run_the_command_again_and_another_refusal_keeps_its_hint()
- {
-    let stale = run::writes_refused(Refusal::new(
-        Code::PutStale,
-        "the record changed".to_owned(),
-        &Fields::default(),
-    ));
-    let hint = stale.hint.unwrap();
-    assert!(hint.contains("run the same command again"), "{hint}");
-    let invalid = Refusal::new(
-        Code::PutInvalid,
-        "the record is invalid".to_owned(),
-        &Fields::default(),
-    );
-    let kept = invalid.hint.clone();
-    assert_eq!(run::writes_refused(invalid).hint, kept);
-}
-
-/// Board refuses a batch as invalid when a check of `board.absent` finds a
-/// file, and gives the line the stale code.
-#[test]
-fn a_batch_whose_every_line_is_stale_says_to_run_the_command_again_and_one_with_another_fault_does_not()
- {
-    let batch = |codes: &[Code]| {
-        let refusals = (codes.iter().enumerate())
-            .map(|(line, code)| Lined::new(line, *code, "refused", Fields::default()))
-            .collect();
-        let code = Code::PutInvalid;
-        run::writes_refused(crate::PutError::Batch { code, refusals }.refusal()).hint
-    };
-    let again =
-        |hint: Option<String>| hint.is_some_and(|hint| hint.contains("run the same command"));
-    assert!(again(batch(&[Code::PutStale, Code::PutStale])));
-    assert!(!again(batch(&[Code::PutStale, Code::RecordInvalid])));
-    assert!(!again(batch(&[])));
 }

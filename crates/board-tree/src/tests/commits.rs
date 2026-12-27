@@ -420,3 +420,49 @@ fn a_commit_to_a_written_path_under_a_put_refuses_head_moved() {
     assert_eq!(scenario.head().unwrap().id, moved);
     assert!(!repository.git_dir().join("index.lock").exists());
 }
+
+/// Gives a directory back its mode when a test ends, even by a panic, so its
+/// temporary directory can be removed.
+struct Restored<'a>(&'a std::path::Path);
+
+impl Drop for Restored<'_> {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let restored = std::fs::Permissions::from_mode(0o755);
+        let _ = std::fs::set_permissions(self.0, restored);
+    }
+}
+
+/// A file written into a directory Board may write in but not read is in
+/// place, but its directory cannot be opened to sync it, so a crash could
+/// still lose it: the write fails as `put_failed` and says it may be there.
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes a directory it then makes unreadable, which the scenario cannot"
+)]
+fn a_file_whose_directory_cannot_be_synced_is_put_failed_and_may_already_be_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let scenario = identified();
+    let repository = scenario.open();
+    let directory = scenario.workdir().join("tasks");
+    std::fs::create_dir(&directory).unwrap();
+    let restored = Restored(&directory);
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o300)).unwrap();
+    // A superuser opens any directory, so the case cannot be made as root.
+    if std::fs::read_dir(&directory).is_ok() {
+        return;
+    }
+    let lock = repository.lock(LOCK_WAIT).unwrap();
+    let mut head = repository.head_executables().unwrap();
+    let written = repository.write_file(&lock, "tasks/b.json", b"{}\n", &mut head);
+    drop(restored);
+    let error = written.unwrap_err();
+    assert!(matches!(error, WriteError::Unsynced { .. }), "{error}");
+    assert_eq!(error.code(), Code::PutFailed);
+    assert!(
+        error.to_string().contains("may already be in place"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(directory.join("b.json")).unwrap(), b"{}\n");
+}

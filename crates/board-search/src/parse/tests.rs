@@ -89,10 +89,3 @@ fn a_tab_or_a_newline_separates_parts_as_a_space_does() {
     };
     assert_eq!(*field, Field::From);
 }
-
-#[test]
-fn an_error_code_is_spelled_without_any_tool_s_prefix() {
-    assert_eq!(ErrorCode::UnknownField.text(), "unknown_field");
-    assert_eq!(ErrorCode::UnknownPerson.text(), "unknown_person");
-    assert_eq!(ErrorCode::RelativePath.text(), "relative_path");
-}

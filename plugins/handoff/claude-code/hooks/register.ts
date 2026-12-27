@@ -104,7 +104,7 @@ type Mem = {
 }
 
 async function dir($: EngineInterface) {
-  const config = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${(await $.env.get('HOME')) ?? ''}/.claude`
+  const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${(await $.env.get('HOME')) ?? ''}/.claude`
   return `${config}/board-handoff`
 }
 

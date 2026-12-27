@@ -151,7 +151,7 @@ async function actor($: EngineInterface): Promise<{ program: string; session?: s
 
 /** The account the session is signed in to, from `oauthAccount.emailAddress` in `.claude.json`. */
 async function account($: EngineInterface): Promise<string | undefined> {
-  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? (await $.env.get('HOME'))
+  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (await $.env.get('HOME'))
   if (dir === undefined) return undefined
   // The file can pass the 4 MiB a mod may read, so jq reads it.
   const ran = await $.process.run(['jq', '-r', '.oauthAccount.emailAddress // empty', `${dir}/.claude.json`])
