@@ -84,7 +84,7 @@ cannot_check() {
       ;;
     *)
       echo "pre-push: the boundary check exited $checked with code ${code:-none}, so the push to $to was not checked and is refused. To run the check by hand without printing any match, put the pushed text in a file and run, with the file in place of <file>:" >&2
-      echo "pre-push:   jq -Rs '{to: \"$to\", text: .}' < <file> | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'" >&2
+      printf 'pre-push:   %s\n' "LC_ALL=C sed 's/\$/   /' <file> | jq -Rn '{to: \"$to\", text: ([inputs[:-3] + \"\\n\"] | add // \"\")}' | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'" >&2
       if [ "$code" = board::plugin::bad_input ]; then
         echo "pre-push: Board reads at most 16 MiB (16777216 bytes) from standard input, and this part was $bytes bytes" >&2
       fi
@@ -103,25 +103,29 @@ cannot_check() {
 # check refused sets `refused`, so the push is refused even when that
 # answer lists no match.
 # Each part must start on the line after the last one ended, and the last
-# part must end on the last line, or the push is refused.
+# part must end on the last line, or the push is refused. A number of 19
+# or more digits, which `[` may not read, counts as no number.
 refused=
 done_to=0
 : > "$work/sent" && : > "$work/matches" && : > "$work/warnings" || exit 1
 while read -r first last rest; do
-  case $first in *[!0-9]* | '') first=0 ;; esac
-  case $last in *[!0-9]* | '') first=0 last=0 ;; esac
+  case $first in *[!0-9]* | '' | ???????????????????*) first=0 ;; esac
+  case $last in *[!0-9]* | '' | ???????????????????*) first=0 last=0 ;; esac
   if [ -n "$rest" ] || [ "$first" -ne $((done_to + 1)) ] || [ "$last" -lt "$first" ] || [ "$last" -gt "$lines" ]; then
     echo "pre-push: the hook could not split the lines it checks into parts, so the push to $to was not checked and is refused" >&2
     exit 1
   fi
   done_to=$last
-  LC_ALL=C sed -n "${first},${last}p" "$text.once" > "$work/part" || exit 1
+  LC_ALL=C sed -n "${first},${last}s/$/   /p" "$text.once" > "$work/part" || exit 1
   if [ "$(LC_ALL=C awk 'END { print NR }' "$work/part")" -ne $((last - first + 1)) ]; then
     echo "pre-push: the hook could not read a part of the lines it checks, so the push to $to was not checked and is refused" >&2
     exit 1
   fi
+  # Each line of the part ends in three spaces, which jq takes off: a line
+  # that ends in a byte that starts a longer UTF-8 character would
+  # otherwise lose the newline or the letters after that byte.
   # shellcheck disable=SC2016 # $to is jq's variable, not the shell's.
-  "$jq_at" -Rs --arg to "$to" '{to: $to, text: .}' < "$work/part" > "$work/input.json" || exit 1
+  "$jq_at" -Rn --arg to "$to" '{to: $to, text: ([inputs[:-3] + "\n"] | add // "")}' < "$work/part" > "$work/input.json" || exit 1
   bytes=$(LC_ALL=C wc -c < "$work/input.json" | tr -d ' ')
   if ! [ "$bytes" -le "$limit" ]; then
     echo "pre-push: a part of the text to check is $bytes bytes, more than the 16 MiB (16777216 bytes) Board reads from standard input, so the push to $to was not checked and is refused" >&2
@@ -142,7 +146,7 @@ while read -r first last rest; do
   refused=1
   # shellcheck disable=SC2016 # $moved is jq's variable, not the shell's.
   # jq's errors can quote the answer, so they are discarded.
-  "$jq_at" -c --argjson moved "$((first - 1))" '.fields.findings[] | .line += $moved' < "$work/answer.json" >> "$work/matches" 2> /dev/null || {
+  "$jq_at" -c --argjson moved "$((first - 1))" '.fields.findings[] | .line |= if type == "number" then . + $moved else error end' < "$work/answer.json" >> "$work/matches" 2> /dev/null || {
     echo "pre-push: the boundary refused a part of the push to $to with an answer the hook could not read, so the push is refused" >&2
     exit 1
   }

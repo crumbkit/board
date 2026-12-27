@@ -115,7 +115,7 @@ text=$(mktemp) || exit 1
 stdin=$(mktemp) || exit 1
 destinations=$(mktemp) || exit 1
 urls=$(mktemp) || exit 1
-trap 'rm -f "$text" "$stdin" "$destinations" "$urls"' EXIT
+trap 'rm -f "$text" "$text.padded" "$stdin" "$destinations" "$urls"' EXIT
 read_stdin=
 
 cannot_tell() {
@@ -566,7 +566,7 @@ fi
 
 for repo in $(grep . "$destinations" | sort -u); do
   to=github:$repo
-  jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
+  LC_ALL=C sed 's/$/   /' "$text" > "$text.padded" && jq -Rn --arg to "$to" '{to: $to, text: ([inputs[:-3] + "\n"] | add // "")}' < "$text.padded" |
     board --personal call boundary.check --stdin > /dev/null || {
       echo "gh: the boundary refused this write to $to; gh did not run" >&2
       exit 1
@@ -578,6 +578,6 @@ done
 if [ -n "$read_stdin" ]; then
   exec < "$stdin"
 fi
-rm -f "$text" "$stdin" "$destinations" "$urls"
+rm -f "$text" "$text.padded" "$stdin" "$destinations" "$urls"
 trap - EXIT
 exec "$next" "$@"

@@ -69,7 +69,7 @@ To check text you have not read, such as a file, without copying a match
 to your terminal, ask for JSON, discard stderr and print only the code and
 each match's boundary and line:
 
-    jq -Rs '{to: "github:octo/board", text: .}' < file.txt | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'
+    LC_ALL=C sed 's/$/   /' file.txt | jq -Rn '{to: "github:octo/board", text: ([inputs[:-3] + "\n"] | add // "")}' | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'
 
 `code` null with a non-empty `checked` list means the text passed. `code`
 null with an empty `checked` list means no boundary covers the
