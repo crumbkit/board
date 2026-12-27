@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { Started, Stop } from '../types'
-import { boardsMounting, repository, run } from './boards'
+import { actor, boardsMounting, repository, run } from './boards'
 import type { Holder } from './boards'
 import { dateOf, folderOf, markRecorded, pending, prune, record, shortHash } from './stops'
 import type { Day } from './stops'
@@ -280,21 +280,14 @@ function inputs({ assigned, unexpanded }: PrCreate): Inputs | string {
 const refusal = (problem: string) =>
   `board-runs: ${problem}. The runs mod records each pull request as a decision, and needs its reason first. ` +
   `Write the reason, and each alternative you weighed, in single quotes before gh: ${FORM}. ` +
-  'Give one BOARD_ALTERNATIVE for each alternative, or none. gh ignores these variables.'
-
-/** A shared actor shape: `{session, program, person, agent}`, each part optional. */
-type Actor = { session?: string; program?: string; person?: string; agent?: string }
-
-/**
- * Who acts in this session: Claude Code, and the session by the `local_` id
- * the desktop app names. Outside the desktop app the session's own id names
- * no `local_` session, so it is kept as the agent.
- */
-async function actor($: EngineInterface): Promise<Actor> {
-  const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-  if (host?.startsWith('local_')) return { program: 'claude-code', session: host }
-  return { program: 'claude-code', agent: await $.session.id() }
-}
+  'Give one BOARD_ALTERNATIVE for each alternative, or none. gh ignores these variables. ' +
+  'A pull request you will close unmerged takes BOARD_THROWAWAY=1 before gh in place of a reason, and gets no decision.'
+// The refusal of a reason whose first word is "throwaway" when the marker is missing.
+const THROWAWAY =
+  'board-runs: BOARD_WHY starts with "throwaway". Mark a pull request you will close unmerged with BOARD_THROWAWAY=1 before gh, ' +
+  'and the runs mod writes no decision for it. When this one will merge, start its reason with another word.'
+/** Whether `create` marks a pull request that will close unmerged. A value the hook cannot expand keeps its `$` or backtick, so it is never `1`. */
+const throwaway = ({ assigned }: PrCreate) => assigned.BOARD_THROWAWAY?.at(-1) === '1'
 
 /**
  * The pull request whose URL stands alone on a line of `stdout`, as
@@ -651,8 +644,13 @@ export const register: Register = (on, options) => {
       if (PR_CREATE.test(e.command)) $.ui.log(`board: could not read the command as shell, so it is taken to open no pull request: ${why}`, { to: 'debug' })
     }
     if (create === undefined) return next(e)
+    if (throwaway(create)) {
+      $.ui.log('board-runs: BOARD_THROWAWAY=1, so no decision was written for this pull request')
+      return next(e)
+    }
     const given = inputs(create)
-    if (typeof given === 'string' && (await usesPlans($, cfg.board))) return { deny: refusal(given) }
+    const deny = typeof given === 'string' ? refusal(given) : /^throwaway\b/i.test(given.why) ? THROWAWAY : undefined
+    if (deny !== undefined && (await usesPlans($, cfg.board))) return { deny }
     const begun = await $.clock.now()
     const ran = await next(e)
     if (ran.deny === undefined && ran.isError !== true) await stub($, cfg, ran.result.stdout, begun, e.agentId, typeof given === 'string' ? undefined : given)
