@@ -549,7 +549,7 @@ pub(crate) fn task_path(code: Code, record_type: Option<&RecordType>) -> Option<
 /// never changes a line that is already there, an entry's message
 /// included. `None` when `listed` is empty or `held`'s frontmatter cannot
 /// be set open by changing its `status` line alone.
-fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<String> {
+pub(super) fn task_text(held: Option<&str>, listed: &[(LogicalPath, &Warning)]) -> Option<String> {
     let (_, first) = listed.first()?;
     let Some(held) = held else {
         let mut text = render_frontmatter(&new_task(first), "");

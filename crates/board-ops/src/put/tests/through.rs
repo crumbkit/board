@@ -1552,6 +1552,27 @@ fn a_warned_put_made_again_through_a_mount_names_its_task_as_the_same_put_made_a
     assert_eq!(through.0, through_vendor(&direct).0);
 }
 
+/// A warned put through a mount made again, with its record and its task
+/// already committed in the mounted board, writes and commits nothing,
+/// and reports the task's blob as the one it found there.
+#[test]
+fn a_warned_put_through_a_mount_made_again_commits_nothing_and_reports_the_task_it_found() {
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let task = "/vendor/tasks/board-record-invalid-lr-task-v1.md";
+    let (library, commit) = tasked_library(None);
+    let scenario = mounting_with(&library, commit, None);
+    put(&scenario, "/vendor/notes/a", Expect::Any, invalid).unwrap();
+    let (head, pin) = (library.head().unwrap().id, pinned(&scenario));
+    let again = put(&scenario, "/vendor/notes/a", Expect::Any, invalid).unwrap();
+    assert_eq!(library.head().unwrap().id, head);
+    assert_eq!(pinned(&scenario), pin);
+    let filed = (again.writes.iter())
+        .find(|written| written.display.as_str() == task)
+        .unwrap_or_else(|| panic!("{again:?}"));
+    assert_eq!(filed.previous, Some(filed.blob));
+    assert_clean(&library);
+}
+
 /// What a warning adds after its task's path when the put left the task
 /// alone, word for word as the owner approved it.
 const NOT_UPDATED: &str = "was not updated because it has uncommitted edits; commit or discard them, then run the put again";
@@ -1684,4 +1705,55 @@ fn a_strict_put_through_a_mount_of_a_built_in_manifest_without_run_is_written_an
         library.head().unwrap().files["plugins/p/plugin.json"],
         canonical(&manifest)
     );
+}
+
+/// A task the mounted board would write at `file` with `text`.
+fn task_at(file: &str, text: &str) -> crate::put::Prepared {
+    let blob = ObjectId::from_hex(&"ab".repeat(20)).unwrap();
+    crate::put::Prepared {
+        path: format!("/{file}").parse().unwrap(),
+        expect: Expect::Any,
+        canonical: text.as_bytes().to_vec(),
+        target: board_tree::Target {
+            path: file.to_owned(),
+            location: board_model::Location {
+                board: board_model::Board {
+                    repository: std::path::PathBuf::from("/mounted"),
+                    source: Source::Commit(blob),
+                },
+                path: file.to_owned(),
+                object: board_model::Object::Blob(blob),
+                pointers: Vec::new(),
+                follow: None,
+            },
+        },
+        admitted: crate::verdict::Admitted {
+            value: serde_json::Value::Null,
+            pointer: false,
+            references: Vec::new(),
+        },
+        drops: crate::put::Drops::default(),
+        warnings: Vec::new(),
+        filed: None,
+    }
+}
+
+/// The mounted board finds its tasks unchanged only when HEAD and the
+/// working tree both hold each one as it would be written; when either
+/// holds a task otherwise, it finds none unchanged.
+#[test]
+fn tasks_are_unchanged_only_when_head_and_the_working_tree_both_hold_them_as_written() {
+    let (library, _) = library();
+    let (file, text) = ("tasks/a.md", "a task\n");
+    let head = commit_in(&library, &[(file, text)]);
+    let board = open(&library);
+    let blob = board.repository().blob_id(text.as_bytes());
+    let tasks = [task_at(file, text)];
+    let unchanged = |head| board.unchanged(head, &tasks).unwrap();
+    assert_eq!(unchanged(head), Some(vec![Some(blob)]));
+    library.write(file, Item::File("edited\n"));
+    assert_eq!(unchanged(head), None, "the working tree differs");
+    let other = commit_in(&library, &[(file, "other\n")]);
+    library.write(file, Item::File(text));
+    assert_eq!(unchanged(other), None, "HEAD differs");
 }

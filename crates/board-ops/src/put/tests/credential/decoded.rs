@@ -7,7 +7,9 @@
 use std::time::Duration;
 
 use board_model::Code;
-use board_scenario::credentials::{ALPHANUMERIC, LOWER, aws, doubled, drawn, generic_key, github};
+use board_scenario::credentials::{
+    ALPHANUMERIC, LETTERS, LOWER, above, aws, doubled, drawn, generic_key, github,
+};
 use serde_json::{Value, json};
 
 use super::{board, gitleaks, path, put, scanned};
@@ -111,6 +113,30 @@ fn the_masker_cuts_each_decoded_string_whole_and_leaves_the_rest() {
     assert!(!texts[1].contains(tail), "{}", texts[1]);
     assert!(texts[1].starts_with("v: \"") && texts[1].ends_with("\" stays"));
     assert_eq!(texts[2], "nothing here");
+}
+
+/// A cut starts where gitleaks's match starts and ends one byte past where
+/// it ends. The Azure client secret rule's match starts with the space
+/// before the secret, where the pointer-escaped word before it ends; a
+/// GitHub token's match ends at the token, one byte before the space after
+/// it, so its cut ends where the word after it starts. Neither word
+/// overlaps its cut, so both stay.
+#[test]
+fn the_masker_leaves_a_pointer_escaped_word_that_only_borders_a_cut() {
+    let state = tempfile::tempdir().unwrap();
+    let scan = Gitleaks::new(
+        gitleaks(),
+        Vec::new(),
+        state.path().to_path_buf(),
+        Duration::from_secs(30),
+    );
+    let secret = above(3.0, || {
+        format!("{}7Q~{}", drawn(LETTERS, 3), drawn(LETTERS, 32))
+    });
+    let token = github();
+    let mut texts = [format!("a~1b {secret}"), format!("{token} c~1d")];
+    assert!(scan.redact(&mut texts).unwrap());
+    assert_eq!(texts, ["a~1b*", "*c~1d"]);
 }
 
 #[test]

@@ -17,6 +17,8 @@ use crate::put::{Expect, Warning};
 mod each_shape;
 mod endings;
 mod moved;
+mod notes;
+mod typed;
 
 /// A type whose `n` is an integer, filed under `/notes/`.
 const COUNTED: &str =
@@ -146,34 +148,6 @@ fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_ref
     assert_eq!(
         refused.to_string(),
         "the record for /notes/a is refused: no schema for *x/v1 at .board/types/*x/v1.schema.json"
-    );
-    assert!(
-        !scenario.workdir().join("tasks").exists(),
-        "nothing is written"
-    );
-}
-
-#[test]
-fn a_batch_line_whose_new_task_path_would_hold_a_credential_from_its_type_is_refused_as_board_0_2_0_refuses_it()
- {
-    let token = gitlab_trigger();
-    let (scenario, held) = typed_after(&token, false);
-    let record: Value = parse_json(held.as_bytes()).unwrap();
-    let lines = format!(
-        "{}\n{}\n",
-        json!({"path": "/notes/b", "record": {"$type": "lr/other/v1"}}),
-        json!({"path": "/notes/a", "record": record}),
-    );
-    let refused = (scanned(&scenario).put_batch(&mut lines.as_bytes())).unwrap_err();
-    let shown = format!("{refused} {:?}", refused.fields());
-    assert!(!shown.contains(&token), "{shown}");
-    let refusals = refused.fields().refusals;
-    assert_eq!(refusals.len(), 1, "{shown}");
-    assert_eq!(refusals[0].line, 2, "{shown}");
-    assert_eq!(
-        refusals[0].code,
-        board_model::Code::RecordUnknownType,
-        "{shown}"
     );
     assert!(
         !scenario.workdir().join("tasks").exists(),

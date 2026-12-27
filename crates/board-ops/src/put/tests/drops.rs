@@ -9,7 +9,9 @@ use serde_json::{Value, json};
 
 use super::{board, file, path};
 use crate::Board;
-use crate::put::{Expect, PutError, PutReport};
+use crate::put::refused::stated;
+use crate::put::{Expect, PutError, PutReport, Refused};
+use crate::verdict::Fault;
 
 /// A question with its options, each closed.
 const QUESTION_SCHEMA: &str = r#"{
@@ -172,6 +174,26 @@ fn a_record_still_refused_after_a_drop_names_the_fields_dropped() {
     );
 }
 
+/// A board that is not strict writes a record still invalid after its
+/// drops with a warning that states the fault after the record's path, as
+/// a warning with no drops does, and then the fields dropped.
+#[test]
+fn a_warning_after_a_drop_states_the_fault_and_then_the_fields_dropped() {
+    let scenario = questions();
+    let mut board = crate::tests::open(&scenario);
+    board.drop_unnamed_fields();
+    let decision = json!({"$type": "lr/decision/v1", "decision": 5, "why": "w", "summary": "s"});
+    let report = put(&board, "/d/a", &decision).unwrap();
+    let message = &report.writes[0].warnings[0].message;
+    assert!(message.starts_with("the record for /d/a "), "{message}");
+    assert!(
+        message.ends_with(
+            "; before the check, board put dropped /summary, which its type does not name"
+        ),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_new_put_in_its_types_folder_drops_as_a_put_at_a_path_does() {
     let scenario = questions();
@@ -286,4 +308,19 @@ fn a_put_whose_closed_schema_does_not_name_type_is_refused_and_never_written_wit
     assert_eq!(error.code(), Code::PutInvalid, "{error}");
     assert!(error.to_string().contains("it has no $type"), "{error}");
     assert_eq!(file(&scenario, "notes/ok.json"), None);
+}
+
+/// A warning for a record still refused after the put dropped fields
+/// states the fault as it would without the drops, then what was dropped.
+#[test]
+fn a_warning_after_drops_states_the_fault_then_what_was_dropped() {
+    let bad_type = || Box::new(Refused::Fault(Fault::Code(Code::RecordBadType)));
+    let dropped = Refused::AfterDrops {
+        refused: bad_type(),
+        notes: vec!["dropped `/extra`".to_owned()],
+    };
+    assert_eq!(
+        stated(&dropped, None),
+        stated(&bad_type(), None) + "; dropped `/extra`"
+    );
 }
