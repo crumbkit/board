@@ -31,10 +31,6 @@ fn check_directly(machine: &Machine, once: &[u8], path: &str) -> Ran {
 }
 
 /// A directory of links to every program in /usr/bin and /bin but perl.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test makes a PATH with no perl on it"
-)]
 pub(super) fn without_perl(machine: &Machine) -> String {
     let directory = machine.home.path().join("no-perl");
     std::fs::create_dir(&directory).unwrap();
@@ -121,10 +117,6 @@ fn boundary_json_writes_text_a_parser_reads_back_and_refuses_empty_text_or_no_ad
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test links the hook and its helper alone into a folder, as an install that forgot boundary-json"
-)]
 fn a_missing_perl_or_boundary_json_refuses_the_push_before_any_check_and_names_it() {
     let machine = standing_in();
     let no_perl = without_perl(&machine);

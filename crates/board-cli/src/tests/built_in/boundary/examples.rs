@@ -245,10 +245,6 @@ struct Machine {
 }
 
 impl Machine {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test writes the owner's pattern file, outside the board"
-    )]
     fn new() -> Self {
         let personal = Personal::enabling(&["boundary"]);
         let home = tempfile::tempdir().unwrap();
@@ -296,10 +292,6 @@ impl Machine {
     /// only gh and the stub git when the board is left out, then rg and jq, `/usr/bin` and `/bin`. rg
     /// and jq are linked into a directory of their own, so no other
     /// program beside them, such as an installed board, is found.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test makes directories of the programs the scripts may find"
-    )]
     fn path(&self) -> String {
         let link = |directory: &str, programs: &[(&str, PathBuf)]| {
             let directory = self.home.path().join(directory);
@@ -378,10 +370,6 @@ impl Machine {
 
     /// The command [`Self::run_in`] starts, with its stdin, stdout and
     /// stderr piped.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "git and a shell run the example scripts as child processes"
-    )]
     fn command(
         &self,
         directory: &std::path::Path,
@@ -464,10 +452,6 @@ impl Machine {
 
     /// Writes `content` to `name` in the home, outside the checkout; its
     /// absolute path.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test writes the files a gh call names, outside the board"
-    )]
     fn file(&self, name: &str, content: &str) -> String {
         let file = self.home.path().join(name);
         std::fs::write(&file, content).unwrap();
@@ -496,10 +480,6 @@ impl Machine {
     /// A bare repository `name` in the home, made afresh, holding each
     /// `(commit, ref)` of `refs` and hiding `refs/pull/*` from a push; its
     /// path.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test replaces the bare repository that stands in for GitHub"
-    )]
     fn bare(&self, name: &str, refs: &[(&str, &str)]) -> String {
         let bare = self.home.path().join(name);
         if bare.exists() {
@@ -1220,10 +1200,6 @@ fn an_api_write_to_an_endpoint_naming_no_repository_is_refused_and_a_graphql_one
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test writes the body files a gh call names, outside the board"
-)]
 fn a_body_file_attached_to_its_flag_is_read_and_checked_and_a_clean_one_passes() {
     let machine = Machine::new();
     let matching = machine.home.path().join("matching.md");

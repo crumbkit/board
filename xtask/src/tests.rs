@@ -40,10 +40,6 @@ impl Fixture {
     }
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "test fixtures are the one writer of test files"
-)]
 fn create(path: &Path, text: Option<&str>) {
     match text {
         None => fs::create_dir_all(path).unwrap(),

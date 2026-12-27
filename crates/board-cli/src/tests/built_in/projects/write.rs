@@ -7,10 +7,6 @@ use super::*;
 
 /// Runs git in the personal board's root, which must succeed, and gives
 /// what it printed, trimmed.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test commits the fixture with git and counts the commits a call makes"
-)]
 fn board_git(boards: &Boards, arguments: &[&str]) -> String {
     let ran = std::process::Command::new("git")
         .args(arguments)

@@ -1,8 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the tests make the directories the files they write go in"
-)]
-
 use std::path::Path;
 
 use super::*;

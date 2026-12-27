@@ -17,10 +17,6 @@ use crate::put::seam;
 const VALID_LINES: usize = 300;
 
 /// Replaces the file at `file` with `text`, as a person's editor saves it.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test saves a task as a person would, without Board"
-)]
 pub(super) fn saved(file: &Path, text: &str) {
     std::fs::write(file, text).unwrap();
 }

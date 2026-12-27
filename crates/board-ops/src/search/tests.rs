@@ -521,10 +521,6 @@ fn cached(scenario: &Scenario, cache: &Path, text: &str) -> Vec<String> {
     report.results.into_iter().map(|hit| hit.path).collect()
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test deletes and renames files in the board's working tree"
-)]
 #[test]
 fn an_edited_or_deleted_file_stops_matching_its_old_words_and_a_renamed_file_is_found_at_its_new_path()
  {

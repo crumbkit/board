@@ -39,10 +39,6 @@ const ID: &str = "05h8xgjwbwbkphmq0aqfj1kzy6";
 const GARDEN: &str = "/projects/garden.md";
 
 /// Runs git in `directory` and returns what it printed, trimmed.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the fixture's other writers, the phones and the remotes, commit and push with git"
-)]
 fn git(directory: &Path, arguments: &[&str]) -> String {
     let ran = std::process::Command::new("git")
         .args([
@@ -72,10 +68,6 @@ fn git(directory: &Path, arguments: &[&str]) -> String {
 
 /// Writes `text` at `file` in a clone no scenario holds, such as a
 /// phone's, as its app does.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the phone's clone is git's, which the fixture writes as the phone's app would"
-)]
 fn write_file(file: &Path, text: &str) {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, text).unwrap();

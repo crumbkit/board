@@ -1,10 +1,5 @@
 //! Which command `xtask` runs for its arguments.
 
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the tests run xtask as a child process"
-)]
-
 use std::process::{Command, Output};
 
 /// `xtask` with `arguments` and an empty `PATH`.

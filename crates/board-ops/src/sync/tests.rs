@@ -875,10 +875,6 @@ fn a_file_the_remote_removes_that_is_edited_inside_the_integrate_step_is_kept_un
 
 /// Runs git with `args` in `dir`, writing `input` to its stdin, and gives
 /// its trimmed output.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test writes and fetches as git does without Board's object checks"
-)]
 fn git(dir: &std::path::Path, args: &[&str], input: &str) -> String {
     use std::io::Write as _;
     use std::process::{Command, Stdio};

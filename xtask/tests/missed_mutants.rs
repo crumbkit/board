@@ -21,10 +21,6 @@ const BASE: &str = "2222222222222222222222222222222222222222";
 
 /// Writes the fixture files of one run into a new directory. Each pair is a
 /// path under the directory and its text.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one test-support function that writes this file's fixtures"
-)]
 fn fixture(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for (name, text) in files {
@@ -40,10 +36,6 @@ fn script() -> PathBuf {
 }
 
 /// Runs `bin/missed-mutants` with `args`, as slow.yml does.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test runs the script as slow.yml does, as a child process"
-)]
 fn run(args: &[&Path]) -> Output {
     std::process::Command::new(script())
         .args(args)

@@ -295,10 +295,6 @@ fn a_writer_that_decides_commits_what_it_wrote() {
     assert!(kept_after(true));
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test writes garbage where the index lives"
-)]
 fn overwrite(file: &Path, bytes: &[u8]) {
     std::fs::write(file, bytes).unwrap();
 }

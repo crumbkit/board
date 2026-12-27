@@ -37,10 +37,6 @@ struct Shared {
 }
 
 /// The gitleaks on the PATH the tests run with.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test finds the gitleaks it runs, as a person's shell would"
-)]
 fn gitleaks() -> PathBuf {
     let path = std::env::var_os("PATH").unwrap_or_default();
     (std::env::split_paths(&path))
@@ -50,10 +46,6 @@ fn gitleaks() -> PathBuf {
 }
 
 /// Runs git in `directory`, as a person resolving a merge by hand would.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the owner fetches, merges and tags with git outside Board"
-)]
 fn git(directory: &Path, arguments: &[&str]) -> String {
     let ran = std::process::Command::new("git")
         .args(arguments)
@@ -413,10 +405,6 @@ fn a_board_inside_another_checkout_is_refused_as_nested_and_its_twin_at_the_top_
 
 /// The git on the PATH the tests run with, which a stub `git` hands every
 /// command it does not fail.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test finds the git a stub hands its commands to, as a person's shell would"
-)]
 fn real_git() -> PathBuf {
     let path = std::env::var_os("PATH").unwrap_or_default();
     (std::env::split_paths(&path))
@@ -473,10 +461,6 @@ impl Nest {
     }
 
     /// Commits `file` in the inner board.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the owner writes a file in the inner board outside Board"
-    )]
     fn commit_inside(&self, file: &str) -> String {
         std::fs::write(self.inner.join(file), "{}").unwrap();
         git(&self.inner, &["add", file]);
@@ -866,10 +850,6 @@ fn log_script() -> String {
 /// Runs `script` as launchd would, with `home` as HOME and a stub `board`
 /// first on PATH that prints `said` to stdout and to stderr and appends it
 /// to `ran.log` in `bin`.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test runs the plist's script as launchd would"
-)]
 fn run_logged(script: &str, home: &Path, bin: &Scenario, said: &str) {
     let ran_log = bin.workdir().join("ran.log");
     let board = format!(

@@ -113,10 +113,6 @@ fn the_example_gives_each_required_flag_when_every_required_property_is_one() {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test runs the printed line in /bin/sh to see that it prints the JSON"
-)]
 fn the_stdin_example_pipes_the_smallest_input_with_printf() {
     let input = json!({
         "type": "object",

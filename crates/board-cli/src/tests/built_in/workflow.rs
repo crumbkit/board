@@ -962,10 +962,6 @@ fn brief_and_list_read_a_mounted_changes_workflow_task_and_actor_from_its_own_bo
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test checks out the mounted board's commit with git"
-)]
 fn next_moves_a_mounted_change_through_its_own_boards_steps_and_refuses_a_step_only_this_board_has()
 {
     let (board, team) = board_with_a_teams_change();

@@ -1,10 +1,5 @@
 //! `xtask bench` as the timing job runs it.
 
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the bench reads its own PATH, so the test runs it as a child process"
-)]
-
 use std::process::Command;
 
 #[test]

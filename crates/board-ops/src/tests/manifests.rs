@@ -148,10 +148,6 @@ fn keep_verdict(board: &Board, cache: &Path, blob: ObjectId, code: Option<Code>)
 }
 
 /// Moves the index file at `file` to where a Board of `format` kept it.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test moves the cache's file where an older Board kept it"
-)]
 fn as_format(file: &Path, format: u32) {
     let older = file.with_file_name(format!("index-{format}.sqlite"));
     std::fs::rename(file, older).unwrap();

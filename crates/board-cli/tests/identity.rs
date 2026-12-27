@@ -3,10 +3,6 @@
 //! with an empty home and no system configuration, so the machine's own git
 //! identity cannot answer for it.
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "only a child process can be given an environment without a git identity"
-)]
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};

@@ -493,10 +493,6 @@ exec /usr/bin/tr "$@"
 /// `/usr/bin` and `/bin` on its `PATH`. The outer run's own `PATH` cannot
 /// put a program ahead of `/usr/bin`, so a test that replaces one of the
 /// system's tools starts the inner run itself.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test writes the refs file the outer run would write"
-)]
 fn inner_run(machine: &Machine, local: &str, remote: &str, first: &str) -> Ran {
     let tools = machine.path();
     let tools = tools.split(':').nth(1).unwrap().to_owned();
@@ -2197,10 +2193,6 @@ fn shells() -> Vec<&'static str> {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test swaps board for a stub that waits, makes the hook's TMPDIR and signals the hook"
-)]
 fn a_hook_ended_by_a_signal_leaves_no_private_directory_under_any_shell() {
     use std::io::Write as _;
     for shell in shells() {

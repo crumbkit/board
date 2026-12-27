@@ -630,10 +630,6 @@ fn a_compliance_job_without_the_results_file_is_refused() {
 
 /// Runs bin/gate-results with `needs` on its standard input. The file is
 /// its input, so a script that stops before reading cannot break a pipe.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test runs the script as ci.yml does, as a child process"
-)]
 fn gate_results(needs: &str) -> std::io::Result<std::process::Output> {
     let mut input = tempfile::tempfile()?;
     input.write_all(needs.as_bytes())?;

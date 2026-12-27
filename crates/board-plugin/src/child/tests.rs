@@ -175,10 +175,6 @@ fn a_program_that_cannot_start_is_not_started_and_one_that_can_runs() {
 /// through `run` and is then stopped by the signal.
 const RUNNER: &str = "BOARD_PLUGIN_CHILD_RUNNER";
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test starts itself as a child process, the only way to show what a signal does to Board"
-)]
 #[test]
 fn a_signal_that_stops_board_stops_every_process_in_the_group_of_one_it_runs() {
     if let Some(file) = std::env::var_os(RUNNER) {

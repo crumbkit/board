@@ -78,10 +78,6 @@ fn sync_is_refused_when_a_remote_is_gone_after_it_synced_the_other_repos_and_its
     tasks.mounted();
     tasks.call("add", &["--title", "Buy milk"]).unwrap();
     let remote = tasks.beside.path().join("work.git");
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the fixture takes the remote away, as a network outage would"
-    )]
     let moved = |from: &Path, to: &Path| std::fs::rename(from, to).unwrap();
     let away = tasks.beside.path().join("away.git");
     moved(&remote, &away);
@@ -256,10 +252,6 @@ fn sync_lists_two_gone_remotes_with_their_codes_and_still_syncs_the_third() {
     write_file(&zoo.join("tasks/feed.md"), &open("Feed", json!({})));
     git(&zoo, &["add", "."]);
     git(&zoo, &["commit", "-qm", "in the clone"]);
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the fixture takes the remotes away, as a network outage would"
-    )]
     let moved = |from: &Path, to: &Path| std::fs::rename(from, to).unwrap();
     for name in ["personal", "work"] {
         let remote = tasks.beside.path().join(format!("{name}.git"));

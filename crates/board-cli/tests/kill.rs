@@ -1,10 +1,6 @@
 //! A put killed while it writes its temporary file leaves the old version
 //! of the record (docs/architecture.md, Writes).
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the test runs and kills a real board process, which only a child process can show, and opens a FIFO's write end so that a read waiting on it returns"
-)]
 
 use std::fs::File;
 use std::io::{Read, Write};

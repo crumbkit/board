@@ -1,10 +1,6 @@
 //! Plugins calling plugins through the real `board` binary
 //! (docs/plugins.md, Calling a capability).
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "a nested call needs the real board on the plugin's PATH"
-)]
 
 use std::io::{Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};

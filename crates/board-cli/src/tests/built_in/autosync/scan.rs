@@ -71,10 +71,6 @@ fn a_secret_in_a_commit_message_or_a_path_holds_the_push_with_no_fingerprint_and
 
 /// What the plugin's `token` program prints when it reads `source` and
 /// keeps `length` characters.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test runs the plugin's own program with another input and length"
-)]
 fn tokens(source: &Path, length: usize) -> String {
     let manifest: Value = serde_json::from_str(include_str!(
         "../../../../../../plugins/autosync/plugin.json"

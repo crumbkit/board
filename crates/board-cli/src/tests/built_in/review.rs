@@ -47,10 +47,6 @@ exit "$code"
 
 /// Runs git in `directory` without the user's or the system's config and
 /// returns what it printed, trimmed.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the fixture's commits, branches, merges and rebases are made with git, as a person makes them"
-)]
 fn git(directory: &Path, arguments: &[&str]) -> String {
     let ran = std::process::Command::new("git")
         .args([

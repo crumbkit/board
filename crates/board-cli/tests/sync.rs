@@ -2,10 +2,6 @@
 //! the board as it was, and git's auto-maintenance after a fetch outlives
 //! the fetch's process group and Board's (docs/architecture/writes.md).
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the test signals a real board process, which only a child process can show"
-)]
 
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;

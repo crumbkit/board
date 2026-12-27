@@ -995,10 +995,6 @@ fn running(pid: &str) -> bool {
 
 /// The stdout of `command`, which asks about or stops a process a plugin
 /// started.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test inspects processes a plugin started"
-)]
 fn tool(command: &[&str]) -> String {
     let output = std::process::Command::new(command[0])
         .args(&command[1..])

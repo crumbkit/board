@@ -12,10 +12,6 @@ mod examples;
 /// The first `name` on the PATH the tests run with that answers
 /// `--version` with no environment, so a version manager's shim, which
 /// needs its own variables, is passed over.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test finds the programs the check and the scripts run, as a person's shell would"
-)]
 fn program(name: &str) -> PathBuf {
     let path = std::env::var_os("PATH").unwrap_or_default();
     (std::env::split_paths(&path))
@@ -61,10 +57,6 @@ impl Checked {
 
     /// Writes `lines` as the pattern file `name` outside the board, and
     /// returns its absolute path.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test writes the owner's pattern file, which lives outside the board"
-    )]
     fn patterns(&self, name: &str, lines: &[&str]) -> String {
         let file = self.files.path().join(name);
         std::fs::write(&file, lines.join("\n") + "\n").unwrap();
@@ -90,10 +82,6 @@ impl Checked {
     /// A `PATH` that holds no program at all: one empty directory of the
     /// test's own, so no rg is found whatever the machine has installed in
     /// `/usr/bin` or `/bin`. `board.run` starts programs without a shell.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test makes an empty directory to stand for a PATH with no rg"
-    )]
     fn without_rg(&self) -> String {
         let empty = self.files.path().join("no-programs");
         std::fs::create_dir_all(&empty).unwrap();

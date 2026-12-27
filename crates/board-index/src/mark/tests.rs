@@ -1,8 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the tests put files where the cache keeps them and make its root unwritable"
-)]
-
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 

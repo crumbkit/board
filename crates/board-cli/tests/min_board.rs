@@ -2,10 +2,6 @@
 //! read it (docs/architecture/writes/minimum.md). The binary is a source
 //! build numbered 0.0.0, so a board that asks for 1.0.0 is newer than it.
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "only a child process shows what the board binary does with a board it is too old for"
-)]
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};

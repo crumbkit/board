@@ -3,10 +3,6 @@
 //! sample folder embeds, and each folder the build cannot ship fails it
 //! beside its corrected twin.
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the test writes scratch plugin folders for the build script's reader"
-)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

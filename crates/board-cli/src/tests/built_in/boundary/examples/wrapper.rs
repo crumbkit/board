@@ -316,10 +316,6 @@ echo \"$file\"
 ";
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test makes a mktemp and reads the folder it writes to"
-)]
 fn a_write_that_reaches_gh_or_is_refused_leaves_no_temporary_file() {
     use std::os::unix::fs::PermissionsExt as _;
     let machine = Machine::new();
@@ -349,10 +345,6 @@ fn a_write_that_reaches_gh_or_is_refused_leaves_no_temporary_file() {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test links the wrapper alone into a folder"
-)]
 fn a_body_line_after_a_cut_character_or_a_nul_byte_is_checked_whole_and_refused() {
     // The pattern reads the start of a line, so it finds the first two
     // matches only when the line after the cut character reaches the

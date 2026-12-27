@@ -58,10 +58,6 @@ fn gone(pid: i32) -> bool {
 }
 
 /// Whether the process `pid` runs, as `ps` reports its state.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test asks ps for a process's state, which no safe call gives"
-)]
 fn running(pid: i32) -> bool {
     let state = Command::new("ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])

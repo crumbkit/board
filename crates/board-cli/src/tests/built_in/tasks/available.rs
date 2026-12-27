@@ -281,7 +281,6 @@ fn available_answers_the_same_from_a_cold_cache() {
     let warm = tasks.call("available", &[]).unwrap();
     let cache = tasks.cache.path().join("board");
     assert!(cache.exists(), "the index is cached");
-    #[expect(clippy::disallowed_methods, reason = "the test empties the cache")]
     std::fs::remove_dir_all(&cache).unwrap();
     assert_eq!(tasks.call("available", &[]).unwrap(), warm);
 }

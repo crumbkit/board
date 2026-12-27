@@ -245,10 +245,6 @@ fn init_without_personal_writes_no_known_boards_file() {
     assert!(!file(xdg.path()).exists());
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "only a child process can be given an environment without a git identity"
-)]
 fn without_identity(board: &Scenario, home: &Path) -> std::process::Output {
     std::process::Command::new(super::super::help::binary())
         .args(["init", "--personal", "--json"])

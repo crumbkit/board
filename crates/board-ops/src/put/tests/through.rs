@@ -1630,10 +1630,6 @@ fn a_note_saved_to_a_mounted_boards_task_while_a_batch_through_the_mount_writes_
 }
 
 /// Replaces the file at `file` with `text`, as a person's editor saves it.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test saves a task as a person would, without Board"
-)]
 fn save(file: &std::path::Path, text: &str) {
     std::fs::write(file, text).unwrap();
 }
