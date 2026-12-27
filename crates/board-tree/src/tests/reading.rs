@@ -6,7 +6,7 @@
 use board_model::MAX_RECORD_BYTES;
 
 use super::*;
-use crate::{Contents, Directory, GitError, Judged, Listings, Working};
+use crate::{Contents, Directory, GitError, Judged, Listings, ResolveError, Working};
 
 /// The blob the walk of `repository`'s working tree gave each file.
 fn walked(repository: &Repository) -> impl Fn(&str) -> ObjectId {

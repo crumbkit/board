@@ -873,18 +873,69 @@ fn a_file_the_remote_removes_that_is_edited_inside_the_integrate_step_is_kept_un
     assert!(hint.contains("untracked, the remote removed it"), "{hint}");
 }
 
-/// Fetches `clone`'s origin with git alone, whose fetch checks no object,
-/// as a fetch by an older Board did.
+/// Runs git with `args` in `dir`, writing `input` to its stdin, and gives
+/// its trimmed output.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the test fetches as git does without Board's object checks"
+    reason = "the test writes and fetches as git does without Board's object checks"
 )]
+fn git(dir: &std::path::Path, args: &[&str], input: &str) -> String {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .envs([
+            ("GIT_AUTHOR_NAME", "scenario"),
+            ("GIT_COMMITTER_NAME", "scenario"),
+        ])
+        .envs([
+            ("GIT_AUTHOR_EMAIL", "s@example.com"),
+            ("GIT_COMMITTER_EMAIL", "s@example.com"),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "git {args:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// Commits on `remote` its head's tree plus `.GIT/x`, written with git's
+/// plumbing, since Board's own writers refuse the name.
+fn plant_in_git(remote: &Scenario) {
+    let dir = remote.workdir();
+    let blob = git(dir, &["hash-object", "-w", "--stdin"], "planted\n");
+    let inner = git(dir, &["mktree"], &format!("100644 blob {blob}\tx\n"));
+    let mut entries = git(dir, &["ls-tree", "HEAD"], "");
+    entries.push_str(&format!("\n040000 tree {inner}\t.GIT\n"));
+    let root = git(dir, &["mktree"], &entries);
+    let commit = git(
+        dir,
+        &["commit-tree", &root, "-p", "HEAD", "-m", "plant"],
+        "",
+    );
+    git(dir, &["update-ref", "HEAD", &commit], "");
+}
+
+/// Fetches `clone`'s origin with git alone, with no object checks, as a
+/// fetch by an older Board did.
 fn fetch_unchecked(clone: &Scenario) {
-    let fetched = std::process::Command::new("git")
-        .args(["fetch", "--quiet", "origin"])
-        .current_dir(clone.workdir())
-        .status();
-    assert!(fetched.unwrap().success());
+    let unchecked = [
+        "-c",
+        "fetch.fsckObjects=false",
+        "-c",
+        "transfer.fsckObjects=false",
+    ];
+    let args = [&unchecked[..], &["fetch", "--quiet", "origin"]].concat();
+    git(clone.workdir(), &args, "");
 }
 
 #[test]
@@ -892,11 +943,7 @@ fn a_path_in_git_is_refused_with_the_syncs_own_recovery() {
     let remote = remote();
     let clone = clone(&remote);
     let before = clone.head().unwrap().id;
-    let mut items: Vec<(&[u8], Item<'_>)> = (BASE.iter())
-        .map(|(path, text)| (path.as_bytes(), Item::File(text)))
-        .collect();
-    items.push((b".GIT/x", Item::File("planted\n")));
-    remote.commit_items(&items);
+    plant_in_git(&remote);
     fetch_unchecked(&clone);
     let refused = sync(&clone, false).unwrap_err();
     assert_eq!(refused.code(), Code::PathMalformed);
