@@ -1,26 +1,21 @@
-PATH                   ABOUT
-board                  Board: a fast, validated view of a git tree.
-board init             Make this git repository a board
-board check            Check every entry, or the entries under a path, and exit 1 on a degraded entry or a plugin finding
-board get              Print the file at each path, following pointers
-board ls               List the directory at each path
-board log              List the commits that changed what a path names
-board refs             List each entry's references and what reaches it
-board put              Write the record on stdin, or a file, at a path
-board rm               Remove the file at a path
-board sync             Merge the remote branch and push
-board mount            Work with mounts
-board mount add        Mount a local clone at a path that holds nothing yet
-board mount update     Advance the mount at a path, which is not followed, to its `follow` ref
-board repo             Work with repository records
-board repo add         Write a repository's record under /repositories, once
-board foreign          Work with foreign refs to targets outside a mount
-board foreign add      Make a foreign ref to a target outside a record's tree
-board foreign list     List foreign refs and the state of each target
-board foreign seen     Record each target's blob now
-board plugin           Work with plugins
-board plugin list      List the installed plugins, their capabilities and whether this board enables them
-board plugin find      List the installed plugins' capabilities, or those that match every filter
-board plugin enable    Enable an installed plugin: write the schemas it ships, then name it in .board/board.json
-board plugin findings  Run the check of each enabled installed plugin, keep its findings for board check, and exit 1 on a finding
-board plugin copy      Copy a built-in plugin's starlark code into the board to customise it
+GROUP     COMMANDS  ABOUT
+init             1  Make this git repository a board
+check            1  Check every entry, or the entries under a path, and exit 1 …
+get              1  Print the file at each path, following pointers
+ls               1  List the directory at each path
+log              1  List the commits that changed what a path names
+refs             1  List each entry's references and what reaches it
+put              1  Write the record on stdin, or a file, at a path
+rm               1  Remove the file at a path
+sync             1  Merge the remote branch and push
+mount            2  Work with mounts
+repo             1  Work with repository records
+foreign          3  Work with foreign refs to targets outside a mount
+plugin           7  Work with plugins
+call             1  Call a plugin's capability
+query            1  Run one read-only SQL statement over the index
+search           1  Find the records a query matches
+skills           2  Install or list the skills Board ships
+commands         1  Describe Board's commands
+schemas          2  Describe the JSON documents that Board prints
+self             6  Review Board's own use, from its usage log

@@ -68,7 +68,7 @@ Check every entry, or the entries under a path, and exit 1 on a degraded entry o
 - `<PATH>`: Check only the entries at or beneath this logical path, such as /projects, or . for the current directory
 - `--healthy`: List the healthy entries too, last
 - `--left-out`: Name each entry that .board/board.json leaves out
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 ### Columns
@@ -108,7 +108,7 @@ List the directory at each path
 ### Arguments
 
 - `<PATH>`: Each directory's logical path, such as /projects, or . for the current directory; the board's root when left out. Takes more than one value.
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 Effects: read-only, closed-world.
@@ -123,7 +123,7 @@ List the commits that changed what a path names
 
 - `<PATH>`: The logical path, such as /tasks/a, or a from /tasks, whose file or directory's history to list; the board's root when left out
 - `--at <COMMIT>`: The commit to start the walk at: HEAD, the default, or a full commit id
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 ### Columns
@@ -146,7 +146,7 @@ List each entry's references and what reaches it
 - `<PATH>`: Each entry's logical path, such as /projects/p, or p from /projects; several share one check of the board. Required. Takes more than one value.
 - `--missing`: When nothing is at a path yet, report where a file there would be instead of refusing
 - `--field <POINTER>`: A JSON pointer, such as /status, whose value in each reference's target to show; can be repeated. Takes more than one value.
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 Effects: read-only, closed-world.
@@ -311,7 +311,7 @@ List foreign refs and the state of each target
 
 - `<FOLDER>`: List only the foreign refs under this folder, such as /notes
 - `--changed`: List only the foreign refs whose target changed
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 ### Columns
@@ -364,7 +364,7 @@ List the installed plugins, their capabilities and whether this board enables th
 
 ### Arguments
 
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 ### Columns
@@ -393,7 +393,7 @@ List the installed plugins' capabilities, or those that match every filter
 
 - `--capability <CAPABILITY>`: Only capabilities of this name
 - `--meta <FILTERS>`: `<key>=<value>`: the capability's metadata, or else its plugin's, holds this string. Takes more than one value.
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 ### Columns
@@ -432,7 +432,7 @@ Run the check of each enabled installed plugin, keep its findings for board chec
 ### Arguments
 
 - `<PATH>`: List only the findings at or beneath this logical path, such as /tasks; a check of one path keeps nothing
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 ### Columns
@@ -496,7 +496,7 @@ Run one read-only SQL statement over the index
 ### Arguments
 
 - `<SQL>`: One read-only SQL statement, quoted as one argument. Required.
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 Effects: read-only, closed-world.
@@ -512,7 +512,7 @@ Find the records a query matches
 - `<QUERY>`: The query, quoted as one argument, such as 'budget type:question -from:me'
 - `--filters`: List the filters and the short type names a query can use, and run no search
 - `--after <CURSOR>`: Start after the result this cursor names, which the last page printed as `next`
-- `--limit <N>`: Print at most this many rows, up to 1000. Default: `50`.
+- `--limit <N>`: Print at most this many rows, up to 1000; without it, text prints at most 20. Default: `50`.
 - `--all`: Print every row
 
 Effects: read-only, closed-world.
@@ -535,7 +535,7 @@ Write the skills built into this binary into a skills directory
 - `--dir <DIR>`: The skills directory, such as \~/.agents/skills; \~/.claude/skills when left out
 - `--plugins <NAMES>`: Act only on these plugins' skills, such as tasks,evals. Takes more than one value.
 - `--force`: Move a folder or symlink at a skill's name that is not Board's to \<dir\>/.board-backups/\<name\>-\<time\>, which agents do not load
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 ### Columns
@@ -554,7 +554,7 @@ List each skill this binary ships and each Board folder in a skills directory
 
 - `--dir <DIR>`: The skills directory, such as \~/.agents/skills; \~/.claude/skills when left out
 - `--plugins <NAMES>`: Act only on these plugins' skills, such as tasks,evals. Takes more than one value.
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--limit <N>`: Print at most this many rows, up to 10000; without it, text prints at most 20. Default: `100`.
 - `--all`: Print every row
 
 ### Columns
@@ -580,7 +580,7 @@ List a branch of Board's commands with their arguments, examples and effects
 ### Arguments
 
 - `<PATH>`: The names of the commands below the root that lead to the branch, such as `books list`. Takes more than one value.
-- `--limit <N>`: Print at most this many rows. Default: `25`.
+- `--limit <N>`: Print at most this many rows; without it, text prints at most 20. Default: `25`.
 - `--all`: Print every row
 
 ### Columns
@@ -605,7 +605,7 @@ List the JSON documents that Board prints, with a description of each
 
 ### Arguments
 
-- `--limit <N>`: Print at most this many rows. Default: `25`.
+- `--limit <N>`: Print at most this many rows; without it, text prints at most 20. Default: `25`.
 - `--all`: Print every row
 
 ### Columns
@@ -620,6 +620,8 @@ List the JSON documents that Board prints, with a description of each
 - `commands`: The command lines that print the document. It is empty for the failure document, which every command prints when it fails with --json, and for a file format.
 
 Effects: read-only, closed-world.
+
+Text: one line per row, `<ID>`; --fields and --long print a table.
 
 ## `board schemas show`
 
@@ -657,6 +659,8 @@ Report the patterns in Board's usage log where callers waste effort
 - `--since <DURATION>`: How far back to read the usage log, such as 12h, 7d or 2w. Default: `7d`.
 - `--log <FILE>`: Read this usage log instead of the tool's own
 - `--exclude-program <NAME>`: Leave out the runs that a program with this name marked, such as a test runner. Takes more than one value.
+- `--limit <N>`: Print at most this many rows; without it, text prints at most 20. Default: `25`.
+- `--all`: Print every row
 
 ### Examples
 
@@ -699,7 +703,7 @@ List the figures of each command in Board's usage log
 - `--log <FILE>`: Read this usage log instead of the tool's own
 - `--exclude-program <NAME>`: Leave out the runs that a program with this name marked, such as a test runner. Takes more than one value.
 - `--context <LABEL>`: Keep only the runs that reported this context, such as project. Takes more than one value.
-- `--limit <N>`: Print at most this many rows. Default: `25`.
+- `--limit <N>`: Print at most this many rows; without it, text prints at most 20. Default: `25`.
 - `--all`: Print every row
 
 ### Examples
@@ -751,7 +755,7 @@ List each run in Board's usage log, grouped by session
 - `--log <FILE>`: Read this usage log instead of the tool's own
 - `--exclude-program <NAME>`: Leave out the runs that a program with this name marked, such as a test runner. Takes more than one value.
 - `--context <LABEL>`: Keep only the runs that reported this context, such as project. Takes more than one value.
-- `--limit <N>`: Print at most this many rows. Default: `25`.
+- `--limit <N>`: Print at most this many rows; without it, text prints at most 20. Default: `25`.
 - `--all`: Print every row
 
 ### Examples

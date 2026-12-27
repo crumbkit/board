@@ -45,7 +45,6 @@ pub(crate) fn log(printer: Printer, report: &LogReport) -> Output {
         location: location(&report.location, &report.display.to_string()),
     };
     let mut listing = Listing::uncounted(rows, history.truncated())
-        .bounded(board_ops::MAX_LIMIT)
         .described("commits")
         .singular("commit")
         .summary(summary);

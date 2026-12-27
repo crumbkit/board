@@ -1,3 +1,1 @@
-Showing 25 of 33 documents. --all shows every one.
-Next: Print the JSON Schema of each document.
-  board schemas show <ID>...
+20 of 33 schemas; `board schemas list --all` prints every one

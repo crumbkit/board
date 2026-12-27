@@ -4,7 +4,7 @@
 
 use clap::{Command, CommandFactory};
 use crumbkit::Tool;
-use crumbkit::help::RuntimeLeaf;
+use crumbkit::help::{Leaf, RuntimeLeaf};
 use crumbkit_test::{Allow, Budget, Budgets, Check, Examples, Suite};
 
 use super::cli::{after_help, examples, words};
@@ -64,6 +64,29 @@ pub(super) fn build() -> (Command, Tool) {
     (command, Tool::new().with_runtime_leaves(leaves))
 }
 
+/// Board's command tree with Board's own tool record, whose leaves keep
+/// their documents and take the examples of their help from `build`. The
+/// screen check needs both: the document tells it which commands list
+/// rows, and the examples are what it runs. A leaf that only the help has
+/// keeps its examples alone.
+fn documented() -> (Command, Tool) {
+    let (command, helped) = build();
+    let given = helped.get_help().get_leaves();
+    let examples_of = |path: &[&str]| given.iter().find(|leaf| leaf.path() == path);
+    let tool = crate::render::TOOL;
+    let mut leaves: Vec<Leaf> = (tool.get_help().get_leaves().iter())
+        .map(|leaf| match examples_of(leaf.path()) {
+            Some(help) if !help.get_examples().is_empty() => leaf.examples(help.get_examples()),
+            _ => *leaf,
+        })
+        .collect();
+    let own: Vec<&[&str]> = leaves.iter().map(Leaf::path).collect();
+    let only_help = given.iter().filter(|leaf| !own.contains(&leaf.path()));
+    leaves.extend(only_help.copied().collect::<Vec<_>>());
+    let help = tool.get_help().leaves(leaves.leak());
+    (command, tool.help(help))
+}
+
 /// The fixture board does not enable tasks, whose sweep needs notes repos
 /// the fixture does not hold.
 const NO_CALL: &str = "the fixture board does not enable the tasks plugin";
@@ -83,7 +106,16 @@ const STAMPED: &str = "a foreign ref holds the time it was written, so the commi
 /// The summary of a `self` listing names the first day it reads, a week
 /// or a day before today, and `tests/usage_log.rs` reads each command back.
 const DATED: &str = "the summary names the day the window starts, which moves each day, so no golden output can pin it; tests/usage_log.rs runs each self command against a log it wrote";
+/// The fixture board enables no installed plugin with a check, so `plugin
+/// findings` has no row to leave out; `check_warning.rs` reads its count line.
+const NO_FINDING: &str = "the fixture board enables no installed plugin with a check, so the run has no finding and no row to leave out; tests/check_warning.rs reads the count line on a board with two findings";
+/// The fixture board holds no foreign ref; `foreign.rs` reads the count line.
+const NO_REF: &str = "the fixture board holds no foreign ref, so the run has no row to leave out; tests/foreign.rs reads the count line on a board with two refs";
 const ALLOW: &[Allow] = &[
+    Allow::example("plugin findings", &[], NO_FINDING),
+    Allow::example("plugin findings", &["/tasks", "--json"], NO_FINDING),
+    Allow::example("foreign list", &[], NO_REF),
+    Allow::example("foreign list", &["/notes", "--changed", "--json"], NO_REF),
     Allow::example("self usage", &[], DATED),
     Allow::example("self usage", &["--since", "1d"], DATED),
     Allow::example("self figures list", &[], DATED),
@@ -147,7 +179,7 @@ const ENV: &[(&str, &str)] = &[
 ];
 
 #[test]
-fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
+fn every_help_example_runs_on_a_fixture_board_prints_its_golden_output_and_fits_one_screen() {
     // The mount sits one commit behind `main`, so `mount update` moves it.
     let library = Scenario::new();
     let old = library.commit(&[("a.md", "one")]);
@@ -207,6 +239,7 @@ fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
         .xdg(&xdg)
         .allow(ALLOW);
     Suite::new(build).examples(examples).run(Check::Examples);
+    Suite::new(documented).examples(examples).run(Check::Screen);
 }
 
 /// The record of the fixture board's own plugin `count`, which counts the
@@ -307,8 +340,23 @@ pub(super) const BUDGETS: Budgets = Budgets::new()
         ),
         Budget::new(
             "search",
-            1_700,
-            "search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md.",
+            1_750,
+            "search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+        ),
+        Budget::new(
+            "log",
+            1_250,
+            "log says on one page what its walk follows, what it does through a mount and when its summary is incomplete. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+        ),
+        Budget::new(
+            "query",
+            1_250,
+            "query names its tables and views and its 64 MiB limit on one page, so a reader can write a statement without opening the docs. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+        ),
+        Budget::new(
+            "plugin findings",
+            1_250,
+            "plugin findings says on one page that board check runs no installed check and when the findings it keeps go stale. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
         ),
         Budget::new(
             "plugin",

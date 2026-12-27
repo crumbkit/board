@@ -265,6 +265,15 @@
       "budget": null
     },
     {
+      "rule": "suite/skip",
+      "applies_to": "Check::Screen",
+      "reason": "the examples test in help.rs runs it on the fixture board that it builds, with the documents of Board's tool record and the examples of its help",
+      "costs": [
+        "No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention."
+      ],
+      "budget": null
+    },
+    {
       "rule": "help-budget/root",
       "applies_to": "board",
       "reason": "The root page lists all twenty-eight commands under the goal each serves, the commands a newcomer runs first, and what a logical path and a record are, which STANDARDS.md 24 requires on one page. It also lists the global flags -C and --personal, which choose the board a run uses, and one line naming at most six of the plugins the board enables, which run as `board <plugin> <capability>`.",
@@ -323,15 +332,57 @@
     {
       "rule": "help-budget/command",
       "applies_to": "board search",
-      "reason": "search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md.",
+      "reason": "search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
       "costs": [
-        "Each read of the page can cost 500 bytes more than the default, about 125 tokens."
+        "Each read of the page can cost 550 bytes more than the default, about 138 tokens."
       ],
       "budget": {
-        "bytes": 1700,
+        "bytes": 1750,
         "default": 1200,
-        "extra_bytes": 500,
-        "extra_tokens": 125
+        "extra_bytes": 550,
+        "extra_tokens": 138
+      }
+    },
+    {
+      "rule": "help-budget/command",
+      "applies_to": "board log",
+      "reason": "log says on one page what its walk follows, what it does through a mount and when its summary is incomplete. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+      "costs": [
+        "Each read of the page can cost 50 bytes more than the default, about 13 tokens."
+      ],
+      "budget": {
+        "bytes": 1250,
+        "default": 1200,
+        "extra_bytes": 50,
+        "extra_tokens": 13
+      }
+    },
+    {
+      "rule": "help-budget/command",
+      "applies_to": "board query",
+      "reason": "query names its tables and views and its 64 MiB limit on one page, so a reader can write a statement without opening the docs. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+      "costs": [
+        "Each read of the page can cost 50 bytes more than the default, about 13 tokens."
+      ],
+      "budget": {
+        "bytes": 1250,
+        "default": 1200,
+        "extra_bytes": 50,
+        "extra_tokens": 13
+      }
+    },
+    {
+      "rule": "help-budget/command",
+      "applies_to": "board plugin findings",
+      "reason": "plugin findings says on one page that board check runs no installed check and when the findings it keeps go stale. crumbkit's --limit help, which says how many rows text prints, added 36 bytes, and the page repeats no sentence that could go.",
+      "costs": [
+        "Each read of the page can cost 50 bytes more than the default, about 13 tokens."
+      ],
+      "budget": {
+        "bytes": 1250,
+        "default": 1200,
+        "extra_bytes": 50,
+        "extra_tokens": 13
       }
     },
     {
@@ -588,6 +639,11 @@
       "declaration": "document-name",
       "applies_to": "board skills list",
       "declares": "The command prints board/skills-list-report/v2, where its path gives the name skills-list."
+    },
+    {
+      "declaration": "text-line",
+      "applies_to": "board schemas list",
+      "declares": "The text prints each row as the line <ID> in place of a table row."
     },
     {
       "declaration": "text-line",

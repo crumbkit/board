@@ -139,11 +139,11 @@ Examples:
     #[command(after_help = "\
 By default it lists the degraded entries, then as `finding <CODE> <PATH>
 <SAYS>` the findings of each built-in check and those `board plugin
-findings` kept from an installed one. --limit and --all page the rows.
+findings` kept from an installed one.
 
 Examples:
   board check
-  board check /projects --healthy --all
+  board check /tasks --healthy
   board check --json")]
     Check {
         /// Check only the entries at or beneath this logical path, such as /projects, or . for the current directory.

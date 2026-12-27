@@ -424,3 +424,28 @@ fn board_check_shows_the_kept_findings_of_an_installed_check_without_running_it(
     );
     assert_eq!(fixture.calls("probe"), 1);
 }
+
+#[test]
+fn plugin_findings_cut_by_limit_ends_its_rows_with_the_count_line_naming_all() {
+    let fixture = Fixture::new(&["probe"]);
+    fixture
+        .holds("probe", SHIPPED)
+        .note("probe", "a")
+        .note("probe", "b");
+    let late = |path: &str| json!({"path": path, "code": "probe::note::late", "says": "late"});
+    fixture.install("probe", &json!([late("/a"), late("/b")]));
+    let cut = fixture.run(&["plugin", "findings", "--limit", "1"]);
+    assert_eq!(cut.code, 1, "{}", text(&cut.stderr));
+    assert_eq!(
+        text(&cut.stdout).matches("finding ").count(),
+        1,
+        "{}",
+        text(&cut.stdout)
+    );
+    assert_eq!(
+        text(&cut.stderr).lines().next(),
+        Some("1 of 2 findings; `board plugin findings --all` prints every one"),
+        "{}",
+        text(&cut.stderr)
+    );
+}

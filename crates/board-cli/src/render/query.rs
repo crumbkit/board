@@ -1,7 +1,7 @@
 //! `query`: the rows a read-only SQL statement returned.
 
 use board_model::{Code, Fields};
-use board_ops::{MAX_LIMIT, QueryReport};
+use board_ops::QueryReport;
 use crumbkit::{Document, Listing};
 use serde_json::json;
 
@@ -25,7 +25,7 @@ row past 64 MiB is refused with that code.
 Examples:
   board query \"SELECT logical, code FROM entries WHERE status = 'degraded'\"
   board query \"SELECT logical FROM records WHERE type = 'tasks/task/v3'\" --limit 20
-  board query 'SELECT name, sql FROM sqlite_master'";
+  board query 'SELECT name FROM sqlite_master'";
 
 /// `query`'s rows: as text, the columns, then one JSON array per row.
 pub(crate) fn query(printer: Printer, report: &QueryReport) -> Output {
@@ -34,9 +34,7 @@ pub(crate) fn query(printer: Printer, report: &QueryReport) -> Output {
         .iter()
         .map(|row| Whole::new(json!(row)))
         .collect();
-    let listing = Listing::uncounted(rows, report.truncated)
-        .bounded(MAX_LIMIT)
-        .described("rows");
+    let listing = Listing::uncounted(rows, report.truncated).described("rows");
     let columns = json!(report.columns);
     let mut summary = json!({"columns": columns});
     // Glue: crumbkit cannot tell a cut at the budget, which the index made,

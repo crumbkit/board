@@ -1,0 +1,4 @@
+3 entries checked, 0 degraded
+ok /tasks/a
+ok /tasks/b
+ok /tasks/c

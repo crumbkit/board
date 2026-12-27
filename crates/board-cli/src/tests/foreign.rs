@@ -411,3 +411,28 @@ def probe(input):
         assert_eq!(probed["output"]["refs"], json!([state]), "{probed}");
     }
 }
+
+#[test]
+fn foreign_list_cut_by_limit_ends_its_rows_with_the_count_line_naming_all() {
+    let boards = Boards::new();
+    (boards.board).write(
+        "projects/r.json",
+        Item::File(r#"{"$type": "lr/project/v1"}"#),
+    );
+    boards.data(&["foreign", "add", "/projects/p", "--into", "/vendor/tasks/t"]);
+    boards.data(&["foreign", "add", "/projects/r", "--into", "/vendor/tasks/u"]);
+    let cut = boards.run(&["foreign", "list", "--limit", "1"]);
+    assert_eq!(cut.code, 0, "{}", text(&cut.stderr));
+    assert_eq!(
+        text(&cut.stdout).lines().count(),
+        1,
+        "{}",
+        text(&cut.stdout)
+    );
+    assert_eq!(
+        text(&cut.stderr).lines().next(),
+        Some("1 of 2 foreign refs; `board foreign list --all` prints every one"),
+        "{}",
+        text(&cut.stderr)
+    );
+}

@@ -313,8 +313,10 @@ fn check_all_pages_every_degraded_entry_and_with_healthy_every_entry() {
     let cut = board_in(scenario.workdir(), &["check", "--limit", "1"]);
     assert_eq!(cut.code, 1);
     let note = text(&cut.stderr);
-    assert!(note.starts_with("Showing 1 of 2 entries. "), "{note}");
-    assert!(note.contains("--all shows every one"), "{note}");
+    assert!(
+        note.starts_with("1 of 2 entries; `board check --all` prints every one\n"),
+        "{note}"
+    );
     let all = json(&board_in(scenario.workdir(), &["check", "--all", "--json"]));
     assert_eq!(
         (all["total"].clone(), all["truncated"].clone()),
