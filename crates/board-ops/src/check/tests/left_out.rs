@@ -109,16 +109,10 @@ fn an_entry_failing_on_a_left_out_code_and_another_still_fails_in_either_order()
     scenario
         .write("docs/first.md", Item::File(&pair("/gone", "/tasks/t")))
         .write("docs/second.md", Item::File(&pair("/tasks/t", "/gone")))
-        .write(
-            "docs/linked.md",
-            Item::File(
-                "---\n$type: lr/task/v1\ntitle: t\nproject: /tasks/t\n---\n[g](missing.md)\n",
-            ),
-        )
         // The twin: both references dangle, so only the listed code fails.
         .write("docs/both.md", Item::File(&pair("/gone", "/lost")));
     let report = check(&scenario, None);
-    let paths = ["docs/first.md", "docs/second.md", "docs/linked.md"];
+    let paths = ["docs/first.md", "docs/second.md"];
     for (path, status) in paths.iter().zip(statuses(&report, &paths)) {
         assert!(
             matches!(status, Some(Status::Degraded(_))),

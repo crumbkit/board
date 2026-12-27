@@ -28,7 +28,7 @@ impl Board {
     }
 }
 
-/// A record's failure, else its links', mixed when its links fail otherwise.
+/// A record's failure, which has a detail, else its links', mixed if its links fail otherwise.
 pub(crate) fn joined(record: Option<Failure>, links: Option<Failure>) -> Option<Failure> {
     let (Some((code, Some(mut detail))), Some((other, more))) = (record.clone(), &links) else {
         return record.or(links);
