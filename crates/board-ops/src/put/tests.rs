@@ -1241,15 +1241,18 @@ fn a_write_whose_reference_reaches_an_unreadable_mount_reports_what_check_report
 
 #[test]
 fn a_stale_put_refusal_names_its_path_and_what_it_found_there() {
-    let blob = ObjectId::Sha1([1; 20]);
-    let stale = |found| {
-        crate::PutError::Stale {
-            path: path("/tasks/a"),
-            found,
-        }
-        .refusal()
+    let scenario = board();
+    let blob = put(&scenario, "/tasks/a", Expect::Absent, &task(""))
+        .unwrap()
+        .writes[0]
+        .blob;
+    let stale = |at: &str, expect| {
+        open(&scenario)
+            .put(&path(at), expect, task("").as_bytes())
+            .unwrap_err()
+            .refusal()
     };
-    let held = stale(Some(blob));
+    let held = stale("/tasks/a", Expect::Absent);
     assert_eq!(held.code, RefusalCode::Board(Code::PutStale));
     assert_eq!(
         held.message,
@@ -1260,10 +1263,15 @@ fn a_stale_put_refusal_names_its_path_and_what_it_found_there() {
         json!({"path": "/tasks/a", "blob": blob.to_string(), "found": blob.to_string()})
     );
     assert!(held.hint.unwrap().ends_with(&format!("--expect {blob}`")));
-    let nothing = stale(None);
+    let nothing = stale("/tasks/b", Expect::Blob(blob));
+    assert_eq!(nothing.code, RefusalCode::Board(Code::PutStale));
+    assert_eq!(
+        nothing.message,
+        "/tasks/b is not what --expect says: it holds nothing"
+    );
     assert_eq!(
         Value::Object(nothing.fields),
-        json!({"path": "/tasks/a", "found": null})
+        json!({"path": "/tasks/b", "found": null})
     );
     assert!(nothing.hint.unwrap().ends_with("--expect none`"));
 }
