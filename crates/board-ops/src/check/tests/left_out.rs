@@ -111,7 +111,9 @@ fn an_entry_failing_on_a_left_out_code_and_another_still_fails_in_either_order()
         .write("docs/second.md", Item::File(&pair("/tasks/t", "/gone")))
         .write(
             "docs/linked.md",
-            Item::File("---\n$type: lr/task/v1\ntitle: t\nproject: /tasks/t\n---\n[g](missing.md)\n"),
+            Item::File(
+                "---\n$type: lr/task/v1\ntitle: t\nproject: /tasks/t\n---\n[g](missing.md)\n",
+            ),
         )
         // The twin: both references dangle, so only the listed code fails.
         .write("docs/both.md", Item::File(&pair("/gone", "/lost")));
