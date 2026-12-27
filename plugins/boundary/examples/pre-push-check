@@ -25,10 +25,11 @@ place_of() {
   '
 }
 
-# The bytes each line takes in the JSON document, its `\n` included, one
-# number a line; then the first and last line of each part, or, alone,
-# `over <n> <bytes>` for a line that does not fit in a part by itself.
-"$jq_at" -R 'tojson | utf8bytelength' < "$text.once" > "$work/sizes" 2> /dev/null || {
+# The bytes each line takes in the JSON document, read with its three
+# spaces as the parts are below, its `\n` included, one number a line;
+# then the first and last line of each part, or, alone, `over <n>
+# <bytes>` for a line that does not fit in a part by itself.
+LC_ALL=C sed 's/.*/&   /' "$text.once" | "$jq_at" -R '.[:-3] | tojson | utf8bytelength' > "$work/sizes" 2> /dev/null || {
   echo "pre-push: the hook could not measure the lines it checks, so the push to $to was not checked and is refused" >&2
   exit 1
 }
@@ -84,7 +85,7 @@ cannot_check() {
       ;;
     *)
       echo "pre-push: the boundary check exited $checked with code ${code:-none}, so the push to $to was not checked and is refused. To run the check by hand without printing any match, put the pushed text in a file and run, with the file in place of <file>:" >&2
-      printf 'pre-push:   %s\n' "LC_ALL=C sed 's/\$/   /' <file> | jq -Rn '{to: \"$to\", text: ([inputs[:-3] + \"\\n\"] | add // \"\")}' | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'" >&2
+      printf 'pre-push:   %s\n' "LC_ALL=C sed 's/.*/&   /' <file> | jq -Rn '{to: \"$to\", text: ([inputs[:-3] + \"\\n\"] | add // \"\")}' | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'" >&2
       if [ "$code" = board::plugin::bad_input ]; then
         echo "pre-push: Board reads at most 16 MiB (16777216 bytes) from standard input, and this part was $bytes bytes" >&2
       fi
@@ -116,7 +117,7 @@ while read -r first last rest; do
     exit 1
   fi
   done_to=$last
-  LC_ALL=C sed -n "${first},${last}s/$/   /p" "$text.once" > "$work/part" || exit 1
+  LC_ALL=C sed -n "${first},${last}s/.*/&   /p" "$text.once" > "$work/part" || exit 1
   if [ "$(LC_ALL=C awk 'END { print NR }' "$work/part")" -ne $((last - first + 1)) ]; then
     echo "pre-push: the hook could not read a part of the lines it checks, so the push to $to was not checked and is refused" >&2
     exit 1

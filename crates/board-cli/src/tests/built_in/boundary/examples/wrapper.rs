@@ -372,3 +372,31 @@ fn a_line_after_a_cut_character_in_a_body_file_is_checked_on_its_own_and_refused
         refused_for_octo(&machine, &arguments, "");
     }
 }
+
+#[test]
+fn a_match_after_a_nul_byte_in_a_body_file_is_refused_and_a_clean_body_passes() {
+    // macOS sed ends a line at a NUL byte, so text after one must still
+    // reach the check whole.
+    let machine = Machine::new();
+    for (body, refused) in [
+        (&b"header\0acme-123\n"[..], true),
+        (b"header\0fine\n", false),
+    ] {
+        machine.bin.write("body.txt", Item::Bytes(body));
+        let file = machine.bin.workdir().join("body.txt").display().to_string();
+        let arguments = [
+            "pr",
+            "comment",
+            "7",
+            "-R",
+            "octo/widgets",
+            "--body-file",
+            &file,
+        ];
+        if refused {
+            refused_for_octo(&machine, &arguments, "");
+        } else {
+            passed(&machine, &arguments, "");
+        }
+    }
+}
