@@ -126,7 +126,8 @@ seconds, and for `--help`, `-h`, `--dry-run` and `--web`, the call runs as
 before. A pull request that will close unmerged takes `BOARD_THROWAWAY=1`
 before `gh` in place of a reason: the call runs, no decision is written, and
 the transcript says so. Any other value counts as no marker, and a `BOARD_WHY`
-whose first word is "throwaway" without the marker is denied with that advice.
+whose first word is "throwaway" without the marker is denied with that advice
+wherever a missing reason is denied.
 
 After the call succeeds, the mod takes the pull request whose URL stands
 alone on a line of the output, and asks `gh pr view` for its title and when

@@ -3,8 +3,8 @@
 ## Unreleased
 
 - The `board-runs` mod 0.1.8 writes no decision for a `gh pr create` marked
-  `BOARD_THROWAWAY=1`, and denies a `BOARD_WHY` that starts with "throwaway"
-  without that marker.
+  `BOARD_THROWAWAY=1`. In a board that enables plans, it denies a
+  `BOARD_WHY` that starts with "throwaway" without that marker.
 - A `board/config/v3` may hold `leave_out`, a list of codes and the paths
   where `board check` leaves those degraded entries out. The summary counts
   them, every `check --json` summary now has `left_out`, and `--left-out`

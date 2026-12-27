@@ -282,6 +282,7 @@ const refusal = (problem: string) =>
   `Write the reason, and each alternative you weighed, in single quotes before gh: ${FORM}. ` +
   'Give one BOARD_ALTERNATIVE for each alternative, or none. gh ignores these variables. ' +
   'A pull request you will close unmerged takes BOARD_THROWAWAY=1 before gh in place of a reason, and gets no decision.'
+
 // The refusal of a reason whose first word is "throwaway" when the marker is missing.
 const THROWAWAY =
   'board-runs: BOARD_WHY starts with "throwaway". Mark a pull request you will close unmerged with BOARD_THROWAWAY=1 before gh, ' +
@@ -649,7 +650,8 @@ export const register: Register = (on, options) => {
       return next(e)
     }
     const given = inputs(create)
-    const deny = typeof given === 'string' ? refusal(given) : /^throwaway\b/i.test(given.why) ? THROWAWAY : undefined
+    let deny = typeof given === 'string' ? refusal(given) : undefined
+    if (typeof given !== 'string' && /^throwaway\b/i.test(given.why)) deny = THROWAWAY
     if (deny !== undefined && (await usesPlans($, cfg.board))) return { deny }
     const begun = await $.clock.now()
     const ran = await next(e)
