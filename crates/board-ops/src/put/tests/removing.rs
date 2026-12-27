@@ -647,13 +647,19 @@ fn a_removal_under_the_lock_of_a_file_the_search_did_not_see_removes_nothing_and
     }
 }
 
+/// A board whose HEAD's tree git no longer holds: rm finds the file it
+/// removes in the working tree, but its search for referrers, which reads
+/// HEAD, cannot run.
 #[test]
 fn a_search_that_cannot_run_names_leave_dangling_in_its_hint() {
-    let error = PutError::Refs(Box::new(crate::RefsError::Check {
-        source: crate::CheckError::Index {
-            source: board_index::IndexError::Pruned,
-        },
-    }));
+    let scenario = board();
+    scenario.commit(&[("notes.md", "n")]);
+    let tree = (open(&scenario).repository().head_tree()).unwrap().unwrap();
+    let hex = tree.to_string();
+    let loose = format!(".git/objects/{}/{}", &hex[..2], &hex[2..]);
+    scenario.write(&loose, Item::Deleted);
+    let error = rm(&scenario, "/projects/p", Expect::Any).unwrap_err();
+    assert!(matches!(error, PutError::Refs(_)), "{error:?}");
     let hint = error.refusal().hint.unwrap();
     assert!(
         hint.ends_with(
@@ -661,6 +667,7 @@ fn a_search_that_cannot_run_names_leave_dangling_in_its_hint() {
         ),
         "{hint}"
     );
+    assert!(file(&scenario, "projects/p.json").is_some());
 }
 
 /// A board with a link record at each of `links`, `(name, target)`, under
