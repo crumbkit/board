@@ -170,50 +170,57 @@ fn killed_at_and_run_again(stop: Stop) -> usize {
     cases
 }
 
-// The kill-and-rerun cases run as one test for each stop point, numbered in
-// the order of `Stop::ALL`: 1 Record, 2 FirstFile, 3 LastFile, 4 IndexLock,
-// 5 BranchLock, 6 IndexRenamed, 7 BranchMoved. Each case starts the test
-// binary as a child, so the 84 cases in one test took up to 50 s; seven
-// tests run in parallel.
+/// The cases [`killed_at_and_run_again`] runs for one stop point.
+const CASES: usize = CHANGES.len() * 2;
 
+/// The kill-and-rerun cases run as one test for each stop point, numbered in
+/// the order of [`Stop::ALL`]. Each case starts the test binary as a child,
+/// so the 84 cases in one test took up to 50 s; seven tests run in parallel.
 #[test]
 fn the_killed_sync_mode_tests_have_one_part_for_each_stop_point() {
     assert_eq!(Stop::ALL.len(), 7, "add a part for the new stop point");
 }
 
+/// Write point 1, [`Stop::Record`].
 #[test]
 fn a_sync_killed_at_write_point_1_and_run_again_leaves_heads_mode() {
-    assert_eq!(killed_at_and_run_again(Stop::ALL[0]), 12);
+    assert_eq!(killed_at_and_run_again(Stop::ALL[0]), CASES);
 }
 
+/// Write point 2, [`Stop::FirstFile`].
 #[test]
 fn a_sync_killed_at_write_point_2_and_run_again_leaves_heads_mode() {
-    assert_eq!(killed_at_and_run_again(Stop::ALL[1]), 12);
+    assert_eq!(killed_at_and_run_again(Stop::ALL[1]), CASES);
 }
 
+/// Write point 3, [`Stop::LastFile`].
 #[test]
 fn a_sync_killed_at_write_point_3_and_run_again_leaves_heads_mode() {
-    assert_eq!(killed_at_and_run_again(Stop::ALL[2]), 12);
+    assert_eq!(killed_at_and_run_again(Stop::ALL[2]), CASES);
 }
 
+/// Write point 4, [`Stop::IndexLock`].
 #[test]
 fn a_sync_killed_at_write_point_4_and_run_again_leaves_heads_mode() {
-    assert_eq!(killed_at_and_run_again(Stop::ALL[3]), 12);
+    assert_eq!(killed_at_and_run_again(Stop::ALL[3]), CASES);
 }
 
+/// Write point 5, [`Stop::BranchLock`].
 #[test]
 fn a_sync_killed_at_write_point_5_and_run_again_leaves_heads_mode() {
-    assert_eq!(killed_at_and_run_again(Stop::ALL[4]), 12);
+    assert_eq!(killed_at_and_run_again(Stop::ALL[4]), CASES);
 }
 
+/// Write point 6, [`Stop::IndexRenamed`].
 #[test]
 fn a_sync_killed_at_write_point_6_and_run_again_leaves_heads_mode() {
-    assert_eq!(killed_at_and_run_again(Stop::ALL[5]), 12);
+    assert_eq!(killed_at_and_run_again(Stop::ALL[5]), CASES);
 }
 
+/// Write point 7, [`Stop::BranchMoved`].
 #[test]
 fn a_sync_killed_at_write_point_7_and_run_again_leaves_heads_mode() {
-    assert_eq!(killed_at_and_run_again(Stop::ALL[6]), 12);
+    assert_eq!(killed_at_and_run_again(Stop::ALL[6]), CASES);
 }
 
 #[test]
