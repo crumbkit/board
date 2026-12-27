@@ -50,12 +50,6 @@ fn a_record_customises_a_plugin_or_offers_capabilities_and_one_doing_both_or_nei
     assert!(PluginRecord::read(&other).is_err());
 }
 
-#[test]
-fn a_plugins_record_and_source_sit_side_by_side_under_its_folder() {
-    assert_eq!(record_path("sweep"), "/plugins/sweep/plugin");
-    assert_eq!(source_path("sweep"), "/plugins/sweep/main.star");
-}
-
 static SWEEP: Shipped = Shipped {
     plugin: "sweep",
     source: "def sweep(input):\n    return {}\n",

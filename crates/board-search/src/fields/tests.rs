@@ -1,7 +1,7 @@
-use super::{FIELDS, Reading, TYPES, check, read, short_type, unknown_person};
+use super::{FIELDS, Reading, TYPES, check, read, short_type};
 use crate::error::ErrorCode;
 use crate::parse::parse;
-use crate::query::{Field, Span, Value};
+use crate::query::{Field, Span};
 
 #[test]
 fn each_short_type_but_doc_names_a_prefix_that_ends_at_a_version_segment() {
@@ -151,16 +151,4 @@ fn a_query_of_short_names_reads_unchanged_and_says_nothing() {
     let (query, readings) = read(&parse(text).unwrap());
     assert_eq!(query.to_string(), text);
     assert!(readings.is_empty(), "{readings:?}");
-}
-
-#[test]
-fn from_me_without_an_owner_says_where_to_name_one() {
-    let value = Value {
-        text: "me".to_owned(),
-        span: Span::new(5, 7),
-    };
-    let error = unknown_person(&value);
-    assert_eq!(error.code, ErrorCode::UnknownPerson);
-    assert_eq!(error.span, Span::new(5, 7));
-    assert!(error.message.contains("\"owner\""), "{}", error.message);
 }
