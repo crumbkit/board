@@ -70,3 +70,49 @@ fn an_index_with_merge_stages_at_a_path_reads_as_conflicted_and_one_entry_as_its
     ));
     assert!(IndexEntry::at(&index, "c.json").is_none());
 }
+
+/// A file whose bit is `executable`, holding blob `byte`.
+fn with_bit(byte: u8, executable: bool) -> File {
+    File {
+        executable,
+        ..file(byte)
+    }
+}
+
+/// The new commit's bit replaces the one on disk when the commits differ
+/// in it or an earlier checkout wrote the file with another; otherwise a
+/// bit that is not HEAD's is a person's change, which stays.
+#[test]
+fn the_new_bit_replaces_the_old_when_the_commits_differ_in_it_or_an_earlier_checkout_wrote_another()
+{
+    let now = with_bit(2, true);
+    let replaces = |was: Option<File>, written: Vec<Option<File>>, held: u8| {
+        let change = Change {
+            path: "a.json".to_owned(),
+            was,
+            now: Some(now),
+            written,
+        };
+        let executable = change.executable(now, Some(ObjectId::Sha1([held; 20])));
+        assert!(executable.bit);
+        executable.replaces
+    };
+    assert!(replaces(None, vec![], 1), "a new file");
+    assert!(
+        replaces(Some(with_bit(1, false)), vec![], 1),
+        "the commits differ"
+    );
+    let wrote = vec![Some(with_bit(3, false))];
+    assert!(
+        replaces(Some(with_bit(1, true)), wrote.clone(), 3),
+        "an earlier checkout wrote it"
+    );
+    assert!(
+        !replaces(Some(with_bit(1, true)), wrote, 1),
+        "a person's own bit"
+    );
+    assert!(
+        !replaces(Some(with_bit(1, true)), vec![], 1),
+        "nothing differs"
+    );
+}

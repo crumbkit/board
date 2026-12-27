@@ -125,6 +125,35 @@ fn a_nested_repository_is_a_submodule() {
     );
 }
 
+/// A walk's listings name each directory and each submodule it saw, and
+/// which of them is a submodule, since a resolution can reach either.
+#[test]
+fn a_walks_listings_name_its_directories_and_its_submodules_as_such() {
+    let scenario = Scenario::new();
+    scenario
+        .write("plain/x.json", Item::File("{}"))
+        .write("nested", Item::Submodule);
+    let (_, listings) = scenario
+        .open()
+        .walk_working_tree(
+            (
+                &mut |_, _| None,
+                &crate::Directories::new(),
+                &board_model::BlobSet::default(),
+            ),
+            &|_, _| (),
+            &mut |()| Ok::<(), GitError>(()),
+        )
+        .unwrap();
+    assert_eq!(
+        listings.seen_directories(),
+        [
+            (PathBuf::from("nested"), true),
+            (PathBuf::from("plain"), false)
+        ]
+    );
+}
+
 #[test]
 fn a_repository_without_a_working_tree_cannot_be_read_as_one() {
     let scenario = Scenario::new();

@@ -8,18 +8,26 @@ use board_model::Digest;
 use super::*;
 use crate::{Cache, GitError, Held, Probed, Reached, TreeRow, TreeRows};
 
-/// The facts of a source: the physical paths that hold a pointer.
+/// The facts of a source: the physical paths that hold a pointer, and a
+/// marker for each path the facts leave out ([`unknown`]).
 type Facts = HashSet<String>;
 
 /// A cache in memory. A mounted source holds a pointer at each physical
-/// path in `pointing`, and every decision is kept or none is.
+/// path in `pointing`, its facts leave out each path in `unknown`, and
+/// every decision is kept or none is.
 #[derive(Default)]
 struct Memory {
     trees: HashMap<ObjectId, Vec<TreeRow>>,
     pointers: HashMap<Digest, Vec<Held>>,
     kept: bool,
     pointing: Facts,
+    unknown: Facts,
     probes: HashMap<Digest, Probed>,
+}
+
+/// The fact that marks `path` as one the facts leave out.
+fn unknown(path: &str) -> String {
+    format!("?{path}")
 }
 
 impl Cache for Memory {
@@ -41,10 +49,14 @@ impl Cache for Memory {
 
     fn facts(&mut self, _: &Repository, _: &Source, entries: &[Entry]) -> Result<Facts, GitError> {
         let pointing = |entry: &&Entry| self.pointing.contains(&entry.path);
+        let left_out = (entries.iter())
+            .filter(|entry| self.unknown.contains(&entry.path))
+            .map(|entry| unknown(&entry.path));
         Ok(entries
             .iter()
             .filter(pointing)
             .map(|entry| entry.path.clone())
+            .chain(left_out)
             .collect())
     }
 
@@ -52,8 +64,8 @@ impl Cache for Memory {
         facts.contains(path)
     }
 
-    fn complete(_: &Facts, _: &[Entry]) -> bool {
-        true
+    fn complete(facts: &Facts, entries: &[Entry]) -> bool {
+        !(entries.iter()).any(|entry| facts.contains(&unknown(&entry.path)))
     }
 
     fn pointers(&mut self, scan: &Digest) -> Option<Vec<Held>> {
@@ -491,4 +503,86 @@ fn a_config_edit_between_runs_opens_the_repository_again() {
     let (reached, _, opened) = walk_twice_mounted(&board, &mut cache);
     assert_eq!(opened, 1, "its config edited");
     assert_eq!(reached.sources.len(), 2);
+}
+
+/// A source listed under the key that holds its repository's objects, and
+/// walked again while that repository still lacks the blob the facts left
+/// out, keeps the objects stamp and that key, so its decision is kept
+/// under them.
+#[test]
+fn a_source_walked_again_while_its_repository_still_lacks_a_blob_keeps_its_objects_key() {
+    let (board, library) = mounting();
+    let lacking = library.commit(&[("p.json", "{}"), ("q.json", "lost")]);
+    board.write("m.json", Item::File(&mount_of(&library.path(), lacking)));
+    let hex = library.blob("lost").to_string();
+    library.write(
+        &format!(".git/objects/{}/{}", &hex[..2], &hex[2..]),
+        Item::Deleted,
+    );
+    let mut cache = Memory {
+        unknown: Facts::from(["q.json".to_owned()]),
+        ..Memory::default()
+    };
+    let first = walk_mounts(&board, &mut cache, false);
+    assert!(first.sources[0].walked.is_some(), "nothing listed yet");
+    let second = walk_mounts(&board, &mut cache, false);
+    let mounted = &second.sources[0];
+    assert!(mounted.walked.is_some(), "walked again");
+    assert!(mounted.objects.is_some(), "the blob is still lacking");
+    assert!(mounted.lacking.is_some(), "the blob is still lacking");
+}
+
+/// A board whose working tree mounts, at `/m`, the git directory of a
+/// library that holds `p.json`. The git directory holds no `.git` entry,
+/// so its stamp reads it as a bare repository.
+fn mounting_a_git_directory() -> (Scenario, Scenario) {
+    let library = Scenario::new();
+    let commit = library.commit(&[("p.json", "{}")]);
+    let board = Scenario::new();
+    let repo = format!("{}/.git", library.path());
+    board.write("m.json", Item::File(&mount_of(&repo, commit)));
+    (board, library)
+}
+
+/// A mount that names a git directory is stamped as a bare repository, so
+/// a second run opens it no more; one whose git directory holds a `.git`
+/// that cannot be read is opened again, since what that file says is not
+/// known.
+#[test]
+fn a_second_run_opens_no_mounted_git_directory_and_one_holding_an_unreadable_git_file_again() {
+    for unreadable in [false, true] {
+        let (board, library) = mounting_a_git_directory();
+        if unreadable {
+            library.write(".git/.git", Item::Unreadable("gitdir: elsewhere\n"));
+        }
+        let mut cache = Memory {
+            kept: true,
+            ..Memory::default()
+        };
+        let (first, _, _) = walk_twice_mounted(&board, &mut cache);
+        assert_eq!(first.sources.len(), 1, "unreadable: {unreadable}");
+        let (_, _, opened) = walk_twice_mounted(&board, &mut cache);
+        assert_eq!(opened, usize::from(unreadable), "unreadable: {unreadable}");
+    }
+}
+
+/// A repository whose `commondir` names its common directory in bytes that
+/// are not UTF-8, which git reads and the stamp cannot, is opened again by
+/// a second run. macOS refuses such a name, so the test runs on Linux only.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_second_run_opens_a_repository_whose_commondir_the_stamp_cannot_read_again() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let (board, library) = mounting_twice();
+    let name = std::ffi::OsStr::from_bytes(b"common\xff");
+    std::os::unix::fs::symlink(".", library.workdir().join(".git").join(name)).unwrap();
+    library.write(".git/commondir", Item::Bytes(b"common\xff\n"));
+    let mut cache = Memory {
+        kept: true,
+        ..Memory::default()
+    };
+    let (first, _, _) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(first.sources.len(), 2, "git reads the repository");
+    let (_, _, opened) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(opened, 1);
 }

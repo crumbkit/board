@@ -384,3 +384,21 @@ fn the_uncommitted_check_judges_the_bytes_it_returns_from_one_read_and_applies_g
         "a converted edit"
     );
 }
+
+/// A file HEAD and the index hold with CRLF keeps its line endings, as git
+/// leaves them when the index already holds CRLF there, and the other
+/// conversions still apply: an expanded `$Id$` alone is not an edit.
+#[test]
+fn the_uncommitted_check_keeps_crlf_the_index_holds_and_still_collapses_an_ident() {
+    let scenario = Scenario::new();
+    let attributes = "a.md ident\n";
+    let committed = "$Id$\r\none\r\n";
+    scenario
+        .write(".gitattributes", Item::File(attributes))
+        .write("a.md", Item::File("$Id: 0123 $\r\none\r\n"));
+    let head = scenario.commit(&[(".gitattributes", attributes), ("a.md", committed)]);
+    scenario.track(head);
+    scenario.write(".git/config", Item::Appended("[core]\n\tautocrlf = true\n"));
+    let (_, judged) = scenario.open().read_uncommitted("a.md").unwrap();
+    assert_eq!(judged, Judged::Converted(committed.as_bytes().to_vec()));
+}

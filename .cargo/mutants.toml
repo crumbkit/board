@@ -32,7 +32,18 @@ examine_globs = [
 # The ASCII guard in is_hidden only saves time. Without it, ASCII falls
 # through to the full category lookup, which gives the same answer, so no
 # test can catch this mutant.
-exclude_re = ["replace match guard char\\.is_ascii\\(\\) with false in is_hidden"]
+exclude_re = [
+  "replace match guard char\\.is_ascii\\(\\) with false in is_hidden",
+  # Before the objects stamp reads a mounted repository's alternates file,
+  # each mount whose source is listed was opened by gix in this run, or its
+  # probe was found under a stamp that read that file. A read that fails
+  # for a reason other than absence makes that stamp unknown, so the
+  # repository is opened, and gix fails to open or read any repository
+  # whose alternates file it cannot read. The commit is then missing and
+  # its source is never listed, so the guard is reached only when the file
+  # changes during one walk, and no test can catch this.
+  "probes\\.rs:\\d+:\\d+: replace match guard absent\\(&error\\) with true in objects$",
+]
 
 # The copy keeps .git, as the baseline's checkout does, so that the mutants
 # build and test in the same kind of checkout as the baseline.
