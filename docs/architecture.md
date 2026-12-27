@@ -312,7 +312,8 @@ board's root instead of the current directory.
 
 A `board/config/v3` may hold `leave_out`, a list of `{"code": <one of
 Board's codes>, "paths": [<patterns>]}` read as `refuse` is, with `paths`
-required and not empty, so that known false findings stop hiding real ones:
+required and not empty, so that entries known to be falsely degraded stop
+hiding real ones:
 
 ```json
 {"$type": "board/config/v3", "leave_out": [{"code": "board::ref::dangling", "paths": ["docs/*"]}]}
@@ -322,14 +323,20 @@ required and not empty, so that known false findings stop hiding real ones:
 `checked`, after the snapshot. It moves each degraded entry of the root
 board whose code is listed at its physical path to the report's
 `left_out`, unless the entry fails on another code too: `Tally` marks a
-record whose failing references have different codes as mixed, the index
-keeps that mark with the entry's detail, and no output prints it. A left-out
+record whose failing references have different codes as mixed, `joined`
+marks one whose Markdown links fail on a code other than its record
+failure's, the index keeps that mark with the entry's detail, and no output
+prints it. A left-out
 entry is not listed and does not make `check` exit 1. The summary counts
 them in `left_out`, and as text `, N left out by .board/board.json` when N
 is above 0. `--left-out` names each one in a note line `left out: degraded
 <code> <path>` and in the summary's `left_out_entries`, a list of `{path,
 code}`. A mixed entry fails with its first failing reference, which may
-have a left-out code. Mounted boards and plugin findings are not left out.
+have a left-out code. A record that fails its schema check counts as
+failing on one code, that of the check's first fault, and its references
+are not followed, so another fault in that check, such as a malformed
+reference, or a failing reference does not make it mixed. Mounted boards and
+the results of plugin checks are not left out.
 
 `check`, `ls`, `refs`, `plugin list` and `plugin find` show 100 entries unless
 `--limit` or `--all` says otherwise; an entry is a printed line: a `refs`
