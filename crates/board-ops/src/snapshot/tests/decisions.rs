@@ -359,6 +359,27 @@ fn a_mounted_source_with_a_blob_it_holds_but_cannot_read_is_never_kept_and_its_t
     }
 }
 
+/// A task in the working tree that refers to a mounted record whose blob
+/// the mount's store holds but cannot read keeps no decision for the
+/// working tree, so the next query decides it again.
+#[test]
+fn a_query_after_one_that_could_not_read_a_mounted_record_a_task_refers_to_decides_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let (library, commit) = library(&[("projects/q.json", LACKED)]);
+    let loose = library.workdir().join(object(library.blob(LACKED)));
+    std::fs::set_permissions(&loose, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let scenario = board();
+    let refers = task(r#", "project": "/vendor/projects/q""#);
+    scenario
+        .write("vendor.json", Item::File(&mount(&library.path(), commit)))
+        .write("tasks/t.json", Item::File(&refers));
+    let cache = tempfile::tempdir().unwrap();
+    let first = query_as(&scenario, cache.path(), BUILD).decided;
+    let second = query_as(&scenario, cache.path(), BUILD).decided;
+    assert!(first > 0);
+    assert_eq!(second, first);
+}
+
 #[test]
 fn a_mounted_source_whose_repository_has_alternates_and_lacks_a_blob_is_never_kept() {
     let (library, commit) = library(&[("projects/q.json", LACKED)]);
