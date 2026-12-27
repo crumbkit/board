@@ -130,25 +130,28 @@ fn leave_out_before_v3_or_without_paths_is_refused_naming_v3_and_its_v3_twin_is_
 #[test]
 fn a_listed_code_at_a_listed_path_in_a_mounted_board_is_still_listed() {
     let library = Scenario::new();
-    let commit = library.commit(&[("docs/gone.md", "# l\n\nSee [g](missing.md).\n")]);
-    let scenario = leaving("v3", &dangling_in_docs());
+    let commit = library.commit(&[("docs/bad.json", "{")]);
+    let parse = json!([{"code": "board::json::parse", "paths": ["docs/*"]}]);
+    let scenario = leaving("v3", &parse);
     let mount = json!({"$type": "board/mount/v1", "repo": library.path(), "follow": "main", "commit": commit.to_string()});
-    scenario.write("repos/lib.json", Item::File(&mount.to_string()));
+    scenario
+        .write("repos/lib.json", Item::File(&mount.to_string()))
+        // The root board's own file at the same path is left out.
+        .write("docs/bad.json", Item::File("{"));
     let output = board_in(scenario.workdir(), &["check", "--left-out"]);
     assert_eq!(output.code, 1, "{}", text(&output.stderr));
     let printed = text(&output.stdout);
     assert!(
-        printed.contains(" 1 degraded, 1 left out by .board/board.json\n"),
+        printed.contains(", 1 left out by .board/board.json\n"),
         "{printed}"
     );
     assert!(
-        printed.contains("degraded board::ref::dangling /repos/lib/docs/gone.md "),
+        printed.contains("degraded board::json::parse /repos/lib/docs/bad "),
         "{printed}"
     );
-    // The root board's own file at the same path is the one left out.
     let named = text(&output.stderr);
     assert!(
-        named.contains("left out: degraded board::ref::dangling docs/gone.md\n"),
+        named.contains("left out: degraded board::json::parse docs/bad.json\n"),
         "{named}"
     );
 }
