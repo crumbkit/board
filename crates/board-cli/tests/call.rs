@@ -649,3 +649,54 @@ fn a_nested_board_call_with_the_log_off_writes_no_line_either() {
         usage_lines(&data)
     );
 }
+
+/// The failure document `board --json` printed.
+fn refused(output: &Output) -> Value {
+    assert!(!output.status.success());
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// The refusals of a call that no other test reaches through `board`: a
+/// plugins directory Board cannot list, a call depth that is no number, a
+/// plugin that outlives its timeout and input whose reference is malformed.
+#[test]
+fn a_call_refused_for_its_plugins_its_depth_its_timeout_or_its_input_has_its_code_and_fields() {
+    let (board, data) = fixture(&["slow"]);
+    let mut manifest: Value = serde_json::from_str(&manifest("slow", "wait")).unwrap();
+    manifest["run"] = json!(["sh", "./run"]);
+    manifest["capabilities"][0]["timeout"] = json!(1);
+    manifest["capabilities"][0]["inputSchema"] = json!({
+        "type": "object",
+        "properties": {"task": {"type": "string", "format": "board-ref"}}
+    });
+    data.write(
+        "board/plugins/slow/plugin.json",
+        Item::File(&manifest.to_string()),
+    )
+    .write(
+        "board/plugins/slow/run",
+        Item::File(&format!("{PRELUDE}echo waiting >&2\nsleep 30\n")),
+    );
+    let call = ["--json", "call", "slow.wait"];
+    let timed_out = refused(&board_call(&board, &data, &call, "{}"));
+    assert_eq!(timed_out["code"], "board::plugin::timeout", "{timed_out}");
+    assert_eq!(timed_out["fields"]["plugin"], "slow", "{timed_out}");
+    assert_eq!(timed_out["fields"]["stderr"], "waiting\n", "{timed_out}");
+    let input = r#"{"task": "/a//b"}"#;
+    let malformed = refused(&board_call(&board, &data, &call, input));
+    assert_eq!(malformed["code"], "board::plugin::bad_input", "{malformed}");
+    assert_eq!(
+        malformed["fields"],
+        json!({"plugin": "slow", "capability": "wait", "pointer": "/task"})
+    );
+    let child = start_with(&board, &data, &call, "{}", &[("BOARD_CALL_DEPTH", "x")]);
+    let deep = refused(&child.wait_with_output().unwrap());
+    assert_eq!(deep["code"], "board::plugin::too_deep", "{deep}");
+    data.write("board/plugins", Item::Locked);
+    if std::fs::read_dir(data.workdir().join("board/plugins")).is_ok() {
+        return;
+    }
+    let hidden = refused(&board_call(&board, &data, &call, "{}"));
+    assert_eq!(hidden["code"], "board::plugin::not_installed", "{hidden}");
+}
+
