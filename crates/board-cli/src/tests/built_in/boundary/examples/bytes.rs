@@ -7,13 +7,12 @@ use super::parts::{calls, checked, standing_in};
 use super::*;
 
 /// pre-push-check, run by `sh` with the variables pre-push sets and
-/// `path` as `PATH`, over `once` as the lines to check, each from a place
-/// of its own.
+/// `path` as `PATH`, over `once` as the lines to check.
 fn check_directly(machine: &Machine, once: &[u8], path: &str) -> Ran {
     let here = machine.bin.workdir().display().to_string();
     machine.bin.write("text.once", Item::Bytes(once));
     let lines = once.split(|&byte| byte == b'\n').count() - usize::from(once.ends_with(b"\n"));
-    let places: String = (1..=lines).map(|n| format!("K\tline {n}\n")).collect();
+    let places = "K\ta line to check\n".repeat(lines);
     machine.bin.write("text.places", Item::File(&places));
     let jq = super::super::program("jq").display().to_string();
     let rg = super::super::rg().display().to_string();
