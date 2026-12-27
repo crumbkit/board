@@ -93,7 +93,8 @@ Board needs gitleaks because it scans a failed command's output for
 credentials before it prints it, and on Linux it runs gitleaks only from
 `/home/linuxbrew/.linuxbrew/bin/gitleaks`, never from `PATH`. The runner has
 no gitleaks there, so without the `Install gitleaks` step a failing check
-prints only `board::run::unshown` and not the decision or the file. The step
+prints only the `board::run::unshown` refusal, which says the credential
+scan could not finish, and not the decision or the file. The step
 uses `sudo` because that directory is outside the runner's home.
 
 ## When a pull request breaks a reference

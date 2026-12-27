@@ -6,10 +6,7 @@
 //! shows. The install step needs the network, so these tests read its text
 //! and do not run it.
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the tests run the page's shell blocks and git as child processes and write the home's git config"
-)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -355,11 +352,16 @@ fn the_workflow_runs_on_pull_requests_reads_only_and_installs_a_pinned_checked_r
     }
     assert_version(&env_value(&workflow, "BOARD_VERSION"));
     assert_sha256(&env_value(&workflow, "BOARD_SHA256"));
+    let install = step_lines(&workflow, "Install Board").join("\n");
     assert!(
-        workflow.contains("x86_64-unknown-linux-gnu.tar.gz"),
-        "{workflow}"
+        install.contains("https://github.com/crumbkit/board/releases/download/"),
+        "{install}"
     );
-    assert!(workflow.contains("sha256sum -c -"), "{workflow}");
+    assert!(
+        install.contains("x86_64-unknown-linux-gnu.tar.gz"),
+        "{install}"
+    );
+    assert!(install.contains("sha256sum -c -"), "{install}");
     assert_eq!(step_run(&workflow, CHECK_STEP), "board check /decisions");
 }
 
