@@ -88,6 +88,16 @@ fn rows() -> Vec<(String, Result<String, String>)> {
     rows
 }
 
+/// The text a result gives: the value's text, or the refusal's text.
+fn given<V: std::fmt::Display, E: std::fmt::Display>(
+    result: &Result<V, E>,
+) -> Result<String, String> {
+    result
+        .as_ref()
+        .map(ToString::to_string)
+        .map_err(ToString::to_string)
+}
+
 /// Checks each row through `parse`, `TryFrom<String>`, serde from a JSON
 /// value and serde from JSON text, and writes each accepted name back out.
 fn check_every_entry_path<T>()
@@ -100,32 +110,19 @@ where
         + Into<String>,
 {
     let name = std::any::type_name::<T>();
-    let given = |result: Result<T, NameError>| {
-        result
-            .as_ref()
-            .map(ToString::to_string)
-            .map_err(ToString::to_string)
-    };
     for (input, expected) in rows() {
         assert_eq!(
-            given(input.parse::<T>()),
+            given(&input.parse::<T>()),
             expected,
             "{name} parse {input:?}"
         );
         assert_eq!(
-            given(T::try_from(input.clone())),
+            given(&T::try_from(input.clone())),
             expected,
             "{name} try_from {input:?}"
         );
         let from_value = serde_json::from_value::<T>(serde_json::Value::String(input.clone()));
-        assert_eq!(
-            from_value
-                .as_ref()
-                .map(ToString::to_string)
-                .map_err(ToString::to_string),
-            expected,
-            "{name} serde value {input:?}"
-        );
+        assert_eq!(given(&from_value), expected, "{name} serde value {input:?}");
         let json = serde_json::to_string(&input).unwrap();
         match (serde_json::from_str::<T>(&json), &expected) {
             (Ok(value), Ok(text)) => {
@@ -147,9 +144,7 @@ where
             }
             (got, _) => panic!(
                 "{name} json {input:?} gave {:?}, the table says {expected:?}",
-                got.as_ref()
-                    .map(ToString::to_string)
-                    .map_err(ToString::to_string)
+                given(&got)
             ),
         }
     }
