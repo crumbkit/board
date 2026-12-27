@@ -1,5 +1,6 @@
 //! A put with a store uploads large or binary bytes under their digest and
 //! writes the record; a fetch checks the digest.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::path::Path;
 
@@ -48,10 +49,6 @@ fn big() -> Vec<u8> {
         .collect()
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test alters or removes what the store holds"
-)]
 fn tamper(location: &str, bytes: Option<&[u8]>) {
     match bytes {
         Some(bytes) => std::fs::write(location, bytes).unwrap(),

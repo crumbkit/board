@@ -1,10 +1,7 @@
 //! `board skills install` and `list` run against a skills directory in a
 //! temporary directory, outside any board (docs/plugins.md, Skills).
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the tests run the built board as a child process"
-)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

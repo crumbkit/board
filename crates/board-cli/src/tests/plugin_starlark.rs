@@ -349,10 +349,6 @@ struct Programs {
 }
 
 impl Programs {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test writes the scratch programs the runner plugin starts"
-    )]
     fn new(agent: bool) -> Self {
         use std::os::unix::fs::PermissionsExt as _;
         let directory = tempfile::tempdir().unwrap();

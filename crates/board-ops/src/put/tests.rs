@@ -1,4 +1,5 @@
 //! Writing records: checks, where they land, the lock and `--expect`.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::os::unix::fs::PermissionsExt;
 

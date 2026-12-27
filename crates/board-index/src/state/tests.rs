@@ -1,7 +1,4 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the tests make the directories the files they write go in"
-)]
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::path::Path;
 

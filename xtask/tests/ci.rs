@@ -13,6 +13,7 @@
 //! 2.39, run on main and in a release and are skipped on a pull request.
 //! Three gate jobs named `git-floor (1/3)` to `git-floor (3/3)`, which the
 //! ruleset also requires, report their result the same way.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::io::{Seek as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -630,10 +631,6 @@ fn a_compliance_job_without_the_results_file_is_refused() {
 
 /// Runs bin/gate-results with `needs` on its standard input. The file is
 /// its input, so a script that stops before reading cannot break a pipe.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test runs the script as ci.yml does, as a child process"
-)]
 fn gate_results(needs: &str) -> std::io::Result<std::process::Output> {
     let mut input = tempfile::tempfile()?;
     input.write_all(needs.as_bytes())?;

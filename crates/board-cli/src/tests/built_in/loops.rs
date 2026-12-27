@@ -1043,10 +1043,6 @@ fn a_board_call_that_an_installed_plugin_makes_runs_the_built_in_code_in_a_check
 
 /// The built `board`, run as a person runs it in `board`'s root with only
 /// `variables` beside a scratch home and `PATH`.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "only a child process reads Board's own environment"
-)]
 fn run_as_a_person(
     board: &Fixture,
     variables: &[(&str, &str)],

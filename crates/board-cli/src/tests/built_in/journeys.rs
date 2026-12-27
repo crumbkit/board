@@ -139,10 +139,6 @@ fn steps_file(out: &str) -> Value {
 
 /// Writes `bytes` at `out/<name>`, as an agent saves a snapshot or a
 /// screenshot.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test saves what an agent's browser would"
-)]
 fn save(out: &str, name: &str, bytes: &[u8]) {
     std::fs::create_dir_all(out).unwrap();
     std::fs::write(format!("{out}/{name}"), bytes).unwrap();

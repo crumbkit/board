@@ -2,10 +2,6 @@
 //! the new HEAD's on disk and in git's index, and a put commits it with the
 //! one HEAD has, so the next guarded sync runs
 //! (docs/architecture/writes/sync/checkout.md, docs/architecture/writes/commit.md).
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the mode tests change modes as a person does, and run git and the test binary"
-)]
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;

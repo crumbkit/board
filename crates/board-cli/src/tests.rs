@@ -1,4 +1,5 @@
 //! The `board` command line, run in-process against real repositories.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -758,10 +759,6 @@ fn ls_says_on_stderr_when_the_index_is_in_memory() {
 /// Runs `ls` once, removes the cache root's tag, then runs `ls` again
 /// with the root unwritable when `locked`, and gives what that printed on
 /// stderr.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test removes the tag and makes the cache root unwritable"
-)]
 fn ls_under_cache_root(locked: bool) -> (u8, String) {
     use std::os::unix::fs::PermissionsExt as _;
     let scenario = board();

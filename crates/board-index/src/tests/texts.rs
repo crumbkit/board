@@ -175,10 +175,6 @@ fn the_index_file_and_its_journals_are_created_readable_only_by_their_owner_in_a
     drop(rebuilt);
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test puts files where the cache keeps them"
-)]
 #[test]
 fn an_existing_board_directory_becomes_private_and_the_other_files_and_directories_keep_their_modes()
  {

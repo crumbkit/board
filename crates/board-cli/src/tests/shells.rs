@@ -39,10 +39,6 @@ pub(crate) type Reading = Result<Vec<Vec<String>>, String>;
 /// Reads `line` through each installed shell, and returns each shell's name
 /// with its reading. sh must be installed; a missing bash, zsh or fish is
 /// left out unless `BOARD_EVERY_SHELL` is set.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the reader writes its stand-in board and the directories that record each run in a scratch directory of its own"
-)]
 pub(crate) fn read_back(line: &str) -> Vec<(&'static str, Reading)> {
     let scratch = tempfile::tempdir().unwrap();
     let bin = scratch.path().join("bin");
@@ -65,10 +61,6 @@ pub(crate) fn read_back(line: &str) -> Vec<(&'static str, Reading)> {
 
 /// The reading of `line` by `shell`, or `None` when the shell is missing and
 /// may be.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the reader starts each shell, which it finds on the test's PATH, and reads BOARD_EVERY_SHELL, which CI sets, to learn whether a missing shell may be left out"
-)]
 fn run(shell: &str, options: &[&str], line: &str, bin: &Path, log: &Path) -> Option<Reading> {
     let every = std::env::var_os(EVERY_SHELL).is_some();
     // The shell is found on the test's own PATH, since the line runs with a

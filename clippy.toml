@@ -8,8 +8,8 @@ allow-panic-in-tests = true
 # name the choice with an enum instead.
 max-fn-params-bools = 1
 
-# Each effect has one owning module (STANDARDS.md 7). The owner carries an
-# #[expect(clippy::disallowed_methods, reason = "...")] naming itself.
+# Each effect has one owning module (STANDARDS.md 7). The owner carries an expect
+# naming itself; test module files and tests/ lift the lint (STANDARDS.md 7).
 disallowed-methods = [
     { path = "std::env::var", reason = "configuration is read once, by board-cli's config module" },
     { path = "std::env::var_os", reason = "configuration is read once, by board-cli's config module" },

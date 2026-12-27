@@ -6,6 +6,7 @@
 //! with fixture logs and a stand-in cargo, and check that slow.yml's mutants
 //! jobs wait for that job and use its limit in place of a baseline of their
 //! own.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 #![expect(
     clippy::unwrap_used,
     reason = "a test support function panics on a broken fixture, as a test does"
@@ -25,10 +26,6 @@ const SLOW: &str = "        PASS [  31.500s] board-ops put::tests::a_held_lock";
 const QUICK: &str = "        PASS [   0.004s] board-ops put::tests::a_quick_put";
 
 /// Writes `text` as a log into a new directory.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one test-support function that writes this file's fixtures"
-)]
 fn log(lines: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let mut text = lines.join("\n");
@@ -38,10 +35,6 @@ fn log(lines: &[&str]) -> tempfile::TempDir {
 }
 
 /// Runs `bin/baseline-times <args> <the log in dir>`, as slow.yml does.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test runs the script as slow.yml does, as a child process"
-)]
 fn run(args: &[&str], dir: &tempfile::TempDir) -> Output {
     std::process::Command::new(
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bin/baseline-times"),
@@ -218,10 +211,6 @@ impl Job {
     /// the workspace's packages for `cargo metadata`, and for `cargo nextest
     /// run` prints the log `logs` names for the run's first `--package` and
     /// exits 0. It writes each call's arguments to calls.txt.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test writes its stand-in cargo and fixture logs, and runs the script as slow.yml does"
-    )]
     fn run(mutated: &[&str], logs: &[(&str, &[&str])]) -> Self {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();

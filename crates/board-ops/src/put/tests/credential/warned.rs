@@ -273,10 +273,6 @@ fn committed_task() -> (Scenario, String) {
     (scenario, String::from_utf8(held).unwrap())
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test deletes a task as a person would, without Board"
-)]
 fn deleted(file: &std::path::Path) {
     std::fs::remove_file(file).unwrap();
 }
@@ -332,10 +328,6 @@ fn a_warned_put_leaves_a_task_holding_uncommitted_edits_as_the_person_left_it_an
 }
 
 /// The absolute path of `name` on the PATH these tests run with.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test finds the programs a person runs beside Board, as their shell would"
-)]
 fn on_path(name: &str) -> String {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let found = std::env::split_paths(&path)
@@ -346,10 +338,6 @@ fn on_path(name: &str) -> String {
 }
 
 /// What git prints for `args` in `scenario`'s working tree.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test runs git as a person would, beside Board"
-)]
 fn git(scenario: &Scenario, args: &[&str]) -> String {
     let output = std::process::Command::new(on_path("git"))
         .arg("-C")

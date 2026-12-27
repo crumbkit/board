@@ -4,6 +4,7 @@
 //! shape (rule 14), and the four names rules 6 and 7 reserve use theirs.
 //! The other rules on naming, enums and `$defs` need judgement and are left
 //! to review.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 #[path = "shapes/exempt.rs"]
 mod exempt;
@@ -999,10 +1000,6 @@ fn admitting(schema: &Value) -> Value {
 /// records, so a change that moves a field to a shared shape cannot change
 /// what a capability accepts. A deliberate change to an input rewrites the
 /// file with `SNAPSHOTS=overwrite`.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "inputs.json is a golden, selected and written as shapes.json is"
-)]
 #[test]
 fn every_plugin_input_schema_admits_what_inputs_json_records() {
     let file = root().join("xtask/tests/shapes/inputs.json");

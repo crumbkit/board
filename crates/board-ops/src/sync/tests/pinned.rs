@@ -275,10 +275,6 @@ const CLEAN: &str = "BOARD_TEST_CLEAN_GIT_ENVIRONMENT";
 /// config of the developer or the machine, only empty files in a temporary
 /// home, and finds no askpass program named in its environment, so only the
 /// stand-ins the test names can answer.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the askpass test runs the test binary as a child with a clean environment for git"
-)]
 fn in_a_clean_environment(test: &str) {
     let home = tempfile::tempdir().unwrap();
     let config = home.path().join("gitconfig");
@@ -306,10 +302,6 @@ fn in_a_clean_environment(test: &str) {
 /// invented user name and no password, so git would next ask the askpass
 /// program for one. Each stand-in leaves a mark when it runs.
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the child the askpass test starts is told apart by a variable"
-)]
 fn a_mounted_fetch_asks_for_nothing_and_keeps_the_credential_helpers() {
     if std::env::var_os(CLEAN).is_none() {
         return in_a_clean_environment(

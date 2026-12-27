@@ -52,10 +52,6 @@ fn reusing_an_index_keeps_the_cache_of_a_board_whose_root_is_gone() {
 }
 
 /// Writes `bytes` to `path`, making its directory.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test puts files where the cache keeps them"
-)]
 fn put(path: &Path, bytes: &[u8]) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, bytes).unwrap();
@@ -183,10 +179,6 @@ fn creating_an_index_deletes_files_older_than_the_previous_format() {
 }
 
 /// Sets the modification time of `path` to `hours` hours ago.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test ages files where the cache keeps them"
-)]
 fn age(path: &Path, hours: u64) {
     let time = std::time::SystemTime::now() - Duration::from_hours(hours);
     std::fs::OpenOptions::new()

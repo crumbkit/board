@@ -634,10 +634,6 @@ fn a_filled_shot_name_that_is_not_a_plain_word_blocks_its_step_before_its_comman
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test makes a folder that holds only bash, to put on PATH"
-)]
 fn a_shell_that_stops_before_the_first_command_blocks_and_a_first_command_that_exits_fails() {
     let mut journeys = Journeys::new();
     let path = journeys.journey("j", "reads", &console("1. A", "$ true", ""));

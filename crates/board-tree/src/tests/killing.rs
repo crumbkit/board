@@ -2,10 +2,6 @@
 //! ends as a clone that was never killed does
 //! (docs/architecture/writes/sync/checkout.md). The test binary runs itself
 //! as a child process, which aborts at the stop point the test names.
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the kill tests run the test binary as a child and name its stop point in the environment"
-)]
 
 use std::collections::BTreeMap;
 use std::os::unix::process::ExitStatusExt;

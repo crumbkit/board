@@ -547,10 +547,6 @@ impl Fixture {
 
     /// Makes the board commit each write, and commits every file it holds,
     /// so a test can read the commit a migration writes.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test commits the fixture with git so that a migration's commit is the next one"
-    )]
     fn committing(&self) {
         let mut config: Value = serde_json::from_str(&self.read(".board/board.json")).unwrap();
         config["commit_on_put"] = json!(true);
@@ -572,10 +568,6 @@ impl Fixture {
 
     /// Replaces the board's history with one commit of the tree `HEAD`
     /// names, with no parent, as a rewritten history leaves every file.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test rewrites the fixture's history with git"
-    )]
     fn squash(&self) {
         let git = |arguments: &[&str]| {
             let done = std::process::Command::new("git")
@@ -591,10 +583,6 @@ impl Fixture {
     }
 
     /// What `git status --porcelain --ignored` says of the board's files.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test reads the fixture's working tree with git status"
-    )]
     fn status(&self) -> String {
         let done = std::process::Command::new("git")
             .args(["status", "--porcelain", "--ignored"])
@@ -629,10 +617,6 @@ impl Fixture {
     }
 
     /// The subject lines of the last `count` commits, newest first.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test reads the board's history with git log"
-    )]
     fn subjects(&self, count: usize) -> Vec<String> {
         let done = std::process::Command::new("git")
             .args(["log", "--format=%s", &format!("-{count}")])

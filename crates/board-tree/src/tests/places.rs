@@ -244,10 +244,6 @@ fn a_directory_is_within_its_repository_at_its_path_and_the_git_directory_is_wit
 
 /// The reason `within` gives for `name`, a directory at the root of a
 /// repository, or `None` when it gives a path.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test makes a directory whose name may not be UTF-8"
-)]
 fn refused(name: &std::ffi::OsStr) -> Option<board_model::Malformation> {
     let repository = Scenario::new();
     let directory = repository.workdir().join(name);

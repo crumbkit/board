@@ -46,10 +46,6 @@ fn path(text: &str) -> LogicalPath {
 
 /// The absolute path of the real gitleaks on the PATH these tests run
 /// with. Put itself never searches `PATH`; a test names the program.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test finds the gitleaks it runs, as a person's shell would"
-)]
 pub(crate) fn gitleaks() -> String {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let found = std::env::split_paths(&path)
@@ -312,10 +308,6 @@ fn private_key() -> String {
     above(0.0, generated_key)
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test makes a throwaway key with ssh-keygen"
-)]
 fn generated_key() -> String {
     let directory = tempfile::tempdir().unwrap();
     let key = directory.path().join("key");

@@ -6,10 +6,7 @@
 //! name, as a dangling reference, the decision that `plans decide` printed.
 //! Any other fence tag under those sections is refused.
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the tests run the pages' shell blocks as child processes and write the home's git config"
-)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

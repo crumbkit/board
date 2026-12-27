@@ -959,10 +959,6 @@ fn get_code(host: &dyn Host, path: &str) -> Option<String> {
 
 /// Removes `file` as another session would, and puts a directory in its
 /// place when `replaced`.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test removes a record from the board's working tree as another session would"
-)]
 fn remove(file: &Path, replaced: bool) {
     std::fs::remove_file(file).unwrap();
     if replaced {

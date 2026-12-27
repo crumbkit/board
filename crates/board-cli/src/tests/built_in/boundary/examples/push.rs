@@ -54,10 +54,6 @@ exit 0
 /// the hook, the checkout's own hook records its PATH, origin's URL is
 /// [`SPELLED`], and the target and origin/main hold a public commit by
 /// `public` that a clean commit, HEAD, sits on. Returns HEAD.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test makes the hooks folder that core.hooksPath names"
-)]
 fn pushing(machine: &Machine, public: &str) -> String {
     let here = machine.bin.workdir().display().to_string();
     let helper = STUB_HELPER
@@ -220,10 +216,6 @@ fn ls_remote_that_needs_credentials_never_prompts_and_a_helper_on_the_pushers_pa
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test writes a file in a partial clone outside the board"
-)]
 fn a_hook_in_a_partial_clone_never_fetches_a_missing_object() {
     let machine = Machine::new();
     let first = machine.commit("a.txt", "one\n", "Add a", "a@example.com");
@@ -290,10 +282,6 @@ exec 'HERE/stub-git' "$@"
 
 /// Puts [`RECORDING_GIT`] in front of the stub git in `machine`'s programs
 /// folder.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test moves the stub git aside for one that records its environment"
-)]
 fn recording(machine: &Machine) {
     let bin = machine.bin.workdir();
     std::fs::rename(bin.join("git"), bin.join("stub-git")).unwrap();
@@ -325,10 +313,6 @@ fn the_inner_run_never_prompts_whatever_the_pushers_prompt_variables_say() {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test clears the record the recording git writes between pushes"
-)]
 fn the_inner_runs_ssh_runs_the_pushers_own_ssh_command_in_batch_mode() {
     // A git older than 2.45 can fetch from an ssh promisor remote in the
     // inner run, and ssh would ask for a passphrase or a host key.

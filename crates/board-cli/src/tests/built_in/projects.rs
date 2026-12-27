@@ -13,10 +13,6 @@ const ORIGIN: &str = "git@github.com:octo/notes.git";
 const FAR: &str = "/repos/notes/tasks/release.md";
 
 /// Runs git in `directory`, which must succeed.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the far board's clone needs an origin remote, which only git sets"
-)]
 fn git(directory: &Path, arguments: &[&str]) {
     let ran = std::process::Command::new("git")
         .args(arguments)

@@ -1,4 +1,5 @@
 //! Opening boards and checking them, against real repositories.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use board_model::{Code, Fields, Kind, LogicalPath, Object, ObjectId, Refusal, Source};
 pub(crate) use board_scenario::generated::{PROJECT_SCHEMA, TASK_SCHEMA, task};

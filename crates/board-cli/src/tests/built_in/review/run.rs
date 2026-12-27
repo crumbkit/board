@@ -11,10 +11,6 @@ use super::*;
 /// The patch id the plan defines: `git diff-tree -p --no-renames
 /// --no-ext-diff --no-textconv --full-index <commit> | git patch-id
 /// --verbatim`, or none for a commit with no diff.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the expected patch id comes from git's own pipeline, as a person runs it"
-)]
 fn plan_patch_id(root: &Path, commit: &str) -> Option<String> {
     let command = format!(
         "git diff-tree -p --no-renames --no-ext-diff --no-textconv --full-index {commit} | git patch-id --verbatim"

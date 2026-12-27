@@ -398,10 +398,6 @@ fn get_of_one_path_prints_its_bytes_alone_and_of_two_heads_each_with_its_path() 
     );
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test removes what the store holds"
-)]
 fn remove(location: &str) {
     std::fs::remove_file(location).unwrap();
 }

@@ -141,10 +141,6 @@ fn a_branch_lock_held_past_the_deadline_is_locked_and_leaves_the_index_alone() {
 
 /// A branch lock another process drops before the deadline is waited out.
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "another process drops git's lock, which the scenario cannot do from a thread"
-)]
 fn a_branch_lock_released_before_the_deadline_admits_the_commit() {
     let scenario = identified();
     let lock_file = format!(".git/{}.lock", branch(&scenario));
@@ -299,10 +295,6 @@ fn a_held_index_lock_refuses_a_commit_before_the_index_is_read_and_a_free_one_is
 /// A lock another process drops while the put waits is taken, within the
 /// same wait that `board.lock` has.
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "another process drops git's lock, which the scenario cannot do from a thread"
-)]
 fn an_index_lock_released_after_a_second_admits_the_commit() {
     let scenario = identified();
     scenario.write(".git/index.lock", Item::File(""));
@@ -345,10 +337,6 @@ fn an_index_lock_held_past_the_wait_refuses_naming_the_file_and_writes_nothing()
 /// `board.lock` and `index.lock` draw on one wait, measured from when the
 /// put began: a put that spent most of it on `board.lock` has little left.
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "another process drops git's lock, which the scenario cannot do from a thread"
-)]
 fn the_board_lock_and_the_index_lock_share_one_wait() {
     let scenario = identified();
     scenario.write(".git/board.lock", Item::File(""));
@@ -437,10 +425,6 @@ impl Drop for Restored<'_> {
 /// place, but its directory cannot be opened to sync it, so a crash could
 /// still lose it: the write fails as `put_failed` and says it may be there.
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test makes a directory it then makes unreadable, which the scenario cannot"
-)]
 fn a_file_whose_directory_cannot_be_synced_is_put_failed_and_may_already_be_in_place() {
     use std::os::unix::fs::PermissionsExt;
     let scenario = identified();

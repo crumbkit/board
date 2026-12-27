@@ -1,4 +1,5 @@
 //! The shapes generate the schemas the shape rules ask for.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 #![expect(dead_code, reason = "these types exist only for their schemas")]
 
 use schemars::JsonSchema;
@@ -308,10 +309,6 @@ fn a_summary_of_25_words_on_one_line_is_admitted_and_one_of_26_words_or_two_line
 
 /// The committed `shapes.json` holds, byte for byte, the canonical JSON of
 /// the registry. `SNAPSHOTS=overwrite` rewrites the file.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "shapes.json is a golden, selected and written as crumbkit-test's are"
-)]
 #[test]
 fn the_committed_shapes_file_is_the_registry() {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("shapes.json");

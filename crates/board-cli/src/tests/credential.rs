@@ -52,10 +52,6 @@ fn secret() -> String {
 
 /// The absolute path of the real gitleaks on the PATH these tests run
 /// with, which a test names because Board never searches `PATH` for it.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test finds the gitleaks it runs, as a person's shell would"
-)]
 pub(crate) fn gitleaks() -> OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let found = std::env::split_paths(&path)

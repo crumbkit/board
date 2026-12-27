@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
+
 use super::*;
 use crate::code::Code;
 use crate::location::ObjectId;
@@ -182,10 +184,6 @@ fn a_repository_record_is_a_record_of_a_known_type_and_no_pointer() {
 
 /// The committed schema holds, byte for byte, the canonical JSON of the
 /// schema the struct generates. `SNAPSHOTS=overwrite` rewrites it.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the schema file is a golden, selected and written as crumbkit-test's are"
-)]
 #[test]
 fn the_committed_schema_is_what_the_repository_record_struct_generates() {
     let file =

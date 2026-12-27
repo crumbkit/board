@@ -59,10 +59,6 @@ exit 1
 /// A machine whose `board` is the stand-in, in place of the link to the
 /// built binary, which is removed first so that writing the stand-in
 /// never writes through the link.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test replaces the link to the built board with a stand-in"
-)]
 pub(super) fn standing_in() -> Machine {
     let machine = Machine::new();
     let here = machine.bin.workdir().display().to_string();
@@ -279,10 +275,6 @@ fn a_small_push_is_one_check_and_passes() {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test copies the hook alone into a folder, as an install that forgot its helper"
-)]
 fn the_hook_copied_without_its_helper_refuses_the_push_and_names_the_helper() {
     let machine = standing_in();
     let alone = machine.home.path().join("alone");

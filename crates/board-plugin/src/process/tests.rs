@@ -1,5 +1,6 @@
 //! A plugin run gives its child's exit within its limits, stops the
 //! processes its scope names.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -58,10 +59,6 @@ fn gone(pid: i32) -> bool {
 }
 
 /// Whether the process `pid` runs, as `ps` reports its state.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test asks ps for a process's state, which no safe call gives"
-)]
 fn running(pid: i32) -> bool {
     let state = Command::new("ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])

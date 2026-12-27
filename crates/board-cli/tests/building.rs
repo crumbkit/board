@@ -6,10 +6,7 @@
 //! a case in an unoptimised test build, so the cases are ignored here and
 //! run in the slow lane (.github/workflows/slow.yml).
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the test runs and kills the real binary, because only a child process shows what it writes to stderr while it works"
-)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::io::{BufRead as _, BufReader};
 use std::path::Path;

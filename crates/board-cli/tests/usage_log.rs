@@ -2,10 +2,7 @@
 //! (docs/architecture/usage-log.md). Every run here has a scratch HOME and
 //! `XDG_STATE_HOME`, so no test writes the developer's own log.
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "only the real board process writes its usage log, at exit or on a signal"
-)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;

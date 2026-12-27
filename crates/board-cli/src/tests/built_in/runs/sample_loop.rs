@@ -559,10 +559,6 @@ fn minutes_since(now: &str, day: &str, time: &str) -> u64 {
 
 /// What the prompt's command prints for a clock that `date '+%u %H %M'`
 /// would print as `now`, with `day` and `time` in place of the placeholders.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the scheduled session runs the prompt's command in a shell, so the test runs it the same way"
-)]
 fn count_since(now: &str, day: &str, time: &str) -> String {
     let command = block(&shipped_file("weekly-suite.md"), "sh");
     assert!(command.contains("date '+%u %H %M'"), "{command}");

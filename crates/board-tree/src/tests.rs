@@ -1,5 +1,6 @@
 //! Resolution and walking over real repositories built by the scenario
 //! builder (docs/architecture.md, Testing).
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 mod address;
 mod commits;

@@ -1,4 +1,5 @@
 //! Test support shared by every module, and tests of the whole lint.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,10 +41,6 @@ impl Fixture {
     }
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "test fixtures are the one writer of test files"
-)]
 fn create(path: &Path, text: Option<&str>) {
     match text {
         None => fs::create_dir_all(path).unwrap(),

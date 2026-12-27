@@ -3,10 +3,7 @@
 //! report on both (STANDARDS.md 26). The real `board` runs on a board made
 //! with `board init`, its stdout a pseudo-terminal or a pipe.
 #![cfg(test)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the tests run the real board and git as child processes"
-)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
