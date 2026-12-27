@@ -1552,6 +1552,27 @@ fn a_warned_put_made_again_through_a_mount_names_its_task_as_the_same_put_made_a
     assert_eq!(through.0, through_vendor(&direct).0);
 }
 
+/// A warned put through a mount made again, with its record and its task
+/// already committed in the mounted board, writes and commits nothing,
+/// and reports the task's blob as the one it found there.
+#[test]
+fn a_warned_put_through_a_mount_made_again_commits_nothing_and_reports_the_task_it_found() {
+    let invalid = r#"{"$type": "lr/task/v1"}"#;
+    let task = "/vendor/tasks/board-record-invalid-lr-task-v1.md";
+    let (library, commit) = tasked_library(None);
+    let scenario = mounting_with(&library, commit, None);
+    put(&scenario, "/vendor/notes/a", Expect::Any, invalid).unwrap();
+    let (head, pin) = (library.head().unwrap().id, pinned(&scenario));
+    let again = put(&scenario, "/vendor/notes/a", Expect::Any, invalid).unwrap();
+    assert_eq!(library.head().unwrap().id, head);
+    assert_eq!(pinned(&scenario), pin);
+    let filed = (again.writes.iter())
+        .find(|written| written.display.as_str() == task)
+        .unwrap_or_else(|| panic!("{again:?}"));
+    assert_eq!(filed.previous, Some(filed.blob));
+    assert_clean(&library);
+}
+
 /// What a warning adds after its task's path when the put left the task
 /// alone, word for word as the owner approved it.
 const NOT_UPDATED: &str = "was not updated because it has uncommitted edits; commit or discard them, then run the put again";

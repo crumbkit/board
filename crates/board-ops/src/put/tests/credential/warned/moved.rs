@@ -97,3 +97,45 @@ fn a_note_saved_to_the_task_while_a_batch_writes_its_records_stays_and_the_task_
         "git's index holds the task as it was committed"
     );
 }
+
+/// A person who saves a note to the task during the put's scan and takes
+/// it out again before the put writes still has the task left alone: the
+/// put decides after the scan, and the write does not undo that.
+#[test]
+fn a_task_edited_during_the_scan_is_left_even_when_the_edit_is_undone_before_the_write() {
+    let (scenario, committed) = committed_task();
+    let file = scenario.workdir().join(TASK);
+    let save = format!(
+        "echo 'A note saved during the scan.' >> '{}'",
+        file.display()
+    );
+    let (fake, program) = super::saving_during_the_scan(&save, None);
+    let undone = committed.clone();
+    let _unset = seam::before_task_runs(move |task| saved(task, &undone));
+    let mut board = crate::Board::open(scenario.workdir(), None).unwrap();
+    board.scan_with(super::super::credentials(
+        &scenario,
+        program,
+        std::time::Duration::from_secs(30),
+    ));
+    let invalid = r#"{"$type": "lr/count/v1", "n": "y"}"#;
+    let report = (board.put(
+        &super::path("/notes/b"),
+        crate::put::Expect::Any,
+        invalid.as_bytes(),
+    ))
+    .unwrap();
+    assert!(
+        fake.workdir().join("saved").exists(),
+        "the person saved the task during the scan"
+    );
+    let warning = &report.writes[0].warnings[0];
+    assert_eq!(warning.task, None, "{}", warning.message);
+    let said = format!("; the task /{TASK} {NOT_UPDATED}");
+    assert!(warning.message.ends_with(&said), "{}", warning.message);
+    assert_eq!(
+        scenario.head().unwrap().files.get(TASK).map(Vec::as_slice),
+        Some(committed.as_bytes()),
+        "the commit holds the task as it was committed"
+    );
+}

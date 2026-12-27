@@ -174,3 +174,35 @@ fn a_filled_folder_that_is_not_a_logical_path_is_refused_and_a_well_formed_one_i
     assert_eq!(dots.code(), Code::PathMalformed);
     assert!((board.declared_folder(&vars(&[("project", "p")]), QUESTION.as_bytes())).is_ok());
 }
+
+/// A `$type` that is not of the form `<namespace>/<kind>/v<n>` names no
+/// type to read a folder from, so it keeps its code; and a schema path that
+/// a put refuses outright, a symlink to nothing, keeps its code, where a
+/// type with no usable schema is refused as declaring no folder.
+#[test]
+fn a_record_with_a_malformed_type_or_a_refused_schema_keeps_its_code_before_its_folder() {
+    let scenario = questions("/questions/");
+    let refused =
+        (open(&scenario).declared_folder(&vars(&[]), br#"{"$type": "nope"}"#)).unwrap_err();
+    assert_eq!(refused.code(), Code::RecordBadType);
+    let linked = board();
+    linked.write(
+        ".board/types/lr/question/v1.schema.json",
+        Item::Symlink("gone.json"),
+    );
+    let refused = (open(&linked).declared_folder(&vars(&[]), QUESTION.as_bytes())).unwrap_err();
+    assert_eq!(refused.code(), Code::SymlinkDangling);
+}
+
+/// A record that fails its schema only warns, so its folder is found as
+/// for a valid one, and the put that follows writes it with the warning.
+#[test]
+fn a_record_that_only_warns_is_placed_in_the_folder_its_type_declares() {
+    let scenario = questions("/questions/");
+    scenario.write(
+        ".board/types/lr/question/v1.schema.json",
+        Item::File(r#"{"type": "object", "required": ["title"], "x-board-folder": "/questions/"}"#),
+    );
+    let placed = open(&scenario).declared_folder(&vars(&[]), QUESTION.as_bytes());
+    assert_eq!(placed.unwrap().1, path("/questions"));
+}

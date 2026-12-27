@@ -1265,6 +1265,47 @@ fn a_task_whose_status_is_a_block_is_left_alone_and_the_warning_names_no_task() 
     assert_eq!(task_text(&scenario, INVALID_TASK), edited);
 }
 
+/// An indented line after the status line may continue its value, so the
+/// put does not replace that one line, even when the line is a comment.
+#[test]
+fn a_task_whose_status_line_is_followed_by_an_indented_line_is_left_alone() {
+    let (scenario, edited) = edited_task(|filed| {
+        filed.replace("status: \"open\"\n", "status: done\n  # closed by Sam\n")
+    });
+    let report = put(&scenario, "/notes/b", r#"{"$type": "lr/task/v1"}"#).unwrap();
+    assert_eq!(report.writes[0].warnings[0].task, None);
+    assert_eq!(task_text(&scenario, INVALID_TASK), edited);
+}
+
+#[test]
+fn a_warned_put_adds_an_open_status_to_a_task_that_has_none_and_lists_its_entry() {
+    let (scenario, edited) = edited_task(|filed| filed.replace("status: \"open\"\n", ""));
+    let report = put(&scenario, "/notes/b", r#"{"$type": "lr/task/v1"}"#).unwrap();
+    let task = format!("/tasks/{INVALID_TASK}");
+    assert_eq!(
+        report.writes[0].warnings[0].task.as_deref(),
+        Some(task.as_str())
+    );
+    let text = task_text(&scenario, INVALID_TASK);
+    let close = edited.find("\n---\n").unwrap();
+    let reopened = format!("{}\nstatus: \"open\"{}", &edited[..close], &edited[close..]);
+    assert_eq!(
+        inserted_line(&reopened, &text)
+            .as_deref()
+            .map(|line| line.starts_with("- `/notes/b`: ")),
+        Some(true),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_path_ending_with_a_backtick_is_listed_as_a_code_span_padded_with_spaces() {
+    let scenario = tasked();
+    put(&scenario, "/notes/a`", r#"{"$type": "lr/task/v1"}"#).unwrap();
+    let text = task_text(&scenario, INVALID_TASK);
+    assert!(entries(&text).starts_with("- `` /notes/a` ``: "), "{text}");
+}
+
 /// A task with no body: its frontmatter alone, each line ending with
 /// `newline`, and `last` after its closing `---` line.
 fn bodyless(newline: &str, last: &str) -> String {

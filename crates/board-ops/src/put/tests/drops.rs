@@ -172,6 +172,26 @@ fn a_record_still_refused_after_a_drop_names_the_fields_dropped() {
     );
 }
 
+/// A board that is not strict writes a record still invalid after its
+/// drops with a warning that states the fault after the record's path, as
+/// a warning with no drops does, and then the fields dropped.
+#[test]
+fn a_warning_after_a_drop_states_the_fault_and_then_the_fields_dropped() {
+    let scenario = questions();
+    let mut board = crate::tests::open(&scenario);
+    board.drop_unnamed_fields();
+    let decision = json!({"$type": "lr/decision/v1", "decision": 5, "why": "w", "summary": "s"});
+    let report = put(&board, "/d/a", &decision).unwrap();
+    let message = &report.writes[0].warnings[0].message;
+    assert!(message.starts_with("the record for /d/a "), "{message}");
+    assert!(
+        message.ends_with(
+            "; before the check, board put dropped /summary, which its type does not name"
+        ),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_new_put_in_its_types_folder_drops_as_a_put_at_a_path_does() {
     let scenario = questions();

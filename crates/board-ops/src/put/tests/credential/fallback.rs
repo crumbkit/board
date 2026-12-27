@@ -308,3 +308,25 @@ fn with_the_real_gitleaks_a_runs_plain_output_is_kept_byte_for_byte_as_main_keep
     crate::try_shown_output(&plain.gitleaks, &mut [&mut stdout, &mut stderr]).unwrap();
     assert_eq!((stdout, stderr), before);
 }
+
+/// When gitleaks is missing, each text shows as `*` whole, but an empty
+/// text stays empty and a text already `*` is left as it is, and the
+/// masker says whether it changed any.
+#[test]
+fn a_missing_gitleaks_stars_each_text_but_an_empty_one_or_a_star_and_says_whether_any_changed() {
+    let scenario = probing();
+    let fake = Scenario::new();
+    let missing = fake.workdir().join("absent/gitleaks");
+    let mut board = open(&scenario);
+    board.scan_with(credentials(
+        &scenario,
+        missing.to_string_lossy().into_owned(),
+        Duration::from_secs(30),
+    ));
+    let mut texts = [String::new(), "*".to_owned(), "plain".to_owned()];
+    assert!(board.redacting(&mut |each| texts.iter_mut().for_each(&mut *each)));
+    assert_eq!(texts, ["", "*", "*"]);
+    let mut texts = [String::new(), "*".to_owned()];
+    assert!(!board.redacting(&mut |each| texts.iter_mut().for_each(&mut *each)));
+    assert_eq!(texts, ["", "*"]);
+}
