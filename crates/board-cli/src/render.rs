@@ -210,10 +210,10 @@ pub(crate) fn said(value: Value, text: String) -> Answer {
 pub(crate) fn check(
     printer: Printer,
     report: &CheckReport,
-    shown: Option<crate::plugin::Shown>,
+    flags: Option<crate::plugin::Shown>,
     page: &crate::run::Page,
 ) -> Output {
-    let healthy = shown.is_some_and(|shown| shown.healthy);
+    let healthy = flags.is_some_and(|flags| flags.healthy);
     let mut entries: Vec<&Checked> = (report.entries.iter())
         .filter(|entry| healthy || entry.status != Status::Ok)
         .collect();
@@ -234,7 +234,7 @@ pub(crate) fn check(
     for entry in fine {
         rows.push(checked_row(entry, rows.len() < shown, &mut hints));
     }
-    let command = if shown.is_some() {
+    let command = if flags.is_some() {
         "board check"
     } else {
         "board plugin findings"
@@ -251,7 +251,7 @@ pub(crate) fn check(
         "{findings} {}",
         if findings == 1 { "finding" } else { "findings" }
     );
-    let Some(shown) = shown else {
+    let Some(flags) = flags else {
         let value = json!({"findings": findings, "plugins_failed": failed});
         let text = match failed {
             0 => found,
@@ -291,7 +291,7 @@ pub(crate) fn check(
     if left > 0 {
         let _ = write!(text, ", {left} left out by .board/board.json");
     }
-    let left_notes = summary::left_out(&report.left_out, shown.left_out, &mut value);
+    let left_notes = summary::left_out(&report.left_out, flags.left_out, &mut value);
     notes.extend(left_notes);
     let summary = Said::new(value, text);
     let listing = listing.summary(summary);

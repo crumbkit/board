@@ -138,7 +138,7 @@ fn a_json_file_with_a_conflict_marker_in_a_left_out_folder_still_fails() {
         statuses(&report, &["docs/c.json"]),
         [Some(Status::Degraded(Code::JsonMergeConflict))]
     );
-    assert!(report.left_out.is_empty());
+    assert_eq!(report.left_out, Vec::<(String, Code)>::new());
 }
 
 #[test]
@@ -159,7 +159,18 @@ fn a_mixed_entry_fails_warm_from_the_index_and_after_an_index_of_the_earlier_for
     let root = std::fs::canonicalize(scenario.workdir()).unwrap();
     let file = board_index::location(cache.workdir(), &root);
     let earlier = format!("index-{}.sqlite", board_index::INDEX_VERSION - 1);
-    std::fs::rename(&file, file.with_file_name(earlier)).unwrap();
+    let inside = |path: &std::path::Path| {
+        let inside = path.strip_prefix(cache.workdir()).unwrap();
+        inside.to_str().unwrap().to_owned()
+    };
+    let bytes = std::fs::read(&file).unwrap();
+    cache.write(&inside(&file.with_file_name(earlier)), Item::Bytes(&bytes));
+    for suffix in ["", "-wal", "-shm"] {
+        let path = std::path::PathBuf::from(format!("{}{suffix}", file.display()));
+        if path.exists() {
+            cache.write(&inside(&path), Item::Deleted);
+        }
+    }
     let upgraded = check(&scenario, Some(cache.workdir()));
     assert!(fails(&upgraded));
     assert!(
