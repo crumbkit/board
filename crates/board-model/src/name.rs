@@ -1,73 +1,32 @@
 //! Plugin and capability names, and the codes a plugin refuses with.
 
 use std::fmt;
-use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
 /// Lowercase ASCII letters, digits and hyphens, at least one.
-fn is_name(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+fn check(text: &str) -> Result<(), NameError> {
+    let allowed = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+    if text.is_empty() || !text.bytes().all(allowed) {
+        let text = text.to_owned();
+        return Err(NameError { text });
+    }
+    Ok(())
 }
 
-macro_rules! name {
-    ($(#[$doc:meta])* $type:ident) => {
-        $(#[$doc])*
-        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
-        #[serde(try_from = "String", into = "String")]
-        pub struct $type(String);
+/// A plugin's name, which is also its directory's name.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PluginName(String);
 
-        impl $type {
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
-        }
+crumbkit_value::text_type!(pub PluginName, NameError, check);
 
-        impl TryFrom<String> for $type {
-            type Error = NameError;
+/// A capability's name, unique within its plugin.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CapabilityName(String);
 
-            fn try_from(text: String) -> Result<Self, NameError> {
-                if is_name(&text) {
-                    Ok(Self(text))
-                } else {
-                    Err(NameError { text })
-                }
-            }
-        }
-
-        impl FromStr for $type {
-            type Err = NameError;
-
-            fn from_str(text: &str) -> Result<Self, NameError> {
-                Self::try_from(text.to_owned())
-            }
-        }
-
-        impl From<$type> for String {
-            fn from(name: $type) -> Self {
-                name.0
-            }
-        }
-
-        impl fmt::Display for $type {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str(&self.0)
-            }
-        }
-    };
-}
-
-name!(
-    /// A plugin's name, which is also its directory's name.
-    PluginName
-);
-name!(
-    /// A capability's name, unique within its plugin.
-    CapabilityName
-);
+crumbkit_value::text_type!(pub CapabilityName, NameError, check);
 
 /// Text that is not a plugin or capability name.
 #[derive(Debug, thiserror::Error)]

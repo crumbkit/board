@@ -237,6 +237,7 @@ version = "0.0.0"
 dependencies = [
  "bolero",
  "crumbkit-codes",
+ "crumbkit-value",
  "foldhash",
  "jiff 0.2.37",
  "percent-encoding",
@@ -891,6 +892,12 @@ dependencies = [
  "signal-hook",
  "siphasher",
 ]
+
+[[package]]
+name = "crumbkit-value"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1e57eace8b1b85e301476057eadd99ad7c89199cb15734be6032c2333517505"
 
 [[package]]
 name = "crypto-common"
