@@ -54,8 +54,8 @@ pub(super) fn without_perl(machine: &Machine) -> String {
 fn every_byte_that_is_not_utf8_leaves_each_letter_and_newline_around_it_as_it_was() {
     // Each byte 0x80 to 0xFF, and cut 3- and 4-byte characters, end a run
     // of x at the middle and at the end of lines about 4, 8 and 64 KiB
-    // long, where a reader of fixed blocks would split them. The lines
-    // reviewers found letters lost in are kept as they were found.
+    // long, where a reader of fixed blocks would split them, and so do
+    // seven named lines at set places from the start of the text.
     let mut cuts: Vec<Vec<u8>> = (0x80..=0xFF_u8).map(|byte| vec![byte]).collect();
     cuts.extend([
         b"\xE2\x82".to_vec(),
@@ -162,7 +162,7 @@ exec /usr/bin/@NAME@ "$@"
 fn lines_the_hook_cannot_measure_or_split_into_parts_refuse_the_push() {
     // perl measures the lines and awk splits them into parts. 2^64 + 1,
     // 18446744073709551617, is a number `[` cannot read and the shell's
-    // arithmetic reads as 1. Of the part lists, main passed only that case.
+    // arithmetic reads as 1.
     let split = |parts| ("awk", "most=", parts, "0", "was not checked");
     for (name, when, says, exit, refusal) in [
         ("perl", "--sizes", "", "1", "could not measure"),
