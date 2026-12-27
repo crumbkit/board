@@ -72,12 +72,12 @@ each match's boundary and line:
     env -u PERL5OPT -u PERL5LIB -u PERLLIB -u PERL_UNICODE -u PERLIO perl ~/.config/board/hooks/boundary-json github:octo/board < file.txt | board --personal --json call boundary.check --stdin 2> /dev/null | jq -c '{code, found: [.fields.findings[]? | {boundary, line}], checked: .data.output.boundaries}'
 
 `boundary-json`, from `examples/`, reads the file as bytes and writes the
-JSON; a missing or empty file gives a `code`. `code` null with a
-non-empty `checked` list means the text passed. `code`
-null with an empty `checked` list means no boundary covers the
-destination, so nothing was checked. The example pre-push hook refuses
-the same way: it names the place and the pattern-file lines of each
-match and quotes none of them.
+JSON; a missing or empty file gives a `code`, or in fish a shell error,
+and never a pass. `code` null with a non-empty `checked` list means the
+text passed. `code` null with an empty `checked` list means no boundary
+covers the destination, so nothing was checked. The example pre-push hook
+refuses the same way: it names the place and the pattern-file lines of
+each match and quotes none of them.
 
 ## Developing
 

@@ -394,11 +394,15 @@ fn a_body_line_after_a_cut_character_or_a_nul_byte_is_checked_whole_and_refused(
     let path = format!("{}:{no_perl}", machine.bin.workdir().display());
     let ran = machine.run_with(GH, &clean, "", &[("PATH", path.as_str())]);
     assert_eq!(ran.status.code(), Some(1), "{ran:?}");
-    assert!(text(&ran.stderr).contains("perl"), "{ran:?}");
+    assert!(
+        text(&ran.stderr).starts_with("gh: perl is missing"),
+        "{ran:?}"
+    );
     let alone = machine.home.path().join("alone");
     std::fs::create_dir(&alone).unwrap();
     std::os::unix::fs::symlink(GH, alone.join("gh")).unwrap();
     let ran = machine.run(&alone.join("gh").display().to_string(), &clean, "");
     assert_eq!(ran.status.code(), Some(1), "{ran:?}");
-    assert!(text(&ran.stderr).contains("boundary-json"), "{ran:?}");
+    let missing = format!("gh: {}/boundary-json is missing", alone.display());
+    assert!(text(&ran.stderr).starts_with(&missing), "{ran:?}");
 }

@@ -1,9 +1,10 @@
 #!/usr/bin/env perl
 # Writes standard input as the JSON `board call boundary.check --stdin`
 # reads, {"to": <address>, "text": <text>}, for the example pre-push hook
-# and gh wrapper. It decodes the bytes as UTF-8 all at once, each invalid
-# sequence becoming U+FFFD, so every other byte arrives as it was. With
-# --sizes it prints the bytes each line takes in that JSON, `\n` included.
+# and gh wrapper. It decodes the bytes as UTF-8, each invalid sequence and
+# each noncharacter, such as U+FFFF, becoming U+FFFD, so every ASCII byte
+# arrives as it was. With --sizes it prints, one line at a time, the bytes
+# each line takes in that JSON, `\n` included.
 use strict;
 use warnings;
 use Encode qw(decode encode FB_DEFAULT);
@@ -12,25 +13,28 @@ sub refuse { print STDERR "boundary-json: $_[0]\n"; exit 1 }
 @ARGV == 1 && length $ARGV[0] or refuse('usage: boundary-json <address> < text, or boundary-json --sizes < text');
 binmode STDIN or refuse("cannot read standard input: $!");
 binmode STDOUT or refuse("cannot write standard output: $!");
-my ($raw, $got) = ('');
-while ($got = sysread STDIN, $raw, 1 << 20, length $raw) { }
-defined $got or refuse("cannot read standard input: $!");
-length $raw or refuse('the text is empty');
 my %short = ("\n" => '\n', "\t" => '\t', "\r" => '\r', "\b" => '\b', "\f" => '\f', '"' => '\"', '\\' => '\\\\');
 sub quoted {
-  my $text = $_[0];
+  my $text = decode('UTF-8', $_[0], FB_DEFAULT);
   $text =~ s/([\x00-\x1f"\\\x7f])/$short{$1} \/\/ sprintf('\\u%04x', ord $1)/ge;
   return encode('UTF-8', $text);
 }
-my $text = decode('UTF-8', $raw, FB_DEFAULT);
-my $out;
-if ($ARGV[0] eq '--sizes') {
-  my @lines = split /\n/, $text, -1;
-  pop @lines if $text =~ /\n\z/;
-  $out = join '', map { length(quoted($_)) + 2 . "\n" } @lines;
-} else {
-  my $to = decode('UTF-8', $ARGV[0], FB_DEFAULT);
-  $out = '{"to":"' . quoted($to) . '","text":"' . quoted($text) . "\"}\n";
+# A newline byte is never part of a UTF-8 sequence, so each line decodes
+# as it would inside the whole text.
+sub size { print length(quoted($_[0])) + 2, "\n" or refuse("cannot write standard output: $!") }
+my $sizes = $ARGV[0] eq '--sizes';
+my ($raw, $read, $got) = ('', 0);
+while ($got = sysread STDIN, $raw, 1 << 20, length $raw) {
+  $read += $got;
+  next unless $sizes && (my $end = rindex $raw, "\n") >= 0;
+  my $lines = substr $raw, 0, $end + 1, '';
+  size($1) while $lines =~ /([^\n]*)\n/g;
 }
-print $out or refuse("cannot write standard output: $!");
+defined $got or refuse("cannot read standard input: $!");
+$read or refuse('the text is empty');
+if ($sizes) {
+  size($raw) if length $raw;
+} else {
+  print '{"to":"' . quoted($ARGV[0]) . '","text":"' . quoted($raw) . "\"}\n" or refuse("cannot write standard output: $!");
+}
 close STDOUT or refuse("cannot write standard output: $!");
