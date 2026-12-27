@@ -132,6 +132,30 @@ fn an_entry_failing_on_a_left_out_code_and_another_still_fails_in_either_order()
 }
 
 #[test]
+fn a_record_whose_links_fail_on_another_code_than_its_body_still_fails() {
+    let scenario = board();
+    let config = json!({
+        "$type": "board/config/v3",
+        "leave_out": [{"code": "board::record::invalid", "paths": ["docs/*"]}],
+    });
+    let invalid = |body: &str| format!("---\n$type: lr/task/v1\ntitle: 1\n---\n{body}");
+    scenario
+        .write(".board/board.json", Item::File(&config.to_string()))
+        .write("docs/linked.md", Item::File(&invalid("[g](missing.md)\n")))
+        // The twin: invalid with no link that fails, so it is left out.
+        .write("docs/alone.md", Item::File(&invalid("# alone\n")));
+    let report = check(&scenario, None);
+    assert_eq!(
+        statuses(&report, &["docs/linked.md"]),
+        [Some(Status::Degraded(Code::RecordInvalid))]
+    );
+    assert_eq!(
+        report.left_out,
+        [("docs/alone.md".to_owned(), Code::RecordInvalid)]
+    );
+}
+
+#[test]
 fn a_json_file_with_a_conflict_marker_in_a_left_out_folder_still_fails() {
     let scenario = leaving();
     scenario.write("docs/c.json", Item::File("{\n<<<<<<< HEAD\n}\n"));

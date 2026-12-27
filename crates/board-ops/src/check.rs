@@ -380,7 +380,7 @@ impl CheckError {
 }
 
 mod findings;
-mod left_out;
+pub(crate) mod left_out;
 mod plugins;
 pub use findings::{Finding, MAX_FINDINGS};
 

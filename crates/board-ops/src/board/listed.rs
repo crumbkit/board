@@ -29,9 +29,8 @@ impl TryFrom<String> for Named {
     }
 }
 
-/// Whether `list` names `code` at the physical `path`. A pattern that
-/// starts with `/` is read from the board's root, as a logical path is
-/// written.
+/// Whether `list` names `code` at the physical `path`. A pattern that starts
+/// with `/` is read from the board's root, as a logical path is written.
 pub(crate) fn listed(list: &[Refuse], code: Code, path: &str) -> bool {
     let rooted = format!("/{path}");
     let matches = |glob: &board_model::Glob| {

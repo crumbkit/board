@@ -80,9 +80,8 @@ impl Config {
         self.min_board.as_ref().and_then(MinBoard::board_id)
     }
 
-    /// Whether `refuse` keeps `code` a refusal at the physical `path`. A
-    /// pattern that starts with `/` is read from the board's root, as a
-    /// logical path is written.
+    /// Whether `refuse` keeps `code` a refusal at the physical `path`, as
+    /// `listed` matches it.
     pub fn refuses(&self, code: Code, path: &str) -> bool {
         listed::listed(&self.refuse, code, path)
     }

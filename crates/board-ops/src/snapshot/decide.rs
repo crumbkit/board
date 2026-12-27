@@ -348,7 +348,7 @@ impl Decide<'_> {
             Kind::Record => {
                 let judged = self.record(fact, schema, reached)?;
                 let links = self.links(entry, &fact.fact.links, reached);
-                Ok(judged.map(|failure| failure.or(links)))
+                Ok(judged.map(|failure| crate::check::left_out::joined(failure, links)))
             }
             Kind::File => Ok(Ok(self.links(entry, &fact.fact.links, reached))),
             Kind::Schema | Kind::Json => Ok(Ok(None)),

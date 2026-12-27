@@ -332,8 +332,8 @@ fn checked_row(entry: &Checked, shown: bool, hints: &mut Vec<String>) -> Flagged
 
 /// `check`'s document: each degraded entry and each plugin finding, or
 /// with `--healthy` each entry too, with the counts of entries checked and
-/// degraded, the degraded ones under each top-level folder, findings and
-/// failed plugin checks under `summary`. Version 3 added the findings.
+/// degraded, the degraded ones under each top-level folder, findings, failed
+/// plugin checks and `left_out` under `summary`. Version 3 added findings.
 const CHECK: Document<Listing<Flagged, Said>> = Document::new(
     "board",
     "check-report",

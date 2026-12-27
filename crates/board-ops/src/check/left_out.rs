@@ -4,7 +4,7 @@
 use board_model::Source;
 use board_tree::Status;
 
-use crate::check::CheckReport;
+use crate::check::{CheckReport, Failure};
 use crate::{Board, board::listed::listed};
 
 impl Board {
@@ -26,4 +26,13 @@ impl Board {
         });
         report
     }
+}
+
+/// A record's failure, else its links', mixed when its links fail otherwise.
+pub(crate) fn joined(record: Option<Failure>, links: Option<Failure>) -> Option<Failure> {
+    let (Some((code, Some(mut detail))), Some((other, more))) = (record.clone(), &links) else {
+        return record.or(links);
+    };
+    detail.mixed |= code != *other || more.as_ref().is_some_and(|more| more.mixed);
+    Some((code, Some(detail)))
 }
