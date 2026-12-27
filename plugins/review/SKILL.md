@@ -51,7 +51,7 @@ in.
 
    `--strict` refuses a record that breaks its schema and writes nothing.
    The refusal lists each field to add, drop or change, with the values it
-   allows. Fix those fields and put the record again; never leave out
+   allows. Change those fields and put the record again; never leave out
    `--strict` to get it stored. Put text the schema has no field for, such
    as a summary, in a finding's `text`.
 
