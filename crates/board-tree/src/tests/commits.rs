@@ -429,7 +429,7 @@ impl Drop for Restored<'_> {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt;
         let restored = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(self.0, restored).unwrap();
+        let _ = std::fs::set_permissions(self.0, restored);
     }
 }
 

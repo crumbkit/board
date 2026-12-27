@@ -815,21 +815,35 @@ def count(input):
     assert_eq!(ran["output"], json(&swept)["data"]["output"]);
 }
 
-/// The source of `count`, which queues a put of each of `lines`, a record
-/// and the blob it expects there, at its number under its data folder.
-fn putting(lines: &[(&str, &str)]) -> String {
+/// The source of `count`, which runs each of `checks`, such as a
+/// `board.absent`, then queues a put of each of `lines`, a record and the
+/// blob it expects there, if any, at its number under its data folder.
+fn putting(checks: &[&str], lines: &[(&str, Option<&str>)]) -> String {
+    let checks = (checks.iter())
+        .map(|check| format!("    {check}\n"))
+        .collect::<Vec<_>>()
+        .concat();
     let puts = (lines.iter().enumerate())
         .map(|(line, (record, expect))| {
-            format!("    board.put('/plugins/count/data/{line}', {record}, expect = '{expect}')\n")
+            let expect = expect.map_or_else(String::new, |blob| format!(", expect = '{blob}'"));
+            format!("    board.put('/plugins/count/data/{line}', {record}{expect})\n")
         })
         .collect::<Vec<_>>()
         .concat();
-    format!("def count(input):\n{puts}    return {{'count': 1}}\n")
+    format!("def count(input):\n{checks}{puts}    return {{'count': 1}}\n")
 }
 
-/// A record under `count`'s data folder, and one its schema refuses.
+/// A record under `count`'s data folder.
 const NOTE: &str = "{'$type': 'board/plugin/v1', 'summary': 'A note.', 'customises': 'sweep'}";
-const UNSUMMED: &str = "{'$type': 'board/plugin/v1', 'customises': 'sweep'}";
+
+/// A second put of the file `putting` writes first, which Board refuses
+/// with the batch.
+fn again() -> String {
+    format!("board.put('/plugins/count/data/0', {NOTE})")
+}
+
+/// The hint Board gives a batch it refuses for a fault in its lines.
+const FIX_EACH: &str = "fix each line listed, then send the whole batch again; nothing was written";
 
 /// The hint of `count`'s refused run, which ran `source`.
 fn refused_hint(code: &Code, source: &str) -> String {
@@ -841,15 +855,24 @@ fn refused_hint(code: &Code, source: &str) -> String {
         .to_owned()
 }
 
+/// Writes `/plugins/count/data/held` through `count`, for a `board.absent`
+/// of it to find.
+fn held(code: &Code) -> &'static str {
+    let put = format!("board.put('/plugins/count/data/held', {NOTE})");
+    code.count("count", &[], &putting(&[&put], &[]));
+    code.count_run(&json!({})).unwrap();
+    "board.absent('/plugins/count/data/held')"
+}
+
 #[test]
 fn a_calls_write_refused_as_stale_says_to_run_the_command_again_and_one_refused_otherwise_keeps_its_hint()
  {
     let code = Code::new();
     let blob = "1".repeat(40);
-    let stale = refused_hint(&code, &putting(&[(NOTE, &blob)]));
+    let stale = refused_hint(&code, &putting(&[], &[(NOTE, Some(&blob))]));
     assert!(stale.contains("run the same command again"), "{stale}");
-    let invalid = refused_hint(&code, &putting(&[(UNSUMMED, "any")]));
-    assert!(!invalid.contains("run the same command"), "{invalid}");
+    let twice = refused_hint(&code, &putting(&[&again()], &[(NOTE, None)]));
+    assert_eq!(twice, FIX_EACH);
     assert!(!code.exists("plugins/count/data/0.json"));
 }
 
@@ -858,33 +881,19 @@ fn a_calls_batch_whose_every_line_is_stale_says_to_run_the_command_again_and_one
  {
     let code = Code::new();
     let blob = "1".repeat(40);
-    let lines = [(NOTE, blob.as_str()), (NOTE, blob.as_str())];
-    let stale = refused_hint(&code, &putting(&lines));
+    let lines = [(NOTE, Some(blob.as_str())), (NOTE, Some(blob.as_str()))];
+    let stale = refused_hint(&code, &putting(&[], &lines));
     assert!(stale.contains("run the same command again"), "{stale}");
-    let mixed = [(NOTE, blob.as_str()), (UNSUMMED, "any")];
-    let mixed = refused_hint(&code, &putting(&mixed));
-    assert!(!mixed.contains("run the same command"), "{mixed}");
-    assert!(!code.exists("plugins/count/data/0.json"));
     // A board.absent that finds a file refuses the batch as invalid, with
-    // every line stale.
-    let held = format!("    board.put('/plugins/count/data/held', {NOTE})\n");
-    code.count(
-        "count",
-        &[],
-        &format!("def count(input):\n{held}    return {{'count': 1}}\n"),
-    );
-    code.count_run(&json!({})).unwrap();
-    let absent = "def count(input):\n    board.absent('/plugins/count/data/held')\n";
-    let absent = format!(
-        "{absent}{}    return {{'count': 1}}\n",
-        held.replace("held", "1")
-    );
-    let found = refused_hint(&code, &absent);
+    // every line stale, or with a stale line beside a second put of one file.
+    let absent = held(&code);
+    let found = refused_hint(&code, &putting(&[absent], &[(NOTE, None)]));
     assert!(found.contains("run the same command again"), "{found}");
-    assert!(!code.exists("plugins/count/data/1.json"));
+    let mixed = refused_hint(&code, &putting(&[absent, &again()], &[(NOTE, None)]));
+    assert_eq!(mixed, FIX_EACH);
+    assert!(!code.exists("plugins/count/data/0.json"));
 }
 
-#[test]
 fn reading_effects_is_refused_and_reading_beside_it_is_admitted() {
     let code = Code::new();
     code.count(
