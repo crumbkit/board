@@ -14,36 +14,12 @@ fn a_write_that_fails_is_put_failed_and_a_read_that_fails_is_unreadable() {
         path: path.clone(),
         source: failure(),
     };
-    let unsynced = WriteError::Unsynced {
-        path: path.clone(),
-        source: failure(),
-    };
     let read = WriteError::from(GitError::File {
         path,
         source: failure(),
     });
     assert_eq!(write.code(), Code::PutFailed);
-    assert_eq!(unsynced.code(), Code::PutFailed);
-    assert!(
-        unsynced.to_string().contains("may already be in place"),
-        "nobody may read it as nothing written"
-    );
     assert_eq!(read.code(), Code::RepoUnreadable);
-}
-
-#[test]
-fn a_write_into_git_names_the_file_it_would_write() {
-    let path: LogicalPath = "/sub/GIT~1/y".parse().unwrap();
-    let refused = WriteError::InGit {
-        path: path.clone(),
-        file: "sub/GIT~1/y.json".to_owned(),
-    };
-    assert_eq!(refused.code(), Code::PathMalformed);
-    assert_eq!(
-        refused.to_string(),
-        "/sub/GIT~1/y cannot be written: sub/GIT~1/y.json would be in git's own directory"
-    );
-    assert_eq!(refused.fields(), Fields::at(&path));
 }
 
 #[test]
@@ -96,15 +72,6 @@ fn a_write_that_cannot_be_resolved_names_the_resolver_s_path_unless_git_failed()
         "/l/x cannot be written: the link at /l points to /y, which is missing"
     );
     assert_eq!(dangling.fields(), Fields::at(&link).with("target", "/y"));
-    let git = WriteError::Unresolved {
-        path: path.clone(),
-        source: ResolveError::Git(GitError::File {
-            path: PathBuf::from("/board/l.json"),
-            source: failure(),
-        }),
-    };
-    assert_eq!(git.code(), Code::RepoUnreadable);
-    assert_eq!(git.fields(), Fields::at(&path));
 }
 
 #[test]

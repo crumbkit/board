@@ -280,6 +280,32 @@ fn a_directory_on_the_way_that_cannot_be_listed_is_refused_and_one_that_can_hold
     ));
 }
 
+/// A write beneath a directory the walk cannot list fails in git, so it
+/// names the path it was asked to write and no resolver's path.
+#[test]
+fn a_write_beneath_a_directory_that_cannot_be_listed_is_unreadable_and_names_its_own_path() {
+    let scenario = Scenario::new();
+    scenario.write("locked", Item::Locked);
+    if std::fs::read_dir(scenario.workdir().join("locked")).is_ok() {
+        return;
+    }
+    let repository = scenario.repositories();
+    let at = path("/locked/x");
+    let error = repository.target(&at, false).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            WriteError::Unresolved {
+                source: ResolveError::Git(_),
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), Code::RepoUnreadable);
+    assert_eq!(error.fields(), board_model::Fields::at(&at));
+}
+
 #[test]
 fn a_path_the_walk_leaves_out_as_ignored_is_ignored_and_a_tracked_twin_is_seen() {
     let scenario = Scenario::new();

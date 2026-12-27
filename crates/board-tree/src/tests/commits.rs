@@ -420,3 +420,26 @@ fn a_commit_to_a_written_path_under_a_put_refuses_head_moved() {
     assert_eq!(scenario.head().unwrap().id, moved);
     assert!(!repository.git_dir().join("index.lock").exists());
 }
+
+/// A file written into a directory Board may write in but not read is in
+/// place, but its directory cannot be opened to sync it, so a crash could
+/// still lose it: the write fails as put_failed and says it may be there.
+#[test]
+fn a_file_whose_directory_cannot_be_synced_is_put_failed_and_may_already_be_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let scenario = identified();
+    let repository = scenario.open();
+    let directory = scenario.workdir().join("tasks");
+    std::fs::create_dir(&directory).unwrap();
+    let mode = |bits| std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(bits));
+    mode(0o300).unwrap();
+    let lock = repository.lock(LOCK_WAIT).unwrap();
+    let mut head = repository.head_executables().unwrap();
+    let written = repository.write_file(&lock, "tasks/b.json", b"{}\n", &mut head);
+    mode(0o755).unwrap();
+    let error = written.unwrap_err();
+    assert!(matches!(error, WriteError::Unsynced { .. }), "{error}");
+    assert_eq!(error.code(), Code::PutFailed);
+    assert!(error.to_string().contains("may already be in place"), "{error}");
+    assert_eq!(std::fs::read(directory.join("b.json")).unwrap(), b"{}\n");
+}

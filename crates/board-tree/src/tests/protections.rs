@@ -28,12 +28,15 @@ fn a_config_that_turns_path_protections_off_still_refuses_a_put_into_git() {
     let repository = scenario.repositories();
     for name in GIT_SPELLINGS {
         let mut snapshot = repository.snapshot().unwrap();
-        match snapshot.target(&path(&format!("/{name}/x")), false) {
-            Err(WriteError::InGit { file, .. }) => {
-                assert_eq!(file, format!("{name}/x.json"));
-            }
-            other => panic!("{name}: expected a refusal, got {other:?}"),
-        }
+        let at = path(&format!("/{name}/x"));
+        let error = snapshot.target(&at, false).unwrap_err();
+        assert!(matches!(error, WriteError::InGit { .. }), "{name}: {error:?}");
+        assert_eq!(error.code(), Code::PathMalformed, "{name}");
+        assert_eq!(
+            error.to_string(),
+            format!("/{name}/x cannot be written: {name}/x.json would be in git's own directory")
+        );
+        assert_eq!(error.fields(), board_model::Fields::at(&at), "{name}");
     }
 }
 
