@@ -319,8 +319,8 @@ fn from_me_without_an_owner_is_refused_naming_where_to_set_one() {
     let failure: Value = serde_json::from_slice(&output.stdout)
         .or_else(|_| serde_json::from_slice(&output.stderr))
         .unwrap();
+    assert_eq!(failure["fields"]["errors"][0]["code"], "unknown_person");
     let rendered = failure.to_string();
-    assert!(rendered.contains("unknown_person"), "{rendered}");
     assert!(rendered.contains("\\\"owner\\\""), "{rendered}");
 }
 
@@ -452,9 +452,14 @@ fn a_path_without_a_leading_slash_is_refused_and_one_with_it_runs() {
         &["--json", "search", "path:plans"],
     );
     assert_eq!(output.code, 2);
-    let rendered = String::from_utf8_lossy(&output.stdout).into_owned()
-        + &String::from_utf8_lossy(&output.stderr);
-    assert!(rendered.contains("relative_path"), "{rendered}");
+    // Each code is spelled bare, without any tool's prefix.
+    let code = |output: &Output| {
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        failure["fields"]["errors"][0]["code"].clone()
+    };
+    assert_eq!(code(&output), "relative_path");
+    let unknown = ["--json", "search", "colour:red"];
+    assert_eq!(code(&board(scenario.workdir(), None, &unknown)), "unknown_field");
     let admitted = board(scenario.workdir(), None, &["search", "path:/plans budget"]);
     assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
     assert_eq!(

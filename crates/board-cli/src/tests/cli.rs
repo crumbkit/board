@@ -192,9 +192,20 @@ fn copys_help_says_which_copies_do_not_load_and_its_examples_name_one_that_does(
     assert!(copy.contains("a copy may not run programs"), "{copy}");
     let group = after(&plugin);
     for help in [&copy, &group] {
-        let mut examples = (help.lines()).filter(|line| line.contains("board plugin copy"));
-        assert!(examples.clone().count() > 0, "{help}");
-        assert!(examples.all(|line| line.contains("--name plans")), "{help}");
+        let examples: Vec<&str> = (help.lines())
+            .filter(|line| line.contains("board plugin copy"))
+            .collect();
+        assert!(!examples.is_empty(), "{help}");
+        for example in examples {
+            let name = (example.split_once("--name "))
+                .and_then(|(_, rest)| rest.split_whitespace().next())
+                .unwrap_or_else(|| panic!("{example} names no plugin"));
+            let manifest = (board_plugins::BUILT_IN.0.iter())
+                .map(|plugin| plugin.manifest())
+                .find(|manifest| manifest.name.as_str() == name)
+                .unwrap_or_else(|| panic!("{example} names no built-in plugin"));
+            assert!(manifest.programs.is_empty(), "{example} copies {name}, which runs programs");
+        }
     }
 }
 

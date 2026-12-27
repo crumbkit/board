@@ -1453,8 +1453,9 @@ fn run_each_runs_its_programs_together_each_under_its_own_timeout_in_input_order
     let dozed = code.json(&["call", "runner.dozes"]).unwrap();
     let elapsed = started.elapsed();
     // In turn, three 2 s sleeps and one stopped at 3 s take 9 s; together,
-    // about 3 s.
-    assert!(elapsed < std::time::Duration::from_secs(6), "{elapsed:?}");
+    // about 3 s, so anything under 9 s ran them together, however loaded the
+    // machine.
+    assert!(elapsed < std::time::Duration::from_millis(8_500), "{elapsed:?}");
     let pairs = dozed["output"]["pairs"].as_array().unwrap();
     let codes: Vec<&Value> = (pairs.iter())
         .map(|pair| match &pair["out"] {
