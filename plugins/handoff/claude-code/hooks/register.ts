@@ -1,5 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
+import { account, accountUsage, label, same, type AuthStatus, type Check } from './account'
+
 // One mod per session, no daemon. Each session measures itself after every
 // turn (`session.measure`) and polls a trigger file every 30 seconds, so a
 // session that is idle when another one notices the account's usage is told
@@ -8,10 +10,11 @@ import type { EngineInterface, Register } from 'claude-code'
 
 /** The context limit in tokens, and the share of the seven-day usage window, in percent, at which a session is told to hand off. */
 type Limits = { contextTokens: number; usage: number }
-export type Crossing = { key: string; why: string; window?: { kind: string; resetsAt: string | undefined } }
+/** `account` is the email and plan of the account whose `claude /usage` figure confirmed a usage crossing. */
+export type Crossing = { key: string; why: string; window?: { kind: string; resetsAt: string | undefined }; account?: { email: string; plan?: string } }
 type Reading = { context: { tokens?: number }; rateLimits: readonly { kind: string; percentUsed: number; resetsAt?: string }[] }
 /** `confirmed` is true only on a trigger written after `claude /usage` confirmed the figure; 0.1.8 and earlier never write it. */
-type Trigger = { key: string; why: string; resetsAt?: string | undefined; at: string; confirmed?: boolean }
+type Trigger = { key: string; why: string; resetsAt?: string | undefined; at: string; confirmed?: boolean; account?: Crossing['account'] }
 type Session = { cwd: string; asked: string[]; status: 'asked' | 'handed-off'; line?: string }
 
 // The limits every session uses, fixed here; the mod reads no setting from the board.
@@ -30,19 +33,9 @@ const CLEAR_MARGIN = 10
 const SESSION_ID = /^[A-Za-z0-9_-]+$/
 // A response's `seven_day` reading is not always the account's week: in December 2026 responses put windows that reset
 // on the 20th, 23rd and 24th at 97-100% while `claude /usage` put the account's week, which reset on the 27th, near 70%.
-// So a seven_day crossing asks for a handoff only once `claude /usage` confirms the account's figure. It runs with no
-// settings, so no hook or plugin starts in it, and keeps no session on disk.
-const USAGE_ARGS = ['-p', '/usage', '--setting-sources', '', '--no-session-persistence'] as const
-// `claude /usage` took about 18 seconds on the owner's machine.
-const USAGE_TIMEOUT_MS = 90_000
+// So a seven_day crossing asks for a handoff only once `claude /usage` (account.ts) confirms the account's figure.
 // After a check that does not confirm a crossing, the session waits this long before it runs `claude /usage` again.
 const RECHECK_MS = 10 * 60_000
-
-/** The account's seven-day usage in percent, from the all-models week line `claude /usage` prints, or undefined when it prints none. */
-export function accountWeek(stdout: string): number | undefined {
-  const line = /^Current week \(all models\): (\d+(?:\.\d+)?)% used/m.exec(stdout)
-  return line === null ? undefined : Number(line[1])
-}
 
 /** A whole number with a comma every three digits: 280,000. */
 const count = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
@@ -187,37 +180,11 @@ async function ask($: EngineInterface, mem: Mem, found: readonly Crossing[]) {
   if (told !== undefined) void $.prompt.submit({ text: message(told.why) })
 }
 
-/** The time after which a trigger tells no session. */
-type Check = { kind: 'known'; percent: number } | { kind: 'unknown'; reason: string }
-
-/**
- * The account's seven-day usage as `claude /usage` reports it, or unknown with the reason. A host such as T3 Code may
- * start Claude Code with a PATH that lacks `claude`, so when the bare name cannot start it runs `$HOME/.local/bin/claude`,
- * where Claude Code's installer puts it.
- */
-async function accountUsage($: EngineInterface): Promise<Check> {
-  const home = await $.env.get('HOME')
-  const executables = home === undefined ? ['claude'] : ['claude', `${home}/.local/bin/claude`]
-  let failure = ''
-  for (const executable of executables) {
-    let run
-    try {
-      run = await $.process.run([executable, ...USAGE_ARGS], { timeoutMs: USAGE_TIMEOUT_MS })
-    } catch (error) {
-      failure = String(error)
-      continue
-    }
-    if (run.exitCode !== 0) return { kind: 'unknown', reason: `\`claude /usage\` exited with code ${run.exitCode}` }
-    const percent = accountWeek(run.stdout)
-    return percent === undefined ? { kind: 'unknown', reason: '`claude /usage` printed no all-models week' } : { kind: 'known', percent }
-  }
-  return { kind: 'unknown', reason: `\`claude /usage\` could not run: ${failure}` }
-}
-
 /**
  * Keeps a usage crossing only when `claude /usage` puts the account at or over the share, and states that figure as its
- * reason. Otherwise it drops the crossing and logs why: the account's figure is lower, or unknown. A run under way, or
- * one less than RECHECK_MS after a check that did not confirm, drops the crossing without a run.
+ * reason, with the account `claude auth status` names before and after it. Otherwise it drops the crossing and logs why:
+ * the account's figure is lower or unknown, or the account changed during the check. A run under way, or one less than
+ * RECHECK_MS after a check that did not confirm, drops the crossing without a run.
  */
 async function confirm($: EngineInterface, mem: Mem, found: Crossing[], reading: Reading, limits: Limits): Promise<Crossing[]> {
   const usage = found.filter(c => c.window !== undefined)
@@ -226,23 +193,31 @@ async function confirm($: EngineInterface, mem: Mem, found: Crossing[], reading:
   const now = await $.clock.now()
   if (mem.checking || now < mem.nextCheck) return rest
   mem.checking = true
-  let check: Check
+  let before: AuthStatus | undefined, check: Check, after: AuthStatus | undefined
   try {
+    before = await account($)
     check = await accountUsage($)
+    after = await account($)
   } finally {
     mem.checking = false
   }
+  if (before !== undefined && after !== undefined && !same(before, after)) {
+    mem.nextCheck = now + RECHECK_MS
+    $.ui.log('handoff: the Claude account changed during the `claude /usage` check, so the seven-day usage is unknown; no handoff asked')
+    return rest
+  }
+  // A figure counts for the account named before and after it, or, when either reading failed, for an unnamed account.
+  const named = after === undefined ? undefined : before
+  const whose = `the seven-day usage of ${label(named)}`
   if (check.kind === 'known' && check.percent >= limits.usage) {
-    const why = `the account's seven-day usage is ${check.percent}% used, as \`claude /usage\` reported it`
-    return [...rest, ...usage.map(c => ({ ...c, why }))]
+    const why = `${whose} is ${check.percent}% used, as \`claude /usage\` reported it`
+    const owner = named === undefined ? {} : { account: { email: named.email, ...(named.planTier === undefined ? {} : { plan: named.planTier }) } }
+    return [...rest, ...usage.map(c => ({ ...c, why, ...owner }))]
   }
   mem.nextCheck = now + RECHECK_MS
-  if (check.kind === 'known') {
-    const response = reading.rateLimits.find(w => w.kind === USAGE_WINDOW)?.percentUsed
-    $.ui.log(`handoff: a response put the ${USAGE_WINDOW} window at ${response}% used, but \`claude /usage\` puts the account's seven-day usage at ${check.percent}%; no handoff asked`)
-  } else {
-    $.ui.log(`handoff: the account's seven-day usage is unknown: ${check.reason}; no handoff asked`)
-  }
+  const response = reading.rateLimits.find(w => w.kind === USAGE_WINDOW)?.percentUsed
+  if (check.kind === 'known') $.ui.log(`handoff: a response put the ${USAGE_WINDOW} window at ${response}% used, but \`claude /usage\` puts ${whose} at ${check.percent}%; no handoff asked`)
+  else $.ui.log(`handoff: ${whose} is unknown: ${check.reason}; no handoff asked`)
   return rest
 }
 
@@ -343,7 +318,7 @@ export const register: Register = (on) => {
     const fresh = await confirm($, mem, crossings(reading, limits).filter(c => !mem.asked.has(c.key)), reading, limits)
     for (const c of fresh) {
       if (c.window === undefined) continue
-      const trigger: Trigger = { key: c.key, why: c.why, at: iso(await $.clock.now()), ...(c.window.resetsAt === undefined ? {} : { resetsAt: c.window.resetsAt }), confirmed: true }
+      const trigger: Trigger = { key: c.key, why: c.why, at: iso(await $.clock.now()), ...(c.window.resetsAt === undefined ? {} : { resetsAt: c.window.resetsAt }), confirmed: true, ...(c.account === undefined ? {} : { account: c.account }) }
       try {
         await $.fs.write(`${await dir($)}/trigger.json`, JSON.stringify(trigger))
       } catch (error) {

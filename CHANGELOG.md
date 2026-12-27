@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The `board-handoff` mod 0.1.11 names the account's email and plan, as
+  `claude auth status` prints them, beside each seven-day usage figure it
+  reports, and asks no handoff when the account changes during the check.
 - The `board-runs` mod 0.1.8 writes no decision for a `gh pr create` marked
   `BOARD_THROWAWAY=1`. In a board that enables plans, it denies a
   `BOARD_WHY` that starts with "throwaway" without that marker.

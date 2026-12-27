@@ -7,7 +7,11 @@ uses them and lists the steps of a handoff. Its Claude Code mod, in
 `claude-code/`, tells a session to hand off when its context or the
 account's seven-day usage nears a limit. It takes the account's figure from
 `claude /usage`, and when that cannot be read it says the figure is unknown
-and asks for no handoff.
+and asks for no handoff. Each figure it reports names the account's email
+and plan, which `claude auth status` prints before and after `claude /usage`;
+when the account changes between the two, the figure is unknown. It writes
+the email and plan into its prompt, its log lines and `trigger.json`, and
+never reads a credential.
 
 The plugin is starlark code: `main.star` runs each capability, and
 `plugin.json` is its manifest (docs/plugins/starlark.md). A board
