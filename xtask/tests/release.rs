@@ -229,3 +229,95 @@ fn each_directory_install_gitleaks_uses_is_one_that_board_trusts() {
         .collect();
     assert_eq!(untrusted, Vec::<&str>::new());
 }
+
+/// The lines of job `id` in `workflow`, comment lines left out: those after
+/// the line `  <id>:` under `jobs:` and before the next job.
+fn job_lines(workflow: &str, id: &str) -> Vec<String> {
+    let start = format!("  {id}:");
+    workflow
+        .lines()
+        .skip_while(|line| line.trim_end() != start)
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("   ") || line.starts_with("  #"))
+        .filter(|line| !line.trim_start().starts_with('#') && !line.trim().is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The value of the job's own key `key`, from a line indented by four
+/// spaces.
+fn job_key<'a>(lines: &'a [String], key: &str) -> Option<&'a str> {
+    lines
+        .iter()
+        .find_map(|line| line.strip_prefix(&format!("    {key}:")))
+        .map(str::trim)
+}
+
+/// What is wrong with `workflow`'s `ci` and `release` jobs. The `release`
+/// job needs `ci`, which calls ci.yml in every run but a pull request's, so
+/// a tag is released only after ci.yml's `git-floor` shards, which run only
+/// outside pull requests, passed on the tagged commit.
+fn ci_problems(workflow: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let ci = job_lines(workflow, "ci");
+    if job_key(&ci, "if") != Some("github.event_name != 'pull_request'") {
+        problems.push("the `ci` job does not run in every run but a pull request's".to_owned());
+    }
+    if !job_key(&ci, "uses").is_some_and(|uses| uses.ends_with("/.github/workflows/ci.yml")) {
+        problems.push("the `ci` job does not call ci.yml".to_owned());
+    }
+    let release = job_lines(workflow, "release");
+    let needs = job_key(&release, "needs").unwrap_or_default();
+    let needs: Vec<&str> = needs
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(str::trim)
+        .collect();
+    if !needs.contains(&"ci") {
+        problems.push("the `release` job does not need the `ci` job".to_owned());
+    }
+    problems
+}
+
+#[test]
+fn the_release_job_needs_the_ci_job_and_ci_runs_on_a_tag_push() {
+    let workflow = read(".github/workflows/release.yml").unwrap();
+    assert_eq!(ci_problems(&workflow), Vec::<String>::new());
+}
+
+#[test]
+fn a_release_job_that_does_not_need_ci_is_refused() {
+    let written = read(".github/workflows/release.yml").unwrap();
+    let workflow = written.replacen(
+        "    needs: [version, ci, install]\n",
+        "    needs: [version, install]\n",
+        1,
+    );
+    assert_ne!(
+        workflow, written,
+        "release.yml's `release` job needs no `ci`"
+    );
+    assert_eq!(
+        ci_problems(&workflow),
+        vec!["the `release` job does not need the `ci` job".to_owned()]
+    );
+}
+
+#[test]
+fn a_ci_job_skipped_outside_main_is_refused() {
+    let written = read(".github/workflows/release.yml").unwrap();
+    let workflow = written.replacen(
+        "  ci:\n    if: github.event_name != 'pull_request'\n",
+        "  ci:\n    if: github.ref == 'refs/heads/main'\n",
+        1,
+    );
+    assert_ne!(
+        workflow, written,
+        "release.yml's `ci` job has another `if:`"
+    );
+    assert_eq!(
+        ci_problems(&workflow),
+        vec!["the `ci` job does not run in every run but a pull request's".to_owned()]
+    );
+}
