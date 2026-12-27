@@ -112,8 +112,8 @@ make it concrete. Rule 17 already fixes the report, the exit codes and `--json`.
     `--all` changes both. When text leaves entries out, its count line on stderr
     gives the count shown, the total and the command with `--all` that prints
     every one. JSON carries `total` and
-    `truncated`. `query` gives no total, because it does not fetch the rows it
-    leaves out. `check` lists only degraded
+    `truncated`. `query`'s JSON gives no total, because it does not fetch the
+    rows it leaves out. `check` lists only degraded
     entries unless `--healthy` adds the healthy ones after them, so a cut
     never hides a problem behind healthy entries. `refs`
     limits each path's answer on its own, so the caller bounds a run by how many

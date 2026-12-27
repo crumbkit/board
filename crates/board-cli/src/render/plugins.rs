@@ -257,7 +257,8 @@ struct Found {
     title: Option<String>,
     /// The plugin's version.
     version: String,
-    /// Whether the text line is cut to 80 columns, ending in `…`, because more than one capability matches.
+    /// Whether the text line is cut to 80 columns, ending in `…`, because more
+    /// than one capability matches.
     #[serde(skip)]
     cut: bool,
 }
