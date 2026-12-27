@@ -815,6 +815,55 @@ def count(input):
     assert_eq!(ran["output"], json(&swept)["data"]["output"]);
 }
 
+/// The source of `count`, which queues a put of each of `lines`, a record
+/// and the blob it expects there, at its number under its data folder.
+fn putting(lines: &[(&str, &str)]) -> String {
+    let mut source = String::from("def count(input):\n");
+    for (line, (record, expect)) in lines.iter().enumerate() {
+        source.push_str(&format!(
+            "    board.put('/plugins/count/data/{line}', {record}, expect = '{expect}')\n"
+        ));
+    }
+    source + "    return {'count': 1}\n"
+}
+
+/// A record under `count`'s data folder, and one its schema refuses.
+const NOTE: &str = "{'$type': 'board/plugin/v1', 'summary': 'A note.', 'customises': 'sweep'}";
+const UNSUMMED: &str = "{'$type': 'board/plugin/v1', 'customises': 'sweep'}";
+
+/// The hint of `count`'s refused run, which ran `source`.
+fn refused_hint(code: &Code, source: &str) -> String {
+    code.count("count", &[], source);
+    let refused = code.count_run(&json!({})).expect_err("refused");
+    refused["recovery"]["text"].as_str().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_calls_write_refused_as_stale_says_to_run_the_command_again_and_one_refused_otherwise_keeps_its_hint()
+ {
+    let code = Code::new();
+    let blob = "1".repeat(40);
+    let stale = refused_hint(&code, &putting(&[(NOTE, &blob)]));
+    assert!(stale.contains("run the same command again"), "{stale}");
+    let invalid = refused_hint(&code, &putting(&[(UNSUMMED, "any")]));
+    assert!(!invalid.contains("run the same command"), "{invalid}");
+    assert!(!code.exists("plugins/count/data/0.json"));
+}
+
+#[test]
+fn a_calls_batch_whose_every_line_is_stale_says_to_run_the_command_again_and_one_with_another_fault_does_not()
+ {
+    let code = Code::new();
+    let blob = "1".repeat(40);
+    let lines = [(NOTE, blob.as_str()), (NOTE, blob.as_str())];
+    let stale = refused_hint(&code, &putting(&lines));
+    assert!(stale.contains("run the same command again"), "{stale}");
+    let mixed = [(NOTE, blob.as_str()), (UNSUMMED, "any")];
+    let mixed = refused_hint(&code, &putting(&mixed));
+    assert!(!mixed.contains("run the same command"), "{mixed}");
+    assert!(!code.exists("plugins/count/data/0.json"));
+}
+
 #[test]
 fn reading_effects_is_refused_and_reading_beside_it_is_admitted() {
     let code = Code::new();

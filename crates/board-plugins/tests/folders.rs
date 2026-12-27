@@ -190,7 +190,16 @@ fn a_manifest_naming_another_plugin_fails_the_build() {
         std::fs::write(root.join("plugin.json"), renamed).unwrap();
     });
     let error = generate(&plugins, &folder_only(), &every).unwrap_err();
-    assert!(error.contains("other"), "{error}");
+    let file = plugins.join("sample/plugin.json");
+    assert_eq!(
+        error,
+        format!(
+            "{} names \"other\", but its folder is plugins/sample",
+            file.display()
+        )
+    );
+    let (_twin, named) = scratch(|_| {});
+    assert!(generate(&named, &folder_only(), &every).is_ok());
 }
 
 #[test]

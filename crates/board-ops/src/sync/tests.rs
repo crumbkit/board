@@ -873,11 +873,32 @@ fn a_file_the_remote_removes_that_is_edited_inside_the_integrate_step_is_kept_un
     assert!(hint.contains("untracked, the remote removed it"), "{hint}");
 }
 
+/// Fetches `clone`'s origin with git alone, whose fetch checks no object,
+/// as a fetch by an older Board did.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test fetches as git does without Board's object checks"
+)]
+fn fetch_unchecked(clone: &Scenario) {
+    let fetched = std::process::Command::new("git")
+        .args(["fetch", "--quiet", "origin"])
+        .current_dir(clone.workdir())
+        .status();
+    assert!(fetched.unwrap().success());
+}
+
 #[test]
 fn a_path_in_git_is_refused_with_the_syncs_own_recovery() {
-    let refused = SyncError::from(board_tree::SyncError::InGit {
-        path: ".GIT/x".to_owned(),
-    });
+    let remote = remote();
+    let clone = clone(&remote);
+    let before = clone.head().unwrap().id;
+    let mut items: Vec<(&[u8], Item<'_>)> = (BASE.iter())
+        .map(|(path, text)| (path.as_bytes(), Item::File(text)))
+        .collect();
+    items.push((b".GIT/x", Item::File("planted\n")));
+    remote.commit_items(&items);
+    fetch_unchecked(&clone);
+    let refused = sync(&clone, false).unwrap_err();
     assert_eq!(refused.code(), Code::PathMalformed);
     let hint = refused.refusal().hint.unwrap();
     assert!(
@@ -885,6 +906,7 @@ fn a_path_in_git_is_refused_with_the_syncs_own_recovery() {
         "{hint}"
     );
     assert_ne!(hint, Code::PathMalformed.hint(&Fields::default()));
+    assert_eq!(clone.head().unwrap().id, before);
 }
 
 mod pinned;
