@@ -44,7 +44,12 @@ the board.
 
 When the account's seven-day window reaches 97% usage, the mod submits the
 same kind of prompt, once, and writes `trigger.json` in `board-handoff/` under
-the account's Claude config directory. The five-hour window prompts no
+the account's Claude config directory. The prompt and the file name the
+account's email and plan, as `claude auth status` prints them before and after
+`claude /usage`; a check during which the account changed asks no handoff and
+says so in the log. When `claude auth status` fails or names no email, the
+figure still counts, the prompt names "an account the mod could not name", and
+the file holds no account. The five-hour window prompts no
 handoff, because it resets within hours, and a five-hour trigger that an
 earlier version of the mod left tells no session. Every session on that
 account checks the file every 30 seconds. A session whose own latest reading

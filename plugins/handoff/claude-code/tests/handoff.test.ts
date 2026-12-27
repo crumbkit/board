@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { accountWeek, crossing, resumeLine, shellWord } from '../hooks/register'
+import { accountWeek } from '../hooks/account'
+import { crossing, resumeLine, shellWord } from '../hooks/register'
 import { quoted as words } from './words'
 
 // These prove when a session is told to hand off, what the other sessions on
@@ -21,8 +22,10 @@ type Shares = { tokens?: number; usage?: number } | 'refused' | 'throws'
 /** What `claude /usage` prints for the account's week: a share, a failed run, or text with no week line. */
 type Account = number | 'fails' | 'garbled'
 
-/** The reason a crossing that `claude /usage` confirms at 97% gives. */
-const CONFIRMED = "the account's seven-day usage is 97% used, as `claude /usage` reported it"
+/** The reason a crossing that `claude /usage` confirms at 97% gives, and the account `claude auth status` names. */
+const CONFIRMED = 'the seven-day usage of owner@example.com (max_20x) is 97% used, as `claude /usage` reported it'
+const ACCOUNT = { email: 'owner@example.com', plan: 'max_20x' }
+const AUTH = JSON.stringify({ loggedIn: true, email: 'owner@example.com', orgId: 'org-example', planTier: 'max_20x' })
 
 /** The output of `claude -p /usage` with the account's week at `percent`, as Claude Code 2.1.353 prints it. */
 const usageText = (percent: number) =>
@@ -39,6 +42,11 @@ function host(on: On, who: string | { id: string }, shares: Shares = { tokens: 2
   const usageRuns: string[][] = []
   on('process.run', (_, e) => {
     if (e.argv[0] === 'claude' || e.argv[0]!.endsWith('/claude')) {
+      // `claude auth status --json` names the account; its runs are not counted as /usage runs.
+      if (e.argv[1] === 'auth') {
+        if (!(account.starts ?? ['claude']).includes(e.argv[0]!)) throw new Error(`spawn ${e.argv[0]} ENOENT`)
+        return { value: { exitCode: 0, stdout: AUTH, ...whole } }
+      }
       usageRuns.push([...e.argv])
       // The executables that start: a PATH without `claude` makes the bare name fail to start, as a spawn does.
       if (!(account.starts ?? ['claude']).includes(e.argv[0]!)) throw new Error(`spawn ${e.argv[0]} ENOENT`)
@@ -160,7 +168,7 @@ test('the seven_day window at its share makes the session hand off once and leav
   await $.session.measure(usage(10_000, 10, 98))
 
   expect(submitted).toHaveLength(1)
-  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `seven_day@${SEVEN}`, why: CONFIRMED, resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true })
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `seven_day@${SEVEN}`, why: CONFIRMED, resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true, account: ACCOUNT })
   expect(calls).toEqual([])
 })
 
@@ -506,7 +514,7 @@ test('a session whose window fell back under its share is told again when it cro
   await $.session.measure(usage(10_000, 10, 97))
 
   expect(submitted).toHaveLength(2)
-  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: CONFIRMED, resetsAt: SEVEN, at: '2026-11-19T09:01:00Z', confirmed: true })
+  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: CONFIRMED, resetsAt: SEVEN, at: '2026-11-19T09:01:00Z', confirmed: true, account: ACCOUNT })
 })
 
 test('a reading under the share leaves a trigger for another window alone, and writes nothing when there is no trigger', async ($, on) => {
@@ -715,7 +723,7 @@ test('a response reading of 99% while /usage puts the account at 74% asks no han
   expect(usageRuns).toEqual([['claude', '-p', '/usage', '--setting-sources', '', '--no-session-persistence']])
   expect(submitted).toEqual([])
   expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
-  expect(logs).toEqual(["handoff: a response put the seven_day window at 99% used, but `claude /usage` puts the account's seven-day usage at 74%; no handoff asked"])
+  expect(logs).toEqual(["handoff: a response put the seven_day window at 99% used, but `claude /usage` puts the seven-day usage of owner@example.com (max_20x) at 74%; no handoff asked"])
 })
 
 for (const now of ['fails', 'garbled'] as const) {
@@ -731,7 +739,7 @@ for (const now of ['fails', 'garbled'] as const) {
     expect(submitted).toEqual([])
     expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
     expect(logs).toHaveLength(1)
-    expect(logs[0]).toMatch(/^handoff: the account's seven-day usage is unknown: /)
+    expect(logs[0]).toMatch(/^handoff: the seven-day usage of owner@example.com \(max_20x\) is unknown: /)
     expect(logs[0]).not.toMatch(/99/)
   })
 }
@@ -749,7 +757,7 @@ test('a confirmed crossing states the /usage figure as the account\'s, in the pr
   expect(submitted).toHaveLength(1)
   expect(submitted[0]).toContain(why)
   expect(submitted[0]).not.toMatch(/98/)
-  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why, resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true })
+  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why, resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true, account: ACCOUNT })
 })
 
 test('after a check that does not confirm, the session runs /usage again only ten minutes later', async ($, on) => {
@@ -770,7 +778,7 @@ test('after a check that does not confirm, the session runs /usage again only te
   await $.session.measure(usage(10_000, 10, 99))
   expect(usageRuns).toHaveLength(2)
   expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toContain("the account's seven-day usage is 98% used")
+  expect(submitted[0]).toContain('the seven-day usage of owner@example.com (max_20x) is 98% used')
 })
 
 test('a seven_day trigger that no /usage check wrote, as 0.1.7 writes them, tells no session and is logged once', async ($, on) => {
@@ -830,5 +838,5 @@ test('when neither `claude` on PATH nor $HOME/.local/bin/claude starts, the figu
   expect(submitted).toEqual([])
   expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
   expect(logs).toHaveLength(1)
-  expect(logs[0]).toMatch(/^handoff: the account's seven-day usage is unknown: `claude \/usage` could not run/)
+  expect(logs[0]).toMatch(/^handoff: the seven-day usage of an account the mod could not name is unknown: `claude \/usage` could not run/)
 })
