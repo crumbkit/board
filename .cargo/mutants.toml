@@ -43,6 +43,12 @@ exclude_re = [
   # its source is never listed, so the guard is reached only when the file
   # changes during one walk, and no test can catch this.
   "probes\\.rs:\\d+:\\d+: replace match guard absent\\(&error\\) with true in objects$",
+  # The outer loop of decoded_pointers moves past each run and the byte
+  # that ends it. With `<=` it runs once more only when the text ends with
+  # such a byte, and that pass reads an empty run and adds nothing, so the
+  # output is the same and no test can catch this mutant. The column names
+  # the outer loop; the inner loop's `<` is caught.
+  "gitleaks\\.rs:\\d+:14: replace < with <= in decoded_pointers$",
 ]
 
 # The copy keeps .git, as the baseline's checkout does, so that the mutants

@@ -126,6 +126,28 @@ fn gitleaks_reports_every_one_of_two_thousand_drawn_check_tokens() {
     assert_eq!(reported(&tokens), (1..=2_000).collect());
 }
 
+/// Over 720,000 drawn characters each of the 60 is expected 12,000 times,
+/// with a spread of about 110, so a count outside 10 percent of that is
+/// a skewed draw, never chance.
+#[test]
+fn drawn_check_tokens_hold_each_character_of_the_alphabet_equally_often() {
+    let mut counts = [0_usize; 256];
+    for _ in 0..20_000 {
+        for byte in fresh().unwrap()[4..].bytes() {
+            counts[usize::from(byte)] += 1;
+        }
+    }
+    let expected = 20_000 * 36 / ALPHABET.len();
+    for &byte in ALPHABET {
+        let count = counts[usize::from(byte)];
+        assert!(
+            count.abs_diff(expected) < expected / 10,
+            "{}: {count}",
+            char::from(byte)
+        );
+    }
+}
+
 #[test]
 fn findings_drop_the_token_and_number_lines_after_the_lead_and_a_report_without_it_is_none() {
     let checked = Checked::new(b"one\ntwo\n").unwrap();
