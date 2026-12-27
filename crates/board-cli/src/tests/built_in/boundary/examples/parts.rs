@@ -17,9 +17,12 @@ const LIMIT: usize = 16 * 1024 * 1024;
 /// 16 MiB as `board::plugin::bad_input`. While @HERE@/answer-<n> holds
 /// `cannot_run`, `bad_input`, `garbage` or `passes_garbage`, call n
 /// answers with that refusal, or with output that is not JSON and exit 1
-/// or exit 0. Otherwise it refuses, as
-/// `boundary::check::failed`, each line of the input's text that holds
-/// `acme-` and three digits, and passes an input with none.
+/// or exit 0; `failed_garbage` and `failed_no_line` refuse with a
+/// `findings` field that is not a list, or an entry with no line.
+/// Otherwise it refuses, as `boundary::check::failed`, each line of the
+/// input's text that matches the pattern in @HERE@/pattern, or, with no
+/// such file, that holds `acme-` and three digits, and passes an input
+/// with none.
 const STAND_IN: &str = r#"#!/bin/sh
 case $* in
   --version) echo 'board stand-in'; exit 0 ;;
@@ -40,8 +43,11 @@ case $(cat "@HERE@/answer-$n" 2> /dev/null) in
   bad_input) echo '{"code":"board::plugin::bad_input","message":"the input is not JSON"}'; exit 1 ;;
   garbage) echo 'not JSON'; exit 1 ;;
   passes_garbage) echo 'not JSON'; exit 0 ;;
+  failed_garbage) echo '{"code":"boundary::check::failed","fields":{"findings":"not a list"}}'; exit 1 ;;
+  failed_no_line) echo '{"code":"boundary::check::failed","fields":{"findings":[{"boundary":"/boundaries/octo"}]}}'; exit 1 ;;
 esac
-lines=$('@JQ@' -j .text < "@HERE@/input-$n.json" | '@RG@' --no-config -n 'acme-[0-9]{3}' | sed 's/:.*//')
+pattern=$(cat '@HERE@/pattern' 2> /dev/null || echo 'acme-[0-9]{3}')
+lines=$('@JQ@' -j .text < "@HERE@/input-$n.json" | '@RG@' --no-config -n -e "$pattern" | sed 's/:.*//')
 if [ -z "$lines" ]; then
   echo '{"data":{"warnings":[]}}'
   exit 0
@@ -291,4 +297,168 @@ fn the_hook_copied_without_its_helper_refuses_the_push_and_names_the_helper() {
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("pre-push-check"), "{stderr}");
     assert_eq!(calls(&machine), 0);
+}
+
+/// Commits `file` holding `bytes`, which need not be UTF-8; its SHA.
+fn commit_bytes(machine: &Machine, file: &str, bytes: &[u8]) -> String {
+    machine.checkout.write(file, Item::Bytes(bytes));
+    machine.git(&["add", "-A"]);
+    let commit = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+    machine.git(&[&commit[..], &["commit", "-qm", "Add a file"]].concat());
+    machine.git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_line_after_a_cut_character_reaches_the_check_on_its_own_and_its_match_refuses() {
+    // A file in an older encoding, such as Latin-1, can end a line with
+    // the first byte of what UTF-8 reads as a longer character. The
+    // pattern reads the start of a line, so it finds the match only when
+    // the next line reaches the check on a line of its own.
+    for cut in [&b"caf\xF0\x9F"[..], b"caf\xE9"] {
+        let machine = standing_in();
+        machine
+            .bin
+            .write("pattern", Item::File(r"^\+acme-[0-9]{3}"));
+        let base = machine.base();
+        let head = commit_bytes(&machine, "l.txt", &[cut, b"\nacme-123 here\n"].concat());
+        let refused = machine.push(GITHUB, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{cut:?}: {refused:?}");
+        assert!(
+            checked(&machine, 1).contains("\n+acme-123 here\n"),
+            "{cut:?}: {}",
+            checked(&machine, 1)
+        );
+        let stderr = text(&refused.stderr);
+        assert!(stderr.contains("boundary refused"), "{cut:?}: {stderr}");
+        assert!(!stderr.contains("acme-123"), "{cut:?}: {stderr}");
+    }
+}
+
+/// Whether the byte at 64 KiB of what jq read, each line of `text` with
+/// the three spaces the hook adds, is inside a character.
+fn cut_at_64_kib(text: &str) -> bool {
+    let read: Vec<u8> = text
+        .lines()
+        .flat_map(|line| format!("{line}   \n").into_bytes())
+        .collect();
+    read.get(64 * 1024).is_some_and(|byte| byte & 0xC0 == 0x80)
+}
+
+#[test]
+fn the_letters_after_a_cut_character_and_a_long_line_reach_the_check_unchanged() {
+    // jq reads 64 KiB at a time. A line of two-byte characters past that
+    // mark, once from an even byte and once from an odd one, has a
+    // character across it in one of the two pushes.
+    let mut cut = 0;
+    for lead in ["", "x"] {
+        let machine = standing_in();
+        let base = machine.base();
+        let long = format!("{lead}{}", "é".repeat(40_000));
+        let bytes = [&b"x\xE9a\nx\xF0ab\n"[..], long.as_bytes(), b"\n"].concat();
+        let head = commit_bytes(&machine, "l.txt", &bytes);
+        let passed = machine.push(GITHUB, &head, &base);
+        assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+        let sent = checked(&machine, 1);
+        for line in ["+x\u{FFFD}a\n", "+x\u{FFFD}ab\n", &format!("+{long}\n")] {
+            assert!(sent.contains(line), "{lead:?}: {line:.20}");
+        }
+        cut += usize::from(cut_at_64_kib(&sent));
+    }
+    assert_eq!(cut, 1);
+}
+
+#[test]
+fn a_refusal_the_hook_cannot_read_refuses_the_push_and_says_so() {
+    for answer in ["failed_garbage", "failed_no_line"] {
+        let machine = standing_in();
+        machine.bin.write("answer-1", Item::File(answer));
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Tidy the readme", "a@example.com");
+        let refused = machine.push(GITHUB, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{answer}: {refused:?}");
+        let stderr = text(&refused.stderr);
+        assert!(stderr.contains("could not read"), "{answer}: {stderr}");
+    }
+}
+
+/// A stand-in `jq`, which runs @JQ@ except where it measures the lines:
+/// there it exits 1 while @HERE@/measures holds `fails`, and prints `x`
+/// otherwise.
+const MEASURES: &str = r#"#!/bin/sh
+case $* in
+  *utf8bytelength*) [ "$(cat '@HERE@/measures')" = fails ] && exit 1; echo x; exit 0 ;;
+esac
+exec '@JQ@' "$@"
+"#;
+
+#[test]
+fn lines_the_hook_cannot_measure_refuse_the_push_before_any_check() {
+    for measures in ["fails", "prints"] {
+        let machine = standing_in();
+        let here = machine.bin.workdir().display().to_string();
+        let jq = super::super::program("jq").display().to_string();
+        let script = MEASURES.replace("@JQ@", &jq).replace("@HERE@", &here);
+        machine.bin.write("jq", Item::Executable(&script));
+        machine.bin.write("measures", Item::File(measures));
+        let base = machine.base();
+        let head = machine.commit("a.txt", "fine\n", "Tidy the readme", "a@example.com");
+        let refused = machine.push(GITHUB, &head, &base);
+        assert_eq!(refused.status.code(), Some(1), "{measures}: {refused:?}");
+        let stderr = text(&refused.stderr);
+        assert!(stderr.contains("could not measure"), "{measures}: {stderr}");
+        assert_eq!(calls(&machine), 0, "{measures}");
+    }
+}
+
+/// A stand-in `awk`, which prints @HERE@/split for the program that
+/// splits the lines into parts, and runs /usr/bin/awk for every other.
+const SPLITS: &str = r#"#!/bin/sh
+case $* in
+  *most=*) cat '@HERE@/split'; exit 0 ;;
+esac
+exec /usr/bin/awk "$@"
+"#;
+
+#[test]
+fn a_list_of_parts_that_misses_or_repeats_a_line_refuses_the_push() {
+    // pre-push runs pre-push-check with /usr/bin first on PATH, so the
+    // test runs pre-push-check itself, with its variables set and the
+    // stand-in awk first on PATH. 18446744073709551617 is 2^64 + 1,
+    // which the shell's `[` cannot read and its arithmetic reads as 1.
+    for parts in [
+        "1 1\n3 3\n",
+        "1 3 x\n",
+        "1 4\n",
+        "1 2\n",
+        "1 1\n18446744073709551617 18446744073709551616\n",
+    ] {
+        let machine = standing_in();
+        let here = machine.bin.workdir().display().to_string();
+        machine
+            .bin
+            .write("awk", Item::Executable(&SPLITS.replace("@HERE@", &here)));
+        machine.bin.write("split", Item::File(parts));
+        machine
+            .bin
+            .write("text.once", Item::File("one\ntwo\nthree\n"));
+        let places = "K\tline one\nK\tline two\nK\tline three\n";
+        machine.bin.write("text.places", Item::File(places));
+        let jq = super::super::program("jq").display().to_string();
+        let rg = super::super::rg().display().to_string();
+        let board = format!("{here}/board");
+        let text_at = format!("{here}/text");
+        let with = [
+            ("work", here.as_str()),
+            ("text", text_at.as_str()),
+            ("to", "github:octo/widgets"),
+            ("jq_at", jq.as_str()),
+            ("rg_at", rg.as_str()),
+            ("board_at", board.as_str()),
+            ("BOARD_HOOK_BOARD_PATH", "/usr/bin:/bin"),
+        ];
+        let refused = machine.run_with("/bin/sh", &[PRE_PUSH_CHECK], "", &with);
+        assert_eq!(refused.status.code(), Some(1), "{parts:?}: {refused:?}");
+        let stderr = text(&refused.stderr);
+        assert!(stderr.contains("was not checked"), "{parts:?}: {stderr}");
+    }
 }

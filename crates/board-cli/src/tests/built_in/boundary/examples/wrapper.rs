@@ -347,3 +347,28 @@ fn a_write_that_reaches_gh_or_is_refused_leaves_no_temporary_file() {
     assert_eq!(ran.status.code(), Some(1), "{ran:?}");
     assert_eq!(left(), 0);
 }
+
+#[test]
+fn a_line_after_a_cut_character_in_a_body_file_is_checked_on_its_own_and_refused() {
+    // The pattern reads the start of a line, so it finds the match only
+    // when the line after the cut character reaches the check on its own.
+    let machine = Machine::new();
+    machine.file("octo.txt", "^acme-\\d{3}\n");
+    for cut in [&b"caf\xF0\x9F"[..], b"caf\xE9"] {
+        machine.bin.write(
+            "body.txt",
+            Item::Bytes(&[cut, b"\nacme-123 here\n"].concat()),
+        );
+        let body = machine.bin.workdir().join("body.txt").display().to_string();
+        let arguments = [
+            "pr",
+            "comment",
+            "7",
+            "-R",
+            "octo/widgets",
+            "--body-file",
+            &body,
+        ];
+        refused_for_octo(&machine, &arguments, "");
+    }
+}
