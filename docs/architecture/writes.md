@@ -239,4 +239,6 @@ without a leading `/`. An entry with
 no `paths` refuses the code everywhere. A code Board does not know, or a
 `refuse` list in a `board/config/v1`, makes the configuration
 `board::config::invalid`. Board reads a v1 configuration as a v2 with no
-`refuse` list. A plugin cannot write `.board/` (`board::settings::from_plugin`).
+`refuse` list. A `board/config/v3` may also hold `leave_out`, which takes
+entries out of `check` (docs/architecture.md, Leaving entries out of
+check); a `leave_out` list in a v1 or v2 is `board::config::invalid`. A plugin cannot write `.board/` (`board::settings::from_plugin`).

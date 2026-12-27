@@ -1,6 +1,6 @@
 board check --json
   exits 1
-  board::config::invalid: the board at "<tmp>/<dir>" has a .board/board.json that is not a valid board/config/v1: unknown field `x`, expected one of `$type`, `commit_on_put`, `plugins`, `store`, `min_board`, `types`, `refuse`
+  board::config::invalid: the board at "<tmp>/<dir>" has a .board/board.json that is not a valid board/config/v1: unknown field `x`, expected one of `$type`, `commit_on_put`, `plugins`, `store`, `min_board`, `types`, `refuse`, `leave_out`
 
 board check --json
   exits 1

@@ -20,13 +20,14 @@ use crate::repo::{REPO_TYPE, REPOSITORY_TYPE};
 /// The `$type` of `.board/board.json` that `board init` writes.
 pub const CONFIG_TYPE: &str = "board/config/v1";
 
-/// The `$type` of a `.board/board.json` that may hold a `refuse` list.
-/// Board reads a v1 configuration as a v2 one with an empty list.
+/// The `$type`s of a `.board/board.json` that may hold a `refuse` list, and in
+/// v3 a `leave_out` list. Board reads an older one with those lists empty.
 pub const CONFIG_V2_TYPE: &str = "board/config/v2";
+pub const CONFIG_V3_TYPE: &str = "board/config/v3";
 
 /// Whether `text` is a `$type` of `.board/board.json`.
 pub fn is_config_type(text: &str) -> bool {
-    matches!(text, CONFIG_TYPE | CONFIG_V2_TYPE)
+    matches!(text, CONFIG_TYPE | CONFIG_V2_TYPE | CONFIG_V3_TYPE)
 }
 
 /// The `$type` of a plugin's `plugin.json`.
@@ -69,18 +70,17 @@ impl RecordType {
 
     /// Whether Board reads this type by its Rust type, needing no schema.
     pub fn is_known(&self) -> bool {
-        matches!(
-            self.0.as_str(),
-            CONFIG_TYPE
-                | CONFIG_V2_TYPE
-                | MANIFEST_TYPE
-                | PLUGIN_TYPE
-                | ATTACHMENT_TYPE
-                | CONFLICT_TYPE
-                | FOREIGN_TYPE
-                | REPO_TYPE
-                | REPOSITORY_TYPE
-        )
+        is_config_type(&self.0)
+            || matches!(
+                self.0.as_str(),
+                MANIFEST_TYPE
+                    | PLUGIN_TYPE
+                    | ATTACHMENT_TYPE
+                    | CONFLICT_TYPE
+                    | FOREIGN_TYPE
+                    | REPO_TYPE
+                    | REPOSITORY_TYPE
+            )
     }
 
     /// Where a board holds this type's schema, relative to its root.

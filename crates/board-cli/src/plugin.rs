@@ -169,16 +169,27 @@ fn warned(mut output: Output, warnings: &[String]) -> Output {
     output
 }
 
-/// `board check`, or without `healthy` `board plugin findings`: the check
+/// What `board check` lists beyond the degraded entries and findings.
+#[derive(Clone, Copy, Debug, clap::Args)]
+pub(crate) struct Shown {
+    /// List the healthy entries too, last.
+    #[arg(long)]
+    pub(crate) healthy: bool,
+    /// Name each entry that .board/board.json leaves out.
+    #[arg(long)]
+    pub(crate) left_out: bool,
+}
+
+/// `board check`, or without `shown` `board plugin findings`: the check
 /// of the entries and each built-in plugin, or of each enabled installed
 /// plugin, at or beneath `path` read from `prefix`, with the known boards.
 pub(crate) fn check(
     board: &Board,
     (context, printer): (&Context, Printer),
     (prefix, behind): (Option<&Prefix>, &dyn Fn(Refusal) -> Refusal),
-    (path, healthy, page): (Option<Given>, Option<bool>, &Page),
+    (path, shown, page): (Option<Given>, Option<Shown>, &Page),
 ) -> Output {
-    let name = if healthy.is_some() {
+    let name = if shown.is_some() {
         "check"
     } else {
         "plugin findings"
@@ -192,12 +203,12 @@ pub(crate) fn check(
     // it calls then run without what it names.
     let known = context.known().unwrap_or_default();
     let plugins = crate::stdin::plugin_context(context, &known);
-    let checked = match healthy {
+    let checked = match shown {
         Some(_) => board.check_with(path.as_ref(), &plugins),
         None => board.check_installed(path.as_ref(), &plugins),
     };
     match checked {
-        Ok(report) => render::check(printer, &report, healthy, page),
+        Ok(report) => render::check(printer, &report, shown, page),
         Err(error) => render::refused(printer, behind(error.refusal())),
     }
 }

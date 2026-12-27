@@ -31,6 +31,7 @@ fn a_symlink_to_nothing_is_degraded_with_a_detail_and_hint_naming_its_text_and_i
         at: None,
         mount: None,
         target: Some("gone.md".to_owned()),
+        mixed: false,
     };
     assert_eq!(dangling.detail, Some(detail));
     assert_eq!(

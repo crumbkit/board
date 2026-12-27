@@ -243,7 +243,7 @@ fn check_of_a_healthy_board_prints_one_summary_line_and_exits_0() {
     assert_eq!(report["total"], 0);
     assert_eq!(
         report["summary"],
-        json!({"checked": 4, "degraded": 0, "findings": 0, "plugins_failed": 0})
+        json!({"checked": 4, "degraded": 0, "findings": 0, "plugins_failed": 0, "left_out": 0})
     );
     let healthy = board_in(scenario.workdir(), &["check", "--healthy"]);
     assert_eq!(healthy.code, 0);
@@ -273,7 +273,7 @@ fn check_lists_only_the_degraded_entry_by_default_and_every_entry_with_healthy()
     let report = json(&board_in(scenario.workdir(), &["check", "--json"]));
     assert_eq!(
         report["summary"],
-        json!({"checked": 5, "degraded": 1, "findings": 0, "plugins_failed": 0, "folders": {"/": 1}})
+        json!({"checked": 5, "degraded": 1, "findings": 0, "plugins_failed": 0, "left_out": 0, "folders": {"/": 1}})
     );
     assert_eq!(
         (report["total"].clone(), report["truncated"].clone()),
@@ -344,7 +344,7 @@ fn check_all_pages_every_degraded_entry_and_with_healthy_every_entry() {
     );
     assert_eq!(
         first["summary"],
-        json!({"checked": 6, "degraded": 2, "findings": 0, "plugins_failed": 0, "folders": {"/": 2}})
+        json!({"checked": 6, "degraded": 2, "findings": 0, "plugins_failed": 0, "left_out": 0, "folders": {"/": 2}})
     );
 }
 
@@ -2541,6 +2541,7 @@ mod help;
 mod hints;
 mod history;
 mod known;
+mod left_out;
 mod not_found;
 mod plain;
 mod plugin_starlark;

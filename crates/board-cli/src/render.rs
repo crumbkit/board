@@ -36,6 +36,7 @@ mod put;
 mod query;
 mod refs;
 mod starlark;
+mod summary;
 
 use findings::{FINDINGS, finding_row};
 pub(crate) use foreign::{foreign_add, foreign_list, foreign_seen};
@@ -209,11 +210,12 @@ pub(crate) fn said(value: Value, text: String) -> Answer {
 pub(crate) fn check(
     printer: Printer,
     report: &CheckReport,
-    healthy: Option<bool>,
+    flags: Option<crate::plugin::Shown>,
     page: &crate::run::Page,
 ) -> Output {
+    let healthy = flags.is_some_and(|flags| flags.healthy);
     let mut entries: Vec<&Checked> = (report.entries.iter())
-        .filter(|entry| healthy == Some(true) || entry.status != Status::Ok)
+        .filter(|entry| healthy || entry.status != Status::Ok)
         .collect();
     entries.sort_by_key(|entry| entry.status == Status::Ok);
     let degraded = entries.iter().filter(|entry| entry.status != Status::Ok);
@@ -232,7 +234,7 @@ pub(crate) fn check(
     for entry in fine {
         rows.push(checked_row(entry, rows.len() < shown, &mut hints));
     }
-    let command = if healthy.is_some() {
+    let command = if flags.is_some() {
         "board check"
     } else {
         "board plugin findings"
@@ -249,7 +251,7 @@ pub(crate) fn check(
         "{findings} {}",
         if findings == 1 { "finding" } else { "findings" }
     );
-    if healthy.is_none() {
+    let Some(flags) = flags else {
         let value = json!({"findings": findings, "plugins_failed": failed});
         let text = match failed {
             0 => found,
@@ -257,10 +259,10 @@ pub(crate) fn check(
         };
         let listing = page.first_of(rows).described("findings");
         return printer.noted(FINDINGS, listing.summary(Said::new(value, text)), notes);
-    }
+    };
     let listing = page.first_of(rows).described("entries");
-    let checked = report.entries.len();
-    let folders = degraded_folders(&report.entries);
+    let checked = report.entries.len() + report.left_out.len();
+    let folders = summary::degraded_folders(&report.entries);
     let mut value = json!({
         "checked": checked,
         "degraded": degraded,
@@ -285,30 +287,15 @@ pub(crate) fn check(
     if findings > 0 {
         let _ = write!(text, ", {found}");
     }
+    let left = report.left_out.len();
+    if left > 0 {
+        let _ = write!(text, ", {left} left out by .board/board.json");
+    }
+    let left_notes = summary::left_out(&report.left_out, flags.left_out, &mut value);
+    notes.extend(left_notes);
     let summary = Said::new(value, text);
     let listing = listing.summary(summary);
     printer.noted(CHECK, listing, notes)
-}
-
-/// The count of degraded entries under each top-level folder, as `/folder`,
-/// with `/` for entries at the root, largest first and then by name.
-fn degraded_folders(entries: &[Checked]) -> Vec<(String, usize)> {
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for entry in entries.iter().filter(|entry| entry.status != Status::Ok) {
-        // A path too long from the root has none, so it counts under its mount.
-        let mount = (entry.detail.as_ref()).and_then(|detail| detail.mount.as_ref());
-        let root = mount.map_or("", LogicalPath::as_str);
-        let path = (entry.logical.as_ref())
-            .map_or_else(|| format!("{root}/{}", entry.path), ToString::to_string);
-        let folder = match path.trim_start_matches('/').split_once('/') {
-            Some((first, _)) => format!("/{first}"),
-            None => "/".to_owned(),
-        };
-        *counts.entry(folder).or_default() += 1;
-    }
-    let mut counts: Vec<_> = counts.into_iter().collect();
-    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    counts
 }
 
 /// A checked entry's row, its hint added to `hints` when it is `shown`.
@@ -345,8 +332,8 @@ fn checked_row(entry: &Checked, shown: bool, hints: &mut Vec<String>) -> Flagged
 
 /// `check`'s document: each degraded entry and each plugin finding, or
 /// with `--healthy` each entry too, with the counts of entries checked and
-/// degraded, the degraded ones under each top-level folder, findings and
-/// failed plugin checks under `summary`. Version 3 added the findings.
+/// degraded, the degraded ones under each top-level folder, findings, failed
+/// plugin checks and `left_out` under `summary`. Version 3 added findings.
 const CHECK: Document<Listing<Flagged, Said>> = Document::new(
     "board",
     "check-report",

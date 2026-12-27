@@ -23,16 +23,18 @@ fn detail() -> impl Strategy<Value = Detail> {
             prop::option::of(logical()),
             prop::option::of(logical()),
             text(),
+            any::<bool>(),
         ),
     )
         .prop_map(
-            |((pointer, reason, failures), (at, mount, target))| Detail {
+            |((pointer, reason, failures), (at, mount, target, mixed))| Detail {
                 pointer,
                 reason,
                 failures,
                 at,
                 mount,
                 target,
+                mixed,
             },
         )
 }
@@ -93,13 +95,17 @@ fn a_kept_detail_that_does_not_read_fails_with_the_index_code_and_its_twin_reads
         schema: Some(".board/types/lr/gone/v1.schema.json".to_owned()),
     };
     let schema = r#""schema": ".board/types/lr/gone/v1.schema.json""#;
-    let detail = r#""reason": "is gone", "failures": 1"#;
+    let detail = r#""reason": "is gone", "failures": 1, "mixed": false"#;
     let unknown = format!(r#"{{"detail": {{{detail}, "since": 2}}, {schema}}}"#);
+    // An earlier format's row holds no `mixed`, and is never read as one
+    // that fails on a single code.
+    let earlier = format!(r#"{{"detail": {{"reason": "is gone", "failures": 1}}, {schema}}}"#);
     for (kept, read) in [
         (format!(r#"{{"detail": null, {schema}}}"#), true),
         (r#"{"detail": null, "schema": 7}"#.to_owned(), false),
         (format!(r#"{{"detail": {{{detail}}}, {schema}}}"#), true),
         (unknown, false),
+        (earlier, false),
     ] {
         let read_back = from_kept(&checked.source, row(&checked, Some(kept.clone())));
         if read {

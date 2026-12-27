@@ -88,4 +88,7 @@ plugin's manifest and whose `says` is why. Text prints each as `finding
 <code> <path> <says>`, with what the plugin wrote escaped, and its hint on
 stderr as a degraded entry's prints. `summary` counts `findings` and
 `plugins_failed` beside `checked` and `degraded`, and text adds the number
-of findings when there are any. A finding makes `check` exit 1.
+of findings when there are any. A finding makes `check` exit 1. `summary`
+also counts `left_out`, the entries a `board/config/v3` leaves out, and
+with `--left-out` lists each as `{path, code}` in `left_out_entries`
+(docs/architecture.md, Leaving entries out of check).

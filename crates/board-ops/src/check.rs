@@ -76,6 +76,8 @@ pub struct Detail {
     pub mount: Option<LogicalPath>,
     /// The text of a symlink that leads to no file, or the path a misfit binding names.
     pub target: Option<String>,
+    /// Whether the entry fails on another code too; no report prints it.
+    pub mixed: bool,
 }
 
 /// What the index keeps of a checked entry beyond its row.
@@ -142,6 +144,7 @@ pub(crate) fn too_long() -> Detail {
 pub(crate) struct Tally {
     first: Option<(Code, Detail)>,
     failures: u64,
+    mixed: bool,
 }
 
 impl Tally {
@@ -154,6 +157,7 @@ impl Tally {
             return;
         };
         self.failures += 1;
+        self.mixed |= (self.first.as_ref()).is_some_and(|(kept, _)| kept != code);
         let surer = *code != Code::RefUnreadable;
         if (self.first.as_ref()).is_some_and(|(kept, _)| *kept == Code::RefUnreadable && surer) {
             self.first = None;
@@ -170,9 +174,9 @@ impl Tally {
     }
 
     pub(crate) fn first(self) -> Option<(Code, Detail)> {
-        let failures = self.failures;
-        self.first
-            .map(|(code, detail)| (code, Detail { failures, ..detail }))
+        let (code, mut detail) = self.first?;
+        (detail.failures, detail.mixed) = (self.failures, self.mixed);
+        Some((code, detail))
     }
 }
 
@@ -270,7 +274,7 @@ pub(crate) fn follow<E>(
 
 /// Every entry `check` looked at: the root's sorted by path, then each
 /// mounted source's, by route. And why the index was in memory if it was.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CheckReport {
     pub entries: Vec<Checked>,
     pub memory: Option<Fallback>,
@@ -289,6 +293,8 @@ pub struct CheckReport {
     /// holds its own copy of. `check` also warns for each enabled installed
     /// plugin with a check that it did not run and has no current findings of.
     pub warnings: Vec<String>,
+    /// The physical path and code of each entry `leave_out` took out.
+    pub left_out: Vec<(String, Code)>,
 }
 
 impl CheckReport {
@@ -374,6 +380,7 @@ impl CheckError {
 }
 
 mod findings;
+pub(crate) mod left_out;
 mod plugins;
 pub use findings::{Finding, MAX_FINDINGS};
 

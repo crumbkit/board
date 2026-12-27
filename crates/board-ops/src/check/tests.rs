@@ -13,6 +13,7 @@ use crate::tests::{PROJECT_SCHEMA, TASK_SCHEMA, board, open, stand_in, task};
 use crate::{CheckReport, Checked, Detail, Refreshed};
 
 mod kept;
+mod left_out;
 mod malformed;
 mod plugins;
 
@@ -271,9 +272,19 @@ fn a_tally_names_its_first_failing_reference_as_a_predicate_and_counts_every_one
                 pointer: Some("/project".to_owned()),
                 reason: r#"holds a reference at "/project": nothing is at /nowhere"#.to_owned(),
                 failures: 2,
+                mixed: true,
                 ..Detail::default()
             }
         ))
+    );
+    // The twin: two failures of one code are not mixed.
+    let mut alike = Tally::default();
+    alike.add("/project", Some(&dangling));
+    alike.add("/parent", Some(&dangling));
+    let (code, detail) = alike.first().unwrap();
+    assert_eq!(
+        (code, detail.failures, detail.mixed),
+        (Code::RefDangling, 2, false)
     );
     let mut clean = Tally::default();
     clean.add("/see", None);

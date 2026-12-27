@@ -102,7 +102,7 @@ impl Board {
     fn checked(&self, scope: Option<&LogicalPath>, plugins: &Plugins, installed: bool) -> Outcome {
         let index = self.index(plugins.cache)?;
         let snapshot = self.snapshot(index, scope, Need::CHECK)?;
-        let mut report = snapshot.report;
+        let mut report = self.leave_out(snapshot.report);
         if installed {
             report.entries.clear();
         }

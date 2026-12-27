@@ -254,7 +254,7 @@ fn a_board_directory_spelled_in_another_case_is_no_board() {
 fn a_board_json_board_cannot_read_is_invalid() {
     for bad in [
         r#"{"$type": "board/config/v1", "colour": "red"}"#,
-        r#"{"$type": "board/config/v3"}"#,
+        r#"{"$type": "board/config/v4"}"#,
         r#"{"$type": "lr/task/v1"}"#,
         r#"{"$type": "board/config/v1", "plugins": [1]}"#,
         r#"{"$type": "board/config/v1", "plugins": ["Tasks"]}"#,

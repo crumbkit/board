@@ -305,11 +305,8 @@ impl Board {
         work.decided = decided.decided;
         let report = CheckReport {
             entries: decided.checked,
-            memory: None,
             work,
-            findings: Vec::new(),
-            dropped: Vec::new(),
-            warnings: Vec::new(),
+            ..CheckReport::default()
         };
         let mut walked = vec![(Source::WorkingTree, entries)];
         walked.extend(
