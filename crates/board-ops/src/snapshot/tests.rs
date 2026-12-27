@@ -58,6 +58,7 @@ mod decisions;
 mod mounts;
 mod probes;
 mod scoped;
+mod unkept;
 mod worktree;
 
 /// How many validations and how many blob facts deciding `scenario`
