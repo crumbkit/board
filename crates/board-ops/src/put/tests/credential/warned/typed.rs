@@ -1,6 +1,6 @@
 //! A record whose task's path would hold a credential from its type is
-//! refused in a batch as Board 0.2.0 refused it, and that refusal takes
-//! the place of the scan's finding in that record alone.
+//! refused in a batch as Board 0.2.0 refused it, and that refusal
+//! replaces the credential refusal for that record alone.
 
 use board_model::parse_json;
 use serde_json::{Value, json};

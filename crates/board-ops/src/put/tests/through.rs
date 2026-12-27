@@ -1706,3 +1706,54 @@ fn a_strict_put_through_a_mount_of_a_built_in_manifest_without_run_is_written_an
         canonical(&manifest)
     );
 }
+
+/// A task the mounted board would write at `file` with `text`.
+fn task_at(file: &str, text: &str) -> crate::put::Prepared {
+    let blob = ObjectId::from_hex(&"ab".repeat(20)).unwrap();
+    crate::put::Prepared {
+        path: format!("/{file}").parse().unwrap(),
+        expect: Expect::Any,
+        canonical: text.as_bytes().to_vec(),
+        target: board_tree::Target {
+            path: file.to_owned(),
+            location: board_model::Location {
+                board: board_model::Board {
+                    repository: std::path::PathBuf::from("/mounted"),
+                    source: Source::Commit(blob),
+                },
+                path: file.to_owned(),
+                object: board_model::Object::Blob(blob),
+                pointers: Vec::new(),
+                follow: None,
+            },
+        },
+        admitted: crate::verdict::Admitted {
+            value: serde_json::Value::Null,
+            pointer: false,
+            references: Vec::new(),
+        },
+        drops: crate::put::Drops::default(),
+        warnings: Vec::new(),
+        filed: None,
+    }
+}
+
+/// The mounted board finds its tasks unchanged only when HEAD and the
+/// working tree both hold each one as it would be written; when either
+/// holds a task otherwise, it finds none unchanged.
+#[test]
+fn tasks_are_unchanged_only_when_head_and_the_working_tree_both_hold_them_as_written() {
+    let (library, _) = library();
+    let (file, text) = ("tasks/a.md", "a task\n");
+    let head = commit_in(&library, &[(file, text)]);
+    let board = open(&library);
+    let blob = board.repository().blob_id(text.as_bytes());
+    let tasks = [task_at(file, text)];
+    let unchanged = |head| board.unchanged(head, &tasks).unwrap();
+    assert_eq!(unchanged(head), Some(vec![Some(blob)]));
+    library.write(file, Item::File("edited\n"));
+    assert_eq!(unchanged(head), None, "the working tree differs");
+    let other = commit_in(&library, &[(file, "other\n")]);
+    library.write(file, Item::File(text));
+    assert_eq!(unchanged(other), None, "HEAD differs");
+}

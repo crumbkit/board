@@ -331,7 +331,7 @@ impl Board {
 impl Board {
     /// The blob of each of `tasks` when HEAD, at `head`, and the working
     /// tree already hold every one as it would be written, or `None`.
-    fn unchanged(
+    pub(super) fn unchanged(
         &self,
         head: ObjectId,
         tasks: &[Prepared],

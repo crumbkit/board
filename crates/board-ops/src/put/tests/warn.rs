@@ -3,7 +3,7 @@
 //! `refuse` list names the code, refuses it as before. A check whose class
 //! is harmful refuses whatever the setting.
 
-use board_model::Code;
+use board_model::{Code, Fields};
 use board_scenario::{Item, Scenario};
 
 use super::{board, file, path};
@@ -1362,4 +1362,35 @@ fn a_warned_put_lists_its_entry_on_its_own_line_under_a_task_with_no_body_and_la
             assert_eq!(task_text(&scenario, INVALID_TASK), text, "{case}");
         }
     }
+}
+
+/// A new task's hint line gives the hint for every record it lists, so
+/// it names no one record's path, even for a code whose hint names the
+/// path it is given.
+#[test]
+fn a_new_tasks_hint_line_names_no_single_records_path() {
+    let at = path("/notes/a");
+    let fields = Fields {
+        path: Some(at.clone()),
+        ..Fields::default()
+    };
+    assert!(Code::RecordNotARecord.hint(&fields).contains("/notes/a"));
+    let warning = crate::put::Warning {
+        code: Code::RecordNotARecord,
+        message: "not a record".to_owned(),
+        refusal: "not a record".to_owned(),
+        fields,
+        record_type: None,
+        task: None,
+        shown_task: None,
+        listed: "not a record".to_owned(),
+        faults: 1,
+        listing: None,
+    };
+    let text = crate::put::warn::task_text(None, &[(at, &warning)]).unwrap();
+    let fix = (text.lines())
+        .find(|line| line.starts_with("To fix each: "))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(!fix.contains("/notes/a"), "{fix}");
+    assert!(text.contains("- `/notes/a`: "), "{text}");
 }
