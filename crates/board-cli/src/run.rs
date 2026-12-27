@@ -149,9 +149,8 @@ Examples:
     Check {
         /// Check only the entries at or beneath this logical path, such as /projects, or . for the current directory.
         path: Option<Given>,
-        /// List the healthy entries too, after the degraded entries and findings.
-        #[arg(long)]
-        healthy: bool,
+        #[command(flatten)]
+        shown: crate::plugin::Shown,
         #[command(flatten)]
         page: Page,
     },
@@ -622,15 +621,11 @@ fn command(
         | Command::SelfCommand(_) => {
             unreachable!()
         }
-        Command::Check {
-            path,
-            healthy,
-            page,
-        } => crate::plugin::check(
+        Command::Check { path, shown, page } => crate::plugin::check(
             board,
             (context, printer),
             (prefix, &behind),
-            (path, Some(healthy), &page),
+            (path, Some(shown), &page),
         ),
         Command::Get {
             paths,

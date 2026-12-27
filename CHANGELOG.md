@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A `board/config/v3` may hold `leave_out`, a list of codes and the paths
+  where `board check` leaves those degraded entries out. The summary counts
+  them, every `check --json` summary now has `left_out`, and `--left-out`
+  names them. An entry that fails on another code too still fails. Older
+  releases refuse a v3 configuration, so adopt it once everyone who shares
+  the board has this release. Each board's index is
+  rebuilt once.
 - More failures carry the values their messages print in `fields`:
   `ref::dangling` gives the link's `target`; `uri::invalid`,
   `uri::not_found` and `uri::read_only` give the `uri`;

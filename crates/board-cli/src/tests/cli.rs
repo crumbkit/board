@@ -712,7 +712,7 @@ fn a_limited_check_lists_degraded_entries_and_counts_every_entry_checked() {
     ));
     assert_eq!(
         report["summary"],
-        json!({"checked": 9, "degraded": 2, "findings": 0, "plugins_failed": 0, "folders": {"/zz": 2}})
+        json!({"checked": 9, "degraded": 2, "findings": 0, "plugins_failed": 0, "left_out": 0, "folders": {"/zz": 2}})
     );
     assert_eq!(report["total"], 2);
     assert_eq!(report["data"].as_array().unwrap().len(), 1);
@@ -743,7 +743,7 @@ fn a_check_counts_degraded_entries_under_each_top_level_folder() {
     ));
     assert_eq!(
         report["summary"],
-        json!({"checked": 13, "degraded": 6, "findings": 0, "plugins_failed": 0, "folders": {"/": 1, "/yy": 2, "/zz": 3}})
+        json!({"checked": 13, "degraded": 6, "findings": 0, "plugins_failed": 0, "left_out": 0, "folders": {"/": 1, "/yy": 2, "/zz": 3}})
     );
     // Nothing is left out of the whole listing, so text keeps its one short line.
     let whole = board_in(scenario.workdir(), &["check"]);
@@ -758,7 +758,7 @@ fn a_check_of_a_board_with_no_degraded_entry_counts_no_folders() {
     let report = json(&board_in(scenario.workdir(), &["check", "--json"]));
     assert_eq!(
         report["summary"],
-        json!({"checked": 7, "degraded": 0, "findings": 0, "plugins_failed": 0})
+        json!({"checked": 7, "degraded": 0, "findings": 0, "plugins_failed": 0, "left_out": 0})
     );
 }
 

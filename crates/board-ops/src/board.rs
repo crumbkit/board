@@ -19,8 +19,9 @@ use crate::host::BuiltIn;
 use crate::id::CONFIG_FILE;
 use crate::trace::Trace;
 use crate::version::{MinBoard, Running};
+pub use listed::{Named, Refuse};
 
-/// `.board/board.json`, a `board/config/v1` or `board/config/v2` record.
+/// `.board/board.json`, a `board/config/v1`, `v2` or `v3` record.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -46,31 +47,9 @@ pub struct Config {
     /// `board/config/v2` holds it.
     #[serde(default)]
     pub refuse: Vec<Refuse>,
-}
-
-/// One entry of a board's `refuse` list: a code, and the patterns of the
-/// physical paths it refuses at, or every path when it has none.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Refuse {
-    pub code: Named,
+    /// The degraded entries `check` leaves out; only a `board/config/v3` holds it.
     #[serde(default)]
-    pub paths: Option<Vec<board_model::Glob>>,
-}
-
-/// A code as `refuse` names it, which must be one of Board's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
-pub struct Named(pub Code);
-
-impl TryFrom<String> for Named {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Self, String> {
-        Code::parse(&text)
-            .map(Self)
-            .ok_or_else(|| format!("{text:?} is not one of Board's codes"))
-    }
+    pub leave_out: Vec<Refuse>,
 }
 
 /// The object store a board uploads large and binary files to.
@@ -105,35 +84,26 @@ impl Config {
     /// pattern that starts with `/` is read from the board's root, as a
     /// logical path is written.
     pub fn refuses(&self, code: Code, path: &str) -> bool {
-        let rooted = format!("/{path}");
-        let matches = |glob: &board_model::Glob| {
-            let path = if glob.as_str().starts_with('/') {
-                rooted.as_str()
-            } else {
-                path
-            };
-            glob.matches(path)
-        };
-        self.refuse.iter().any(|entry| {
-            entry.code.0 == code
-                && (entry.paths.as_ref()).is_none_or(|paths| paths.iter().any(matches))
-        })
+        listed::listed(&self.refuse, code, path)
     }
 
-    /// Whether `value` is a configuration Board reads: a
-    /// `board/config/v1` or `board/config/v2` record that
-    /// [`Config::from_value`] admits.
+    /// Whether `value` is a configuration Board reads: a `board/config`
+    /// record that [`Config::from_value`] admits.
     pub(crate) fn holds(value: &Value) -> bool {
         (value.get("$type").and_then(Value::as_str)).is_some_and(board_model::is_config_type)
             && Self::from_value(value).is_some()
     }
 
-    /// The configuration a parsed `board/config/v1` or `board/config/v2`
-    /// record holds. A plugin enabled twice is refused, and so is a
-    /// `refuse` list in a v1 record.
+    /// The configuration a parsed `board/config` record holds. A plugin
+    /// enabled twice is refused, and so are a `refuse` list in a v1 record,
+    /// a `leave_out` list before v3 and a `leave_out` entry with no paths.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
         let config = Self::deserialize(value).ok()?;
-        if value["$type"] == board_model::CONFIG_TYPE && !config.refuse.is_empty() {
+        let v3 = value["$type"] == board_model::CONFIG_V3_TYPE;
+        let unfit = |entry: &Refuse| !v3 || entry.paths.as_ref().is_none_or(Vec::is_empty);
+        if (value["$type"] == board_model::CONFIG_TYPE && !config.refuse.is_empty())
+            || config.leave_out.iter().any(unfit)
+        {
             return None;
         }
         let mut plugins: Vec<&PluginName> = config.plugins.iter().collect();
@@ -645,3 +615,5 @@ impl OpenError {
         }
     }
 }
+
+pub(crate) mod listed;

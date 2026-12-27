@@ -486,12 +486,9 @@ impl Decide<'_> {
         let references = match record.validation.clone() {
             None => {
                 let detail = Detail {
-                    pointer: None,
                     reason: format!("cannot be checked: it or its schema {READ_AGAIN}"),
                     failures: 1,
-                    at: None,
-                    mount: None,
-                    target: None,
+                    ..Detail::default()
                 };
                 return Ok(Ok(Some((Code::RepoUnreadable, Some(detail)))));
             }

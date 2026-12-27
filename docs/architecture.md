@@ -195,7 +195,7 @@ tables and views, how a refresh decides what to redo, and `board query` and
    ([records/drops.md](architecture/records/drops.md)) and checks it with the codes `check` uses: size and strict parse, `$type`,
    schema, validity, and that references parse. A reference need not resolve.
    Input that is not JSON is `board::json::parse`.
-   `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1`, `board/config/v2` and `board/attachment/v1` are checked
+   `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1` to `v3` and `board/attachment/v1` are checked
    as their own types. A record that fails a check whose class warns, such
    as one its schema refuses, is written anyway with a warning and a task,
    and valid JSON with no `$type` is written with a warning and no task,
@@ -307,6 +307,29 @@ combine as in git: a relative one is taken from the one before. A `<dir>` naming
 no directory is `board::cli::usage`, naming where a relative `<dir>` was
 taken from and led. `--personal` starts from the personal
 board's root instead of the current directory.
+
+### Leaving entries out of check
+
+A `board/config/v3` may hold `leave_out`, a list of `{"code": <one of
+Board's codes>, "paths": [<patterns>]}` read as `refuse` is, with `paths`
+required and not empty, so that known false findings stop hiding real ones:
+
+```json
+{"$type": "board/config/v3", "leave_out": [{"code": "board::ref::dangling", "paths": ["docs/*"]}]}
+```
+
+`Board::leave_out` in `crates/board-ops/src/check/left_out.rs` runs in
+`checked`, after the snapshot. It moves each degraded entry of the root
+board whose code is listed at its physical path to the report's
+`left_out`, unless the entry fails on another code too: `Tally` marks a
+record whose failing references have different codes as mixed, the index
+keeps that mark with the entry's detail, and no output prints it. A left-out
+entry is not listed and does not make `check` exit 1. The summary counts
+them in `left_out`, and as text `, N left out by .board/board.json` when N
+is above 0. `--left-out` names each one in a note line `left out: degraded
+<code> <path>` and in the summary's `left_out_entries`, a list of `{path,
+code}`. A mixed entry fails with its first failing reference, which may
+have a left-out code. Mounted boards and plugin findings are not left out.
 
 `check`, `ls`, `refs`, `plugin list` and `plugin find` show 100 entries unless
 `--limit` or `--all` says otherwise; an entry is a printed line: a `refs`
