@@ -4,6 +4,7 @@
 //! texts with and without a trailing newline, and files HEAD holds in part.
 //! Each key is made for this run, so no secret is written in a test file.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use board_model::{LogicalPath, canonical_json};
@@ -112,8 +113,74 @@ fn head(draw: &mut Draw, text: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// The number of generated rounds, each of two records and one text.
+const ROUNDS: usize = 40;
+
+/// The rounds, in parts, each with the least number of keys the scan
+/// reports and of pointers that show a key as `*` that its rounds must
+/// reach. One test runs each part, so each stays well under the slow
+/// lane's one-minute limit for a test.
+const PARTS: [(Range<usize>, usize, usize); 4] = [
+    (0..10, 11, 1),
+    (10..20, 11, 0),
+    (20..30, 11, 0),
+    (30..40, 11, 0),
+];
+
+/// The generator's first state. Every part draws from it, so the rounds
+/// are the same whichever part runs them.
+const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
+
+/// One round's texts, and what HEAD holds for each.
+struct Round {
+    texts: [String; 3],
+    olds: Vec<Option<Vec<u8>>>,
+}
+
+/// The rounds in `part`, drawn from `SEED` after every earlier round.
+fn rounds(part: Range<usize>) -> Vec<Round> {
+    let mut draw = Draw(SEED);
+    let all: Vec<Round> = (0..part.end)
+        .map(|_| {
+            let texts = [record(&mut draw), record(&mut draw), prose(&mut draw)];
+            let olds = texts.iter().map(|text| head(&mut draw, text)).collect();
+            Round { texts, olds }
+        })
+        .collect();
+    all.into_iter().skip(part.start).collect()
+}
+
+/// The lines of `round`'s texts still escaped after every decode.
+fn unsettled(round: &Round) -> usize {
+    (round.texts.iter())
+        .filter_map(|text| decoded_layers(text))
+        .map(|layers| layers.unsettled.len())
+        .sum()
+}
+
+/// Each round is in exactly one part; the parts' least numbers add up to
+/// more than 40 keys the scan reports and at least one pointer that shows a
+/// key as `*`; and the rounds hold more than ten lines still escaped after
+/// every decode. With every part passing, the rounds reach each case the
+/// comparison is for.
 #[test]
-fn the_scan_and_the_masker_agree_with_the_reference_on_generated_records() {
+fn every_generated_round_is_in_exactly_one_part_and_the_rounds_reach_every_case() {
+    let parts: Vec<usize> = PARTS.iter().flat_map(|(part, ..)| part.clone()).collect();
+    assert_eq!(parts, (0..ROUNDS).collect::<Vec<_>>());
+    let findings: usize = PARTS.iter().map(|(_, findings, _)| findings).sum();
+    assert!(findings > 40, "{findings} findings");
+    let starred: usize = PARTS.iter().map(|(.., starred)| starred).sum();
+    assert!(starred > 0, "{starred} pointers with a key shown as *");
+    let unsettled: usize = rounds(0..ROUNDS).iter().map(unsettled).sum();
+    assert!(unsettled > 10, "{unsettled} unsettled lines");
+}
+
+/// For each round in the part `at`, the scan reports what the reference
+/// reports and the masker withholds every key from each text and each
+/// refusal; and the part reaches its least numbers of keys the scan reports
+/// and of pointers that show a key as `*`.
+fn the_scan_and_the_masker_agree_with_the_reference(at: usize) {
+    let (part, least_findings, least_starred) = PARTS[at].clone();
     let state = tempfile::tempdir().unwrap();
     let gitleaks = Gitleaks::new(
         gitleaks(),
@@ -128,11 +195,8 @@ fn the_scan_and_the_masker_agree_with_the_reference_on_generated_records() {
     ]
     .map(|(path, file)| (path.parse().unwrap(), file))
     .into();
-    let mut draw = Draw(0x9e37_79b9_7f4a_7c15);
-    let (mut findings, mut unsettled, mut starred) = (0, 0, 0);
-    for _ in 0..40 {
-        let texts = [record(&mut draw), record(&mut draw), prose(&mut draw)];
-        let olds: Vec<Option<Vec<u8>>> = texts.iter().map(|text| head(&mut draw, text)).collect();
+    let (mut findings, mut starred) = (0, 0);
+    for Round { texts, olds } in rounds(part) {
         let files: Vec<Scanning<'_>> = (texts.iter().zip(&olds).zip(&paths))
             .map(|((text, old), (path, file))| Scanning {
                 path,
@@ -148,10 +212,6 @@ fn the_scan_and_the_masker_agree_with_the_reference_on_generated_records() {
         starred += (found.0.iter().zip(&reference.0))
             .filter(|((_, found), (_, reference))| found.pointer != reference.pointer)
             .count();
-        unsettled += (texts.iter())
-            .filter_map(|text| decoded_layers(text))
-            .map(|layers| layers.unsettled.len())
-            .sum::<usize>();
         // The masker reads each text and each refusal; each withholding it
         // makes is checked against the reference in a test build.
         let mut shown: Vec<String> = texts.to_vec();
@@ -162,8 +222,30 @@ fn the_scan_and_the_masker_agree_with_the_reference_on_generated_records() {
         gitleaks.redact(&mut shown).unwrap();
         assert!(shown.iter().all(|text| !text.contains("AKIA")), "{shown:?}");
     }
-    // The inputs reach every case the comparison is for.
-    assert!(findings > 40, "{findings} findings");
-    assert!(unsettled > 10, "{unsettled} unsettled lines");
-    assert!(starred > 0, "{starred} pointers with a key shown as *");
+    // This part's rounds reach its least counts.
+    assert!(findings >= least_findings, "{findings} findings");
+    assert!(
+        starred >= least_starred,
+        "{starred} pointers with a key shown as *"
+    );
+}
+
+#[test]
+fn the_scan_and_the_masker_agree_with_the_reference_on_generated_rounds_0_to_9() {
+    the_scan_and_the_masker_agree_with_the_reference(0);
+}
+
+#[test]
+fn the_scan_and_the_masker_agree_with_the_reference_on_generated_rounds_10_to_19() {
+    the_scan_and_the_masker_agree_with_the_reference(1);
+}
+
+#[test]
+fn the_scan_and_the_masker_agree_with_the_reference_on_generated_rounds_20_to_29() {
+    the_scan_and_the_masker_agree_with_the_reference(2);
+}
+
+#[test]
+fn the_scan_and_the_masker_agree_with_the_reference_on_generated_rounds_30_to_39() {
+    the_scan_and_the_masker_agree_with_the_reference(3);
 }
