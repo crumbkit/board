@@ -101,15 +101,31 @@ test('a reading of 99% that /usage puts at 74% is logged with the account it bel
   expect(logs).toEqual(['handoff: a response put the seven_day window at 99% used, but `claude /usage` puts the seven-day usage of owner@example.com (max_20x) at 74%; no handoff asked'])
 })
 
-test('when `claude auth status` fails the crossing is still asked, for an account the mod could not name, and the trigger has no account', async ($, on) => {
+for (const [name, auth] of [
+  ['fails', ['fails']],
+  ['fails before /usage', ['fails', status('owner@example.com', ORG_A)]],
+  ['fails after /usage', [status('owner@example.com', ORG_A), 'fails']],
+] as const) {
+  test(`when \`claude auth status\` ${name} the crossing is still asked, for an account the mod could not name, and the trigger has no account`, async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const { disk, submitted } = host(on, [...auth])
+    await measure($, 98)
+
+    const why = 'the seven-day usage of an account the mod could not name is 98% used, as `claude /usage` reported it'
+    expect(submitted).toHaveLength(1)
+    expect(submitted[0]).toContain(why)
+    expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why, resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true })
+  })
+}
+
+test('a reading that names no organisation is the same account as one with the same email that does', async ($, on) => {
   mock.clock(on, { now: NOW })
-  const { disk, submitted } = host(on, ['fails'])
+  const bare = JSON.stringify({ loggedIn: true, email: 'owner@example.com', planTier: 'max_20x' })
+  const { submitted } = host(on, [status('owner@example.com', ORG_A), bare])
   await measure($, 98)
 
-  const why = 'the seven-day usage of an account the mod could not name is 98% used, as `claude /usage` reported it'
   expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toContain(why)
-  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why, resetsAt: SEVEN, at: '2026-11-19T09:00:00Z', confirmed: true })
+  expect(submitted[0]).toContain('the seven-day usage of owner@example.com (max_20x) is 98% used')
 })
 
 for (const [name, after] of [

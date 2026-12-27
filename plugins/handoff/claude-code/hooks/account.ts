@@ -37,8 +37,8 @@ export function authStatus(stdout: string): AuthStatus | undefined {
 export const label = (account: AuthStatus | undefined) =>
   account === undefined ? 'an account the mod could not name' : `${account.email}${account.planTier === undefined ? '' : ` (${account.planTier})`}`
 
-/** Whether two readings name the same account: the same email in the same organisation. */
-export const same = (a: AuthStatus, b: AuthStatus) => a.email === b.email && a.orgId === b.orgId
+/** Whether two readings name the same account: the same email, and the same organisation when both name one. */
+export const same = (a: AuthStatus, b: AuthStatus) => a.email === b.email && (a.orgId === undefined || b.orgId === undefined || a.orgId === b.orgId)
 
 /**
  * Runs `claude` with `args`, or says why it could not start. A host such as T3 Code may start Claude Code with a PATH
