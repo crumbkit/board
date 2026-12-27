@@ -109,3 +109,17 @@ export async function boardsMounting(
   }
   return { own: undefined, others, read: read.size }
 }
+
+/** A shared actor shape: `{session, program, person, agent}`, each part optional. */
+type Actor = { session?: string; program?: string; person?: string; agent?: string }
+
+/**
+ * Who acts in this session: Claude Code, and the session by the `local_` id
+ * the desktop app names. Outside the desktop app the session's own id names
+ * no `local_` session, so it is kept as the agent.
+ */
+export async function actor($: EngineInterface): Promise<Actor> {
+  const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
+  if (host?.startsWith('local_')) return { program: 'claude-code', session: host }
+  return { program: 'claude-code', agent: await $.session.id() }
+}

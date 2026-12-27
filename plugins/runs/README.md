@@ -169,7 +169,9 @@ sessions delegate, in one run per board, machine and day, and records each
 pull request a session opens as a decision on
 the board that mounts the pull request's repository. In a board with the
 plans plugin it refuses `gh pr create` until the command
-gives the reason as `BOARD_WHY`. docs/plugins/claude-code.md says what it
+gives the reason as `BOARD_WHY`, or marks a pull request that will close
+unmerged with `BOARD_THROWAWAY=1`, which writes no decision for it.
+docs/plugins/claude-code.md says what it
 writes and how to load it. Outside the
 desktop app the session's own id names no `local_` session, so a decision
 stub's `by` keeps that id as its `agent`.

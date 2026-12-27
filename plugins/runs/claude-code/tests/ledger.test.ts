@@ -1003,3 +1003,60 @@ test('when the board that mounts the repository refuses the decision, the comman
   const { appended } = await bash($, on, "BOARD_WHY='Blue sells better' gh pr create --fill", teamWorld(HTTPS), () => ({ exitCode: 1, stdout: invalid }))
   expect(JSON.stringify(appended())).toContain(`board -C '${TEAM}' put --expect none ${STUB}`)
 })
+
+const SKIPPED = { text: 'board-runs: BOARD_THROWAWAY=1, so no decision was written for this pull request', to: 'transcript' }
+
+test('BOARD_THROWAWAY=1 lets gh pr create run without a reason, writes no decision and says so in the transcript', async ($, on) => {
+  const { result, runs, puts, logs, appended } = await bash($, on, 'BOARD_THROWAWAY=1 gh pr create --fill', PLANS_BOARD)
+  expect(result.deny).toBeUndefined()
+  expect(runs()).toBe(1)
+  expect(puts).toEqual([])
+  expect(logs).toContainEqual(SKIPPED)
+  expect(appended()).toEqual([])
+})
+
+test('BOARD_THROWAWAY=1 with a reason writes no decision either', async ($, on) => {
+  const { result, runs, puts, logs } = await bash($, on, "BOARD_THROWAWAY=1 BOARD_WHY='x' gh pr create --fill", PLANS_BOARD)
+  expect(result.deny).toBeUndefined()
+  expect(runs()).toBe(1)
+  expect(puts).toEqual([])
+  expect(logs).toContainEqual(SKIPPED)
+})
+
+test('the twin: BOARD_THROWAWAY=0 is no marker, so gh pr create without a reason is still denied', async ($, on) => {
+  const { result, runs, puts } = await bash($, on, 'BOARD_THROWAWAY=0 gh pr create --fill', PLANS_BOARD)
+  expect(result.deny).toContain('BOARD_WHY is missing')
+  expect(runs()).toBe(0)
+  expect(puts).toEqual([])
+})
+
+test('the twin: a BOARD_THROWAWAY the hook cannot expand is no marker, so the decision is written', async ($, on) => {
+  const { result, runs, puts, logs } = await bash($, on, `BOARD_THROWAWAY="$X" BOARD_WHY='x' gh pr create --fill`, PLANS_BOARD)
+  expect(result.deny).toBeUndefined()
+  expect(runs()).toBe(1)
+  expect(puts.map(p => p.record?.why)).toEqual(['x'])
+  expect(logs).not.toContainEqual(SKIPPED)
+})
+
+test('the refusal for a missing reason names BOARD_THROWAWAY=1 for a pull request that will close unmerged', async ($, on) => {
+  const { result } = await bash($, on, 'gh pr create --fill', PLANS_BOARD)
+  expect(result.deny).toContain('BOARD_THROWAWAY=1')
+  expect(result.deny).toContain('close unmerged')
+})
+
+for (const why of ['Throwaway: checks the CI cache', 'THROWAWAY run of the cache job']) {
+  test(`a reason whose first word is throwaway, without the marker, is denied and names the marker: ${why}`, async ($, on) => {
+    const { result, runs, puts } = await bash($, on, `BOARD_WHY='${why}' gh pr create --fill`, PLANS_BOARD)
+    expect(result.deny).toContain('BOARD_THROWAWAY=1')
+    expect(result.deny).toContain('will merge')
+    expect(runs()).toBe(0)
+    expect(puts).toEqual([])
+  })
+}
+
+test('the twin: a reason with throwaway after its first word runs gh and writes the decision', async ($, on) => {
+  const { result, runs, puts } = await bash($, on, "BOARD_WHY='Removes the throwaway script' gh pr create --fill", PLANS_BOARD)
+  expect(result.deny).toBeUndefined()
+  expect(runs()).toBe(1)
+  expect(puts.map(p => p.record?.why)).toEqual(['Removes the throwaway script'])
+})

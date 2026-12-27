@@ -123,7 +123,11 @@ single quotes, because it does not expand them. It denies only in a board
 that enables the plans plugin, or that mounts at `/repos/<name>` a board that
 does. With no board, when that query fails or does not answer within 5
 seconds, and for `--help`, `-h`, `--dry-run` and `--web`, the call runs as
-before.
+before. A pull request that will close unmerged takes `BOARD_THROWAWAY=1`
+before `gh` in place of a reason: the call runs, no decision is written, and
+the transcript says so. Any other value counts as no marker, and a `BOARD_WHY`
+whose first word is "throwaway" without the marker is denied with that advice
+wherever a missing reason is denied.
 
 After the call succeeds, the mod takes the pull request whose URL stands
 alone on a line of the output, and asks `gh pr view` for its title and when
