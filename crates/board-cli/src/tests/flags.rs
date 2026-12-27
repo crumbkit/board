@@ -1059,6 +1059,23 @@ fn an_array_of_objects_stays_on_stdin_and_help_says_how_to_give_a_string_array()
 }
 
 #[test]
+fn commands_list_shows_the_values_a_string_array_flag_s_items_allow() {
+    let (board, data) = ordered();
+    let arguments = ["commands", "list", "call", "--json", "--full", "--all"];
+    let listed = call(&board, &data, &arguments, "");
+    assert_eq!(listed.code, 0, "{}", text(&listed.stderr));
+    let rows = json(&listed)["data"].clone();
+    let add = (rows.as_array().unwrap().iter())
+        .find(|row| row["path"] == "board call tasks.add")
+        .unwrap_or_else(|| panic!("no board call tasks.add in {rows:#}"));
+    let kinds = (add["arguments"].as_array().unwrap().iter())
+        .find(|argument| argument["name"] == "--kinds")
+        .unwrap_or_else(|| panic!("no --kinds in {add:#}"));
+    assert_eq!(kinds["many"], true, "{kinds:#}");
+    assert_eq!(kinds["possible_values"], json!(["task", "project"]));
+}
+
+#[test]
 fn a_closed_schema_with_a_list_flag_still_reads_its_input_on_stdin_without_a_flag() {
     let (board, data) = ordered();
     let mut manifest: Value = serde_json::from_str(ORDERED).unwrap();
