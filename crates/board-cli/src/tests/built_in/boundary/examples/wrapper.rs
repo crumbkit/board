@@ -347,3 +347,58 @@ fn a_write_that_reaches_gh_or_is_refused_leaves_no_temporary_file() {
     assert_eq!(ran.status.code(), Some(1), "{ran:?}");
     assert_eq!(left(), 0);
 }
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test links the wrapper alone into a folder"
+)]
+fn a_body_line_after_a_cut_character_or_a_nul_byte_is_checked_whole_and_refused() {
+    // The pattern reads the start of a line, so it finds the first two
+    // matches only when the line after the cut character reaches the
+    // check on its own; the third must keep the text after its NUL byte.
+    let machine = Machine::new();
+    machine.file("octo.txt", "^acme-\\d{3}\nheader\\x00acme-\\d{3}\n");
+    let body = machine.bin.workdir().join("body.txt").display().to_string();
+    let arguments = [
+        "pr",
+        "comment",
+        "7",
+        "-R",
+        "octo/widgets",
+        "--body-file",
+        &body,
+    ];
+    for bytes in [
+        &b"caf\xF0\x9F\nacme-123 here\n"[..],
+        b"caf\xE9\nacme-123 here\n",
+        b"header\0acme-123\n",
+    ] {
+        machine.bin.write("body.txt", Item::Bytes(bytes));
+        refused_for_octo(&machine, &arguments, "");
+    }
+    machine
+        .bin
+        .write("body.txt", Item::Bytes(b"header\0fine\ncaf\xE9\n"));
+    passed(&machine, &arguments, "");
+    // The pusher's perl settings change nothing, and a missing perl or
+    // boundary-json refuses the write.
+    let with = [("PERL5OPT", "-MO=Deparse"), ("PERL_UNICODE", "SDA")];
+    let clean = ["pr", "comment", "7", "--body", "for the team"];
+    let ran = machine.run_with(GH, &clean, "", &with);
+    assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+    let ran = machine.run_with(GH, &COMMENT, "", &with);
+    assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+    assert!(text(&ran.stderr).contains("acme-123"), "{ran:?}");
+    let no_perl = super::bytes::without_perl(&machine);
+    let path = format!("{}:{no_perl}", machine.bin.workdir().display());
+    let ran = machine.run_with(GH, &clean, "", &[("PATH", path.as_str())]);
+    assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+    assert!(text(&ran.stderr).contains("perl"), "{ran:?}");
+    let alone = machine.home.path().join("alone");
+    std::fs::create_dir(&alone).unwrap();
+    std::os::unix::fs::symlink(GH, alone.join("gh")).unwrap();
+    let ran = machine.run(&alone.join("gh").display().to_string(), &clean, "");
+    assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+    assert!(text(&ran.stderr).contains("boundary-json"), "{ran:?}");
+}

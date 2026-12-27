@@ -17,9 +17,12 @@ const LIMIT: usize = 16 * 1024 * 1024;
 /// 16 MiB as `board::plugin::bad_input`. While @HERE@/answer-<n> holds
 /// `cannot_run`, `bad_input`, `garbage` or `passes_garbage`, call n
 /// answers with that refusal, or with output that is not JSON and exit 1
-/// or exit 0. Otherwise it refuses, as
-/// `boundary::check::failed`, each line of the input's text that holds
-/// `acme-` and three digits, and passes an input with none.
+/// or exit 0; `failed_garbage` and `failed_no_line` refuse with a
+/// `findings` field that is not a list, or an entry with no line.
+/// Otherwise it refuses, as `boundary::check::failed`, each line of the
+/// input's text that matches the pattern in @HERE@/pattern, or, with no
+/// such file, that holds `acme-` and three digits, and passes an input
+/// with none.
 const STAND_IN: &str = r#"#!/bin/sh
 case $* in
   --version) echo 'board stand-in'; exit 0 ;;
@@ -40,8 +43,11 @@ case $(cat "@HERE@/answer-$n" 2> /dev/null) in
   bad_input) echo '{"code":"board::plugin::bad_input","message":"the input is not JSON"}'; exit 1 ;;
   garbage) echo 'not JSON'; exit 1 ;;
   passes_garbage) echo 'not JSON'; exit 0 ;;
+  failed_garbage) echo '{"code":"boundary::check::failed","fields":{"findings":"not a list"}}'; exit 1 ;;
+  failed_no_line) echo '{"code":"boundary::check::failed","fields":{"findings":[{"boundary":"/boundaries/octo"}]}}'; exit 1 ;;
 esac
-lines=$('@JQ@' -j .text < "@HERE@/input-$n.json" | '@RG@' --no-config -n 'acme-[0-9]{3}' | sed 's/:.*//')
+pattern=$(cat '@HERE@/pattern' 2> /dev/null || echo 'acme-[0-9]{3}')
+lines=$('@JQ@' -j .text < "@HERE@/input-$n.json" | '@RG@' --no-config -n -e "$pattern" | sed 's/:.*//')
 if [ -z "$lines" ]; then
   echo '{"data":{"warnings":[]}}'
   exit 0
@@ -57,7 +63,7 @@ exit 1
     clippy::disallowed_methods,
     reason = "the test replaces the link to the built board with a stand-in"
 )]
-fn standing_in() -> Machine {
+pub(super) fn standing_in() -> Machine {
     let machine = Machine::new();
     let here = machine.bin.workdir().display().to_string();
     let patterns = machine.home.path().join("octo.txt").display().to_string();
@@ -73,18 +79,18 @@ fn standing_in() -> Machine {
 }
 
 /// How many checks the stand-in answered.
-fn calls(machine: &Machine) -> usize {
+pub(super) fn calls(machine: &Machine) -> usize {
     std::fs::read_to_string(machine.bin.workdir().join("calls"))
         .map_or(0, |calls| calls.trim().parse().unwrap())
 }
 
 /// The input of the stand-in's check `n`, as bytes.
-fn input(machine: &Machine, n: usize) -> Vec<u8> {
+pub(super) fn input(machine: &Machine, n: usize) -> Vec<u8> {
     std::fs::read(machine.bin.workdir().join(format!("input-{n}.json"))).unwrap()
 }
 
 /// The text of the stand-in's check `n`.
-fn checked(machine: &Machine, n: usize) -> String {
+pub(super) fn checked(machine: &Machine, n: usize) -> String {
     let input: serde_json::Value = serde_json::from_slice(&input(machine, n)).unwrap();
     input["text"].as_str().unwrap().to_owned()
 }

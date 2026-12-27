@@ -1,0 +1,41 @@
+#!/usr/bin/env perl
+# Writes the text on standard input as the JSON `board call boundary.check
+# --stdin` reads, {"to": <address>, "text": <text>}, for the example
+# pre-push hook and gh wrapper, which install it beside themselves. It
+# reads the text as bytes and decodes all of it at once, each sequence
+# that is not UTF-8 becoming U+FFFD, so every other byte, newlines
+# included, reaches the check as it was. With --sizes it prints, one line
+# each, the bytes each line of the text takes in that JSON, its `\n`
+# included. It refuses empty text, a missing address and a failed read or
+# write. Run it with core perl as `perl boundary-json`, with PERL5OPT,
+# PERL5LIB, PERLLIB, PERL_UNICODE and PERLIO unset.
+use strict;
+use warnings;
+use Encode qw(decode encode FB_DEFAULT);
+
+sub refuse { print STDERR "boundary-json: $_[0]\n"; exit 1 }
+@ARGV == 1 && length $ARGV[0] or refuse('usage: boundary-json <address> < text, or boundary-json --sizes < text');
+binmode STDIN or refuse("cannot read standard input: $!");
+binmode STDOUT or refuse("cannot write standard output: $!");
+my ($raw, $got) = ('');
+while ($got = sysread STDIN, $raw, 1 << 20, length $raw) { }
+defined $got or refuse("cannot read standard input: $!");
+length $raw or refuse('the text is empty');
+my %short = ("\n" => '\n', "\t" => '\t', "\r" => '\r', "\b" => '\b', "\f" => '\f', '"' => '\"', '\\' => '\\\\');
+sub quoted {
+  my $text = $_[0];
+  $text =~ s/([\x00-\x1f"\\\x7f])/$short{$1} \/\/ sprintf('\\u%04x', ord $1)/ge;
+  return encode('UTF-8', $text);
+}
+my $text = decode('UTF-8', $raw, FB_DEFAULT);
+my $out;
+if ($ARGV[0] eq '--sizes') {
+  my @lines = split /\n/, $text, -1;
+  pop @lines if $text =~ /\n\z/;
+  $out = join '', map { length(quoted($_)) + 2 . "\n" } @lines;
+} else {
+  my $to = decode('UTF-8', $ARGV[0], FB_DEFAULT);
+  $out = '{"to":"' . quoted($to) . '","text":"' . quoted($text) . "\"}\n";
+}
+print $out or refuse("cannot write standard output: $!");
+close STDOUT or refuse("cannot write standard output: $!");
