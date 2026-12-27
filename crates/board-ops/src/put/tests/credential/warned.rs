@@ -12,8 +12,9 @@ use board_tree::LOCK_WAIT;
 use serde_json::{Value, json};
 
 use super::{CONFIG, board, path, scanned};
-use crate::put::{Expect, Vars, Warning};
+use crate::put::{Expect, Warning};
 
+mod each_shape;
 mod endings;
 mod moved;
 
@@ -69,42 +70,6 @@ fn strings(value: &Value, into: &mut Vec<String>) {
 fn masked(value: &str, warning: &Warning) -> bool {
     let texts = texts(warning);
     texts.iter().all(|text| !text.contains(value)) && texts[0].contains('*')
-}
-
-#[test]
-fn every_warning_and_task_entry_shows_each_credential_shape_as_a_star() {
-    for (shape, value) in shapes() {
-        let (scenario, held) = holding(&value);
-        let board = scanned(&scenario);
-        let mut strict = scanned(&scenario);
-        strict.put_strictly();
-        let refused = (strict.put(&path("/notes/a"), Expect::Any, held.as_bytes())).unwrap_err();
-        let report = (board.put(&path("/notes/a"), Expect::Any, held.as_bytes()))
-            .unwrap_or_else(|error| panic!("{shape}: {error}"));
-        let warning = &report.writes[0].warnings[0];
-        assert!(masked(&value, warning), "{shape}: {warning:?}");
-        assert!(!refused.to_string().contains(&value), "{shape}: {refused}");
-        let task = std::fs::read_to_string(scenario.workdir().join(TASK))
-            .unwrap_or_else(|error| panic!("{shape}: the task is filed: {error}"));
-        assert!(!task.contains(&value), "{shape}: {task}");
-        assert!(task.contains("- `/notes/a`: "), "{shape}: {task}");
-        let line = json!({"path": "/notes/a", "record": parse_json(held.as_bytes()).unwrap()})
-            .to_string()
-            + "\n";
-        let report = (board.put_batch(&mut line.as_bytes()))
-            .unwrap_or_else(|error| panic!("{shape}: {error}"));
-        assert!(
-            masked(&value, &report.writes[0].warnings[0]),
-            "{shape}: {report:?}"
-        );
-        let vars: Vars = [(value.clone(), "x".to_owned())].into_iter().collect();
-        let report = (board.put_declared_waiting(&vars, br#"{"$type": "lr/count/v1"}"#, LOCK_WAIT))
-            .unwrap_or_else(|error| panic!("{shape}: {error}"));
-        assert!(
-            masked(&value, &report.writes[0].warnings[0]),
-            "{shape}: {report:?}"
-        );
-    }
 }
 
 /// A board whose HEAD holds `/notes/a`, a record of a type named after
