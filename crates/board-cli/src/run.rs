@@ -143,7 +143,7 @@ findings` kept from an installed one. --limit and --all page the rows.
 
 Examples:
   board check
-  board check /projects --healthy --all
+  board check /tasks --healthy
   board check --json")]
     Check {
         /// Check only the entries at or beneath this logical path, such as /projects, or . for the current directory.

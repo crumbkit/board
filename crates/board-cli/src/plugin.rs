@@ -39,6 +39,9 @@ Examples:
     },
     /// List the installed plugins' capabilities, or those that match every filter.
     #[command(after_help = "\
+When more than one capability matches, each line is cut to 80 columns;
+--long prints every description whole.
+
 Examples:
   board plugin find
   board plugin find --capability available

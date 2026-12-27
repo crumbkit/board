@@ -196,9 +196,12 @@ fn problems(plugin: &PluginEntry) -> String {
 
 /// `plugin find`: a line or an object per matching capability.
 pub(crate) fn plugin_find(printer: Printer, report: &PluginFindReport, page: &Page) -> Output {
+    let counts = (report.plugins.iter()).map(|found| found.manifest.capabilities.len());
+    let many = counts.sum::<usize>() > 1;
     let rows = report.plugins.iter().flat_map(|found| {
         let manifest = &found.manifest;
         (manifest.capabilities.iter()).map(move |offered| Found {
+            cut: many,
             meta: offered.meta.clone(),
             annotations: offered.annotations.as_ref().map(|value| json!(value)),
             capability: offered.name.to_string(),
@@ -254,6 +257,9 @@ struct Found {
     title: Option<String>,
     /// The plugin's version.
     version: String,
+    /// Whether the text line is cut to 80 columns, ending in `…`, because more than one capability matches.
+    #[serde(skip)]
+    cut: bool,
 }
 
 /// Each row prints whole in JSON, for the readers that parse it so, and
@@ -267,13 +273,17 @@ impl Row for Found {
     const LINE: Option<Line<Self>> = Some(Line::new(
         "<PLUGIN>.<CAPABILITY> <ENABLED> <DESCRIPTION>",
         |row: &Self| {
-            Some(format!(
+            let line = format!(
                 "{}.{} {} {}",
                 row.plugin,
                 row.capability,
                 enabled(row.enabled),
                 row.description
-            ))
+            );
+            if row.cut && line.chars().nth(80).is_some() {
+                return Some(line.chars().take(79).chain(['…']).collect());
+            }
+            Some(line)
         },
     ));
 }

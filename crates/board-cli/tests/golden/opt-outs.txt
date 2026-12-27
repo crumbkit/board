@@ -1,4 +1,4 @@
-board has 30 opt-outs from the conventions and sets 9 budgets.
+board has 31 opt-outs from the conventions and sets 9 budgets.
 
 effects/yes: board put
   Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
@@ -118,6 +118,10 @@ suite/skip: Check::Twins
   Reason: the twins test in recoveries.rs runs it with its scratch scenarios
   Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
 
+suite/skip: Check::Screen
+  Reason: the examples test in help.rs runs it on the fixture board that it builds, with the documents of Board's tool record and the examples of its help
+  Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
+
 help-budget/root: board
   Budget: 3200 bytes, where the default is 1500 bytes.
   Reason: The root page lists all twenty-eight commands under the goal each serves, the commands a newcomer runs first, and what a logical path and a record are, which STANDARDS.md 24 requires on one page. It also lists the global flags -C and --personal, which choose the board a run uses, and one line naming at most six of the plugins the board enables, which run as `board <plugin> <capability>`.
@@ -169,7 +173,7 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 38 declarations.
+board has 39 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
@@ -282,6 +286,9 @@ document-name: board skills install
 
 document-name: board skills list
   Declares: The command prints board/skills-list-report/v2, where its path gives the name skills-list.
+
+text-line: board schemas list
+  Declares: The text prints each row as the line <ID> in place of a table row.
 
 text-line: board self runs export
   Declares: The text prints each row as the line <RUN>  <COMMAND>  <EXIT>  [after a gap] in place of a table row.

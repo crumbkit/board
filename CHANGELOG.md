@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board's own lists, such as `ls`, `check`, `query` and `plugin find`, print
+  20 rows of text by default, and `--all` prints every row.
 - The `board-handoff` mod 0.1.11 names the account's email and plan, as
   `claude auth status` prints them, beside each seven-day usage figure it
   reports, and asks no handoff when the account changes during the check.

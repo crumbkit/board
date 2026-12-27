@@ -265,6 +265,15 @@
       "budget": null
     },
     {
+      "rule": "suite/skip",
+      "applies_to": "Check::Screen",
+      "reason": "the examples test in help.rs runs it on the fixture board that it builds, with the documents of Board's tool record and the examples of its help",
+      "costs": [
+        "No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention."
+      ],
+      "budget": null
+    },
+    {
       "rule": "help-budget/root",
       "applies_to": "board",
       "reason": "The root page lists all twenty-eight commands under the goal each serves, the commands a newcomer runs first, and what a logical path and a record are, which STANDARDS.md 24 requires on one page. It also lists the global flags -C and --personal, which choose the board a run uses, and one line naming at most six of the plugins the board enables, which run as `board <plugin> <capability>`.",
@@ -588,6 +597,11 @@
       "declaration": "document-name",
       "applies_to": "board skills list",
       "declares": "The command prints board/skills-list-report/v2, where its path gives the name skills-list."
+    },
+    {
+      "declaration": "text-line",
+      "applies_to": "board schemas list",
+      "declares": "The text prints each row as the line <ID> in place of a table row."
     },
     {
       "declaration": "text-line",

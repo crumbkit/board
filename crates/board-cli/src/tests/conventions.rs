@@ -92,6 +92,7 @@ fn suite() -> Suite<'static> {
         .skip(Check::CommandReference, "the command reference test in describe.rs runs it with the binary on a scratch board")
         .skip(Check::Recoveries, "the recoveries test in recoveries.rs runs it with its scratch scenarios and asserts on them afterwards")
         .skip(Check::Twins, "the twins test in recoveries.rs runs it with its scratch scenarios")
+        .skip(Check::Screen, "the examples test in help.rs runs it on the fixture board that it builds, with the documents of Board's tool record and the examples of its help")
 }
 
 crumbkit_test::conventions!(suite());
