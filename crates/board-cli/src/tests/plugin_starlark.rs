@@ -818,13 +818,13 @@ def count(input):
 /// The source of `count`, which queues a put of each of `lines`, a record
 /// and the blob it expects there, at its number under its data folder.
 fn putting(lines: &[(&str, &str)]) -> String {
-    let mut source = String::from("def count(input):\n");
-    for (line, (record, expect)) in lines.iter().enumerate() {
-        source.push_str(&format!(
-            "    board.put('/plugins/count/data/{line}', {record}, expect = '{expect}')\n"
-        ));
-    }
-    source + "    return {'count': 1}\n"
+    let puts = (lines.iter().enumerate())
+        .map(|(line, (record, expect))| {
+            format!("    board.put('/plugins/count/data/{line}', {record}, expect = '{expect}')\n")
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    format!("def count(input):\n{puts}    return {{'count': 1}}\n")
 }
 
 /// A record under `count`'s data folder, and one its schema refuses.

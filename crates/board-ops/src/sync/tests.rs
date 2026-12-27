@@ -914,8 +914,8 @@ fn plant_in_git(remote: &Scenario) {
     let dir = remote.workdir();
     let blob = git(dir, &["hash-object", "-w", "--stdin"], "planted\n");
     let inner = git(dir, &["mktree"], &format!("100644 blob {blob}\tx\n"));
-    let mut entries = git(dir, &["ls-tree", "HEAD"], "");
-    entries.push_str(&format!("\n040000 tree {inner}\t.GIT\n"));
+    let listed = git(dir, &["ls-tree", "HEAD"], "");
+    let entries = format!("{listed}\n040000 tree {inner}\t.GIT\n");
     let root = git(dir, &["mktree"], &entries);
     let commit = git(
         dir,

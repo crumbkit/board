@@ -423,8 +423,12 @@ fn a_commit_to_a_written_path_under_a_put_refuses_head_moved() {
 
 /// A file written into a directory Board may write in but not read is in
 /// place, but its directory cannot be opened to sync it, so a crash could
-/// still lose it: the write fails as put_failed and says it may be there.
+/// still lose it: the write fails as `put_failed` and says it may be there.
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes a directory it then makes unreadable, which the scenario cannot"
+)]
 fn a_file_whose_directory_cannot_be_synced_is_put_failed_and_may_already_be_in_place() {
     use std::os::unix::fs::PermissionsExt;
     let scenario = identified();
