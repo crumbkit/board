@@ -381,7 +381,7 @@ fn a_body_line_after_a_cut_character_or_a_nul_byte_is_checked_whole_and_refused(
         .bin
         .write("body.txt", Item::Bytes(b"header\0fine\ncaf\xE9\n"));
     passed(&machine, &arguments, "");
-    // The pusher's perl settings change nothing, and a missing perl or
+    // The caller's perl settings change nothing, and a missing perl or
     // boundary-json refuses the write.
     let with = [("PERL5OPT", "-MO=Deparse"), ("PERL_UNICODE", "SDA")];
     let clean = ["pr", "comment", "7", "--body", "for the team"];
