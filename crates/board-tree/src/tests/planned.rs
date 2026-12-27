@@ -292,7 +292,10 @@ fn a_directory_with_its_own_code_says_what_is_wrong_with_it_instead_of_the_code(
     // A real write gives the wording of a directory it would create.
     let scenario = Scenario::new();
     scenario.write("D/x.json", Item::File("{}"));
-    let error = scenario.repositories().target(&path("/d/x"), false).unwrap_err();
+    let error = scenario
+        .repositories()
+        .target(&path("/d/x"), false)
+        .unwrap_err();
     assert_eq!(error.code(), Code::PathCaseCollision);
     assert_eq!(
         error.to_string(),

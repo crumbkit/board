@@ -30,7 +30,10 @@ fn a_config_that_turns_path_protections_off_still_refuses_a_put_into_git() {
         let mut snapshot = repository.snapshot().unwrap();
         let at = path(&format!("/{name}/x"));
         let error = snapshot.target(&at, false).unwrap_err();
-        assert!(matches!(error, WriteError::InGit { .. }), "{name}: {error:?}");
+        assert!(
+            matches!(error, WriteError::InGit { .. }),
+            "{name}: {error:?}"
+        );
         assert_eq!(error.code(), Code::PathMalformed, "{name}");
         assert_eq!(
             error.to_string(),

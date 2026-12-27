@@ -459,7 +459,10 @@ fn a_path_without_a_leading_slash_is_refused_and_one_with_it_runs() {
     };
     assert_eq!(code(&output), "relative_path");
     let unknown = ["--json", "search", "colour:red"];
-    assert_eq!(code(&board(scenario.workdir(), None, &unknown)), "unknown_field");
+    assert_eq!(
+        code(&board(scenario.workdir(), None, &unknown)),
+        "unknown_field"
+    );
     let admitted = board(scenario.workdir(), None, &["search", "path:/plans budget"]);
     assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
     assert_eq!(

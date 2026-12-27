@@ -204,7 +204,10 @@ fn copys_help_says_which_copies_do_not_load_and_its_examples_name_one_that_does(
                 .map(|plugin| plugin.manifest())
                 .find(|manifest| manifest.name.as_str() == name)
                 .unwrap_or_else(|| panic!("{example} names no built-in plugin"));
-            assert!(manifest.programs.is_empty(), "{example} copies {name}, which runs programs");
+            assert!(
+                manifest.programs.is_empty(),
+                "{example} copies {name}, which runs programs"
+            );
         }
     }
 }

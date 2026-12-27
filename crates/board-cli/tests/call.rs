@@ -699,4 +699,3 @@ fn a_call_refused_for_its_plugins_its_depth_its_timeout_or_its_input_has_its_cod
     let hidden = refused(&board_call(&board, &data, &call, "{}"));
     assert_eq!(hidden["code"], "board::plugin::not_installed", "{hidden}");
 }
-

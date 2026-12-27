@@ -440,6 +440,9 @@ fn a_file_whose_directory_cannot_be_synced_is_put_failed_and_may_already_be_in_p
     let error = written.unwrap_err();
     assert!(matches!(error, WriteError::Unsynced { .. }), "{error}");
     assert_eq!(error.code(), Code::PutFailed);
-    assert!(error.to_string().contains("may already be in place"), "{error}");
+    assert!(
+        error.to_string().contains("may already be in place"),
+        "{error}"
+    );
     assert_eq!(std::fs::read(directory.join("b.json")).unwrap(), b"{}\n");
 }
