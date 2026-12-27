@@ -649,7 +649,7 @@ fn a_listing_past_its_limit_says_what_it_left_out_and_one_within_it_says_nothing
     assert_eq!(text(&cut.stdout).lines().count(), 3);
     assert_eq!(
         text(&cut.stderr),
-        "Showing 2 of 3 entries. --limit takes up to 10000, and --all shows every one.\n"
+        "2 of 3 entries; `board ls /notes --all` prints every one\n"
     );
     let whole = board_in(scenario.workdir(), &["ls", "/notes", "--limit", "3"]);
     assert_eq!(text(&whole.stdout).lines().count(), 4);
@@ -666,14 +666,20 @@ fn a_listing_past_its_limit_says_what_it_left_out_and_one_within_it_says_nothing
 }
 
 #[test]
-fn a_listing_shows_one_hundred_entries_unless_asked_for_all() {
+fn a_listing_shows_twenty_rows_of_text_and_one_hundred_in_json_unless_asked_for_all() {
     let scenario = notes(101);
     let cache = tempfile::tempdir().unwrap();
     let board_in =
         |directory, arguments: &[&str]| board_cached(directory, Some(cache.path()), arguments);
     let limited = board_in(scenario.workdir(), &["ls", "/notes"]);
     // The first line names the directory.
-    assert_eq!(text(&limited.stdout).lines().count(), 101);
+    assert_eq!(text(&limited.stdout).lines().count(), 21);
+    assert_eq!(
+        text(&limited.stderr),
+        "20 of 101 entries; `board ls /notes --all` prints every one\n"
+    );
+    let json_rows = json(&board_in(scenario.workdir(), &["ls", "/notes", "--json"]));
+    assert_eq!(json_rows["data"].as_array().unwrap().len(), 100);
     let all = board_in(scenario.workdir(), &["ls", "/notes", "--all"]);
     assert_eq!(text(&all.stdout).lines().count(), 102);
     assert_eq!(text(&all.stderr), "");
@@ -709,7 +715,10 @@ fn a_limited_check_lists_degraded_entries_and_counts_every_entry_checked() {
          is invalid: json does not parse: EOF while parsing an object at line 1 column 1\n"
     );
     let stderr = text(&output.stderr);
-    assert!(stderr.starts_with("Showing 1 of 2 entries. "), "{stderr}");
+    assert!(
+        stderr.starts_with("1 of 2 entries; `board check --all` prints every one\n"),
+        "{stderr}"
+    );
     let report = json(&board_in(
         scenario.workdir(),
         &["check", "--limit", "1", "--json"],
@@ -963,7 +972,7 @@ fn a_query_cut_short_notes_it_on_stderr_only_in_text_and_a_whole_one_does_not() 
     };
     assert_eq!(
         text(&query(&["--limit", "2"]).stderr),
-        "Showing 2 rows, and more match. --limit takes up to 10000, and --all shows every one.\n"
+        "2 rows, and more match; `board query (not quoted) --all` prints every one\n"
     );
     assert_eq!(text(&query(&["--limit", "2", "--json"]).stderr), "");
     assert_eq!(text(&query(&["--limit", "3"]).stderr), "");
