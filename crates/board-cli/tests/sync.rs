@@ -2,6 +2,7 @@
 //! the board as it was, and git's auto-maintenance after a fetch outlives
 //! the fetch's process group and Board's (docs/architecture/writes.md).
 #![cfg(test)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;

@@ -13,6 +13,7 @@
 //! 2.39, run on main and in a release and are skipped on a pull request.
 //! Three gate jobs named `git-floor (1/3)` to `git-floor (3/3)`, which the
 //! ruleset also requires, report their result the same way.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::io::{Seek as _, Write as _};
 use std::path::{Path, PathBuf};

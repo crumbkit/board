@@ -1,5 +1,6 @@
 //! A plugin run gives its child's exit within its limits, stops the
 //! processes its scope names.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::process::Command;
 use std::time::{Duration, Instant};

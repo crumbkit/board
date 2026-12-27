@@ -1,4 +1,5 @@
 //! Syncing clones of one remote.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use board_model::{Code, Fields, LogicalPath, ObjectId};
 use board_scenario::{Item, Scenario};

@@ -3,6 +3,7 @@
 //! crumbkit reads the variable from the process environment, so only a child
 //! process can be given it.
 #![cfg(test)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::process::{Command, Output};
 

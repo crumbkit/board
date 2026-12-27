@@ -1,5 +1,6 @@
 //! A process a built-in plugin starts is stopped with everything still in
 //! its group, and sees only the environment it is given.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::process::{Command, Stdio};
 use std::time::Instant;

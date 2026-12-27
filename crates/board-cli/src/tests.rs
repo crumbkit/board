@@ -1,4 +1,5 @@
 //! The `board` command line, run in-process against real repositories.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;

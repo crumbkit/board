@@ -1,6 +1,7 @@
 //! A put killed while it writes its temporary file leaves the old version
 //! of the record (docs/architecture.md, Writes).
 #![cfg(test)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::fs::File;
 use std::io::{Read, Write};

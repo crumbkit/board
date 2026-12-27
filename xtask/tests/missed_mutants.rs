@@ -6,6 +6,7 @@
 //! with fixture files, and check that slow.yml's `missed-mutants` job reads
 //! only what GitHub's Actions bot wrote, never lets a shell evaluate it, and
 //! holds only the permissions it needs.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 #![expect(
     clippy::unwrap_used,
     reason = "a test support function panics on a broken fixture, as a test does"

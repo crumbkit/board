@@ -3,6 +3,7 @@
 //! with an empty home and no system configuration, so the machine's own git
 //! identity cannot answer for it.
 #![cfg(test)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};

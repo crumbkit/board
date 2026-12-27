@@ -1,5 +1,6 @@
 //! A put with a store uploads large or binary bytes under their digest and
 //! writes the record; a fetch checks the digest.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::path::Path;
 

@@ -1,4 +1,5 @@
 //! `xtask bench` as the timing job runs it.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::process::Command;
 

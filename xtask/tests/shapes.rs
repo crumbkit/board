@@ -4,6 +4,7 @@
 //! shape (rule 14), and the four names rules 6 and 7 reserve use theirs.
 //! The other rules on naming, enums and `$defs` need judgement and are left
 //! to review.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 #[path = "shapes/exempt.rs"]
 mod exempt;

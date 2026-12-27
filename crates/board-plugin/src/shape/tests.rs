@@ -1,4 +1,5 @@
 //! The shapes generate the schemas the shape rules ask for.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 #![expect(dead_code, reason = "these types exist only for their schemas")]
 
 use schemars::JsonSchema;

@@ -6,6 +6,7 @@
 //! a case in an unoptimised test build, so the cases are ignored here and
 //! run in the slow lane (.github/workflows/slow.yml).
 #![cfg(test)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::io::{BufRead as _, BufReader};
 use std::path::Path;

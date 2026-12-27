@@ -6,6 +6,7 @@
 //! with fixture logs and a stand-in cargo, and check that slow.yml's mutants
 //! jobs wait for that job and use its limit in place of a baseline of their
 //! own.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 #![expect(
     clippy::unwrap_used,
     reason = "a test support function panics on a broken fixture, as a test does"

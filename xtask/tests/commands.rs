@@ -1,4 +1,5 @@
 //! Which command `xtask` runs for its arguments.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::process::{Command, Output};
 

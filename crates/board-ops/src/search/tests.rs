@@ -1,4 +1,5 @@
 //! Searching a board's records with Board's search syntax.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};

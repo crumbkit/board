@@ -1,5 +1,6 @@
 //! A built-in plugin is called as an installed one is: the same choice, the
 //! same checks and the same codes, without a child process.
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
 
 use std::ffi::OsString;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

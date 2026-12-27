@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
+
 use std::path::Path;
 
 use super::*;

@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
+
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 

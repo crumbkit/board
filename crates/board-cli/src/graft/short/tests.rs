@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
+
 use board_plugin::{Capability, Manifest};
 use serde_json::{Value, json};
 

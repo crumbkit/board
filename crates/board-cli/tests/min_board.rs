@@ -2,6 +2,7 @@
 //! read it (docs/architecture/writes/minimum.md). The binary is a source
 //! build numbered 0.0.0, so a board that asks for 1.0.0 is newer than it.
 #![cfg(test)]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};

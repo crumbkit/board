@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "BASE-5: test code")]
+
 use super::*;
 use crate::code::Code;
 use crate::location::ObjectId;
