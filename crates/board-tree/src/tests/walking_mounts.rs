@@ -8,7 +8,8 @@ use board_model::Digest;
 use super::*;
 use crate::{Cache, GitError, Held, Probed, Reached, TreeRow, TreeRows};
 
-/// The facts of a source: the physical paths that hold a pointer.
+/// The facts of a source: the physical paths that hold a pointer, and a
+/// marker for each path the facts leave out ([`unknown`]).
 type Facts = HashSet<String>;
 
 /// A cache in memory. A mounted source holds a pointer at each physical
@@ -532,8 +533,8 @@ fn a_source_walked_again_while_its_repository_still_lacks_a_blob_keeps_its_objec
 }
 
 /// A board whose working tree mounts, at `/m`, the git directory of a
-/// library that holds `p.json`: a repository with no working tree, as a
-/// bare one is.
+/// library that holds `p.json`. The git directory holds no `.git` entry,
+/// so its stamp reads it as a bare repository.
 fn mounting_a_git_directory() -> (Scenario, Scenario) {
     let library = Scenario::new();
     let commit = library.commit(&[("p.json", "{}")]);
@@ -543,12 +544,12 @@ fn mounting_a_git_directory() -> (Scenario, Scenario) {
     (board, library)
 }
 
-/// A repository with no working tree is stamped as one, so a second run
-/// opens it no more; one holding a `.git` that cannot be read is opened
-/// again, since what that file says is not known.
+/// A mount that names a git directory is stamped as a bare repository, so
+/// a second run opens it no more; one whose git directory holds a `.git`
+/// that cannot be read is opened again, since what that file says is not
+/// known.
 #[test]
-fn a_second_run_opens_no_repository_without_a_working_tree_and_one_with_an_unreadable_git_file_again()
- {
+fn a_second_run_opens_no_mounted_git_directory_and_one_holding_an_unreadable_git_file_again() {
     for unreadable in [false, true] {
         let (board, library) = mounting_a_git_directory();
         if unreadable {
@@ -567,7 +568,7 @@ fn a_second_run_opens_no_repository_without_a_working_tree_and_one_with_an_unrea
 
 /// A repository whose `commondir` names its common directory in bytes that
 /// are not UTF-8, which git reads and the stamp cannot, is opened again by
-/// a second run. Only Linux allows such a name.
+/// a second run. macOS refuses such a name, so the test runs on Linux only.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_second_run_opens_a_repository_whose_commondir_the_stamp_cannot_read_again() {

@@ -79,6 +79,9 @@ fn with_bit(byte: u8, executable: bool) -> File {
     }
 }
 
+/// The new commit's bit replaces the one on disk when the commits differ
+/// in it or an earlier checkout wrote the file with another; otherwise a
+/// bit that is not HEAD's is a person's change, which stays.
 #[test]
 fn the_new_bit_replaces_the_old_when_the_commits_differ_in_it_or_an_earlier_checkout_wrote_another()
 {
