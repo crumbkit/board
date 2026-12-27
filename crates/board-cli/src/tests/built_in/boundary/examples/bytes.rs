@@ -128,10 +128,12 @@ fn boundary_json_writes_text_a_parser_reads_back_and_refuses_empty_text_or_no_ad
 fn a_missing_perl_or_boundary_json_refuses_the_push_before_any_check_and_names_it() {
     let machine = standing_in();
     let no_perl = without_perl(&machine);
-    let path = format!("{}:{no_perl}", machine.bin.workdir().display());
-    let refused = check_directly(&machine, b"fine\n", &path);
+    let refused = check_directly(&machine, b"fine\n", &machine.path().replace(PATH, &no_perl));
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(text(&refused.stderr).contains("perl"), "{refused:?}");
+    assert!(
+        text(&refused.stderr).starts_with("pre-push: perl"),
+        "{refused:?}"
+    );
     let alone = machine.home.path().join("alone");
     std::fs::create_dir(&alone).unwrap();
     std::os::unix::fs::symlink(PRE_PUSH, alone.join("pre-push")).unwrap();
@@ -143,7 +145,7 @@ fn a_missing_perl_or_boundary_json_refuses_the_push_before_any_check_and_names_i
     let refused = machine.run(&hook, &["origin", GITHUB], &line);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     assert!(
-        text(&refused.stderr).contains("boundary-json"),
+        text(&refused.stderr).starts_with("pre-push: boundary-json"),
         "{refused:?}"
     );
     assert_eq!(calls(&machine), 0);

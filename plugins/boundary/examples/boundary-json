@@ -26,8 +26,8 @@ my $sizes = $ARGV[0] eq '--sizes';
 my ($raw, $read, $got) = ('', 0);
 while ($got = sysread STDIN, $raw, 1 << 20, length $raw) {
   $read += $got;
-  next unless $sizes && (my $end = rindex $raw, "\n") >= 0;
-  my $lines = substr $raw, 0, $end + 1, '';
+  next unless $sizes && index($raw, "\n", length($raw) - $got) >= 0;
+  my $lines = substr $raw, 0, rindex($raw, "\n") + 1, '';
   size($1) while $lines =~ /([^\n]*)\n/g;
 }
 defined $got or refuse("cannot read standard input: $!");

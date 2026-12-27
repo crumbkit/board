@@ -18,8 +18,8 @@ json=${0%/*}/boundary-json
 if ! [ -f "$json" ] || ! [ -r "$json" ]; then
   echo "pre-push: boundary-json, which this hook reads from its own folder, is missing there, so the push to $to was not checked and is refused; copy plugins/boundary/examples/boundary-json beside this hook" >&2
   exit 1
-elif ! command -v perl > /dev/null 2>&1; then
-  echo "pre-push: perl, which runs boundary-json, is not in the folders the hook searches ($PATH), so the push to $to was not checked and is refused" >&2
+elif ! env -u PERL5OPT -u PERL5LIB -u PERLLIB perl -MEncode -e 1 > /dev/null 2>&1; then
+  echo "pre-push: perl with its Encode module, which runs boundary-json, is not in the folders the hook searches ($PATH), so the push to $to was not checked and is refused" >&2
   exit 1
 fi
 # boundary-json $1, with perl's settings that could change what it writes unset.

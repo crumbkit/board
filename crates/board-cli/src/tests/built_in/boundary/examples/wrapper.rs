@@ -391,7 +391,7 @@ fn a_body_line_after_a_cut_character_or_a_nul_byte_is_checked_whole_and_refused(
     assert_eq!(ran.status.code(), Some(1), "{ran:?}");
     assert!(text(&ran.stderr).contains("acme-123"), "{ran:?}");
     let no_perl = super::bytes::without_perl(&machine);
-    let path = format!("{}:{no_perl}", machine.bin.workdir().display());
+    let path = machine.path().replace(PATH, &no_perl);
     let ran = machine.run_with(GH, &clean, "", &[("PATH", path.as_str())]);
     assert_eq!(ran.status.code(), Some(1), "{ran:?}");
     assert!(
