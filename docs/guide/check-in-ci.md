@@ -50,8 +50,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      BOARD_VERSION: 0.4.2
-      BOARD_SHA256: 8797ea8f158c45f8858b22e4973d7fe14d1b1a5f712ce52acb895644abe9b69c
+      BOARD_VERSION: 0.5.0
+      BOARD_SHA256: 707403c8f574722edef2aac7147a1b9b05657ef5543e9f3cd3ccfd8f877af8e6
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
@@ -103,9 +103,9 @@ decisions`, and its log says which decision names the file:
 
 ```text
 1 entry checked, 1 degraded
-degraded board::ref::dangling /decisions/20261223T2243Z-4fca holds a reference at "/refs/0": nothing is at /src/pay.rs
+degraded board::ref::dangling /decisions/20261223T2243Z-4fca.md holds a reference at "/refs/0": nothing is at /src/pay.rs
 note: 1 of the entries reports a problem, so the command exits with 1.
-hint: /decisions/20261223T2243Z-4fca: create what the reference at `/refs/0` names, or change the reference; `board refs /decisions/20261223T2243Z-4fca` lists its references
+hint: /decisions/20261223T2243Z-4fca.md: create what the reference at `/refs/0` names, or change the reference; `board refs /decisions/20261223T2243Z-4fca.md` lists its references
 ```
 
 These are the lines in the order a local run prints them. GitHub reads
