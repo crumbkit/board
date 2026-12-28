@@ -50,8 +50,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      BOARD_VERSION: 0.5.0
-      BOARD_SHA256: 707403c8f574722edef2aac7147a1b9b05657ef5543e9f3cd3ccfd8f877af8e6
+      BOARD_VERSION: 0.6.0
+      BOARD_SHA256: 2144327a27743e9ec845988a92a8a048af586302c032884ee4bfb35dbce91d41
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
