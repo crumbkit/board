@@ -62,6 +62,8 @@
 - `journeys run` gives each `{name}` value to bash as one word of data,
   wherever the name stands in a command. A command that opens a heredoc and
   holds a `{name}` is blocked; give the value with `printf`.
+- The evals skill limits a harness to 600 lines of non-test code and has it
+  use the board's shared stand-ins.
 
 ## 0.5.0 (2026-12-26)
 
