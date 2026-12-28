@@ -53,6 +53,13 @@ number, as a slug. A step holds:
 
 Values in braces are filled at run time: `{run}` (a short unique id),
 `{board}` (the board's root), `keep:` values and each `--var`.
+Each value reaches bash as one word of data wherever its `{name}` stands,
+so write each word of a command in the command, never several in one value.
+Two forms read a value as code: a script for another shell, so pass
+the value to it as an argument (`bash -c '… "$1"' _ {x}`), and bash
+arithmetic (`$(( ))`, `-eq`), so use only a value made of digits there. Give
+jq a value with `jq --arg x {x} '… $x'`. A command that opens a heredoc
+with a `{name}` in it is blocked; pipe the value from `printf '%s\n' {x}`.
 
 `run` saves each `--var` value and each `keep:` value in steps.json, and
 `record` puts them into the board. Give a token or password with

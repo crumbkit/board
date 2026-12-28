@@ -1,7 +1,7 @@
 # The journeys plugin's steps: one bash per step that runs its commands
 # with their output kept apart, and the checks of what they printed.
 
-load("parse.star", "fill", "keep_line", "plain_word")
+load("parse.star", "fill", "keep_line", "plain_word", "quoting")
 load("checks.star", "check_json", "check_see", "output_matches", "pointer_values")
 load("outs.star", "NOT_JSON", "file_exists", "read_file")
 load("pin.star", "looks", "pin_checks")
@@ -19,9 +19,9 @@ def step_verdict(result):
         return "unjudged"
     return "pass"
 
-def _script(commands):
-    """One bash script that runs each command with its output kept apart,
-    then prints a framed status, stdout and stderr for it (`_framed`)."""
+def _script(commands, values):
+    """One bash script that sets the values the commands use, runs each with
+    its output kept apart, then prints its framed status, stdout and stderr."""
     cap = str(CAP)
     lines = [
         "set -o pipefail",
@@ -39,8 +39,10 @@ def _script(commands):
         "  printf '\\n\\036journeys size %s %s %s\\n' \"$1\" \"$(($(wc -c < \"$journeys_dir/out\")))\" \"$(($(wc -c < \"$journeys_dir/err\")))\"",
         "}",
     ]
+    used = [(n, values[k]) for n, k in enumerate(sorted(values)) if [c for c in commands if "{%s}" % k in c]]
+    lines.extend(["journeys_value_%d='%s'" % (n, v.replace("'", "'\\''")) for n, v in used])
     for n, text in enumerate(commands):
-        lines.append("journeys_t=$(journeys_ms); { " + text + "\n} >\"$journeys_dir/out\" 2>\"$journeys_dir/err\" </dev/null; journeys_emit " + str(n + 1) + " $?")
+        lines.append("journeys_t=$(journeys_ms); { " + fill(text, values, True)[0] + "\n} >\"$journeys_dir/out\" 2>\"$journeys_dir/err\" </dev/null; journeys_emit " + str(n + 1) + " $?")
     lines.append("printf '\\036journeys ms 0 %s\\n' \"$(journeys_lap \"$journeys_start\")\"")
     return "\n".join(lines) + "\n"
 
@@ -92,9 +94,10 @@ def run_step(step, folder, values, pinned = None):
         for name in fill(text, values)[1]:
             if name not in unbound and name not in kept:
                 unbound.append(name)
-    if unbound:
+    heredoc = [c["text"] for c in step["commands"] if quoting(c["text"])[1] and fill(c["text"], {})[1]]
+    if unbound or heredoc:
         result["verdict"] = "blocked"
-        result["reason"] = "unbound " + ", ".join(["{%s}" % n for n in sorted(unbound)])
+        result["reason"] = "unbound " + ", ".join(["{%s}" % n for n in sorted(unbound)]) if unbound else ("the command %s opens a heredoc (<<) and holds a {name}; give the value with printf, such as printf '%%s\\n' {name} | cat" % heredoc[0])
         return result
     for line in step["lines"]:
         shot = fill(line["text"], values)[0]
@@ -112,7 +115,7 @@ def run_step(step, folder, values, pinned = None):
             result["checks"].append({"line": "%d: unbound %s" % (start + 1, ", ".join(["{%s}" % n for n in left])), "ok": False})
             outs.extend([None] * (len(step["commands"]) - start))
             break
-        ran, err = board.run(programs.bash, stdin = _script(filled))
+        ran, err = board.run(programs.bash, stdin = _script([c["text"] for c in step["commands"][start:end]], values))
         if err != None and err["code"] != "board::plugin::program_timeout":
             result["verdict"] = "blocked"
             result["reason"] = err["message"]

@@ -52,6 +52,9 @@
   `--blocks`, and says to name the waiting change or task.
 - The evals skill pilots every case and checks each fixture before an agent
   eval's full arms.
+- `journeys run` gives each `{name}` value to bash as one word of data,
+  wherever the name stands in a command. A command that opens a heredoc and
+  holds a `{name}` is blocked; give the value with `printf`.
 
 ## 0.5.0 (2026-12-26)
 
