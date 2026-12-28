@@ -137,6 +137,14 @@ verdict.
    two failed pilots of one case, stop and tell the owner. Save pilot
    evidence under `evals/<name>/evidence/pilot/`, write no run record for
    it, never count it, and name that folder in the first run's `setup`.
+
+   When you plan a harness, the code that runs a suite's trials, state its
+   non-test line count in the plan. It is at most 600 lines as `wc -l`
+   counts them, leaving out tests, recorded command texts and shared
+   helpers. A larger harness needs a reason in its plan, accepted by the
+   lead or owner who approves the plan. When the board's repository has
+   shared stand-ins in `evals/_stand_ins/`, such as `evals/_stand_ins/board`
+   for Board, the harness copies those and writes no stand-in of its own.
 4. Write one `runs/run/v1` per run at `/suites/<suite>/runs/<id>`, where the
    id is a UTC timestamp and a short random suffix, such as
    `20261018T101500Z-a3f9`. Give `by`, `started`, `scope` (`full` when every
