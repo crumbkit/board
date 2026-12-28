@@ -396,17 +396,19 @@ fn a_gate_that_passes_a_skipped_file_size_on_a_pull_request_is_refused() {
 
 /// Whether the gate's `file-size` step passes when the `file-size` job's
 /// result is `result` in a run whose event is `event`. It runs the step's
-/// command with bash's `-e` and `-o pipefail`, as GitHub Actions runs a
-/// step.
-fn file_size_step_passes(result: &str, event: &str) -> bool {
-    let script = GATE_FILE_SIZE_TEST.strip_prefix("run: ").unwrap();
-    std::process::Command::new("bash")
-        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
+/// command with `bash -e`, as GitHub Actions runs a step that names no
+/// `shell:`. A line without the `run: ` prefix gives an empty command,
+/// which passes every case and fails the test below.
+fn file_size_step_passes(result: &str, event: &str) -> std::io::Result<bool> {
+    let script = GATE_FILE_SIZE_TEST
+        .strip_prefix("run: ")
+        .unwrap_or_default();
+    let status = std::process::Command::new("bash")
+        .args(["-e", "-c", script])
         .env("FILE_SIZE", result)
         .env("EVENT", event)
-        .status()
-        .unwrap()
-        .success()
+        .status()?;
+    Ok(status.success())
 }
 
 #[test]
@@ -427,7 +429,7 @@ fn the_gate_s_file_size_step_passes_on_a_pull_request_only_when_file_size_succee
         ("cancelled", "workflow_dispatch", false),
     ] {
         assert_eq!(
-            file_size_step_passes(result, event),
+            file_size_step_passes(result, event).unwrap(),
             passes,
             "file-size {result:?} on {event}"
         );
