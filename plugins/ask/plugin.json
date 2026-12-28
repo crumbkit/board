@@ -1,0 +1,14 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "ask",
+  "version": "0.1.0",
+  "description": "Give the owner a short status update, then ask the questions that unblock the most work first, and record the answers in the board. Use it for /ask, \"ask qs\" or \"what do you need from me\".",
+  "metadata": {
+    "area": "planning"
+  },
+  "needs": [
+    "plans",
+    "workflow"
+  ],
+  "capabilities": []
+}

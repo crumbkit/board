@@ -64,6 +64,14 @@
   holds a `{name}` is blocked; give the value with `printf`.
 - The evals skill limits a harness to 600 lines of non-test code and has it
   use the board's shared stand-ins.
+- A new plugin, `ask`, ships the `ask` skill. On `/ask` it gives the owner
+  a short status update, puts the questions that block nothing to them as
+  one batch, asks the rest in blocks of up to four, records the answers and
+  syncs each board before and after asking. `/ask yours` asks only the
+  current session's questions. It needs the plans and workflow plugins and
+  `jq`, and adds no command. A skills directory that already holds an
+  unmarked `ask` folder makes `board skills install` refuse until that
+  folder is renamed or `--force` moves it to `<dir>/.board-backups/`.
 
 ## 0.5.0 (2026-12-26)
 
