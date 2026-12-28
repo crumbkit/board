@@ -35,11 +35,11 @@ fn plugin(board: &Scenario, data: &Scenario, arguments: &[&str]) -> Output {
 }
 
 #[test]
-fn plugin_list_prints_each_plugin_with_the_names_of_its_capabilities() {
+fn plugin_list_prints_each_plugin_with_the_number_of_its_commands() {
     let (board, data) = installed();
     let output = plugin(&board, &data, &["plugin", "list"]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
-    assert_eq!(text(&output.stdout), "ok tasks 0.1.0 enabled offers due\n");
+    assert_eq!(text(&output.stdout), "ok tasks 0.1.0 enabled offers 1 command\n");
 }
 
 /// A board enabling tasks and a missing plugin, beside a broken plugin.
@@ -62,7 +62,7 @@ fn plugin_list_prints_its_line_per_plugin_and_long_adds_each_description() {
         text(&output.stdout),
         "degraded board::plugin::bad_manifest broken disabled: the manifest is not a plugin manifest: missing field `$type`\n\
          degraded board::plugin::not_installed gone enabled\n\
-         ok tasks 0.1.0 enabled offers due\n"
+         ok tasks 0.1.0 enabled offers 1 command\n"
     );
     let output = plugin(&board, &data, &["plugin", "list", "--long"]);
     assert_eq!(output.code, 1, "{}", text(&output.stderr));
@@ -136,7 +136,7 @@ fn plugin_list_help_names_its_columns() {
     let help = text(&output.stdout);
     assert!(!help.contains("<ENTRY>"), "{help}");
     assert!(
-        help.contains("<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>]"),
+        help.contains("<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <COUNT> command(s)]"),
         "{help}"
     );
     let output = plugin(&board, &data, &["plugin", "list", "--help"]);
@@ -190,8 +190,8 @@ fn plugin_list_spends_its_limit_on_whole_plugins() {
         Item::File(&two_capabilities("zeta")),
     );
     let lines = [
-        "ok tasks 0.1.0 enabled offers one, two\n",
-        "ok zeta 0.1.0 disabled offers one, two\n",
+        "ok tasks 0.1.0 enabled offers 2 commands\n",
+        "ok zeta 0.1.0 disabled offers 2 commands\n",
     ];
     for limit in 1..=2 {
         let output = plugin(

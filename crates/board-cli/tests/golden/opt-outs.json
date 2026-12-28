@@ -568,7 +568,7 @@
     {
       "declaration": "text-line",
       "applies_to": "board plugin list",
-      "declares": "The text prints each row as the line <STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>] in place of a table row."
+      "declares": "The text prints each row as the line <STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <COUNT> command(s)] in place of a table row."
     },
     {
       "declaration": "document-name",

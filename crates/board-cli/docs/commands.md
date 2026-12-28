@@ -383,7 +383,7 @@ List the installed plugins, their capabilities and whether this board enables th
 
 Effects: read-only, closed-world.
 
-Text: one line per row, `<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>]`; --fields and --long print a table.
+Text: one line per row, `<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <COUNT> command(s)]`; --fields and --long print a table.
 
 ## `board plugin find`
 
