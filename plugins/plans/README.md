@@ -12,6 +12,7 @@ descriptions hold the meaning of every field.
 | `plans/answer/v3` | `answers/<id>` beside the question's `questions/`, so `/answers/<id>` | the owner's answer |
 | `plans/decision/v1` | `/decisions/<id>.md` | what was decided, why and by whom |
 | `plans/asked-elsewhere/v1` | any path, such as `/plans/asked-elsewhere` | the mounts whose questions their own board's lead asks the owner elsewhere |
+| `plans/needed-by/v1` | `needed-by/<id>` beside the question's `questions/`, so `/needed-by/<id>` | the time after which the answer to the question no longer helps |
 
 `<id>` is the UTC minute and four hexadecimal digits, such as
 `20261024T1830Z-4f1c`, and an answer takes its question's id. Each is written
@@ -74,6 +75,18 @@ person, `by` also names the session the environment names: the `local_` id
 in `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`, else `local_` and
 Claude Code's own `CLAUDE_CODE_SESSION_ID`. So a session that asks as a
 program and agent can still find its questions with `open --by`.
+
+`--needed_by` takes a UTC time, such as `2027-03-31T23:00:00Z`, after which
+the answer no longer helps. A time with another offset, or a date alone, is
+refused with `board::plugin::bad_input`. In the same commit as the question,
+`ask` writes a `plans/needed-by/v1` record beside the question it filed or
+joined: `/questions/<id>` gives `/needed-by/<id>`, and
+`/projects/x/questions/<id>` gives `/projects/x/needed-by/<id>`, so a question
+has at most one. When that record is already there, a sooner time replaces
+it and a later one leaves it. Nothing is written for the `answered` outcome,
+or for a question outside a `questions/` folder. Board 0.5.0 lists the
+question without its time, and `board check` there warns
+`board::record::unknown_type` on the record.
 
 It first looks in this board for a question that asks the same words about
 the same thing. Words match after lower-casing and keeping only letters and
@@ -142,10 +155,15 @@ names no session is never kept. `total` counts what the filters keep.
 
 The questions come grouped by `project`, the folder above the question's
 `questions/`, or the first record its refs name when it lies at its board's
-own `/questions/`. Within a project the `critical` ones come first, each
-oldest first, and projects come in the order of their first question. A
-question is critical when `blocks` names a change that is not done or
-dropped, or a task that is open. `limit` keeps the first 100 unless given.
+own `/questions/`. Within a project the `critical` ones come first: those
+with a time nearest time first, then the rest oldest first. Projects come
+in the order of their first question. A question is critical when a valid
+`plans/needed-by/v1` record beside it gives a time, or when `blocks` names
+a change that is not done or dropped, or a task that is open. A question
+with a time lists `needed_by` and `passed`, which is true once the time has
+passed; it stays first until it is answered or withdrawn. A time whose
+question is answered, withdrawn or missing counts for nothing, and its
+record stays as history. `limit` keeps the first 100 unless given.
 `unreadable` counts the open questions that Board marks degraded or whose
 fields have another shape.
 
@@ -285,9 +303,9 @@ again after either. A refused call writes nothing.
 
 ## Limits
 
-`open`, `waiting` and `sweep` read every question and answer of the board and
-its mounts, also with `--context`, and so does `ask` when a stored question
-matches. Board hands a plugin at most 32 MiB in one call and gives it 64 MiB
+`open`, `waiting` and `sweep` read every question, answer and
+`plans/needed-by/v1` record of the board and its mounts, also with
+`--context`, and so does `ask` when a stored question matches. Board hands a plugin at most 32 MiB in one call and gives it 64 MiB
 of memory. Past either, the call is refused with `board::plugin::run_host_data`
 or `board::plugin::run_memory` in `fields.code`. Then remove old answered
 questions together with their answers, in the board that holds them, with

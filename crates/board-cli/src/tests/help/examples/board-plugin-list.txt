@@ -8,7 +8,7 @@ ok journeys 0.1.0 disabled offers 10 commands
 ok lead 0.1.0 disabled
 ok lint 0.1.0 disabled offers 3 commands
 ok loops 0.1.0 disabled offers 4 commands
-ok plans 0.3.0 disabled offers 8 commands
+ok plans 0.4.0 disabled offers 8 commands
 ok projects 0.2.0 disabled offers 5 commands
 ok prompts 0.2.0 disabled offers 2 commands
 ok review 0.4.0 disabled offers 4 commands

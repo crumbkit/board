@@ -878,6 +878,11 @@
         "pattern": "^/",
         "type": "string"
       },
+      "needed_by": {
+        "format": "date-time",
+        "pattern": "Z$",
+        "type": "string"
+      },
       "note": {
         "type": "string"
       },

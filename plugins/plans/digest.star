@@ -38,11 +38,11 @@ def choice(value):
             out[key] = value[key]
     return out
 
-def read(row, held):
+def read(row, held, needed):
     """The question `row` as `open` lists it, with the row, when it was
-    asked and the state of the work it blocks, which `held` holds as
-    `works` read it; None when Board marks it degraded for more than a
-    broken reference, or its body has another shape."""
+    asked, the second `needed` it is needed by and the state of the work it
+    blocks, which `held` holds as `works` read it; None when Board marks it
+    degraded for more than a broken reference, or its body has another shape."""
     if row["degraded"] != None and row["degraded"] not in TREE_CODES:
         return None
     body = fields(row)
@@ -68,19 +68,21 @@ def read(row, held):
         "options": options,
         "refs": body.get("refs", []),
         "project": project(row),
-        "critical": state == "active",
+        "critical": state == "active" or needed != None,
     }
+    if needed != None:
+        listed.update(needed_by = time.utc(needed), passed = needed <= time.moment(board.clock()["now"]))
     for key in TEXTS:
         listed[key] = body.get(key)
     for key in ACTOR:
         if body["by"].get(key) != None:
             listed[key] = body["by"][key]
-    return struct(row = row, listed = listed, when = when, work = state, by = body["by"], also = also)
+    return struct(row = row, listed = listed, when = when, needed = needed, work = state, by = body["by"], also = also)
 
 def first(found):
-    """`found` with the questions that block active work first, each oldest
-    first, then by path."""
-    return sorted(found, key = lambda each: (not each.listed["critical"], each.when, each.listed["path"]))
+    """`found` with the questions needed by a time first, nearest first,
+    then those that block active work, each oldest first, then by path."""
+    return sorted(found, key = lambda each: (each.needed == None, each.needed or 0, not each.listed["critical"], each.when, each.listed["path"]))
 
 def digest(found):
     """`found` grouped by project, the projects in the order of their first
@@ -91,10 +93,11 @@ def digest(found):
     return [each for group in projects.values() for each in group]
 
 def readable(rows):
-    """Each of the questions `rows` that `read` reads, and how many it
-    cannot."""
+    """Each of the questions `rows` that `read` reads, with the time of a
+    valid `needed-by/<id>` beside its `questions/<id>`, and how many it cannot."""
     held = works(rows)
-    found = [read(row, held) for row in rows]
+    times = {"/questions/".join(row["path"].rsplit("/needed-by/", 1)): time.moment(row["body"]["needed_by"]) for row in board.records(type = "plans/needed-by/v1") if row["degraded"] == None}
+    found = [read(row, held, times.get(row["path"])) for row in rows]
     return [each for each in found if each != None], len([each for each in found if each == None])
 
 def waits(context):

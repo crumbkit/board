@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `plans ask --needed_by <UTC time>` records when the answer stops helping,
+  in a `plans/needed-by/v1` record beside the question. `plans open` lists
+  such a question first, nearest time first, as critical, with `needed_by`
+  and `passed`, so the waiting line counts it as blocking work. Board 0.5.0
+  lists the question without its time and warns about the new record.
 - The text of `board plugin list` gives the number of commands each plugin
   offers, such as `offers 15 commands`. `--long` and `--json` still name them.
 - Board's own lists, such as `ls`, `check`, `query` and `plugin find`, print

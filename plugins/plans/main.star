@@ -10,7 +10,7 @@
 load("answer.star", "answer_path", "asked_at", "record_answer", "still_open", "withdrawn")
 load("ask.star", "file")
 load("digest.star", "digest", "line", "readable", "waits")
-load("read.star", "answers", "asked_here", "of_context", "questions", "sessions", "unanswered", "without_why")
+load("read.star", "answers", "asked_here", "fields", "of_context", "questions", "sessions", "unanswered", "without_why")
 load("sweep.star", "clear")
 load("write.star", "NO_AUTHOR", "author", "markdown", "new", "own_context", "resolved")
 
@@ -73,7 +73,13 @@ def waiting(input):
     }
 
 def ask(input):
-    return file(input)
+    asked, when = file(input), input.get("needed_by")
+    at = "/needed-by/".join(asked["path"].rsplit("/questions/", 1))
+    held = board.get(at) if when != None and at != asked["path"] and asked["outcome"] != "answered" else {}
+    then = held and time.moment(str(fields(held).get("needed_by")))
+    if held == None or (then and time.moment(when) < then):
+        board.put(at, {"$type": "plans/needed-by/v1", "question": asked["path"], "needed_by": when}, expect = held["blob"] if held else "none")
+    return asked
 
 def answer(input):
     return record_answer(input)
