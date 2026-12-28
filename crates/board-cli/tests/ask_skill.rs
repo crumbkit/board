@@ -74,7 +74,8 @@ fn the_shipped_ask_skill_names_no_person_private_board_home_script_or_harness_to
 fn the_batch_sits_before_ask_with_its_title_three_options_a_cap_of_10_and_five_barred_topics() {
     let text = text();
     let (batch, ask) = (at(&text, "## Batch"), at(&text, "## 4. Ask"));
-    assert!(at(&text, "## 3. Status update") < batch);
+    let timed = at(&text, "## Timed questions");
+    assert!(at(&text, "## 3. Status update") < timed && timed < batch);
     for phrase in [
         "\"Accept the recommendation on these N questions that block nothing?\"",
         "\"Accept all (Recommended)\", \"Accept all but some: type their numbers\" and \"Ask each one by one\"",
@@ -86,6 +87,7 @@ fn the_batch_sits_before_ask_with_its_title_three_options_a_cap_of_10_and_five_b
         "UI sign-off: a mockup.",
         "When you are unsure whether a question concerns one of these topics, leave it out.",
         "A change that waits at an owner step counts as critical and never enters.",
+        "A timed question is critical too, so it never enters the batch.",
     ] {
         let inside = (batch..ask).contains(&at(&text, phrase));
         assert!(inside, "{phrase} is outside the batch");
@@ -122,6 +124,10 @@ fn questions() -> Scenario {
         );
     };
     question("keep", json!({"recommendation": "a"}));
+    // A timed question is critical with no blocked work, so it stays out.
+    question("timed", json!({"recommendation": "a"}));
+    let timed = r#"{"$type": "plans/needed-by/v1", "question": "/questions/timed", "needed_by": "2027-01-01T00:00:00Z"}"#;
+    board.write("needed-by/timed.json", Item::File(timed));
     question("unrecommended", json!({}));
     question("elsewhere", json!({"recommendation": "c"}));
     question(
@@ -275,7 +281,8 @@ fn ask_yours_lists_with_by_syncs_with_the_same_by_and_runs_the_batch() {
     for phrase in [
         "`board -C <board> --json call plans.open --by <your local_ id>`",
         "It adds the same `--by` to the `plans.open` in the sync command.",
-        "It runs the Batch step on the questions that step lists, before it asks any block.",
+        "It asks its timed questions first, as the Timed questions step says.",
+        "It runs the Batch step on the questions that step lists, before it asks any other block.",
         "It owns every answer, so it sends no relays",
     ] {
         let found = at(&text, phrase);

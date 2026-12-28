@@ -36,8 +36,9 @@ It runs the steps below with these changes:
   local copy and reads what it needs, then it runs the Sync step on each of
   those boards. It adds the same `--by` to the `plans.open` in the sync
   command.
-- It runs the Batch step on the questions that step lists, before it asks
-  any block.
+- It asks its timed questions first, as the Timed questions step says.
+  It runs the Batch step on the questions that step lists, before it asks
+  any other block.
 - It owns every answer, so it sends no relays in step 5 of Record and act.
 - After each block it runs the Sync step, so a question that another
   session or another machine already got answered drops out. When
@@ -122,9 +123,10 @@ Do this before you write anything to the owner.
    each kind.
 3. For each board, list its open questions from the local copy:
    `board -C <board> --json call plans.open`. They come in digest order:
-   grouped by project, a project with a question that blocks active work
-   (`critical`) first, and within a project the critical ones first, each
-   oldest first. Also list the changes still in flight (step 4), and read
+   grouped by project, a project with a question that is needed by a time
+   or blocks active work (`critical`) first, and within a project the
+   critical ones first, those with `needed_by` nearest time first, then
+   each oldest first. Also list the changes still in flight (step 4), and read
    what you need to explain them, such as a question's refs or a change's
    brief. None of this needs a fetch. Then run the Sync step on every
    board. Its command prints each board's open questions again; drop each
@@ -150,8 +152,10 @@ Do this before you write anything to the owner.
 
 ## 2. Rank
 
-Keep the order `plans.open` gives. Put a change that waits at an owner step
-before the questions of its project, as a critical question. When this
+Keep the order `plans.open` gives. The timed questions stay first, as the
+Timed questions step says, and this step orders the rest. Put a change that
+waits at an owner step before the questions of its project, as a critical
+question. When this
 session keeps a queue, such as a plan file, a question on its critical path
 may move ahead of its project's other critical questions. Break ties among
 these changes in this order:
@@ -176,18 +180,37 @@ Write at most eight lines, in plain declarative sentences:
 
 Leave out history, review rounds and bookkeeping.
 
+## Timed questions
+
+A timed question is one that `plans.open` lists with `needed_by`: the UTC
+time of a real event after which the answer no longer helps, such as a
+sign-in that expires and stops a backup. `plans.open` marks it `critical`
+and gives `passed`, which is true once that time has gone by.
+
+Ask every timed question first, before the batch and before every other
+question, whatever its project. Ask them nearest time first, in blocks of
+up to four as step 4 says, and record each block's answers as step 5 says
+before the next block.
+
+In each timed question, give its `needed_by` time in UTC and what happens
+then. When its `passed` is true, say that its time has passed, for example
+"This was needed by 2027-03-31T23:00:00Z, which has passed." Ask it anyway:
+only an answer or a withdrawal takes it off the list.
+
 ## Batch
 
-Owners take the recommended option in most answers, so before the blocks
-of step 4 put every question that blocks nothing to the owner as one batch
-question. The owner accepts the recommendation on all of them at once, or
-pulls some out to answer separately.
+Owners take the recommended option in most answers, so after the timed
+questions and before the blocks of step 4, put every question that blocks
+nothing to the owner as one batch question. The owner accepts the
+recommendation on all of them at once, or pulls some out to answer
+separately.
 
 A question goes in the batch only when all of these hold:
 
 1. Its `critical` is false and its `blocked_work` is empty, so no change or
    open task waits on it. A change that waits at an owner step counts as
-   critical and never enters.
+   critical and never enters. A timed question is critical too, so it
+   never enters the batch.
 2. Its `recommendation` names one of its options. An understanding check
    carries none, so it never enters.
 3. Its question, options and refs concern none of these topics:
@@ -211,8 +234,8 @@ condition 3 for each question it prints.
 board -C <board> --json call plans.open | jq -c '.data.output.questions[] | select((.critical | not) and ((.blocked_work // "") | length == 0) and (.recommendation as $r | $r != null and ([.options[].id] | index($r)) != null)) | {path, question, recommendation, options}'
 ```
 
-Put the batch in one call of your harness's question tool, before any block
-of step 4:
+Put the batch in one call of your harness's question tool, after the timed
+questions and before any other block of step 4:
 
 - The question reads "Accept the recommendation on these N questions that
   block nothing?", with N the number of questions in it. Below the title,
@@ -243,7 +266,7 @@ Every question left out of the batch is asked in step 4.
 
 ## 4. Ask
 
-After the Batch step, ask in blocks. Each call of your harness's question
+After the Batch step, ask the remaining questions in blocks. Each call of your harness's question
 tool carries up to four questions, in the ranked order, each with a
 recommended answer. Record every answer in the block, then ask the next
 block. Never list the questions in prose first. Keep each question short:
