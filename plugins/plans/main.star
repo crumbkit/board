@@ -74,7 +74,7 @@ def waiting(input):
 
 def ask(input):
     asked, when = file(input), input.get("needed_by")
-    at = asked["path"].replace("/questions/", "/needed-by/")
+    at = "/needed-by/".join(asked["path"].rsplit("/questions/", 1))
     held = board.get(at) if when != None and at != asked["path"] and asked["outcome"] != "answered" else {}
     then = held and time.moment(str(fields(held).get("needed_by")))
     if held == None or (then and time.moment(when) < then):

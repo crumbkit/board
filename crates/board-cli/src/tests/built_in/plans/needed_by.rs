@@ -374,3 +374,97 @@ fn a_timed_question_is_answered_and_its_answer_is_the_source_of_workflow_approve
     assert_eq!(stored(&board, at).unwrap()["source"], answer);
     assert_eq!(board.checked(at), codes(&[(at, None)]));
 }
+
+/// An asker whose question the owner already answered gets the answer, and
+/// no time is written.
+#[test]
+fn an_answered_outcome_writes_no_time() {
+    let board = timed_board();
+    let filed = ask(&board, "Renew the sign-in?", "local_0a1b", &[]);
+    let question = filed["path"].as_str().unwrap();
+    board.call(
+        "plans.answer",
+        &[
+            "--path",
+            question,
+            "--option",
+            "none",
+            "--words",
+            "Renew it.",
+        ],
+    );
+    let before = board.head();
+    let again = ask(
+        &board,
+        "Renew the sign-in?",
+        "local_0c2d",
+        &["--needed_by", SOON],
+    );
+    assert_eq!(again["outcome"], "answered", "{again}");
+    assert_eq!(board.head(), before);
+    assert_eq!(stored(&board, &timer(question)), None);
+}
+
+/// The time of a question in a folder named `needed-by` goes in that
+/// folder's own `needed-by/`, and `open` reads it back; a question outside a
+/// `questions/` folder gets no time and is left as it was.
+#[test]
+fn only_the_last_questions_folder_names_the_time_and_a_question_outside_one_gets_none() {
+    let board = timed_board();
+    let words = |text: &str| {
+        question(
+            "open",
+            "2026-10-01T09:00:00Z",
+            &json!({"$type": "plans/question/v3", "question": text, "refs": ["/projects/a.md"]}),
+        )
+    };
+    board
+        .write(
+            "projects/needed-by/questions/q.json",
+            &words("Renew the sign-in?"),
+        )
+        .write("projects/a/inbox/q.json", &words("Move the backup?"));
+    board.committing();
+    let joined = ask(
+        &board,
+        "Renew the sign-in?",
+        "local_0a1b",
+        &["--needed_by", SOON],
+    );
+    assert_eq!(
+        joined["path"], "/projects/needed-by/questions/q",
+        "{joined}"
+    );
+    let time = "/projects/needed-by/needed-by/q";
+    assert_eq!(
+        stored(&board, time),
+        Some(needed("/projects/needed-by/questions/q", SOON))
+    );
+    let (paths, output) = listed(&board, &[]);
+    assert_eq!(paths[0], "/projects/needed-by/questions/q");
+    assert_eq!(output["questions"][0]["needed_by"], SOON);
+
+    let before = board.head();
+    let outside = ask(
+        &board,
+        "Move the backup?",
+        "local_0a1b",
+        &["--needed_by", SOON],
+    );
+    assert_eq!(outside["path"], "/projects/a/inbox/q", "{outside}");
+    assert_eq!(board.head(), before);
+    assert!(!board.board.workdir().join("projects/a/needed-by").exists());
+}
+
+/// A time record that does not meet its schema gives its question no time.
+#[test]
+fn a_time_record_board_marks_invalid_gives_no_time() {
+    let board = Fixture::enabling(&["plans"]);
+    let record = needed("/projects/a/questions/q", "2099-01-01T09:00:00+01:00");
+    board
+        .write("projects/a/questions/q.json", &open(&json!({})))
+        .write("projects/a/needed-by/q.json", &record.to_string());
+    let (_, output) = listed(&board, &[]);
+    assert_eq!(output["questions"][0].get("needed_by"), None);
+    assert_eq!(output["questions"][0]["critical"], json!(false));
+}

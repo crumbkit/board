@@ -84,8 +84,8 @@ joined: `/questions/<id>` gives `/needed-by/<id>`, and
 `/projects/x/questions/<id>` gives `/projects/x/needed-by/<id>`, so a question
 has at most one. When that record is already there, a sooner time replaces
 it and a later one leaves it. Nothing is written for the `answered` outcome,
-or for a question outside a `questions/` folder. Board 0.5.0 and older list
-the question without its time, and `board check` there warns
+or for a question outside a `questions/` folder. Board 0.5.0 lists the
+question without its time, and `board check` there warns
 `board::record::unknown_type` on the record.
 
 It first looks in this board for a question that asks the same words about
@@ -304,8 +304,8 @@ again after either. A refused call writes nothing.
 ## Limits
 
 `open`, `waiting` and `sweep` read every question, answer and
-`plans/needed-by/v1` record of the board and its mounts, also with `--context`, and so does `ask` when a stored question
-matches. Board hands a plugin at most 32 MiB in one call and gives it 64 MiB
+`plans/needed-by/v1` record of the board and its mounts, also with
+`--context`, and so does `ask` when a stored question matches. Board hands a plugin at most 32 MiB in one call and gives it 64 MiB
 of memory. Past either, the call is refused with `board::plugin::run_host_data`
 or `board::plugin::run_memory` in `fields.code`. Then remove old answered
 questions together with their answers, in the board that holds them, with

@@ -173,7 +173,7 @@
                 "type": "string"
               },
               "passed": {
-                "description": "Whether `needed_by` has passed; absent with `needed_by`. A question whose time has passed stays first until it is answered or withdrawn.",
+                "description": "Whether `needed_by` has passed; absent when `needed_by` is absent. A question whose time has passed stays first until it is answered or withdrawn.",
                 "type": "boolean"
               }
             },

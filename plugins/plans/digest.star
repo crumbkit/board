@@ -96,7 +96,7 @@ def readable(rows):
     """Each of the questions `rows` that `read` reads, with the time of a
     valid `needed-by/<id>` beside its `questions/<id>`, and how many it cannot."""
     held = works(rows)
-    times = {row["path"].replace("/needed-by/", "/questions/"): time.moment(row["body"]["needed_by"]) for row in board.records(type = "plans/needed-by/v1") if row["degraded"] == None}
+    times = {"/questions/".join(row["path"].rsplit("/needed-by/", 1)): time.moment(row["body"]["needed_by"]) for row in board.records(type = "plans/needed-by/v1") if row["degraded"] == None}
     found = [read(row, held, times.get(row["path"])) for row in rows]
     return [each for each in found if each != None], len([each for each in found if each == None])
 
