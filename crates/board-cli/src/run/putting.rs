@@ -54,7 +54,7 @@ pub(crate) struct Putting {
     /// writes a board/attachment/v1 record.
     #[arg(long, conflicts_with = "batch")]
     pub(crate) file: bool,
-    /// How long to wait for the board's lock, with a unit: 500ms, 30s, 2m or 1h.
+    /// How long to wait for the board's lock, such as 500ms, 30s, 1h 30m or 0.
     #[arg(long, value_name = "DURATION", value_parser = crumbkit::parse_duration, default_value = "5s")]
     pub(crate) wait: Duration,
     #[command(flatten)]

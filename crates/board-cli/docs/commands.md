@@ -180,7 +180,7 @@ Write the record on stdin, or a file, at a path
   A path ending .md needs no --file.
 
   With a `store` setting, --file uploads bytes over 1 MiB or not UTF-8 under their digest and writes a board/attachment/v1 record.
-- `--wait <DURATION>`: How long to wait for the board's lock, with a unit: 500ms, 30s, 2m or 1h. Default: `5s`.
+- `--wait <DURATION>`: How long to wait for the board's lock, such as 500ms, 30s, 1h 30m or 0. Default: `5s`.
 - `--strict`: Drop no field, and refuse what a check would otherwise write with a warning.
 
   Without it, a field the record's schema does not name is dropped with a warning, and a record that fails its schema or has none is written with a warning and a task. Valid JSON with no `$type` is written with a warning and no task.
@@ -206,7 +206,7 @@ Remove the file at a path
 - `-m`, `--message <TEXT>`: The commit message.
 
   The removal's commit takes this message as written. Without it, the message is `board rm <PATH>`, or `board rm -r <PATH>` with -r.
-- `--wait <DURATION>`: How long to wait for the board's lock, with a unit: 500ms, 30s, 2m or 1h. Default: `5s`.
+- `--wait <DURATION>`: How long to wait for the board's lock, such as 500ms, 30s, 1h 30m or 0. Default: `5s`.
 
 Effects: destructive, not idempotent, closed-world.
 

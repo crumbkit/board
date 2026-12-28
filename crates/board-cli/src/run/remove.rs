@@ -37,7 +37,7 @@ pub(crate) struct Removal {
     /// `board rm <PATH>`, or `board rm -r <PATH>` with -r.
     #[arg(short = 'm', long, value_name = "TEXT", value_parser = message)]
     message: Option<String>,
-    /// How long to wait for the board's lock, with a unit: 500ms, 30s, 2m or 1h.
+    /// How long to wait for the board's lock, such as 500ms, 30s, 1h 30m or 0.
     #[arg(long, value_name = "DURATION", value_parser = crumbkit::parse_duration, default_value = "5s")]
     wait: Duration,
 }

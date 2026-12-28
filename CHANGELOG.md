@@ -1,78 +1,54 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-28)
 
-- `plans ask --needed_by <UTC time>` records when the answer stops helping,
-  in a `plans/needed-by/v1` record beside the question. `plans open` lists
-  such a question first, nearest time first, as critical, with `needed_by`
-  and `passed`, so the waiting line counts it as blocking work. Board 0.5.0
-  lists the question without its time and warns about the new record.
-- The text of `board plugin list` gives the number of commands each plugin
-  offers, such as `offers 15 commands`. `--long` and `--json` still name them.
-- Board's own lists, such as `ls`, `check`, `query` and `plugin find`, print
-  20 rows of text by default, and `--all` prints every row.
-- The `board-handoff` mod 0.1.11 names the account's email and plan, as
-  `claude auth status` prints them, beside each seven-day usage figure it
-  reports, and asks no handoff when the account changes during the check.
-- The `board-runs` mod 0.1.8 writes no decision for a `gh pr create` marked
-  `BOARD_THROWAWAY=1`. In a board that enables plans, it denies a
-  `BOARD_WHY` that starts with "throwaway" without that marker.
-- The `board-handoff` mod 0.1.12 and the `board-artifacts` mod 0.1.3 treat an
-  empty `CLAUDE_CONFIG_DIR` as unset, as the runs mod does.
-- A `board/config/v3` may hold `leave_out`, a list of codes and the paths
-  where `board check` leaves those degraded entries out. The summary counts
-  them, every `check --json` summary now has `left_out`, and `--left-out`
-  names them. An entry still fails when its links, or the references of a
-  record that passes its schema check, fail on another code too. A record
-  that fails its schema check counts as failing on one code, that of the
-  check's first fault, and Board does not follow its references, so another
-  fault in that check or a failing reference does not keep it listed.
-  Older releases refuse a v3 configuration, so adopt it once everyone who
-  shares the board has this release. Each board's index is rebuilt once.
-- More failures carry the values their messages print in `fields`:
-  `ref::dangling` gives the link's `target`; `uri::invalid`,
-  `uri::not_found` and `uri::read_only` give the `uri`;
-  `plugin::alias_conflict` gives the `alias`; and `config::not_found` from
-  `--personal` gives the path of the known boards file as `file`.
-- The hints of `uri::not_found`, `uri::read_only`, `uri::ambiguous`,
-  `put::not_a_file` and `config::not_found` outside a repository no longer
-  spell out a `board` command.
-- `board self runs list -h` shows `--since 1d --all`, `self runs export -h`
-  shows `--after`, and `self figures list -h` no longer shows `--json`.
-- `--wait` also takes forms such as `1h 30m`, `2 minutes`, `1.5s` and `0`.
+Changes that can break an existing use:
+
+- `journeys run` gives each `{name}` value to bash as one word and never
+  splits it. A command that opens a heredoc and holds a `{name}` is blocked;
+  give the value with `printf`.
+- `plans ask` refuses `--blocked_work` without `--blocks`. Name the waiting
+  change or task with `--blocks`.
+- Board's own lists, such as `ls`, `check` and `query`, print 20 rows of
+  text by default. `--all` prints every row, and their JSON is unchanged.
 - `board check` fails on a Markdown file in which a line outside a fenced
-  code block opens with a git conflict marker, and names the line. `board get
-  --json` gives such a file the code `board::markdown::merge_conflict`.
-- The example pre-push hook checks a push of more than 16 MiB in parts,
-  and needs its new helper `pre-push-check` installed beside it.
-- The example pre-push hook and gh wrapper write the text they check with
-  a new perl program, `boundary-json`, installed beside each, which reads the
-  text as bytes and replaces each byte sequence that is not valid UTF-8, and
-  each noncharacter such as U+FFFF, with U+FFFD.
-- The review skill stores briefs and reports with `board put --strict`, so a
-  report that breaks its schema is refused with the values it allows.
-- docs/guide/check-in-ci.md gives a GitHub Actions workflow that runs
-  `board check /decisions` on each pull request, so a pull request that
-  deletes a file a decision names fails and its log names both. The
-  workflow installs pinned, checksummed releases of Board and gitleaks.
-- `plans ask` refuses a question that gives `--blocked_work` without
-  `--blocks`, and says to name the waiting change or task.
-- The evals skill pilots every case and checks each fixture before an agent
-  eval's full arms.
-- `journeys run` gives each `{name}` value to bash as one word of data,
-  wherever the name stands in a command. A command that opens a heredoc and
-  holds a `{name}` is blocked; give the value with `printf`.
+  code block opens with a git conflict marker.
+
+Other changes:
+
+- Upgrading: computers that share a board need not upgrade together, and
+  each board's index is rebuilt once. Adopt `board/config/v3` only once
+  everyone who shares the board has 0.6.0, because older releases refuse it.
+- A `board/config/v3` may hold `leave_out`, a list of codes and paths whose
+  degraded entries `board check` leaves out. `--left-out` names those
+  entries.
+- `plans ask --needed_by <UTC time>` records when an answer stops helping,
+  in a `plans/needed-by/v1` record beside the question. `plans open` and
+  `plans waiting` list such questions first, nearest time first.
+- A new `ask` plugin ships the `/ask` skill, which puts the owner's open
+  questions to them and records the answers. It needs the plans and workflow
+  plugins and `jq`.
+- `board plugin list` gives the number of commands each plugin offers.
+- More failures carry the values their messages print in `fields`, and five
+  hints no longer spell out a `board` command.
+- `--wait` also takes forms such as `1h 30m`, `2 minutes` and `0`.
+- `board self runs list -h` and `self runs export -h` give examples of
+  `--since` and `--after`.
+- The example pre-push hook checks a push of more than 16 MiB in parts, and
+  needs `pre-push-check` and `boundary-json` beside it. The example gh
+  wrapper needs `boundary-json` beside it.
+- The `board-handoff` mod 0.1.12 names the account's email and plan beside
+  each seven-day usage figure.
+- The `board-runs` mod 0.1.8 writes no decision for a `gh pr create` marked
+  `BOARD_THROWAWAY=1`.
+- The `board-handoff` and `board-artifacts` mods treat an empty
+  `CLAUDE_CONFIG_DIR` as unset.
+- The review skill stores briefs and reports with `board put --strict`, and
+  the evals skill pilots every case before an eval's full arms.
 - The evals skill limits a harness to 600 lines of non-test code and has it
   use the board's shared stand-ins.
-- A new plugin, `ask`, ships the `ask` skill. On `/ask` it gives the owner a
-  short status update, asks the questions that have a `needed_by` time
-  first, puts the questions that block nothing and carry a recommendation to
-  them as one batch, asks the rest in blocks of up to four, records the
-  answers and syncs each board before and after asking. `/ask yours` asks
-  only the current session's questions. It needs the plans and workflow
-  plugins and `jq`, and adds no command. A skills directory that already
-  holds an unmarked `ask` folder makes `board skills install` refuse until
-  that folder is renamed or `--force` moves it to `<dir>/.board-backups/`.
+- docs/guide/check-in-ci.md gives a GitHub Actions workflow that runs `board
+  check /decisions` on each pull request.
 
 ## 0.5.0 (2026-12-26)
 
