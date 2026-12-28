@@ -258,7 +258,7 @@ document-name: board plugin list
   Declares: The command prints board/plugin-list-report/v2, where its path gives the name plugin-list.
 
 text-line: board plugin list
-  Declares: The text prints each row as the line <STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>] in place of a table row.
+  Declares: The text prints each row as the line <STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <COUNT> command(s)] in place of a table row.
 
 document-name: board plugin find
   Declares: The command prints board/plugin-find-report/v2, where its path gives the name plugin-find.

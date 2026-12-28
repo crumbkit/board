@@ -20,7 +20,7 @@ pub(crate) mod plain;
 
 /// `plugin list`: as text, a line per plugin with its status, version,
 /// whether the board enables it, any schema it lacks or holds differently,
-/// and the names of its capabilities. Broken or missing plugins come first
+/// and how many commands it offers. Broken or missing plugins come first
 /// and report a problem, so the run exits 1.
 pub(crate) fn plugin_list(printer: Printer, report: &PluginListReport, page: &Page) -> Output {
     let mut plugins: Vec<&PluginEntry> = report.plugins.iter().collect();
@@ -104,10 +104,10 @@ impl Listed {
                 .map_or_else(String::new, |v| format!(" {v}")),
             enabled(plugin.enabled),
             problems(plugin),
-            if offers.is_empty() {
-                String::new()
-            } else {
-                format!(" offers {}", offers.join(", "))
+            match offers.len() {
+                0 => String::new(),
+                1 => " offers 1 command".to_owned(),
+                count => format!(" offers {count} commands"),
             },
         );
         Self {
@@ -156,7 +156,7 @@ impl Row for Listed {
     const LONG_COLUMNS: &'static [&'static str] = &["description", "message", "schemas"];
     const WHOLE: bool = true;
     const LINE: Option<Line<Self>> = Some(Line::new(
-        "<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>]",
+        "<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <COUNT> command(s)]",
         |row: &Self| Some(row.line.clone()),
     ));
     /// A row with a `code` reports a problem. `code` is not a column, because
