@@ -1,31 +1,32 @@
 {
-  "$defs": {
-    "Said": {
-      "description": "A value Board builds as JSON, which prints as `text`: a command's\nanswer as prose, or a listing's summary."
-    }
-  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "board/sync-report/v3",
   "description": "What a sync fetched, merged and pushed, and where HEAD moved.",
+  "type": "object",
   "properties": {
     "data": {
       "$ref": "#/$defs/Said"
     },
     "dry_run": {
-      "const": true,
-      "description": "Present, and true, when the run was a dry run that changed nothing."
+      "description": "Present, and true, when the run was a dry run that changed nothing.",
+      "const": true
     },
     "failures": {
       "description": "The failures that the answer leaves out. It is empty when nothing failed.",
+      "type": "array",
       "items": {
         "description": "A failure of some of the ids: the fields of the failure document without schema.",
+        "type": "object",
         "properties": {
           "alternatives": {
             "description": "Other repairs the caller can try, in order of preference, each in the shape of recovery. It is present only when the failure offers at least one.",
+            "type": "array",
             "items": {
               "description": "A repair the caller can try instead, tagged by kind.",
               "oneOf": [
                 {
                   "description": "Run this command. With `all`, run it once with every value of the failure's field that `all` names in place of the argument's placeholder, such as `<ID>...`.",
+                  "type": "object",
                   "properties": {
                     "all": {
                       "type": "string"
@@ -40,11 +41,11 @@
                   "required": [
                     "kind",
                     "call"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 {
                   "description": "A person must run this command in a terminal, so a program should hand the step to a person.",
+                  "type": "object",
                   "properties": {
                     "call": {
                       "type": "string"
@@ -56,17 +57,17 @@
                   "required": [
                     "kind",
                     "call"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 {
                   "description": "Run this command of another program. `run` is the quoted command line that the text output prints.",
+                  "type": "object",
                   "properties": {
                     "args": {
+                      "type": "array",
                       "items": {
                         "type": "string"
-                      },
-                      "type": "array"
+                      }
                     },
                     "kind": {
                       "const": "program"
@@ -83,11 +84,11 @@
                     "program",
                     "args",
                     "run"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 {
                   "description": "Run the same command again later.",
+                  "type": "object",
                   "properties": {
                     "kind": {
                       "const": "retry"
@@ -95,11 +96,11 @@
                   },
                   "required": [
                     "kind"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 {
                   "description": "Make this repair, then take the step `then`.",
+                  "type": "object",
                   "properties": {
                     "kind": {
                       "const": "after"
@@ -112,6 +113,7 @@
                       "oneOf": [
                         {
                           "description": "Run this command. With `all`, run it once with every value of the failure's field that `all` names in place of the argument's placeholder, such as `<ID>...`.",
+                          "type": "object",
                           "properties": {
                             "all": {
                               "type": "string"
@@ -126,11 +128,11 @@
                           "required": [
                             "kind",
                             "call"
-                          ],
-                          "type": "object"
+                          ]
                         },
                         {
                           "description": "A person must run this command in a terminal, so a program should hand the step to a person.",
+                          "type": "object",
                           "properties": {
                             "call": {
                               "type": "string"
@@ -142,11 +144,11 @@
                           "required": [
                             "kind",
                             "call"
-                          ],
-                          "type": "object"
+                          ]
                         },
                         {
                           "description": "Run the same command again later.",
+                          "type": "object",
                           "properties": {
                             "kind": {
                               "const": "retry"
@@ -154,8 +156,7 @@
                           },
                           "required": [
                             "kind"
-                          ],
-                          "type": "object"
+                          ]
                         }
                       ]
                     }
@@ -164,11 +165,11 @@
                     "kind",
                     "repair",
                     "then"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 {
                   "description": "Follow this advice.",
+                  "type": "object",
                   "properties": {
                     "kind": {
                       "const": "hint"
@@ -180,11 +181,11 @@
                   "required": [
                     "kind",
                     "text"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 {
                   "description": "There is no next step, for this reason.",
+                  "type": "object",
                   "properties": {
                     "kind": {
                       "const": "none"
@@ -196,12 +197,10 @@
                   "required": [
                     "kind",
                     "reason"
-                  ],
-                  "type": "object"
+                  ]
                 }
               ]
-            },
-            "type": "array"
+            }
           },
           "cause": {
             "description": "The errors that led to the failure, joined with \": \". It is present only when the failure has a cause.",
@@ -209,25 +208,20 @@
           },
           "causes": {
             "description": "The reasons the failure lists side by side, in order, one sentence each. It is present only when the failure lists at least one.",
+            "type": "array",
             "items": {
               "type": "string"
-            },
-            "type": "array"
+            }
           },
           "code": {
             "description": "The failure's stable code, such as shelf::books::not_found. It is one or more printable ASCII characters without spaces, from ! to ~.",
-            "pattern": "^[!-~]+$",
-            "type": "string"
+            "type": "string",
+            "pattern": "^[!-~]+$"
           },
           "fields": {
+            "description": "The values at fault, in the order the failure gives them, each under a name of one or more lowercase ASCII letters, digits and underscores. A value is a string, an integer, a boolean, null, or an array or object of such values, and an object holds each key once. It is present only when the failure names at least one.",
+            "type": "object",
             "additionalProperties": {
-              "$anchor": "field_value",
-              "additionalProperties": {
-                "$ref": "#field_value"
-              },
-              "items": {
-                "$ref": "#field_value"
-              },
               "type": [
                 "string",
                 "integer",
@@ -235,18 +229,23 @@
                 "null",
                 "array",
                 "object"
-              ]
+              ],
+              "$anchor": "field_value",
+              "additionalProperties": {
+                "$ref": "#field_value"
+              },
+              "items": {
+                "$ref": "#field_value"
+              }
             },
-            "description": "The values at fault, in the order the failure gives them, each under a name of one or more lowercase ASCII letters, digits and underscores. A value is a string, an integer, a boolean, null, or an array or object of such values, and an object holds each key once. It is present only when the failure names at least one.",
             "propertyNames": {
               "pattern": "^[a-z0-9_]+$"
-            },
-            "type": "object"
+            }
           },
           "index": {
             "description": "The position of key among the keys that the caller gave, counted from 0, so two failures of the same key differ. It is present only with key.",
-            "minimum": 0,
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           },
           "key": {
             "description": "The key that the caller gave for the answer that failed, when the failure is one answer of a batch.",
@@ -254,20 +253,23 @@
           },
           "labels": {
             "description": "The places in a source, such as a file, that the failure points at, in the order the failure gives them. It is present only when the failure has at least one label.",
+            "type": "array",
             "items": {
+              "type": "object",
               "properties": {
                 "column": {
                   "description": "The 1-based column of the start of the span, counted in characters of its line. It is present only when the span could be read.",
-                  "minimum": 1,
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "excerpt": {
                   "description": "The lines of the source that the span covers, with one line before and one after where the source has them. It is present only when the span could be read.",
+                  "type": "object",
                   "properties": {
                     "line": {
                       "description": "The 1-based number of the first line of the excerpt.",
-                      "minimum": 1,
-                      "type": "integer"
+                      "type": "integer",
+                      "minimum": 1
                     },
                     "text": {
                       "description": "The lines, joined by the line breaks of the source, without a line break at the end.",
@@ -277,18 +279,17 @@
                   "required": [
                     "line",
                     "text"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "length": {
                   "description": "The length of the span in bytes.",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 0
                 },
                 "line": {
                   "description": "The 1-based line that holds the start of the span. It is present only when the span could be read.",
-                  "minimum": 1,
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "name": {
                   "description": "The name of the source, such as a file name. It is present only when the span could be read and the source has a name.",
@@ -296,8 +297,8 @@
                 },
                 "offset": {
                   "description": "The byte offset of the start of the span from the start of the source.",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 0
                 },
                 "text": {
                   "description": "What the label says about the span. It is present only when the label has text.",
@@ -307,10 +308,8 @@
               "required": [
                 "offset",
                 "length"
-              ],
-              "type": "object"
-            },
-            "type": "array"
+              ]
+            }
           },
           "message": {
             "description": "What went wrong.",
@@ -321,6 +320,7 @@
             "oneOf": [
               {
                 "description": "Run this command. With `all`, run it once with every value of the failure's field that `all` names in place of the argument's placeholder, such as `<ID>...`.",
+                "type": "object",
                 "properties": {
                   "all": {
                     "type": "string"
@@ -335,11 +335,11 @@
                 "required": [
                   "kind",
                   "call"
-                ],
-                "type": "object"
+                ]
               },
               {
                 "description": "A person must run this command in a terminal, so a program should hand the step to a person.",
+                "type": "object",
                 "properties": {
                   "call": {
                     "type": "string"
@@ -351,17 +351,17 @@
                 "required": [
                   "kind",
                   "call"
-                ],
-                "type": "object"
+                ]
               },
               {
                 "description": "Run this command of another program. `run` is the quoted command line that the text output prints.",
+                "type": "object",
                 "properties": {
                   "args": {
+                    "type": "array",
                     "items": {
                       "type": "string"
-                    },
-                    "type": "array"
+                    }
                   },
                   "kind": {
                     "const": "program"
@@ -378,11 +378,11 @@
                   "program",
                   "args",
                   "run"
-                ],
-                "type": "object"
+                ]
               },
               {
                 "description": "Run the same command again later.",
+                "type": "object",
                 "properties": {
                   "kind": {
                     "const": "retry"
@@ -390,11 +390,11 @@
                 },
                 "required": [
                   "kind"
-                ],
-                "type": "object"
+                ]
               },
               {
                 "description": "Make this repair, then take the step `then`.",
+                "type": "object",
                 "properties": {
                   "kind": {
                     "const": "after"
@@ -407,6 +407,7 @@
                     "oneOf": [
                       {
                         "description": "Run this command. With `all`, run it once with every value of the failure's field that `all` names in place of the argument's placeholder, such as `<ID>...`.",
+                        "type": "object",
                         "properties": {
                           "all": {
                             "type": "string"
@@ -421,11 +422,11 @@
                         "required": [
                           "kind",
                           "call"
-                        ],
-                        "type": "object"
+                        ]
                       },
                       {
                         "description": "A person must run this command in a terminal, so a program should hand the step to a person.",
+                        "type": "object",
                         "properties": {
                           "call": {
                             "type": "string"
@@ -437,11 +438,11 @@
                         "required": [
                           "kind",
                           "call"
-                        ],
-                        "type": "object"
+                        ]
                       },
                       {
                         "description": "Run the same command again later.",
+                        "type": "object",
                         "properties": {
                           "kind": {
                             "const": "retry"
@@ -449,8 +450,7 @@
                         },
                         "required": [
                           "kind"
-                        ],
-                        "type": "object"
+                        ]
                       }
                     ]
                   }
@@ -459,11 +459,11 @@
                   "kind",
                   "repair",
                   "then"
-                ],
-                "type": "object"
+                ]
               },
               {
                 "description": "Follow this advice.",
+                "type": "object",
                 "properties": {
                   "kind": {
                     "const": "hint"
@@ -475,11 +475,11 @@
                 "required": [
                   "kind",
                   "text"
-                ],
-                "type": "object"
+                ]
               },
               {
                 "description": "There is no next step, for this reason.",
+                "type": "object",
                 "properties": {
                   "kind": {
                     "const": "none"
@@ -491,15 +491,15 @@
                 "required": [
                   "kind",
                   "reason"
-                ],
-                "type": "object"
+                ]
               }
             ]
           },
           "related": {
             "description": "The diagnostics that the failure's diagnostic relates to it, in the order it gives them. It is present only when there is at least one.",
+            "type": "array",
             "items": {
-              "$anchor": "related",
+              "type": "object",
               "properties": {
                 "cause": {
                   "description": "The errors below the related diagnostic, joined with \": \". It is present only when there is one.",
@@ -515,20 +515,23 @@
                 },
                 "labels": {
                   "description": "The places in a source, such as a file, that the failure points at, in the order the failure gives them. It is present only when the failure has at least one label.",
+                  "type": "array",
                   "items": {
+                    "type": "object",
                     "properties": {
                       "column": {
                         "description": "The 1-based column of the start of the span, counted in characters of its line. It is present only when the span could be read.",
-                        "minimum": 1,
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 1
                       },
                       "excerpt": {
                         "description": "The lines of the source that the span covers, with one line before and one after where the source has them. It is present only when the span could be read.",
+                        "type": "object",
                         "properties": {
                           "line": {
                             "description": "The 1-based number of the first line of the excerpt.",
-                            "minimum": 1,
-                            "type": "integer"
+                            "type": "integer",
+                            "minimum": 1
                           },
                           "text": {
                             "description": "The lines, joined by the line breaks of the source, without a line break at the end.",
@@ -538,18 +541,17 @@
                         "required": [
                           "line",
                           "text"
-                        ],
-                        "type": "object"
+                        ]
                       },
                       "length": {
                         "description": "The length of the span in bytes.",
-                        "minimum": 0,
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 0
                       },
                       "line": {
                         "description": "The 1-based line that holds the start of the span. It is present only when the span could be read.",
-                        "minimum": 1,
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 1
                       },
                       "name": {
                         "description": "The name of the source, such as a file name. It is present only when the span could be read and the source has a name.",
@@ -557,8 +559,8 @@
                       },
                       "offset": {
                         "description": "The byte offset of the start of the span from the start of the source.",
-                        "minimum": 0,
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 0
                       },
                       "text": {
                         "description": "What the label says about the span. It is present only when the label has text.",
@@ -568,10 +570,8 @@
                     "required": [
                       "offset",
                       "length"
-                    ],
-                    "type": "object"
-                  },
-                  "type": "array"
+                    ]
+                  }
                 },
                 "message": {
                   "description": "What the related diagnostic says.",
@@ -579,10 +579,10 @@
                 },
                 "related": {
                   "description": "The diagnostics related to this one, in the same shape, to at most eight levels below the failure.",
+                  "type": "array",
                   "items": {
                     "$ref": "#related"
-                  },
-                  "type": "array"
+                  }
                 },
                 "severity": {
                   "description": "How severe the related diagnostic is. A diagnostic that gives no severity is an error.",
@@ -597,13 +597,12 @@
                   "type": "string"
                 }
               },
+              "$anchor": "related",
               "required": [
                 "message",
                 "severity"
-              ],
-              "type": "object"
-            },
-            "type": "array"
+              ]
+            }
           },
           "sentence": {
             "description": "A fixed sentence that a person reviewed, safe to show to anyone. It is present only when the failure has one.",
@@ -618,14 +617,12 @@
           "code",
           "message",
           "recovery"
-        ],
-        "type": "object"
-      },
-      "type": "array"
+        ]
+      }
     },
     "schema": {
-      "const": "board/sync-report/v3",
-      "description": "The id of this document."
+      "description": "The id of this document.",
+      "const": "board/sync-report/v3"
     }
   },
   "required": [
@@ -633,6 +630,9 @@
     "data",
     "failures"
   ],
-  "title": "board/sync-report/v3",
-  "type": "object"
+  "$defs": {
+    "Said": {
+      "description": "A value Board builds as JSON, which prints as `text`: a command's\nanswer as prose, or a listing's summary."
+    }
+  }
 }

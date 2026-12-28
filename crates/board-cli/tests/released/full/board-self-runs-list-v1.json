@@ -1,7 +1,119 @@
 {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "board/self-runs-list/v1",
+  "description": "Each run in the usage log, grouped by session and in order within each session, and a summary of the runs read.",
+  "type": "object",
+  "properties": {
+    "cut": {
+      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
+      "type": "object",
+      "properties": {
+        "budget": {
+          "description": "The most bytes that the run printed on standard output.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "code": {
+          "description": "The over-budget code.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "budget"
+      ]
+    },
+    "data": {
+      "description": "The rows of the page, up to the limit.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RunRow"
+      }
+    },
+    "dry_run": {
+      "description": "Present, and true, when the run was a dry run that changed nothing.",
+      "const": true
+    },
+    "next": {
+      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "commands": {
+            "description": "The commands that carry out the step, in order.",
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "call": {
+                      "description": "A command line of this tool.",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "call"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "description": "A command line of another program.",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "run"
+                  ]
+                }
+              ]
+            }
+          },
+          "text": {
+            "description": "The sentence or phrase that the text prints for the step.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "commands"
+        ]
+      }
+    },
+    "schema": {
+      "description": "The id of this document.",
+      "const": "board/self-runs-list/v1"
+    },
+    "summary": {
+      "$ref": "#/$defs/UsageSummary"
+    },
+    "total": {
+      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "truncated": {
+      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "data",
+    "truncated",
+    "summary"
+  ],
   "$defs": {
     "CallerRuns": {
       "description": "The runs of one caller.",
+      "type": "object",
       "properties": {
         "caller": {
           "description": "The coding agent's id, such as claude-code, person or unknown.",
@@ -9,19 +121,19 @@
         },
         "runs": {
           "description": "The caller's runs.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         }
       },
       "required": [
         "caller",
         "runs"
-      ],
-      "type": "object"
+      ]
     },
     "CodeRuns": {
       "description": "The runs that tolerated one code.",
+      "type": "object",
       "properties": {
         "code": {
           "description": "The code that the failed runs printed.",
@@ -29,19 +141,19 @@
         },
         "runs": {
           "description": "The runs that tolerated the code. A run counts each code once.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         }
       },
       "required": [
         "code",
         "runs"
-      ],
-      "type": "object"
+      ]
     },
     "RunRow": {
       "description": "One run in the usage log.",
+      "type": "object",
       "properties": {
         "at": {
           "description": "When the run ended, in RFC 3339 to the second in UTC, such as\n`2026-10-11T11:56:40Z`.",
@@ -71,20 +183,20 @@
         },
         "exit": {
           "description": "The run's exit code, or null when the run ended before it exited.",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
         },
         "flags": {
           "description": "The names of the flags that the caller typed, never their values.",
+          "type": "array",
           "items": {
             "type": "string"
-          },
-          "type": "array"
+          }
         },
         "help": {
           "description": "Whether the run printed a help page.",
@@ -92,24 +204,24 @@
         },
         "lock_ms": {
           "description": "The milliseconds that the run spent waiting to take locks, or 0 when\nthe tool reported none.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         },
         "ms": {
           "description": "The run's wall time in milliseconds.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         },
         "out_bytes": {
           "description": "The bytes that the run wrote to standard output, or null when the\nrun did not reach `finish`.",
-          "format": "uint64",
-          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "format": "uint64",
+          "minimum": 0
         },
         "parent": {
           "description": "The span id of the run's caller, as 16 lowercase hex digits, or null\nwhen the run started a new trace.",
@@ -124,15 +236,15 @@
         },
         "session": {
           "description": "The run's session, numbered from 1 in the order of each session's\nfirst run in the listing's window.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         },
         "step": {
           "description": "The run's place in its session, from 1.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         },
         "trace": {
           "description": "The id of the W3C trace that the run belongs to, as 32 lowercase hex\ndigits.",
@@ -161,30 +273,30 @@
         "trace",
         "run",
         "parent"
-      ],
-      "type": "object"
+      ]
     },
     "UsageSummary": {
       "description": "The summary of the runs that `self usage` read. The text output prints\nit as one line above the table, such as `1,284 runs in 23 sessions since\n30 Sep: claude-code 1,201, person 83.`",
+      "type": "object",
       "properties": {
         "callers": {
           "description": "The runs of each caller, the most first.",
+          "type": "array",
           "items": {
             "$ref": "#/$defs/CallerRuns"
-          },
-          "type": "array"
+          }
         },
         "runs": {
           "description": "The runs that the report read.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         },
         "sessions": {
           "description": "The sessions that the runs came from.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         },
         "since": {
           "description": "The day in UTC on which the report starts, such as 2026-09-30.",
@@ -192,16 +304,16 @@
         },
         "skipped": {
           "description": "The records that the report left out, because they named a command,\nflag, code, caller, program or trace id that the tool does not write.",
+          "type": "integer",
           "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "minimum": 0
         },
         "tolerated": {
           "description": "The codes of the failures that runs reported and carried on past,\nwith the runs that tolerated each, the most first, at most 10.",
+          "type": "array",
           "items": {
             "$ref": "#/$defs/CodeRuns"
-          },
-          "type": "array"
+          }
         }
       },
       "required": [
@@ -211,119 +323,7 @@
         "since",
         "skipped",
         "tolerated"
-      ],
-      "type": "object"
+      ]
     }
-  },
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Each run in the usage log, grouped by session and in order within each session, and a summary of the runs read.",
-  "properties": {
-    "cut": {
-      "additionalProperties": false,
-      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
-      "properties": {
-        "budget": {
-          "description": "The most bytes that the run printed on standard output.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "code": {
-          "description": "The over-budget code.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "budget"
-      ],
-      "type": "object"
-    },
-    "data": {
-      "description": "The rows of the page, up to the limit.",
-      "items": {
-        "$ref": "#/$defs/RunRow"
-      },
-      "type": "array"
-    },
-    "dry_run": {
-      "const": true,
-      "description": "Present, and true, when the run was a dry run that changed nothing."
-    },
-    "next": {
-      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "commands": {
-            "description": "The commands that carry out the step, in order.",
-            "items": {
-              "oneOf": [
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "call": {
-                      "description": "A command line of this tool.",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "call"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "run": {
-                      "description": "A command line of another program.",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "run"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "type": "array"
-          },
-          "text": {
-            "description": "The sentence or phrase that the text prints for the step.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "text",
-          "commands"
-        ],
-        "type": "object"
-      },
-      "type": "array"
-    },
-    "schema": {
-      "const": "board/self-runs-list/v1",
-      "description": "The id of this document."
-    },
-    "summary": {
-      "$ref": "#/$defs/UsageSummary"
-    },
-    "total": {
-      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
-      "minimum": 0,
-      "type": "integer"
-    },
-    "truncated": {
-      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "schema",
-    "data",
-    "truncated",
-    "summary"
-  ],
-  "title": "board/self-runs-list/v1",
-  "type": "object"
+  }
 }
