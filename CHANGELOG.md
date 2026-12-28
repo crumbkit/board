@@ -50,6 +50,8 @@
   workflow installs pinned, checksummed releases of Board and gitleaks.
 - `plans ask` refuses a question that gives `--blocked_work` without
   `--blocks`, and says to name the waiting change or task.
+- The evals skill pilots every case and checks each fixture before an agent
+  eval's full arms.
 
 ## 0.5.0 (2026-12-26)
 

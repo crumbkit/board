@@ -125,6 +125,18 @@ verdict.
    `board ls /suites` lists the suites; reuse one that already tests this.
    List the suite in the eval's `suites`. `runs.md` beside this file
    gives a whole suite record and a whole run record, with each field.
+   When a case's trials start agent sessions or cost money, pilot the suite
+   first: before an arm starts, run one trial of each of its cases, scored as
+   usual. Pilot an arm that is built later just before it starts.
+   Then give a reader with no other context, such as a fresh subagent, each
+   case's text and its fixture files, and ask whether the fixture shows what
+   the case claims. Start the full arm only when no pilot trial stopped at a
+   permission prompt or a fault of the harness, and the reader confirmed
+   every fixture. A pilot trial that ran to its end and failed its checks is
+   no reason to change the case. Fix a failed case and pilot it again; after
+   two failed pilots of one case, stop and tell the owner. Save pilot
+   evidence under `evals/<name>/evidence/pilot/`, write no run record for
+   it, never count it, and name that folder in the first run's `setup`.
 4. Write one `runs/run/v1` per run at `/suites/<suite>/runs/<id>`, where the
    id is a UTC timestamp and a short random suffix, such as
    `20261018T101500Z-a3f9`. Give `by`, `started`, `scope` (`full` when every
