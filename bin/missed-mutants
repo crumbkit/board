@@ -14,26 +14,23 @@
 #                 files the lane mutates, which .cargo/mutants.toml's
 #                 examine_globs choose
 #   body.md       the issue's body now
-#   legacy/*      texts of the old "Mutants missed in <file>" issues, a body
-#                 or a comment each, oldest first by name
 #
 # A line of the lists is `<file>:<line>:<column>: <mutant>`. When scope.txt
 # names a file, an earlier entry in a file that neither it nor list.txt names
 # is removed as out of scope, and the rest of this paragraph applies to the
 # other entries; an empty or missing scope.txt removes nothing as out of
 # scope. This run's outcomes sit at positions that list.txt names. An earlier
-# entry, in body.md or a legacy text, is matched to one of list.txt's
-# positions of the same file and mutant: within each text, its entries of one
-# file and mutant are matched in order to the nearest positions, so an entry
-# follows its code when lines move and identical mutants of one file stay
-# apart. An earlier entry is updated when this run missed or timed out its
-# position, removed when this run caught it or found it unviable, removed as
-# gone when list.txt has fewer positions of its file and mutant than the text
-# has entries and it is the one left over, and otherwise kept with its kind,
-# at the position it matched, so the next night matches it from where its code
-# is now. Where two texts match the same position, the later one wins. This
-# run's other misses and time-outs are added. RUN, SHA and BASE name the run,
-# its commit and the commit it mutated the changes since.
+# entry, in body.md, is matched to one of list.txt's positions of the same
+# file and mutant: the entries of one file and mutant are matched in order to
+# the nearest positions, so an entry follows its code when lines move and
+# identical mutants of one file stay apart. An earlier entry is updated when
+# this run missed or timed out its position, removed when this run caught it
+# or found it unviable, removed as gone when list.txt has fewer positions of
+# its file and mutant than body.md has entries and it is the one left over,
+# and otherwise kept with its kind, at the position it matched, so the next
+# night matches it from where its code is now. This run's other misses and
+# time-outs are added. RUN, SHA and BASE name the run, its commit and the
+# commit it mutated the changes since.
 #
 # `body` also writes <dir>/full.md, the whole body, and <dir>/summary.md,
 # which counts the entries and lists each one removed with the reason, and
@@ -63,10 +60,6 @@ body() {
   for name in caught unviable missed timeout scope; do
     if [ -f "$dir/$name.txt" ]; then files+=("$dir/$name.txt"); fi
   done
-  local legacy=()
-  if [ -d "$dir/legacy" ]; then
-    while IFS= read -r text; do legacy+=("$text"); done < <(find "$dir/legacy" -type f | LC_ALL=C sort)
-  fi
   local current=()
   if [ -f "$dir/body.md" ]; then current=("$dir/body.md"); fi
 
@@ -85,7 +78,7 @@ body() {
     # Records an earlier entry; it is matched to a position at the end.
     function earlier(file, line, col, kind, mutant) {
       e++
-      esrc[e] = source; efile[e] = file; eline[e] = line; ecol[e] = col; ekind[e] = kind; emut[e] = mutant
+      efile[e] = file; eline[e] = line; ecol[e] = col; ekind[e] = kind; emut[e] = mutant
     }
     # The text of an entry line `- <kind>: \x60<item>\x60`, or "".
     function entry(line) {
@@ -135,9 +128,8 @@ body() {
       else { removals = removals text "\n"; removed++ }
     }
     FNR == 1 {
-      source++
       name = FILENAME; sub(/.*\//, "", name)
-      role = FILENAME == list ? "list" : FILENAME == body ? "body" : index(FILENAME, dir "/legacy/") == 1 ? "legacy" : FILENAME == dir "/" name ? name : "unknown"
+      role = FILENAME == list ? "list" : FILENAME == body ? "body" : FILENAME == dir "/" name ? name : "unknown"
       heading = ""
     }
     role == "list" {
@@ -170,11 +162,6 @@ body() {
       }
       next
     }
-    role == "legacy" {
-      item = entry($0)
-      if (item != "" && parse(item)) earlier(P["file"], P["line"], P["col"], K, P["mutant"])
-      next
-    }
     role == "body" {
       if ($0 ~ /^### /) { heading = substr($0, 5); gsub(/`/, "", heading); next }
       item = entry($0)
@@ -182,20 +169,20 @@ body() {
       next
     }
     END {
-      # Groups the earlier entries by text, file and mutant, each sorted by
+      # Groups the earlier entries by file and mutant, each sorted by
       # position, and matches each group to list.txt.
       added = updated = kept = removed = scoped = 0
       removals = outside = ""
       for (i = 1; i <= e; i++) {
         if (scope && !(efile[i] in inscope) && !(efile[i] in inlist)) { out[i] = 1; removal("out of scope", i); continue }
-        g = esrc[i] SUBSEP efile[i] SUBSEP emut[i]
+        g = efile[i] SUBSEP emut[i]
         if (!(g in gn)) group[++groups] = g
         n = ++gn[g]
         while (n > 1 && before(eline[i], ecol[i], eline[gi[g, n - 1]], ecol[gi[g, n - 1]])) { gi[g, n] = gi[g, n - 1]; n-- }
         gi[g, n] = i
       }
       for (q = 1; q <= groups; q++) align(group[q])
-      # Texts come in order, oldest first, so a later one wins a position.
+      # Each matched entry takes the position it matched.
       for (i = 1; i <= e; i++) {
         if (!at[i]) continue
         id = efile[i] SUBSEP emut[i]
@@ -203,7 +190,7 @@ body() {
         if (!(key in prior)) order[++keys] = key
         prior[key] = i
       }
-      # An entry left over is gone, unless another text matched the same entry.
+      # An entry left over is gone, unless an identical entry was matched.
       for (i = 1; i <= e; i++) if (at[i]) matched[efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]] = 1
       for (i = 1; i <= e; i++)
         if (!at[i] && !out[i] && !((efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]) in matched)) removal("gone", i)
@@ -232,7 +219,7 @@ body() {
       noun = scoped == 1 ? "entry" : "entries"
       if (scoped) printf "\nOut of scope: %d %s removed, in files the slow lane does not mutate.\n\n%s", scoped, noun, outside > summary
     }
-  ' dir="$dir" list="$dir/list.txt" body="${current[0]:-}" "$dir/list.txt" ${files[@]+"${files[@]}"} ${legacy[@]+"${legacy[@]}"} ${current[@]+"${current[@]}"} \
+  ' dir="$dir" list="$dir/list.txt" body="${current[0]:-}" "$dir/list.txt" ${files[@]+"${files[@]}"} ${current[@]+"${current[@]}"} \
     | LC_ALL=C sort -u -t "$(printf '\t')" -k1,1 -k2,2n -k3,3n -k5,5 \
     | awk -F '\t' -v run="$RUN" -v sha="$SHA" -v base="$BASE" '
       { file[NR] = $1; text[NR] = "- " $4 ": `" $2 ":" $3 ": " $5 "`"; if ($4 == "missed") missed++; else late++ }

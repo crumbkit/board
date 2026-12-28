@@ -468,18 +468,14 @@ jobs:
   # first pass caught everything and the second is skipped. Scheduled runs
   # and hand-runs file.
   #
-  # Anyone may comment on a public issue, so the job reads only issue bodies
-  # and comments that GitHub's Actions bot wrote, and passes their text
+  # Anyone may open or comment on a public issue, so the job reads only the
+  # body of an issue that GitHub's Actions bot wrote, and passes its text
   # through files to awk, so no shell evaluates it. A body over 65,000 bytes
   # fails the job and leaves the issue as it was; the run's missed-mutants
   # artifact then holds the whole list. The concurrency group stops a
   # hand-run and the nightly run editing the body at once. A run whose commit
   # is an ancestor of the commit the body names edits nothing, so re-running
   # an older run cannot bring back entries a later run removed.
-  #
-  # While any old issue titled "Mutants missed in <file>" is open, the job
-  # merges its entries in as earlier entries and, once the body is saved,
-  # closes it with a comment that links to the one issue.
   # The base job moves the nightly base only past a run whose missed-mutants
   # job passed, so a night whose filing failed is mutated again.
   missed-mutants:
@@ -517,7 +513,7 @@ jobs:
           BASE: ${{ needs.base.outputs.base }}
         run: |
           shopt -s nullglob
-          mkdir -p in/legacy
+          mkdir -p in
           # The first pass's misses and time-outs went to the second pass, so
           # only its caught and unviable mutants count.
           cat /dev/null crate/*/caught.txt workspace/*/caught.txt > in/caught.txt
@@ -527,7 +523,6 @@ jobs:
           cargo mutants --list --colors never --exclude 'crates/board-scenario/**' > in/list.txt
           cargo mutants --list-files --colors never --exclude 'crates/board-scenario/**' > in/scope.txt
           gh api --paginate "repos/$GH_REPO/issues?state=open&labels=missed-mutants&per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]" and .pull_request == null) | .number' > issue.txt
-          gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]" and .pull_request == null and (.title | startswith("Mutants missed in "))) | .number' > legacy.txt
           number=$(head -n 1 issue.txt)
           if [ -n "$number" ]; then
             gh api "repos/$GH_REPO/issues/$number" --jq 'select(.user.login == "github-actions[bot]") | .body // ""' > in/body.md
@@ -537,16 +532,6 @@ jobs:
               exit 0
             fi
           fi
-          while IFS= read -r old; do
-            name=$(printf '%08d' "$old")
-            gh api "repos/$GH_REPO/issues/$old" --jq 'select(.user.login == "github-actions[bot]") | .body // ""' > "in/legacy/$name-0000.md"
-            gh api --paginate "repos/$GH_REPO/issues/$old/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body | @json' > comments.jsonl
-            i=0
-            while IFS= read -r comment; do
-              i=$((i + 1))
-              jq -r . <<< "$comment" > "in/legacy/$name-$(printf '%04d' "$i").md"
-            done < comments.jsonl
-          done < legacy.txt
           status=0
           bin/missed-mutants body in > body.md || status=$?
           cat in/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
@@ -555,7 +540,7 @@ jobs:
             exit "$status"
           fi
           if [ -z "$number" ]; then
-            if ! grep -q '^- ' body.md && [ ! -s legacy.txt ]; then
+            if ! grep -q '^- ' body.md; then
               echo "No mutant is listed and no issue is open, so this run opens none." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
@@ -566,9 +551,6 @@ jobs:
             gh issue edit "$number" --body-file body.md < /dev/null
           fi
           echo "The list is in #$number." >> "$GITHUB_STEP_SUMMARY"
-          while IFS= read -r old; do
-            gh issue close "$old" --comment "Its entries are now in #$number, which the slow lane keeps up to date." < /dev/null
-          done < legacy.txt
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
