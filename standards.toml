@@ -25,7 +25,10 @@ key = "toolchain.channel"
 release = "x.y.z"
 
 # crumbkit/standards' repo-standards, whose REPO-1 holds each AGENTS.md to
-# at most 200 words. standards/repo-standards.toml is its index, which
+# at most 200 words and whose REPO-12 fails a pull request or a commit on
+# main that grows a source file past 400 lines. CI's `results` job gives
+# REPO-12 the `file-size` job's result through bin/gate-results.
+# standards/repo-standards.toml is its index, which
 # trew's scripts/write-index writes from crumbkit/standards' commit.
 [[adopt]]
 file = "repo-standards.toml"

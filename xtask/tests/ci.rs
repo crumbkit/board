@@ -527,9 +527,10 @@ fn cases() -> std::io::Result<Vec<String>> {
 }
 
 /// What is wrong with the `results` and `compliance` jobs, which report the
-/// gates named in `cases`. Every other job is a gate, but for `test` and
-/// `git-floor-gate`, which repeat their shards' result, and `standards` and
-/// `file-size`, which run on pull requests alone.
+/// gates named in `cases` and REPO-12. Every other job is a gate, but for
+/// `test` and `git-floor-gate`, which repeat their shards' result,
+/// `standards`, which runs on pull requests alone, and `file-size`, whose
+/// result is REPO-12's and which `results` needs after the gates.
 fn report_problems(workflow: &str, cases: &[String]) -> Vec<String> {
     let jobs = jobs(workflow);
     let job = |id: &str| {
@@ -552,7 +553,7 @@ fn report_problems(workflow: &str, cases: &[String]) -> Vec<String> {
                 GATE,
                 FLOOR_GATE,
                 "standards",
-                "file-size",
+                FILE_SIZE_JOB,
                 "results",
                 "compliance",
             ]
@@ -564,7 +565,7 @@ fn report_problems(workflow: &str, cases: &[String]) -> Vec<String> {
             "standards.toml's suite `gates` lists {cases:?}, and the gate jobs are {gates:?}"
         ));
     }
-    let needs = format!("[{}]", gates.join(", "));
+    let needs = format!("[{}, {FILE_SIZE_JOB}]", gates.join(", "));
     if key(results, "needs") != Some(&needs) {
         problems.push(format!("the `results` job does not need `{needs}`"));
     }
@@ -606,8 +607,18 @@ fn a_renamed_workflow_is_refused_because_its_report_would_be_skipped() {
 fn a_gate_job_that_results_does_not_need_is_refused() {
     let workflow = edited(
         &ci().unwrap(),
+        "needs: [lint, test-shard, git-floor, supply-chain, zizmor, file-size]",
+        "needs: [lint, test-shard, git-floor, supply-chain, file-size]",
+    );
+    assert!(report_refused(&workflow, "does not need"));
+}
+
+#[test]
+fn a_results_job_that_does_not_need_file_size_is_refused() {
+    let workflow = edited(
+        &ci().unwrap(),
+        "needs: [lint, test-shard, git-floor, supply-chain, zizmor, file-size]",
         "needs: [lint, test-shard, git-floor, supply-chain, zizmor]",
-        "needs: [lint, test-shard, git-floor, supply-chain]",
     );
     assert!(report_refused(&workflow, "does not need"));
 }
@@ -658,6 +669,33 @@ fn gate_results_gives_each_job_its_own_result() {
              "message": "the c job was skipped, so this run did not judge it"},
             {"id": "gates/d", "result": "not_run", "code": "board::gates::cancelled",
              "message": "the d job was cancelled, so this run did not judge it"},
+        ]})
+    );
+}
+
+#[test]
+fn gate_results_gives_the_file_size_job_s_result_to_repo_12() {
+    let output =
+        gate_results(r#"{"lint": {"result": "success"}, "file-size": {"result": "failure"}}"#)
+            .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let written: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({"schema": "trew/results/v1", "rules": [
+            {"id": "gates/lint", "result": "pass"},
+            {"id": "repo-standards/REPO-12", "result": "fail",
+             "output": "the file-size job failed; its log in this workflow run says why"},
+        ]})
+    );
+    let skipped = gate_results(r#"{"file-size": {"result": "skipped"}}"#).unwrap();
+    assert!(skipped.status.success(), "{skipped:?}");
+    let written: serde_json::Value = serde_json::from_slice(&skipped.stdout).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({"schema": "trew/results/v1", "rules": [
+            {"id": "repo-standards/REPO-12", "result": "not_run", "code": "board::gates::skipped",
+             "message": "the file-size job was skipped, so this run did not judge it"},
         ]})
     );
 }
@@ -739,6 +777,21 @@ fn a_standards_job_without_the_gate_is_refused_and_ci_yml_with_it_is_admitted() 
 /// workflow, which ends with the commit it runs.
 const FILE_SIZE: &str = "crumbkit/standards/.github/workflows/file-size.yml@";
 
+/// The job that runs file-size.yml. Its result on main is REPO-12's result
+/// in trew's report, which bin/gate-results writes; it is no case of the
+/// suite `gates`.
+const FILE_SIZE_JOB: &str = "file-size";
+
+/// The `if:` of the `file-size` job: each pull request, and each run of
+/// this workflow on main. `name` is the workflow's own `name:`, so a
+/// release run that release.yml starts by hand on main skips the job, as it
+/// skips `results`.
+fn file_size_condition(name: &str) -> String {
+    format!(
+        "github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && github.workflow == '{name}')"
+    )
+}
+
 /// The `commit` of standards/repo-standards.toml, the crumbkit/standards
 /// commit whose bin/file-size the file-size workflow downloads.
 fn index_commit() -> std::io::Result<String> {
@@ -754,16 +807,20 @@ fn index_commit() -> std::io::Result<String> {
 }
 
 /// What is wrong with the `file-size` job, which runs crumbkit/standards'
-/// bin/file-size (REPO-12) on each pull request from `commit`, the commit
-/// the index names.
+/// bin/file-size (REPO-12) on each pull request and each run on main from
+/// `commit`, the commit the index names.
 fn file_size_problems(workflow: &str, commit: &str) -> Vec<String> {
     let jobs = jobs(workflow);
-    let Some((_, job)) = jobs.iter().find(|(name, _)| name == "file-size") else {
+    let Some((_, job)) = jobs.iter().find(|(name, _)| name == FILE_SIZE_JOB) else {
         return vec!["there is no `file-size` job".to_owned()];
     };
+    let Some(name) = workflow_name(workflow) else {
+        return vec!["the workflow has no `name:`".to_owned()];
+    };
     let mut problems = Vec::new();
-    if key(job, "if") != Some("github.event_name == 'pull_request'") {
-        problems.push("the `file-size` job does not run on pull requests alone".to_owned());
+    let condition = file_size_condition(name);
+    if key(job, "if") != Some(&condition) {
+        problems.push(format!("the `file-size` job's `if:` is not `{condition}`"));
     }
     if key(job, "uses") != Some(&format!("{FILE_SIZE}{commit}")) {
         problems.push(format!(
@@ -774,7 +831,7 @@ fn file_size_problems(workflow: &str, commit: &str) -> Vec<String> {
 }
 
 #[test]
-fn ci_yml_runs_the_file_size_job_on_each_pull_request_at_the_commit_the_index_names() {
+fn ci_yml_runs_the_file_size_job_on_pull_requests_and_main_at_the_commit_the_index_names() {
     assert_eq!(
         file_size_problems(&ci().unwrap(), &index_commit().unwrap()),
         Vec::<String>::new()
@@ -799,23 +856,23 @@ fn a_file_size_job_pinned_to_another_commit_is_refused_and_ci_yml_is_admitted() 
 }
 
 #[test]
-fn a_file_size_job_without_the_pull_request_condition_is_refused_and_ci_yml_is_admitted() {
+fn a_file_size_job_that_skips_main_or_runs_in_a_release_is_refused_and_ci_yml_is_admitted() {
     let commit = index_commit().unwrap();
     let written = ci().unwrap();
-    let workflow = written.replacen(
-        "  file-size:\n    if: github.event_name == 'pull_request'\n",
-        "  file-size:\n",
-        1,
-    );
-    assert!(
-        workflow != written,
-        "ci.yml has no `file-size` job with that `if:`"
-    );
-    let problems = file_size_problems(&workflow, &commit);
-    assert!(
-        problems.len() == 1 && problems[0].contains("pull requests alone"),
-        "{problems:?}"
-    );
+    let condition = format!("if: {}", file_size_condition("ci"));
+    for with in [
+        "",
+        "if: github.event_name == 'pull_request'",
+        "if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'",
+    ] {
+        let workflow = edited(&written, &condition, with);
+        assert!(workflow != written, "ci.yml has no `{condition}`");
+        let problems = file_size_problems(&workflow, &commit);
+        assert!(
+            problems.len() == 1 && problems[0].contains("`file-size` job's `if:`"),
+            "{with}: {problems:?}"
+        );
+    }
     assert_eq!(file_size_problems(&written, &commit), Vec::<String>::new());
 }
 
