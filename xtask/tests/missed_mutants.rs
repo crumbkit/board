@@ -408,9 +408,9 @@ fn job_in(workflow: &str) -> Vec<String> {
     found
 }
 
-/// What breaks the lead's conditions on the job: it reads only issues and
-/// comments that GitHub's Actions bot wrote, no shell evaluates their text,
-/// and it holds only `contents: read` and `issues: write`.
+/// What breaks the lead's conditions on the job: it reads only issue text
+/// that GitHub's Actions bot wrote, no shell evaluates that text, and it
+/// holds only `contents: read` and `issues: write`.
 fn job_problems(job: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
     let start = job.iter().position(|line| line.trim() == "permissions:");

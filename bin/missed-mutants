@@ -187,15 +187,14 @@ body() {
         if (!at[i]) continue
         id = efile[i] SUBSEP emut[i]
         key = id SUBSEP lline[id, at[i]] SUBSEP lcol[id, at[i]]
-        if (!(key in prior)) order[++keys] = key
-        prior[key] = i
+        keys++; order[keys] = key; entryat[keys] = i
       }
       # An entry left over is gone, unless an identical entry was matched.
       for (i = 1; i <= e; i++) if (at[i]) matched[efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]] = 1
       for (i = 1; i <= e; i++)
         if (!at[i] && !out[i] && !((efile[i] SUBSEP eline[i] SUBSEP ecol[i] SUBSEP emut[i]) in matched)) removal("gone", i)
       for (k = 1; k <= keys; k++) {
-        key = order[k]; i = prior[key]
+        key = order[k]; i = entryat[k]
         split(key, kp, SUBSEP)
         if (key in found) {
           print efile[i] "\t" kp[3] "\t" kp[4] "\t" found[key] "\t" emut[i]
