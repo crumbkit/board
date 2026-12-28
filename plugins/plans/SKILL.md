@@ -69,9 +69,15 @@ other record it concerns, such as a plan, a task or an answer.
 1. When only the owner can answer and the work cannot go on without the
    answer, ask it with the options the owner may choose:
 
-       board -C <board> plans ask --refs <context> --question '<what the owner is asked>' --option 'a=<option a>' --option 'b=<option b>' --recommendation a --why '<why you recommend it>' --blocked_work '<what waits on it, in words>'
+       board -C <board> plans ask --refs <context> --question '<what the owner is asked>' --option 'a=<option a>' --option 'b=<option b>' --recommendation a --why '<why you recommend it>' --blocks <change or task> --blocked_work '<what waits on it, in words>'
 
-   - When a change or task waits on the answer, add `--blocks <its path>`.
+   - `--blocks` names the change or task that waits on the answer, and
+     `ask` refuses `--blocked_work` without it. When the waiting work has
+     no record, such as a pull request in another repository, file a task
+     for it with `board tasks add` and name that task.
+   - When the question says how a product behaves today, name the file,
+     test or screen that shows it, in the question or in `--note`, and read
+     it first.
    - Add `--role <your role>`, such as `lead` or `orchestrator`, when you
      have one.
    - Claude Code's session is named for you, from `CLAUDE_CODE_SESSION_ID`

@@ -143,6 +143,12 @@ def recalled(used):
     return found
 
 def file(input):
+    if input.get("blocked_work") and not input.get("blocks"):
+        refuse(
+            "plans::ask::no_blocks",
+            "the question says in blocked_work what waits on it but names no blocks, so the waiting line would not count it as blocking",
+            "add --blocks with the path of the change or task that waits; when that work has no record, such as a pull request in another repository, file a task for it with `board tasks add` and name that task",
+        )
     now = board.clock()["now"]
     record = {
         "$type": "plans/question/v3",
