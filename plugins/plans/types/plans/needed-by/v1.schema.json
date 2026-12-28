@@ -1,0 +1,36 @@
+{
+  "additionalProperties": false,
+  "description": "`plans/needed-by/v1`: the time after which the answer to a question no\nlonger helps, such as when a sign-in expires and a backup stops.\n\n`plans.ask --needed_by` writes it beside its question, in the same commit:\n`/questions/<id>` gives `/needed-by/<id>`, and\n`/projects/x/questions/<id>` gives `/projects/x/needed-by/<id>`, so a\nquestion has at most one. `plans.open` lists the open question it names\nfirst, nearest time first, as critical, with `needed_by` and whether the\ntime has `passed`. Once the question is answered or withdrawn, the record\nstays beside it and counts for nothing.",
+  "properties": {
+    "$type": {
+      "const": "plans/needed-by/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "needed_by": {
+      "description": "The time after which the answer no longer helps.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "question": {
+      "description": "The question the time belongs to.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-part-of": true,
+      "x-board-type": [
+        "plans/question/v1",
+        "plans/question/v2",
+        "plans/question/v3"
+      ]
+    }
+  },
+  "required": [
+    "$type",
+    "question",
+    "needed_by"
+  ],
+  "title": "NeededByV1Record",
+  "type": "object",
+  "x-board-goes-with-whole": true
+}

@@ -1,7 +1,7 @@
 {
   "$type": "board/plugin-manifest/v1",
   "name": "plans",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Records a session's decisions, each question for the owner, and the owner's answers. Use it when you choose between options a later session needs to know about, or when work waits on the owner.",
   "metadata": {
     "area": "planning"
@@ -14,12 +14,13 @@
     "plans/answer/v2",
     "plans/question/v3",
     "plans/answer/v3",
-    "plans/asked-elsewhere/v1"
+    "plans/asked-elsewhere/v1",
+    "plans/needed-by/v1"
   ],
   "capabilities": [
     {
       "name": "open",
-      "description": "The questions of a context whose status is open and that no answer names, grouped by project: a project holding a question that blocks active work comes first, and within a project those questions come first, each oldest first.",
+      "description": "The questions of a context whose status is open and that no answer names, grouped by project: a project holding a question that is needed by a time or blocks active work comes first, and within a project those questions come first, the timed ones nearest time first, then each oldest first.",
       "inputSchema": {
         "additionalProperties": false,
         "description": "The context whose open questions to list, whose asker, and how many.",
@@ -100,7 +101,7 @@
                 ]
               },
               "critical": {
-                "description": "True when `blocks` names a change that is not done or dropped, or a task that is open.",
+                "description": "True when the question has `needed_by`, or when `blocks` names a change that is not done or dropped, or a task that is open.",
                 "type": "boolean"
               },
               "mount": {
@@ -166,6 +167,14 @@
                   "type": "string"
                 },
                 "description": "The records the question concerns, its context first, as the question names them from the root of its own board."
+              },
+              "needed_by": {
+                "description": "The time after which the answer no longer helps, from the `plans/needed-by/v1` record beside the question; absent when it has none.",
+                "type": "string"
+              },
+              "passed": {
+                "description": "Whether `needed_by` has passed; absent with `needed_by`. A question whose time has passed stays first until it is answered or withdrawn.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -228,7 +237,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Open questions in digest order: grouped by project, a project holding a critical question first, and within a project the critical questions first, each oldest first.\n\n`total` counts every readable open question of the context and `truncated` says whether the limit left some out. `unreadable` is how many open questions were left out because Board marks them degraded or this plugin cannot read them. `elsewhere` is how many were left out because a `plans/asked-elsewhere/v1` record of this board lists the mount that holds them. With `--by`, `total` and `elsewhere` count only the questions that session asks.",
+        "description": "Open questions in digest order: grouped by project, a project holding a critical question first, and within a project the critical questions first: those with `needed_by` nearest time first, then the rest oldest first.\n\n`total` counts every readable open question of the context and `truncated` says whether the limit left some out. `unreadable` is how many open questions were left out because Board marks them degraded or this plugin cannot read them. `elsewhere` is how many were left out because a `plans/asked-elsewhere/v1` record of this board lists the mount that holds them. With `--by`, `total` and `elsewhere` count only the questions that session asks.",
         "properties": {
           "questions": {
             "items": {
@@ -473,7 +482,7 @@
         "description": "How many questions wait, as `plans.open` counts them. The board-plans mod's band draws `total` and `blocking`.",
         "properties": {
           "blocking": {
-            "description": "How many of them block a change or task that is still going, the ones `plans.open` marks critical.",
+            "description": "How many of them are needed by a time or block a change or task that is still going, the ones `plans.open` marks critical.",
             "minimum": 0,
             "type": "integer"
           },
@@ -634,7 +643,7 @@
     },
     {
       "name": "ask",
-      "description": "File a question for the owner at /questions/<id>, about the records refs names. When answered questions in the same words together concern everything refs names, it gives back their answers and decisions and files nothing. Otherwise an open question that asks the same words and shares a ref or a folder takes the asker into its also_by instead, and into its refs each ref that no other question in the same words, open, answered or withdrawn, concerns. line names the refs it then leaves out and gives the answers about them.",
+      "description": "File a question for the owner at /questions/<id>, about the records refs names. When answered questions in the same words together concern everything refs names, it gives back their answers and decisions and files nothing. Otherwise an open question that asks the same words and shares a ref or a folder takes the asker into its also_by instead, and into its refs each ref that no other question in the same words, open, answered or withdrawn, concerns. line names the refs it then leaves out and gives the answers about them. With needed_by, it writes or makes sooner the plans/needed-by/v1 record beside the filed or merged question, in the same commit.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -687,6 +696,12 @@
             "type": "string",
             "description": "What cannot proceed, in words. ask refuses it unless blocks names the change or task that waits.",
             "x-board-prose": true
+          },
+          "needed_by": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$",
+            "description": "The UTC time after which the answer no longer helps, such as 2027-03-31T23:00:00Z; give it only for a real event at that time. It is written beside the question, which open then lists first; a joining asker's sooner time replaces it."
           },
           "note": {
             "type": "string",
@@ -799,7 +814,8 @@
       "_meta": {
         "writes": [
           "plans/question/v2",
-          "plans/question/v3"
+          "plans/question/v3",
+          "plans/needed-by/v1"
         ]
       }
     },

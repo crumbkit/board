@@ -15,6 +15,7 @@ mod digest;
 mod elsewhere;
 mod linting;
 mod markdown;
+mod needed_by;
 mod racing;
 mod role;
 mod sweeping;
@@ -480,8 +481,8 @@ fn board_lists_plans_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
     let shipped = shipped("plans");
     assert_eq!(
         shipped.len(),
-        8,
-        "question and answer at v1, v2 and v3, decision, and asked-elsewhere"
+        9,
+        "question and answer at v1, v2 and v3, decision, asked-elsewhere and needed-by"
     );
     for (path, text) in shipped {
         assert_eq!(unstamped(&board.read(&path)), text, "{path}");

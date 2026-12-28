@@ -75,6 +75,11 @@ other record it concerns, such as a plan, a task or an answer.
      `ask` refuses `--blocked_work` without it. When the waiting work has
      no record, such as a pull request in another repository, file a task
      for it with `board tasks add` and name that task.
+   - `--needed_by <UTC time>`, such as `--needed_by 2027-03-31T23:00:00Z`,
+     says when the answer stops helping. Give it only for a real event at
+     that time, such as a sign-in that expires and stops a backup, and
+     leave it out otherwise. `plans open` lists a question with a time
+     first, nearest time first, and the waiting line counts it as blocking.
    - When the question says how a product behaves today, name the file,
      test or screen that shows it, in the question or in `--note`, and read
      it first.
@@ -110,7 +115,10 @@ other record it concerns, such as a plan, a task or an answer.
        board -C <board> plans open --context <context>
 
    Leave out `--context` for every question. `board -C <board> plans
-   waiting` gives their count and one line to end a reply with.
+   waiting` gives their count and one line to end a reply with. A question
+   with a time lists `needed_by` and `passed`. Once `passed` is true for a
+   question you asked, withdraw it, or withdraw it and ask again with what
+   is true now.
 
 4. When the owner answers in chat, record the option they chose and their
    words verbatim:
