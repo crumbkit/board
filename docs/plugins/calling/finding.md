@@ -11,8 +11,8 @@ adds `blob` (docs/plugins/starlark.md). In text, `status` reads `ok` or
 `description`, the plugin's description from its manifest, and the problem
 text: `message` for a refused manifest and `schemas` for schema problems. The table leaves out a column that is empty in every shown row. Text prints a line per plugin unless `--long`
 or `--fields` asks for the table. The line gives the number of commands the
-plugin offers, such as `offers 15 commands`, and leaves it out for none; the
-table and JSON name each one. It exits 1 on a broken install
+plugin offers, such as `offers 15 commands`, and gives no count for a plugin
+that offers none. `--long` and JSON name each command. It exits 1 on a broken install
 (`board::plugin::bad_manifest`), an enabled name not installed
 (`not_installed`), or an enabled plugin's schema that the board lacks
 (`schema_missing`) or holds differently (`schema_differs`), naming the file,
