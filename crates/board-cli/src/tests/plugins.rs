@@ -39,7 +39,10 @@ fn plugin_list_prints_each_plugin_with_the_number_of_its_commands() {
     let (board, data) = installed();
     let output = plugin(&board, &data, &["plugin", "list"]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
-    assert_eq!(text(&output.stdout), "ok tasks 0.1.0 enabled offers 1 command\n");
+    assert_eq!(
+        text(&output.stdout),
+        "ok tasks 0.1.0 enabled offers 1 command\n"
+    );
 }
 
 /// A board enabling tasks and a missing plugin, beside a broken plugin.
@@ -136,7 +139,9 @@ fn plugin_list_help_names_its_columns() {
     let help = text(&output.stdout);
     assert!(!help.contains("<ENTRY>"), "{help}");
     assert!(
-        help.contains("<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <COUNT> command(s)]"),
+        help.contains(
+            "<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <COUNT> command(s)]"
+        ),
         "{help}"
     );
     let output = plugin(&board, &data, &["plugin", "list", "--help"]);

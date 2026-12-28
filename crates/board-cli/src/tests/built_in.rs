@@ -166,10 +166,7 @@ fn an_installed_copy_of_a_built_in_plugin_is_listed_with_its_directory_and_one_u
             assert_eq!(line, expected);
         } else {
             assert_eq!((row.get("code"), row.get("shadows")), (None, None));
-            assert_eq!(
-                line,
-                "ok plans 0.3.0 disabled offers 8 commands"
-            );
+            assert_eq!(line, "ok plans 0.3.0 disabled offers 8 commands");
         }
     }
 }
