@@ -66,7 +66,7 @@ def plain_shot(text):
 
 def quoting(text):
     """Where bash reads each `{` of `text`, by index (a key of REFS, else a
-    plain word), and whether `<<` outside quotes and `(( ))` opens a heredoc."""
+    plain word), and whether `<<` outside quotes, comments and `(( ))` opens a heredoc."""
     frames, where, heredoc, skip = [""], {}, False, 0
     for i in range(len(text)):
         c, top, inner = text[i], frames[-1], [f for f in frames if f != "("][-1]
@@ -74,10 +74,12 @@ def quoting(text):
             skip -= 1
         elif c == "{":
             where[i] = inner
-        elif c == top and c in ("'", "\"", "`") or c == ")" and top not in ("'", "\"", ""):
+        elif c == top and c in ("'", "\"", "`") or c == ")" and top not in ("'", "\"", "", "#") or c == "\n" and top == "#":
             frames.pop()
-        elif top == "'":
+        elif top in ("'", "#"):
             continue
+        elif c == "#" and top != "\"" and text[i - 1:i] in ("", " ", "\t", "\n", ";", "&", "|", "("):
+            frames.append("#")
         elif c == "\\":
             skip = 1
         elif c == "(" and (top != "\"" or text[i - 1:i] == "$"):

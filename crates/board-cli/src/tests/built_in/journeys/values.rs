@@ -131,3 +131,28 @@ fn a_command_that_opens_a_heredoc_with_a_value_is_blocked_and_a_here_string_runs
     let summary = journeys.run(&path, &journeys.out("s"), &["--var", "v=a b"]);
     assert_eq!(summary["verdict"], "pass", "{summary}");
 }
+
+#[test]
+fn a_quote_in_a_comment_changes_neither_a_later_value_nor_the_heredoc_check() {
+    let journeys = Journeys::new();
+    let steps = console(
+        "1. Note",
+        "$ # it's a note\n> printf '<%s>' {v} x#y $# # {v}'\n? 0",
+        "",
+    );
+    let path = journeys.journey("c", "reads", &steps);
+    let out = journeys.out("c");
+    let summary = journeys.run(&path, &out, &["--var", "v=a  b *"]);
+    assert_eq!(summary["verdict"], "pass", "{summary}");
+    assert_eq!(stdouts(&out), ["<a  b *><x#y><0>"]);
+    for (name, note) in [("q", "# \""), ("a", "# don't")] {
+        let heredoc = console(
+            "1. Heredoc",
+            &format!("$ {note}\n> cat <<EOF\n> {{v}}\n> EOF"),
+            "",
+        );
+        let path = journeys.journey(name, "reads", &heredoc);
+        let summary = journeys.run(&path, &journeys.out(name), &["--var", "v=a"]);
+        assert_eq!(summary["steps"][0]["verdict"], "blocked", "{summary}");
+    }
+}

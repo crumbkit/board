@@ -104,11 +104,16 @@ inside `(( ))`, and `'"${…}"'` inside single quotes. So a value is always
 one word, and bash takes its `$`, backticks, quotes and backslashes as
 text. steps.json shows each command with its values filled in. Another
 interpreter that reads a value reads it as its own code: a script for
-another shell (`bash -c '… {x} …'`, `eval`, `ssh`), a jq program, and bash
-arithmetic in `$(( ))`, `(( ))` or beside `-eq` in `[[ ]]`. A command that
-opens a heredoc (`<<`, not `<<<`) and holds a `{name}` is blocked, with a
-reason that names the command; give the value with `printf`. Bash drops a
-NUL byte in a value.
+another shell (`bash -c '… {x} …'`, `eval`, `ssh`, `trap`, `PS4`,
+`BASH_ENV`), a jq program, and bash arithmetic, which bash runs in
+`$(( ))`, `(( ))`, `let`, `declare -i`, an array index, a substring offset
+and beside `-eq` in `[[ ]]`. Bash also reads a value given as a variable
+name, as in `read {x}`, `declare {x}=1` or `unset {x}`, and that name may
+hold an array index. A program may take a value that starts with `-` as an
+option, so put `--` before it. A command that opens a heredoc (`<<`, not
+`<<<`, and not in a comment) and holds a `{name}` is blocked, with a reason
+that names the command; give the value with `printf`. Bash drops a NUL byte
+in a value.
 
 ## Pins
 

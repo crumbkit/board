@@ -55,10 +55,13 @@ Values in braces are filled at run time: `{run}` (a short unique id),
 `{board}` (the board's root), `keep:` values and each `--var`.
 Each value reaches bash as one word of data wherever its `{name}` stands,
 so write each word of a command in the command, never several in one value.
-Two forms read a value as code: a script for another shell, so pass
-the value to it as an argument (`bash -c '… "$1"' _ {x}`), and bash
-arithmetic (`$(( ))`, `-eq`), so use only a value made of digits there. Give
-jq a value with `jq --arg x {x} '… $x'`. A command that opens a heredoc
+These forms read a value as code: a script for another shell (`bash -c`,
+`eval`, `ssh`, `trap`), so pass the value to it as an argument
+(`bash -c '… "$1"' _ {x}`), and bash arithmetic (`$(( ))`, `let`, an array
+index, `-eq`) or a variable name (`read {x}`), so use only a value made of
+digits there, or of letters, digits and `_` as a name. Give jq a value with
+`jq --arg x {x} '… $x'`, and put `--` before a value a program could take
+as an option. A command that opens a heredoc
 with a `{name}` in it is blocked; pipe the value from `printf '%s\n' {x}`.
 
 `run` saves each `--var` value and each `keep:` value in steps.json, and
