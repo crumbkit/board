@@ -96,10 +96,12 @@ fn the_batch_sits_before_ask_with_its_title_three_options_a_cap_of_10_and_five_b
 /// test of the batch filter, and one that passes them all.
 fn questions() -> Scenario {
     let board = Scenario::board();
-    board.write(
-        ".board/board.json",
-        Item::File(r#"{"$type": "board/config/v1", "plugins": ["plans"]}"#),
-    );
+    board
+        .write(
+            ".board/board.json",
+            Item::File(r#"{"$type": "board/config/v1", "plugins": ["plans"]}"#),
+        )
+        .identified();
     let options = json!([{"id": "a", "text": "Yes"}, {"id": "b", "text": "No"}]);
     let question = |name: &str, fields: Value| {
         let mut record = json!({

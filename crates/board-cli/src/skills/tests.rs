@@ -567,7 +567,7 @@ fn unknown_commands(text: &str, manifests: &BTreeMap<String, serde_json::Value>)
                 };
                 let flag = flag.split('=').next().unwrap_or(flag).replace('-', "_");
                 let properties = &offered["inputSchema"]["properties"];
-                if properties.get(&flag).is_none() {
+                if flag != "help" && properties.get(&flag).is_none() {
                     unknown.push(format!("{name} --{}", flag.replace('_', "-")));
                 }
                 continue;
@@ -632,6 +632,8 @@ fn a_command_or_flag_no_plugin_offers_is_unknown_and_an_offered_one_is_not() {
     let manifests = manifests();
     let offered = "Run `board call plans.open --context /projects/garden` first.";
     assert_eq!(unknown_commands(offered, &manifests), Vec::<String>::new());
+    let help = "`board call plans.ask --help` lists its inputs.";
+    assert_eq!(unknown_commands(help, &manifests), Vec::<String>::new());
     let flag = "Run `board call plans.open --contexts /projects/garden` first.";
     assert_eq!(
         unknown_commands(flag, &manifests),
