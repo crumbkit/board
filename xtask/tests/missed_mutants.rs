@@ -1,11 +1,10 @@
 //! The slow lane keeps one open issue, "Missed mutants", whose body lists the
 //! mutants the whole workspace's tests did not catch, grouped by file.
 //! `bin/missed-mutants body <dir>` writes that body from the issue's body now,
-//! this run's outcomes, `cargo mutants --list` at the run's commit and the
-//! texts of the old "Mutants missed in <file>" issues. These tests drive it
-//! with fixture files, and check that slow.yml's `missed-mutants` job reads
-//! only what GitHub's Actions bot wrote, never lets a shell evaluate it, and
-//! holds only the permissions it needs.
+//! this run's outcomes and `cargo mutants --list` at the run's commit. These
+//! tests drive it with fixture files, and check that slow.yml's
+//! `missed-mutants` job reads only what GitHub's Actions bot wrote, never lets
+//! a shell evaluate it, and holds only the permissions it needs.
 #![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 #![expect(
     clippy::unwrap_used,
@@ -221,14 +220,10 @@ fn a_list_in_colour_matches_entries_as_the_same_list_without_colour_does() {
         ),
         (
             "body.md",
-            &earlier(&[(A, &["- missed: `7:1: replace keep with ()`"])]),
-        ),
-        (
-            "legacy/00000101-0000.md",
-            &legacy(
-                B,
-                &[&format!("- timed out: `{B}:9:1: replace main with ()`")],
-            ),
+            &earlier(&[
+                (A, &["- missed: `7:1: replace keep with ()`"]),
+                (B, &["- timed out: `9:1: replace main with ()`"]),
+            ]),
         ),
     ]);
     assert_eq!(
@@ -309,55 +304,6 @@ fn two_identical_mutants_in_one_file_stay_two_entries() {
     );
 }
 
-/// An old issue's body in the layout slow.yml wrote until this change.
-fn legacy(file: &str, lines: &[&str]) -> String {
-    format!(
-        "Slow lane run {RUN}, at {BASE}, mutated the changes since {BASE}. The whole workspace's tests did not catch these mutants in `{file}`:\n\n{}\n\nA missed mutant needs a test that fails when the code changes as it says. A timed-out mutant needs a test that finishes, or a note on why the mutant hangs. Close this issue when every mutant listed on it is caught.\n",
-        lines.join("\n")
-    )
-}
-
-#[test]
-fn entries_are_read_from_an_old_issues_body_and_comments_and_the_newest_wins() {
-    let dir = fixture(&[
-        (
-            "list.txt",
-            &format!(
-                "{A}:30:5: replace > with >= in prune\n{A}:40:1: replace keep with ()\n{B}:9:1: replace main with ()\n"
-            ),
-        ),
-        (
-            "legacy/00000101-0000.md",
-            &legacy(
-                A,
-                &[
-                    &format!("- missed: `{A}:3:5: replace > with >= in prune`"),
-                    &format!("- timed out: `{A}:7:1: replace keep with ()`"),
-                ],
-            ),
-        ),
-        (
-            "legacy/00000101-0001.md",
-            &legacy(
-                A,
-                &[&format!("- missed: `{A}:30:5: replace > with >= in prune`")],
-            ),
-        ),
-        (
-            "legacy/00000102-0000.md",
-            &legacy(B, &[&format!("- missed: `{B}:9:1: replace main with ()`")]),
-        ),
-    ]);
-    assert_eq!(
-        entries(&body(&dir)),
-        [
-            format!("{A} - missed: `30:5: replace > with >= in prune`"),
-            format!("{A} - timed out: `40:1: replace keep with ()`"),
-            format!("{B} - missed: `9:1: replace main with ()`"),
-        ]
-    );
-}
-
 #[test]
 fn text_from_an_issue_is_kept_as_data_and_never_run() {
     let dir = fixture(&[]);
@@ -424,10 +370,10 @@ fn a_run_without_the_list_of_mutants_is_refused_and_one_with_it_is_admitted() {
 }
 
 #[test]
-fn commit_prints_the_commit_a_body_names_and_nothing_for_an_old_issue_body() {
+fn commit_prints_the_commit_a_body_names_and_nothing_for_a_body_that_names_none() {
     let dir = fixture(&[("list.txt", &format!("{A}:3:5: replace keep with ()\n"))]);
     let written = body(&dir);
-    let named = fixture(&[("body.md", &written), ("old.md", &legacy(A, &[]))]);
+    let named = fixture(&[("body.md", &written), ("old.md", "No run is named here.\n")]);
     let output = run(&[Path::new("commit"), &named.path().join("body.md")]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
@@ -462,9 +408,9 @@ fn job_in(workflow: &str) -> Vec<String> {
     found
 }
 
-/// What breaks the lead's conditions on the job: it reads only issues and
-/// comments that GitHub's Actions bot wrote, no shell evaluates their text,
-/// and it holds only `contents: read` and `issues: write`.
+/// What breaks the lead's conditions on the job: it reads only issue text
+/// that GitHub's Actions bot wrote, no shell evaluates that text, and it
+/// holds only `contents: read` and `issues: write`.
 fn job_problems(job: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
     let start = job.iter().position(|line| line.trim() == "permissions:");
@@ -586,34 +532,6 @@ fn an_entry_stays_when_this_run_catches_only_an_identical_mutant_elsewhere_in_it
     );
     let summary = std::fs::read_to_string(dir.path().join("summary.md")).unwrap();
     assert!(summary.contains("removed 0."), "{summary}");
-}
-
-#[test]
-fn an_old_issue_whose_comment_lists_only_the_second_identical_mutant_keeps_both() {
-    let dir = fixture(&[
-        ("list.txt", &two_in_a()),
-        (
-            "legacy/00000101-0000.md",
-            &legacy(
-                A,
-                &[&format!("- missed: `{A}:10:5: replace == with != in f`")],
-            ),
-        ),
-        (
-            "legacy/00000101-0001.md",
-            &legacy(
-                A,
-                &[&format!("- timed out: `{A}:20:5: replace == with != in f`")],
-            ),
-        ),
-    ]);
-    assert_eq!(
-        entries(&body(&dir)),
-        [
-            format!("{A} - missed: `10:5: replace == with != in f`"),
-            format!("{A} - timed out: `20:5: replace == with != in f`"),
-        ]
-    );
 }
 
 #[test]
