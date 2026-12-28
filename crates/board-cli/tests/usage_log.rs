@@ -644,14 +644,14 @@ fn a_run_that_waited_for_the_index_lock_records_the_wait_as_lock_ms() {
 #[test]
 fn a_run_that_fell_back_from_a_busy_index_records_busy_and_the_wait() {
     let fixture = Fixture::new();
-    let line = locked_line(&fixture, Duration::from_secs(7));
+    // SQLite counts the sleeps it asks for, so a slow runner's 5 s wait took 7.2 s.
+    let line = locked_line(&fixture, Duration::from_secs(15));
     assert_eq!(
         line["facts"]["labels"]["index_fallback"],
         json!(["busy"]),
         "{line}"
     );
-    let waited = line["lock_ms"].as_u64().unwrap_or_default();
-    assert!(waited >= 4_900, "{line}");
+    assert!(line["lock_ms"].as_u64() >= Some(4_900), "{line}");
 }
 
 #[test]
