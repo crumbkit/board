@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The text of `board plugin list` gives the number of commands each plugin
+  offers, such as `offers 15 commands`. `--long` and `--json` still name them.
 - Board's own lists, such as `ls`, `check`, `query` and `plugin find`, print
   20 rows of text by default, and `--all` prints every row.
 - The `board-handoff` mod 0.1.11 names the account's email and plan, as
