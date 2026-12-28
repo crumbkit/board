@@ -231,13 +231,17 @@ jobs:
   # passed, so the gates run under always() and fail unless every shard
   # succeeded; a failed, cancelled or skipped shard fails all three, and
   # fail-fast is off so one failing gate does not cancel the other two.
+  # The gates also report `file-size`, so a pull request whose file-size job
+  # failed, was cancelled or was skipped fails all three and cannot merge.
+  # Outside a pull request they also pass a skipped `file-size`, because
+  # file-size's `if` skips it in a release run.
   test:
     strategy:
       fail-fast: false
       matrix:
         gate: [1, 2, 3]
     name: test (${{ matrix.gate }}/3)
-    needs: test-shard
+    needs: [test-shard, file-size]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -246,6 +250,11 @@ jobs:
         env:
           RESULT: ${{ needs.test-shard.result }}
         run: test "$RESULT" = success
+      - name: file-size succeeded, or was skipped outside a pull request
+        env:
+          FILE_SIZE: ${{ needs.file-size.result }}
+          EVENT: ${{ github.event_name }}
+        run: test "$FILE_SIZE" = success || { test "$EVENT" != pull_request && test "$FILE_SIZE" = skipped; }
 
   # The tests that spawn git, against git 2.39, the oldest Board supports.
   # Debian bookworm's git is 2.39.5, and the image's toolchain is the one
@@ -389,8 +398,9 @@ jobs:
   # report, so `results` needs it. The `if` names this workflow's own
   # `name:`, so a release run that release.yml starts by hand on main skips
   # the job, as it skips `results`. The ruleset does not require its check,
-  # `file-size / file-size`, so a failure blocks no merge. xtask/tests/ci.rs
-  # checks the `if` and that the pin below equals the index's `commit`.
+  # `file-size / file-size`, but the required `test` gates need it, so a
+  # failure blocks the merge under their names. xtask/tests/ci.rs checks the
+  # `if` and that the pin below equals the index's `commit`.
   file-size:
     if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && github.workflow == 'ci')
     permissions:

@@ -9,6 +9,12 @@
 //! matrix may not use `include:` or `exclude:`, because each lets a gate pass
 //! while a test fails or goes unrun.
 //!
+//! The gates also need the `file-size` job, and a second step fails each
+//! gate on a pull request unless `file-size` succeeded. In every other run
+//! the step also passes a skipped `file-size`, which a release run skips. So
+//! on a pull request a failed, cancelled or skipped `file-size` fails the
+//! required checks.
+//!
 //! The `git-floor` shards, which run the tests that spawn git against git
 //! 2.39, run on main and in a release and are skipped on a pull request.
 //! Three gate jobs named `git-floor (1/3)` to `git-floor (3/3)`, which the
@@ -23,6 +29,13 @@ const GATE: &str = "test";
 
 /// The names the ruleset requires, in order.
 const REQUIRED: &[&str] = &["test (1/3)", "test (2/3)", "test (3/3)"];
+
+/// The lines of the gate's `file-size` step. It fails on a pull request
+/// unless `file-size` succeeded, and in every other run unless it succeeded
+/// or was skipped.
+const GATE_FILE_SIZE_RESULT: &str = "FILE_SIZE: ${{ needs.file-size.result }}";
+const GATE_EVENT: &str = "EVENT: ${{ github.event_name }}";
+const GATE_FILE_SIZE_TEST: &str = "run: test \"$FILE_SIZE\" = success || { test \"$EVENT\" != pull_request && test \"$FILE_SIZE\" = skipped; }";
 
 fn ci() -> std::io::Result<String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/ci.yml");
@@ -133,6 +146,46 @@ fn escapes(id: &str, lines: &[String]) -> Vec<String> {
     problems
 }
 
+/// The shard job that the gate `gate` needs beside `file-size`. It adds to
+/// `problems` when the gate does not need `file-size`, lacks the step that
+/// fails it unless `file-size` succeeded on a pull request, or needs no shard
+/// job or more than one, and gives `None` in the last case.
+fn gate_shard<'a>(gate: &'a [String], problems: &mut Vec<String>) -> Option<&'a str> {
+    let Some(needs) = key(gate, "needs") else {
+        problems.push(format!("the `{GATE}` job needs no shard job"));
+        return None;
+    };
+    let needs: Vec<&str> = match needs
+        .strip_prefix('[')
+        .and_then(|list| list.strip_suffix(']'))
+    {
+        Some(list) => list.split(',').map(str::trim).collect(),
+        None => vec![needs],
+    };
+    if !needs.contains(&FILE_SIZE_JOB) {
+        problems.push(format!(
+            "the `{GATE}` job does not need `{FILE_SIZE_JOB}`, so a pull request whose file-size job failed can merge"
+        ));
+    }
+    let has = |text: &str| gate.iter().any(|line| line.trim() == text);
+    if !(has(GATE_FILE_SIZE_RESULT) && has(GATE_EVENT) && has(GATE_FILE_SIZE_TEST)) {
+        problems.push(format!(
+            "the `{GATE}` job does not fail on a pull request unless `needs.{FILE_SIZE_JOB}.result` is `success`"
+        ));
+    }
+    let shards: Vec<&str> = needs
+        .into_iter()
+        .filter(|job| *job != FILE_SIZE_JOB)
+        .collect();
+    if let &[shard] = shards.as_slice() {
+        return Some(shard);
+    }
+    problems.push(format!(
+        "the `{GATE}` job needs no shard job, or more than one: {shards:?}"
+    ));
+    None
+}
+
 /// What is wrong with `workflow`'s gate and shard jobs, one line each. An
 /// empty list admits the workflow.
 fn lane_problems(workflow: &str) -> Vec<String> {
@@ -163,8 +216,7 @@ fn lane_problems(workflow: &str) -> Vec<String> {
         ));
     }
     problems.extend(escapes(GATE, gate));
-    let Some(shard) = key(gate, "needs") else {
-        problems.push(format!("the `{GATE}` job needs no shard job"));
+    let Some(shard) = gate_shard(gate, &mut problems) else {
         return problems;
     };
     let result = format!("RESULT: ${{{{ needs.{shard}.result }}}}");
@@ -301,9 +353,87 @@ fn a_gate_without_the_result_check_is_refused_and_ci_yml_with_it_is_admitted() {
 
 #[test]
 fn a_gate_that_needs_no_shard_job_is_refused_and_ci_yml_with_needs_is_admitted() {
-    let workflow = edited(&ci().unwrap(), "needs: test-shard", "");
+    let workflow = edited(&ci().unwrap(), GATE_NEEDS, "");
+    assert!(refused(&workflow, "needs no shard job"));
+    let workflow = edited(&ci().unwrap(), GATE_NEEDS, "needs: [file-size]");
     assert!(refused(&workflow, "needs no shard job"));
     assert!(!refused(&ci().unwrap(), "needs no shard job"));
+}
+
+/// The gate's `needs:` line as ci.yml writes it.
+const GATE_NEEDS: &str = "needs: [test-shard, file-size]";
+
+#[test]
+fn a_gate_that_does_not_need_file_size_is_refused_and_ci_yml_with_it_is_admitted() {
+    let problem = "does not need `file-size`";
+    let workflow = edited(&ci().unwrap(), GATE_NEEDS, "needs: test-shard");
+    assert!(refused(&workflow, problem));
+    assert!(!refused(&workflow, "needs no shard job"));
+    assert!(!refused(&ci().unwrap(), problem));
+}
+
+const FILE_SIZE_UNCHECKED: &str = "does not fail on a pull request unless `needs.file-size.result`";
+
+#[test]
+fn a_gate_without_the_file_size_step_is_refused_and_ci_yml_with_it_is_admitted() {
+    let written = ci().unwrap();
+    for line in [GATE_FILE_SIZE_RESULT, GATE_EVENT, GATE_FILE_SIZE_TEST] {
+        let workflow = edited(&written, line, "");
+        assert!(refused(&workflow, FILE_SIZE_UNCHECKED), "{line}");
+    }
+    assert!(!refused(&written, FILE_SIZE_UNCHECKED));
+}
+
+#[test]
+fn a_gate_that_passes_a_skipped_file_size_on_a_pull_request_is_refused() {
+    let workflow = edited(
+        &ci().unwrap(),
+        GATE_FILE_SIZE_TEST,
+        "run: test \"$FILE_SIZE\" = success || test \"$FILE_SIZE\" = skipped",
+    );
+    assert!(refused(&workflow, FILE_SIZE_UNCHECKED));
+}
+
+/// Whether the gate's `file-size` step passes when the `file-size` job's
+/// result is `result` in a run whose event is `event`. It runs the step's
+/// command with `bash -e`, as GitHub Actions runs a step that names no
+/// `shell:`. A line without the `run: ` prefix gives an empty command,
+/// which passes every case and fails the test below.
+fn file_size_step_passes(result: &str, event: &str) -> std::io::Result<bool> {
+    let script = GATE_FILE_SIZE_TEST
+        .strip_prefix("run: ")
+        .unwrap_or_default();
+    let status = std::process::Command::new("bash")
+        .args(["-e", "-c", script])
+        .env("FILE_SIZE", result)
+        .env("EVENT", event)
+        .status()?;
+    Ok(status.success())
+}
+
+#[test]
+fn the_gate_s_file_size_step_passes_on_a_pull_request_only_when_file_size_succeeded() {
+    for (result, event, passes) in [
+        ("success", "pull_request", true),
+        ("failure", "pull_request", false),
+        ("cancelled", "pull_request", false),
+        ("skipped", "pull_request", false),
+        ("", "pull_request", false),
+        ("success", "push", true),
+        ("skipped", "push", true),
+        ("failure", "push", false),
+        ("cancelled", "push", false),
+        ("success", "workflow_dispatch", true),
+        ("skipped", "workflow_dispatch", true),
+        ("failure", "workflow_dispatch", false),
+        ("cancelled", "workflow_dispatch", false),
+    ] {
+        assert_eq!(
+            file_size_step_passes(result, event).unwrap(),
+            passes,
+            "file-size {result:?} on {event}"
+        );
+    }
 }
 
 #[test]
@@ -403,11 +533,7 @@ fn a_shard_step_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
 
 #[test]
 fn a_gate_job_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
-    let workflow = inserted(
-        &ci().unwrap(),
-        "needs: test-shard",
-        "    continue-on-error: true",
-    );
+    let workflow = inserted(&ci().unwrap(), GATE_NEEDS, "    continue-on-error: true");
     assert!(refused(&workflow, &format!("`test` job {CONTINUES}")));
     assert!(!refused(&ci().unwrap(), CONTINUES));
 }
