@@ -727,12 +727,12 @@ fn a_nested_call_shares_the_outer_calls_ceiling_and_a_call_within_it_returns() {
         Some("board::plugin::run_deadline")
     );
     assert!(took < std::time::Duration::from_secs(2), "took {took:?}");
-    let mut host = Nesting {
-        nested: asking("range(3)"),
-        ended: None,
-    };
+    // A call within the ceiling returns. It runs under the default ceiling,
+    // because a slow runner took over 500 ms for three answers of 50 ms each.
+    host.nested = asking("range(3)");
+    let default = Limits::default();
     let finished = Runtime::board()
-        .serve(&outer, "f", &json!({}), setup(), &limits, &mut host)
+        .serve(&outer, "f", &json!({}), setup(), &default, &mut host)
         .expect("returns within the ceiling");
     assert_eq!(finished.output, json!({"err": null}));
 }
