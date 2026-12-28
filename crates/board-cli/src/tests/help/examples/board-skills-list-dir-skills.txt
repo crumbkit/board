@@ -1,6 +1,7 @@
 STATE    NAME            PATH
 missing  apply-standard  skills/apply-standard
 missing  artifacts       skills/artifacts
+missing  ask             skills/ask
 missing  autosync        skills/autosync
 missing  boundary        skills/boundary
 missing  evals           skills/evals

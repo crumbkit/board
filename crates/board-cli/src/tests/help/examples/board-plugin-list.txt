@@ -1,4 +1,5 @@
 ok artifacts 0.2.0 disabled offers 5 commands
+ok ask 0.1.0 disabled
 ok autosync 0.2.0 disabled offers 5 commands
 ok boundary 0.2.0 disabled offers 1 command
 ok count disabled

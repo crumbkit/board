@@ -1,6 +1,7 @@
 STATE    NAME            PATH
 written  apply-standard  skills/apply-standard
 written  artifacts       skills/artifacts
+written  ask             skills/ask
 written  autosync        skills/autosync
 written  boundary        skills/boundary
 written  evals           skills/evals
