@@ -11,6 +11,7 @@ mod output;
 mod pins;
 mod running;
 mod tree;
+mod values;
 
 const FENCE: &str = "```";
 

@@ -5,6 +5,7 @@ KINDS = ["json", "keep", "see", "expect", "shot"]
 OPS = ["=", "!=", "in", "is"]
 LOWER = "abcdefghijklmnopqrstuvwxyz"
 DIGITS = "0123456789"
+REFS = {"\"": "${%s}", "((": "${%s}", "'": "'\"${%s}\"'"}
 
 def _step(id, title, source = None, use = None):
     return {"id": id, "title": title, "commands": [], "lines": [], "source": source, "use": use}
@@ -63,21 +64,50 @@ def plain_shot(text):
     """Whether a `shot:` name is a plain word once each `{name}` is filled."""
     return plain_word(fill(text, {n: "x" for n in fill(text, {})[1]})[0])
 
-def fill(text, values):
-    """`text` with each bound `{name}` filled, and the names left unbound."""
+def quoting(text):
+    """Where bash reads each `{` of `text`, by index (a key of REFS, else a
+    plain word), and whether `<<` outside quotes, comments and `(( ))` opens a heredoc."""
+    frames, where, heredoc, skip = [""], {}, False, 0
+    for i in range(len(text)):
+        c, top, inner = text[i], frames[-1], [f for f in frames if f != "("][-1]
+        if skip > 0:
+            skip -= 1
+        elif c == "{":
+            where[i] = inner
+        elif c == top and c in ("'", "\"", "`") or c == ")" and top not in ("'", "\"", "", "#") or c == "\n" and top == "#":
+            frames.pop()
+        elif top in ("'", "#"):
+            continue
+        elif c == "#" and top != "\"" and text[i - 1:i] in ("", " ", "\t", "\n", ";", "&", "|", "("):
+            frames.append("#")
+        elif c == "\\":
+            skip = 1
+        elif c == "(" and (top != "\"" or text[i - 1:i] == "$"):
+            frames.append({"$": "$(", "(": "(("}.get(text[i - 1:i], "("))
+        elif c == "`" or c in ("'", "\"") and top != "\"":
+            frames.append(c)
+        elif text[i:i + 2] == "<<" and top != "\"" and inner != "((":
+            heredoc = heredoc or text[i + 2:i + 3] != "<"
+            skip = 2
+    return where, heredoc
+
+def fill(text, values, shell = False):
+    """`text` with each bound `{name}` filled, and the names left unbound. With
+    `shell`, each gets a reference to its bash variable, quoted for its place."""
+    where, at = quoting(text)[0] if shell else {}, len(text.split("{")[0])
     parts = text.split("{")
     out = parts[0]
     unbound = []
     for part in parts[1:]:
         name, close, rest = part.partition("}")
-        if close and is_name(name):
-            if name in values:
-                out += values[name] + rest
-            else:
-                unbound.append(name)
-                out += "{" + part
+        if close and is_name(name) and name in values and (not shell or at in where):
+            out += (REFS.get(where[at], "\"${%s}\"") % ("journeys_value_%d" % sorted(values).index(name)) if shell else values[name]) + rest
+        elif close and is_name(name) and name not in values:
+            unbound.append(name)
+            out += "{" + part
         else:
             out += "{" + part
+        at += len(part) + 1
     return out, unbound
 
 def _unique(journey, id):
