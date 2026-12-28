@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Give the owner a short status update, then ask the questions that unblock the most work first, and record the answers in the board. `/ask yours` asks only this session's questions. Use it for /ask, "ask qs", "what do you need from me", or when work waits on the owner.
+description: Give the owner a short status update, then ask the questions that unblock the most work and record the answers. Use it for /ask, /ask yours, "ask qs", or when work waits on the owner.
 ---
 
 # Ask

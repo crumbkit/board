@@ -635,10 +635,9 @@ fn every_command_and_flag_the_lead_and_ask_skills_name_is_offered_by_a_plugin() 
 #[test]
 fn a_command_or_flag_no_plugin_offers_is_unknown_and_an_offered_one_is_not() {
     let manifests = manifests();
-    let offered = "Run `board call plans.open --context /projects/garden` first.";
+    let offered = "Run `board call plans.open --context /projects/garden` first, and \
+                   `board call plans.ask --help` lists its inputs.";
     assert_eq!(unknown_commands(offered, &manifests), Vec::<String>::new());
-    let help = "`board call plans.ask --help` lists its inputs.";
-    assert_eq!(unknown_commands(help, &manifests), Vec::<String>::new());
     let flag = "Run `board call plans.open --contexts /projects/garden` first.";
     assert_eq!(
         unknown_commands(flag, &manifests),
