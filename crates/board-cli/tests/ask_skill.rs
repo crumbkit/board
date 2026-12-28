@@ -28,7 +28,7 @@ fn at(text: &str, phrase: &str) -> usize {
         .unwrap_or_else(|| panic!("the ask skill no longer says: {phrase}"))
 }
 
-/// The skill's ```bash block that holds `marker`.
+/// The skill's `bash` code block that holds `marker`.
 fn block(marker: &str) -> String {
     let text = std::fs::read_to_string(SKILL).unwrap();
     (text.split("```bash\n").skip(1))
