@@ -112,8 +112,14 @@ fn questions() -> Scenario {
             "status": "open",
             "options": options,
         });
-        record.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
-        board.write(&format!("questions/{name}.json"), Item::File(&record.to_string()));
+        record
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        board.write(
+            &format!("questions/{name}.json"),
+            Item::File(&record.to_string()),
+        );
     };
     question("keep", json!({"recommendation": "a"}));
     question("unrecommended", json!({}));
@@ -166,16 +172,28 @@ fn gather_lists_and_reads_before_the_first_sync_and_the_sync_command_lists_open_
     let command = block("sync 2>&1");
     let sync = at(&command, "sync 2>&1");
     assert!(sync < at(&command, "call plans.open"), "{command}");
-    at(&text, "Right after a board's sync ends or fails, the command lists that board's open questions again");
+    at(
+        &text,
+        "Right after a board's sync ends or fails, the command lists that board's open questions again",
+    );
 }
 
 #[test]
 fn sync_runs_after_each_block_and_before_the_waiting_line() {
     let text = text();
-    at(&text, "after each block it asks (the batch counts as a block), and once more before the waiting line.");
-    let recorded = at(&text, "After the block's answers are recorded, run the Sync step");
+    at(
+        &text,
+        "after each block it asks (the batch counts as a block), and once more before the waiting line.",
+    );
+    let recorded = at(
+        &text,
+        "After the block's answers are recorded, run the Sync step",
+    );
     assert!(at(&text, "## 5. Record and act") < recorded);
-    let last = at(&text, "Run the Sync step once more, then end with the waiting line.");
+    let last = at(
+        &text,
+        "Run the Sync step once more, then end with the waiting line.",
+    );
     assert!(recorded < last && last < at(&text, "call plans.waiting"));
 }
 
@@ -227,11 +245,26 @@ fn a_failed_sync_still_asks_names_the_board_by_its_folder_and_a_first_timeout_st
  {
     let text = text();
     at(&text, "When a board's sync fails, still ask.");
-    at(&text, "Name the board by its folder's name, even when you read only one board");
-    at(&text, "fails with the code `board::sync::timeout`. Pass no other time limit.");
-    at(&text, "After a board's first timeout in a run, sync that board no more until the sync before the waiting line, which tries it once more.");
-    at(&text, "fails with `board::sync::no_remote` has nowhere to sync, so skip it for the rest of the run");
-    at(&text, "A board that failed for another reason is synced again after the next block.");
+    at(
+        &text,
+        "Name the board by its folder's name, even when you read only one board",
+    );
+    at(
+        &text,
+        "fails with the code `board::sync::timeout`. Pass no other time limit.",
+    );
+    at(
+        &text,
+        "After a board's first timeout in a run, sync that board no more until the sync before the waiting line, which tries it once more.",
+    );
+    at(
+        &text,
+        "fails with `board::sync::no_remote` has nowhere to sync, so skip it for the rest of the run",
+    );
+    at(
+        &text,
+        "A board that failed for another reason is synced again after the next block.",
+    );
 }
 
 #[test]
@@ -246,15 +279,30 @@ fn ask_yours_lists_with_by_syncs_with_the_same_by_and_runs_the_batch() {
         "It owns every answer, so it sends no relays",
     ] {
         let found = at(&text, phrase);
-        assert!(yours < found && found < sync, "{phrase} is outside /ask yours");
+        assert!(
+            yours < found && found < sync,
+            "{phrase} is outside /ask yours"
+        );
     }
-    assert!(at(&text, "## Batch") < at(&text, "with `/ask yours` add the same `--by` as step 3 of Gather."));
+    assert!(
+        at(&text, "## Batch")
+            < at(
+                &text,
+                "with `/ask yours` add the same `--by` as step 3 of Gather."
+            )
+    );
 }
 
 #[test]
 fn a_round_asks_every_gathered_question() {
     let text = text();
-    at(&text, "Every question left out of the batch is asked in step 4.");
+    at(
+        &text,
+        "Every question left out of the batch is asked in step 4.",
+    );
     at(&text, "Ask each of them even when it blocks nothing.");
-    at(&text, "until you have asked every question you gathered or the owner stops answering.");
+    at(
+        &text,
+        "until you have asked every question you gathered or the owner stops answering.",
+    );
 }

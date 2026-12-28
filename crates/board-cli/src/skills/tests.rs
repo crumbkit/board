@@ -611,7 +611,12 @@ fn manifests() -> BTreeMap<String, serde_json::Value> {
 #[test]
 fn every_command_and_flag_the_lead_and_ask_skills_name_is_offered_by_a_plugin() {
     let manifests = manifests();
-    let lead = ["tasks.available", "workflow.brief", "plans.open", "handoff.write"];
+    let lead = [
+        "tasks.available",
+        "workflow.brief",
+        "plans.open",
+        "handoff.write",
+    ];
     let ask = ["plans.sweep", "plans.open", "workflow.list", "plans.answer"];
     for (name, named) in [("lead", lead), ("ask", ask)] {
         let skill = SKILLS.iter().find(|skill| skill.name == name).unwrap();
