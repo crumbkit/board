@@ -689,10 +689,14 @@ fn gate_results_gives_the_file_size_job_s_result_to_repo_12() {
         ]})
     );
     let skipped = gate_results(r#"{"file-size": {"result": "skipped"}}"#).unwrap();
+    assert!(skipped.status.success(), "{skipped:?}");
     let written: serde_json::Value = serde_json::from_slice(&skipped.stdout).unwrap();
     assert_eq!(
-        written["rules"][0]["id"], "repo-standards/REPO-12",
-        "{written}"
+        written,
+        serde_json::json!({"schema": "trew/results/v1", "rules": [
+            {"id": "repo-standards/REPO-12", "result": "not_run", "code": "board::gates::skipped",
+             "message": "the file-size job was skipped, so this run did not judge it"},
+        ]})
     );
 }
 
