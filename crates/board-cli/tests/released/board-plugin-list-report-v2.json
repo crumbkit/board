@@ -1,7 +1,115 @@
 {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "board/plugin-list-report/v2",
+  "description": "The installed and enabled plugins.",
+  "type": "object",
+  "properties": {
+    "cut": {
+      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
+      "type": "object",
+      "properties": {
+        "budget": {
+          "description": "The most bytes that the run printed on standard output.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "code": {
+          "description": "The over-budget code.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "budget"
+      ]
+    },
+    "data": {
+      "description": "The rows of the page, up to the limit.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Listed"
+      }
+    },
+    "dry_run": {
+      "description": "Present, and true, when the run was a dry run that changed nothing.",
+      "const": true
+    },
+    "next": {
+      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "commands": {
+            "description": "The commands that carry out the step, in order.",
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "call": {
+                      "description": "A command line of this tool.",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "call"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "description": "A command line of another program.",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "run"
+                  ]
+                }
+              ]
+            }
+          },
+          "text": {
+            "description": "The sentence or phrase that the text prints for the step.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "commands"
+        ]
+      }
+    },
+    "schema": {
+      "description": "The id of this document.",
+      "const": "board/plugin-list-report/v2"
+    },
+    "total": {
+      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "truncated": {
+      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "data",
+    "truncated"
+  ],
   "$defs": {
     "Listed": {
       "description": "A plugin as `plugin list` prints it. The fields are in name order, so\nthe JSON keeps the order it had when each row was a JSON object.",
+      "type": "object",
       "properties": {
         "blob": {
           "description": "The git blob of the plugin's starlark code manifest, which lists the\nblob of `main.star` and of each module it loads: the board's copy's,\nelse the shipped code's; left out for a plugin without starlark code\nor whose copy does not parse.",
@@ -12,11 +120,11 @@
         },
         "capabilities": {
           "description": "An installed plugin's capabilities, each as an MCP Tool object.",
-          "items": true,
           "type": [
             "array",
             "null"
-          ]
+          ],
+          "items": true
         },
         "code": {
           "description": "The code of the plugin's first problem, left out when it has none.",
@@ -52,25 +160,25 @@
         },
         "offers": {
           "description": "The names of the capabilities the plugin offers; `board plugin find\n--capability <name>` describes each.",
+          "type": "array",
           "items": {
             "type": "string"
-          },
-          "type": "array"
+          }
         },
         "run": {
           "description": "The program an installed plugin runs, and its arguments.",
-          "items": {
-            "type": "string"
-          },
           "type": [
             "array",
             "null"
-          ]
+          ],
+          "items": {
+            "type": "string"
+          }
         },
         "schemas": {
           "description": "Each schema an enabled plugin ships that the board lacks or holds\ndifferently, as its `type`, `path` and `code`.",
-          "items": true,
-          "type": "array"
+          "type": "array",
+          "items": true
         },
         "shadows": {
           "description": "The directory of an installed plugin named like this built-in one,\nwhich `call` and `plugin enable` refuse until it is removed.",
@@ -96,115 +204,7 @@
         "name",
         "offers",
         "status"
-      ],
-      "type": "object"
+      ]
     }
-  },
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The installed and enabled plugins.",
-  "properties": {
-    "cut": {
-      "additionalProperties": false,
-      "description": "Present when the output budget cut the result short, so data holds only its first rows.",
-      "properties": {
-        "budget": {
-          "description": "The most bytes that the run printed on standard output.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "code": {
-          "description": "The over-budget code.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "budget"
-      ],
-      "type": "object"
-    },
-    "data": {
-      "description": "The rows of the page, up to the limit.",
-      "items": {
-        "$ref": "#/$defs/Listed"
-      },
-      "type": "array"
-    },
-    "dry_run": {
-      "const": true,
-      "description": "Present, and true, when the run was a dry run that changed nothing."
-    },
-    "next": {
-      "description": "The next steps, in the order the text prints them. It is absent when there are none.",
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "commands": {
-            "description": "The commands that carry out the step, in order.",
-            "items": {
-              "oneOf": [
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "call": {
-                      "description": "A command line of this tool.",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "call"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "run": {
-                      "description": "A command line of another program.",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "run"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "type": "array"
-          },
-          "text": {
-            "description": "The sentence or phrase that the text prints for the step.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "text",
-          "commands"
-        ],
-        "type": "object"
-      },
-      "type": "array"
-    },
-    "schema": {
-      "const": "board/plugin-list-report/v2",
-      "description": "The id of this document."
-    },
-    "total": {
-      "description": "The number of rows that matched, of which data holds one page. It is absent when the tool did not count the rows.",
-      "minimum": 0,
-      "type": "integer"
-    },
-    "truncated": {
-      "description": "True when the document leaves out rows that matched, because of the limit or the output budget, and false when data holds every row.",
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "schema",
-    "data",
-    "truncated"
-  ],
-  "title": "board/plugin-list-report/v2",
-  "type": "object"
+  }
 }
