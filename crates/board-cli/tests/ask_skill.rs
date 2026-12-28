@@ -73,8 +73,7 @@ fn the_shipped_ask_skill_names_no_person_private_board_home_script_or_harness_to
 #[test]
 fn the_batch_sits_before_ask_with_its_title_three_options_a_cap_of_10_and_five_barred_topics() {
     let text = text();
-    let batch = at(&text, "## Batch");
-    assert!(batch < at(&text, "## 4. Ask"), "the batch comes after ask");
+    let (batch, ask) = (at(&text, "## Batch"), at(&text, "## 4. Ask"));
     assert!(at(&text, "## 3. Status update") < batch);
     for phrase in [
         "\"Accept the recommendation on these N questions that block nothing?\"",
@@ -88,7 +87,8 @@ fn the_batch_sits_before_ask_with_its_title_three_options_a_cap_of_10_and_five_b
         "When you are unsure whether a question concerns one of these topics, leave it out.",
         "A change that waits at an owner step counts as critical and never enters.",
     ] {
-        assert!(at(&text, phrase) > batch, "{phrase} is outside the batch");
+        let inside = (batch..ask).contains(&at(&text, phrase));
+        assert!(inside, "{phrase} is outside the batch");
     }
 }
 
