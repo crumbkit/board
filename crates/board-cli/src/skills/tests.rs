@@ -609,27 +609,21 @@ fn manifests() -> BTreeMap<String, serde_json::Value> {
 }
 
 #[test]
-fn every_command_and_flag_the_lead_skill_names_is_offered_by_its_plugin() {
-    let lead = SKILLS.iter().find(|skill| skill.name == "lead").unwrap();
-    assert_eq!(lead.plugin, "lead");
-    let (_, text) = lead
-        .files
-        .iter()
-        .find(|(path, _)| *path == "SKILL.md")
-        .unwrap();
-    let text = std::str::from_utf8(text).unwrap();
+fn every_command_and_flag_the_lead_and_ask_skills_name_is_offered_by_a_plugin() {
     let manifests = manifests();
-    assert_eq!(unknown_commands(text, &manifests), Vec::<String>::new());
-    for named in [
-        "tasks.available",
-        "workflow.brief",
-        "plans.open",
-        "handoff.write",
-    ] {
-        assert!(
-            text.contains(named),
-            "the lead skill no longer names {named}"
-        );
+    let lead = ["tasks.available", "workflow.brief", "plans.open", "handoff.write"];
+    let ask = ["plans.sweep", "plans.open", "workflow.list", "plans.answer"];
+    for (name, named) in [("lead", lead), ("ask", ask)] {
+        let skill = SKILLS.iter().find(|skill| skill.name == name).unwrap();
+        assert_eq!(skill.plugin, name);
+        let (_, text) = (skill.files.iter())
+            .find(|(path, _)| *path == "SKILL.md")
+            .unwrap();
+        let text = std::str::from_utf8(text).unwrap();
+        assert_eq!(unknown_commands(text, &manifests), Vec::<String>::new());
+        for named in named {
+            assert!(text.contains(named), "{name} no longer names {named}");
+        }
     }
 }
 
