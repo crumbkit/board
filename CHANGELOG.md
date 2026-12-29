@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New releases no longer include a build for Intel Macs.
+
 ## 0.6.0 (2026-12-28)
 
 Changes that can break an existing use:

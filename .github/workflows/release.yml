@@ -54,10 +54,6 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             os: macos-15
-          # Built and install-checked natively on Intel. When GitHub retires
-          # this image, cross-compile on macos-15 or drop the target.
-          - target: x86_64-apple-darwin
-            os: macos-15-intel
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
           - target: x86_64-unknown-linux-gnu
@@ -98,10 +94,6 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             os: macos-15
-          # Built and install-checked natively on Intel. When GitHub retires
-          # this image, cross-compile on macos-15 or drop the target.
-          - target: x86_64-apple-darwin
-            os: macos-15-intel
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
           - target: x86_64-unknown-linux-gnu
@@ -166,5 +158,5 @@ jobs:
         with:
           subject-path: dist/*.tar.gz
       - run: |
-          notes="board $VERSION for aarch64-apple-darwin, x86_64-apple-darwin, aarch64-unknown-linux-gnu and x86_64-unknown-linux-gnu, with SHA256SUMS. Install it with Homebrew, as https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guide/getting-started.md says."
+          notes="board $VERSION for aarch64-apple-darwin, aarch64-unknown-linux-gnu and x86_64-unknown-linux-gnu, with SHA256SUMS. Install it with Homebrew, as https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guide/getting-started.md says."
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "$notes" dist/*
