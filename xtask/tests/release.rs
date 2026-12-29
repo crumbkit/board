@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 /// release builds on.
 const TRUSTED_DIRECTORIES: &[(&str, &str)] = &[
     ("Darwin/arm64", "/opt/homebrew/bin"),
-    ("Darwin/x86_64", "/usr/local/bin"),
     ("Linux/aarch64", "/home/linuxbrew/.linuxbrew/bin"),
     ("Linux/x86_64", "/home/linuxbrew/.linuxbrew/bin"),
 ];
@@ -161,12 +160,11 @@ fn every_release_job_that_runs_the_install_check_installs_gitleaks_first() {
 fn a_platform_missing_or_installed_elsewhere_than_trusted_is_named() {
     let script = "case x in\n  \
          Darwin/arm64) trusted=/opt/homebrew/bin ;;\n  \
-         Linux/aarch64) trusted=/opt/homebrew/bin ;;\n  \
-         Linux/x86_64) trusted=/home/linuxbrew/.linuxbrew/bin ;;\n\
+         Linux/aarch64) trusted=/opt/homebrew/bin ;;\n\
          esac\n";
     assert_eq!(
         platforms_not_installed_where_trusted(script, TRUSTED_DIRECTORIES),
-        vec!["Darwin/x86_64".to_owned(), "Linux/aarch64".to_owned()]
+        vec!["Linux/aarch64".to_owned(), "Linux/x86_64".to_owned()]
     );
 }
 
@@ -174,7 +172,6 @@ fn a_platform_missing_or_installed_elsewhere_than_trusted_is_named() {
 fn a_platform_installed_where_trusted_is_not_named() {
     let script = "case x in\n  \
          Darwin/arm64) trusted=/opt/homebrew/bin ;;\n  \
-         Darwin/x86_64) trusted=/usr/local/bin ;;\n  \
          Linux/aarch64) trusted=/home/linuxbrew/.linuxbrew/bin ;;\n  \
          Linux/x86_64) trusted=/home/linuxbrew/.linuxbrew/bin ;;\n\
          esac\n";
