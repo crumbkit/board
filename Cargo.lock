@@ -764,9 +764,9 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "crumbkit"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7fb434e557ba44f1d28e78c2ab8f635db0a8eec4bf206f68c8bdd0afe8877a2"
+checksum = "da79f3f4380a8b25970348d5ea166c7be353d9e1477a5067fd0247cc13725448"
 dependencies = [
  "clap",
  "clap_complete",
@@ -783,18 +783,18 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-client"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adae3ee72ee56cb298eb1755e1c12caa49653a65554da3deb61cd8ed9e582013"
+checksum = "6d4adfd615ced6b8ef29d55a79c611db9933d2166f074bfd01c73c86ce8a4d53"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "crumbkit-codes"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f5b1eaaf81034836cbf77c59ef48841cf35c7579d07317c0b3dfc1d6db241d0"
+checksum = "8288ba07323f9b74b32b4a594126605e689459c48dcce39b356e377e73ee1d9a"
 dependencies = [
  "crumbkit-derive",
  "schemars",
@@ -804,9 +804,9 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-derive"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30e1fb6f82360d36877396d95b5105d3279b3f7adaf1e0756ca888efcd11a85a"
+checksum = "c5c6670c61d24cb86f86e5a7ea2c825eee2cd4f79ccb6d96bfcfb8c0fd8641ca"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -815,18 +815,18 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-durable"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45bc62df2920ecc48396ddcc77076403753569d4aac0e047d6245e53eca793cb"
+checksum = "4fbcec8574907129b1df2177ad8af4498d08f73af7ad51a0bd5c31b1c35376cf"
 dependencies = [
  "rustix",
 ]
 
 [[package]]
 name = "crumbkit-markdown"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d855d6b6bb25795a070d2dd75f8e69addee583d64ed57c64efa4be58caf9d58f"
+checksum = "4cc122f4364e50ae117696a500c0555ecba1b71f0475279601a745caadc29a51"
 dependencies = [
  "crumbkit",
  "serde",
@@ -835,9 +835,9 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-process"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f1c9f7d0c945da99a12f97c44fb6ed306ab770b8c2e8a8f25a1da13831ddb3b"
+checksum = "f58a31e8ac42686e1b3cea3c92c37970cddca3335304ed2dc2a3ae2a61483dbd"
 dependencies = [
  "crumbkit-signal",
  "process-wrap",
@@ -848,18 +848,18 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-signal"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5dd506a4af6d3d427cd82a3fb07f557f10be0e0947ae72e641633489cc78ce8"
+checksum = "efd0b68168877c7cbb801f44178d6d588d058d6535c854fa7d47619a59993869"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "crumbkit-test"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c949150809e04f1eaa34dff1d41fedcf4e0fd606eb7eb4b533aba244be386131"
+checksum = "6dff2d1fab493a133797fe0ad7d2ce7a935eaca830b568d748d7b14d3bb7eb3d"
 dependencies = [
  "clap",
  "crumbkit",
@@ -874,9 +874,9 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-usage"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47261812a4aba04f89a0d98d1ed5ff29197deba4be0269c68815d9ba4646dd4c"
+checksum = "ad78a3ea9f2498e320414a4dc1e95f053a7ebbd3fa0a9d6bb8b0d7f702c4d044"
 dependencies = [
  "clap",
  "crumbkit",
@@ -895,9 +895,9 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-value"
-version = "0.9.5"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7b1828640e611ca1f17c9d9d5f6db310a649619b7d3d9a17b3f3f16e110d557"
+checksum = "15916f8913d45be58dd4f767f5d31da50f1345c11c73b0ebf81378da11438c26"
 
 [[package]]
 name = "crypto-common"

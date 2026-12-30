@@ -3,6 +3,8 @@
 ## Unreleased
 
 - New releases no longer include a build for Intel Macs.
+- Text tables, such as `self runs list --long`, leave out a column that is
+  empty in every row. `--fields` and `--json` still show it.
 
 ## 0.6.0 (2026-12-28)
 
