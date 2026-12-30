@@ -286,7 +286,7 @@ jobs:
     name: git-floor shard (${{ matrix.partition }}/3)
     runs-on: ubuntu-24.04
     container:
-      image: rust:1.100.1-bookworm
+      image: rust:1.101.0-bookworm
       options: --init --tmpfs /tmp:rw,exec,mode=1777
     timeout-minutes: 20
     steps:
