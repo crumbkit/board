@@ -228,7 +228,7 @@ fn a_part_whose_check_fails_with_no_json_refuses_the_push_and_no_later_part_is_s
 }
 
 #[test]
-fn a_part_whose_input_board_refuses_refuses_the_push_and_no_later_part_is_sent() {
+fn a_part_whose_input_board_rejects_refuses_the_push_and_no_later_part_is_sent() {
     a_part_that_cannot_be_checked("bad_input", "16 MiB");
 }
 
