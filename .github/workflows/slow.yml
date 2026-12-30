@@ -347,10 +347,11 @@ jobs:
   # shards split only what the first pass missed or timed out: six mutants a
   # shard, at most forty shards. Each mutant there runs the whole workspace's
   # tests until one fails. board-cli's tests run late and take most of the
-  # nine minutes a full run takes, so even a caught mutant averaged about
-  # eight minutes in run 45109838459. Six of them and a baseline fit in the
-  # 120-minute timeout; fourteen did not. Past 240 misses a shard takes more
-  # than six and may run past its timeout.
+  # time a full run takes, so even a caught mutant averaged about eight
+  # minutes in run 45109838459. Six mutants that all run to the second pass's
+  # 1800 s floor, and a build and baseline, fit in its 240-minute timeout,
+  # which xtask/tests/mutants_workspace.rs checks. Past 240 misses a shard
+  # takes more than six and may run past its timeout.
   mutants-misses:
     needs: [base, mutants-crate]
     runs-on: ubuntu-24.04
@@ -399,7 +400,7 @@ jobs:
     needs: [base, mutants-misses]
     if: needs.mutants-misses.outputs.total != '0'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -434,14 +435,18 @@ jobs:
       # log still names its file and line; only backtrace frames lose them.
       # The baseline runs only the mutated crates' tests, which for a plugin
       # crate take under a second, so five times it falls to the floor. One
-      # run of the whole workspace's tests takes about 530 s, so the floor is
-      # 900 s; at 180 s a mutant only a late test catches timed out undecided.
+      # run of the whole workspace's tests with no failure takes 800 to 900 s,
+      # so the floor is 1800 s. At 900 s, mutants that no test caught timed
+      # out while their tests were still passing, in place of being reported
+      # missed.
+      # Nextest's mutants profile still fails a test at 60 s, so a mutant that
+      # makes a test hang is caught then and never waits for the floor.
       # Exit code 2 means a mutant was missed and 3 that one timed out. The
       # missed-mutants job lists both, so neither fails this one.
       - run: |
           git diff --end-of-options "$BASE...HEAD" -- '*.rs' > changes.diff
           status=0
-          cargo mutants --iterate --in-diff changes.diff --test-tool nextest --test-workspace=true --exclude 'crates/board-scenario/**' --minimum-test-timeout 900 --shard "${SHARD}/${TOTAL}" || status=$?
+          cargo mutants --iterate --in-diff changes.diff --test-tool nextest --test-workspace=true --exclude 'crates/board-scenario/**' --minimum-test-timeout 1800 --shard "${SHARD}/${TOTAL}" || status=$?
           [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$status" = 3 ]
         env:
           BASE: ${{ needs.base.outputs.base }}
