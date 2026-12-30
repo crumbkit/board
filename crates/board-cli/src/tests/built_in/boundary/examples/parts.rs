@@ -201,24 +201,40 @@ fn lines_that_json_escapes_are_measured_as_sent_and_split_to_fit() {
     }
 }
 
+/// The stand-in answers the second part's check with `answer`: the push
+/// is refused, the hook says the push was not checked and says `said`, and
+/// no part after the second is sent. Each answer is its own test so that
+/// no one test makes more than one big push.
+fn a_part_that_cannot_be_checked(answer: &str, said: &str) {
+    let machine = standing_in();
+    machine.bin.write("answer-2", Item::File(answer));
+    let (base, _, head) = big_push(&machine, "a.txt the last line");
+    let refused = machine.push(GITHUB, &head, &base);
+    assert_eq!(refused.status.code(), Some(1), "{answer}: {refused:?}");
+    let stderr = text(&refused.stderr);
+    assert!(stderr.contains("was not checked"), "{answer}: {stderr}");
+    assert!(stderr.contains(said), "{answer}: {stderr}");
+    assert_eq!(calls(&machine), 2, "{answer}");
+}
+
 #[test]
-fn a_part_that_cannot_be_checked_refuses_the_push_and_no_later_part_is_sent() {
-    for (answer, said) in [
-        ("cannot_run", "(boundary::check::cannot_run)"),
-        ("garbage", "with code none"),
-        ("bad_input", "16 MiB"),
-        ("passes_garbage", "exited 0 with code none"),
-    ] {
-        let machine = standing_in();
-        machine.bin.write("answer-2", Item::File(answer));
-        let (base, _, head) = big_push(&machine, "a.txt the last line");
-        let refused = machine.push(GITHUB, &head, &base);
-        assert_eq!(refused.status.code(), Some(1), "{answer}: {refused:?}");
-        let stderr = text(&refused.stderr);
-        assert!(stderr.contains("was not checked"), "{answer}: {stderr}");
-        assert!(stderr.contains(said), "{answer}: {stderr}");
-        assert_eq!(calls(&machine), 2, "{answer}");
-    }
+fn a_part_whose_check_cannot_run_refuses_the_push_and_no_later_part_is_sent() {
+    a_part_that_cannot_be_checked("cannot_run", "(boundary::check::cannot_run)");
+}
+
+#[test]
+fn a_part_whose_check_fails_with_no_json_refuses_the_push_and_no_later_part_is_sent() {
+    a_part_that_cannot_be_checked("garbage", "with code none");
+}
+
+#[test]
+fn a_part_whose_input_board_rejects_refuses_the_push_and_no_later_part_is_sent() {
+    a_part_that_cannot_be_checked("bad_input", "16 MiB");
+}
+
+#[test]
+fn a_part_whose_check_passes_with_no_json_refuses_the_push_and_no_later_part_is_sent() {
+    a_part_that_cannot_be_checked("passes_garbage", "exited 0 with code none");
 }
 
 #[test]
