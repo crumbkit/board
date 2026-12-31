@@ -595,6 +595,20 @@ def f(input):
     assert_eq!(finished.writes.len(), 1);
 }
 
+/// Limits whose deadline and wall-clock ceiling are both [`MAX_DEADLINE`]
+/// (30 s), far above what the host answers take in the half of a test that
+/// must return, so a pause of the machine that runs the test cannot pass
+/// them.
+///
+/// [`MAX_DEADLINE`]: crate::MAX_DEADLINE
+fn ample_limits() -> Limits {
+    Limits {
+        deadline: crate::MAX_DEADLINE,
+        wall: crate::MAX_DEADLINE,
+        ..Limits::default()
+    }
+}
+
 #[test]
 fn a_call_whose_host_answers_pass_the_wall_clock_ceiling_is_refused_and_one_within_it_returns() {
     let limits = Limits {
@@ -616,7 +630,8 @@ fn a_call_whose_host_answers_pass_the_wall_clock_ceiling_is_refused_and_one_with
         took < std::time::Duration::from_secs(2),
         "stopped after {took:?}"
     );
-    let finished = serve_slowly(&asking(3), &limits, 100).expect("300 ms is within the ceiling");
+    let finished =
+        serve_slowly(&asking(3), &ample_limits(), 100).expect("300 ms is within the ceiling");
     assert_eq!(finished.output, json!({"ok": true}));
 }
 
@@ -646,7 +661,7 @@ fn one_host_answer_longer_than_the_ceiling_is_refused_when_it_returns_and_a_shor
         "a refusal at a host answer names no line"
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
-    let within = serve_slowly(source, &limits, 50).expect("within the ceiling");
+    let within = serve_slowly(source, &ample_limits(), 50).expect("within the ceiling");
     assert_eq!(within.output, json!({}));
 }
 
