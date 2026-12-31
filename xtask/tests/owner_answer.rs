@@ -92,7 +92,10 @@ fn stdout(output: &Output) -> String {
 fn refused(output: &Output, code: &str) {
     assert!(!output.status.success(), "{output:?}");
     let prefix = format!("{code}: ");
-    assert!(stderr(output).lines().any(|line| line.starts_with(&prefix)), "{output:?}");
+    assert!(
+        stderr(output).lines().any(|line| line.starts_with(&prefix)),
+        "{output:?}"
+    );
 }
 
 #[track_caller]
@@ -110,7 +113,10 @@ fn a_change_to_clippy_toml_without_an_owner_answer_line_is_refused_and_with_one_
     let output = check(Some("Changes the lint gate."), &files, Some(&list()));
     refused(&output, "owner_answer_missing");
     assert!(stderr(&output).contains("changes clippy.toml, which needs the owner's approval"));
-    assert!(stderr(&output).contains("`Owner-answer: <id>`"), "{output:?}");
+    assert!(
+        stderr(&output).contains("`Owner-answer: <id>`"),
+        "{output:?}"
+    );
     let output = check(Some(&answered("")), &files, Some(&list()));
     admitted(&output);
     assert!(stdout(&output).contains(ID), "{output:?}");
@@ -120,14 +126,23 @@ fn a_change_to_clippy_toml_without_an_owner_answer_line_is_refused_and_with_one_
 fn two_owner_answer_lines_are_refused_and_one_admitted() {
     let files = [("deny.toml", None)];
     let body = answered(&format!("Owner-answer: {ID}\n"));
-    refused(&check(Some(&body), &files, Some(&list())), "owner_answer_two_lines");
+    refused(
+        &check(Some(&body), &files, Some(&list())),
+        "owner_answer_two_lines",
+    );
     admitted(&check(Some(&answered("")), &files, Some(&list())));
 }
 
 #[test]
 fn a_malformed_id_is_refused_without_printing_it_and_a_well_formed_one_admitted() {
     let files = [("crates/board-cli/src/config.rs", None)];
-    for id in ["2026-01-01", "20260101T0000Z-0A1B", "20260101T0000Z-0a1b2", "/questions/x", ""] {
+    for id in [
+        "2026-01-01",
+        "20260101T0000Z-0A1B",
+        "20260101T0000Z-0a1b2",
+        "/questions/x",
+        "",
+    ] {
         let body = format!("Owner-answer: {id}\n");
         let output = check(Some(&body), &files, Some(&list()));
         refused(&output, "owner_answer_bad_id");
@@ -136,9 +151,15 @@ fn a_malformed_id_is_refused_without_printing_it_and_a_well_formed_one_admitted(
         }
     }
     let body = format!("Owner-answer:{ID}\n");
-    refused(&check(Some(&body), &files, Some(&list())), "owner_answer_bad_id");
+    refused(
+        &check(Some(&body), &files, Some(&list())),
+        "owner_answer_bad_id",
+    );
     let body = format!("Owner-answer: {ID} \n");
-    refused(&check(Some(&body), &files, Some(&list())), "owner_answer_bad_id");
+    refused(
+        &check(Some(&body), &files, Some(&list())),
+        "owner_answer_bad_id",
+    );
     admitted(&check(Some(&answered("")), &files, Some(&list())));
 }
 
@@ -155,7 +176,10 @@ fn a_pull_request_that_changes_no_owner_path_needs_no_line() {
     let output = check(None, &files, Some(&list()));
     admitted(&output);
     assert!(stdout(&output).contains("changes no file"), "{output:?}");
-    refused(&check(None, &[("deny.toml", None)], Some(&list())), "owner_answer_missing");
+    refused(
+        &check(None, &[("deny.toml", None)], Some(&list())),
+        "owner_answer_missing",
+    );
 }
 
 #[test]
@@ -164,18 +188,29 @@ fn a_renamed_clippy_toml_counts_under_its_old_and_its_new_name() {
         [("crates/x/lints.toml", Some("clippy.toml"))],
         [("clippy.toml", Some("crates/x/lints.toml"))],
     ] {
-        refused(&check(Some(""), &files, Some(&list())), "owner_answer_missing");
+        refused(
+            &check(Some(""), &files, Some(&list())),
+            "owner_answer_missing",
+        );
         admitted(&check(Some(&answered("")), &files, Some(&list())));
     }
 }
 
 #[test]
 fn a_clippy_toml_in_the_root_or_any_folder_is_an_owner_path() {
-    for name in ["clippy.toml", ".clippy.toml", "crates/x/clippy.toml", "a/b/c/.clippy.toml"] {
+    for name in [
+        "clippy.toml",
+        ".clippy.toml",
+        "crates/x/clippy.toml",
+        "a/b/c/.clippy.toml",
+    ] {
         let files = [(name, None)];
         let output = check(Some("No line."), &files, Some(&list()));
         refused(&output, "owner_answer_missing");
-        assert!(stderr(&output).contains(&format!("changes {name},")), "{output:?}");
+        assert!(
+            stderr(&output).contains(&format!("changes {name},")),
+            "{output:?}"
+        );
         admitted(&check(Some(&answered("")), &files, Some(&list())));
     }
 }
@@ -191,9 +226,17 @@ fn the_list_names_every_owner_path_and_anchors_the_root_ones() {
         ".github/owner-paths",
         "bin/owner-answer",
     ] {
-        refused(&check(None, &[(name, None)], Some(&list())), "owner_answer_missing");
+        refused(
+            &check(None, &[(name, None)], Some(&list())),
+            "owner_answer_missing",
+        );
     }
-    for name in ["x/.deny.toml", "x/.cargo/deny.toml", "x/bin/owner-answer", "x/.github/owner-paths"] {
+    for name in [
+        "x/.deny.toml",
+        "x/.cargo/deny.toml",
+        "x/bin/owner-answer",
+        "x/.github/owner-paths",
+    ] {
         admitted(&check(None, &[(name, None)], Some(&list())));
     }
 }
@@ -202,9 +245,17 @@ fn the_list_names_every_owner_path_and_anchors_the_root_ones() {
 fn the_list_reads_a_bare_name_in_any_folder_and_a_slash_from_the_root_only() {
     let list = "# a comment\r\n\nlints.toml\r\n/gate/deny.toml\n";
     for name in ["lints.toml", "a/lints.toml", "gate/deny.toml"] {
-        refused(&check(None, &[(name, None)], Some(list)), "owner_answer_missing");
+        refused(
+            &check(None, &[(name, None)], Some(list)),
+            "owner_answer_missing",
+        );
     }
-    for name in ["x/gate/deny.toml", "deny.toml", "# a comment", "lints.toml.bak"] {
+    for name in [
+        "x/gate/deny.toml",
+        "deny.toml",
+        "# a comment",
+        "lints.toml.bak",
+    ] {
         admitted(&check(None, &[(name, None)], Some(list)));
     }
 }
@@ -216,7 +267,10 @@ fn an_unreadable_input_fails_closed_and_a_whole_one_is_judged() {
         (pull(None, 2, "0"), files.clone()),
         (pull(None, 1, "0"), "not json".to_owned()),
         ("not json".to_owned(), files.clone()),
-        (r#"{"body": 7, "changed_files": 1}"#.to_owned(), files.clone()),
+        (
+            r#"{"body": 7, "changed_files": 1}"#.to_owned(),
+            files.clone(),
+        ),
         (r#"{"body": null}"#.to_owned(), files.clone()),
         (pull(None, 1, "0"), r#"[{"status": "modified"}]"#.to_owned()),
     ];
@@ -238,18 +292,32 @@ fn an_unreadable_input_fails_closed_and_a_whole_one_is_judged() {
 
 #[test]
 fn the_files_of_every_page_are_counted() {
-    let pages = format!("{}\n{}", page(&[("README.md", None)]), page(&[("clippy.toml", None)]));
+    let pages = format!(
+        "{}\n{}",
+        page(&[("README.md", None)]),
+        page(&[("clippy.toml", None)])
+    );
     let output = check_raw(&pull(None, 2, "0"), &pages, Some(&list()));
     refused(&output, "owner_answer_missing");
-    admitted(&check_raw(&pull(Some(&answered("")), 2, "0"), &pages, Some(&list())));
+    admitted(&check_raw(
+        &pull(Some(&answered("")), 2, "0"),
+        &pages,
+        Some(&list()),
+    ));
 }
 
 #[test]
 fn a_base_with_no_list_needs_no_line() {
     let output = check(None, &[("clippy.toml", None)], None);
     admitted(&output);
-    assert!(stdout(&output).contains("no .github/owner-paths"), "{output:?}");
-    refused(&check(None, &[("clippy.toml", None)], Some(&list())), "owner_answer_missing");
+    assert!(
+        stdout(&output).contains("no .github/owner-paths"),
+        "{output:?}"
+    );
+    refused(
+        &check(None, &[("clippy.toml", None)], Some(&list())),
+        "owner_answer_missing",
+    );
 }
 
 #[test]
@@ -260,7 +328,10 @@ fn a_crlf_body_is_read_as_lines_and_a_null_body_as_empty() {
     let body = format!("Owner-answer: {ID}\r");
     admitted(&check(Some(&body), &files, Some(&list())));
     let body = "Changes the lint gate.\r\nNo answer.\r\n";
-    refused(&check(Some(body), &files, Some(&list())), "owner_answer_missing");
+    refused(
+        &check(Some(body), &files, Some(&list())),
+        "owner_answer_missing",
+    );
     refused(&check(None, &files, Some(&list())), "owner_answer_missing");
 }
 
@@ -269,7 +340,10 @@ fn a_file_name_is_printed_without_its_control_characters() {
     let files = [("a\n::error::b/clippy.toml", None)];
     let output = check(None, &files, Some(&list()));
     refused(&output, "owner_answer_missing");
-    assert!(stderr(&output).contains("a?::error::b/clippy.toml"), "{output:?}");
+    assert!(
+        stderr(&output).contains("a?::error::b/clippy.toml"),
+        "{output:?}"
+    );
     assert_eq!(stderr(&output).lines().count(), 1, "{output:?}");
 }
 
@@ -283,7 +357,9 @@ fn step() -> Vec<String> {
             if line == "      - name: owner answer" {
                 found.push(line.to_owned());
             }
-        } else if line.starts_with("      - ") || (!line.trim().is_empty() && !line.starts_with("        ")) {
+        } else if line.starts_with("      - ")
+            || (!line.trim().is_empty() && !line.starts_with("        "))
+        {
             break;
         } else {
             found.push(line.to_owned());
@@ -296,7 +372,10 @@ fn step() -> Vec<String> {
 /// The step's `run:` block, with its indent removed.
 fn script() -> String {
     let step = step();
-    let start = step.iter().position(|line| line == "        run: |").unwrap();
+    let start = step
+        .iter()
+        .position(|line| line == "        run: |")
+        .unwrap();
     let mut text = String::new();
     for line in &step[start + 1..] {
         text.push_str(line.strip_prefix("          ").unwrap_or(line.trim_start()));
@@ -309,9 +388,12 @@ fn script() -> String {
 fn the_step_runs_last_in_supply_chain_on_pull_requests_only_with_values_through_env() {
     let ci = std::fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
     let job = &ci[ci.find("\n  supply-chain:\n").unwrap()..];
-    let job = &job[..job[1..].find("\n  zizmor:").unwrap() + 1];
+    let job = &job[..job.find("\n  zizmor:").unwrap()];
     let last = job.rfind("\n      - ").unwrap();
-    assert!(job[last..].starts_with("\n      - name: owner answer\n"), "{job}");
+    assert!(
+        job[last..].starts_with("\n      - name: owner answer\n"),
+        "{job}"
+    );
     let step = step();
     for line in [
         "        if: github.event_name == 'pull_request'",
@@ -319,9 +401,15 @@ fn the_step_runs_last_in_supply_chain_on_pull_requests_only_with_values_through_
         "          REPO: ${{ github.repository }}",
         "          NUMBER: ${{ github.event.pull_request.number }}",
     ] {
-        assert!(step.iter().any(|written| written == line), "the step lacks `{line}`");
+        assert!(
+            step.iter().any(|written| written == line),
+            "the step lacks `{line}`"
+        );
     }
-    assert!(!script().contains("${{"), "the step's shell expands an expression");
+    assert!(
+        !script().contains("${{"),
+        "the step's shell expands an expression"
+    );
 }
 
 /// A bare origin, a checkout whose `origin` it is, and a folder for the step.
@@ -331,10 +419,15 @@ struct Run {
 
 impl Run {
     fn new() -> Run {
-        let run = Run { dir: tempfile::tempdir().unwrap() };
+        let run = Run {
+            dir: tempfile::tempdir().unwrap(),
+        };
         run.git(&["init", "--quiet", "--bare", "origin.git"], None);
         run.git(&["init", "--quiet", "checkout"], None);
-        run.git(&["-C", "checkout", "remote", "add", "origin", "../origin.git"], None);
+        run.git(
+            &["-C", "checkout", "remote", "add", "origin", "../origin.git"],
+            None,
+        );
         let checkout = run.dir.path().join("checkout");
         let script = std::fs::read_to_string(root().join("bin/owner-answer")).unwrap();
         write(&checkout, "bin/owner-answer", &script, true);
@@ -353,7 +446,9 @@ impl Run {
             command.env(key, value);
         }
         if let Some(index) = index {
-            command.env("GIT_DIR", self.dir.path().join("origin.git")).env("GIT_INDEX_FILE", index);
+            command
+                .env("GIT_DIR", self.dir.path().join("origin.git"))
+                .env("GIT_INDEX_FILE", index);
         }
         let output = command.output().unwrap();
         assert!(output.status.success(), "git {args:?}: {output:?}");
@@ -368,13 +463,49 @@ impl Run {
         let blobs = self.dir.path().join("blobs");
         for (path, text, executable) in files {
             let file = write(&blobs, path, text, false);
-            let blob = self.git(&["--git-dir", "origin.git", "hash-object", "-w", file.to_str().unwrap()], None);
+            let blob = self.git(
+                &[
+                    "--git-dir",
+                    "origin.git",
+                    "hash-object",
+                    "-w",
+                    file.to_str().unwrap(),
+                ],
+                None,
+            );
             let mode = if *executable { "100755" } else { "100644" };
-            self.git(&["update-index", "--add", "--cacheinfo", &format!("{mode},{blob},{path}")], Some(&index));
+            self.git(
+                &[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    &format!("{mode},{blob},{path}"),
+                ],
+                Some(&index),
+            );
         }
         let tree = self.git(&["write-tree"], Some(&index));
-        let commit = self.git(&["--git-dir", "origin.git", "commit-tree", "-m", "base", &tree], None);
-        self.git(&["--git-dir", "origin.git", "update-ref", "refs/heads/main", &commit], None);
+        let commit = self.git(
+            &[
+                "--git-dir",
+                "origin.git",
+                "commit-tree",
+                "-m",
+                "base",
+                &tree,
+            ],
+            None,
+        );
+        self.git(
+            &[
+                "--git-dir",
+                "origin.git",
+                "update-ref",
+                "refs/heads/main",
+                &commit,
+            ],
+            None,
+        );
         commit
     }
 
@@ -426,10 +557,19 @@ fn the_step_fails_closed_when_the_base_cannot_be_fetched_and_judges_a_fetched_on
     let absent = "1".repeat(40);
     let output = run.step(&pull(None, 1, &absent), &files);
     refused(&output, "owner_answer_unreadable");
-    assert!(stderr(&output).contains("could not fetch the base commit"), "{output:?}");
-    refused(&run.step(&pull(None, 1, &base), &files), "owner_answer_missing");
+    assert!(
+        stderr(&output).contains("could not fetch the base commit"),
+        "{output:?}"
+    );
+    refused(
+        &run.step(&pull(None, 1, &base), &files),
+        "owner_answer_missing",
+    );
     admitted(&run.step(&pull(Some(&answered("")), 1, &base), &files));
-    refused(&run.step(&pull(None, 1, "main"), &files), "owner_answer_unreadable");
+    refused(
+        &run.step(&pull(None, 1, "main"), &files),
+        "owner_answer_unreadable",
+    );
 }
 
 #[test]
@@ -442,9 +582,15 @@ fn the_step_runs_the_bases_script_and_the_checkouts_only_when_the_base_has_none(
     ]);
     let output = run.step(&pull(None, 1, &base), &files);
     admitted(&output);
-    assert!(stdout(&output).contains("the base's script ran"), "{output:?}");
+    assert!(
+        stdout(&output).contains("the base's script ran"),
+        "{output:?}"
+    );
     let base = run.base(&[(".github/owner-paths", &list(), false)]);
-    refused(&run.step(&pull(None, 1, &base), &files), "owner_answer_missing");
+    refused(
+        &run.step(&pull(None, 1, &base), &files),
+        "owner_answer_missing",
+    );
 }
 
 #[test]
@@ -454,8 +600,14 @@ fn the_step_passes_a_base_with_no_list_and_refuses_unreadable_reads() {
     let files = page(&[("clippy.toml", None)]);
     let output = run.step(&pull(None, 1, &base), &files);
     admitted(&output);
-    assert!(stdout(&output).contains("no .github/owner-paths"), "{output:?}");
+    assert!(
+        stdout(&output).contains("no .github/owner-paths"),
+        "{output:?}"
+    );
     let base = run.base(&[(".github/owner-paths", &list(), false)]);
-    refused(&run.step(&pull(None, 2, &base), &files), "owner_answer_unreadable");
+    refused(
+        &run.step(&pull(None, 2, &base), &files),
+        "owner_answer_unreadable",
+    );
     refused(&run.step("not json", &files), "owner_answer_unreadable");
 }
