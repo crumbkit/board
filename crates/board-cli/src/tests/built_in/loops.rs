@@ -9,11 +9,9 @@ const INVALID: Option<&str> = Some("board::record::invalid");
 const DANGLING: Option<&str> = Some("board::ref::dangling");
 const DAY: i64 = 86_400;
 
-/// A board that enables loops, whose plugin runs the built `board`.
+/// A board that enables loops.
 fn board() -> Fixture {
-    let mut board = Fixture::enabling(&["loops"]);
-    board.runs_board = true;
-    board
+    Fixture::enabling(&["loops"])
 }
 
 /// A `loops/loop/v1` record with `cadence`, reviewed `reviewed`, and

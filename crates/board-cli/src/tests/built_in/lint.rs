@@ -423,55 +423,29 @@ fn run_calls_no_capability_that_may_write_nor_itself_and_runs_its_read_only_twin
     );
 }
 
-/// `board query` takes one SELECT with no `;` as its SQL: a statement that
-/// holds `;`, starts with another word or starts with `-` fills no
-/// argument, so no process starts, beside a twin that does.
+/// The lint plugin declares no external programs, running its queries and
+/// capability checks in-process.
 #[test]
-fn the_query_program_refuses_sql_holding_a_semicolon_or_not_a_select_and_admits_a_plain_select() {
+fn lint_declares_no_external_programs() {
     let text = include_str!("../../../../../plugins/lint/plugin.json");
     let manifest = board_plugin::Manifest::built_in(
         serde_json::from_str(text).unwrap(),
         board_validate::Schema::compile,
     )
     .unwrap();
-    let (_, query) = manifest.programs.attribute("query").unwrap();
-    let fill = |sql: &str| {
-        let given = json!({"sql": sql});
-        query.fill(given.as_object().unwrap())
-    };
-    for (refused, admitted) in [
-        ("SELECT 1; DELETE FROM entries", "SELECT 1"),
-        ("PRAGMA table_info(entries)", "SELECT logical FROM entries"),
-        ("select 1", "SELECT\n1"),
-        ("-- SELECT 1", "SELECT '-' AS dash"),
-        (" SELECT 1", "SELECT  1"),
-    ] {
-        assert!(fill(refused).is_err(), "{refused:?}");
-        let filled = fill(admitted).unwrap();
-        assert_eq!(filled.arguments, ["query", "--json", "--all", admitted]);
-    }
+    assert!(manifest.programs.attributes().is_empty());
 }
 
-/// A glob that would put `;` in lint.handoffs' SQL is refused before
-/// `board query` starts, with Board's placeholder code, and lint.run
-/// reports it in that lint's entry; the glob's twin runs.
+/// A glob holding `;` stays inside the quoted SQL string literal, so
+/// `lint.handoffs` evaluates it safely without injecting SQL.
 #[test]
-fn handoffs_with_a_glob_that_puts_a_semicolon_in_its_sql_is_refused_and_its_twin_runs() {
+fn handoffs_with_a_glob_holding_a_semicolon_runs_safely() {
     let board = board();
-    board.write(
-        "lints/semicolon.json",
-        &lint("lint.handoffs", &json!({"glob": "/projects/*;/handoff.md"})),
-    );
-    let refused = board.unlinted("lint.handoffs", &["--glob", "/projects/*;/handoff.md"], "");
-    assert_eq!(refused["code"], "lint::board::refused", "{refused}");
-    assert_eq!(
-        refused["fields"]["code"], "board::plugin::program_input",
-        "{refused}"
-    );
-    let entry = &board.linted("lint.run", &[])["lints"][0];
-    assert_eq!(entry["failure"]["code"], "lint::board::refused", "{entry}");
+    board.write("projects/a;b/handoff.md", &handoff(&["# Semi"], 8_001));
+    let output = board.linted("lint.handoffs", &["--glob", "/projects/*;*/handoff.md"]);
+    assert_eq!(output["findings"][0]["path"], "/projects/a;b/handoff.md");
     let twin = board.linted("lint.handoffs", &["--glob", "/projects/*/handoff.md"]);
-    assert_eq!(twin, json!({"findings": []}));
+    assert_eq!(twin["findings"][0]["path"], "/projects/a;b/handoff.md");
 }
 
 /// A glob holding `'` is quoted in the SQL, so it matches the path that

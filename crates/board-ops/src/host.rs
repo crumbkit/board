@@ -10,8 +10,10 @@ use board_plugin::{CallReport, Manifest, Target};
 pub use board_tree::Origin;
 use serde_json::Value;
 
+use crate::history::{At, LogReport};
 use crate::known;
 use crate::mount::{MountError, MountUpdateReport};
+use crate::plugins::PluginState;
 use crate::put::{PutError, PutReport};
 use crate::query::{QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
@@ -77,6 +79,17 @@ pub trait Host {
         &self,
         paths: &[LogicalPath],
     ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError>;
+    /// The commits that changed `path`, newest first, walked from `HEAD`.
+    /// A host with no repository, as a test's, reports no history.
+    fn log(&self, path: &LogicalPath) -> Result<LogReport, ReadError> {
+        Err(ReadError::NoHistory { path: path.clone() })
+    }
+    /// Each capability of an enabled built-in plugin as `<plugin>.<capability>`
+    /// and whether its manifest declares `read_only_hint == Some(true)`.
+    /// A host with no board of its own, as a test's, lists none.
+    fn capabilities(&self) -> Vec<(String, bool)> {
+        Vec::new()
+    }
     /// Writes `lines`, each one line of `board put --batch`, as that
     /// command does under `BOARD_PLUGIN`: every line checked, the owner's
     /// paths checked as the plugin's, and one commit or nothing.
@@ -328,6 +341,30 @@ impl Host for Hosted<'_> {
         paths: &[LogicalPath],
     ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError> {
         self.memo.get_each(&self.board, paths)
+    }
+
+    fn log(&self, path: &LogicalPath) -> Result<LogReport, ReadError> {
+        self.board.log(path, At::Head, None)
+    }
+
+    fn capabilities(&self) -> Vec<(String, bool)> {
+        let mut listed = Vec::new();
+        for entry in self.board.plugin_list().plugins {
+            if !entry.enabled {
+                continue;
+            }
+            if let PluginState::Installed(manifest) = entry.state {
+                for offered in manifest.capabilities {
+                    let read_only = offered
+                        .annotations
+                        .as_ref()
+                        .and_then(|hints| hints.read_only_hint)
+                        == Some(true);
+                    listed.push((format!("{}.{}", entry.name, offered.name), read_only));
+                }
+            }
+        }
+        listed
     }
 
     fn places(&self, directory: &Path) -> Result<Vec<LogicalPath>, Box<Refusal>> {

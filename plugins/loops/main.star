@@ -191,34 +191,22 @@ def _cadence_mismatches(held):
 
 def _versions(path, current):
     """Each git blob the file at `path` has had, the current one included,
-    and whether `board log` read the path's whole history."""
+    and whether `board.log` read the path's whole history."""
     versions = {current: True}
-    out, err = board.run(programs.log, path = path)
-    if out == None:
+    history, err = board.log(path)
+    if err != None:
+        if err["code"] == "board::path::not_found":
+            return versions, True
         refuse(
             "loops::check::history_unread",
             "the history of %s could not be read: %s" % (path, err["message"]),
             "run `board log %s` to see why" % (board.quote(path) or "<path>"),
             fields = {"path": path, "code": err["code"]},
         )
-    report = json.decode(out["stdout"], default = None)
-    if type(report) != "dict":
-        report = {}
-    if out["exit"] != 0:
-        if report.get("code") == "board::path::not_found":
-            return versions, True
-        refuse(
-            "loops::check::history_unread",
-            "the history of %s could not be read: %s" % (path, report.get("message") or out["stderr"]),
-            "run `board log %s` to see why" % (board.quote(path) or "<path>"),
-            fields = {"path": path, "code": report.get("code")},
-        )
-    for row in report.get("data") or []:
-        if type(row) == "dict" and row.get("blob") != None:
-            versions[row["blob"]] = True
-    summary = report.get("summary")
-    complete = type(summary) != "dict" or summary.get("complete") != False
-    return versions, complete
+    for entry in history["entries"]:
+        if entry["blob"] != None:
+            versions[entry["blob"]] = True
+    return versions, history["complete"]
 
 def _unknown_revisions(held):
     """A finding for each run whose loop_blob is no version of the path of

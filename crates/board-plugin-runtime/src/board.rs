@@ -21,9 +21,14 @@ use starlark::values::{Heap, Value};
 use crate::run::host;
 use crate::serve::{Ask, Bridge, Dangling, Ended, Folder, Refusal};
 
+mod inspect;
+
 /// Adds `board`, `time` and `refuse` to `builder`.
 pub(crate) fn builtins(builder: &mut GlobalsBuilder) {
-    builder.namespace("board", board);
+    builder.namespace("board", |builder| {
+        board(builder);
+        inspect::builtins(builder);
+    });
     crate::time::builtins(builder);
     refusing(builder);
 }
@@ -265,15 +270,7 @@ fn board(builder: &mut GlobalsBuilder) {
             target: target.to_owned(),
             input,
         })?;
-        let pair = match answer {
-            Ok(output) => json!([output, null]),
-            Err(refusal) => json!([
-                null,
-                {"code": refusal.code, "message": refusal.message, "hint": refusal.hint}
-            ]),
-        };
-        let (output, error) = (frozen(eval, &pair[0]), frozen(eval, &pair[1]));
-        Ok(eval.heap().alloc((output, error)))
+        Ok(inspect::pair(eval, answer))
     }
 
     /// Runs the declared program `program`, an attribute of `programs`,

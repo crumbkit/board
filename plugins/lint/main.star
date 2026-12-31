@@ -38,18 +38,8 @@ def run(input):
 
 def _read_only():
     """Each capability of an enabled plugin as `<plugin>.<capability>`,
-    mapped to whether `board commands list` gives its effects as read-only,
-    which they are not when it runs a program."""
-    out, error = board.run(programs.capabilities)
-    if error != None:
-        refuse("lint::query::failed", "board commands list could not run: " + error["message"])
-    if out["exit"] != 0:
-        refuse("lint::query::failed", "board commands list failed: " + _failure(out))
-    read_only = {}
-    for row in json.decode(out["stdout"])["data"]:
-        if row["path"].startswith("board call ") and row.get("effects") != None:
-            read_only[row["path"][len("board call "):]] = row["effects"].get("read_only") == True
-    return read_only
+    mapped to whether its manifest declares it read-only."""
+    return {name: info["read_only"] for name, info in board.capabilities().items()}
 
 def _entry(record, read_only):
     """One lint's entry: its findings, or why it could not run."""
@@ -120,13 +110,11 @@ def handoffs(input):
         "LEFT JOIN texts t ON t.blob = e.blob",
         "WHERE e.logical GLOB '%s' ORDER BY e.logical" % glob.replace("'", "''"),
     ])
-    out, error = board.run(programs.query, sql = sql)
+    rows, error = board.query(sql)
     if error != None:
-        refuse("lint::query::failed", "board query could not run: " + error["message"])
-    if out["exit"] != 0:
-        refuse("lint::query::failed", "board query refused lint.handoffs' SQL: " + _failure(out))
+        refuse("lint::query::failed", "board query refused lint.handoffs' SQL: %s: %s" % (error["code"], error["message"]))
     findings = []
-    for row in json.decode(out["stdout"])["data"]:
+    for row in rows:
         path, size, text = row[0], row[1], row[2]
         if size == None:
             findings.append({"path": path, "says": UNKNOWN_SIZE})
@@ -143,15 +131,6 @@ def handoffs(input):
                 "says": "has %d headings that carry a date, at least %d, so it reads as dated history" % (headings, dated),
             })
     return {"findings": findings}
-
-def _failure(out):
-    """What `board query --json` said when it exited non-zero: its
-    failure's code and message, else its stderr."""
-    if out["stdout"].startswith("{"):
-        failure = json.decode(out["stdout"])
-        if type(failure) == "dict" and "code" in failure:
-            return "%s: %s" % (failure["code"], failure.get("message", ""))
-    return out["stderr"].strip()
 
 def _dated_headings(text):
     """The Markdown headings in `text`, outside code fences, that carry a
@@ -202,13 +181,11 @@ def root_files(input):
     not name. The index lists a record by its logical path, without its
     extension, so the name compared is its file name."""
     allowed = {name: True for name in input["allow"]}
-    out, error = board.run(programs.query, sql = ROOT_FILES_SQL)
+    rows, error = board.query(ROOT_FILES_SQL)
     if error != None:
-        refuse("lint::query::failed", "board query could not run: " + error["message"])
-    if out["exit"] != 0:
-        refuse("lint::query::failed", "board query refused lint.root-files' SQL: " + _failure(out))
+        refuse("lint::query::failed", "board query refused lint.root-files' SQL: %s: %s" % (error["code"], error["message"]))
     findings = []
-    for row in json.decode(out["stdout"])["data"]:
+    for row in rows:
         logical, name = row[0], row[1]
         if name not in allowed:
             findings.append({

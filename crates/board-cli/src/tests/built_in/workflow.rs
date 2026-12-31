@@ -23,12 +23,10 @@ fn task(title: &str, fields: &str) -> String {
     )
 }
 
-/// A board with the tasks and workflow plugins, which run the built `board`
-/// to follow a context's links, the workflow at
+/// A board with the tasks and workflow plugins, the workflow at
 /// /workflows/development and the task /tasks/fix-the-sync.md.
 fn board() -> Fixture {
-    let mut board = Fixture::enabling(&["tasks", "workflow"]);
-    board.runs_board = true;
+    let board = Fixture::enabling(&["tasks", "workflow"]);
     board
         .write("workflows/development.json", WORKFLOW)
         .write("tasks/fix-the-sync.md", &task("Fix the sync", ""));
@@ -775,8 +773,8 @@ fn list_follows_links_into_and_inside_a_mounted_board_and_lists_nothing_for_its_
     }
 }
 
-/// A board's copy of the plugin declares no programs, so it compares a
-/// folder as it is written and still answers.
+/// A board's copy of the plugin runs without external programs and still
+/// resolves links in a context path via `board.locate`.
 #[test]
 fn a_boards_copy_of_the_plugin_lists_for_a_real_path() {
     let board = board();
@@ -788,15 +786,12 @@ fn a_boards_copy_of_the_plugin_lists_for_a_real_path() {
     assert_eq!(workflows_of(&board, "/projects/x"), ["/workflows/real"]);
 }
 
+/// `workflow.list --context` resolves paths in-process via `board.locate`
+/// even when no external `board` binary is available.
 #[test]
-fn a_context_is_refused_when_the_board_that_follows_its_links_cannot_run_and_admitted_when_it_can()
-{
+fn list_resolves_a_context_in_process_without_running_board() {
     let mut board = board();
     board.runs_board = false;
-    let refused = board.refusal("workflow.list", &["--context", "/projects/x"]);
-    assert_eq!(refused["code"], "workflow::list::not_resolved", "{refused}");
-    assert_eq!(refused["fields"]["path"], "/projects/x");
-    board.runs_board = true;
     assert_eq!(changes_of(&board, "/projects/x"), Vec::<String>::new());
 }
 

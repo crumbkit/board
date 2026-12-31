@@ -68,27 +68,23 @@ def located(path):
     `root` of the board that holds it, the `clone` of that board, the
     `path` without links, and how many mounts lead there. None when no file
     is at `path`."""
-    out, err = board.run(programs.get, path = path)
-    report = json.decode(out["stdout"], default = {}) if err == None else {}
-    for each in report.get("data", []):
-        at = each["location"]
+    at, err = board.locate(path)
+    if at != None:
         file = "/" + at["path"]
         shown = file if at["display"].endswith(file) else file.removesuffix(".json")
         return {
             "root": at["display"].removesuffix(shown) or "/",
             "clone": at["repository"],
             "path": at["display"],
-            "mounts": len(at["pointers"]),
+            "mounts": at["mounts"],
         }
-    for failure in report.get("failures", []):
-        if failure["code"] in ("board::path::not_found", "board::record::not_a_record"):
-            return None
-        err = failure
+    if err == None:
+        return None
     refuse(
         "tasks::path::not_located",
-        "Board cannot say which repository holds %s: %s" % (path, err["message"] if err != None else out["stderr"]),
+        "Board cannot say which repository holds %s: %s" % (path, err["message"]),
         "run `board get %s` to see why" % (board.quote(path) or "<path>"),
-        fields = {"path": path, "code": err["code"] if err != None else None},
+        fields = {"path": path, "code": err["code"]},
     )
 
 def once(found):

@@ -241,17 +241,9 @@ def next(input):
 def _located(path):
     """The real path of `path`, which replaces each link by what it leads
     to, also when nothing is there yet; `path` itself when Board cannot
-    follow it, such as into a mount whose commit is missing, and in a
-    board's copy of this plugin, which declares no programs."""
-    program = getattr(programs, "refs", None)
-    if program == None:
-        return path
-    out, err = board.run(program, path = path)
-    if err != None:
-        _refuse("list", "not_resolved", "Board cannot find where %s leads: %s" % (path, err["message"]), err["hint"], fields = {"path": path})
-    for found in json.decode(out["stdout"] or "{}").get("data", []):
-        return (found["missing"] or found["location"])["display"]
-    return path
+    follow it, such as into a mount whose commit is missing."""
+    found, _ = board.locate(path, missing = True)
+    return found["display"] if found != None else path
 
 def _real(path, resolves, known):
     """The real path of `path`, kept in `known`. `board.refs` gives it for a

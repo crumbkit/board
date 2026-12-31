@@ -129,34 +129,5 @@
         "openWorldHint": false
       }
     }
-  ],
-  "programs": {
-    "get": {
-      "program": "board",
-      "args": [
-        "get",
-        "--json",
-        "--fields",
-        "location",
-        {
-          "name": "path",
-          "kind": "path"
-        }
-      ]
-    },
-    "refs": {
-      "program": "board",
-      "args": [
-        "refs",
-        "--missing",
-        "--json",
-        "--limit",
-        "1",
-        {
-          "name": "path",
-          "kind": "path"
-        }
-      ]
-    }
-  }
+  ]
 }

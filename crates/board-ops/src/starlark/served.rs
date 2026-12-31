@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 use crate::foreign::Reading;
 use crate::{Absent, Host, Limit, literal};
 
+mod inspect;
+pub(crate) use inspect::BARE_SESSION_VARIABLE;
+
 /// Answers a plugin's asks through `host`. A call the code makes is
 /// traced as `traced`'s plugin and the blob of its code manifest, when its
 /// name is a plugin name, so each commit the call causes carries the code's
@@ -320,42 +323,6 @@ fn reading_value(reading: &Reading) -> Value {
     })
 }
 
-/// Who runs the code: the machine, as `ran` records it (its variable, else
-/// the machine's own name), the session the environment names by a valid
-/// `local_` id, else by Claude Code's bare id, the caller's remote, and the
-/// board's root as `board -C` takes it.
-fn context(host: &dyn Host) -> Value {
-    let settings = host.settings();
-    let variable = |name: &str| {
-        (settings.environment.get(name)).map(|value| value.to_string_lossy().into_owned())
-    };
-    let printed = |program: &str, arguments: &[&str], succeeded: bool| {
-        crate::printed_by(&|run| host.run(run).ok(), program, arguments, succeeded)
-    };
-    let session = (SESSION_VARIABLES.iter())
-        .filter_map(|name| variable(name))
-        .chain(variable(BARE_SESSION_VARIABLE).map(|id| format!("local_{id}")))
-        .find(|id| board_plugin::shape::session_id(id));
-    let remote = match host.caller_remote() {
-        crate::Origin::Url(url) => Some(url),
-        _ => None,
-    };
-    json!({
-        "machine": crate::machine(&variable, &printed),
-        "session": session,
-        "remote": remote,
-        "root": host.board_root().map(|root| root.to_string_lossy().into_owned()),
-    })
-}
-
-/// The variables that may name the calling session by its `local_` id, in
-/// the order read.
-const SESSION_VARIABLES: [&str; 2] = ["BOARD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID"];
-
-/// The variable read after [`SESSION_VARIABLES`]: Claude Code's own session
-/// id, set outside the desktop app too, without its `local_` prefix.
-pub(crate) const BARE_SESSION_VARIABLE: &str = "CLAUDE_CODE_SESSION_ID";
-
 impl Serve for Served<'_> {
     fn answer(&mut self, ask: Ask) -> Result<Value, Refusal> {
         match ask {
@@ -380,7 +347,11 @@ impl Serve for Served<'_> {
                 dangling,
                 folder,
             } => self.get(&path, dangling, folder),
-            Ask::Context => Ok(context(self.host)),
+            Ask::Locate { path, missing } => self.locate(&path, missing),
+            Ask::Query { sql } => self.query(&sql),
+            Ask::Log { path } => self.log(&path),
+            Ask::Capabilities => Ok(self.capabilities()),
+            Ask::Context => Ok(inspect::context(self.host)),
             Ask::Refs { path } => self.refs(&path),
             Ask::Foreign { target, into } => self.foreign(&target, &into),
             Ask::Call { target, input } => {

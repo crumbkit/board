@@ -4,11 +4,9 @@
 
 use super::*;
 
-/// A board that enables rules, whose plugin runs the built `board`.
+/// A board that enables rules.
 fn board() -> Fixture {
-    let mut board = Fixture::enabling(&["rules"]);
-    board.runs_board = true;
-    board
+    Fixture::enabling(&["rules"])
 }
 
 /// A `rules/rule/v2` record with `requirement` and `fields`.

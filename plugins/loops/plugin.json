@@ -382,21 +382,5 @@
       "loops/loop/v1",
       "loops/run/v1"
     ]
-  },
-  "programs": {
-    "log": {
-      "program": "board",
-      "args": [
-        "log",
-        "--json",
-        "--all",
-        "--fields",
-        "blob",
-        {
-          "name": "path",
-          "kind": "path"
-        }
-      ]
-    }
   }
 }
