@@ -219,4 +219,4 @@ runs, and `main.star` names each one's function. `repos.star` finds and routes
 to repos, `read.star` builds the trees, `sweep.star` holds the reads,
 `write.star`, `add.star`, `migrate.star` and `sync.star` the writes, and
 `context.star`, `dates.star` and `lines.star` the rules they share. The tests
-are in `crates/board-cli/src/tests/built_in/tasks/`.
+are in `crates/board-cli/tests/built_in_tasks/tasks/`.

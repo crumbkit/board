@@ -336,4 +336,4 @@ The plugin is this folder: `plugin.json`, the schemas in `types/`, and
 `main.star` with the modules it loads. `read.star` says which answers name a
 question and which questions belong to a context, `digest.star` orders them,
 and `match.star` says which ask the same. Its tests run through the binary in
-`crates/board-cli/src/tests/built_in/plans.rs` and the folder beside it.
+`crates/board-cli/tests/built_in_tasks/plans.rs` and the folder beside it.

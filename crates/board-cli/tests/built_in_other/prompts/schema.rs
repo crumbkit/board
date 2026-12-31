@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
-    let board = board();
+    let board = Fixture::enabling_via_cli(&["prompts"]);
     let report = board.json(&["plugin", "list"]);
     let listed = (report["data"].as_array().unwrap().iter())
         .find(|plugin| plugin["name"] == "prompts")

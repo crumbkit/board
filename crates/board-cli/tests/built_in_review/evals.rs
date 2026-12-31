@@ -670,7 +670,7 @@ fn open_lists_the_open_evals_of_two_mounted_repositories() {
 
 #[test]
 fn board_lists_evals_as_enabled_and_enabling_wrote_the_schema_it_ships() {
-    let board = board();
+    let board = Fixture::enabling_via_cli(&["evals"]);
     let report = board.json(&["plugin", "list"]);
     let plugin = (report["data"].as_array().unwrap().iter())
         .find(|plugin| plugin["name"] == "evals")

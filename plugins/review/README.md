@@ -198,7 +198,7 @@ check out the full history and pass the branch's base and head:
 
 ## Tests
 
-`crates/board-cli/src/tests/built_in/review.rs` and its modules run the
+`crates/board-cli/tests/built_in_review/review.rs` and its modules run the
 `board` binary in process against a board that is its own checkout, with a
 stand-in agent script and a stand-in gh, so no test reaches a model or
 GitHub.

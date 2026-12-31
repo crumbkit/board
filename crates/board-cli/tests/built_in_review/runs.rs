@@ -427,7 +427,7 @@ fn trend_shows_at_most_its_limit_and_says_how_many_it_left_out() {
 
 #[test]
 fn board_lists_runs_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
-    let board = board();
+    let board = Fixture::enabling_via_cli(&["runs"]);
     let report = board.json(&["plugin", "list"]);
     let plugin = (report["data"].as_array().unwrap().iter())
         .find(|plugin| plugin["name"] == "runs")

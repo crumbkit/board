@@ -31,7 +31,7 @@ fn applying(board: &Fixture, path: &str) -> Vec<String> {
 
 #[test]
 fn enabling_the_plugin_writes_every_schema_it_ships_unchanged() {
-    let board = board();
+    let board = Fixture::enabling_via_cli(&["rules"]);
     let shipped = shipped("rules");
     let paths: Vec<&str> = shipped.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(

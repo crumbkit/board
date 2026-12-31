@@ -197,5 +197,5 @@ has always shipped, so their properties carry titles; a test pins their git
 blobs, and a change to a schema on purpose changes its blob there.
 
 The tests of the plugin through the binary are in
-`crates/board-cli/src/tests/built_in/runs.rs` and the folder `runs/` beside
+`crates/board-cli/tests/built_in_review/runs.rs` and the folder `runs/` beside
 it, which run the same commands in process.

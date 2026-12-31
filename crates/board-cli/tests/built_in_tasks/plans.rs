@@ -469,7 +469,7 @@ fn an_answer_written_through_a_mount_names_its_question_in_that_board() {
 
 #[test]
 fn board_lists_plans_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
-    let board = board();
+    let board = Fixture::enabling_via_cli(&["plans"]);
     let report = board.json(&["plugin", "list"]);
     let plugin = (report["data"].as_array().unwrap().iter())
         .find(|plugin| plugin["name"] == "plans")

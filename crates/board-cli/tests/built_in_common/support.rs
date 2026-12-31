@@ -500,12 +500,13 @@ fn enable_direct(board: &Scenario, plugins: &[&str]) {
             })
             .unwrap_or_else(|| panic!("no built-in plugin named {plugin}"));
         let manifest = built.manifest();
+        let release = env!("CARGO_PKG_VERSION")
+            .parse::<board_ops::Version>()
+            .unwrap()
+            .to_string();
         for (record_type, mut schema) in built.schemas() {
             if let Some(object) = schema.as_object_mut() {
-                object.insert(
-                    "x-board-release".to_owned(),
-                    Value::String(env!("CARGO_PKG_VERSION").to_owned()),
-                );
+                object.insert("x-board-release".to_owned(), Value::String(release.clone()));
             }
             let canonical = board_model::canonical_json(&schema);
             board.write(&record_type.schema_path(), Item::File(canonical.as_str()));
@@ -552,6 +553,17 @@ impl Fixture {
             path: PATH.to_owned(),
             runs_board: false,
         }
+    }
+
+    /// A board that enables each of `plugins` by running `board plugin enable`,
+    /// for tests whose purpose is verifying `board plugin enable` itself.
+    pub(crate) fn enabling_via_cli(plugins: &[&str]) -> Self {
+        let fixture = Self::enabling(&[]);
+        for plugin in plugins {
+            let enabled = fixture.run(&["plugin", "enable", plugin]);
+            assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+        }
+        fixture
     }
 
     pub(crate) fn write(&self, path: &str, text: &str) -> &Self {

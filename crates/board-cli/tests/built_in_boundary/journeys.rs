@@ -88,7 +88,10 @@ fn console(title: &str, block: &str, lines: &str) -> String {
 
 #[test]
 fn enabling_the_plugin_writes_its_schemas_and_journeys_check_against_them() {
-    let journeys = Journeys::new();
+    let journeys = Journeys {
+        board: Fixture::enabling_via_cli(&["journeys", "runs"]),
+        runs: tempfile::tempdir().unwrap(),
+    };
     let shipped = shipped("journeys");
     let paths: Vec<&str> = shipped.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
