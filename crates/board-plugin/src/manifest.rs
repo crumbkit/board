@@ -3,11 +3,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
 pub use board_model::MANIFEST_TYPE;
+
+/// The file name of a plugin's manifest in its folder.
+pub const MANIFEST_FILE: &str = "plugin.json";
 use board_model::{
     CapabilityName, Code, JsonError, PluginCode, PluginName, RecordType, StrictValue,
     deserialize_json_map, parse_json,
@@ -665,8 +667,6 @@ pub struct MetaFilterError {
 /// A manifest Board refuses.
 #[derive(Debug, thiserror::Error)]
 pub enum ManifestError {
-    #[error("the plugin directory holds no readable plugin.json")]
-    Missing,
     #[error("the manifest is not strict JSON: {source}")]
     Json { source: JsonError },
     #[error("the manifest is not a plugin manifest: {source}")]
@@ -734,23 +734,6 @@ pub enum ManifestError {
     Schema {
         capability: CapabilityName,
         side: Side,
-        source: SchemaError,
-    },
-    #[error("the schema the plugin ships for {record_type} at {} is missing or cannot be read", path.display())]
-    ShippedMissing {
-        record_type: RecordType,
-        path: PathBuf,
-    },
-    #[error("the schema the plugin ships for {record_type} at {} is not strict JSON: {source}", path.display())]
-    ShippedJson {
-        record_type: RecordType,
-        path: PathBuf,
-        source: JsonError,
-    },
-    #[error("the schema the plugin ships for {record_type} at {} does not compile: {source}", path.display())]
-    ShippedSchema {
-        record_type: RecordType,
-        path: PathBuf,
         source: SchemaError,
     },
 }

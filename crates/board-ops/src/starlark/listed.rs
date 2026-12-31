@@ -55,7 +55,6 @@ impl PluginListReport {
                 Some(plugin) => plugin.starlark = Some(starlark),
                 None => self.plugins.push(PluginEntry {
                     name: coded.name,
-                    shadows: None,
                     enabled: false,
                     state: PluginState::Starlark,
                     schemas: Vec::new(),

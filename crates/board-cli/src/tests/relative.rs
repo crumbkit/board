@@ -97,7 +97,7 @@ fn relative_into(
         start: directory.to_path_buf(),
         home: None,
         cache: cache.map(Path::to_path_buf),
-        plugins: Some(data.workdir().join("plugins")),
+        plugins: None,
         boards: Some(xdg.workdir().join("board/config.json")),
         environment: board_plugin::Environment {
             path: Some("/usr/bin:/bin".into()),
@@ -105,7 +105,7 @@ fn relative_into(
         },
         terminal: false,
         shows_person: false,
-        built_in: board_ops::BuiltIn::default(),
+        built_in: recording_plugins(&data.workdir().join("plugins")),
     };
     let arguments = std::iter::once(BINARY_NAME)
         .chain(arguments.iter().copied())

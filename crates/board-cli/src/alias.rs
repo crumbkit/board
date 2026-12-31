@@ -155,6 +155,9 @@ fn shipped(external: &External, context: &Context) -> Vec<Manifest> {
 /// enabled plugin took the word, as when no board opens or the board does
 /// not enable the plugin, so the call reports why it cannot run.
 fn built_in(arguments: &[OsString], external: &External, context: &Context) -> Option<Resolved> {
+    if external.alias == HELP {
+        return None;
+    }
     let capability = external.rest.first()?.to_str()?;
     let named =
         (context.built_in.0.iter()).any(|plugin| answers_to(&plugin.manifest(), &external.alias));
@@ -305,7 +308,7 @@ fn enabled(context: &Context, directories: &[OsString], personal: bool) -> Optio
     match context.open(&start, MountsAt::Pins) {
         Ok((mut board, _)) => {
             board.build_in(context.built_in.0);
-            Some((board.aliases(context.plugins.as_deref())).unwrap_or_default())
+            Some(board.aliases())
         }
         Err(refusal) if refusal.code == RefusalCode::Board(Code::ConfigNotFound) => None,
         Err(_) => Some(Vec::new()),

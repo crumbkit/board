@@ -230,19 +230,19 @@ pub(crate) fn plugin(
         PluginCommand::Enable { name } => {
             let commands = crate::alias::commands();
             let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
-            let (plugins, cache) = (context.plugins.as_deref(), context.cache.as_deref());
-            match board.plugin_enable(plugins, cache, &name, &commands) {
+            let cache = context.cache.as_deref();
+            match board.plugin_enable(cache, &name, &commands) {
                 Ok(report) => {
-                    let mut warnings = (board.plugin_list(plugins).ok())
-                        .map_or_default(|listed| listed.needs_missing(Some(&name)));
+                    let mut warnings = board.plugin_list().needs_missing(Some(&name));
                     board.shown_warnings(&mut warnings);
                     warned(render::plugin_enable(printer, &report), &warnings)
                 }
                 Err(error) => render::refused(printer, plain(error.code(), &error)),
             }
         }
-        PluginCommand::List { page } => match board.plugin_list(context.plugins.as_deref()) {
-            Ok(mut report) => with_plugins(context, printer, |plugins, printer| {
+        PluginCommand::List { page } => {
+            let mut report = board.plugin_list();
+            with_plugins(context, printer, |plugins, printer| {
                 match board.starlark_plugins(plugins) {
                     Ok(starlark_plugins) => {
                         report.coded(starlark_plugins);
@@ -252,9 +252,8 @@ pub(crate) fn plugin(
                     }
                     Err(refusal) => render::refused(printer, *refusal),
                 }
-            }),
-            Err(error) => render::refused(printer, plain(error.code(), &error)),
-        },
+            })
+        }
         PluginCommand::Copy { name } => with_plugins(context, printer, |plugins, printer| {
             match board.plugin_copy(plugins, &name) {
                 Ok(copied) => render::plugin_copy(printer, &copied),
@@ -276,10 +275,10 @@ pub(crate) fn plugin(
             capability,
             filters,
             page,
-        } => match board.plugin_find(context.plugins.as_deref(), capability.as_ref(), &filters) {
-            Ok(report) => render::plugin_find(printer, &report, &page),
-            Err(error) => render::refused(printer, plain(error.code(), &error)),
-        },
+        } => {
+            let report = board.plugin_find(capability.as_ref(), &filters);
+            render::plugin_find(printer, &report, &page)
+        }
     }
 }
 
@@ -297,25 +296,21 @@ pub(crate) fn unopened(
     refused: Refusal,
 ) -> Output {
     let unfound = refused.code == RefusalCode::Board(Code::ConfigNotFound);
-    let (built_in, plugins) = (context.built_in, context.plugins.as_deref());
+    let built_in = context.built_in;
     // The printer goes to the render, so whether it prints JSON is read first.
     let json = printer.json();
     let mut output = match command {
         PluginCommand::List { page } if unfound => {
-            match PluginListReport::unopened(built_in, plugins) {
-                Ok(report) => render::plugin_list(printer, &report, page),
-                Err(error) => return render::refused(printer, plain(error.code(), &error)),
-            }
+            let report = PluginListReport::unopened(built_in);
+            render::plugin_list(printer, &report, page)
         }
         PluginCommand::Find {
             capability,
             filters,
             page,
         } if unfound => {
-            match PluginFindReport::unopened(built_in, plugins, capability.as_ref(), filters) {
-                Ok(report) => render::plugin_find(printer, &report, page),
-                Err(error) => return render::refused(printer, plain(error.code(), &error)),
-            }
+            let report = PluginFindReport::unopened(built_in, capability.as_ref(), filters);
+            render::plugin_find(printer, &report, page)
         }
         // Another refusal, or `enable`, which needs a board.
         _ => return render::refused(printer, refused),

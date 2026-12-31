@@ -1,7 +1,5 @@
 //! Why a call failed (docs/plugins.md, Calling a capability).
 
-use std::path::PathBuf;
-
 use board_model::{Fields, PluginName, Refusal};
 use board_plugin::CallError;
 
@@ -12,14 +10,12 @@ use crate::refresh::{Needed, RefreshFailed};
 #[derive(Debug, thiserror::Error)]
 pub enum CallFailed {
     #[error(
-        "the {plugin} plugin ships {} {}, and the board does not hold the same schema at {}",
+        "the {plugin} plugin ships {} built into Board, and the board does not hold the same schema at {}",
         problem.record_type,
-        shipped.as_ref().map_or_else(|| "built into Board".to_owned(), |shipped| format!("at {}", shipped.display())),
         problem.path
     )]
     Schema {
         plugin: PluginName,
-        shipped: Option<PathBuf>,
         problem: Box<SchemaProblem>,
         /// The hint of a built-in plugin's call made during a check, which
         /// refuses a stale copy where any other call would replace it.
@@ -40,8 +36,6 @@ pub enum CallFailed {
     /// A built-in plugin's schemas could not be refreshed.
     #[error(transparent)]
     Refresh(Box<RefreshFailed>),
-    #[error("{}", crate::checkout::Refused::ProcessPlugin(.plugin).refusal().message)]
-    AtCheckout { plugin: PluginName },
     #[error(transparent)]
     Call {
         #[from]
@@ -58,7 +52,6 @@ impl CallFailed {
                 plugin,
                 problem,
                 hint,
-                ..
             } => {
                 let refusal = Refusal::new(
                     problem.code,
@@ -77,9 +70,6 @@ impl CallFailed {
             }
             Self::Needed(needed) => needed.refusal(&self.to_string()),
             Self::Refresh(failed) => failed.refusal(),
-            Self::AtCheckout { plugin } => {
-                *crate::checkout::Refused::ProcessPlugin(plugin).refusal()
-            }
             Self::Call { source } => source.refusal(),
         }
     }

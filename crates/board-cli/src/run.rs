@@ -9,7 +9,7 @@ use board_model::{
 };
 pub(crate) use board_ops::entered;
 use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
-use board_plugin::{Limits, Target};
+use board_plugin::Target;
 
 mod checkout;
 mod foreign;
@@ -27,16 +27,15 @@ mod uri;
 
 /// What a plugin run gets from this command line's context.
 pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
+    // Kept untouched in config.rs (Phase 3a leaves Context.plugins alone).
+    let _ = &context.plugins;
     Plugins {
-        directory: context.plugins.as_deref(),
         environment: board_plugin::Environment {
             check: context.environment.inherited_check(),
             ..context.environment.clone()
         },
-        limits: Limits::default(),
         cache: context.cache.as_deref(),
         known: None,
-        leads: false,
     }
 }
 use clap::{CommandFactory, Parser, Subcommand};
@@ -437,7 +436,7 @@ fn parsed(
     if let Some((typed, root)) = again
         && matches!(&parsed, Err(Unparsed::Stopped(stop)) if stop.printed() == Printed::Help)
     {
-        found = graft::find_short(&typed, context.built_in, context.plugins.as_deref());
+        found = graft::find_short(&typed, context.built_in);
         (stdout, stderr, *arguments) = (Vec::new(), Vec::new(), typed);
         parsed = parse(&mut stdout, &mut stderr, found.as_ref(), root, arguments);
     }
@@ -459,7 +458,7 @@ fn run_command(
     board_ops::declare_build(crate::version::BUILD);
     let mut arguments: Vec<OsString> = arguments.into_iter().collect();
     let root = crate::alias::before(&mut arguments, context, Cli::command());
-    let found = graft::find(&arguments, context.built_in, context.plugins.as_deref());
+    let found = graft::find(&arguments, context.built_in);
     let (found, mut stdout, mut stderr, parsed) = parsed(context, found, root, &mut arguments);
     if found.as_ref().is_some_and(graft::Grafted::built_short) {
         traced.trace.count("short.built", 1);

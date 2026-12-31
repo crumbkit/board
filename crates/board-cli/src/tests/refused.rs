@@ -77,8 +77,8 @@ fn a_refusal_prints_its_code_message_hint_and_stderr_as_text_and_its_fields_as_j
     let refusal = Refusal {
         stderr: Some(b"Traceback: boom".as_slice().into()),
         ..Refusal::new(
-            Code::PluginFailed,
-            "plugin tasks exited 1",
+            Code::PluginBadOutput,
+            "plugin tasks gave a bad answer",
             &Fields {
                 plugin: Some("tasks".parse().unwrap()),
                 ..Fields::default()
@@ -90,9 +90,9 @@ fn a_refusal_prints_its_code_message_hint_and_stderr_as_text_and_its_fields_as_j
     assert_eq!(plain.stdout, b"");
     assert_eq!(
         text(&plain.stderr),
-        "error: plugin tasks exited 1\n\
-         \x20 help:  the plugin exited without an answer; the end of its stderr follows this error\n\
-         \x20 code:  board::plugin::failed\n\
+        "error: plugin tasks gave a bad answer\n\
+         \x20 help:  the plugin answered outside its contract; report it to the plugin's author\n\
+         \x20 code:  board::plugin::bad_output\n\
          Traceback: boom\n"
     );
     let document = refused(true, &refusal);
@@ -102,12 +102,12 @@ fn a_refusal_prints_its_code_message_hint_and_stderr_as_text_and_its_fields_as_j
         serde_json::from_slice::<Value>(&document.stdout).unwrap(),
         json!({
             "schema": "board/failure/v1",
-            "code": "board::plugin::failed",
-            "message": "plugin tasks exited 1",
+            "code": "board::plugin::bad_output",
+            "message": "plugin tasks gave a bad answer",
             "fields": {"plugin": "tasks"},
             "recovery": {
                 "kind": "hint",
-                "text": "the plugin exited without an answer; the end of its stderr follows this error",
+                "text": "the plugin answered outside its contract; report it to the plugin's author",
             },
         })
     );

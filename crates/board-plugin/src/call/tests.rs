@@ -2,9 +2,8 @@ use board_model::PluginCode;
 use board_model::RefusalCode::{self, Board};
 use serde_json::json;
 
-use crate::choose::{choose, nearest};
-use crate::installed::{Installed, Origin};
-use crate::manifest::Removed;
+use crate::choose::{Installed, choose, nearest};
+use crate::manifest::{Manifest, Removed};
 
 use super::*;
 
@@ -193,9 +192,8 @@ fn plugin(name: &str, capabilities: &[&str], input: &Value) -> Installed {
         })).collect::<Vec<_>>(),
     });
     Installed {
-        name: name.to_owned(),
-        origin: Origin::Directory(PathBuf::from(name)),
-        manifest: Ok(Manifest::parse(name, manifest.to_string().as_bytes()).unwrap()),
+        index: 0,
+        manifest: Manifest::built_in(manifest, board_validate::Schema::compile).unwrap(),
         schemas: Vec::new(),
     }
 }
@@ -226,7 +224,7 @@ fn a_named_capability_is_chosen_among_the_plugins_others() {
     )
     .unwrap();
     assert_eq!(chosen.capability().name.as_str(), "open");
-    assert_eq!(chosen.origin, Origin::Directory(PathBuf::from("tasks")));
+    assert_eq!(chosen.index, 0);
 }
 
 #[test]
@@ -368,7 +366,7 @@ fn a_capability_nobody_offers_is_refused_with_the_nearest_name() {
 fn nearest_of(wanted: &str, offered: &[&str]) -> Option<String> {
     let manifests: Vec<_> = plugins(&[("tasks", offered)])
         .into_iter()
-        .map(|installed| installed.manifest.unwrap())
+        .map(|installed| installed.manifest)
         .collect();
     nearest(&wanted.parse().unwrap(), manifests.iter()).map(|name| name.as_str().to_owned())
 }
@@ -522,12 +520,6 @@ fn due() -> CapabilityName {
 
 #[test]
 fn a_call_board_refuses_before_choosing_a_capability_has_its_code_and_the_names_at_fault() {
-    let unreadable = DiscoveryError::Unreadable {
-        directory: PathBuf::from("plugins"),
-        source: std::io::Error::other("gone"),
-    };
-    let discovery = CallError::Discovery { source: unreadable };
-    assert_refused(&discovery, Code::PluginNotInstalled, &json!({}), b"");
     let depth = CallError::BadDepth { text: "x".into() };
     assert_refused(&depth, Code::PluginTooDeep, &json!({}), b"");
     let deep = CallError::TooDeep { depth: 8 };
@@ -562,16 +554,6 @@ fn a_call_board_refuses_before_choosing_a_capability_has_its_code_and_the_names_
         &json!({"capability": "due"}),
         b"",
     );
-    let manifest = CallError::BadManifest {
-        plugin: tasks(),
-        source: ManifestError::Missing,
-    };
-    assert_refused(
-        &manifest,
-        Code::PluginBadManifest,
-        &json!({"plugin": "tasks"}),
-        b"",
-    );
     let disabled = CallError::NotEnabled { plugin: tasks() };
     assert_refused(
         &disabled,
@@ -604,49 +586,30 @@ fn a_call_board_refuses_before_the_plugin_runs_has_its_code_and_the_values_at_fa
     };
     let at = json!({"plugin": "tasks", "capability": "due", "pointer": "/task"});
     assert_refused(&malformed, Code::PluginBadInput, &at, b"");
-    let start = CallError::Start {
-        plugin: tasks(),
-        source: std::io::Error::other("gone"),
-    };
-    assert_refused(
-        &start,
-        Code::PluginNotStarted,
-        &json!({"plugin": "tasks"}),
-        b"",
-    );
 }
 
 #[test]
 fn a_call_board_refuses_after_the_plugin_ran_carries_its_stderr_and_names_it_in_its_fields() {
     let log = b"a log line".to_vec();
     let logged = json!({"plugin": "tasks", "stderr": "a log line"});
-    let slow = CallError::Timeout {
-        plugin: tasks(),
-        stderr: log.clone(),
-    };
-    assert_refused(&slow, Code::PluginTimeout, &logged, &log);
-    // A plugin that ran and wrote nothing to stderr still names it.
-    let large = CallError::TooLarge {
-        plugin: tasks(),
-        stderr: Vec::new(),
-    };
-    let quiet = json!({"plugin": "tasks", "stderr": ""});
-    assert_refused(&large, Code::PluginTooLarge, &quiet, b"");
     let bad = CallError::BadOutput {
         plugin: tasks(),
-        reason: BadOutput::Exit {
-            exit: 0,
-            written: "an error",
+        reason: BadOutput::Code {
+            code: "other::x::y".to_owned(),
         },
         stderr: log.clone(),
     };
     assert_refused(&bad, Code::PluginBadOutput, &logged, &log);
-    let failed = CallError::Failed {
+    // A plugin that ran and wrote nothing to stderr still names it.
+    let quiet = json!({"plugin": "tasks", "stderr": ""});
+    let empty = CallError::BadOutput {
         plugin: tasks(),
-        exit: Some(3),
-        stderr: log.clone(),
+        reason: BadOutput::Code {
+            code: "other::x::y".to_owned(),
+        },
+        stderr: Vec::new(),
     };
-    assert_refused(&failed, Code::PluginFailed, &logged, &log);
+    assert_refused(&empty, Code::PluginBadOutput, &quiet, b"");
 }
 
 #[test]
@@ -672,15 +635,18 @@ fn an_ambiguous_capabilitys_hint_names_the_first_plugin_and_its_fields_name_them
 #[test]
 fn a_plugins_own_refusal_keeps_its_code_and_fields_with_its_stderr_and_no_hint_from_board() {
     let tasks: PluginName = "tasks".parse().unwrap();
-    let error = br#"{"$type": "board/error/v1", "code": "tasks::date::bad", "message": "no such date", "fields": {"date": "x"}}"#;
     let own = |stderr: &[u8]| {
-        let Ok(Reply::Error(failure)) = protocol::reply::<Value>(&tasks, error, CALL_RESULT_TYPE)
-        else {
-            panic!("the fixture is a plugin's error document");
-        };
+        let failure = PluginFailure::parse(
+            &tasks,
+            "tasks::date::bad".to_owned(),
+            "no such date".to_owned(),
+            json!({"date": "x"}).as_object().unwrap().clone(),
+            None,
+        )
+        .unwrap();
         CallError::Plugin {
             plugin: tasks.clone(),
-            failure,
+            failure: Box::new(failure),
             stderr: stderr.to_vec(),
         }
         .refusal()
@@ -702,13 +668,15 @@ fn a_plugins_own_refusal_keeps_its_code_and_fields_with_its_stderr_and_no_hint_f
     assert_eq!(own(b""), expected(""));
     // Board's refusal of the same run has Board's code and hint, and names
     // its stderr in its fields as well.
-    let board = CallError::Failed {
+    let board = CallError::BadOutput {
         plugin: tasks,
-        exit: Some(1),
+        reason: BadOutput::Code {
+            code: "other::x::y".to_owned(),
+        },
         stderr: b"a log line".to_vec(),
     }
     .refusal();
-    assert_eq!(board.code, Board(Code::PluginFailed));
+    assert_eq!(board.code, Board(Code::PluginBadOutput));
     assert!(board.hint.is_some());
     assert_eq!(board.stderr.as_deref(), Some(&b"a log line"[..]));
     assert_eq!(board.fields["stderr"], "a log line");
@@ -717,32 +685,33 @@ fn a_plugins_own_refusal_keeps_its_code_and_fields_with_its_stderr_and_no_hint_f
 #[test]
 fn a_plugins_own_hint_is_its_refusals_hint_and_a_refusal_without_one_has_none() {
     let tasks: PluginName = "tasks".parse().unwrap();
-    let own = |error: &[u8]| {
-        let Ok(Reply::Error(failure)) = protocol::reply::<Value>(&tasks, error, CALL_RESULT_TYPE)
-        else {
-            panic!("the fixture is a plugin's error document");
-        };
+    let own = |hint: Option<&str>| {
+        let failure = PluginFailure::parse(
+            &tasks,
+            "tasks::date::bad".to_owned(),
+            "no such date".to_owned(),
+            Map::new(),
+            hint.map(str::to_owned),
+        )
+        .unwrap();
         let refusal = CallError::Plugin {
             plugin: tasks.clone(),
-            failure,
+            failure: Box::new(failure),
             stderr: Vec::new(),
         }
         .refusal();
         (refusal.code.as_str().to_owned(), refusal.hint)
     };
     assert_eq!(
-        own(br#"{"$type": "board/error/v1", "code": "tasks::date::bad", "message": "no such date", "hint": "give the date as YYYY-MM-DD"}"#),
-        ("tasks::date::bad".to_owned(), Some("give the date as YYYY-MM-DD".to_owned()))
+        own(Some("give the date as YYYY-MM-DD")),
+        (
+            "tasks::date::bad".to_owned(),
+            Some("give the date as YYYY-MM-DD".to_owned())
+        )
     );
-    assert_eq!(
-        own(br#"{"$type": "board/error/v1", "code": "tasks::date::bad", "message": "no such date"}"#),
-        ("tasks::date::bad".to_owned(), None)
-    );
+    assert_eq!(own(None), ("tasks::date::bad".to_owned(), None));
     // An empty hint is no hint, so Board still says the plugin gave none.
-    assert_eq!(
-        own(br#"{"$type": "board/error/v1", "code": "tasks::date::bad", "message": "no such date", "hint": " "}"#),
-        ("tasks::date::bad".to_owned(), None)
-    );
+    assert_eq!(own(Some(" ")), ("tasks::date::bad".to_owned(), None));
 }
 
 #[test]
@@ -874,9 +843,7 @@ fn a_plugin_inherits_every_tool_s_usage_log_variable_and_no_other_unnamed_variab
 /// An install of `name`, formerly `former`, offering `check`.
 fn renamed(name: &str, former: &str) -> Installed {
     let mut installed = plugin(name, &["check"], &json!({"type": "object"}));
-    let mut manifest = installed.manifest.unwrap();
-    manifest.former_names = vec![former.parse().unwrap()];
-    installed.manifest = Ok(manifest);
+    installed.manifest.former_names = vec![former.parse().unwrap()];
     installed
 }
 
@@ -905,14 +872,12 @@ fn a_former_name_calls_the_renamed_plugin_and_warns_and_its_name_calls_it_quietl
 fn a_capability_removed_from_a_former_name_is_refused_saying_what_replaces_it() {
     let call = |target: &str| {
         let mut installed = renamed("rules", "controls");
-        let mut manifest = installed.manifest.unwrap();
-        manifest.removed = vec![Removed {
+        installed.manifest.removed = vec![Removed {
             former: "controls".parse().unwrap(),
             capabilities: names(&["push", "check"]),
             release: "0.2.0".to_owned(),
             instead: "run `git push`".to_owned(),
         }];
-        installed.manifest = Ok(manifest);
         choose(
             vec![installed],
             &names(&["rules"]),
@@ -999,21 +964,4 @@ fn a_former_name_the_board_does_not_enable_is_refused_by_the_plugins_name() {
         .2,
         json!({"plugin": "rules"})
     );
-}
-
-#[test]
-fn protocol_reply_keeps_literal_private_number_keys_as_objects() {
-    let plugin: PluginName = "tasks".parse().unwrap();
-    let stdout = br#"{"$type": "board/call-result/v1", "output": {"x": {"$serde_json::private::Number": "1e999"}}}"#;
-    let reply: crate::protocol::Reply<crate::protocol::RawCallResult> =
-        crate::protocol::reply(&plugin, stdout, crate::protocol::CALL_RESULT_TYPE).unwrap();
-    match reply {
-        crate::protocol::Reply::Result(result) => {
-            assert_eq!(
-                result.output,
-                json!({"x": {"$serde_json::private::Number": "1e999"}})
-            );
-        }
-        crate::protocol::Reply::Error(err) => panic!("unexpected error: {err:?}"),
-    }
 }

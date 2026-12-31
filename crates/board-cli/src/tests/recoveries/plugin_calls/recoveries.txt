@@ -1,70 +1,39 @@
 board call nowhere.due
   fails with board::plugin::not_installed
   run board plugin list
-    fails with board::plugin::bad_manifest
+    exits 0
 
-board call chores.dew
+board call tasks.dew
   fails with board::plugin::no_capability
   run board plugin find
     exits 0
 
-board call broken.due
-  fails with board::plugin::bad_manifest
-  hint
-
-board call journal.due
+board call plans.open
   fails with board::plugin::not_enabled
-  run board plugin enable journal
+  run board plugin enable plans
     exits 0
 
-board call chores.due
+board call tasks.add
   fails with board::plugin::bad_input
-  run board call chores.due -h
+  run board call tasks.add -h
     exits 0
-  run board plugin find --capability due --json
+  run board plugin find --capability add --json
     exits 0
 
-board call chores.due (with BOARD_CALL_DEPTH=8)
+board call tasks.available (with BOARD_CALL_DEPTH=8)
   fails with board::plugin::too_deep
   hint
 
-board call --capability due
+board call --capability list
   fails with board::plugin::ambiguous
-  run board call bad.due
-    fails with board::plugin::bad_output
-    hint
-  run board plugin find --capability due
+  run board call projects.list
     exits 0
-
-board call bad.due
-  fails with board::plugin::bad_output
-  hint
-
-board call fails.due
-  fails with board::plugin::failed
-  hint
-
-board call huge.due
-  fails with board::plugin::too_large
-  hint
-
-board call missing.due
-  fails with board::plugin::not_started
-  hint
+  run board plugin find --capability list
+    exits 0
 
 board call plans.open
-  fails with board::plugin::duplicate
-  hint
-
-board tk due
-  fails with board::plugin::alias_conflict
-  run board call chores.due
-    exits 0
-  hint
-
-board call journal.due
   fails with board::plugin::schema_differs
-  run board plugin enable journal
+  run board plugin enable plans
     exits 0
 
 board plugin list

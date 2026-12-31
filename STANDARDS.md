@@ -39,15 +39,16 @@ The owner's preferences in AGENTS.md carry this detail. The owner writes
 Ruby, Rust and sometimes Elixir, which is why error codes read as domain
 words. "Name everything board" covers the repository (crumbkit/board), its
 crates, error codes, record types, plugin ids, configuration, the `board`
-binary and its help. A built-in plugin is a Starlark folder under `plugins/`
-that the build embeds in Board, and never a Python program. The check suite `/suites/board-gates` runs `bin/lint` and
+binary and its help. Starlark is the only plugin path: every built-in plugin
+is a Starlark folder under `plugins/` that the build embeds in Board, never a
+separate Rust plugin crate or an external subprocess plugin. The check suite `/suites/board-gates` runs `bin/lint` and
 `bin/test` on the commit under test.
 
 ## Types
 
 1. **Parse once at the boundary.** Convert input to its canonical type where it enters, and pass that type inward. A `.to_string()` that is parsed again further in is a defect. Use enums, not `bool`, `Option<Option<T>>` or `String`. Keep malformed, absent and unsupported values distinct.
 2. **A newtype holds an invariant.** Add one only to hold an invariant, to tell apart values that are easy to confuse, or to own a shared rule. Keep the field private. Implement `FromStr` and `TryFrom<String>`, with `#[serde(try_from = "String", into = "String")]`. Constructors and deserializers enforce the same invariant. Wire-only structs are named `Raw*`.
-3. **Board's own documents refuse what they do not understand.** Every `board/*` document (configuration, pointers, manifests, plugin messages) uses `#[serde(deny_unknown_fields)]`, refuses duplicate keys and carries `"$type": "board/<kind>/v<n>"`. A command's report and its failures are crumbkit documents named by `schema` instead (rule 17). User records are different: their own schema decides, `put` refuses an invalid one, and the index marks it degraded instead of refusing it. serde's derived structs refuse duplicate fields, but `serde_json::Value` and maps keep the last one silently, so every untyped JSON read goes through `board-model`'s duplicate-refusing parse.
+3. **Board's own documents refuse what they do not understand.** Every `board/*` document (configuration, pointers, manifests) uses `#[serde(deny_unknown_fields)]`, refuses duplicate keys and carries `"$type": "board/<kind>/v<n>"`. A command's report and its failures are crumbkit documents named by `schema` instead (rule 17). User records are different: their own schema decides, `put` refuses an invalid one, and the index marks it degraded instead of refusing it. serde's derived structs refuse duplicate fields, but `serde_json::Value` and maps keep the last one silently, so every untyped JSON read goes through `board-model`'s duplicate-refusing parse.
 
 ## Errors
 

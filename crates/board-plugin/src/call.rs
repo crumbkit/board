@@ -1,24 +1,20 @@
 //! Calling a capability (docs/plugins.md, Calling a capability).
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::str::FromStr;
 
 use board_model::{
-    CapabilityName, Code, Fields, JsonError, NameError, PluginName, Refusal, parse_json,
+    CapabilityName, Code, Fields, JsonError, NameError, PluginCode, PluginCodeError, PluginName,
+    Refusal, parse_json,
 };
 use board_validate::RecordError;
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::choose::Chosen;
-use crate::installed::DiscoveryError;
-use crate::manifest::{Manifest, ManifestError, Removed, VariableName};
-use crate::process::{self, Limits, Scope, Spawned, Stopped};
-use crate::protocol::{self, BadOutput, CALL_RESULT_TYPE, PluginFailure, RawCallResult, Reply};
+use crate::manifest::{Removed, VariableName};
 
 mod switch;
 
@@ -86,8 +82,7 @@ pub struct Environment {
     pub depth: Option<OsString>,
     /// `BOARD_TIMINGS`, so a run a plugin starts records as its caller does.
     pub timings: Option<OsString>,
-    /// `BOARD_CALLER_DIR`: the directory Board was started in, which a
-    /// plugin otherwise cannot see, since it runs in its own directory.
+    /// `BOARD_CALLER_DIR`: the directory Board was started in.
     pub caller: Option<OsString>,
     /// `BOARD_DAY_START`: when the person's day starts, such as `07:00`,
     /// from the known boards file.
@@ -197,28 +192,51 @@ pub struct CallReport {
     pub plugin: PluginName,
     pub capability: CapabilityName,
     pub output: Value,
-    /// What a built-in plugin's walks passed over, one line each. A process
-    /// plugin has no way to give any.
+    /// What the plugin's walks passed over, one line each.
     pub warnings: Vec<String>,
     /// The lines of `warnings` that the call's puts gave, in the same order.
     /// Each was given once for each warning of a write, also when two read
-    /// the same. A process plugin's report holds none.
+    /// the same.
     pub written: Vec<String>,
 }
 
-/// Where a call runs: the board's root and what the child inherits, and
-/// where each process started is added.
+/// A refusal a plugin reported.
 #[derive(Debug)]
-pub struct Context<'a> {
-    pub root: &'a Path,
-    pub environment: &'a Environment,
-    pub limits: Limits,
-    pub spawned: &'a RefCell<Vec<Spawned>>,
-    /// Whether a plugin this call starts leads its own process group even
-    /// when the call is nested: true when the call came from a built-in
-    /// plugin in a Board that leads its plugins' groups, since no plugin
-    /// process holds a group around it.
-    pub leads: bool,
+pub struct PluginFailure {
+    pub code: PluginCode,
+    pub message: String,
+    pub fields: Map<String, Value>,
+    /// The plugin's own next step, which Board reports as the recovery.
+    pub hint: Option<String>,
+}
+
+impl PluginFailure {
+    /// `plugin`'s refusal, once `code` is `<plugin>::<area>::<reason>` with
+    /// its own name.
+    pub fn parse(
+        plugin: &PluginName,
+        code: String,
+        message: String,
+        fields: Map<String, Value>,
+        hint: Option<String>,
+    ) -> Result<Self, BadOutput> {
+        Ok(Self {
+            code: PluginCode::parse(plugin, code)
+                .map_err(|PluginCodeError { code }| BadOutput::Code { code })?,
+            message,
+            fields,
+            hint: hint.filter(|hint| !hint.trim().is_empty()),
+        })
+    }
+}
+
+/// Why a plugin's answer is not one Board accepts.
+#[derive(Debug, thiserror::Error)]
+pub enum BadOutput {
+    #[error("its error code {code:?} is not <plugin>::<area>::<reason> with its own name")]
+    Code { code: String },
+    #[error("its output {source}")]
+    Output { source: RecordError },
 }
 
 /// `bytes` read as the chosen capability's input, once its schema admits
@@ -246,150 +264,6 @@ pub fn output(chosen: &Chosen, output: Value) -> Result<Value, BadOutput> {
         .validate(&output)
         .map(|()| output)
         .map_err(|source| BadOutput::Output { source })
-}
-
-/// Runs the plugin in `directory` with one request holding `input`, which
-/// [`input`] admitted, and checks its one reply.
-pub fn invoke(
-    chosen: &Chosen,
-    directory: &Path,
-    input: &Value,
-    context: &Context<'_>,
-) -> Result<CallReport, CallError> {
-    let depth = context.environment.depth()?;
-    let capability = chosen.capability();
-    let request = protocol::request(&capability.name, input, context.root);
-    let plugin = &chosen.manifest.name;
-    let context = Context {
-        limits: Limits {
-            time: capability.timeout.unwrap_or(context.limits.time),
-            ..context.limits
-        },
-        ..*context
-    };
-    let output = exchange(
-        &chosen.manifest,
-        directory,
-        request,
-        &context,
-        Child {
-            depth,
-            pass: &capability.env,
-        },
-        CALL_RESULT_TYPE,
-        |result: RawCallResult| output(chosen, result.output),
-    )?;
-    Ok(CallReport {
-        plugin: plugin.clone(),
-        capability: capability.name.clone(),
-        output,
-        warnings: Vec::new(),
-        written: Vec::new(),
-    })
-}
-
-/// Runs `manifest`'s plugin in `directory` at `depth` with one request and
-/// reads its one reply: a result of type `expected` that `check` accepts, or
-/// its own error.
-///
-/// # Panics
-///
-/// Never: an installed plugin's `run` is never empty.
-pub(crate) fn exchange<T: DeserializeOwned, U>(
-    manifest: &Manifest,
-    directory: &Path,
-    request: Vec<u8>,
-    context: &Context<'_>,
-    child: Child<'_>,
-    expected: &'static str,
-    check: impl FnOnce(T) -> Result<U, BadOutput>,
-) -> Result<U, CallError> {
-    let (program, arguments) = manifest
-        .run
-        .split_first()
-        .expect("an installed plugin's run is never empty: Manifest::parse refuses an empty one");
-    let program = if program.contains('/') {
-        directory.join(program)
-    } else {
-        PathBuf::from(program)
-    };
-    let plugin = manifest.name.clone();
-    // A nested Board leaves its plugin in the outermost plugin's group. A
-    // new group there would escape the outermost Board's signals after they
-    // stopped the nested Board that enforces this plugin's limits.
-    let scope = if child.depth == 0 || context.leads {
-        Scope::Group
-    } else {
-        Scope::Process
-    };
-    let (spawned, finished) = process::run(
-        &program,
-        arguments,
-        directory,
-        &environment(context.environment, child.pass, child.depth + 1, &plugin),
-        request,
-        context.limits,
-        scope,
-    );
-    context.spawned.borrow_mut().extend(spawned);
-    let finished = finished.map_err(|stopped| match stopped {
-        // Soft limit: a signal forwarder that cannot start, and a wait, reap
-        // or read that fails after the spawn, also land here, as not_started
-        // without the stderr already read.
-        Stopped::Io(source) => CallError::Start {
-            plugin: plugin.clone(),
-            source,
-        },
-        Stopped::Timeout(stderr) => CallError::Timeout {
-            plugin: plugin.clone(),
-            stderr,
-        },
-        Stopped::TooLarge(stderr) => CallError::TooLarge {
-            plugin: plugin.clone(),
-            stderr,
-        },
-    })?;
-    let stderr = finished.stderr;
-    let bad = |reason| CallError::BadOutput {
-        plugin: plugin.clone(),
-        reason,
-        stderr: stderr.clone(),
-    };
-    let written = !finished.stdout.trim_ascii().is_empty();
-    match (
-        finished.code,
-        protocol::reply::<T>(&plugin, &finished.stdout, expected),
-    ) {
-        (Some(0), Ok(Reply::Result(result))) => check(result).map_err(bad),
-        (Some(1), Ok(Reply::Error(failure))) => Err(CallError::Plugin {
-            plugin: plugin.clone(),
-            failure,
-            stderr,
-        }),
-        (Some(0), Ok(Reply::Error(_))) => Err(bad(BadOutput::Exit {
-            exit: 0,
-            written: "an error",
-        })),
-        (Some(1), Ok(Reply::Result(_))) => Err(bad(BadOutput::Exit {
-            exit: 1,
-            written: "a result",
-        })),
-        (Some(0), Err(reason)) => Err(bad(reason)),
-        (Some(1), Err(reason)) if written => Err(bad(reason)),
-        (exit, _) => Err(CallError::Failed {
-            plugin: plugin.clone(),
-            exit,
-            stderr,
-        }),
-    }
-}
-
-/// Where a plugin runs: the depth of the call that runs it, and the variables
-/// its capability's `env` names.
-#[derive(Clone, Copy)]
-pub(crate) struct Child<'a> {
-    pub(crate) depth: u32,
-    pub(crate) pass: &'a [VariableName],
 }
 
 /// The variables of the usage log (docs/architecture/usage-log.md) that a
@@ -459,10 +333,10 @@ fn environment<'a>(
 }
 
 impl Environment {
-    /// What a Board that a process plugin offering `chosen`'s capability
-    /// starts in `directory` reads: the variables `board call` gives
-    /// that plugin, one call deeper, with `directory` as where it started.
-    /// The known boards file it reads is this one's, so `day_start` stays.
+    /// What a nested call from `chosen`'s capability running in `directory`
+    /// reads: the variables `board call` gives that plugin, one call deeper,
+    /// with `directory` as where it started. The known boards file it reads
+    /// is this one's, so `day_start` stays.
     pub fn nested(&self, chosen: &Chosen, directory: &Path) -> Result<Self, CallError> {
         self.nested_as(&chosen.capability().env, &chosen.manifest.name, directory)
     }
@@ -507,8 +381,8 @@ impl Environment {
     }
 }
 
-/// The variables a process plugin offering `chosen`'s capability would see,
-/// for a built-in plugin to pass on to a child it starts, such as an agent.
+/// The variables `chosen`'s capability sees, for a built-in plugin to pass on
+/// to a child it starts, such as an agent.
 pub fn passed(
     chosen: &Chosen,
     inherited: &Environment,
@@ -534,8 +408,6 @@ pub fn passed_as(
 /// A call Board refuses, or the plugin's own refusal.
 #[derive(Debug, thiserror::Error)]
 pub enum CallError {
-    #[error(transparent)]
-    Discovery { source: DiscoveryError },
     #[error("BOARD_CALL_DEPTH {text:?} is not a whole number")]
     BadDepth { text: OsString },
     #[error("this call is nested {depth} deep, and calls nest at most {MAX_DEPTH} deep")]
@@ -569,18 +441,8 @@ pub enum CallError {
         capability: CapabilityName,
         nearest: Option<CapabilityName>,
     },
-    #[error("plugin {plugin} has a bad manifest: {source}")]
-    BadManifest {
-        plugin: PluginName,
-        source: ManifestError,
-    },
     #[error("plugin {plugin} is installed but this board does not enable it")]
     NotEnabled { plugin: PluginName },
-    #[error("plugin {plugin} is built into Board and also installed at {}", directory.display())]
-    Duplicate {
-        plugin: PluginName,
-        directory: PathBuf,
-    },
     #[error(
         "capability {capability} is offered by more than one enabled plugin: {}",
         list(plugins)
@@ -610,25 +472,10 @@ pub enum CallError {
         capability: CapabilityName,
         source: RecordError,
     },
-    #[error("plugin {plugin} cannot be run: {source}")]
-    Start {
-        plugin: PluginName,
-        source: std::io::Error,
-    },
-    #[error("plugin {plugin} took longer than its time limit and was stopped")]
-    Timeout { plugin: PluginName, stderr: Vec<u8> },
-    #[error("plugin {plugin} wrote more stdout than its limit and was stopped")]
-    TooLarge { plugin: PluginName, stderr: Vec<u8> },
     #[error("plugin {plugin} gave a bad answer: {reason}")]
     BadOutput {
         plugin: PluginName,
         reason: BadOutput,
-        stderr: Vec<u8>,
-    },
-    #[error("plugin {plugin} failed with exit {} and no error document", exit_text(*exit))]
-    Failed {
-        plugin: PluginName,
-        exit: Option<i32>,
         stderr: Vec<u8>,
     },
     #[error("{}", failure.message)]
@@ -650,19 +497,11 @@ fn list<T: fmt::Display>(names: &[T]) -> String {
         .join(", ")
 }
 
-fn exit_text(exit: Option<i32>) -> String {
-    exit.map_or_else(|| "by signal".to_owned(), |code| code.to_string())
-}
-
 impl CallError {
     /// The end of the plugin's stderr, when it ran.
     fn stderr(&self) -> Option<&Vec<u8>> {
         match self {
-            Self::Timeout { stderr, .. }
-            | Self::TooLarge { stderr, .. }
-            | Self::BadOutput { stderr, .. }
-            | Self::Failed { stderr, .. }
-            | Self::Plugin { stderr, .. } => Some(stderr),
+            Self::BadOutput { stderr, .. } | Self::Plugin { stderr, .. } => Some(stderr),
             _ => None,
         }
     }
@@ -682,7 +521,6 @@ impl CallError {
             Self::Plugin {
                 plugin, failure, ..
             } => return own_refusal(plugin, failure, extra, stderr),
-            Self::Discovery { source } => (source.code(), None, None),
             Self::BadDepth { .. } | Self::TooDeep { .. } => (Code::PluginTooDeep, None, None),
             Self::NotInstalled { plugin } => (Code::PluginNotInstalled, Some(plugin), None),
             Self::NoCapability {
@@ -708,9 +546,7 @@ impl CallError {
                 }
                 (Code::PluginNoCapability, None, Some(capability))
             }
-            Self::BadManifest { plugin, .. } => (Code::PluginBadManifest, Some(plugin), None),
             Self::NotEnabled { plugin } => (Code::PluginNotEnabled, Some(plugin), None),
-            Self::Duplicate { plugin, .. } => (Code::PluginDuplicate, Some(plugin), None),
             Self::Ambiguous {
                 capability,
                 plugins,
@@ -741,10 +577,6 @@ impl CallError {
                 lines = Some((format!("the input to capability {capability} {said}"), rest));
                 (Code::PluginBadInput, Some(plugin), Some(capability))
             }
-            Self::Failed { plugin, .. } => (Code::PluginFailed, Some(plugin), None),
-            Self::Start { plugin, .. } => (Code::PluginNotStarted, Some(plugin), None),
-            Self::Timeout { plugin, .. } => (Code::PluginTimeout, Some(plugin), None),
-            Self::TooLarge { plugin, .. } => (Code::PluginTooLarge, Some(plugin), None),
             Self::BadOutput { plugin, .. } => (Code::PluginBadOutput, Some(plugin), None),
         };
         let fields = Fields {

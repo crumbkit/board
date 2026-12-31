@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 
-use super::plugins::{TASKS, installed};
 use super::*;
 
 /// Runs `board` in `directory` with the binary's built-in plugins and those
@@ -121,54 +120,6 @@ pub(super) fn ran_in_built(
     let mut ran = Ran::default();
     let output = run(arguments, &context, &mut &stdin[..], &mut ran);
     (output, ran)
-}
-
-/// `plugin list --json`'s row for `name`.
-fn listed(board: &Scenario, data: &Scenario, name: &str) -> Value {
-    let (output, _) = built_in(board.workdir(), Some(data), &["plugin", "list", "--json"]);
-    let rows = json(&output)["data"].as_array().unwrap().clone();
-    (rows.into_iter()).find(|row| row["name"] == name).unwrap()
-}
-
-#[test]
-fn a_built_in_plugin_is_listed_without_a_program_to_run_and_an_installed_one_keeps_its_own() {
-    let (board, data) = installed();
-    let chores = TASKS.replace(r#""tasks""#, r#""chores""#);
-    data.write("plugins/chores/plugin.json", Item::File(&chores));
-    assert_eq!(listed(&board, &data, "plans").get("run"), None);
-    assert_eq!(listed(&board, &data, "chores")["run"], json!(["./run"]));
-}
-
-#[test]
-fn an_installed_copy_of_a_built_in_plugin_is_listed_with_its_directory_and_one_under_another_name_is_not()
- {
-    for (name, shadowed) in [("plans", true), ("tusks", false)] {
-        let (board, data) = installed();
-        let manifest = TASKS.replace(r#""tasks""#, &format!("{name:?}"));
-        data.write(
-            &format!("plugins/{name}/plugin.json"),
-            Item::File(&manifest),
-        );
-        let directory = data.workdir().join("plugins").join(name);
-        let row = listed(&board, &data, "plans");
-        let (output, _) = built_in(board.workdir(), Some(&data), &["plugin", "list"]);
-        let line = (text(&output.stdout).lines())
-            .find(|line| line.contains(" plans "))
-            .unwrap()
-            .to_owned();
-        if shadowed {
-            assert_eq!(row["code"], "board::plugin::duplicate");
-            assert_eq!(row["shadows"], json!(directory.display().to_string()));
-            let expected = format!(
-                "degraded board::plugin::duplicate plans 0.4.0 disabled: installed again at {} offers 8 commands",
-                directory.display()
-            );
-            assert_eq!(line, expected);
-        } else {
-            assert_eq!((row.get("code"), row.get("shadows")), (None, None));
-            assert_eq!(line, "ok plans 0.4.0 disabled offers 8 commands");
-        }
-    }
 }
 
 /// Board no longer ships the map, service-map, places, schedules and

@@ -106,6 +106,150 @@ fn board_environment(
     run(arguments, &context, &mut &stdin[..], &mut Ran::default())
 }
 
+/// Call handler stored on a [`TestPlugin`].
+type TestCall = Box<
+    dyn Fn(
+            &dyn board_ops::Host,
+            &board_model::CapabilityName,
+            Value,
+        ) -> Result<Value, board_ops::PluginError>
+        + Sync,
+>;
+
+/// A test plugin built into a test `Context`, without spawning a subprocess.
+pub(crate) struct TestPlugin {
+    manifest: Value,
+    schemas: Vec<(board_model::RecordType, Value)>,
+    call: TestCall,
+}
+
+impl board_ops::Plugin for TestPlugin {
+    fn manifest(&self) -> board_plugin::Manifest {
+        board_plugin::Manifest::built_in(self.manifest.clone(), board_validate::Schema::compile)
+            .unwrap()
+    }
+
+    fn schemas(&self) -> Vec<(board_model::RecordType, Value)> {
+        self.schemas.clone()
+    }
+
+    fn call(
+        &self,
+        host: &dyn board_ops::Host,
+        capability: &board_model::CapabilityName,
+        input: Value,
+    ) -> Result<Value, board_ops::PluginError> {
+        (self.call)(host, capability, input)
+    }
+}
+
+/// Builds a leaked `&'static dyn Plugin` from a manifest JSON string, optional
+/// `(record_type, schema_json)` pairs, and a call handler.
+pub(crate) fn stub_plugin(
+    manifest: &str,
+    schemas: &[(&str, &str)],
+    call: impl Fn(
+        &dyn board_ops::Host,
+        &board_model::CapabilityName,
+        Value,
+    ) -> Result<Value, board_ops::PluginError>
+    + Sync
+    + 'static,
+) -> &'static dyn board_ops::Plugin {
+    let manifest: Value = serde_json::from_str(manifest).unwrap();
+    let schemas = schemas
+        .iter()
+        .map(|(t, s)| (t.parse().unwrap(), serde_json::from_str(s).unwrap()))
+        .collect();
+    Box::leak(Box::new(TestPlugin {
+        manifest,
+        schemas,
+        call: Box::new(call),
+    }))
+}
+
+/// Bundles `plugins` into a `board_ops::BuiltIn` for tests.
+pub(crate) fn built_in_plugins(plugins: Vec<&'static dyn board_ops::Plugin>) -> board_ops::BuiltIn {
+    board_ops::BuiltIn(Box::leak(plugins.into_boxed_slice()))
+}
+
+/// Loads each fixture plugin manifest under `dir/<name>/plugin.json` as an
+/// in-process recording `TestPlugin` (writing its request and `BOARD_PLUGIN`
+/// beside the manifest, and returning `{"count": 2}`).
+pub(crate) fn recording_plugins(dir: &Path) -> board_ops::BuiltIn {
+    let mut plugins = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return board_ops::BuiltIn::default();
+    };
+    let mut paths: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        let Ok(text) = std::fs::read_to_string(path.join("plugin.json")) else {
+            continue;
+        };
+        let Ok(mut manifest) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        if let Some(obj) = manifest.as_object_mut() {
+            obj.remove("run");
+        }
+        let dir_for_call = path.clone();
+        let types: Vec<String> = manifest["types"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        let mut schemas = Vec::new();
+        for t in types {
+            let schema_path = path.join(format!("types/{t}.schema.json"));
+            if let Ok(s) = std::fs::read_to_string(&schema_path)
+                && let Ok(v) = serde_json::from_str::<Value>(&s)
+            {
+                schemas.push((t.parse().unwrap(), v));
+            }
+        }
+        let plugin: &'static dyn board_ops::Plugin = Box::leak(Box::new(TestPlugin {
+            manifest,
+            schemas,
+            call: Box::new(move |host, cap, input| {
+                let req = json!({"capability": cap.as_str(), "input": input});
+                let _ = std::fs::write(dir_for_call.join("request"), req.to_string());
+                let plugin_env = host
+                    .settings()
+                    .environment
+                    .get("BOARD_PLUGIN")
+                    .map_or_default(|v| v.to_string_lossy().into_owned());
+                let _ = std::fs::write(dir_for_call.join("plugin"), plugin_env);
+                Ok(json!({"count": 2}))
+            }),
+        }));
+        plugins.push(plugin);
+    }
+    built_in_plugins(plugins)
+}
+
+/// Runs `board` in `directory` with `built_in` plugins and `stdin`.
+pub(crate) fn board_with_plugins(
+    directory: &Path,
+    built_in: board_ops::BuiltIn,
+    arguments: &[&str],
+    stdin: &[u8],
+) -> Output {
+    let context = Context {
+        built_in,
+        environment: board_plugin::Environment {
+            path: Some("/usr/bin:/bin".into()),
+            ..board_plugin::Environment::default()
+        },
+        ..context_in(directory)
+    };
+    let arguments = std::iter::once(BINARY_NAME)
+        .chain(arguments.iter().copied())
+        .map(OsString::from);
+    run(arguments, &context, &mut &stdin[..], &mut Ran::default())
+}
+
 /// The context of a run in `directory` with no cache, plugins, home or
 /// built-in plugins.
 pub(crate) fn context_in(directory: &Path) -> Context {
@@ -2526,7 +2670,6 @@ mod aliases;
 mod board_id;
 mod built_in;
 mod check_mounted;
-mod check_warning;
 mod cli;
 mod consistency;
 mod conventions;

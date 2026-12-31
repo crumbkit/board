@@ -2,28 +2,19 @@
 //! `tests/folders.rs` includes, so that the test runs the code the build
 //! runs (docs/plugins/starlark.md, Shipped folders).
 //!
-//! A folder `plugins/<name>/` holding `plugin.json` is a shipped plugin when
-//! board-plugins' feature `<name>` builds no crate. It ships the schema of
-//! each type its manifest lists at `types/<ns>/<kind>/v<n>.schema.json`,
-//! and `main.star` when it offers capabilities, with every other `.star`
-//! file beside it as a module `main.star` may load. Board reads the manifest
-//! itself when it runs; the build reads only what it embeds and checks
-//! that the files and the manifest agree.
+//! A folder `plugins/<name>/` holding `plugin.json` is a shipped plugin. It
+//! ships the schema of each type its manifest lists at
+//! `types/<ns>/<kind>/v<n>.schema.json`, and `main.star` when it offers
+//! capabilities, with every other `.star` file beside it as a module
+//! `main.star` may load. Board reads the manifest itself when it runs; the
+//! build reads only what it embeds and checks that the files and the
+//! manifest agree.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-
-/// What one of board-plugins' features builds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Feature {
-    /// The crate `board-plugin-<name>`, a plugin written in Rust.
-    Crate,
-    /// Nothing: the plugin is the folder `plugins/<name>/`.
-    Folder,
-}
 
 /// The generated source, a call of `built_in!` with each enabled folder,
 /// and every file it read, which a change to reruns the build.
@@ -37,7 +28,7 @@ pub(crate) struct Generated {
 /// enabled, in name order, or why the build cannot ship one.
 pub(crate) fn generate(
     plugins: &Path,
-    features: &BTreeMap<String, Feature>,
+    features: &BTreeSet<String>,
     enabled: &dyn Fn(&str) -> bool,
 ) -> Result<Generated, String> {
     let mut generated = Generated {
@@ -49,31 +40,22 @@ pub(crate) fn generate(
             .file_name()
             .map(|name| name.to_string_lossy().into_owned());
         let Some(name) = name else { continue };
-        if directory.join("plugin.json").is_file() && !features.contains_key(&name) {
+        if directory.join("plugin.json").is_file() && !features.contains(&name) {
             return Err(format!(
                 "plugins/{name} holds plugin.json, and board-plugins has no feature {name}; add `{name} = []` to its features"
             ));
         }
     }
-    for (name, feature) in features {
+    for name in features {
         if !enabled(name) {
             continue;
         }
         let directory = plugins.join(name);
         let manifest = directory.join("plugin.json");
-        match (feature, manifest.is_file()) {
-            (Feature::Crate, false) => continue,
-            (Feature::Crate, true) => {
-                return Err(format!(
-                    "plugins/{name} holds plugin.json, and board-plugins' feature {name} builds the crate board-plugin-{name}; a plugin is a folder or a crate: turn the feature into `{name} = []` and delete the crate, or remove plugin.json"
-                ));
-            }
-            (Feature::Folder, false) => {
-                return Err(format!(
-                    "board-plugins' feature {name} builds no crate, so plugins/{name}/plugin.json must exist"
-                ));
-            }
-            (Feature::Folder, true) => {}
+        if !manifest.is_file() {
+            return Err(format!(
+                "board-plugins has feature {name}, so plugins/{name}/plugin.json must exist"
+            ));
         }
         let folder = folder(name, &directory, &mut generated.watched)?;
         generated.source.push_str("\n    ");

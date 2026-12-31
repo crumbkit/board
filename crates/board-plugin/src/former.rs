@@ -4,10 +4,9 @@
 use board_model::{CapabilityName, Code, PluginName};
 
 use crate::call::CallError;
-use crate::choose::Chosen;
-use crate::installed::Installed;
+use crate::choose::{Chosen, Installed};
 
-/// The install `plugin` names: the one of that name, or else the one whose
+/// The plugin `plugin` names: the one of that name, or else the one whose
 /// manifest lists `plugin` among its former names, and whether it was the
 /// latter. A name that both a plugin and another's former names hold, or
 /// that two plugins' former names hold, is refused, listing the plugins
@@ -19,12 +18,10 @@ pub(crate) fn named(
 ) -> Result<(Installed, bool), CallError> {
     let (mut by_name, mut by_former) = (None, Vec::new());
     for one in installed {
-        if one.name == plugin.as_str() {
+        if one.manifest.name == *plugin {
             by_name = Some(one);
-        } else if let Ok(manifest) = &one.manifest
-            && manifest.former_names.contains(plugin)
-        {
-            let name = manifest.name.clone();
+        } else if one.manifest.former_names.contains(plugin) {
+            let name = one.manifest.name.clone();
             by_former.push((one, name));
         }
     }

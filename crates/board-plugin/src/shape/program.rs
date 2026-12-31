@@ -56,5 +56,3 @@ impl fmt::Display for ProgramName {
         formatter.write_str(&self.0)
     }
 }
-
-board_model::string_schema!(ProgramName, "ProgramName", {"type": "string", "pattern": PATTERN});

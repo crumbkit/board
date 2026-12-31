@@ -62,8 +62,8 @@ fn install(data: &Scenario, name: &str, alias: &str) {
 }
 
 fn run_in(board: &Scenario, data: &Scenario, arguments: &[&str]) -> Output {
-    let plugins = data.workdir().join("plugins");
-    board_full(board.workdir(), None, Some(&plugins), arguments, b"")
+    let built_in = recording_plugins(&data.workdir().join("plugins"));
+    board_with_plugins(board.workdir(), built_in, arguments, b"")
 }
 
 /// The request the plugin was sent and the `BOARD_PLUGIN` it saw, which
@@ -256,7 +256,7 @@ fn run_known(start: &Path, data: &Scenario, xdg: &Scenario, arguments: &[&str]) 
         start: start.to_path_buf(),
         home: None,
         cache: None,
-        plugins: Some(data.workdir().join("plugins")),
+        plugins: None,
         boards: Some(xdg.workdir().join("board/config.json")),
         environment: board_plugin::Environment {
             path: Some("/usr/bin:/bin".into()),
@@ -264,7 +264,7 @@ fn run_known(start: &Path, data: &Scenario, xdg: &Scenario, arguments: &[&str]) 
         },
         terminal: false,
         shows_person: false,
-        built_in: board_ops::BuiltIn::default(),
+        built_in: recording_plugins(&data.workdir().join("plugins")),
     };
     let arguments = std::iter::once(BINARY_NAME)
         .chain(arguments.iter().copied())
@@ -373,7 +373,7 @@ fn enable_refuses_an_alias_that_is_a_built_in_command_and_admits_another_word() 
 
 #[test]
 fn a_plugins_name_runs_what_board_call_runs_and_a_plugin_the_board_does_not_enable_is_refused() {
-    for (enabled, expected) in [(&["tasks"][..], 0), (&[][..], 2)] {
+    for (enabled, expected) in [(&["tasks"][..], 0), (&[][..], 1)] {
         let (board, data) = aliased(enabled, "");
         let output = run_in(&board, &data, &["--json", "tasks", "due", "--before", "x"]);
         assert_eq!(
@@ -382,8 +382,8 @@ fn a_plugins_name_runs_what_board_call_runs_and_a_plugin_the_board_does_not_enab
             "{enabled:?}: {}",
             text(&output.stderr)
         );
-        if expected == 2 {
-            assert_eq!(code(&output), "board::cli::usage");
+        if expected == 1 {
+            assert_eq!(code(&output), "board::plugin::not_enabled");
             assert_eq!(taken(&data), None);
             continue;
         }
