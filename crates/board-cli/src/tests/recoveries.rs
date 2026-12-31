@@ -17,7 +17,6 @@ use crumbkit_test::{
 
 use super::cli::words;
 use super::help::{binary, build};
-use super::plugins::{RESULT, TASKS, answering, lacking_a_schema, shipping};
 use super::*;
 
 mod fixed;
@@ -664,7 +663,7 @@ fn unopened(starts: &mut Starts) {
         starts.add(&place, Code::ConfigNotFound, line);
     }
     // `-C` names the directory, which is the reason.
-    let board = enabling("");
+    let board = enabling(&[]);
     let line = |dir: &str| format!("-C {dir} check");
     let admitted = line(board.workdir().to_str().unwrap());
     let refused = line(outside.path().to_str().unwrap());
@@ -673,232 +672,109 @@ fn unopened(starts: &mut Starts) {
     starts.kept.push(Box::new(outside));
 }
 
-/// An XDG fixture with plugins installed whose calls fail in each way:
-/// each offers `due`, as chores does, and strict's needs a `before`.
-fn calling() -> Scenario {
-    let manifest = |name: &str| {
-        let manifest = TASKS.replace(r#""tasks""#, &format!("{name:?}"));
-        let object = r#""inputSchema": {"type": "object"}"#;
-        let strict = r#""inputSchema": {"type": "object", "required": ["before"]}"#;
-        manifest.replace(object, if name == "strict" { strict } else { object })
-    };
-    let huge = "#!/bin/sh\ncat > /dev/null\nhead -c 16777300 /dev/zero\n";
-    let runs = [
-        ("chores", answering(RESULT, 0)),
-        ("journal", answering(RESULT, 0)),
-        ("strict", answering(RESULT, 0)),
-        ("bad", answering("not json", 0)),
-        ("fails", answering("", 3)),
-        ("huge", huge.to_owned()),
-    ];
-    let xdg = Scenario::new();
-    let plugins = "xdg/data/board/plugins";
-    for (name, run) in runs {
-        xdg.write(
-            &format!("{plugins}/{name}/plugin.json"),
-            Item::File(&manifest(name)),
-        )
-        .write(&format!("{plugins}/{name}/run"), Item::Executable(&run));
-    }
-    xdg.write(&format!("{plugins}/broken/plugin.json"), Item::File("{}"))
-        .write(
-            &format!("{plugins}/missing/plugin.json"),
-            Item::File(&manifest("missing")),
-        );
-    xdg
-}
-
-/// A board enabling `plugins`, which commits as whom it says.
-fn enabling(plugins: &str) -> Scenario {
+/// A board enabling `plugins` and holding each of their shipped schemas,
+/// which commits as whom it says.
+fn enabling(plugins: &[&str]) -> Scenario {
     let board = Scenario::new();
-    let config = format!(r#"{{"$type": "board/config/v1", "plugins": [{plugins}]}}"#);
+    let config = json!({"$type": "board/config/v1", "plugins": plugins}).to_string();
     identified(&board).write(".board/board.json", Item::File(&config));
+    for plugin in board_plugins::BUILT_IN.0 {
+        let manifest = plugin.manifest();
+        if plugins.contains(&manifest.name.as_str()) {
+            for (record_type, schema) in plugin.schemas() {
+                board.write(
+                    &record_type.schema_path(),
+                    Item::File(board_model::canonical_json(&schema).as_str()),
+                );
+            }
+        }
+    }
     board
 }
 
-/// A board enabling chores, run with `xdg` as its XDG fixture.
-fn chores(starts: &mut Starts, xdg: &Scenario) -> RuntimePlace {
-    starts
-        .share(enabling(r#""chores""#))
-        .stdin("{}")
-        .xdg(xdg.workdir().join("xdg"))
-}
-
-/// Plugin calls that fail.
+/// Plugin calls that fail, using built-in plugins.
 fn calling_plugins(starts: &mut Starts) {
-    let xdg = calling();
-    let chores = chores(starts, &xdg);
-    let lines: [(Code, &str); 4] = [
-        (Code::PluginNotEnabled, "call journal.due"),
+    let tasks = starts.share(enabling(&["tasks"])).stdin("{}");
+    let lines: [(Code, &str); 3] = [
+        (Code::PluginNotEnabled, "call plans.open"),
         (Code::PluginNotInstalled, "call nowhere.due"),
-        (Code::PluginNoCapability, "call chores.dew"),
-        (Code::PluginBadManifest, "call broken.due"),
+        (Code::PluginNoCapability, "call tasks.dew"),
     ];
     for (code, line) in lines {
         if code != Code::PluginNotEnabled {
-            starts.add(&chores, code, line);
+            starts.add(&tasks, code, line);
         }
-        starts.pair(&chores, code, line, "call chores.due");
+        starts.pair(&tasks, code, line, "call tasks.available");
     }
     // The not_enabled hint runs `board plugin enable`, which changes the
     // board, so that start has a board of its own.
-    let unenabled = starts
-        .keep(enabling(r#""chores""#))
-        .stdin("{}")
-        .xdg(xdg.workdir().join("xdg"));
-    starts.add(&unenabled, Code::PluginNotEnabled, "call journal.due");
-    starts.add(
-        &chores.clone().stdin("[]"),
+    let unenabled = starts.keep(enabling(&["tasks"])).stdin("{}");
+    starts.add(&unenabled, Code::PluginNotEnabled, "call plans.open");
+    starts.add(&tasks, Code::PluginBadInput, "call tasks.add");
+    starts.pair(
+        &tasks,
         Code::PluginBadInput,
-        "call chores.due",
+        "call tasks.add",
+        "call tasks.available",
     );
-    let deep = chores.clone().env("BOARD_CALL_DEPTH", "8");
-    starts.add(&deep, Code::PluginTooDeep, "call chores.due");
+    let deep = tasks.clone().env("BOARD_CALL_DEPTH", "8");
+    starts.add(&deep, Code::PluginTooDeep, "call tasks.available");
     starts.variable(
         &deep,
         Code::PluginTooDeep,
-        "call chores.due",
+        "call tasks.available",
         "BOARD_CALL_DEPTH",
     );
-    let names = r#""chores", "journal", "strict", "bad", "fails", "huge", "missing""#;
-    let all = starts
-        .share(enabling(names))
-        .stdin("{}")
-        .xdg(xdg.workdir().join("xdg"));
-    starts.kept.push(Box::new(xdg));
-    // `--capability=due` is one word, so its twin can name a plugin.
-    let lines: [(Code, &str, &str); 6] = [
-        (
-            Code::PluginAmbiguous,
-            "call --capability due",
-            "call --capability=due",
-        ),
-        (Code::PluginBadOutput, "call bad.due", "call bad.due"),
-        (Code::PluginFailed, "call fails.due", "call fails.due"),
-        (Code::PluginTooLarge, "call huge.due", "call huge.due"),
-        (
-            Code::PluginNotStarted,
-            "call missing.due",
-            "call missing.due",
-        ),
-        (Code::PluginBadInput, "", "call strict.due"),
-    ];
-    for (code, line, twin) in lines {
-        if !line.is_empty() {
-            starts.add(&all, code, line);
-        }
-        starts.pair(&all, code, twin, "call chores.due");
-    }
+    let both = starts
+        .share(enabling(&["projects", "workflow"]))
+        .stdin("{}");
+    // `--capability=list` is one word, so its twin can name a plugin.
+    starts.add(&both, Code::PluginAmbiguous, "call --capability list");
+    starts.pair(
+        &both,
+        Code::PluginAmbiguous,
+        "call --capability=list",
+        "call projects.list",
+    );
 }
 
-/// A call to plans, which the binary has built in, on a board that enables
-/// it and chores, with a copy of plans installed too.
-fn installed_again(starts: &mut Starts) {
-    let xdg = Scenario::new();
-    let plugins = "xdg/data/board/plugins";
-    let plans = TASKS.replace(r#""tasks""#, r#""plans""#);
-    let chores = TASKS.replace(r#""tasks""#, r#""chores""#);
-    xdg.write(&format!("{plugins}/plans/plugin.json"), Item::File(&plans))
-        .write(
-            &format!("{plugins}/chores/plugin.json"),
-            Item::File(&chores),
-        )
-        .write(
-            &format!("{plugins}/chores/run"),
-            Item::Executable(&answering(RESULT, 0)),
-        );
-    let place = starts
-        .share(enabling(r#""plans", "chores""#))
-        .stdin("{}")
-        .xdg(xdg.workdir().join("xdg"));
-    starts.kept.push(Box::new(xdg));
-    let line = "call plans.open";
-    starts.add(&place, Code::PluginDuplicate, line);
-    starts.pair(&place, Code::PluginDuplicate, line, "call chores.due");
-}
-
-/// An alias two enabled plugins share.
-fn aliasing(starts: &mut Starts) {
-    let xdg = Scenario::new();
-    let plugins = "xdg/data/board/plugins";
-    for name in ["chores", "todo"] {
-        let manifest = TASKS
-            .replace(r#""tasks""#, &format!("{name:?}"))
-            .replace(r#""run":"#, r#""alias": "tk", "run":"#);
-        xdg.write(
-            &format!("{plugins}/{name}/plugin.json"),
-            Item::File(&manifest),
-        )
-        .write(
-            &format!("{plugins}/{name}/run"),
-            Item::Executable(&answering(RESULT, 0)),
-        );
-    }
-    let place = starts
-        .share(enabling(r#""chores", "todo""#))
-        .stdin("{}")
-        .xdg(xdg.workdir().join("xdg"));
-    starts.kept.push(Box::new(xdg));
-    starts.add(&place, Code::PluginAliasConflict, "tk due");
-    starts.untwinned(&place, Code::PluginAliasConflict, "tk due", ALIAS_CONFLICT);
-}
-
-/// A call to a plugin whose schema the board holds otherwise, and `plugin
-/// list` on a board lacking an enabled plugin's schema.
+/// A call to a built-in plugin whose schema the board holds otherwise (with
+/// a record needing it), and `plugin list` on a board lacking an enabled
+/// plugin's schema.
 fn enabling_plugins(starts: &mut Starts) {
-    let (board, data) = shipping();
-    let xdg = Scenario::new();
-    let plugins = "xdg/data/board/plugins";
-    let schema = "types/journal/note/v1.schema.json";
-    let text = std::fs::read_to_string(data.workdir().join("plugins/journal").join(schema));
-    xdg.write(
-        &format!("{plugins}/journal/types/journal/note/v1.schema.json"),
-        Item::File(&text.unwrap()),
-    );
-    let journal = TASKS
-        .replace(r#""tasks""#, r#""journal""#)
-        .replace(r#""run""#, r#""types": ["journal/note/v1"], "run""#);
-    xdg.write(
-        &format!("{plugins}/journal/plugin.json"),
-        Item::File(&journal),
-    );
-    for name in ["journal", "chores"] {
-        xdg.write(
-            &format!("{plugins}/{name}/run"),
-            Item::Executable(&answering(RESULT, 0)),
-        );
-    }
-    let chores = TASKS.replace(r#""tasks""#, r#""chores""#);
-    xdg.write(
-        &format!("{plugins}/chores/plugin.json"),
-        Item::File(&chores),
-    );
+    let board = enabling(&["plans", "tasks"]);
     board
         .write(
-            ".board/board.json",
-            Item::File(
-                r#"{"$type": "board/config/v2", "plugins": ["journal", "chores"],
-                    "refuse": [{"code": "board::plugin::schema_differs"}]}"#,
-            ),
+            ".board/types/plans/question/v1.schema.json",
+            Item::File(r#"{"type": "object"}"#),
         )
         .write(
-            ".board/types/journal/note/v1.schema.json",
-            Item::File(r#"{"type": "array"}"#),
+            "questions/old.json",
+            Item::File(r#"{"$type": "plans/question/v1"}"#),
         );
-    let place = starts
-        .keep(board)
-        .stdin("{}")
-        .xdg(xdg.workdir().join("xdg"));
-    let line = "call journal.due";
+    let place = starts.keep(board).stdin("{}");
+    let line = "call plans.open";
     starts.add(&place, Code::PluginSchemaDiffers, line);
-    starts.pair(&place, Code::PluginSchemaDiffers, line, "call chores.due");
-    let place = starts
-        .keep(lacking_a_schema().0)
-        .xdg(xdg.workdir().join("xdg"));
-    starts.kept.push(Box::new(xdg));
+    starts.pair(
+        &place,
+        Code::PluginSchemaDiffers,
+        line,
+        "call tasks.available",
+    );
+
+    let missing = Scenario::new();
+    identified(&missing).write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "plugins": ["plans"]}"#),
+    );
+    let place = starts.keep(missing);
     starts.add(&place, Code::PluginSchemaMissing, "plugin list");
-    let line = "plugin list";
-    starts.untwinned(&place, Code::PluginSchemaMissing, line, SCHEMA_MISSING);
+    starts.untwinned(
+        &place,
+        Code::PluginSchemaMissing,
+        "plugin list",
+        SCHEMA_MISSING,
+    );
 }
 
 /// A board apart from the seed, so that no other command reads its 16 MiB
@@ -1016,7 +892,7 @@ fn syncing(starts: &mut Starts) {
         board_with(clone.workdir(), None, &["put", at], files[2].1.as_bytes())
     };
     let good = clone();
-    let no_remote = enabling("");
+    let no_remote = enabling(&[]);
     let unreachable = clone();
     unreachable.unreachable_origin();
     let edited = clone();
@@ -1095,7 +971,7 @@ fn syncing(starts: &mut Starts) {
 fn known_boards(starts: &mut Starts) {
     let library = Scenario::new();
     let commit = library.commit(&[("a.md", "a")]);
-    let (one, two) = (enabling(""), enabling(""));
+    let (one, two) = (enabling(&[]), enabling(&[]));
     for board in [&one, &two] {
         board.write("lib.json", Item::File(&mount_of(&library.path(), commit)));
     }
@@ -1112,7 +988,7 @@ fn known_boards(starts: &mut Starts) {
     starts.pair(&place, Code::ConfigAmbiguous, &refused, &admitted);
     // Its hint runs `board init --personal`, which writes, so it runs in a
     // board of its own.
-    let alone = enabling("");
+    let alone = enabling(&[]);
     let place = RuntimeFailing::at(alone.workdir()).xdg(xdg.workdir().join("xdg"));
     starts.add(&place, Code::ConfigNotFound, "--personal check");
     starts.pair(&place, Code::ConfigNotFound, "--personal check", "check");
@@ -1279,7 +1155,7 @@ const URI_AMBIGUOUS: &str = "the known boards file, which no word of the line na
 /// and a URI given to `rm`.
 fn uris(starts: &mut Starts) {
     let originated = |url: &str| {
-        let board = enabling("");
+        let board = enabling(&[]);
         board.write("projects/p.json", Item::File("{}"));
         let remote = format!("[remote \"origin\"]\n\turl = {url}\n");
         board.write(".git/config", Item::Appended(&remote));
@@ -1330,7 +1206,7 @@ fn board_ids(starts: &mut Starts) {
         format!(r#"{{"$type": "board/config/v1", "plugins": [], "min_board": {min_board}}}"#)
     };
     let holding = || {
-        let board = enabling("");
+        let board = enabling(&[]);
         let held = r#"{"version": "0.0.0", "board_id": "05h8xgjwbwbkphmq0aqfj1kzy6"}"#;
         board.write(".board/board.json", Item::File(&config(held)));
         board
@@ -1366,7 +1242,6 @@ const NEXT_STEP_PLUGIN_LIST: Allow = Allow::new(
 );
 
 /// Why each code without a twin has none.
-const ALIAS_CONFLICT: &str = "an alias is no command of Board's own tree, so the refused line runs no command and a twin one word apart runs none either; an_alias_two_enabled_plugins_share_is_refused_and_one_alone_runs in board-cli/src/tests/aliases.rs pairs the code with the same line on a board enabling one of the two";
 const PUT_FAILED: &str = "init fails because a directory stands where board.json goes, and no word of the line names that; init_refuses_a_directory_where_board_json_goes_and_admits_a_file in board-ops/src/init/tests.rs pairs the code";
 const PUT_INVALID: &str = "the record on stdin has no $type, and no word of the line names the record; input_that_is_not_one_object_with_a_type_is_refused_and_its_twin_is_admitted in board-ops/src/put/tests.rs pairs the code";
 const PUT_NUL: &str = "the text on stdin holds NUL, and no word of the line names the text; a_text_holding_nul_is_refused_naming_its_offset_and_the_same_text_without_it_is_admitted in board-ops/src/put/tests/file.rs pairs the code";

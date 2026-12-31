@@ -89,7 +89,7 @@ impl Listed {
         let status = Health(code.map_or(Status::Ok, Status::Degraded));
         let manifest = match &plugin.state {
             PluginState::Installed(manifest) => Some(manifest),
-            PluginState::BadManifest(_) | PluginState::NotInstalled | PluginState::Starlark => None,
+            PluginState::NotInstalled | PluginState::Starlark => None,
         };
         let offers: Vec<String> = (manifest.iter())
             .flat_map(|manifest| &manifest.capabilities)
@@ -124,12 +124,7 @@ impl Listed {
             code: code.map(Code::as_str),
             description: manifest.map(|manifest| manifest.description.clone()),
             enabled: plugin.enabled,
-            message: match &plugin.state {
-                PluginState::BadManifest(error) => Some(error.to_string()),
-                PluginState::Installed(_) | PluginState::NotInstalled | PluginState::Starlark => {
-                    None
-                }
-            },
+            message: None,
             metadata: manifest.map(|manifest| json!(manifest.metadata)),
             name: plugin.name.clone(),
             offers,
@@ -140,7 +135,7 @@ impl Listed {
                         "path": problem.path, "code": problem.code.as_str()})
                 })
                 .collect(),
-            shadows: (plugin.shadows.as_ref()).map(|directory| directory.display().to_string()),
+            shadows: None,
             status,
             version,
             line,
@@ -175,17 +170,10 @@ const LIST_REPORT: Document<Listing<Listed>> = Document::new(
 
 pub(super) const LIST: Leaf = Leaf::new(&["plugin", "list"]).document(LIST_REPORT);
 
-/// A refused manifest's message, or the directory of an installed copy of a
-/// built-in plugin and each schema problem as its code and file, after
-/// `: `; empty when none.
+/// Each schema problem as its code and file, after `: `; empty when none.
 fn problems(plugin: &PluginEntry) -> String {
-    if let PluginState::BadManifest(error) = &plugin.state {
-        return format!(": {error}");
-    }
-    let shadows = (plugin.shadows.iter())
-        .map(|directory| format!("installed again at {}", directory.display()));
-    let problems: Vec<String> = shadows
-        .chain((plugin.schemas.iter()).map(|problem| format!("{} {}", problem.code, problem.path)))
+    let problems: Vec<String> = (plugin.schemas.iter())
+        .map(|problem| format!("{} {}", problem.code, problem.path))
         .collect();
     if problems.is_empty() {
         String::new()

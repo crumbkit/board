@@ -12,22 +12,17 @@ use super::*;
 /// How long the processes these tests stop would otherwise sleep, in seconds.
 const SLEEP: u64 = 6;
 
-/// Runs `script` under `sh` with `limits` in `scope`, in a new empty
-/// directory, with only `PATH`.
-fn shell(
-    script: &str,
-    limits: Limits,
-    scope: Scope,
-) -> (Option<Spawned>, Result<Finished, Stopped>) {
+/// Runs `script` under `sh` with `limits`, in a new empty directory, with
+/// only `PATH`.
+fn shell(script: &str, limits: Limits) -> (Option<Spawned>, Result<Finished, Stopped>) {
     let empty = tempfile::tempdir().unwrap();
-    run(
+    run_alone(
         Path::new("sh"),
         &["-c".to_owned(), script.to_owned()],
         empty.path(),
         &[("PATH", OsString::from("/usr/bin:/bin"))],
         Vec::new(),
         limits,
-        scope,
     )
 }
 
@@ -39,7 +34,7 @@ fn within(seconds: f64) -> Limits {
 }
 
 fn finished(script: &str, limits: Limits) -> Finished {
-    match shell(script, limits, Scope::Group).1 {
+    match shell(script, limits).1 {
         Ok(finished) => finished,
         Err(stopped) => panic!("{stopped:?}"),
     }
@@ -89,7 +84,7 @@ fn stdout_of_exactly_the_limit_is_admitted_and_one_byte_more_is_too_large() {
     };
     let admitted = finished("head -c 1024 /dev/zero", limits);
     assert_eq!(admitted.stdout.len(), 1024);
-    let refused = shell("head -c 1025 /dev/zero", limits, Scope::Group).1;
+    let refused = shell("head -c 1025 /dev/zero", limits).1;
     assert!(
         matches!(&refused, Err(Stopped::TooLarge(stderr)) if stderr.is_empty()),
         "{refused:?}"
@@ -103,7 +98,7 @@ fn a_late_child_times_out_with_its_stderr_tail_and_one_that_exits_in_time_is_adm
         stderr: 4,
         ..within(0.2)
     };
-    let refused = shell(script, short, Scope::Group).1;
+    let refused = shell(script, short).1;
     assert!(
         matches!(&refused, Err(Stopped::Timeout(stderr)) if stderr == b"efgh"),
         "{refused:?}"
@@ -125,14 +120,13 @@ fn a_late_child_times_out_with_its_stderr_tail_and_one_that_exits_in_time_is_adm
 fn a_missing_program_is_not_started_and_gives_no_spawn_and_a_present_one_does() {
     let empty = tempfile::tempdir().unwrap();
     let start = |program: &str| {
-        run(
+        run_alone(
             Path::new(program),
             &["-c".to_owned(), "exit 0".to_owned()],
             empty.path(),
             &[],
             Vec::new(),
             within(5.0),
-            Scope::Group,
         )
     };
     let (spawned, refused) = start("/nonexistent/program");
@@ -148,9 +142,9 @@ fn a_missing_program_is_not_started_and_gives_no_spawn_and_a_present_one_does() 
 
 #[test]
 fn a_spawn_records_when_the_child_first_wrote_stdout_and_none_when_it_wrote_nothing() {
-    let (spawned, _) = shell("echo reply", within(5.0), Scope::Group);
+    let (spawned, _) = shell("echo reply", within(5.0));
     assert!(spawned.unwrap().replied.is_some());
-    let (spawned, _) = shell("echo nothing >&2", within(5.0), Scope::Group);
+    let (spawned, _) = shell("echo nothing >&2", within(5.0));
     assert_eq!(spawned.unwrap().replied, None);
 }
 
@@ -188,18 +182,11 @@ fn a_process_that_left_the_group_is_not_stopped_and_its_pipe_holds_the_run_about
 }
 
 #[test]
-fn a_plugin_run_in_a_group_leads_its_own_and_one_run_as_a_process_stays_in_boards() {
+fn a_child_leads_its_own_process_group() {
     let script = "echo $$; perl -e 'print getpgrp()'";
     let grouped = finished(script, within(5.0));
     let [shell_pid, group] = numbers(&grouped.stdout)[..] else {
         panic!("{grouped:?}")
     };
     assert_eq!(group, shell_pid);
-    let (_, alone) = shell(script, within(5.0), Scope::Process);
-    let alone = alone.unwrap();
-    let [shell_pid, group] = numbers(&alone.stdout)[..] else {
-        panic!("{alone:?}")
-    };
-    assert_ne!(group, shell_pid);
-    assert_eq!(group, rustix::process::getpgrp().as_raw_nonzero().get());
 }

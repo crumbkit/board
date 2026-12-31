@@ -20,9 +20,6 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
             "name the plugin as well, as in `board call {plugin}.{0}`; `board plugin find --capability {0}` lists the plugins that offer it",
             capability()?
         ),
-        Code::PluginDuplicate => format!(
-            "remove the installed copy, the directory `$XDG_DATA_HOME/board/plugins/{plugin}`; this Board has the plugin built in"
-        ),
         // `runs run` and `runs record` are guesses at writing a suite run,
         // which is a record put like any other.
         Code::PluginNoCapability
@@ -42,9 +39,6 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
 /// The hint for a plugin that ran past one of its limits.
 pub(super) fn limit(code: Code) -> &'static str {
     match code {
-        Code::PluginTimeout => {
-            "the plugin ran past its time limit, 30 seconds unless its capability's `timeout` in plugin.json sets another; narrow its input or report it to the plugin's author"
-        }
         Code::PluginTooLarge => {
             "the plugin wrote more than 16 MiB; narrow its input or report it to the plugin's author"
         }

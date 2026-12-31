@@ -175,7 +175,6 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         | Code::PluginSchemaDiffers
         | Code::PluginSchemaNewer
         | Code::PluginAmbiguous
-        | Code::PluginDuplicate
         | Code::PluginNoCapability
         | Code::PluginBadInput => plugin(code, fields)?,
         Code::QueryInvalid => query(fields.known.as_ref()?),
@@ -578,9 +577,6 @@ fn generic(code: Code) -> &'static str {
         Code::PluginAmbiguous => {
             "name the plugin as well, as in `board call <plugin>.<capability>`; `board plugin find --capability <name>` lists the plugins that offer it"
         }
-        Code::PluginDuplicate => {
-            "remove the installed copy, the directory of that name in `$XDG_DATA_HOME/board/plugins/`; this Board has the plugin built in"
-        }
         Code::PluginAliasConflict => {
             "change or remove `alias` in the plugin.json the message names; board call with the plugin and capability runs it without the alias"
         }
@@ -593,16 +589,7 @@ fn generic(code: Code) -> &'static str {
         Code::PluginBadOutput => {
             "the plugin answered outside its contract; report it to the plugin's author"
         }
-        Code::PluginFailed => {
-            "the plugin exited without an answer; the end of its stderr follows this error"
-        }
-        Code::PluginNotStarted => {
-            "check that the program the plugin's `run` names exists and can be executed; a name without a `/` is looked up on `PATH`"
-        }
-        Code::PluginTimeout | Code::PluginTooLarge | Code::PluginTooDeep => plugin::limit(code),
-        Code::CheckPluginNotRun => {
-            "run `board plugin findings`, which runs each installed plugin's check and keeps what it reports, so that `board check` shows it until HEAD moves, an entry it reads changes, or the plugin's folder path or manifest changes"
-        }
+        Code::PluginTooLarge | Code::PluginTooDeep => plugin::limit(code),
         Code::PluginCodeInvalid
         | Code::PluginCodeMissing
         | Code::PluginCodeExists

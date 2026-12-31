@@ -85,18 +85,6 @@ impl Default for Limits {
     }
 }
 
-/// Which processes Board signals when a plugin passes a limit.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Scope {
-    /// The plugin leads a new process group, and Board signals the group, so
-    /// every process the plugin started stops with it.
-    Group,
-    /// The plugin stays in Board's process group, and Board signals only the
-    /// plugin. A nested Board uses this, so its plugin stays in the group
-    /// that the outermost Board signals.
-    Process,
-}
-
 /// One plugin process Board started: when, and how long it took to write
 /// the first byte of its reply, if it wrote one.
 #[derive(Debug)]
@@ -125,30 +113,25 @@ pub(crate) enum Stopped {
 
 /// Runs `program` with `arguments` in `directory` with only `environment`,
 /// writes `input` to its stdin, and reads its stdout and stderr until it
-/// exits. Past the deadline or the stdout bound, Board sends the processes
-/// `scope` names SIGTERM, then SIGKILL up to [`GRACE`] later. With
-/// `Scope::Group`, every process still in the child's group is killed when
-/// the child exits, and Board forwards SIGINT, SIGTERM and SIGHUP to the
-/// group: each group gets the signal and SIGCONT, then SIGKILL once every
-/// leader has exited or a second later. A process that left the group, as
-/// `setsid` does, is not killed, and a pipe it holds keeps the run for at
-/// most a second after the child exits, which can end the run up to a
-/// second past its deadline. Every `Scope::Group` caller gets this, the
-/// signer and verifier that the sign module runs included. Beside the
-/// result it returns the child it started, if it started one.
-pub(crate) fn run(
+/// exits. Past the deadline or the stdout bound, Board sends the child's
+/// process group SIGTERM, then SIGKILL up to [`GRACE`] later. Every process
+/// still in the child's group is killed when the child exits, and Board
+/// forwards SIGINT, SIGTERM and SIGHUP to the group: each group gets the
+/// signal and SIGCONT, then SIGKILL once every leader has exited or a
+/// second later. A process that left the group, as `setsid` does, is not
+/// killed, and a pipe it holds keeps the run for at most a second after the
+/// child exits, which can end the run up to a second past its deadline.
+/// Beside the result it returns the child it started, if it started one.
+pub(crate) fn run_alone(
     program: &Path,
     arguments: &[String],
     directory: &Path,
     environment: &[(&str, OsString)],
     input: Vec<u8>,
     limits: Limits,
-    scope: Scope,
 ) -> (Option<Spawned>, Result<Finished, Stopped>) {
     #[cfg(unix)]
-    if let Scope::Group = scope
-        && let Err(error) = forward_signals()
-    {
+    if let Err(error) = forward_signals() {
         return (None, Err(Stopped::Io(error)));
     }
     let at = Instant::now();
@@ -158,10 +141,7 @@ pub(crate) fn run(
         .stderr(Capture::tail(limits.stderr))
         .deadline(at + limits.time)
         .escalation(Escalation::default().step(Signal::Terminate, GRACE))
-        .scope(match scope {
-            Scope::Group => crumbkit_process::Scope::Group,
-            Scope::Process => crumbkit_process::Scope::Child,
-        });
+        .scope(crumbkit_process::Scope::Group);
     let command = command(program, arguments, directory, environment);
     let finished = match crumbkit_process::run(command, &settings) {
         Ok(finished) => finished,
@@ -206,29 +186,6 @@ pub(crate) fn run(
         ))),
     };
     (Some(spawned), result)
-}
-
-/// Runs as [`run`] does with `Scope::Group`, so a process left in the group
-/// or a pipe held after the child exits can keep it up to two seconds past
-/// the child's end: one second while the group empties and one second while
-/// the pipes drain.
-pub(crate) fn run_alone(
-    program: &Path,
-    arguments: &[String],
-    directory: &Path,
-    environment: &[(&str, OsString)],
-    input: Vec<u8>,
-    limits: Limits,
-) -> (Option<Spawned>, Result<Finished, Stopped>) {
-    run(
-        program,
-        arguments,
-        directory,
-        environment,
-        input,
-        limits,
-        Scope::Group,
-    )
 }
 
 /// The command that starts `program` with `arguments` in `directory` with

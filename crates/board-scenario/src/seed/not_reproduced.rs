@@ -101,9 +101,15 @@ pub const NOT_REPRODUCED: [(Code, &str); 37] = [
          board-ops/src/sync/tests.rs holds a fetch open",
     ),
     (
-        Code::PluginTimeout,
-        "the CLI's 30-second plugin limit is too slow for a test; \
-         board-ops/src/call/tests.rs uses a 500 ms limit",
+        Code::PluginTooLarge,
+        "a built-in plugin's check must return more than 16 MiB of findings JSON; \
+         board-ops/src/check/tests/plugins.rs checks findings past that bound",
+    ),
+    (
+        Code::PluginAliasConflict,
+        "two enabled built-in plugins must share an alias or clash with a built-in command, and \
+         none of the shipped plugins do; board-ops/src/enable/tests.rs and \
+         board-cli/src/tests/aliases.rs register conflicting built-in plugins",
     ),
     (Code::SyncOtherBranch, GUARDED),
     (Code::SyncStaged, GUARDED),
@@ -134,11 +140,6 @@ pub const NOT_REPRODUCED: [(Code, &str); 37] = [
         "a call of a built-in plugin prints it as a warning and refuses nothing; \
          board-cli/src/tests/plugin_starlark.rs ships a fixture's code and calls it beside a \
          remixed copy",
-    ),
-    (
-        Code::CheckPluginNotRun,
-        "check prints it as a warning about an installed plugin and refuses nothing; \
-         board-cli/src/tests/check_warning.rs installs a plugin with a check and runs check",
     ),
     (
         Code::PluginPrinted,

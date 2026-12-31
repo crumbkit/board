@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use board_model::{Code, Fields, PluginName, Refusal};
+use board_model::{Code, Fields, Refusal};
 
 /// Something `--checkout` cannot do.
 #[derive(Debug)]
@@ -23,8 +23,6 @@ pub enum Refused<'a> {
     /// A read at a commit, such as `get --at` and `log`, which reads each
     /// mount at the commit its pointer pins in that commit.
     AtCommit(&'static str),
-    /// A process plugin, whose own `board` runs read each mount at its pin.
-    ProcessPlugin(&'a PluginName),
 }
 
 impl Refused<'_> {
@@ -66,16 +64,6 @@ impl Refused<'_> {
                      reads each mount at the commit its pointer pins in the commit read"
                 ),
                 format!("run board {command} without --checkout"),
-            ),
-            Self::ProcessPlugin(plugin) => (
-                format!(
-                    "--checkout runs only the plugins built into Board, and {plugin} is a \
-                     process plugin whose own board runs read each mount at its pin"
-                ),
-                format!(
-                    "call {plugin} without --checkout, or use a built-in plugin, such as \
-                     controls, under --checkout"
-                ),
             ),
         };
         Box::new(Refusal::new(Code::CliUsage, message, &Fields::default()).with_hint(hint))

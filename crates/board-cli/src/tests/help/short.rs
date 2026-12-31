@@ -147,16 +147,15 @@ const OWN_EXAMPLES: &str = r#"{
 
 #[test]
 fn h_keeps_an_examples_section_of_the_plugins_own_description() {
-    let (board, data) = super::super::plugins::installed();
-    data.write("plugins/tasks/plugin.json", Item::File(OWN_EXAMPLES));
-    let plugins = data.workdir().join("plugins");
-    let output = board_full(
-        board.workdir(),
-        None,
-        Some(&plugins),
-        &["call", "tasks.due", "-h"],
-        b"",
+    let board = Scenario::new();
+    board.write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "plugins": ["tasks"]}"#),
     );
+    let plugins = built_in_plugins(vec![stub_plugin(OWN_EXAMPLES, &[], |_, _, _| {
+        Ok(json!({}))
+    })]);
+    let output = board_with_plugins(board.workdir(), plugins, &["call", "tasks.due", "-h"], b"");
     let page = text(&output.stdout);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     assert!(
@@ -173,20 +172,17 @@ fn h_keeps_an_examples_section_of_the_plugins_own_description() {
 
 #[test]
 fn h_keeps_the_descriptions_examples_when_it_holds_the_help_line_too() {
-    let (board, data) = super::super::plugins::installed();
+    let board = Scenario::new();
+    board.write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "plugins": ["tasks"]}"#),
+    );
     let manifest = OWN_EXAMPLES.replace(
         "Open tasks due before a date.\\n\\n",
         "Open tasks due before a date.\\n\\n`board call tasks.due --help` lists every flag.\\n\\n",
     );
-    data.write("plugins/tasks/plugin.json", Item::File(&manifest));
-    let plugins = data.workdir().join("plugins");
-    let output = board_full(
-        board.workdir(),
-        None,
-        Some(&plugins),
-        &["call", "tasks.due", "-h"],
-        b"",
-    );
+    let plugins = built_in_plugins(vec![stub_plugin(&manifest, &[], |_, _, _| Ok(json!({})))]);
+    let output = board_with_plugins(board.workdir(), plugins, &["call", "tasks.due", "-h"], b"");
     let page = text(&output.stdout);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     assert!(

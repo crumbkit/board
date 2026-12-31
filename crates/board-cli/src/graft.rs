@@ -3,7 +3,6 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::path::Path;
 
 use board_model::{Code, LogicalPath};
 use board_ops::{Board, BuiltIn, PluginState};
@@ -245,31 +244,18 @@ pub(crate) fn resolve(
 }
 
 /// The `<plugin>.<capability>` that `arguments` name after `call`, from the
-/// plugins `built_in` or, after them, those installed in `plugins`.
-pub(crate) fn find(
-    arguments: &[OsString],
-    built_in: BuiltIn,
-    plugins: Option<&Path>,
-) -> Option<Grafted> {
-    found(arguments, built_in, plugins, false)
+/// plugins `built_in`.
+pub(crate) fn find(arguments: &[OsString], built_in: BuiltIn) -> Option<Grafted> {
+    found(arguments, built_in, false)
 }
 
 /// The command [`find`] finds, with the short help that `-h` prints.
-pub(crate) fn find_short(
-    arguments: &[OsString],
-    built_in: BuiltIn,
-    plugins: Option<&Path>,
-) -> Option<Grafted> {
-    found(arguments, built_in, plugins, true)
+pub(crate) fn find_short(arguments: &[OsString], built_in: BuiltIn) -> Option<Grafted> {
+    found(arguments, built_in, true)
 }
 
 /// The command [`find`] finds, with its short help when `short`.
-fn found(
-    arguments: &[OsString],
-    built_in: BuiltIn,
-    plugins: Option<&Path>,
-    short: bool,
-) -> Option<Grafted> {
+fn found(arguments: &[OsString], built_in: BuiltIn, short: bool) -> Option<Grafted> {
     let mut words = arguments.iter().filter_map(|word| word.to_str());
     words.position(|word| word == "call")?;
     let (name, plugin, capability) = words.find_map(|word| match word.parse() {
@@ -279,13 +265,7 @@ fn found(
     // A former name reaches the renamed plugin, as `call` does.
     let answers =
         |manifest: &Manifest| manifest.name == plugin || manifest.former_names.contains(&plugin);
-    let built = (built_in.0.iter().map(|built| built.manifest())).find(answers);
-    let program = built.is_none();
-    let manifest = built.or_else(|| {
-        (board_plugin::installed(plugins?).ok()?.into_iter())
-            .filter_map(|entry| entry.manifest.ok())
-            .find(answers)
-    });
+    let manifest = (built_in.0.iter().map(|built| built.manifest())).find(answers);
     let offered = (manifest.iter().flat_map(|manifest| &manifest.capabilities))
         .find(|offered| offered.name == capability);
     // Board refuses a target nobody offers, whatever its input.
@@ -297,7 +277,7 @@ fn found(
             short: None,
         },
         |offered| {
-            let mut grafted = graft(name, offered, program);
+            let mut grafted = graft(name, offered);
             if short && let Some((_, flags, ..)) = &grafted.offered {
                 grafted.short = Some(self::short(name, offered, flags));
             }
@@ -306,38 +286,21 @@ fn found(
     ))
 }
 
-/// Every capability of each plugin that `board` enables, built in or
-/// installed in `plugins`, and a note for each enabled plugin whose
-/// capabilities cannot be read.
-pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, Vec<String>) {
+/// Every capability of each plugin that `board` enables, and a note for
+/// each enabled plugin that is not built in.
+pub(crate) fn enabled(board: &Board) -> (Vec<Grafted>, Vec<String>) {
     let mut notes = Vec::new();
-    let listed = board.plugin_list(plugins).or_else(|error| {
-        notes.push(format!(
-            "{}: the plugins directory cannot be read, so only built-in plugins are listed: {error}",
-            error.code()
-        ));
-        board.plugin_list(None)
-    });
+    let listed = board.plugin_list();
     let mut grafted = Vec::new();
-    for entry in listed.map_or_default(|listed| listed.plugins) {
+    for entry in listed.plugins {
         match &entry.state {
             _ if !entry.enabled => {}
             PluginState::Installed(manifest) => {
-                // A built-in plugin shadows an installed one of its name.
-                let program = !board.built_in_names().contains(&entry.name);
-                grafted.extend((manifest.capabilities.iter()).map(|offered| {
-                    graft(
-                        &format!("{}.{}", entry.name, offered.name),
-                        offered,
-                        program,
-                    )
-                }));
+                grafted
+                    .extend((manifest.capabilities.iter()).map(|offered| {
+                        graft(&format!("{}.{}", entry.name, offered.name), offered)
+                    }));
             }
-            PluginState::BadManifest(error) => notes.push(format!(
-                "{}: plugin {} is skipped: {error}",
-                error.code(),
-                entry.name
-            )),
             PluginState::NotInstalled => notes.push(format!(
                 "{}: plugin {} is enabled but not installed, so it is skipped",
                 Code::PluginNotInstalled,
@@ -351,9 +314,8 @@ pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, V
     (grafted, notes)
 }
 
-/// The graft of `offered`, the capability that `call` names `name`, whose
-/// plugin runs as a `program` or inside Board.
-fn graft(name: &str, offered: &Capability, program: bool) -> Grafted {
+/// The graft of `offered`, the capability that `call` names `name`.
+fn graft(name: &str, offered: &Capability) -> Grafted {
     let flags = flags(offered);
     let document = offered.input.document();
     let properties = document.get("properties").and_then(Value::as_object);
@@ -373,7 +335,7 @@ fn graft(name: &str, offered: &Capability, program: bool) -> Grafted {
         [] => format!("{NO_STDIN}\n\n{PRINTS}"),
         rest => format!("{STDIN}\n\n{}\n\n{PRINTS}", stdin::listed(rest, properties)),
     };
-    let effects = effects(offered, program);
+    let effects = effects(offered);
     Grafted {
         name: name.to_owned(),
         offered: Some((offered.description.clone(), flags, help, effects)),

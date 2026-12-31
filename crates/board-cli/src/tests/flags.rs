@@ -43,14 +43,8 @@ fn flagged() -> (Scenario, Scenario) {
 }
 
 fn call(board: &Scenario, data: &Scenario, arguments: &[&str], stdin: &str) -> Output {
-    let plugins = data.workdir().join("plugins");
-    board_full(
-        board.workdir(),
-        None,
-        Some(&plugins),
-        arguments,
-        stdin.as_bytes(),
-    )
+    let built_in = recording_plugins(&data.workdir().join("plugins"));
+    board_with_plugins(board.workdir(), built_in, arguments, stdin.as_bytes())
 }
 
 /// The input the plugin was sent.
@@ -425,7 +419,7 @@ fn context(board: &Scenario, data: &Scenario, terminal: bool) -> Context {
         start: board.workdir().to_path_buf(),
         home: None,
         cache: None,
-        plugins: Some(data.workdir().join("plugins")),
+        plugins: None,
         boards: None,
         environment: board_plugin::Environment {
             path: Some("/usr/bin:/bin".into()),
@@ -433,7 +427,7 @@ fn context(board: &Scenario, data: &Scenario, terminal: bool) -> Context {
         },
         terminal,
         shows_person: false,
-        built_in: board_ops::BuiltIn::default(),
+        built_in: recording_plugins(&data.workdir().join("plugins")),
     }
 }
 
@@ -475,13 +469,9 @@ impl std::io::Read for Unreadable {
 #[test]
 fn the_reserved_flags_are_the_long_flags_of_a_grafted_call() {
     let (_, data) = flagged();
-    data.write(
-        "plugins/tasks/plugin.json",
-        Item::File(&FLAGGED.replace(r#""properties""#, r#""unused""#)),
-    );
+    let plugins = recording_plugins(&data.workdir().join("plugins"));
     let arguments = ["board", "call", "tasks.due"].map(OsString::from);
-    let plugins = data.workdir().join("plugins");
-    let grafted = crate::graft::find(&arguments, board_ops::BuiltIn::default(), Some(&plugins));
+    let grafted = crate::graft::find(&arguments, plugins);
     assert!(grafted.is_some());
     let mut command = crate::graft::command(
         grafted.as_slice(),
@@ -494,6 +484,10 @@ fn the_reserved_flags_are_the_long_flags_of_a_grafted_call() {
         .get_arguments()
         .chain(leaf.get_arguments())
         .filter_map(clap::Arg::get_long)
+        .filter(|name| {
+            // Leave out the capability's own input properties.
+            !matches!(*name, "before" | "limit" | "ratio" | "open" | "keep-late")
+        })
         .collect();
     longs.sort_unstable();
     longs.dedup();
@@ -680,10 +674,10 @@ fn a_flag_without_a_description_has_its_type_as_help_and_call_help_names_flags()
 fn updating_a_parsed_command_line_replaces_its_graft() {
     use clap::FromArgMatches as _;
     let (_, data) = flagged();
-    let plugins = data.workdir().join("plugins");
+    let plugins = recording_plugins(&data.workdir().join("plugins"));
     let matches = |words: &[&str]| {
         let arguments: Vec<OsString> = words.iter().map(OsString::from).collect();
-        let grafted = crate::graft::find(&arguments, board_ops::BuiltIn::default(), Some(&plugins));
+        let grafted = crate::graft::find(&arguments, plugins);
         crate::graft::command(
             grafted.as_slice(),
             <crate::run::Cli as clap::CommandFactory>::command(),
@@ -896,15 +890,9 @@ fn ordered() -> (Scenario, Scenario) {
 /// The input `arguments` after `call tasks.add` send, run in `directory`
 /// below the board.
 fn added(board: &Scenario, data: &Scenario, directory: &str, arguments: &[&str]) -> Value {
-    let plugins = data.workdir().join("plugins");
+    let built_in = recording_plugins(&data.workdir().join("plugins"));
     let arguments = [&["call", "tasks.add"], arguments].concat();
-    let output = board_full(
-        &board.workdir().join(directory),
-        None,
-        Some(&plugins),
-        &arguments,
-        b"",
-    );
+    let output = board_with_plugins(&board.workdir().join(directory), built_in, &arguments, b"");
     assert_eq!(output.code, 0, "{arguments:?}: {}", text(&output.stderr));
     sent(data)
 }
