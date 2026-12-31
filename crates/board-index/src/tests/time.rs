@@ -6,11 +6,11 @@ use rusqlite::functions::FunctionFlags;
 
 use super::*;
 
-/// A statement that sleeps 2,000 times for 100 microseconds, so it runs for
-/// at least 200 ms of wall-clock time while its thread spends almost no
-/// processor time, and checks its clocks many times on the way.
+/// A statement over 2,000 rows that sleeps 20 times for 10 ms, so it runs for
+/// at least 200 ms of wall-clock time and checks its clocks many times, while
+/// its thread spends almost no processor time, even on waking up.
 const NAPPING: &str = "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 2000) \
-                       SELECT count(nap(100)) FROM c";
+                       SELECT count(nap(CASE WHEN n % 100 = 0 THEN 10000 ELSE 0 END)) FROM c";
 
 /// A statement that keeps its thread busy for well over a millisecond.
 const BUSY: &str = "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 2000000) \
