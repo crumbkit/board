@@ -1000,3 +1000,20 @@ fn a_former_name_the_board_does_not_enable_is_refused_by_the_plugins_name() {
         json!({"plugin": "rules"})
     );
 }
+
+#[test]
+fn protocol_reply_keeps_literal_private_number_keys_as_objects() {
+    let plugin: PluginName = "tasks".parse().unwrap();
+    let stdout = br#"{"$type": "board/call-result/v1", "output": {"x": {"$serde_json::private::Number": "1e999"}}}"#;
+    let reply: crate::protocol::Reply<crate::protocol::RawCallResult> =
+        crate::protocol::reply(&plugin, stdout, crate::protocol::CALL_RESULT_TYPE).unwrap();
+    match reply {
+        crate::protocol::Reply::Result(result) => {
+            assert_eq!(
+                result.output,
+                json!({"x": {"$serde_json::private::Number": "1e999"}})
+            );
+        }
+        crate::protocol::Reply::Error(err) => panic!("unexpected error: {err:?}"),
+    }
+}

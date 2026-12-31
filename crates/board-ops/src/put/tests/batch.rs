@@ -872,3 +872,24 @@ fn the_commit_of_a_batch_of_schemas_alone_counts_them_as_records() {
     batch(&scenario, &(schema("one") + &schema("two"))).unwrap();
     assert_eq!(subject(&scenario), "board put --batch (2 records)");
 }
+
+#[test]
+fn a_batch_record_keeps_literal_private_number_keys_as_objects() {
+    let scenario = committing();
+    let rec = r#"{"$type": "lr/task/v1", "title": "a", "meta": {"$serde_json::private::Number": "1"}, "pair": {"$serde_json::private::Number": "1", "y": 2}, "text": {"$serde_json::private::Number": "hello"}}"#;
+    batch(&scenario, &line("/tasks/a", None, rec)).unwrap();
+    let stored = file(&scenario, "tasks/a.json").unwrap();
+    let parsed = board_model::parse_json(&stored).unwrap();
+    assert_eq!(
+        parsed["meta"],
+        serde_json::json!({"$serde_json::private::Number": "1"})
+    );
+    assert_eq!(
+        parsed["pair"],
+        serde_json::json!({"$serde_json::private::Number": "1", "y": 2})
+    );
+    assert_eq!(
+        parsed["text"],
+        serde_json::json!({"$serde_json::private::Number": "hello"})
+    );
+}

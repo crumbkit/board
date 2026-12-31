@@ -26,6 +26,48 @@ pub(super) fn deserialize(
     Ok(value)
 }
 
+/// A [`Value`] whose `Deserialize` impl preserves real
+/// `"$serde_json::private::Number"` keys and rejects out-of-range numbers even
+/// when deserialising from another `Value` under `arbitrary_precision`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StrictValue(pub Value);
+
+impl<'de> Deserialize<'de> for StrictValue {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_json_value(deserializer).map(Self)
+    }
+}
+
+/// `serde` field deserializer for [`Value`] avoiding `serde_json`'s
+/// `arbitrary_precision` `$serde_json::private::Number` object confusion.
+pub fn deserialize_json_value<'de, D: de::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Value, D::Error> {
+    Strict { duplicate: None }.deserialize(deserializer)
+}
+
+/// `serde` field deserializer for `Map<String, Value>` avoiding `serde_json`'s
+/// `arbitrary_precision` `$serde_json::private::Number` object confusion.
+pub fn deserialize_json_map<'de, D: de::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Map<String, Value>, D::Error> {
+    struct StrictMap;
+    impl<'de> Visitor<'de> for StrictMap {
+        type Value = Map<String, Value>;
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON object")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut object = Map::new();
+            while let Some(key) = map.next_key::<String>()? {
+                object.insert(key, map.next_value_seed(Strict { duplicate: None })?);
+            }
+            Ok(object)
+        }
+    }
+    deserializer.deserialize_map(StrictMap)
+}
+
 #[derive(Clone, Copy)]
 struct Strict<'a> {
     duplicate: Option<&'a RefCell<Option<String>>>,

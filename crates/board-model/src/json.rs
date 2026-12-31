@@ -9,6 +9,7 @@ use crate::code::Code;
 use crate::pointer::MAX_RECORD_BYTES;
 
 mod strict;
+pub use strict::{StrictValue, deserialize_json_map, deserialize_json_value};
 
 /// Parses `bytes` as one JSON document. The first failure wins, in this
 /// order: too large, not UTF-8, git conflict markers, not JSON (a byte-order
@@ -22,6 +23,8 @@ pub fn parse_json(bytes: &[u8]) -> Result<Value, JsonError> {
     if let Some(line) = conflict_marker(text) {
         return Err(JsonError::MergeConflict { line });
     }
+    serde_json::from_str::<serde::de::IgnoredAny>(text)
+        .map_err(|source| JsonError::Parse { source })?;
     let duplicate = RefCell::new(None);
     let value = strict::deserialize(text, Some(&duplicate))
         .map_err(|source| JsonError::Parse { source })?;

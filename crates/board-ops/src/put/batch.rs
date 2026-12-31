@@ -550,7 +550,7 @@ impl Board {
             Some(Value::Bool(true)) => true,
             Some(_) => return Err(invalid("strict is not true or false".to_owned())),
         };
-        let line: BatchLine<Value> =
+        let line: BatchLine<board_model::StrictValue> =
             serde_json::from_value(value).map_err(|error| invalid(error.to_string()))?;
         let record = |record: &Value| {
             let bytes = serde_json::to_vec(record).map_err(|error| invalid(error.to_string()));
@@ -561,7 +561,7 @@ impl Board {
                 path,
                 expect,
                 record: written,
-            } => (path, false, expect, record(&written)?),
+            } => (path, false, expect, record(&written.0)?),
             BatchLine::Text { path, expect, text } => {
                 (path, false, expect, Content::File(text.into_bytes()))
             }
@@ -580,7 +580,7 @@ impl Board {
             BatchLine::New {
                 new,
                 record: written,
-            } => (new, true, None, record(&written)?),
+            } => (new, true, None, record(&written.0)?),
         };
         let text = if new { folder_text(&given) } else { &given };
         let path: LogicalPath = text

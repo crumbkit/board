@@ -68,6 +68,7 @@ pub(crate) enum Reply<T> {
 pub(crate) struct RawCallResult {
     #[serde(rename = "$type")]
     _tag: String,
+    #[serde(deserialize_with = "board_model::deserialize_json_value")]
     pub(crate) output: Value,
 }
 
@@ -78,7 +79,7 @@ struct RawError {
     _tag: String,
     code: String,
     message: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "board_model::deserialize_json_map")]
     fields: Map<String, Value>,
     #[serde(default)]
     hint: Option<String>,
