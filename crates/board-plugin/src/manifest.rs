@@ -261,7 +261,7 @@ struct RawCheck {
 /// (docs/plugins.md, Checks), the codes it may report, each with what it
 /// means, and the record types it reads, whose entries key the findings
 /// the index keeps.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Check {
     pub capability: CapabilityName,
     pub codes: BTreeMap<String, String>,
@@ -375,7 +375,7 @@ pub struct Removed {
 }
 
 /// A plugin's manifest, its schemas compiled.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Manifest {
     pub name: PluginName,
     pub version: Version,
@@ -402,7 +402,7 @@ pub struct Manifest {
     pub check: Option<Box<Check>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Capability {
     pub name: CapabilityName,
     pub title: Option<String>,
@@ -759,33 +759,7 @@ pub enum ManifestError {
 
 impl ManifestError {
     pub fn code(&self) -> Code {
-        match self {
-            Self::Missing
-            | Self::Json { .. }
-            | Self::Shape { .. }
-            | Self::Type { .. }
-            | Self::Directory { .. }
-            | Self::EmptyRun
-            | Self::ForeignType { .. }
-            | Self::BoardType { .. }
-            | Self::DuplicateType { .. }
-            | Self::DuplicateCapability { .. }
-            | Self::FormerName { .. }
-            | Self::RemovedFormer { .. }
-            | Self::RemovedOffered { .. }
-            | Self::Program { .. }
-            | Self::WritesShape { .. }
-            | Self::WritesType { .. }
-            | Self::WritesUnshipped { .. }
-            | Self::CheckCapability { .. }
-            | Self::CheckWrites { .. }
-            | Self::CheckCode { .. }
-            | Self::NotObject { .. }
-            | Self::Schema { .. }
-            | Self::ShippedMissing { .. }
-            | Self::ShippedJson { .. }
-            | Self::ShippedSchema { .. } => Code::PluginBadManifest,
-        }
+        Code::PluginBadManifest
     }
 }
 

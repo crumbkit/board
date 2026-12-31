@@ -5,6 +5,7 @@
 //! board's copy.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use board_model::{Code, Fields, LogicalPath, ObjectId, PluginName, Refusal};
 use board_plugin_runtime::{CodeError, Limits, Program};
@@ -89,16 +90,40 @@ pub(crate) fn program(
     parsed(code, limits, &mut beside, &|bytes| host.blob_id(bytes))
 }
 
-/// The blob of `shipped`'s code manifest under `blob_id`, as `board plugin
-/// list` shows shipped code; none when the code does not parse, which the
-/// shipped plugin's own tests rule out.
+type ShippedFiles = Option<Arc<[(&'static str, &'static str)]>>;
+static SHIPPED_FILES: super::folder::Cache<(usize, usize, usize), ShippedFiles> =
+    super::folder::Cache::new();
+
+/// The blob of `shipped`'s code manifest under `blob_id`, or none on parse failure.
 pub(crate) fn shipped_blob(
     shipped: &Shipped,
     blob_id: &dyn Fn(&[u8]) -> ObjectId,
 ) -> Option<ObjectId> {
-    let code = shipped_code(shipped);
-    let parsed = parsed(&code, &Limits::default(), &mut |_| Ok(None), blob_id);
-    parsed.ok().map(|parsed| parsed.blob)
+    let key = (
+        shipped.source.as_ptr() as usize,
+        shipped.modules.as_ptr() as usize,
+        shipped.modules.len(),
+    );
+    let files = SHIPPED_FILES.get_or_init(key, || {
+        let mut files = vec![("main.star", shipped.source)];
+        let mut fetch = |file: &str| {
+            let found = shipped.modules.iter().find(|(each, _)| *each == file);
+            if let Some(&entry) = found {
+                files.push(entry);
+            }
+            Ok(found.map(|(_, text)| (*text).to_owned()))
+        };
+        let path = source_path(shipped.plugin);
+        Program::parse_with(&path, shipped.source, &Limits::default(), &mut fetch).ok()?;
+        files.sort_unstable();
+        files.dedup();
+        Some(Arc::from(files))
+    })?;
+    let mut manifest = String::new();
+    for (file, text) in files.iter() {
+        let _ = writeln!(manifest, "{} {file}", blob_id(text.as_bytes()));
+    }
+    Some(blob_id(manifest.as_bytes()))
 }
 
 /// `code` parsed, reading a board's copy's siblings with `beside`, and the
@@ -243,10 +268,7 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
     }))
 }
 
-/// The warning that the board holds its own copy of the built-in plugin
-/// `name`'s code at `/plugins/<name>/`, which Board did not run, and how to
-/// see who added it. It holds no command that runs the copy, because anyone
-/// who can write the board may have written it.
+/// The warning that the board holds its own copy of `name` at `/plugins/<name>/`.
 pub(crate) fn unrun_copy(name: &str) -> Refusal {
     let message = format!(
         "the board holds its own copy of the {name} plugin's code at /plugins/{name}/, and Board ran its built-in code instead"
@@ -257,9 +279,7 @@ pub(crate) fn unrun_copy(name: &str) -> Refusal {
     Refusal::new(Code::PluginCustomised, message, &Fields::default()).with_hint(hint)
 }
 
-/// Whether the board holds a copy of the built-in plugin `name`'s code: a
-/// file at `/plugins/<name>/plugin`, a record or not. A path Board cannot
-/// read holds none, so the call runs the code built into Board.
+/// Whether the board holds a copy of `name` at `/plugins/<name>/plugin`.
 pub(crate) fn holds_copy(host: &dyn Host, name: &str) -> bool {
     let Ok(at) = record_path(name).parse::<LogicalPath>() else {
         return false;
@@ -279,25 +299,24 @@ pub fn shipped_code(shipped: &Shipped) -> Loaded {
         origin: Origin::Shipped,
         record: PluginRecord::read(&raw).unwrap_or_default(),
         source: shipped.source.to_owned(),
-        programs: (shipped.programs.iter())
-            .map(|attribute| (*attribute).to_owned())
-            .collect(),
-        modules: (shipped.modules.iter())
-            .map(|(file, text)| ((*file).to_owned(), (*text).to_owned()))
+        programs: shipped.programs.iter().map(|a| (*a).to_owned()).collect(),
+        modules: shipped
+            .modules
+            .iter()
+            .map(|(f, t)| ((*f).to_owned(), (*t).to_owned()))
             .collect(),
     }
 }
 
-/// The types `code` may write. A board's own plugin writes those its record
-/// declares in `writes`. Code that customises a plugin, shipped code or a
-/// board's copy, writes only the own types of that plugin, which `shipped`
-/// lists, whatever the copy's record declares.
+/// The types `code` may write: its declared `writes`, or the customised
+/// built-in plugin's own types.
 pub fn writes(code: &Loaded, shipped: &[&Shipped]) -> Vec<String> {
     let mut writes = match code.record.customises.as_deref() {
         None => code.record.writes.clone(),
-        Some(customised) => (shipped.iter())
+        Some(customised) => shipped
+            .iter()
             .find(|each| each.plugin == customised)
-            .map_or_default(|each| each.types)
+            .map_or(&[][..], |each| each.types)
             .iter()
             .map(|each| (*each).to_owned())
             .collect(),

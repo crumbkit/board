@@ -204,6 +204,13 @@ opt-level = 3
 [profile.dev.package.starlark_syntax]
 opt-level = 3
 
+# Tests compile JSON schemas and run SQLite queries on every board call.
+[profile.dev.package.jsonschema]
+opt-level = 2
+
+[profile.dev.package.rusqlite]
+opt-level = 2
+
 # BASE-59 of crumbkit/rust-standards: development and test builds keep line
 # tables for the workspace's own code and no debug information for
 # dependencies, which makes test builds faster and target/ smaller. A debugger

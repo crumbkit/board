@@ -291,7 +291,7 @@ impl Schema {
     ) -> String {
         let (named, all) =
             keyword.map_or_else(|| (Vec::new(), 0), |keyword| self.named_within(keyword));
-        let takes = (self.document.pointer("/properties/$type/const"))
+        let takes = (self.document().pointer("/properties/$type/const"))
             .and_then(Value::as_str)
             .filter(|record_type| pointer.is_empty() && record_type.len() <= MAX_SCHEMA_TEXT)
             .map_or_else(
@@ -344,7 +344,7 @@ impl Schema {
         let wanted = match kind {
             TypeKind::Single(one) => article(&one.to_string()),
             TypeKind::Multiple(_) => {
-                let names = (keyword.and_then(|keyword| self.document.pointer(keyword)))
+                let names = (keyword.and_then(|keyword| self.document().pointer(keyword)))
                     .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
@@ -372,7 +372,7 @@ impl Schema {
     /// into the document with no `$ref` followed.
     fn at(&self, keyword: &str) -> Option<&Value> {
         let parent = keyword.rsplit_once('/').map_or("", |(parent, _)| parent);
-        self.document.pointer(parent)
+        self.document().pointer(parent)
     }
 
     /// The properties that tell apart the branches of the `oneOf` or
@@ -382,8 +382,8 @@ impl Schema {
     /// [`MAX_BRANCHES`] branches and [`MAX_BRANCH_NAMES`] property names of
     /// each, and skips a name longer than [`MAX_SCHEMA_TEXT`].
     fn telling(&self, keyword: Option<&str>) -> Option<String> {
-        let branches =
-            (keyword.and_then(|keyword| self.document.pointer(keyword))).and_then(Value::as_array);
+        let branches = (keyword.and_then(|keyword| self.document().pointer(keyword)))
+            .and_then(Value::as_array);
         let short = |name: &&str| name.len() <= MAX_SCHEMA_TEXT;
         let mut telling: BTreeSet<&str> = BTreeSet::new();
         let mut sets: Vec<BTreeSet<&str>> = Vec::new();
@@ -422,7 +422,7 @@ impl Schema {
             .filter(|reference| reference.len() <= MAX_SCHEMA_PATH)
             .and_then(|reference| reference.strip_prefix('#'));
         target
-            .and_then(|pointer| self.document.pointer(pointer))
+            .and_then(|pointer| self.document().pointer(pointer))
             .unwrap_or(schema)
     }
 }

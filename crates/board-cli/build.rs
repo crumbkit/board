@@ -72,33 +72,33 @@ fn changes() -> String {
 }
 
 fn main() {
-    let status = [
-        &["--no-optional-locks", "status", "--porcelain", "--"],
-        &SOURCE[..],
-    ]
-    .concat();
     let given = std::env::var_os("BOARD_BUILD_COMMIT");
     let release = std::env::var_os("PROFILE").is_some_and(|profile| profile == "release");
     let head = || release.then(|| text(&["rev-parse", "--short=12", "HEAD"]))?;
     let differs = || {
-        let dirty = text(&status).is_some_and(|changes| !changes.is_empty());
-        dirty.then(changes)
+        let status = [
+            &["--no-optional-locks", "status", "--porcelain", "--"],
+            &SOURCE[..],
+        ]
+        .concat();
+        text(&status)
+            .is_some_and(|changes| !changes.is_empty())
+            .then(changes)
     };
     match commit::suffix(given.as_deref(), head, differs) {
         Ok(build) => println!("cargo::rustc-env=BOARD_BUILD={build}"),
         Err(message) => fail(&message),
     }
     println!("cargo::rerun-if-env-changed=BOARD_BUILD_COMMIT");
-    // In a release build, a commit appends to HEAD's reflog, or moves HEAD
-    // where git keeps no reflog; an edit changes the source.
-    let git_path = ["rev-parse", "--path-format=absolute", "--git-path"];
-    let path = |name| release.then(|| text(&[&git_path[..], &[name]].concat()))?;
-    let head = (path("logs/HEAD").filter(|log| Path::new(log).exists())).or_else(|| path("HEAD"));
-    for watched in head
-        .into_iter()
-        .chain(SOURCE.map(|path| format!("../../{path}")))
-    {
-        println!("cargo::rerun-if-changed={watched}");
+    if release {
+        let git_path = ["rev-parse", "--path-format=absolute", "--git-path"];
+        let path = |name| text(&[&git_path[..], &[name]].concat());
+        let head = path("logs/HEAD")
+            .filter(|log| Path::new(log).exists())
+            .or_else(|| path("HEAD"));
+        for watched in head.into_iter().chain(SOURCE.map(|p| format!("../../{p}"))) {
+            println!("cargo::rerun-if-changed={watched}");
+        }
     }
     embed_skills();
 }
@@ -151,7 +151,9 @@ fn embed_skills() {
     source.push_str("]\n");
     let out = std::env::var_os("OUT_DIR").map_or_default(PathBuf::from);
     let written = out.join("skills.rs");
-    if let Err(error) = std::fs::write(&written, source) {
+    if std::fs::read_to_string(&written).ok().as_deref() != Some(source.as_str())
+        && let Err(error) = std::fs::write(&written, source)
+    {
         fail(&format!("cannot write {}: {error}", written.display()));
     }
 }

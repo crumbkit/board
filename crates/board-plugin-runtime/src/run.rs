@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use board_model::Code;
@@ -119,6 +120,13 @@ const EXTENSIONS: &[LibraryExtension] = &[
     LibraryExtension::StructType,
 ];
 
+static BOARD: LazyLock<Runtime> = LazyLock::new(|| {
+    Runtime::with(|builder| {
+        crate::board::builtins(builder);
+        crate::codes::builtins(builder);
+    })
+});
+
 impl Runtime {
     /// The Starlark standard with `print`, `json`, `set` and `struct`, and no
     /// host builtins.
@@ -130,10 +138,14 @@ impl Runtime {
     /// `board` namespace and `refuse`, which [`Runtime::serve`] answers, and the
     /// constant `TREE_CODES`.
     pub fn board() -> Self {
-        Self::with(|builder| {
-            crate::board::builtins(builder);
-            crate::codes::builtins(builder);
-        })
+        Self {
+            globals: Self::shared_board().globals.clone(),
+        }
+    }
+
+    /// The shared [`Runtime::board`] built once and reused across calls.
+    pub fn shared_board() -> &'static Self {
+        &BOARD
     }
 
     /// The standard builtins plus the ones `extend` adds, such as the
@@ -148,16 +160,17 @@ impl Runtime {
         }
     }
 
-    /// Evaluates `program` and calls its `function` with `input` as the one
-    /// argument, inside `limits`. The function's builtins see `host`.
-    pub fn run<T: 'static>(
+    fn eval_module<T: 'static, R>(
         &self,
         program: &Program,
-        function: &str,
-        input: &Value,
         host: &HostState<T>,
         limits: &Limits,
-    ) -> Result<Returned, RunError> {
+        finish: impl for<'v> FnOnce(
+            &Module<'v>,
+            &mut Evaluator<'v, '_, '_>,
+            &Budget,
+        ) -> Result<R, RunError>,
+    ) -> Result<(R, Vec<String>), RunError> {
         let printed = Printed::default();
         let budget = Budget::new(limits);
         let _installed = budget.install();
@@ -177,24 +190,36 @@ impl Runtime {
             crate::loads::prepare(&mut eval, &evaluation, &siblings)?;
             let main = (program.name(), program.ast());
             crate::loads::evaluate(&module, &mut eval, &evaluation, main)?;
-            let callable = module.get(function).ok_or_else(|| CodeError::Missing {
-                function: function.to_owned(),
-            })?;
-            let argument = charged(limits, || module.heap().alloc(input))?;
-            let returned = eval
-                .eval_function(callable, &[argument], &[])
-                .map_err(|error| refused(&error, limits, &budget))?;
-            output(returned, limits)
+            finish(&module, &mut eval, &budget)
         });
         set_memory_limit(None);
-        Ok(Returned {
-            output: result?,
-            printed: printed.0.into_inner(),
-        })
+        Ok((result?, printed.0.into_inner()))
     }
-}
 
-impl Runtime {
+    /// Evaluates `program` and calls its `function` with `input` as the one
+    /// argument, inside `limits`. The function's builtins see `host`.
+    pub fn run<T: 'static>(
+        &self,
+        program: &Program,
+        function: &str,
+        input: &Value,
+        host: &HostState<T>,
+        limits: &Limits,
+    ) -> Result<Returned, RunError> {
+        let (output, printed) =
+            self.eval_module(program, host, limits, |module, eval, budget| {
+                let callable = module.get(function).ok_or_else(|| CodeError::Missing {
+                    function: function.to_owned(),
+                })?;
+                let argument = charged(limits, || module.heap().alloc(input))?;
+                let returned = eval
+                    .eval_function(callable, &[argument], &[])
+                    .map_err(|error| refused(&error, limits, budget))?;
+                output(returned, limits)
+            })?;
+        Ok(Returned { output, printed })
+    }
+
     /// Each of `functions` that `program` does not define as a callable at
     /// its top level, once its module is evaluated inside `limits` with no
     /// host. The module's top level should only define functions, so a
@@ -205,38 +230,16 @@ impl Runtime {
         functions: &[&str],
         limits: &Limits,
     ) -> Result<Vec<String>, RunError> {
-        let budget = Budget::new(limits);
-        let _installed = budget.install();
-        set_max_repeat_bytes(limits.heap_bytes);
-        set_memory_limit(Some(limits.heap_bytes));
-        let host = HostState(());
-        let printed = Printed::default();
-        let evaluation = Evaluation {
-            program,
-            globals: &self.globals,
-            host: &host,
-            printed: &printed,
-            limits,
-            budget: &budget,
-        };
-        let result = Module::with_temp_heap(|module| {
-            let siblings = crate::loads::frozen(&evaluation)?;
-            let mut eval = Evaluator::new(&module);
-            crate::loads::prepare(&mut eval, &evaluation, &siblings)?;
-            let main = (program.name(), program.ast());
-            crate::loads::evaluate(&module, &mut eval, &evaluation, main)?;
+        let (missing, _) = self.eval_module(program, &HostState(()), limits, |module, _, _| {
+            let is_missing = |f: &&str| module.get(f).is_none_or(|v| v.get_type() != "function");
             Ok(functions
                 .iter()
-                .filter(|function| {
-                    module
-                        .get(function)
-                        .is_none_or(|value| value.get_type() != "function")
-                })
-                .map(|function| (*function).to_owned())
+                .copied()
+                .filter(is_missing)
+                .map(str::to_owned)
                 .collect())
-        });
-        set_memory_limit(None);
-        result
+        })?;
+        Ok(missing)
     }
 }
 
@@ -289,8 +292,7 @@ pub(crate) fn charged<'v>(
     })
 }
 
-/// The function's returned value as JSON, refused when it nests too deep
-/// or passes the output limit.
+/// The function's returned value as JSON, refused on depth or output limits.
 fn output(returned: starlark::values::Value, limits: &Limits) -> Result<Value, RunError> {
     let output = match crate::budget::converted(returned) {
         Ok(Ok(output)) => output,
@@ -317,21 +319,6 @@ fn output(returned: starlark::values::Value, limits: &Limits) -> Result<Value, R
     Ok(output)
 }
 
-/// The refusal for the clock that ran out, the deadline unless the ceiling
-/// did.
-fn late_error(budget: &Budget, line: Option<usize>) -> RunError {
-    match budget.late() {
-        Some(Late::Wall) => RunError::Wall {
-            ceiling: budget.wall(),
-            line,
-        },
-        Some(Late::Deadline) | None => RunError::Deadline {
-            deadline: budget.deadline(),
-            line,
-        },
-    }
-}
-
 /// The refusal a Starlark error stands for.
 pub(crate) fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunError {
     let line = line(error);
@@ -341,10 +328,17 @@ pub(crate) fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget)
             limit: MAX_DEPTH,
             line,
         }
-    } else if budget.late().is_some() {
-        late_error(budget, line)
-    // The cap patch's memory_limit::catch turns the unwind into an untyped
-    // error with this text, so the text is the only sign of it.
+    } else if let Some(late) = budget.late() {
+        match late {
+            Late::Wall => RunError::Wall {
+                ceiling: budget.wall(),
+                line,
+            },
+            Late::Deadline => RunError::Deadline {
+                deadline: budget.deadline(),
+                line,
+            },
+        }
     } else if message.starts_with("memory limit of ")
         || message.starts_with("repetition would allocate more than ")
     {
