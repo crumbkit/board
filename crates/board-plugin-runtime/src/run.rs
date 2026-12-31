@@ -1,15 +1,12 @@
 use std::cell::RefCell;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use board_model::Code;
 use serde_json::Value;
-use starlark::any::HostState;
+use starlark::any::AnyLifetime;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
-use starlark::values::memory_limit::{MemoryLimitExceeded, set_memory_limit};
-use starlark::values::repeat_limit::set_max_repeat_bytes;
 
 use crate::budget::{Budget, Late, MAX_DEPTH};
 use crate::limits::Limits;
@@ -34,8 +31,6 @@ pub struct Returned {
 pub enum RunError {
     #[error(transparent)]
     Code(#[from] CodeError),
-    #[error("the plugin used more than its {limit} bytes of memory")]
-    Memory { limit: usize, line: Option<usize> },
     #[error("the plugin ran past its deadline of {} ms", .deadline.as_millis())]
     Deadline {
         deadline: Duration,
@@ -78,7 +73,6 @@ impl RunError {
     pub fn code(&self) -> Code {
         match self {
             Self::Code(error) => error.code(),
-            Self::Memory { .. } => Code::PluginRunMemory,
             Self::Deadline { .. } | Self::Wall { .. } => Code::PluginRunDeadline,
             Self::Failed { .. } => Code::PluginRunFailed,
             Self::Output { .. } => Code::PluginRunOutput,
@@ -93,8 +87,7 @@ impl RunError {
     pub fn line(&self) -> Option<usize> {
         match self {
             Self::Code(error) => error.line(),
-            Self::Memory { line, .. }
-            | Self::Deadline { line, .. }
+            Self::Deadline { line, .. }
             | Self::Wall { line, .. }
             | Self::Failed { line, .. }
             | Self::Reach { line, .. }
@@ -160,22 +153,20 @@ impl Runtime {
         }
     }
 
-    fn eval_module<T: 'static, R>(
+    fn eval_module<'h, T: AnyLifetime<'h>, R>(
         &self,
         program: &Program,
-        host: &HostState<T>,
+        host: &T,
         limits: &Limits,
         finish: impl for<'v> FnOnce(
             &Module<'v>,
-            &mut Evaluator<'v, '_, '_>,
+            &mut Evaluator<'v, '_, 'h>,
             &Budget,
         ) -> Result<R, RunError>,
     ) -> Result<(R, Vec<String>), RunError> {
         let printed = Printed::default();
         let budget = Budget::new(limits);
         let _installed = budget.install();
-        set_max_repeat_bytes(limits.heap_bytes);
-        set_memory_limit(Some(limits.heap_bytes));
         let evaluation = Evaluation {
             program,
             globals: &self.globals,
@@ -183,6 +174,7 @@ impl Runtime {
             printed: &printed,
             limits,
             budget: &budget,
+            _host: std::marker::PhantomData,
         };
         let result = Module::with_temp_heap(|module| {
             let siblings = crate::loads::frozen(&evaluation)?;
@@ -192,18 +184,17 @@ impl Runtime {
             crate::loads::evaluate(&module, &mut eval, &evaluation, main)?;
             finish(&module, &mut eval, &budget)
         });
-        set_memory_limit(None);
         Ok((result?, printed.0.into_inner()))
     }
 
     /// Evaluates `program` and calls its `function` with `input` as the one
     /// argument, inside `limits`. The function's builtins see `host`.
-    pub fn run<T: 'static>(
+    pub fn run<'h, T: AnyLifetime<'h>>(
         &self,
         program: &Program,
         function: &str,
         input: &Value,
-        host: &HostState<T>,
+        host: &T,
         limits: &Limits,
     ) -> Result<Returned, RunError> {
         let (output, printed) =
@@ -211,10 +202,10 @@ impl Runtime {
                 let callable = module.get(function).ok_or_else(|| CodeError::Missing {
                     function: function.to_owned(),
                 })?;
-                let argument = charged(limits, || module.heap().alloc(input))?;
+                let argument = module.heap().alloc(input);
                 let returned = eval
                     .eval_function(callable, &[argument], &[])
-                    .map_err(|error| refused(&error, limits, budget))?;
+                    .map_err(|error| refused(&error, budget))?;
                 output(returned, limits)
             })?;
         Ok(Returned { output, printed })
@@ -230,7 +221,7 @@ impl Runtime {
         functions: &[&str],
         limits: &Limits,
     ) -> Result<Vec<String>, RunError> {
-        let (missing, _) = self.eval_module(program, &HostState(()), limits, |module, _, _| {
+        let (missing, _) = self.eval_module(program, &(), limits, |module, _, _| {
             let is_missing = |f: &&str| module.get(f).is_none_or(|v| v.get_type() != "function");
             Ok(functions
                 .iter()
@@ -244,10 +235,9 @@ impl Runtime {
 }
 
 /// The host state a builtin's run was given, as [`Runtime::run`] set it.
-pub fn host<'a, T: 'static>(eval: &Evaluator<'_, 'a, '_>) -> starlark::Result<&'a T> {
+pub fn host<'a, 'e, T: AnyLifetime<'e>>(eval: &Evaluator<'_, 'a, 'e>) -> starlark::Result<&'a T> {
     eval.extra
-        .and_then(|extra| extra.downcast_ref::<HostState<T>>())
-        .map(|state| &state.0)
+        .and_then(|extra| extra.downcast_ref::<T>())
         .ok_or_else(|| {
             starlark::Error::new_native(NoHost {
                 wanted: std::any::type_name::<T>(),
@@ -271,25 +261,6 @@ impl starlark::PrintHandler for Printed {
         self.0.borrow_mut().push(text.to_owned());
         Ok(())
     }
-}
-
-/// `alloc`'s value, or the memory refusal when allocating it passes the
-/// heap cap. Evaluation catches the cap's unwind itself; this catches it
-/// for what the run allocates outside evaluation, such as the input.
-pub(crate) fn charged<'v>(
-    limits: &Limits,
-    alloc: impl FnOnce() -> starlark::values::Value<'v>,
-) -> Result<starlark::values::Value<'v>, RunError> {
-    catch_unwind(AssertUnwindSafe(alloc)).map_err(|payload| {
-        if payload.is::<MemoryLimitExceeded>() {
-            RunError::Memory {
-                limit: limits.heap_bytes,
-                line: None,
-            }
-        } else {
-            resume_unwind(payload)
-        }
-    })
 }
 
 /// The function's returned value as JSON, refused on depth or output limits.
@@ -320,7 +291,7 @@ fn output(returned: starlark::values::Value, limits: &Limits) -> Result<Value, R
 }
 
 /// The refusal a Starlark error stands for.
-pub(crate) fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunError {
+pub(crate) fn refused(error: &starlark::Error, budget: &Budget) -> RunError {
     let line = line(error);
     let message = error.without_diagnostic().to_string();
     if budget.deep() {
@@ -338,13 +309,6 @@ pub(crate) fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget)
                 deadline: budget.deadline(),
                 line,
             },
-        }
-    } else if message.starts_with("memory limit of ")
-        || message.starts_with("repetition would allocate more than ")
-    {
-        RunError::Memory {
-            limit: limits.heap_bytes,
-            line,
         }
     } else {
         RunError::Failed { message, line }

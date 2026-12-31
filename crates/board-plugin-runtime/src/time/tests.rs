@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::run::Runtime;
-use crate::{HostState, Limits, Program};
+use crate::{Limits, Program};
 
 /// The Unix second of an RFC 3339 `text`.
 fn at(text: &str) -> i64 {
@@ -21,8 +21,7 @@ fn returned(source: &str) -> Value {
     let limits = Limits::default();
     let program = Program::parse("time.star", source, &limits).expect("parses");
     let runtime = Runtime::with(builtins);
-    let state = HostState(());
-    (runtime.run(&program, "f", &json!({}), &state, &limits))
+    (runtime.run(&program, "f", &json!({}), &(), &limits))
         .expect("runs")
         .output
 }

@@ -151,7 +151,6 @@ codes! {
     PluginCodeInvalid => "board::plugin::code_invalid",
     PluginCodeMissing => "board::plugin::code_missing",
     PluginCodeExists => "board::plugin::code_exists",
-    PluginRunMemory => "board::plugin::run_memory",
     PluginRunDeadline => "board::plugin::run_deadline",
     PluginRunFailed => "board::plugin::run_failed",
     PluginRunOutput => "board::plugin::run_output",

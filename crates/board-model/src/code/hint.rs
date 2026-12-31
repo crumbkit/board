@@ -606,7 +606,6 @@ fn generic(code: Code) -> &'static str {
         Code::PluginCodeInvalid
         | Code::PluginCodeMissing
         | Code::PluginCodeExists
-        | Code::PluginRunMemory
         | Code::PluginRunDeadline
         | Code::PluginRunFailed
         | Code::PluginRunOutput

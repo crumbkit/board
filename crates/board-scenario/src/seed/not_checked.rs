@@ -12,7 +12,7 @@ const URI: &str = "a command given a board:// URI gives it; an entry is named by
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 113] = [
+pub const NOT_CHECKED: [(Code, &str); 112] = [
     (Code::ConfigBoardIdChanged, PUT),
     (
         Code::RepoLocalRemote,
@@ -181,7 +181,6 @@ pub const NOT_CHECKED: [(Code, &str); 113] = [
     (Code::PluginCodeInvalid, STARLARK),
     (Code::PluginCodeMissing, STARLARK),
     (Code::PluginCodeExists, STARLARK),
-    (Code::PluginRunMemory, STARLARK),
     (Code::PluginRunDeadline, STARLARK),
     (Code::PluginRunFailed, STARLARK),
     (Code::PluginRunOutput, STARLARK),

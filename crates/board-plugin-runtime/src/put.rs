@@ -14,7 +14,7 @@ use crate::serve::{Bridge, Ended, Refusal};
 /// run's end when the call is misused, the frontmatter does not parse, or
 /// the reach check refuses the write.
 pub(crate) fn line(
-    bridge: &Bridge,
+    bridge: &Bridge<'_>,
     path: &str,
     record: Option<Value>,
     text: Option<&str>,

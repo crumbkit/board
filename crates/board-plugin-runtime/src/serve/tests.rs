@@ -400,24 +400,6 @@ fn a_write_past_the_queue_limit_ends_the_run_and_the_limit_itself_is_admitted() 
 }
 
 #[test]
-fn a_run_after_a_memory_refusal_through_serve_passes() {
-    let limits = Limits {
-        heap_bytes: 8 << 20,
-        ..Limits::default()
-    };
-    let grow = "def f(input):\n    return {'n': len([i for i in range(10000000)])}\n";
-    assert_eq!(
-        serve(grow, &limits).0.unwrap_err().code(),
-        "board::plugin::run_memory"
-    );
-    let source = "def f(input):\n    return {'a': board.get('/schedules/a')['path']}\n";
-    assert_eq!(
-        serve(source, &limits).0.unwrap().output,
-        json!({"a": "/schedules/a"})
-    );
-}
-
-#[test]
 fn missing_names_each_function_the_code_does_not_define() {
     let limits = Limits::default();
     let program = Program::parse(

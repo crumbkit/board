@@ -52,12 +52,12 @@ pub(crate) fn json_of(value: Value, what: &str) -> starlark::Result<Json> {
 }
 
 /// The answer, or the run ended with Board's refusal.
-fn answered(bridge: &Bridge, answer: Result<Json, Refusal>) -> starlark::Result<Json> {
+fn answered(bridge: &Bridge<'_>, answer: Result<Json, Refusal>) -> starlark::Result<Json> {
     answer.map_err(|refusal| bridge.end(Ended::Refused(refusal)))
 }
 
 /// Each record whose path a plugin never reaches is dropped.
-fn reachable(bridge: &Bridge, records: Json) -> Json {
+fn reachable(bridge: &Bridge<'_>, records: Json) -> Json {
     match records {
         Json::Array(rows) => Json::Array(
             rows.into_iter()
@@ -72,7 +72,7 @@ fn reachable(bridge: &Bridge, records: Json) -> Json {
 
 /// The name of the declared program `program`, or the run ended because
 /// `builtin` was given something that is no program the plugin declares.
-fn declared(bridge: &Bridge, program: Value, builtin: &str) -> starlark::Result<String> {
+fn declared(bridge: &Bridge<'_>, program: Value, builtin: &str) -> starlark::Result<String> {
     let declared = (program.unpack_str()).filter(|name| bridge.programs.iter().any(|p| p == name));
     match declared {
         Some(declared) => Ok(declared.to_owned()),
@@ -104,7 +104,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = NoneOr::None)] paths: NoneOr<UnpackList<String>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         let (r#type, under, glob) = (
             r#type.into_option(),
             under.into_option(),
@@ -133,7 +133,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = false)] folder: bool,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         (bridge.setup.reach.read(path)).map_err(|error| bridge.reach(&error))?;
         let record = answered(
             bridge,
@@ -160,7 +160,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(require = pos)] record: Value<'v>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         let path = if let Some(path) = record.unpack_str() {
             path.to_owned()
         } else {
@@ -194,7 +194,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = false)] strict: bool,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         let mut line = crate::put::line(bridge, path, record.into_option(), text.into_option())?;
         if let Some(expect) = expect.into_option() {
             line["expect"] = json!(expect);
@@ -214,7 +214,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(require = pos)] path: &str,
         eval: &mut Evaluator<'_, '_, '_>,
     ) -> starlark::Result<NoneType> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         (bridge.setup.reach.read(path)).map_err(|error| bridge.reach(&error))?;
         bridge.queue(
             json!({"path": path, "expect": "none", "remove": true, "ignore_unmatch": true}),
@@ -231,7 +231,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(require = pos)] into: &str,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         for path in [target, into] {
             (bridge.setup.reach.read(path)).map_err(|error| bridge.reach(&error))?;
         }
@@ -263,7 +263,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(require = pos)] input: Value<'v>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         let input = json_of(input, "the call's input")?;
         let answer = bridge.ask(Ask::Call {
             target: target.to_owned(),
@@ -291,7 +291,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(kwargs)] arguments: SmallMap<&str, Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         let declared = declared(bridge, program, "board.run")?;
         let mut filled = serde_json::Map::new();
         for (name, value) in arguments {
@@ -317,7 +317,7 @@ fn board(builder: &mut GlobalsBuilder) {
         #[starlark(require = pos)] inputs: UnpackList<Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         let declared = declared(bridge, program, "board.run_each")?;
         let mut each = Vec::with_capacity(inputs.items.len());
         for input in inputs.items {
@@ -361,13 +361,13 @@ fn board(builder: &mut GlobalsBuilder) {
     /// The clock pinned when the call started: `now`, `utc_offset`,
     /// `day_start` and `today`.
     fn clock<'v>(eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<Value<'v>> {
-        let clock = host::<Bridge>(eval)?.setup.clock.clone();
+        let clock = host::<Bridge<'_>>(eval)?.setup.clock.clone();
         Ok(frozen(eval, &clock))
     }
 
     /// Who runs the plugin: `machine`, `session`, `remote` and `name`.
     fn context<'v>(eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<Value<'v>> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         let mut context = answered(bridge, bridge.ask(Ask::Context)?)?;
         if !context.is_object() {
             context = json!({});
@@ -389,7 +389,7 @@ fn refusing(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = NoneOr::None)] fields: NoneOr<Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
-        let bridge = host::<Bridge>(eval)?;
+        let bridge = host::<Bridge<'_>>(eval)?;
         let fields = match fields.into_option() {
             None => serde_json::Map::new(),
             Some(fields) => match json_of(fields, "refuse's fields")? {

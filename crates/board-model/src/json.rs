@@ -94,11 +94,10 @@ fn uncommented(bytes: &[u8]) -> Vec<u8> {
             }
         };
         if byte == b'/' && matches!(rest, Some(b'/' | b'*')) {
-            for blanked in &mut text[index..end] {
-                if *blanked != b'\n' {
-                    *blanked = b' ';
-                }
-            }
+            text[index..end]
+                .iter_mut()
+                .filter(|b| **b != b'\n')
+                .for_each(|b| *b = b' ');
         }
         index = end;
     }
@@ -139,14 +138,13 @@ impl Canonical {
 }
 
 /// The document's canonical form: keys sorted by code point, two-space
-/// indentation, one key or array element per line, empty objects and
-/// arrays on one line, numbers as `serde_json` prints them, `\n` endings
-/// and one trailing newline.
+/// indentation, one key or array element per line, empty objects and arrays
+/// on one line, numbers as `serde_json` prints them, `\n` endings and one
+/// trailing newline.
 ///
 /// # Panics
 ///
-/// Never: a `Value`'s keys are all strings, and writing to a `String`
-/// cannot fail.
+/// Never: every key in a `Value` is a string and writing to a `String` cannot fail.
 pub fn canonical_json(value: &Value) -> Canonical {
     let mut text = serde_json::to_string_pretty(value)
         .expect("a Value writes to a String: every key is a string and no write can fail");
@@ -235,12 +233,9 @@ fn halfway(value: f64, a: &(bool, String, i64), b: &(bool, String, i64)) -> bool
 /// The value of a decimal as its sign, its significant digits and the power
 /// of ten of the last of them; zero is one value whatever its sign.
 fn decimal(text: &str) -> Option<(bool, String, i64)> {
-    let (negative, text) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text),
-    };
+    let (negative, text) = text.strip_prefix('-').map_or((false, text), |r| (true, r));
     let (mantissa, exponent) = match text.split_once(['e', 'E']) {
-        Some((mantissa, exponent)) => (mantissa, exponent.parse::<i64>().ok()?),
+        Some((m, e)) => (m, e.parse::<i64>().ok()?),
         None => (text, 0),
     };
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
@@ -258,14 +253,13 @@ fn decimal(text: &str) -> Option<(bool, String, i64)> {
 
 /// The first line, counted from 1, that git writes to mark a conflict.
 fn conflict_marker(text: &str) -> Option<usize> {
-    text.lines()
-        .position(|line| {
-            line.starts_with("<<<<<<< ")
-                || line.starts_with(">>>>>>> ")
-                || line.starts_with("||||||| ")
-                || line == "======="
-        })
-        .map(|index| index + 1)
+    let is_marker = |line: &str| {
+        ["<<<<<<< ", ">>>>>>> ", "||||||| "]
+            .iter()
+            .any(|p| line.starts_with(p))
+            || line == "======="
+    };
+    text.lines().position(is_marker).map(|index| index + 1)
 }
 
 /// Builds a [`Value`] like `serde_json` does, but refuses a key that an
@@ -293,15 +287,12 @@ impl<'de> Visitor<'de> for Strict<'_> {
     fn visit_bool<E>(self, value: bool) -> Result<Value, E> {
         Ok(Value::Bool(value))
     }
-
     fn visit_i64<E>(self, value: i64) -> Result<Value, E> {
         Ok(Value::from(value))
     }
-
     fn visit_u64<E>(self, value: u64) -> Result<Value, E> {
         Ok(Value::from(value))
     }
-
     fn visit_f64<E>(self, value: f64) -> Result<Value, E> {
         Ok(Value::from(value))
     }
@@ -309,11 +300,9 @@ impl<'de> Visitor<'de> for Strict<'_> {
     fn visit_str<E>(self, value: &str) -> Result<Value, E> {
         Ok(Value::String(value.to_owned()))
     }
-
     fn visit_string<E>(self, value: String) -> Result<Value, E> {
         Ok(Value::String(value))
     }
-
     fn visit_unit<E>(self) -> Result<Value, E> {
         Ok(Value::Null)
     }
@@ -328,16 +317,45 @@ impl<'de> Visitor<'de> for Strict<'_> {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
         let mut object = Map::new();
-        while let Some(key) = map.next_key::<String>()? {
-            let value = map.next_value_seed(self)?;
+        let insert = |object: &mut Map<String, Value>, key: String, value: Value| {
             if object.contains_key(&key) {
                 *self.duplicate.borrow_mut() = Some(key);
                 return Err(de::Error::custom("duplicate key"));
             }
             object.insert(key, value);
+            Ok(())
+        };
+        while let Some(key) = map.next_key::<String>()? {
+            let value = map.next_value_seed(self)?;
+            if object.is_empty()
+                && key == "$serde_json::private::Number"
+                && let Value::String(raw) = &value
+            {
+                let Some(next) = map.next_key::<String>()? else {
+                    return parse_number(raw)
+                        .ok_or_else(|| de::Error::custom("number out of range"));
+                };
+                object.insert(key, value);
+                insert(&mut object, next, map.next_value_seed(self)?)?;
+                continue;
+            }
+            insert(&mut object, key, value)?;
         }
         Ok(Value::Object(object))
     }
+}
+
+/// Normalises a JSON number lexeme so `arbitrary_precision` keeps canonical equality and output.
+fn parse_number(raw: &str) -> Option<Value> {
+    (raw.parse::<i64>().map(Value::from))
+        .or_else(|_| raw.parse::<u64>().map(Value::from))
+        .ok()
+        .or_else(|| {
+            raw.parse::<f64>()
+                .ok()
+                .and_then(serde_json::Number::from_f64)
+                .map(Value::Number)
+        })
 }
 
 /// Bytes that are not one strict JSON document.

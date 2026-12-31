@@ -314,7 +314,6 @@ pub(super) const STARLARK_PLUGINS: Part = Part {
         Code::PluginRunDeadline,
         Code::PluginRunDepth,
         Code::PluginRunFailed,
-        Code::PluginRunMemory,
         Code::PluginRunOutput,
         Code::PluginRunWrites,
         Code::PluginUndeclaredWrite,
