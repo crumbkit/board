@@ -16,7 +16,7 @@ use super::{Health, Shown, location, named, status_fields};
 use crate::report::Output;
 
 /// `board refs --help` after its options.
-pub(crate) const REFS_HELP: &str = "\
+pub const REFS_HELP: &str = "\
 Lines are `from <pointer> <target> <status>` for each reference the entry
 makes, then `to <path> <pointer>` for each entry that reaches it. --limit
 applies to each path. A refused path does not stop the others; the exit
@@ -173,7 +173,7 @@ impl<'a> Cut<'a> {
 /// makes, with its status and any fields, and a `to` line per record whose
 /// references reach it, after a header when there are several paths. Exit
 /// 1 when any path is refused. Each path's refusal passes through `behind`.
-pub(crate) fn refs(
+pub fn refs(
     printer: Printer,
     paths: &[LogicalPath],
     mut answers: impl Iterator<Item = Result<RefsReport, RefsError>>,

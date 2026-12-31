@@ -18,7 +18,7 @@ const UNSHOWN_HELP: &str = "install or update gitleaks (`brew install gitleaks`)
 /// The reason the unshown refusal gives, when `output` printed that
 /// refusal and nothing else: three lines on stderr, or one
 /// board/failure/v1 document on stdout, which names no fields.
-pub(crate) fn unshown_reason(output: &crate::report::Output) -> Option<String> {
+pub(crate) fn unshown_reason(output: &board_cli::report::Output) -> Option<String> {
     if output.error.as_deref() != Some("board::run::unshown") {
         return None;
     }
@@ -70,7 +70,7 @@ fn scanned(
     plugin: Option<&str>,
     arguments: &[&str],
     stdin: &[u8],
-) -> crate::report::Output {
+) -> board_cli::report::Output {
     let cache = directory.join("../cache");
     let environment = board_plugin::Environment {
         gitleaks: Some(program),

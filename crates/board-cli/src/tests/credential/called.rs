@@ -19,8 +19,8 @@ fn run_built_in(
     environment: board_plugin::Environment,
     arguments: &[&str],
     stdin: &[u8],
-) -> crate::report::Output {
-    let context = crate::config::Context {
+) -> board_cli::report::Output {
+    let context = board_cli::RunContext {
         cache: Some(directory.join("../cache")),
         built_in,
         environment,

@@ -9,7 +9,7 @@ use crumbkit_test::{Allow, Budget, Budgets, Check, Examples, Suite};
 
 use super::cli::{after_help, examples, words};
 use super::*;
-use crate::run::Cli;
+use board_cli::run::Cli;
 
 mod short;
 
@@ -73,7 +73,7 @@ fn documented() -> (Command, Tool) {
     let (command, helped) = build();
     let given = helped.get_help().get_leaves();
     let examples_of = |path: &[&str]| given.iter().find(|leaf| leaf.path() == path);
-    let tool = crate::render::TOOL;
+    let tool = board_cli::render::TOOL;
     let mut leaves: Vec<Leaf> = (tool.get_help().get_leaves().iter())
         .map(|leaf| match examples_of(leaf.path()) {
             Some(help) if !help.get_examples().is_empty() => leaf.examples(help.get_examples()),

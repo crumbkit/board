@@ -3,7 +3,7 @@
 
 /// This build: the package version and, when the build knows its commit,
 /// that commit.
-pub(crate) const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), env!("BOARD_BUILD"));
+pub const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), env!("BOARD_BUILD"));
 
 /// What keys the decisions an index keeps: [`BUILD`], or nothing, which
 /// keeps none, for a build that does not know its commit.

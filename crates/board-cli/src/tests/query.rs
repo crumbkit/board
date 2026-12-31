@@ -6,8 +6,8 @@ use board_scenario::Scenario;
 use serde_json::json;
 
 use super::{board, text};
-use crate::render::{self, Printer};
-use crate::report::Output;
+use board_cli::render::{self, Printer};
+use board_cli::report::Output;
 
 /// Three rows of one column, `["a"]`, `["b"]` and `["c"]`.
 const SQL: &str = "SELECT * FROM (VALUES ('a'), ('b'), ('c'))";

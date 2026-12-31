@@ -471,11 +471,11 @@ fn the_reserved_flags_are_the_long_flags_of_a_grafted_call() {
     let (_, data) = flagged();
     let plugins = recording_plugins(&data.workdir().join("plugins"));
     let arguments = ["board", "call", "tasks.due"].map(OsString::from);
-    let grafted = crate::graft::find(&arguments, plugins);
+    let grafted = board_cli::graft::find(&arguments, plugins);
     assert!(grafted.is_some());
-    let mut command = crate::graft::command(
+    let mut command = board_cli::graft::command(
         grafted.as_slice(),
-        <crate::run::Cli as clap::CommandFactory>::command(),
+        <board_cli::run::Cli as clap::CommandFactory>::command(),
     );
     command.build();
     let call = command.find_subcommand("call").unwrap();
@@ -491,7 +491,7 @@ fn the_reserved_flags_are_the_long_flags_of_a_grafted_call() {
         .collect();
     longs.sort_unstable();
     longs.dedup();
-    let mut reserved = crate::graft::RESERVED_FLAGS.to_vec();
+    let mut reserved = board_cli::graft::RESERVED_FLAGS.to_vec();
     reserved.sort_unstable();
     assert_eq!(longs, reserved);
 }
@@ -677,14 +677,14 @@ fn updating_a_parsed_command_line_replaces_its_graft() {
     let plugins = recording_plugins(&data.workdir().join("plugins"));
     let matches = |words: &[&str]| {
         let arguments: Vec<OsString> = words.iter().map(OsString::from).collect();
-        let grafted = crate::graft::find(&arguments, plugins);
-        crate::graft::command(
+        let grafted = board_cli::graft::find(&arguments, plugins);
+        board_cli::graft::command(
             grafted.as_slice(),
-            <crate::run::Cli as clap::CommandFactory>::command(),
+            <board_cli::run::Cli as clap::CommandFactory>::command(),
         )
         .get_matches_from(arguments)
     };
-    let mut parsed = crate::graft::Parsed::from_arg_matches(&matches(&[
+    let mut parsed = board_cli::graft::Parsed::from_arg_matches(&matches(&[
         "board",
         "call",
         "tasks.due",

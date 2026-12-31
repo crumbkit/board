@@ -6,8 +6,8 @@ use board_scenario::{Item, Scenario};
 use board_tree::{GitError, ResolveError};
 
 use super::{answers, board, board_in, json, text};
-use crate::render::{self, Printer};
-use crate::report::Output;
+use board_cli::render::{self, Printer};
+use board_cli::report::Output;
 
 /// A board whose /hub refers to a project through a link, a markdown file,
 /// nothing, and a task its schema refuses.

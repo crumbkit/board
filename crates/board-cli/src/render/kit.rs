@@ -18,9 +18,9 @@ use crate::report::Output;
 
 /// How Board prints: its budget, and the same text on a terminal as in a
 /// pipe.
-pub(crate) const TOOL: Tool = tool(super::BUDGET);
+pub const TOOL: Tool = tool(super::BUDGET);
 
-const fn tool(budget: usize) -> Tool {
+pub(crate) const fn tool(budget: usize) -> Tool {
     Tool::new()
         .output(
             Printing::new()
@@ -243,7 +243,7 @@ impl<R: Row> Noted for Batch<R, Refused> {
 
 /// One run's printer: crumbkit's view of the command line it parsed. It
 /// prints one result, so printing takes it by value.
-pub(crate) struct Printer {
+pub struct Printer {
     pub(crate) view: crumbkit::Run,
 }
 

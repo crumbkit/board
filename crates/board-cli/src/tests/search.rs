@@ -9,8 +9,8 @@ use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
 use super::{Context, Ran, context_in, run, text};
-use crate::report::Output;
-use crate::run::{TIMEOUT_HINT, unanswered};
+use board_cli::report::Output;
+use board_cli::run::{TIMEOUT_HINT, unanswered};
 
 /// A schema that admits any object.
 const ANY: &str = r#"{"type": "object"}"#;

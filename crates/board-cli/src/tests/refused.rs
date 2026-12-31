@@ -3,7 +3,7 @@
 use board_model::{Code, Fields, Lined, Next, PluginCode, Refusal};
 use serde_json::{Map, Value, json};
 
-use crate::render::{self, Printer};
+use board_cli::render::{self, Printer};
 
 fn past() -> PluginCode {
     PluginCode::parse(&"tasks".parse().unwrap(), "tasks::due::past".to_owned()).unwrap()
@@ -13,7 +13,7 @@ fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).unwrap()
 }
 
-fn refused(json: bool, refusal: &Refusal) -> crate::report::Output {
+fn refused(json: bool, refusal: &Refusal) -> board_cli::report::Output {
     render::refused(Printer::of(json, 1 << 20, &[]), refusal.clone())
 }
 

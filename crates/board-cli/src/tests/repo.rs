@@ -4,7 +4,7 @@
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
-fn report(output: &crate::report::Output) -> Value {
+fn report(output: &board_cli::report::Output) -> Value {
     super::json(output)
 }
 
@@ -12,7 +12,7 @@ use super::{board_in, committing, text};
 
 /// Asserts that `output` was refused with `code` and an error line that
 /// starts with `error`, and that `scenario` holds no new commit since `head`.
-fn refused(output: &crate::report::Output, code: &str, error: &str) {
+fn refused(output: &board_cli::report::Output, code: &str, error: &str) {
     let stderr = text(&output.stderr);
     assert_eq!(output.code, 1, "{stderr}");
     assert!(stderr.starts_with(&format!("error: {error}")), "{stderr}");

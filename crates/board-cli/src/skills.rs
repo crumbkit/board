@@ -22,15 +22,15 @@ use crate::run::{Page, plain};
 /// A skill built into this binary: its name, the directory name of the
 /// plugin that ships it, and each file's path within its folder, with the
 /// file's bytes.
-pub(crate) struct Skill {
-    pub(crate) name: &'static str,
-    pub(crate) plugin: &'static str,
-    pub(crate) files: &'static [(&'static str, &'static [u8])],
+pub struct Skill {
+    pub name: &'static str,
+    pub plugin: &'static str,
+    pub files: &'static [(&'static str, &'static [u8])],
 }
 
 /// The skills of the plugins this binary is built with, in name order,
 /// which the build script finds and embeds.
-pub(crate) const SKILLS: &[Skill] = include!(concat!(env!("OUT_DIR"), "/skills.rs"));
+pub const SKILLS: &[Skill] = include!(concat!(env!("OUT_DIR"), "/skills.rs"));
 
 /// The hidden folder in a skills directory to which `--force` moves a
 /// folder that is not Board's, as `<name>-<time>`. Agents load the folders

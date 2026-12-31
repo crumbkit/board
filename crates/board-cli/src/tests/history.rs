@@ -9,8 +9,8 @@ use board_scenario::{Item, Scenario};
 use serde_json::Value;
 
 use super::{Ran, answers, board_cached, board_with, json, run, text};
-use crate::config::Context;
-use crate::report::Output;
+use board_cli::RunContext as Context;
+use board_cli::report::Output;
 
 /// The first commit's time; each later commit is a minute after the one
 /// before, so a walk's order is fixed.

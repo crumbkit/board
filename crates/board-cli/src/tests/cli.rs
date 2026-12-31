@@ -5,7 +5,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 
 use super::*;
-use crate::run::Cli;
+use board_cli::run::Cli;
 
 /// Every command that runs, as the words that name it, such as `plugin find`.
 fn leaves() -> Vec<(String, clap::Command)> {
@@ -32,7 +32,7 @@ fn leaves() -> Vec<(String, clap::Command)> {
 /// which the four `self` leaves take from crumbkit in place of their own.
 pub(super) fn after_help(path: &str, command: &clap::Command) -> String {
     let mut help = command.get_after_help().map_or_default(ToString::to_string);
-    let leaves = crate::render::TOOL.get_help().get_leaves();
+    let leaves = board_cli::render::TOOL.get_help().get_leaves();
     let leaf = leaves.iter().find(|leaf| leaf.path().join(" ") == path);
     let examples = leaf.map_or(&[][..], |leaf| leaf.get_examples());
     if !examples.is_empty() {
@@ -1272,7 +1272,7 @@ fn version_prints_the_binary_name_and_its_build() {
     assert_eq!(output.code, 0);
     assert_eq!(
         text(&output.stdout),
-        format!("{BINARY_NAME} {}\n", crate::version::BUILD)
+        format!("{BINARY_NAME} {}\n", board_cli::version::BUILD)
     );
     // A release build in a git checkout names its commit after a `+`, and
     // the hash of its changes after `.dirty.`; one outside a checkout, such
@@ -1286,7 +1286,7 @@ fn version_prints_the_binary_name_and_its_build() {
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     };
     let given = option_env!("BOARD_BUILD_COMMIT").filter(|given| !given.is_empty());
-    let build = crate::version::BUILD.strip_prefix(env!("CARGO_PKG_VERSION"));
+    let build = board_cli::version::BUILD.strip_prefix(env!("CARGO_PKG_VERSION"));
     if let Some(build) = build.unwrap().strip_prefix('+') {
         let (commit, changes) = build
             .split_once(".dirty.")

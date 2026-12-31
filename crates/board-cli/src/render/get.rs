@@ -15,7 +15,7 @@ use super::location;
 use crate::report::Output;
 
 /// `board get --help` after its options.
-pub(crate) const GET_HELP: &str = "\
+pub const GET_HELP: &str = "\
 One path prints the file's bytes, or a folder's ls listing. Several print each
 after a `==> <path> <==` line, in order. A refused path does not stop the
 others; the exit code is 1.
@@ -42,7 +42,7 @@ Examples:
 /// could not be read at all, every path is answered with that one error.
 /// Each path's refusal passes through `behind`. Exit 1 when any path is
 /// refused.
-pub(crate) fn get(
+pub fn get(
     printer: Printer,
     paths: &[LogicalPath],
     answers: Result<impl Iterator<Item = Result<GetReport, ReadError>>, ReadError>,

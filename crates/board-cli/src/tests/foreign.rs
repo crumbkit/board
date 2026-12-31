@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::json as document;
 
 use super::{board, board_in, text};
-use crate::report::Output;
+use board_cli::report::Output;
 
 const ID: &str = "05h8xgjwbwbkphmq0aqfj1kzy6";
 

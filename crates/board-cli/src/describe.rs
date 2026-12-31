@@ -178,7 +178,7 @@ pub(crate) struct SchemasShow {
 
 /// crumbkit's `SCHEMAS_SHOW`, which its leaf declares, with Board's row,
 /// for printing; a test keeps the two schemas equal.
-pub(crate) const SHOWN: Document<Batch<Shown, crumbkit::Error>> = Document::new(
+pub const SHOWN: Document<Batch<Shown, crumbkit::Error>> = Document::new(
     "crumbkit",
     "schemas-show",
     1,
@@ -235,8 +235,8 @@ fn show(
 /// `full_schema` is the schema of what `--json --full` of the document's
 /// command prints, and null for a record type or when `schema` already
 /// describes it.
-#[derive(Serialize)]
-pub(crate) struct Shown {
+#[derive(Debug, Serialize)]
+pub struct Shown {
     id: String,
     schema: Value,
     full_schema: Option<Value>,

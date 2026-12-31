@@ -16,7 +16,7 @@ use super::kit::{Printer, Refused, Said};
 use crate::report::Output;
 use crate::run::Page;
 
-pub(crate) mod plain;
+pub mod plain;
 
 /// `plugin list`: as text, a line per plugin with its status, version,
 /// whether the board enables it, any schema it lacks or holds differently,

@@ -2,7 +2,7 @@
 //! (STANDARDS.md 26), from its output alone.
 
 use super::*;
-use crate::render::plugins::plain::plain;
+use board_cli::render::plugins::plain::plain;
 
 #[test]
 fn an_output_with_a_line_prints_only_that_line() {
