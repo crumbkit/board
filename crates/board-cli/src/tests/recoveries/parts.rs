@@ -40,8 +40,6 @@ groups! {
     Writing => |starts| on_a_seed(starts, writing),
     Unopened => unopened,
     CallingPlugins => calling_plugins,
-    InstalledAgain => installed_again,
-    Aliasing => aliasing,
     EnablingPlugins => enabling_plugins,
     Apart => apart,
     ThroughMounts => through_mounts,
@@ -228,30 +226,18 @@ pub(super) const WRITES_AND_OTHER_BOARDS: Part = Part {
 
 pub(super) const PLUGIN_CALLS: Part = Part {
     name: "plugin_calls",
-    groups: &[
-        Group::CallingPlugins,
-        Group::InstalledAgain,
-        Group::Aliasing,
-        Group::EnablingPlugins,
-    ],
+    groups: &[Group::CallingPlugins, Group::EnablingPlugins],
     codes: &[
-        Code::PluginAliasConflict,
         Code::PluginAmbiguous,
         Code::PluginBadInput,
-        Code::PluginBadManifest,
-        Code::PluginBadOutput,
-        Code::PluginDuplicate,
-        Code::PluginFailed,
         Code::PluginNoCapability,
         Code::PluginNotEnabled,
         Code::PluginNotInstalled,
-        Code::PluginNotStarted,
         Code::PluginSchemaDiffers,
         Code::PluginSchemaMissing,
         Code::PluginTooDeep,
-        Code::PluginTooLarge,
     ],
-    allow: &[NEXT_STEP_PLUGIN_LIST, UNFIELDED_CALL],
+    allow: &[NEXT_STEP_PLUGIN_LIST],
 };
 
 pub(super) const KNOWN_BOARDS_AND_SYNCS: Part = Part {
@@ -308,6 +294,7 @@ pub(super) const STARLARK_PLUGINS: Part = Part {
     name: "starlark_plugins",
     groups: &[Group::StarlarkPlugins],
     codes: &[
+        Code::PluginBadOutput,
         Code::PluginCodeInvalid,
         Code::PluginCodeMissing,
         Code::PluginProtected,
@@ -338,7 +325,7 @@ pub(super) const PARTS: [Part; 7] = [
 ];
 
 /// The opt-outs the parts choose from.
-const OPT_OUTS: [Allow; 16] = [
+const OPT_OUTS: [Allow; 15] = [
     SAME_CODE_CHECK,
     NEXT_STEP_PLUGIN_LIST,
     UNFIELDED_CHECK,
@@ -350,7 +337,6 @@ const OPT_OUTS: [Allow; 16] = [
     UNFIELDED_INIT,
     UNFIELDED_SYNC,
     UNFIELDED_QUERY,
-    UNFIELDED_CALL,
     UNFIELDED_PLUGIN_CHECK,
     UNFIELDED_PLUGIN_RUN,
     UNFIELDED_FOREIGN_ADD,
@@ -406,11 +392,6 @@ const UNFIELDED_QUERY: Allow = Allow::new(
     Rule::MessageValue,
     "query",
     "board::query::invalid prints a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
-);
-const UNFIELDED_CALL: Allow = Allow::new(
-    Rule::MessageValue,
-    "call",
-    "board::plugin::duplicate and board::plugin::schema_differs print a value that no field carries yet; the task \"Board error fields carry every value its messages print\" gives each one a field",
 );
 const UNFIELDED_PLUGIN_CHECK: Allow = Allow::new(
     Rule::MessageValue,

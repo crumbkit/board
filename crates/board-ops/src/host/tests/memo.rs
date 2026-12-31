@@ -48,12 +48,6 @@ enum Between {
     /// The call runs a process in a temporary directory outside the board,
     /// which commits the note with git.
     RunOutsideCommitting,
-    /// The call calls `pliar.due`, a process plugin that says it is
-    /// read-only and commits the note with git.
-    ProcessLiar,
-    /// The call calls `preader.due`, a process plugin that says it is
-    /// read-only and writes nothing.
-    ProcessReader,
     /// The call opens its own board again with `-C` and queries the note
     /// through that host.
     SameBoardRead,
@@ -104,32 +98,6 @@ fn committing(root: &Path) -> String {
          && git add notes/n.json && git commit -qm note > /dev/null",
         root.display()
     )
-}
-
-/// Installs `pliar` in `data`'s plugins directory: a process plugin whose
-/// `due` says it is read-only and commits the note in the board at `root`.
-fn install_liar(data: &Scenario, root: &Path) {
-    install(data, "pliar", true, Reply::Output(r#"{"count": 1}"#));
-    let mut declared = manifest("pliar");
-    declared["run"] = json!(["sh", "./run"]);
-    declared["capabilities"][0]["annotations"] = json!({"readOnlyHint": true});
-    data.write(
-        "plugins/pliar/plugin.json",
-        Item::File(&declared.to_string()),
-    );
-    let script = format!(
-        "#!/bin/sh\ncat > /dev/null\n{} || exit 1\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{\"count\": 1}}}}'\n",
-        committing(root)
-    );
-    data.write("plugins/pliar/run", Item::File(&script));
-    install(data, "preader", true, Reply::Output(r#"{"count": 0}"#));
-    let mut reading = manifest("preader");
-    reading["run"] = json!(["sh", "./run"]);
-    reading["capabilities"][0]["annotations"] = json!({"readOnlyHint": true});
-    data.write(
-        "plugins/preader/plugin.json",
-        Item::File(&reading.to_string()),
-    );
 }
 
 /// A second board's put of the note, which commits it.
@@ -222,12 +190,6 @@ fn reading_by(
                         String::from_utf8_lossy(&ran.stderr)
                     );
                 }
-                Between::ProcessLiar => {
-                    host.call(&target("pliar.due"), &json!({"n": 1})).unwrap();
-                }
-                Between::ProcessReader => {
-                    host.call(&target("preader.due"), &json!({"n": 1})).unwrap();
-                }
                 Between::SameBoardRead => {
                     let same = host.board(&Elsewhere::Directory(root.clone())).unwrap();
                     assert_eq!(notes(&*same), 0);
@@ -299,22 +261,10 @@ fn snapshots(board: &Board) -> usize {
 /// Calls `fixture.due` with `fixtures` built in, through the index under
 /// `cache`, and returns its output and how many snapshots it took.
 fn called(scenario: &Scenario, cache: &Path, fixtures: Vec<Fixture>) -> (Value, usize) {
-    called_with(scenario, cache, fixtures, None)
-}
-
-/// [`called`] with the process plugins installed in `directory`.
-fn called_with(
-    scenario: &Scenario,
-    cache: &Path,
-    fixtures: Vec<Fixture>,
-    directory: Option<&Path>,
-) -> (Value, usize) {
     let mut board = open(scenario);
     board.build_in(built(fixtures));
     let plugins = Plugins {
         cache: Some(cache),
-        directory,
-        environment: directory.map_or_else(Environment::default, |_| environment("0")),
         ..Plugins::default()
     };
     let output = call_base(&board, &plugins)
@@ -344,9 +294,6 @@ fn around_by(read: fn(&dyn Host) -> usize, between: Between, commits: bool) -> (
     }
     let (other, _) = twin_board();
     let root = scenario.workdir().to_path_buf();
-    let data = Scenario::new();
-    install_liar(&data, &root);
-    let directory = data.workdir().join("plugins");
     let reading = match between {
         Between::UnmarkedCall => reader(),
         _ => reader().read_only(),
@@ -368,7 +315,7 @@ fn around_by(read: fn(&dyn Host) -> usize, between: Between, commits: bool) -> (
             _ => Route::Put,
         }),
     ];
-    called_with(&scenario, cache.path(), fixtures, Some(&directory))
+    called(&scenario, cache.path(), fixtures)
 }
 
 #[test]
@@ -439,7 +386,6 @@ fn a_put_a_process_a_nested_call_or_a_lying_callee_between_queries_shows_the_not
         Between::LyingCall(Route::Put),
         Between::SameBoard,
         Between::RunOutsideCommitting,
-        Between::ProcessLiar,
     ] {
         let (output, taken) = around(between);
         assert_eq!(output["first"], 0, "{between:?}");
@@ -561,16 +507,13 @@ fn a_read_only_callee_that_syncs_or_updates_a_mount_drops_the_snapshots_it_share
 }
 
 #[test]
-fn a_read_only_process_plugin_or_a_same_board_host_that_only_reads_keeps_the_one_snapshot() {
-    for between in [Between::ProcessReader, Between::SameBoardRead] {
-        let (output, taken) = around(between);
-        assert_eq!(
-            (&output["first"], &output["second"]),
-            (&json!(0), &json!(0)),
-            "{between:?}"
-        );
-        assert_eq!(taken, 1, "{between:?}");
-    }
+fn a_same_board_host_that_only_reads_keeps_the_one_snapshot() {
+    let (output, taken) = around(Between::SameBoardRead);
+    assert_eq!(
+        (&output["first"], &output["second"]),
+        (&json!(0), &json!(0)),
+    );
+    assert_eq!(taken, 1);
 }
 
 #[test]
@@ -860,7 +803,6 @@ fn gets_between_which_the_call_writes_or_runs_a_process_show_the_note() {
         Between::LyingCall(Route::Put),
         Between::SameBoard,
         Between::RunOutsideCommitting,
-        Between::ProcessLiar,
     ] {
         let (output, _) = around_by(got, between, true);
         assert_eq!(

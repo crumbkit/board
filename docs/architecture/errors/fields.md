@@ -23,7 +23,7 @@ plugin's own code carries.
 | `plugins` | array of strings | `plugin::ambiguous` | each enabled plugin that offers the capability |
 | `needed_by` | array of strings | `plugin::schema_differs` from `call` when records keep Board from refreshing a built-in plugin's schemas | the first 10 records, by logical path, that the board's copy admits and the shipped schema refuses |
 | `needed` | number | as `needed_by` | how many records in the board's own tree need an older copy |
-| `stderr` | string | `plugin::failed`, `plugin::timeout`, `plugin::too_large`, `plugin::bad_output`; every plugin's own code; `sync::failed` | the end of the plugin's stderr, or of git's, with bytes that are not UTF-8 replaced |
+| `stderr` | string | `plugin::too_large`, `plugin::bad_output`; every plugin's own code; `sync::failed` | the end of the plugin's stderr, or of git's, with bytes that are not UTF-8 replaced |
 | `tables` | array of strings | `query::invalid` for a missing table | every table and view |
 | `columns` | object of string arrays | `query::invalid` for a missing column | each table or view the statement names, mapped to its columns; `{}` when it names none |
 | `found` | string or null | `put::stale` | the blob the path holds, or `null` for nothing |

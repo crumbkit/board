@@ -1,47 +1,31 @@
 //! Writes `folders.rs` in `OUT_DIR`: the shipped folders under `plugins/`
 //! whose features this build enables, each a `board_ops::Folder` that
-//! `BUILT_IN` registers beside the plugins written in Rust
-//! (docs/plugins/starlark.md, Shipped folders). A folder the build cannot
-//! ship fails it.
+//! `BUILT_IN` registers (docs/plugins/starlark.md, Shipped folders). A
+//! folder the build cannot ship fails it.
 #![expect(
     clippy::disallowed_methods,
     reason = "the build script reads the cargo features it builds with and writes the folders it embeds into OUT_DIR; no other code runs at build time"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 #[path = "build/folders.rs"]
 mod folders;
 
-use folders::Feature;
-
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// Each feature in board-plugins' Cargo.toml: one that names a dependency
-/// builds a crate, and an empty one a folder.
-fn features() -> Result<BTreeMap<String, Feature>, String> {
+/// Each feature in board-plugins' Cargo.toml, each naming a shipped folder.
+fn features() -> Result<BTreeSet<String>, String> {
     let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
     let text =
         std::fs::read_to_string(file).map_err(|error| format!("cannot read {file}: {error}"))?;
     let manifest: toml::Table =
         toml::from_str(&text).map_err(|error| format!("{file} is not TOML: {error}"))?;
     let Some(toml::Value::Table(features)) = manifest.get("features") else {
-        return Ok(BTreeMap::new());
+        return Ok(BTreeSet::new());
     };
-    Ok((features.iter())
-        .map(|(name, listed)| {
-            let empty = listed.as_array().is_some_and(Vec::is_empty);
-            (
-                name.clone(),
-                if empty {
-                    Feature::Folder
-                } else {
-                    Feature::Crate
-                },
-            )
-        })
-        .collect())
+    Ok(features.keys().cloned().collect())
 }
 
 fn main() {

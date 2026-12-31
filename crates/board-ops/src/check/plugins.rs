@@ -1,19 +1,14 @@
-//! A plugin's own findings in `check` and `plugin findings` (docs/plugins.md,
-//! Checks): the check capability of each plugin the root board enables,
-//! called with `{}`, and the findings the index keeps for it until an entry
-//! of a type it reads changes or `HEAD` moves. An installed plugin's check
-//! is a program, so `check` calls only the checks built into Board and
-//! `plugin findings` only the installed ones. A mounted board's plugins are
-//! never called (AGENTS.md rule 5), nor is the copy of a built-in plugin's
-//! code that a board holds, and `check` writes nothing to the board, so a
-//! built-in plugin whose schemas the board holds out of date is not called.
-
-use std::path::Path;
+//! A plugin's own findings in `check` (docs/plugins.md, Checks): the check
+//! capability of each built-in plugin the root board enables, called with
+//! `{}`, and the findings the index keeps for it until an entry of a type it
+//! reads changes or `HEAD` moves. A mounted board's plugins are never called
+//! (AGENTS.md rule 5), nor is the copy of a built-in plugin's code that a
+//! board holds, and `check` writes nothing to the board, so a built-in
+//! plugin whose schemas the board holds out of date is not called.
 
 use board_index::View;
-use board_model::{Code, Digest, Fields, LogicalPath, PluginName, RecordType, Refusal};
-use board_plugin::{CallError, Installed, MANIFEST_FILE, Manifest, ManifestError, Origin, Target};
-use serde_json::Value;
+use board_model::{Code, Digest, LogicalPath, PluginName, RecordType, Refusal};
+use board_plugin::{Installed, MANIFEST_FILE, Manifest, Target};
 
 use crate::check::findings::{Kept, beneath, findings};
 use crate::check::{CheckError, CheckReport, Finding};
@@ -23,18 +18,12 @@ use crate::snapshot::Need;
 use crate::starlark::{record_path, unrun_copy};
 use crate::{Board, Plugins};
 
-/// The plugin a finding names when Board could not list the plugins
-/// directory, so it cannot tell which checks to call.
-const BOARD: &str = "board";
-
-/// A plugin that declares a check, where it is installed, and the schemas
-/// it ships.
+/// A built-in plugin that declares a check.
 struct Checking {
     manifest: Manifest,
-    origin: Origin,
-    schemas: Vec<(RecordType, Value)>,
-    /// Whether another install holds its name, so that a call to it is
-    /// refused whatever findings the index keeps.
+    index: usize,
+    /// Whether another plugin's former name holds its name, so that a call
+    /// to it is refused whatever findings the index keeps.
     contested: bool,
 }
 
@@ -66,64 +55,18 @@ fn failed_item(plugin: &PluginName, path: String, (code, says, hint): Failed) ->
     }
 }
 
-/// The warning that `check` did not run the check of the installed plugin
-/// `plugin` and the index keeps no current findings of it.
-fn not_run(plugin: &PluginName) -> String {
-    let message = format!(
-        "board check runs only the checks built into Board, so it did not run the check of the installed {plugin} plugin, whose findings the index does not keep for the board as it is"
-    );
-    warning_line(&Refusal::new(
-        Code::CheckPluginNotRun,
-        message,
-        &Fields::default(),
-    ))
-}
-
 impl Board {
     /// [`Board::check`], with the index kept under `plugins.cache`, and the
-    /// findings of each plugin the board enables that declares a check,
-    /// after its own entries. With a `scope`, only findings at or beneath it
-    /// are kept, and a check whose call failed is kept whatever the scope.
-    /// An enabled plugin whose manifest is refused is a failed check too,
-    /// because Board cannot tell whether it declares one. Only the checks
-    /// built into Board are called: an installed plugin's findings are those
-    /// the index keeps for the board as it is, or else a warning names it.
+    /// findings of each built-in plugin the board enables that declares a
+    /// check, after its own entries. With a `scope`, only findings at or
+    /// beneath it are kept, and a check whose call failed is kept whatever
+    /// the scope.
     pub fn check_with(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
-        self.checked(scope, plugins, false)
-    }
-
-    /// [`Board::check_with`] as `plugin findings` runs it: only the checks of
-    /// installed plugins are called and kept, and no entries are listed.
-    pub fn check_installed(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
-        self.checked(scope, plugins, true)
-    }
-
-    /// [`Board::check_installed`] when `installed`, else [`Board::check_with`].
-    fn checked(&self, scope: Option<&LogicalPath>, plugins: &Plugins, installed: bool) -> Outcome {
         let index = self.index(plugins.cache)?;
         let snapshot = self.snapshot(index, scope, Need::CHECK)?;
         let mut report = self.leave_out(snapshot.report);
-        if installed {
-            report.entries.clear();
-        }
-        let offered = self.offered(plugins.directory).or_else(|error| {
-            let directory = plugins.directory.unwrap_or(Path::new(""));
-            report.findings.push(Finding {
-                plugin: BOARD.to_owned(),
-                code: error.code().as_str().to_owned(),
-                path: directory.display().to_string(),
-                says: error.to_string(),
-                hint: None,
-                failed: true,
-            });
-            crate::plugins::offered(self.built_in, None)
-        });
-        let offered = offered.unwrap_or_default();
-        let stale = if installed {
-            Vec::new()
-        } else {
-            self.stale_copies(&offered, scope, &mut report.findings)
-        };
+        let offered = self.offered();
+        let stale = self.stale_copies(&offered, scope, &mut report.findings);
         let checking = self.checking(offered);
         if checking.is_empty() {
             return Ok(report);
@@ -139,42 +82,27 @@ impl Board {
         let view = (scope.is_none())
             .then(|| self.view(snapshot.decided).ok())
             .flatten();
-        for checking in checking {
-            let Checking {
-                manifest,
-                origin,
-                schemas,
-                contested,
-            } = match checking {
-                Ok(checking) => checking,
-                Err(refused) => {
-                    report.findings.push(refused);
-                    continue;
-                }
-            };
-            match &origin {
-                Origin::BuiltIn { .. } if installed => continue,
-                // A stale schema copy stops a built-in plugin's check, and
-                // `stale_copies` has reported it.
-                Origin::BuiltIn { .. } if stale.contains(&manifest.name) => continue,
-                // A check whose call another install's claim on the name
-                // refuses runs no code of the plugin and uses no findings
-                // kept from it, so there is no code to warn about.
-                Origin::BuiltIn { .. } if !contested => {
-                    (report.warnings).extend(self.copy_warning(&manifest.name));
-                }
-                Origin::BuiltIn { .. } => {}
-                Origin::Directory(_) => {
-                    (report.warnings).extend(self.schema_warnings(&manifest, &schemas));
-                }
+        for Checking {
+            manifest,
+            index,
+            contested,
+        } in checking
+        {
+            // A stale schema copy stops a built-in plugin's check, and
+            // `stale_copies` has reported it.
+            if stale.contains(&manifest.name) {
+                continue;
+            }
+            // A check whose call another plugin's claim on the name refuses
+            // runs no code of the plugin and uses no findings kept from it,
+            // so there is no code to warn about.
+            if !contested {
+                (report.warnings).extend(self.copy_warning(&manifest.name));
             }
             let view = view.as_ref().filter(|_| !contested);
-            let builtin = matches!(origin, Origin::BuiltIn { .. });
-            let calling = (builtin || installed).then_some(&plugins);
-            let called = self.plugin_findings(&manifest, &origin, scope, view, calling);
+            let called = self.plugin_findings(&manifest, index, scope, view, &plugins);
             match called {
-                Ok(None) => report.warnings.push(not_run(&manifest.name)),
-                Ok(Some(Kept { findings, dropped })) => {
+                Ok(Kept { findings, dropped }) => {
                     let plugin = manifest.name.to_string();
                     (report.findings).extend(findings.into_iter().map(|finding| Finding {
                         plugin: plugin.clone(),
@@ -185,7 +113,7 @@ impl Board {
                     }
                 }
                 Err(failed) => {
-                    let path = manifest_path(&manifest.name, &origin);
+                    let path = format!("plugins/{}/{MANIFEST_FILE}", manifest.name);
                     (report.findings).push(failed_item(&manifest.name, path, failed));
                 }
             }
@@ -193,6 +121,17 @@ impl Board {
         // A check that finds nothing exits 0, and the command line masks
         // only a failed run's output.
         self.shown_warnings(&mut report.warnings);
+        Ok(report)
+    }
+
+    /// `board plugin findings`: all plugins are built into Board and run
+    /// through [`Board::check_with`], so there are no separate installed
+    /// plugin checks to run.
+    pub fn check_installed(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
+        let index = self.index(plugins.cache)?;
+        let snapshot = self.snapshot(index, scope, Need::CHECK)?;
+        let mut report = self.leave_out(snapshot.report);
+        report.entries.clear();
         Ok(report)
     }
 
@@ -208,94 +147,37 @@ impl Board {
             .then(|| warning_line(&unrun_copy(name.as_str())))
     }
 
-    /// What decides the findings of the plugin at `origin` beside the board
-    /// and the Board build: for an installed plugin its directory and its
-    /// manifest's bytes, and for a built-in one the code it ships. `None`
-    /// when the manifest cannot be read, so that nothing is kept.
-    fn code_of(&self, origin: &Origin) -> Option<Vec<String>> {
-        match origin {
-            Origin::Directory(directory) => {
-                let manifest = std::fs::read(directory.join(MANIFEST_FILE)).ok()?;
-                Some(vec![
-                    directory.display().to_string(),
-                    Digest::of(&manifest).hex(),
-                ])
-            }
-            Origin::BuiltIn { index, .. } => {
-                let shipped = self.built_in.0[*index].starlark();
-                let modules = shipped.map_or(&[][..], |shipped| shipped.modules);
-                let files = (shipped
-                    .map(|shipped| ("main.star", shipped.source))
-                    .into_iter())
-                .chain(modules.iter().copied());
-                Some(
-                    files
-                        .map(|(file, text)| format!("{file} {}", Digest::of(text.as_bytes()).hex()))
-                        .collect(),
-                )
-            }
-        }
-    }
-
-    /// The warning for each of `schemas`, those the installed plugin
-    /// `manifest` ships, that the board lacks or holds a different copy of.
-    /// They are read from the board, not from the call, so a check whose
-    /// findings the index keeps gives them too. A code the board's `refuse`
-    /// list names at the schema's path fails the call instead.
-    fn schema_warnings(&self, manifest: &Manifest, schemas: &[(RecordType, Value)]) -> Vec<String> {
-        let reader = &mut self.repository().reader();
-        (self.problems(reader, schemas).iter())
-            .filter(|problem| !self.config().refuses(problem.code, &problem.path))
-            .filter_map(|problem| problem.check_warning(&manifest.name))
+    /// What decides the findings of the built-in plugin at `index` beside
+    /// the board and the Board build: the code it ships.
+    fn code_of(&self, index: usize) -> Vec<String> {
+        let shipped = self.built_in.0[index].starlark();
+        let modules = shipped.map_or(&[][..], |shipped| shipped.modules);
+        let files = (shipped
+            .map(|shipped| ("main.star", shipped.source))
+            .into_iter())
+        .chain(modules.iter().copied());
+        files
+            .map(|(file, text)| format!("{file} {}", Digest::of(text.as_bytes()).hex()))
             .collect()
     }
 
     /// Each plugin in `offered` that the board enables and that declares a
-    /// check, or the failed item of one whose manifest is refused or whose
-    /// check only an installed copy of a built-in plugin declares.
-    fn checking(&self, offered: Vec<Installed>) -> Vec<Result<Checking, Finding>> {
+    /// check.
+    fn checking(&self, offered: Vec<Installed>) -> Vec<Checking> {
         let enabled = &self.config().plugins;
-        let names: Vec<String> = offered.iter().map(|one| one.name.clone()).collect();
         let former: Vec<PluginName> = (offered.iter())
-            .filter_map(|one| one.manifest.as_ref().ok())
-            .flat_map(|manifest| manifest.former_names.clone())
+            .flat_map(|one| one.manifest.former_names.clone())
             .collect();
         (offered.into_iter())
             .filter_map(|installed| {
-                let origin = installed.origin;
-                let manifest = match installed.manifest {
-                    Ok(manifest) => manifest,
-                    Err(source) => {
-                        let plugin = refused_name(&installed.name, &source, enabled, &names)?;
-                        let path = manifest_path(plugin, &origin);
-                        let plugin = plugin.clone();
-                        let error = CallError::BadManifest {
-                            plugin: plugin.clone(),
-                            source,
-                        };
-                        return Some(Err(failed_item(&plugin, path, failed(error.refusal()))));
-                    }
-                };
+                let manifest = installed.manifest;
                 manifest.enabling(enabled)?;
-                if manifest.check.is_none() {
-                    let directory = origin.shadows().filter(|copy| may_check(copy))?;
-                    let error = CallError::Duplicate {
-                        plugin: manifest.name.clone(),
-                        directory: directory.to_path_buf(),
-                    };
-                    let path = manifest_path(&manifest.name, &origin);
-                    return Some(Err(failed_item(
-                        &manifest.name,
-                        path,
-                        failed(error.refusal()),
-                    )));
-                }
-                Some(Ok(Checking {
-                    contested: origin.shadows().is_some() || former.contains(&manifest.name),
+                manifest.check.as_ref()?;
+                Some(Checking {
+                    contested: former.contains(&manifest.name),
                     manifest,
-                    origin,
-                    schemas: installed.schemas,
-                }))
+                    index: installed.index,
+                })
             })
             .collect()
     }
@@ -316,10 +198,7 @@ impl Board {
         let reader = &mut self.repository().reader();
         let mut stale = Vec::new();
         for installed in offered {
-            let (Origin::BuiltIn { .. }, Ok(manifest)) = (&installed.origin, &installed.manifest)
-            else {
-                continue;
-            };
+            let manifest = &installed.manifest;
             if manifest.enabling(&self.config().plugins).is_none() {
                 continue;
             }
@@ -363,10 +242,9 @@ impl Board {
     }
 
     /// The findings of `manifest`'s check: those the index keeps under its
-    /// version, its code as [`Board::code_of`] gives it for `origin`, the
+    /// version, its code as [`Board::code_of`] gives it for `index`, the
     /// commit `HEAD` names and the digest of the entries of the types it
-    /// reads, or else those a call returns, which the index then keeps, or
-    /// `None` without `plugins`, which makes no call.
+    /// reads, or else those a call returns, which the index then keeps.
     /// `HEAD` is in the key because a check may read history, as the
     /// loops check reads `board log`, which a rewritten commit changes
     /// while every entry stays the same. A failed call gives its code, what
@@ -376,11 +254,11 @@ impl Board {
     fn plugin_findings(
         &self,
         manifest: &Manifest,
-        origin: &Origin,
+        index: usize,
         scope: Option<&LogicalPath>,
         view: Option<&View>,
-        plugins: Option<&Plugins<'_>>,
-    ) -> Result<Option<Kept>, Failed> {
+        plugins: &Plugins<'_>,
+    ) -> Result<Kept, Failed> {
         let check = manifest.check.as_ref().expect("checking keeps only checks");
         let plugin = manifest.name.as_str();
         let version = manifest.version.as_str();
@@ -389,7 +267,7 @@ impl Board {
             let types: Vec<&str> = check.types.iter().map(RecordType::as_str).collect();
             let entries = view.typed_entries(&types).ok()?;
             let head = self.repository().head().ok()?.map(|id| id.to_string());
-            let code = self.code_of(origin)?;
+            let code = self.code_of(index);
             let named = (plugin, version, self.build, code, head, entries);
             let bytes = serde_json::to_vec(&named).expect("strings always serialize");
             Some((view, Digest::of(&bytes).hex()))
@@ -398,11 +276,8 @@ impl Board {
             && let Ok(Some(text)) = view.kept_findings(plugin, version, digest)
             && let Ok(kept) = serde_json::from_str::<Kept>(&text)
         {
-            return Ok(Some(kept));
+            return Ok(kept);
         }
-        let Some(plugins) = plugins else {
-            return Ok(None);
-        };
         let target = Target::Named {
             plugin: manifest.name.clone(),
             capability: check.capability.clone(),
@@ -420,41 +295,6 @@ impl Board {
             // only called for again.
             let _kept = view.keep_findings(plugin, version, &digest, &text);
         }
-        Ok(Some(kept))
-    }
-}
-
-/// The plugin of `enabled` whose manifest `error` refuses: the one named
-/// as its directory, `directory`, or else the one the manifest names when
-/// no plugin in `names` has that name, as in a directory renamed or in
-/// another case.
-fn refused_name<'e>(
-    directory: &str,
-    error: &ManifestError,
-    enabled: &'e [PluginName],
-    names: &[String],
-) -> Option<&'e PluginName> {
-    (enabled.iter()).find(|plugin| {
-        plugin.as_str() == directory
-            || matches!(error, ManifestError::Directory { name, .. } if name == *plugin)
-                && !names.iter().any(|name| name == plugin.as_str())
-    })
-}
-
-/// Whether the plugin installed at `directory` declares a check, or may,
-/// since its manifest is refused.
-fn may_check(directory: &Path) -> bool {
-    let beside = directory.parent().map(board_plugin::installed);
-    (beside.into_iter().flatten().flatten())
-        .filter(|copy| copy.origin == Origin::Directory(directory.to_path_buf()))
-        .any(|copy| !matches!(copy.manifest, Ok(manifest) if manifest.check.is_none()))
-}
-
-/// Where the manifest of `plugin`, installed at `origin`, is: in its
-/// directory, or for a plugin built into Board, in Board's source.
-fn manifest_path(plugin: &PluginName, origin: &Origin) -> String {
-    match origin {
-        Origin::Directory(directory) => directory.join(MANIFEST_FILE).display().to_string(),
-        Origin::BuiltIn { .. } => format!("plugins/{plugin}/{MANIFEST_FILE}"),
+        Ok(kept)
     }
 }

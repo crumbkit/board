@@ -591,25 +591,26 @@ const CHORES: &str = r#"{
   }]
 }"#;
 
-/// A board that enables `plugins`, beside a plugins directory holding
-/// chores and a plugin whose manifest does not parse.
-fn enabling(plugins: &str) -> (Scenario, Scenario) {
+/// A board that enables `plugins`, with `chores`, `hintless`, and all
+/// shipped built-in plugins available.
+fn enabling(plugins: &str) -> (Scenario, board_ops::BuiltIn) {
     let board = Scenario::new();
     let config = format!(r#"{{"$type": "board/config/v1", "plugins": [{plugins}]}}"#);
     board.write(".board/board.json", Item::File(&config));
-    let data = Scenario::new();
     let hintless = super::plugins::TASKS.replace(r#""tasks""#, r#""hintless""#);
-    data.write("plugins/chores/plugin.json", Item::File(CHORES))
-        .write("plugins/hintless/plugin.json", Item::File(&hintless))
-        .write("plugins/broken/plugin.json", Item::File("{}"));
-    (board, data)
+    let mut all: Vec<&'static dyn board_ops::Plugin> = board_plugins::BUILT_IN.0.to_vec();
+    all.push(stub_plugin(CHORES, &[], |_, _, _| Ok(json!({"count": 2}))));
+    all.push(stub_plugin(&hintless, &[], |_, _, _| {
+        Ok(json!({"count": 2}))
+    }));
+    (board, built_in_plugins(all))
 }
 
 /// The `call <plugin>.<capability>` rows of `commands list` in `board`,
 /// the row of the bare `call`, and what the run printed on stderr.
-fn capability_rows(board: &Scenario, data: &Scenario) -> (Vec<Value>, Value, String) {
+fn capability_rows(board: &Scenario, plugins: board_ops::BuiltIn) -> (Vec<Value>, Value, String) {
     let arguments = ["commands", "list", "call", "--json", "--full", "--all"];
-    let (output, _) = super::built_in::built_in(board.workdir(), Some(data), &arguments);
+    let output = board_with_plugins(board.workdir(), plugins, &arguments, b"");
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let rows = json(&output)["data"].as_array().unwrap().clone();
     let bare = row(&rows, "board call").clone();
@@ -627,8 +628,8 @@ fn row<'a>(rows: &'a [Value], path: &str) -> &'a Value {
 
 #[test]
 fn commands_list_in_a_board_enabling_a_built_in_plugin_lists_a_call_row_for_each_capability() {
-    let (board, data) = enabling(r#""tasks""#);
-    let (rows, bare, stderr) = capability_rows(&board, &data);
+    let (board, plugins) = enabling(r#""tasks""#);
+    let (rows, bare, stderr) = capability_rows(&board, plugins);
     assert_eq!(stderr, "");
     assert!(rows.iter().all(|row| {
         let path = row["path"].as_str().unwrap();
@@ -668,27 +669,9 @@ fn effects_at(rows: &[Value], path: &str) -> [bool; 5] {
 }
 
 #[test]
-fn a_process_plugin_capability_row_declares_that_it_runs_a_program_even_when_its_manifest_says_read_only()
- {
-    let (board, data) = enabling(r#""chores""#);
-    let (rows, _, stderr) = capability_rows(&board, &data);
-    assert_eq!(stderr, "");
-    // chores.list's manifest sets readOnlyHint true and nothing else.
-    assert_eq!(
-        effects_at(&rows, "board call chores.list"),
-        [false, false, false, true, true]
-    );
-    assert!(effects_at(&rows, "board call chores.add")[4]);
-}
-
-#[test]
 fn a_built_in_plugin_capability_row_stays_read_only() {
-    let (board, data) = enabling(r#""tasks""#);
-    // An installed plugin of a built-in plugin's name runs nothing: the
-    // built-in plugin shadows it.
-    let shadow = super::plugins::TASKS.replace(r#""due""#, r#""available""#);
-    data.write("plugins/tasks/plugin.json", Item::File(&shadow));
-    let (rows, ..) = capability_rows(&board, &data);
+    let (board, plugins) = enabling(r#""tasks""#);
+    let (rows, ..) = capability_rows(&board, plugins);
     assert_eq!(
         effects_at(&rows, "board call tasks.available"),
         [true, false, true, false, false]
@@ -711,9 +694,9 @@ fn board_plugin_run_declares_that_it_runs_a_program() {
 }
 
 #[test]
-fn commands_list_lists_an_installed_plugins_capabilities_with_the_effects_their_hints_declare() {
-    let (board, data) = enabling(r#""chores", "hintless", "tasks""#);
-    let (rows, _, stderr) = capability_rows(&board, &data);
+fn commands_list_lists_enabled_plugins_capabilities_with_the_effects_their_hints_declare() {
+    let (board, plugins) = enabling(r#""chores", "hintless", "tasks""#);
+    let (rows, _, stderr) = capability_rows(&board, plugins);
     assert_eq!(stderr, "");
     let paths: Vec<&Value> = (rows.iter().map(|row| &row["path"]))
         .filter(|path| path.as_str().unwrap().contains("chores"))
@@ -725,13 +708,11 @@ fn commands_list_lists_an_installed_plugins_capabilities_with_the_effects_their_
         let names = ["read_only", "destructive", "idempotent", "open_world"];
         names.map(|name| effects[name].as_bool().unwrap())
     };
-    // An installed plugin's capability runs a program, so it is open-world
-    // and never read-only.
-    assert_eq!(effects("board call chores.add"), [false, false, true, true]);
     assert_eq!(
-        effects("board call chores.list"),
-        [false, false, false, true]
+        effects("board call chores.add"),
+        [false, false, true, false]
     );
+    assert_eq!(effects("board call chores.list"), [true, false, true, true]);
     assert_eq!(
         effects("board call tasks.add"),
         [false, false, false, false]
@@ -746,17 +727,24 @@ fn commands_list_lists_an_installed_plugins_capabilities_with_the_effects_their_
 }
 
 #[test]
-fn commands_list_notes_a_plugin_it_cannot_read_and_only_it_and_schemas_read_manifests() {
-    let (board, data) = enabling(r#""chores", "broken", "gone""#);
-    let (rows, _, stderr) = capability_rows(&board, &data);
+fn commands_list_notes_a_missing_plugin_and_only_it_and_schemas_read_manifests() {
+    let (board, plugins) = enabling(r#""chores", "gone""#);
+    let (rows, _, stderr) = capability_rows(&board, plugins);
     assert_eq!(rows.len(), 2, "{rows:#?}");
     assert_eq!(
         stderr,
-        "note: board::plugin::bad_manifest: plugin broken is skipped: the manifest is not a plugin manifest: missing field `$type`\n\
-         note: board::plugin::not_installed: plugin gone is enabled but not installed, so it is skipped\n"
+        "note: board::plugin::not_installed: plugin gone is enabled but not installed, so it is skipped\n"
     );
     let phases = |arguments: &[&str]| {
-        let (output, ran) = super::built_in::built_in(board.workdir(), Some(&data), arguments);
+        let context = Context {
+            built_in: plugins,
+            ..context_in(board.workdir())
+        };
+        let args = std::iter::once(BINARY_NAME)
+            .chain(arguments.iter().copied())
+            .map(OsString::from);
+        let mut ran = Ran::default();
+        let output = run(args, &context, &mut &b""[..], &mut ran);
         assert_eq!(output.code, 0, "{}", text(&output.stderr));
         let phases = ran.trace.phases.iter().map(|phase| phase.name);
         (
@@ -776,57 +764,40 @@ fn commands_list_notes_a_plugin_it_cannot_read_and_only_it_and_schemas_read_mani
 
 #[test]
 fn commands_list_notes_why_a_board_that_exists_does_not_open_and_says_nothing_outside_a_board() {
-    let (board, data) = enabling(r#""tasks""#);
+    let (board, plugins) = enabling(r#""tasks""#);
     board.write(
         ".board/board.json",
         Item::File(r#"{"$type": "board/config/v1", "plugins": 1}"#),
     );
-    let (rows, _, stderr) = capability_rows(&board, &data);
+    let (rows, _, stderr) = capability_rows(&board, plugins);
     assert!(rows.is_empty(), "{rows:#?}");
     assert!(
         stderr.starts_with("note: board::config::invalid: the board cannot be opened, so no plugin capability is listed: "),
         "{stderr}"
     );
     let outside = Scenario::new();
-    let (rows, _, stderr) = capability_rows(&outside, &data);
+    let (rows, _, stderr) = capability_rows(&outside, plugins);
     assert!(rows.is_empty(), "{rows:#?}");
     assert_eq!(stderr, "");
 }
 
 #[test]
-fn commands_list_notes_an_unreadable_plugins_directory_and_lists_the_built_in_plugins() {
-    let (board, _) = enabling(r#""tasks""#);
-    let data = Scenario::new();
-    data.write("plugins", Item::File("not a directory"));
-    let (rows, _, stderr) = capability_rows(&board, &data);
-    assert!(
-        rows.iter().any(|row| row["path"] == "board call tasks.add"),
-        "{rows:#?}"
-    );
-    assert!(
-        stderr.starts_with("note: board::plugin::not_installed: the plugins directory cannot be read, so only built-in plugins are listed: "),
-        "{stderr}"
-    );
-}
-
-#[test]
 fn commands_list_in_a_board_that_enables_no_plugin_lists_only_the_bare_call() {
-    let (board, data) = enabling("");
-    let (rows, _, stderr) = capability_rows(&board, &data);
+    let (board, plugins) = enabling("");
+    let (rows, _, stderr) = capability_rows(&board, plugins);
     assert!(rows.is_empty(), "{rows:#?}");
     assert_eq!(stderr, "");
 }
 
 #[test]
 fn each_capability_rows_command_line_parses_with_the_flags_a_program_adds() {
-    let (board, data) = enabling(r#""tasks", "controls", "chores""#);
-    let (rows, ..) = capability_rows(&board, &data);
+    let (board, plugins) = enabling(r#""tasks", "rules", "chores""#);
+    let (rows, ..) = capability_rows(&board, plugins);
     assert!(rows.len() > 2);
-    let plugins = data.workdir().join("plugins");
     for row in &rows {
         let path = row["path"].as_str().unwrap().trim_start_matches("board ");
         let arguments = line(path, &[], &ADDED, &[]);
-        let found = crate::graft::find(&arguments, board_plugins::BUILT_IN, Some(&plugins));
+        let found = crate::graft::find(&arguments, plugins);
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let sink = &mut crumbkit::Sink::new(&mut stdout, &mut stderr);
         let parsed = crumbkit::try_parse_to::<crate::graft::Parsed>(
@@ -841,12 +812,10 @@ fn each_capability_rows_command_line_parses_with_the_flags_a_program_adds() {
 
 #[test]
 fn an_enum_flag_lists_its_values_and_the_input_schema_refuses_another_value() {
-    let (board, data) = enabling(r#""chores""#);
-    let script = super::plugins::answering(super::plugins::RESULT, 0);
-    data.write("plugins/chores/run", Item::Executable(&script));
+    let (board, plugins) = enabling(r#""chores""#);
     let call = |room: &str| {
         let arguments = ["call", "chores.add", "--room", room, "--json"];
-        super::built_in::built_in(board.workdir(), Some(&data), &arguments).0
+        board_with_plugins(board.workdir(), plugins, &arguments, b"")
     };
     let refused = call("attic");
     assert_eq!(refused.code, 1, "{}", text(&refused.stdout));
@@ -854,15 +823,15 @@ fn an_enum_flag_lists_its_values_and_the_input_schema_refuses_another_value() {
     let admitted = call("hall");
     assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
     assert_eq!(json(&admitted)["data"]["output"], json!({"count": 2}));
-    let (rows, ..) = capability_rows(&board, &data);
+    let (rows, ..) = capability_rows(&board, plugins);
     let room = &row(&rows, "board call chores.add")["arguments"][0];
     assert_eq!(room["possible_values"], json!(["kitchen", "hall"]));
 }
 
 #[test]
 fn a_boolean_flag_is_described_with_an_optional_true_or_false_value() {
-    let (board, data) = enabling(r#""chores""#);
-    let (rows, ..) = capability_rows(&board, &data);
+    let (board, plugins) = enabling(r#""chores""#);
+    let (rows, ..) = capability_rows(&board, plugins);
     let arguments = row(&rows, "board call chores.add")["arguments"]
         .as_array()
         .unwrap();
@@ -876,8 +845,8 @@ fn a_boolean_flag_is_described_with_an_optional_true_or_false_value() {
 
 #[test]
 fn a_string_array_input_of_a_built_in_capability_is_a_flag_that_takes_many_values() {
-    let (board, data) = enabling(r#""tasks", "workflow""#);
-    let (rows, ..) = capability_rows(&board, &data);
+    let (board, plugins) = enabling(r#""tasks", "workflow""#);
+    let (rows, ..) = capability_rows(&board, plugins);
     let flag = |path: &str, name: &str| -> Option<Value> {
         let arguments = row(&rows, path)["arguments"].as_array().unwrap();
         (arguments.iter().find(|argument| argument["name"] == name)).cloned()

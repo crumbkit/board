@@ -168,7 +168,7 @@ pub(crate) fn enable(root: &Path) -> Result<(), BenchError> {
     for name in PLUGINS {
         let name: PluginName = name.parse().map_err(|error| failed(&error))?;
         board
-            .plugin_enable(None, Some(cache.path()), &name, &[])
+            .plugin_enable(Some(cache.path()), &name, &[])
             .map_err(|error| failed(&error))?;
     }
     Ok(())

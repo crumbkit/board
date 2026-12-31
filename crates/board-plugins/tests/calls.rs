@@ -9,9 +9,8 @@
 //! lint.run is the one exception: it calls the capability a lint record
 //! names. Its tests in board-cli's `built_in/lint.rs` show which targets it
 //! calls and which it reports as invalid without calling:
-//! `run_calls_no_capability_that_may_write_nor_itself_and_runs_its_read_only_twin`,
-//! `lint_run_refuses_a_lint_whose_capability_runs_a_program` and
-//! `run_reports_each_lint_that_could_not_run_first_and_still_runs_the_others`.
+//! `run_calls_no_capability_that_may_write_nor_itself_and_runs_its_read_only_twin`
+//! and `run_reports_each_lint_that_could_not_run_first_and_still_runs_the_others`.
 #![cfg(test)]
 
 use std::collections::BTreeSet;

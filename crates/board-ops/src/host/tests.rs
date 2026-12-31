@@ -5,8 +5,8 @@
 use std::ffi::OsString;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use board_model::{Code, ObjectId, PluginName, RefusalCode};
-use board_plugin::{CallReport, Environment, Limits, Target};
+use board_model::{Code, ObjectId, RefusalCode};
+use board_plugin::{CallReport, Environment, Target};
 use board_scenario::{Item, Scenario};
 use serde_json::{Map, json};
 
@@ -113,30 +113,6 @@ impl Reply {
             }),
         })
     }
-
-    /// The same answer from a process: a document on stdout, and an exit.
-    fn script(self) -> String {
-        let (stdout, exit) = match self {
-            Self::Output(output) => (
-                format!(r#"{{"$type": "board/call-result/v1", "output": {output}}}"#),
-                0,
-            ),
-            Self::Error(code) => (
-                format!(
-                    r#"{{"$type": "board/error/v1", "code": "{code}", "message": "the task is late"}}"#
-                ),
-                1,
-            ),
-        };
-        format!("#!/bin/sh\ncat > /dev/null\nprintf '%s' '{stdout}'\nexit {exit}\n")
-    }
-}
-
-/// Where a case's plugins come from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Source {
-    BuiltIn,
-    Process,
 }
 
 /// How the board holds each plugin's shipped schema.
@@ -189,23 +165,6 @@ fn board(plugins: &[(&str, bool)], enabled: &[&str], holds: Holds) -> Scenario {
     board
 }
 
-/// Installs `name` in `data`'s plugins directory, answering `reply`.
-fn install(data: &Scenario, name: &str, ships: bool, reply: Reply) {
-    let mut manifest = manifest(name);
-    manifest["run"] = json!(["sh", "./run"]);
-    data.write(
-        &format!("plugins/{name}/plugin.json"),
-        Item::File(&manifest.to_string()),
-    )
-    .write(&format!("plugins/{name}/run"), Item::File(&reply.script()));
-    if ships {
-        data.write(
-            &format!("plugins/{name}/types/{}.schema.json", item(name).as_str()),
-            Item::File(ITEM_SCHEMA),
-        );
-    }
-}
-
 /// `plugins` built into one Board.
 fn built(plugins: Vec<Fixture>) -> &'static [&'static dyn Plugin] {
     let plugins: Vec<&'static dyn Plugin> = plugins
@@ -231,29 +190,23 @@ fn environment(depth: &str) -> Environment {
 }
 
 impl Case {
-    /// Makes this call with the plugins built in or installed.
-    fn call(self, source: Source) -> Result<CallReport, CallFailed> {
+    /// Makes this call with the plugins built in.
+    fn call(self) -> Result<CallReport, CallFailed> {
         let scenario = board(self.plugins, self.enabled, self.holds);
         // A built-in plugin's call commits its schema refresh.
         scenario.identified();
-        let data = Scenario::new();
         let mut fixtures = Vec::new();
         for &(name, ships) in self.plugins {
-            match source {
-                Source::BuiltIn => fixtures.push(Fixture {
-                    name,
-                    ships,
-                    read_only: false,
-                    answer: self.reply.answer(),
-                }),
-                Source::Process => install(&data, name, ships, self.reply),
-            }
+            fixtures.push(Fixture {
+                name,
+                ships,
+                read_only: false,
+                answer: self.reply.answer(),
+            });
         }
         let mut board = open(&scenario);
         board.build_in(built(fixtures));
-        let directory = data.workdir().join("plugins");
         let plugins = Plugins {
-            directory: Some(&directory),
             environment: environment(self.depth),
             ..Plugins::default()
         };
@@ -405,39 +358,31 @@ const CASES: [(&str, Case, Case); 15] = [
 /// Board leaves its schemas unchecked at a call, since board-plugins' tests
 /// compile every one, so that call runs.
 #[test]
-fn every_refusal_without_a_process_has_the_same_code_built_in_or_installed() {
-    for source in [Source::BuiltIn, Source::Process] {
-        for (code, refused, admitted) in CASES {
-            // Board refreshes a built-in plugin's own schemas, and an
-            // installed plugin's call runs beside a schema the board lacks
-            // or holds otherwise, with a warning, so either call runs.
-            let refreshed = [
-                "board::plugin::schema_missing",
-                "board::plugin::schema_differs",
-            ];
-            // Board's tests check that a built-in plugin ships a schema
-            // for each type (`tests/built_in.rs` of board-plugins), so Board
-            // reads a built-in one without checking, and its call runs.
-            let unchecked = code == "board::plugin::bad_manifest" && source == Source::BuiltIn;
-            if refreshed.contains(&code) || unchecked {
-                let report = refused.call(source).unwrap_or_else(|error| {
-                    panic!("{source:?} {refused:?}: {}", error.refusal().message)
-                });
-                assert_eq!(report.output, json!({"count": 2}), "{refused:?}");
-                continue;
-            }
-            let refusal = refused.call(source).unwrap_err().refusal();
-            assert_eq!(refusal.code.as_str(), code, "{source:?} {refused:?}");
-            let report = admitted.call(source).unwrap_or_else(|error| {
-                panic!("{source:?} {admitted:?}: {}", error.refusal().message)
-            });
-            assert_eq!(
-                report.output,
-                json!({"count": 2}),
-                "{source:?} {admitted:?}"
-            );
-            assert_eq!(report.plugin.as_str(), "fixture");
+fn every_refusal_without_a_process_has_the_expected_code() {
+    for (code, refused, admitted) in CASES {
+        // Board refreshes a built-in plugin's own schemas, so calls run.
+        let refreshed = [
+            "board::plugin::schema_missing",
+            "board::plugin::schema_differs",
+        ];
+        // Board's tests check that a built-in plugin ships a schema
+        // for each type (`tests/built_in.rs` of board-plugins), so Board
+        // reads a built-in one without checking, and its call runs.
+        let unchecked = code == "board::plugin::bad_manifest";
+        if refreshed.contains(&code) || unchecked {
+            let report = refused
+                .call()
+                .unwrap_or_else(|error| panic!("{refused:?}: {}", error.refusal().message));
+            assert_eq!(report.output, json!({"count": 2}), "{refused:?}");
+            continue;
         }
+        let refusal = refused.call().unwrap_err().refusal();
+        assert_eq!(refusal.code.as_str(), code, "{refused:?}");
+        let report = admitted
+            .call()
+            .unwrap_or_else(|error| panic!("{admitted:?}: {}", error.refusal().message));
+        assert_eq!(report.output, json!({"count": 2}), "{admitted:?}");
+        assert_eq!(report.plugin.as_str(), "fixture");
     }
 }
 
@@ -465,15 +410,7 @@ fn a_built_in_capability_runs_in_board_with_no_child_process() {
     let scenario = board(&[("fixture", true)], &["fixture"], Holds::Same);
     let mut board = open(&scenario);
     board.build_in(built(vec![fixture("fixture")]));
-    // No plugins directory, no PATH, and limits no process could meet.
-    let plugins = Plugins {
-        limits: Limits {
-            time: Duration::ZERO,
-            stdout: 0,
-            stderr: 0,
-        },
-        ..Plugins::default()
-    };
+    let plugins = Plugins::default();
     let report = call_base(&board, &plugins).unwrap();
     assert_eq!(report.output, json!({"count": 2}));
     let trace = board.take_trace();
@@ -484,54 +421,20 @@ fn a_built_in_capability_runs_in_board_with_no_child_process() {
 }
 
 #[test]
-fn a_plugin_both_built_in_and_installed_is_refused_and_one_installed_under_another_name_is_admitted()
- {
-    for (installed, code) in [("fixture", Some(Code::PluginDuplicate)), ("other", None)] {
-        let scenario = board(&[("fixture", true)], &["fixture"], Holds::Same);
-        let data = Scenario::new();
-        install(&data, installed, true, BASE.reply);
-        let mut board = open(&scenario);
-        board.build_in(built(vec![fixture("fixture")]));
-        let directory = data.workdir().join("plugins");
-        let plugins = Plugins {
-            directory: Some(&directory),
-            environment: environment("0"),
-            ..Plugins::default()
-        };
-        for asked in ["fixture.due", "--capability due"] {
-            let called = board.call(&target(asked), BASE.input.as_bytes(), &plugins);
-            assert_eq!(
-                called.err().map(|error| error.refusal().code),
-                code.map(RefusalCode::Board),
-                "{installed} {asked}"
-            );
-        }
-        let name: PluginName = "fixture".parse().unwrap();
-        let enabled = board.plugin_enable(Some(&directory), None, &name, &[]);
-        assert_eq!(enabled.err().map(|error| error.code()), code, "{installed}");
-        let listed = board.plugin_list(Some(&directory)).unwrap();
-        let entry = (listed.plugins.iter())
-            .find(|entry| entry.name == "fixture")
-            .unwrap();
-        assert_eq!(entry.code(), code, "{installed}");
-    }
-}
-
-#[test]
-fn a_built_in_plugin_is_listed_found_and_enabled_as_an_installed_one_is() {
+fn a_built_in_plugin_is_listed_found_and_enabled() {
     let scenario = board(&[], &[], Holds::Same);
     scenario.identified();
     let plugins = built(vec![fixture("fixture")]);
     let mut board = open(&scenario);
     board.build_in(plugins);
-    let listed = board.plugin_list(None).unwrap();
+    let listed = board.plugin_list();
     let [entry] = &listed.plugins[..] else {
         panic!("{listed:?}")
     };
     assert_eq!((entry.name.as_str(), entry.enabled), ("fixture", false));
-    assert_eq!((entry.code(), &entry.shadows), (None, &None));
+    assert_eq!(entry.code(), None);
     let due = "due".parse().unwrap();
-    let found = board.plugin_find(None, Some(&due), &[]).unwrap();
+    let found = board.plugin_find(Some(&due), &[]);
     assert_eq!(found.plugins.len(), 1);
     assert_eq!(
         call_base(&board, &Plugins::default())
@@ -541,7 +444,7 @@ fn a_built_in_plugin_is_listed_found_and_enabled_as_an_installed_one_is() {
         RefusalCode::Board(Code::PluginNotEnabled)
     );
 
-    let report = (board.plugin_enable(None, None, &"fixture".parse().unwrap(), &[])).unwrap();
+    let report = (board.plugin_enable(None, &"fixture".parse().unwrap(), &[])).unwrap();
     assert_eq!(
         report.put.writes.len(),
         2,
@@ -549,7 +452,7 @@ fn a_built_in_plugin_is_listed_found_and_enabled_as_an_installed_one_is() {
     );
     let mut board = open(&scenario);
     board.build_in(plugins);
-    let listed = board.plugin_list(None).unwrap();
+    let listed = board.plugin_list();
     assert!(listed.plugins[0].enabled);
     assert_eq!(listed.plugins[0].code(), None);
     assert!(call_base(&board, &Plugins::default()).is_ok());
@@ -758,26 +661,9 @@ fn a_built_ins_queries_use_the_callers_index_cache_and_answer_as_a_cold_index_do
     assert!(cold["count"].as_u64().unwrap() > 0);
 }
 
-#[test]
-fn plugin_find_leaves_out_a_built_in_plugin_installed_again_and_finds_one_installed_under_another_name()
- {
-    for (installed, found) in [("fixture", 0), ("other", 2)] {
-        let scenario = board(&[("fixture", true)], &["fixture"], Holds::Same);
-        let data = Scenario::new();
-        install(&data, installed, true, BASE.reply);
-        let mut board = open(&scenario);
-        board.build_in(built(vec![fixture("fixture")]));
-        let directory = data.workdir().join("plugins");
-        let due = "due".parse().unwrap();
-        let report = (board.plugin_find(Some(&directory), Some(&due), &[])).unwrap();
-        assert_eq!(report.plugins.len(), found, "{installed}");
-    }
-}
-
-/// `<plugin>::board::refused`, as a process plugin's Python helper
-/// reports it. Its hint is the hint of Board's refusal. When that
-/// refusal has none, the hint says to fix what Board's code names and
-/// to run the command alone to see Board's own refusal.
+/// `<plugin>::board::refused`, as a plugin reports it. Its hint is the hint
+/// of Board's refusal. When that refusal has none, the hint says to fix what
+/// Board's code names and to run the command alone to see Board's own refusal.
 fn board_refused(plugin: &str, command: &str, refusal: &Refusal) -> PluginError {
     let code = refusal.code.as_str();
     let hint = (refusal.hint.clone().filter(|hint| !hint.is_empty())).unwrap_or_else(|| {

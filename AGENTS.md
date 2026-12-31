@@ -1,6 +1,6 @@
 # Board
 
-Board is a fast, validated view of a git tree. Plugins are Starlark, in
+Board is a fast, validated view of a git tree. Plugins are Starlark in
 `plugins/`. DOCS.md is the map.
 
 Run `bin/lint` and `bin/test` before pushing.

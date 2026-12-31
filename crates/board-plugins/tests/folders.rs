@@ -5,22 +5,19 @@
 #![cfg(test)]
 #![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 #[path = "../build/folders.rs"]
 mod folders;
 
-use folders::{Feature, generate};
+use folders::generate;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/plugins");
 
-/// `sample` as a folder feature, and `tasks` as a crate's, both enabled.
-fn features() -> BTreeMap<String, Feature> {
-    BTreeMap::from([
-        ("sample".to_owned(), Feature::Folder),
-        ("tasks".to_owned(), Feature::Crate),
-    ])
+/// `sample` as a folder feature, enabled.
+fn features() -> BTreeSet<String> {
+    BTreeSet::from(["sample".to_owned()])
 }
 
 fn every(_: &str) -> bool {
@@ -64,16 +61,6 @@ fn a_disabled_folder_embeds_nothing_and_an_enabled_one_embeds() {
     assert!(some.source.contains("board_ops::Folder"));
 }
 
-#[test]
-fn a_folder_whose_feature_builds_a_crate_fails_the_build_and_one_whose_feature_is_empty_passes() {
-    let both = BTreeMap::from([("sample".to_owned(), Feature::Crate)]);
-    let error = generate(Path::new(FIXTURES), &both, &every).unwrap_err();
-    assert!(error.contains("plugins/sample"), "{error}");
-    assert!(error.contains("board-plugin-sample"), "{error}");
-    let folder = BTreeMap::from([("sample".to_owned(), Feature::Folder)]);
-    assert!(generate(Path::new(FIXTURES), &folder, &every).is_ok());
-}
-
 /// A scratch copy of the sample folder, changed by `change`.
 fn scratch(change: impl FnOnce(&Path)) -> (tempfile::TempDir, PathBuf) {
     let directory = tempfile::tempdir().unwrap();
@@ -97,8 +84,8 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-fn folder_only() -> BTreeMap<String, Feature> {
-    BTreeMap::from([("sample".to_owned(), Feature::Folder)])
+fn folder_only() -> BTreeSet<String> {
+    BTreeSet::from(["sample".to_owned()])
 }
 
 #[test]
@@ -202,14 +189,14 @@ fn a_manifest_naming_another_plugin_fails_the_build() {
 #[test]
 fn a_folder_feature_without_a_plugin_json_fails_the_build() {
     let mut features = folder_only();
-    features.insert("absent".to_owned(), Feature::Folder);
+    features.insert("absent".to_owned());
     let error = generate(Path::new(FIXTURES), &features, &every).unwrap_err();
     assert!(error.contains("plugins/absent/plugin.json"), "{error}");
 }
 
 #[test]
 fn a_plugin_json_with_no_feature_fails_the_build_and_one_with_its_feature_passes() {
-    let unfeatured = BTreeMap::from([("tasks".to_owned(), Feature::Crate)]);
+    let unfeatured = BTreeSet::new();
     let error = generate(Path::new(FIXTURES), &unfeatured, &every).unwrap_err();
     assert!(error.contains("`sample = []`"), "{error}");
     assert!(generate(Path::new(FIXTURES), &folder_only(), &every).is_ok());

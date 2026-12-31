@@ -2,12 +2,10 @@
 //! (docs/plugins.md, Installing and enabling).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use board_model::{Code, PluginName, RecordType, Source, TYPES_DIRECTORY, canonical_json};
-use board_plugin::{
-    Alias, DiscoveryError, Installed, MANIFEST_FILE, Manifest, ManifestError, Origin,
-};
+use board_plugin::{Alias, Installed, Manifest};
 use board_tree::{LOCK_WAIT, WriteError};
 use serde_json::Value;
 
@@ -48,23 +46,22 @@ pub struct Kept {
 }
 
 impl Board {
-    /// Enables the plugin `name` installed in `plugins`: writes each schema
-    /// it ships to `.board/types/`, removes each schema in its namespace that
-    /// it no longer ships, then adds it to `plugins` in `.board/board.json`,
-    /// as one put, or puts it in place of the former names listed (`listing`).
+    /// Enables the built-in plugin `name`: writes each schema it ships to
+    /// `.board/types/`, removes each schema in its namespace that it no
+    /// longer ships, then adds it to `plugins` in `.board/board.json`, as
+    /// one put, or puts it in place of the former names listed (`listing`).
     /// Each schema written is stamped with this Board's release in
-    /// `x-board-release`. A schema the board
-    /// already holds, stamped or not, is left as it is; a different one is
-    /// replaced, since the plugin's copy is the source, unless a newer Board
-    /// stamped it, which refuses the enable. A schema to remove that a record
-    /// in the working tree still names is kept, found through the index kept
-    /// under `cache`, so the record stays valid until the plugin migrates it.
-    /// The board is read under the lock the write holds. An alias that is one
-    /// of `commands`, Board's built-in commands, or another enabled plugin's
+    /// `x-board-release`. A schema the board already holds, stamped or not,
+    /// is left as it is; a different one is replaced, since the plugin's
+    /// copy is the source, unless a newer Board stamped it, which refuses
+    /// the enable. A schema to remove that a record in the working tree
+    /// still names is kept, found through the index kept under `cache`, so
+    /// the record stays valid until the plugin migrates it. The board is
+    /// read under the lock the write holds. An alias that is one of
+    /// `commands`, Board's built-in commands, or another enabled plugin's
     /// name or alias, is refused.
     pub fn plugin_enable(
         &self,
-        plugins: Option<&Path>,
         cache: Option<&Path>,
         name: &PluginName,
         commands: &[&str],
@@ -72,29 +69,12 @@ impl Board {
         // A former name enables the renamed plugin under the name given, which
         // a board's `plugins` reaches it by (docs/plugins/calling/commands.md).
         let named = |installed: &Installed| {
-            installed.name == name.as_str()
-                || (installed.manifest.as_ref())
-                    .is_ok_and(|manifest| manifest.former_names.contains(name))
+            installed.manifest.name == *name || installed.manifest.former_names.contains(name)
         };
-        let (found, others): (Vec<_>, Vec<_>) =
-            (self.offered(plugins)?.into_iter()).partition(named);
+        let (found, others): (Vec<_>, Vec<_>) = (self.offered().into_iter()).partition(named);
         let found = (found.into_iter().next())
             .ok_or_else(|| EnableError::NotInstalled { name: name.clone() })?;
-        if let Some(directory) = found.origin.shadows() {
-            return Err(EnableError::Duplicate {
-                name: name.clone(),
-                directory: directory.to_path_buf(),
-            });
-        }
-        if let Err(source) = found.manifest {
-            return Err(EnableError::Manifest {
-                name: name.clone(),
-                source,
-            });
-        }
-        if let Ok(manifest) = &found.manifest {
-            self.alias_free(name, manifest, &found.origin, commands, others)?;
-        }
+        self.alias_free(name, &found.manifest, commands, others)?;
         let lock = self.repositories().lock(LOCK_WAIT)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let (mut prepared, mut replaced) = (Vec::new(), Vec::new());
@@ -125,8 +105,7 @@ impl Board {
         let changed = || EnableError::Changed { name: name.clone() };
         let (blob, mut config, current) =
             config_file(self.repositories()).map_err(|_| changed())?;
-        let manifest = found.manifest.as_ref().ok();
-        if let Some(enabled) = manifest.and_then(|one| listing(one, name, &current.plugins)) {
+        if let Some(enabled) = listing(&found.manifest, name, &current.plugins) {
             let fields = config.as_object_mut().ok_or_else(changed)?;
             fields.insert("plugins".to_owned(), serde_json::json!(enabled));
             let path = "/.board/board".parse().map_err(|_| changed())?;
@@ -178,7 +157,6 @@ impl Board {
         &self,
         name: &PluginName,
         manifest: &Manifest,
-        origin: &Origin,
         commands: &[&str],
         others: Vec<Installed>,
     ) -> Result<(), EnableError> {
@@ -205,14 +183,10 @@ impl Board {
         let Some(with) = with.or_else(other) else {
             return Ok(());
         };
-        let manifest = match origin {
-            Origin::Directory(directory) => directory.join(MANIFEST_FILE).display().to_string(),
-            Origin::BuiltIn { .. } => "Board's own copy".to_owned(),
-        };
         Err(EnableError::AliasConflict {
             name: name.clone(),
             alias: alias.clone(),
-            manifest,
+            manifest: "Board's own copy".to_owned(),
             with,
         })
     }
@@ -287,20 +261,8 @@ impl Board {
 /// An enable that wrote nothing.
 #[derive(Debug, thiserror::Error)]
 pub enum EnableError {
-    #[error(transparent)]
-    Discovery(#[from] DiscoveryError),
     #[error("no plugin named {name} is installed")]
     NotInstalled { name: PluginName },
-    #[error("plugin {name} is built into Board and also installed at {}", directory.display())]
-    Duplicate {
-        name: PluginName,
-        directory: PathBuf,
-    },
-    #[error("the {name} plugin's manifest is refused: {source}")]
-    Manifest {
-        name: PluginName,
-        source: ManifestError,
-    },
     #[error(
         "the {name} plugin ships {record_type}, whose path in the board, {}, is too long; shorten the type's name",
         record_type.schema_path()
@@ -348,10 +310,7 @@ impl EnableError {
 
     pub fn code(&self) -> Code {
         match self {
-            Self::Discovery(error) => error.code(),
             Self::NotInstalled { .. } => Code::PluginNotInstalled,
-            Self::Duplicate { .. } => Code::PluginDuplicate,
-            Self::Manifest { source, .. } => source.code(),
             Self::Schema { .. } => Code::PluginBadManifest,
             Self::Newer { .. } => Code::PluginSchemaNewer,
             Self::AliasConflict { .. } => Code::PluginAliasConflict,

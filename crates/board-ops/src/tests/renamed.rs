@@ -46,7 +46,7 @@ fn a_former_name_enables_the_renamed_plugin_under_that_name_with_every_schema_it
     let mut board = open(&scenario);
     board.build_in(&RETYPED);
     let former = "controls".parse().unwrap();
-    let report = board.plugin_enable(None, None, &former, &[]).unwrap();
+    let report = board.plugin_enable(None, &former, &[]).unwrap();
     assert_eq!(report.name, former);
     let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
     let config: Value = serde_json::from_str(&config).unwrap();
@@ -73,7 +73,7 @@ fn enable(scenario: &Scenario, given: &str) -> crate::EnableReport {
     let mut board = open(scenario);
     board.build_in(&RETYPED);
     board
-        .plugin_enable(None, None, &given.parse().unwrap(), &[])
+        .plugin_enable(None, &given.parse().unwrap(), &[])
         .unwrap()
 }
 

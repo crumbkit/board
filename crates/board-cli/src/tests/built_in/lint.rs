@@ -41,21 +41,13 @@ impl Fixture {
     /// binary as its own, so the `board query` lint.handoffs runs reads
     /// this board, keeping its index in the fixture's cache.
     fn real(&self, arguments: &[&str], stdin: &str) -> Output {
-        self.real_with(arguments, stdin, None)
-    }
-
-    /// [`Fixture::real`], with `data` as `XDG_DATA_HOME`, whose
-    /// `board/plugins` holds the installed plugins.
-    fn real_with(&self, arguments: &[&str], stdin: &str, data: Option<&Scenario>) -> Output {
-        let data = data.map(|data| data.workdir().to_path_buf());
         let context = Context {
             start: self.board.workdir().to_path_buf(),
             home: None,
             cache: Some(self.cache.path().to_path_buf()),
-            plugins: data.as_ref().map(|data| data.join("board/plugins")),
+            plugins: None,
             boards: None,
             environment: board_plugin::Environment {
-                data: data.map(std::path::PathBuf::into_os_string),
                 path: Some(self.path.clone().into()),
                 cache: Some(self.cache.path().join("xdg").into_os_string()),
                 config: Some(self.cache.path().join("config").into_os_string()),
@@ -581,58 +573,4 @@ fn run_lists_the_finding_of_a_root_files_lint_record() {
         }]),
         "{ran}"
     );
-}
-
-#[test]
-fn lint_run_refuses_a_lint_whose_capability_runs_a_program() {
-    let board = Fixture::enabling(&["lint", "projects"]);
-    let data = Scenario::new();
-    let ran = data.workdir().join("ran");
-    let manifest = json!({
-        "$type": "board/plugin-manifest/v1",
-        "name": "probe",
-        "version": "0.1.0",
-        "description": "",
-        "run": ["sh", "./run"],
-        "capabilities": [{
-            "name": "look",
-            "description": "Look.",
-            "inputSchema": {"type": "object"},
-            "outputSchema": {"type": "object"},
-            "annotations": {"readOnlyHint": true},
-        }],
-    });
-    let result = json!({"$type": "board/call-result/v1", "output": {"findings": []}});
-    let script = format!(
-        "cat > /dev/null\necho ran > '{}'\nprintf '%s' '{result}'\n",
-        ran.display()
-    );
-    data.write(
-        "board/plugins/probe/plugin.json",
-        Item::File(&manifest.to_string()),
-    )
-    .write("board/plugins/probe/run", Item::File(&script));
-    let mut config: Value = serde_json::from_str(&board.read(".board/board.json")).unwrap();
-    config["plugins"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!("probe"));
-    board
-        .write(".board/board.json", &config.to_string())
-        .write("lints/handoffs.json", &lint("lint.handoffs", &json!({})))
-        .write("lints/look.json", &lint("probe.look", &json!({})));
-    let output = board.real_with(&["call", "lint.run"], "", Some(&data));
-    assert_eq!(output.code, 0, "{}", text(&output.stdout));
-    let output = json(&output)["data"]["output"].clone();
-    let lints = output["lints"].as_array().unwrap();
-    let entry = |path: &str| lints.iter().find(|entry| entry["lint"] == path).unwrap();
-    let look = &entry("/lints/look")["failure"];
-    assert_eq!(look["code"], "lint::lint::invalid", "{output}");
-    let message = look["message"].as_str().unwrap();
-    assert!(
-        message.contains("does not list probe.look as read-only"),
-        "{message}"
-    );
-    assert_eq!(entry("/lints/handoffs")["failure"], Value::Null, "{output}");
-    assert!(!ran.exists(), "the program of probe.look ran");
 }

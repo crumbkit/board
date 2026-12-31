@@ -394,7 +394,7 @@ impl Board {
                 // `plugin check` refuses it.
                 functions(&shipped, &code)?;
                 let copy = (&code, customised.as_str(), shipped.as_slice());
-                return self.run_copy(host, plugins, copy, capability, input);
+                return self.run_copy(host, copy, capability, input);
             }
             let offered = (code.record.capabilities.iter())
                 .find(|each| each.name == capability)
@@ -438,7 +438,6 @@ impl Board {
     fn run_copy(
         &self,
         host: &dyn Host,
-        plugins: &Plugins<'_>,
         (code, customised, shipped): (&Loaded, &str, &[&Shipped]),
         capability: &str,
         input: &Value,
@@ -468,16 +467,9 @@ impl Board {
                 )
             })?,
         };
-        let offered = (self.offered(plugins.directory))
-            .map_err(|source| refusal(CallError::Discovery { source }))?;
+        let offered = self.offered();
         let chosen =
             board_plugin::choose(offered, &self.config().plugins, &target).map_err(refusal)?;
-        if let Some(directory) = chosen.origin.shadows() {
-            return Err(refusal(CallError::Duplicate {
-                plugin: chosen.manifest.name.clone(),
-                directory: directory.to_path_buf(),
-            }));
-        }
         let bytes = serde_json::to_vec(input).unwrap_or_default();
         board_plugin::input(&chosen, &bytes).map_err(refusal)?;
         let offered = chosen.capability();

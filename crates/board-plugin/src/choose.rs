@@ -6,14 +6,40 @@ use serde_json::Value;
 
 use crate::call::{CallError, Target};
 use crate::former;
-use crate::installed::{Installed, Origin};
 use crate::manifest::{Capability, Manifest};
+
+/// A plugin built into Board.
+#[derive(Debug)]
+pub struct Installed {
+    /// Its place in the caller's list of built-in plugins.
+    pub index: usize,
+    pub manifest: Manifest,
+    /// Each type the manifest declares and the schema the plugin ships for
+    /// it, in the manifest's order.
+    pub schemas: Vec<(RecordType, Value)>,
+}
+
+/// The plugin built into Board at `index`, with `manifest` and the schema
+/// it ships for each type, in the manifest's order. Board's tests check
+/// that each type has one and that each compiles, so Board does not.
+pub fn built_in(index: usize, manifest: Manifest, schemas: &[(RecordType, Value)]) -> Installed {
+    let schemas = (manifest.types.iter())
+        .filter_map(|record_type| schemas.iter().find(|(shipped, _)| shipped == record_type))
+        .cloned()
+        .collect();
+    Installed {
+        index,
+        manifest,
+        schemas,
+    }
+}
 
 /// The plugin and capability a call runs.
 #[derive(Debug)]
 pub struct Chosen {
+    /// Its place in the caller's list of built-in plugins.
+    pub index: usize,
     pub manifest: Manifest,
-    pub origin: Origin,
     /// Each type the plugin ships and its schema, as `Installed` holds them.
     pub schemas: Vec<(RecordType, Value)>,
     capability: usize,
@@ -28,9 +54,8 @@ impl Chosen {
     }
 }
 
-/// The installed plugin and capability `target` names, which the board
-/// must enable. By capability alone, exactly one enabled plugin may offer it;
-/// a broken install offers nothing.
+/// The built-in plugin and capability `target` names, which the board
+/// must enable. By capability alone, exactly one enabled plugin may offer it.
 pub fn choose(
     installed: Vec<Installed>,
     enabled: &[PluginName],
@@ -45,10 +70,7 @@ pub fn choose(
     match target {
         Target::Named { plugin, capability } => {
             let (found, renamed) = former::named(installed, plugin, capability)?;
-            let manifest = found.manifest.map_err(|source| CallError::BadManifest {
-                plugin: plugin.clone(),
-                source,
-            })?;
+            let manifest = found.manifest;
             let index = offered(&manifest, capability).ok_or_else(|| {
                 let (name, capability) = (manifest.name.clone(), capability.clone());
                 let offered = (manifest.capabilities.iter())
@@ -76,8 +98,8 @@ pub fn choose(
                 });
             };
             let mut chosen = Chosen {
+                index: found.index,
                 manifest,
-                origin: found.origin,
                 schemas: found.schemas,
                 capability: index,
                 warnings: Vec::new(),
@@ -86,25 +108,18 @@ pub fn choose(
             Ok(chosen)
         }
         Target::Capability(capability) => {
-            let manifests: Vec<_> = installed
+            let nearest = nearest(
+                capability,
+                installed.iter().map(|installed| &installed.manifest),
+            );
+            let (on, off): (Vec<_>, Vec<_>) = installed
                 .into_iter()
                 .filter_map(|installed| {
-                    Some((
-                        installed.manifest.ok()?,
-                        installed.origin,
-                        installed.schemas,
-                    ))
-                })
-                .collect();
-            let nearest = nearest(capability, manifests.iter().map(|(manifest, ..)| manifest));
-            let (on, off): (Vec<_>, Vec<_>) = manifests
-                .into_iter()
-                .filter_map(|(manifest, origin, schemas)| {
-                    let index = offered(&manifest, capability)?;
+                    let index = offered(&installed.manifest, capability)?;
                     Some(Chosen {
-                        manifest,
-                        origin,
-                        schemas,
+                        index: installed.index,
+                        manifest: installed.manifest,
+                        schemas: installed.schemas,
                         capability: index,
                         warnings: Vec::new(),
                     })
@@ -138,7 +153,7 @@ pub fn choose(
     }
 }
 
-/// The capability of a working install whose name is nearest `capability`,
+/// The capability of a built-in plugin whose name is nearest `capability`,
 /// within two edits and fewer edits than `capability` has letters.
 pub(crate) fn nearest<'a>(
     capability: &CapabilityName,

@@ -101,13 +101,13 @@ fn personal(context: &Context, start: &Path) -> Result<(InitReport, Personal), B
     board.build_in(context.built_in.0);
     let commands = crate::alias::commands();
     let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
-    let (plugins, cache) = (context.plugins.as_deref(), context.cache.as_deref());
+    let cache = context.cache.as_deref();
     let mut enabled = Vec::new();
     for name in PERSONAL_PLUGINS {
         let name: PluginName =
             (name.parse()).map_err(|error| Box::new(plain(Code::CliUsage, &error)))?;
         let wrote = board
-            .plugin_enable(plugins, cache, &name, &commands)
+            .plugin_enable(cache, &name, &commands)
             .map_err(|error| Box::new(plain(error.code(), &error)))?;
         if wrote.put.commit.is_some() || !wrote.put.writes.is_empty() {
             enabled.push(name);

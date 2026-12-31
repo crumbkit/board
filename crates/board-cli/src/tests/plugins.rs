@@ -1,4 +1,7 @@
-//! `board plugin list`, `find` and `enable`.
+//! `board plugin list`, `find` and `enable`, and `board call` / `check`
+//! with built-in plugins.
+
+use serde_json::Map;
 
 use super::*;
 
@@ -7,7 +10,6 @@ pub(super) const TASKS: &str = r#"{
   "name": "tasks",
   "version": "0.1.0",
   "description": "Open tasks.",
-  "run": ["./run"],
   "metadata": {"area": "planning"},
   "capabilities": [{
     "name": "due",
@@ -17,7 +19,9 @@ pub(super) const TASKS: &str = r#"{
   }]
 }"#;
 
-/// A board enabling tasks, and a plugins directory holding it.
+pub(super) const RESULT: &str = r#"{"$type": "board/call-result/v1", "output": {"count": 2}}"#;
+
+/// A board enabling tasks, and a fixture directory holding its manifest.
 pub(super) fn installed() -> (Scenario, Scenario) {
     let board = Scenario::new();
     board.write(
@@ -30,8 +34,13 @@ pub(super) fn installed() -> (Scenario, Scenario) {
 }
 
 fn plugin(board: &Scenario, data: &Scenario, arguments: &[&str]) -> Output {
-    let plugins = data.workdir().join("plugins");
-    board_full(board.workdir(), None, Some(&plugins), arguments, b"")
+    let built_in = recording_plugins(&data.workdir().join("plugins"));
+    board_with_plugins(board.workdir(), built_in, arguments, b"")
+}
+
+fn call(board: &Scenario, data: &Scenario, arguments: &[&str], input: &str) -> Output {
+    let built_in = recording_plugins(&data.workdir().join("plugins"));
+    board_with_plugins(board.workdir(), built_in, arguments, input.as_bytes())
 }
 
 #[test]
@@ -45,14 +54,13 @@ fn plugin_list_prints_each_plugin_with_the_number_of_its_commands() {
     );
 }
 
-/// A board enabling tasks and a missing plugin, beside a broken plugin.
+/// A board enabling tasks and a missing plugin.
 fn degraded() -> (Scenario, Scenario) {
     let (board, data) = installed();
     board.write(
         ".board/board.json",
         Item::File(r#"{"$type": "board/config/v1", "plugins": ["tasks", "gone"]}"#),
     );
-    data.write("plugins/broken/plugin.json", Item::File("{}"));
     (board, data)
 }
 
@@ -63,18 +71,16 @@ fn plugin_list_prints_its_line_per_plugin_and_long_adds_each_description() {
     assert_eq!(output.code, 1);
     assert_eq!(
         text(&output.stdout),
-        "degraded board::plugin::bad_manifest broken disabled: the manifest is not a plugin manifest: missing field `$type`\n\
-         degraded board::plugin::not_installed gone enabled\n\
+        "degraded board::plugin::not_installed gone enabled\n\
          ok tasks 0.1.0 enabled offers 1 command\n"
     );
     let output = plugin(&board, &data, &["plugin", "list", "--long"]);
     assert_eq!(output.code, 1, "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "STATUS                                 NAME    VERSION  ENABLED  OFFERS   DESCRIPTION  MESSAGE\n\
-         degraded board::plugin::bad_manifest   broken  -        false    []       -            the manifest is not a plugin manifest: missing field `$type`\n\
-         degraded board::plugin::not_installed  gone    -        true     []       -            -\n\
-         ok                                     tasks   0.1.0    true     [\"due\"]  Open tasks.  -\n"
+        "STATUS                                 NAME   VERSION  ENABLED  OFFERS   DESCRIPTION\n\
+         degraded board::plugin::not_installed  gone   -        true     []       -\n\
+         ok                                     tasks  0.1.0    true     [\"due\"]  Open tasks.\n"
     );
 }
 
@@ -122,10 +128,9 @@ fn plugin_list_json_adds_offers_and_is_otherwise_unchanged() {
         text(&output.stdout),
         concat!(
             r#"{"schema":"board/plugin-list-report/v2","data":["#,
-            r#"{"code":"board::plugin::bad_manifest","enabled":false,"message":"the manifest is not a plugin manifest: missing field `$type`","name":"broken","offers":[],"status":"degraded"},"#,
             r#"{"code":"board::plugin::not_installed","enabled":true,"name":"gone","offers":[],"status":"degraded"},"#,
-            r#"{"capabilities":[{"_meta":{},"description":"Open tasks due before a date.","inputSchema":{"type":"object"},"name":"due","outputSchema":{"type":"object"}}],"description":"Open tasks.","enabled":true,"metadata":{"area":"planning"},"name":"tasks","offers":["due"],"run":["./run"],"status":"ok","version":"0.1.0"}"#,
-            r#"],"total":3,"truncated":false}"#,
+            r#"{"capabilities":[{"_meta":{},"description":"Open tasks due before a date.","inputSchema":{"type":"object"},"name":"due","outputSchema":{"type":"object"}}],"description":"Open tasks.","enabled":true,"metadata":{"area":"planning"},"name":"tasks","offers":["due"],"status":"ok","version":"0.1.0"}"#,
+            r#"],"total":2,"truncated":false}"#,
             "\n"
         )
     );
@@ -176,7 +181,7 @@ fn two_capabilities(name: &str) -> String {
     };
     format!(
         r#"{{"$type": "board/plugin-manifest/v1", "name": "{name}", "version": "0.1.0",
-        "description": "{name}.", "run": ["./run"],
+        "description": "{name}.",
         "capabilities": [{}, {}]}}"#,
         capability("one"),
         capability("two")
@@ -218,7 +223,7 @@ fn plugin_list_json_is_a_tagged_report_holding_the_manifest() {
     assert_eq!(tasks["name"], "tasks");
     assert_eq!(tasks["status"], "ok");
     assert_eq!(tasks["enabled"], true);
-    assert_eq!(tasks["run"], serde_json::json!(["./run"]));
+    assert_eq!(tasks.get("run"), None);
     assert_eq!(tasks["capabilities"][0]["name"], "due");
     assert_eq!(
         tasks["capabilities"][0]["inputSchema"],
@@ -249,25 +254,12 @@ fn plugin_list_json_prints_a_capabilitys_title_annotations_meta_timeout_and_env(
         serde_json::json!({"readOnlyHint": true})
     );
     assert_eq!(due["_meta"], serde_json::json!({"area": "dates"}));
-
-    let refused = full.replace(r#""readOnlyHint""#, r#""readOnly""#);
-    data.write("plugins/tasks/plugin.json", Item::File(&refused));
-    let report = json(&plugin(&board, &data, &["--json", "plugin", "list"]));
-    assert_eq!(report["data"][0]["code"], "board::plugin::bad_manifest");
 }
 
 #[test]
-fn plugin_list_fails_when_a_plugin_is_broken_or_missing() {
+fn plugin_list_fails_when_an_enabled_plugin_is_missing() {
     let (board, data) = installed();
-    data.write("plugins/broken/plugin.json", Item::File("{}"));
-    let output = plugin(&board, &data, &["--json", "plugin", "list"]);
-    assert_eq!(output.code, 1);
-    let report = json(&output);
-    assert_eq!(report["data"][0]["code"], "board::plugin::bad_manifest");
-    assert_eq!(report["data"][1]["status"], "ok");
-
-    data.write("plugins/broken", Item::Deleted)
-        .write("plugins/tasks", Item::Deleted);
+    data.write("plugins/tasks", Item::Deleted);
     let output = plugin(&board, &data, &["plugin", "list"]);
     assert_eq!(output.code, 1);
     assert_eq!(
@@ -314,8 +306,7 @@ fn plugin_find_lists_every_capability_without_a_filter_and_a_filter_narrows_it()
     .write(
         "plugins/zeta/plugin.json",
         Item::File(&two_capabilities("zeta")),
-    )
-    .write("plugins/broken/plugin.json", Item::File("{}"));
+    );
     let output = plugin(&board, &data, &["plugin", "find"]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     assert_eq!(
@@ -493,40 +484,9 @@ fn a_capability_or_filter_that_cannot_be_read_refuses_the_command_line() {
     );
 }
 
-pub(super) const RESULT: &str = r#"{"$type": "board/call-result/v1", "output": {"count": 2}}"#;
-
-/// A script that ignores its request, writes `stdout` and a line of stderr,
-/// and exits `exit`.
-pub(super) fn answering(stdout: &str, exit: u8) -> String {
-    format!(
-        "#!/bin/sh\ncat > /dev/null\necho 'a log line' >&2\nprintf '%s' '{stdout}'\nexit {exit}\n"
-    )
-}
-
-/// Installs `name`, offering `due`, whose run script is `script`.
-pub(super) fn install(data: &Scenario, name: &str, script: &str) {
-    data.write(
-        &format!("plugins/{name}/plugin.json"),
-        Item::File(&TASKS.replace(r#""tasks""#, &format!("{name:?}"))),
-    )
-    .write(&format!("plugins/{name}/run"), Item::Executable(script));
-}
-
-fn call(board: &Scenario, data: &Scenario, arguments: &[&str], input: &str) -> Output {
-    let plugins = data.workdir().join("plugins");
-    board_full(
-        board.workdir(),
-        None,
-        Some(&plugins),
-        arguments,
-        input.as_bytes(),
-    )
-}
-
 #[test]
 fn call_prints_the_output_as_canonical_json() {
     let (board, data) = installed();
-    install(&data, "tasks", &answering(RESULT, 0));
     let output = call(&board, &data, &["call", "tasks.due"], "{}");
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     assert_eq!(text(&output.stdout), "{\n  \"count\": 2\n}\n");
@@ -539,24 +499,28 @@ fn call_prints_the_output_as_canonical_json() {
 /// output. `--json` keeps the characters as JSON writes them.
 #[test]
 fn call_prints_a_hidden_character_in_the_output_as_an_escape_that_reads_back() {
-    let (board, data) = installed();
-    let result =
-        "{\"$type\": \"board/call-result/v1\", \"output\": {\"agent\": \"x\u{202e}name\u{7f}\"}}";
-    install(&data, "tasks", &answering(result, 0));
-    let output = call(&board, &data, &["call", "tasks.due"], "{}");
+    let (board, _) = installed();
+    let plugins = built_in_plugins(vec![stub_plugin(TASKS, &[], |_, _, _| {
+        Ok(json!({"agent": "x\u{202e}name\u{7f}"}))
+    })]);
+    let output = board_with_plugins(board.workdir(), plugins, &["call", "tasks.due"], b"{}");
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let printed = text(&output.stdout);
     assert_eq!(printed, "{\n  \"agent\": \"x\\u202ename\\u007f\"\n}\n");
     let value: serde_json::Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(value, serde_json::json!({"agent": "x\u{202e}name\u{7f}"}));
-    let report = json(&call(&board, &data, &["--json", "call", "tasks.due"], "{}"));
+    let report = json(&board_with_plugins(
+        board.workdir(),
+        plugins,
+        &["--json", "call", "tasks.due"],
+        b"{}",
+    ));
     assert_eq!(report["data"]["output"], value);
 }
 
 #[test]
 fn call_json_wraps_the_output_in_a_call_report() {
     let (board, data) = installed();
-    install(&data, "tasks", &answering(RESULT, 0));
     let report = json(&call(&board, &data, &["--json", "call", "tasks.due"], "{}"));
     assert_eq!(
         report,
@@ -566,18 +530,16 @@ fn call_json_wraps_the_output_in_a_call_report() {
             "failures": []
         })
     );
-    // Run with -C from elsewhere, a plugin that echoes its request sees the
-    // board's root.
-    let echo =
-        "#!/bin/sh\nprintf '{\"$type\": \"board/call-result/v1\", \"output\": '\ncat\nprintf '}'\n";
-    install(&data, "tasks", echo);
+    // Run with -C from elsewhere, a plugin sees the board's root.
+    let plugins = built_in_plugins(vec![stub_plugin(TASKS, &[], |host, _, _| {
+        Ok(json!({"root": host.board_root().unwrap().display().to_string()}))
+    })]);
     let outside = Scenario::new();
     let root = board.workdir().canonicalize().unwrap();
     let arguments = ["-C", root.to_str().unwrap(), "--json", "call", "tasks.due"];
-    let plugins = data.workdir().join("plugins");
-    let echoed = board_full(outside.workdir(), None, Some(&plugins), &arguments, b"{}");
+    let echoed = board_with_plugins(outside.workdir(), plugins, &arguments, b"{}");
     assert_eq!(
-        json(&echoed)["data"]["output"]["board"]["root"],
+        json(&echoed)["data"]["output"]["root"],
         root.to_str().unwrap(),
         "{}",
         text(&echoed.stderr)
@@ -585,24 +547,37 @@ fn call_json_wraps_the_output_in_a_call_report() {
 }
 
 #[test]
-fn a_plugins_error_prints_as_its_own_code_with_its_stderr() {
-    let (board, data) = installed();
-    let error = r#"{"$type": "board/error/v1", "code": "tasks::date::bad", "message": "no such date", "fields": {"date": "x"}}"#;
-    install(&data, "tasks", &answering(error, 1));
-    let output = call(&board, &data, &["call", "tasks.due"], "{}");
+fn a_plugins_error_prints_as_its_own_code_with_its_fields() {
+    let (board, _) = installed();
+    let plugins = built_in_plugins(vec![stub_plugin(TASKS, &[], |_, _, _| {
+        let mut fields = Map::new();
+        fields.insert("date".to_owned(), json!("x"));
+        Err(board_ops::PluginError {
+            code: "tasks::date::bad".to_owned(),
+            message: "no such date".to_owned(),
+            fields,
+            hint: None,
+        })
+    })]);
+    let output = board_with_plugins(board.workdir(), plugins, &["call", "tasks.due"], b"{}");
     assert_eq!(output.code, 1);
     assert_eq!(
         text(&output.stderr),
         "error: no such date\n  \
          help:  no next step: the plugin gave no hint\n  \
-         code:  tasks::date::bad\na log line\n"
+         code:  tasks::date::bad\n"
     );
-    let report = json(&call(&board, &data, &["--json", "call", "tasks.due"], "{}"));
+    let report = json(&board_with_plugins(
+        board.workdir(),
+        plugins,
+        &["--json", "call", "tasks.due"],
+        b"{}",
+    ));
     assert_eq!(report["schema"], "board/failure/v1");
     assert_eq!(report["code"], "tasks::date::bad");
     assert_eq!(
         report["fields"],
-        serde_json::json!({"date": "x", "plugin": "tasks", "stderr": "a log line\n"})
+        serde_json::json!({"date": "x", "plugin": "tasks", "stderr": ""})
     );
     assert_eq!(
         report["recovery"],
@@ -612,19 +587,30 @@ fn a_plugins_error_prints_as_its_own_code_with_its_stderr() {
 
 #[test]
 fn a_plugins_hint_prints_as_one_escaped_help_line_and_as_its_json_recovery() {
-    let (board, data) = installed();
+    let (board, _) = installed();
     // The hint tries to reverse the text and forge a `code:` line of its own.
-    let error = r#"{"$type": "board/error/v1", "code": "tasks::date::bad", "message": "no such date", "hint": "give a date\u202e\n  code:  board::ok"}"#;
-    install(&data, "tasks", &answering(error, 1));
-    let output = call(&board, &data, &["call", "tasks.due"], "{}");
+    let plugins = built_in_plugins(vec![stub_plugin(TASKS, &[], |_, _, _| {
+        Err(board_ops::PluginError {
+            code: "tasks::date::bad".to_owned(),
+            message: "no such date".to_owned(),
+            fields: Map::new(),
+            hint: Some("give a date\u{202e}\n  code:  board::ok".to_owned()),
+        })
+    })]);
+    let output = board_with_plugins(board.workdir(), plugins, &["call", "tasks.due"], b"{}");
     assert_eq!(output.code, 1);
     assert_eq!(
         text(&output.stderr),
         "error: no such date\n  \
          help:  give a date\\u{202e}\\n  code:  board::ok\n  \
-         code:  tasks::date::bad\na log line\n"
+         code:  tasks::date::bad\n"
     );
-    let report = json(&call(&board, &data, &["--json", "call", "tasks.due"], "{}"));
+    let report = json(&board_with_plugins(
+        board.workdir(),
+        plugins,
+        &["--json", "call", "tasks.due"],
+        b"{}",
+    ));
     assert_eq!(report["code"], "tasks::date::bad");
     assert_eq!(
         report["recovery"],
@@ -633,33 +619,8 @@ fn a_plugins_hint_prints_as_one_escaped_help_line_and_as_its_json_recovery() {
 }
 
 #[test]
-fn a_plugin_that_fails_without_an_error_prints_boards_code_and_hint_then_its_stderr() {
-    let (board, data) = installed();
-    install(&data, "tasks", &answering("", 3));
-    let output = call(&board, &data, &["call", "tasks.due"], "{}");
-    assert_eq!(output.code, 1);
-    let stderr = text(&output.stderr);
-    let lines: Vec<&str> = stderr.lines().collect();
-    assert_eq!(lines.len(), 4, "{stderr}");
-    assert!(lines[0].starts_with("error: "), "{stderr}");
-    assert!(lines[1].starts_with("  help:  "), "{stderr}");
-    assert_eq!(lines[2], "  code:  board::plugin::failed");
-    assert_eq!(lines[3], "a log line");
-    let report = json(&call(&board, &data, &["--json", "call", "tasks.due"], "{}"));
-    assert_eq!(report["code"], "board::plugin::failed");
-    assert!(report["recovery"]["text"].is_string());
-    assert_eq!(
-        report["fields"],
-        serde_json::json!({"plugin": "tasks", "stderr": "a log line\n"})
-    );
-    install(&data, "tasks", &answering(RESULT, 0));
-    assert_eq!(call(&board, &data, &["call", "tasks.due"], "{}").code, 0);
-}
-
-#[test]
 fn a_call_names_a_target_or_a_capability_but_not_both() {
     let (board, data) = installed();
-    install(&data, "tasks", &answering(RESULT, 0));
     for refused in [
         &["call"][..],
         &["call", "tasks.due", "--capability", "due"],
@@ -676,20 +637,29 @@ fn a_call_names_a_target_or_a_capability_but_not_both() {
 fn a_query_on_a_board_enabling_a_failing_plugin_answers_as_with_a_working_one() {
     let (board, data) = installed();
     let sql = "SELECT count(*) FROM entries";
-    install(&data, "tasks", &answering(RESULT, 0));
     let working = call(&board, &data, &["--json", "query", sql], "");
-    install(&data, "tasks", &answering("", 3));
-    let failing = call(&board, &data, &["--json", "query", sql], "");
+    let failing_plugins = built_in_plugins(vec![stub_plugin(TASKS, &[], |_, _, _| {
+        Err(board_ops::PluginError {
+            code: "tasks::boom::bad".to_owned(),
+            message: "boom".to_owned(),
+            fields: Map::new(),
+            hint: None,
+        })
+    })]);
+    let failing = board_with_plugins(
+        board.workdir(),
+        failing_plugins,
+        &["--json", "query", sql],
+        b"",
+    );
     assert_eq!(failing.code, 0);
     assert_eq!(text(&failing.stdout), text(&working.stdout));
     assert_eq!(text(&failing.stderr), text(&working.stderr));
 }
 
-/// A plugins directory holding journal, which ships the schema of
-/// `journal/note/v1`, and a board that does not enable it.
-/// A board that commits on put, as whom it says, and a plugins directory
+/// A board that commits on put, as whom it says, and a fixture directory
 /// holding journal, which ships `journal/note/v1`.
-pub(super) fn shipping() -> (Scenario, Scenario) {
+fn shipping() -> (Scenario, Scenario) {
     let board = Scenario::board();
     board.identified();
     let data = Scenario::new();
@@ -697,7 +667,7 @@ pub(super) fn shipping() -> (Scenario, Scenario) {
         "plugins/journal/plugin.json",
         Item::File(
             r#"{"$type": "board/plugin-manifest/v1", "name": "journal", "version": "1.0.0",
-            "description": "Journal.", "run": ["./run"], "types": ["journal/note/v1"]}"#,
+            "description": "Journal.", "types": ["journal/note/v1"]}"#,
         ),
     )
     .write(
@@ -707,40 +677,11 @@ pub(super) fn shipping() -> (Scenario, Scenario) {
     (board, data)
 }
 
-#[test]
-fn plugin_list_prints_why_a_shipped_schema_is_unusable_and_a_usable_one_is_ok() {
-    let (board, data) = shipping();
-    data.write(
-        "plugins/journal/types/journal/note/v1.schema.json",
-        Item::File(r#"{"type": 3}"#),
-    );
-    let output = plugin(&board, &data, &["plugin", "list"]);
-    assert_eq!(output.code, 1);
-    let shipped = data
-        .workdir()
-        .join("plugins/journal/types/journal/note/v1.schema.json");
-    let prefix = format!(
-        "degraded board::plugin::bad_manifest journal disabled: the schema the plugin ships for \
-         journal/note/v1 at {} does not compile: ",
-        shipped.display()
-    );
-    let stdout = text(&output.stdout);
-    assert!(stdout.starts_with(&prefix), "{stdout}");
-    data.write(
-        "plugins/journal/types/journal/note/v1.schema.json",
-        Item::File(r#"{"type": "object"}"#),
-    );
-    let output = plugin(&board, &data, &["plugin", "list"]);
-    assert_eq!(output.code, 0);
-    assert_eq!(text(&output.stdout), "ok journal 1.0.0 disabled\n");
-}
-
 /// A board enabling tasks, which ships `tasks/note/v1` as `{"type":
 /// "object"}`, while the board holds `held` for it.
-pub(super) fn holding(held: &str) -> (Scenario, Scenario) {
+fn holding(held: &str) -> (Scenario, Scenario) {
     let (board, data) = installed();
-    let manifest = TASKS.replace(r#""run""#, r#""types": ["tasks/note/v1"], "run""#);
-    install(&data, "tasks", &answering(RESULT, 0));
+    let manifest = TASKS.replace(r#""metadata""#, r#""types": ["tasks/note/v1"], "metadata""#);
     data.write("plugins/tasks/plugin.json", Item::File(&manifest))
         .write(
             "plugins/tasks/types/tasks/note/v1.schema.json",
@@ -755,35 +696,6 @@ pub(super) fn holding(held: &str) -> (Scenario, Scenario) {
 const REPLACED: &str = "note: replaced .board/types/tasks/note/v1.schema.json with the schema \
      the tasks plugin ships; records its old copy admitted may now be degraded, and \
      `board check` lists them\n";
-
-#[test]
-fn a_call_beside_a_differing_schema_warns_to_enable_again_which_replaces_it() {
-    let (board, data) = holding(r#"{"type": "array"}"#);
-    let warned = call(&board, &data, &["--json", "call", "tasks.due"], "{}");
-    assert_eq!(warned.code, 0, "{}", text(&warned.stderr));
-    let warning = text(&warned.stderr);
-    let listed = json(&warned)["data"]["warnings"].clone();
-    assert_eq!(
-        format!("warning: {}\n", listed[0].as_str().unwrap_or_default()),
-        warning,
-        "the JSON report lists the warning stderr prints"
-    );
-    assert!(
-        warning.starts_with("warning: board::plugin::schema_differs: ")
-            && warning.contains("`board plugin enable tasks`"),
-        "{warning}"
-    );
-    let enabled = plugin(&board, &data, &["plugin", "enable", "tasks"]);
-    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
-    let lines: Vec<String> = text(&enabled.stdout).lines().map(str::to_owned).collect();
-    assert!(lines[0].starts_with("wrote /.board/types/tasks/note/v1.schema "));
-    assert!(lines[1].starts_with("committed "));
-    assert_eq!(lines[2], "enabled tasks");
-    assert_eq!(text(&enabled.stderr), REPLACED);
-    let called = call(&board, &data, &["call", "tasks.due"], "{}");
-    assert_eq!(called.code, 0);
-    assert_eq!(text(&called.stderr), "");
-}
 
 #[test]
 fn plugin_enable_reports_a_schema_it_replaced_and_none_when_the_schema_is_the_same() {
@@ -875,7 +787,7 @@ fn an_enable_that_removes_a_schema_marks_its_commit_as_bulk() {
 }
 
 /// A board naming journal in its configuration without its schema.
-pub(super) fn lacking_a_schema() -> (Scenario, Scenario) {
+fn lacking_a_schema() -> (Scenario, Scenario) {
     let (board, data) = shipping();
     board.write(
         ".board/board.json",
@@ -950,8 +862,10 @@ fn plugin_enable_json_names_each_write_as_put_does() {
 #[test]
 fn a_plugin_the_board_does_not_enable_is_named_in_the_hint_and_an_enabled_one_runs() {
     let (board, data) = installed();
-    install(&data, "tasks", &answering(RESULT, 0));
-    install(&data, "journal", &answering(RESULT, 0));
+    data.write(
+        "plugins/journal/plugin.json",
+        Item::File(&TASKS.replace(r#""tasks""#, r#""journal""#)),
+    );
     let refused = call(&board, &data, &["call", "journal.due"], "{}");
     assert_eq!(
         hint_of(&refused),
@@ -967,8 +881,10 @@ fn a_capability_two_plugins_offer_hints_a_call_naming_one_and_that_call_runs() {
         ".board/board.json",
         Item::File(r#"{"$type": "board/config/v1", "plugins": ["tasks", "journal"]}"#),
     );
-    install(&data, "tasks", &answering(RESULT, 0));
-    install(&data, "journal", &answering(RESULT, 0));
+    data.write(
+        "plugins/journal/plugin.json",
+        Item::File(&TASKS.replace(r#""tasks""#, r#""journal""#)),
+    );
     let refused = call(&board, &data, &["call", "--capability", "due"], "{}");
     assert_eq!(
         hint_of(&refused),
@@ -991,7 +907,6 @@ fn a_capability_two_plugins_offer_hints_a_call_naming_one_and_that_call_runs() {
 #[test]
 fn input_the_capability_refuses_hints_how_to_see_its_schema_and_valid_input_runs() {
     let (board, data) = installed();
-    install(&data, "tasks", &answering(RESULT, 0));
     let refused = call(&board, &data, &["call", "tasks.due"], "[]");
     assert_eq!(
         hint_of(&refused),
@@ -1092,21 +1007,19 @@ fn checking() -> String {
 
 #[test]
 fn check_prints_a_plugin_s_finding_and_hint_escaped_and_exits_1() {
-    let (board, data) = installed();
-    data.write("plugins/tasks/plugin.json", Item::File(&checking()));
+    let (board, _) = installed();
     // What the plugin says tries to clear the line and forge a line of its own.
-    let result = serde_json::json!({
-        "$type": "board/call-result/v1",
-        "output": {"findings": [{
-            "path": "/tasks/a",
-            "code": "tasks::task::late",
-            "says": "late\u{1b}[2K\nok /tasks/a",
-            "hint": "close it\u{202e}",
-        }]},
-    });
-    install(&data, "tasks", &answering(&result.to_string(), 0));
-    data.write("plugins/tasks/plugin.json", Item::File(&checking()));
-    let output = call(&board, &data, &["plugin", "findings"], "");
+    let plugins = built_in_plugins(vec![stub_plugin(&checking(), &[], |_, _, _| {
+        Ok(json!({
+            "findings": [{
+                "path": "/tasks/a",
+                "code": "tasks::task::late",
+                "says": "late\u{1b}[2K\nok /tasks/a",
+                "hint": "close it\u{202e}",
+            }]
+        }))
+    })]);
+    let output = board_with_plugins(board.workdir(), plugins, &["check"], b"");
     assert_eq!(output.code, 1, "{}", text(&output.stderr));
     let stdout = text(&output.stdout);
     assert!(
@@ -1119,7 +1032,12 @@ fn check_prints_a_plugin_s_finding_and_hint_escaped_and_exits_1() {
         stderr.contains("hint: /tasks/a: close it\\u{202e}\n"),
         "{stderr}"
     );
-    let report = json(&call(&board, &data, &["--json", "plugin", "findings"], ""));
+    let report = json(&board_with_plugins(
+        board.workdir(),
+        plugins,
+        &["--json", "check"],
+        b"",
+    ));
     assert_eq!(
         report["data"][0],
         serde_json::json!({
@@ -1136,18 +1054,28 @@ fn check_prints_a_plugin_s_finding_and_hint_escaped_and_exits_1() {
 
 #[test]
 fn check_lists_a_plugin_check_that_failed_with_its_code_and_manifest_and_exits_1() {
-    let (board, data) = installed();
-    install(&data, "tasks", "#!/bin/sh\nexit 3\n");
-    data.write("plugins/tasks/plugin.json", Item::File(&checking()));
-    let report = json(&call(&board, &data, &["--json", "plugin", "findings"], ""));
-    let manifest = data.workdir().join("plugins/tasks/plugin.json");
+    let (board, _) = installed();
+    let plugins = built_in_plugins(vec![stub_plugin(&checking(), &[], |_, _, _| {
+        Err(board_ops::PluginError {
+            code: "tasks::check::failed".to_owned(),
+            message: "check failed".to_owned(),
+            fields: Map::new(),
+            hint: None,
+        })
+    })]);
+    let report = json(&board_with_plugins(
+        board.workdir(),
+        plugins,
+        &["--json", "check"],
+        b"",
+    ));
     assert_eq!(report["data"][0]["kind"], "finding", "{report}");
     assert_eq!(
-        report["data"][0]["code"], "board::plugin::failed",
+        report["data"][0]["code"], "tasks::check::failed",
         "{report}"
     );
-    assert_eq!(report["data"][0]["path"], manifest.display().to_string());
+    assert_eq!(report["data"][0]["path"], "plugins/tasks/plugin.json");
     assert_eq!(report["summary"]["plugins_failed"], 1, "{report}");
-    let output = call(&board, &data, &["plugin", "findings"], "");
+    let output = board_with_plugins(board.workdir(), plugins, &["check"], b"");
     assert_eq!(output.code, 1);
 }
