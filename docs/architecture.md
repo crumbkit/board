@@ -197,9 +197,8 @@ tables and views, how a refresh decides what to redo, and `board query` and
    Input that is not JSON is `board::json::parse`.
    `board/mount/v1`, `board/repo/v1`, `board/repo/v2`, `board/config/v1` to `v3` and `board/attachment/v1` are checked
    as their own types. A record that fails a check whose class warns, such
-   as one its schema refuses, is written anyway with a warning and a task,
-   and valid JSON with no `$type` is written with a warning and no task,
-   unless the put is strict
+   as one its schema refuses, or valid JSON with no `$type`, is written
+   anyway with a warning, unless the put is strict
    ([architecture/writes.md](architecture/writes.md), Warnings);
 3. resolves and checks the path, as architecture/paths.md says under Writes;
 4. with `--expect <blob>`, or `--expect none` for a new file, refuses with

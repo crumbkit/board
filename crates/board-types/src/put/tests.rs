@@ -26,14 +26,12 @@ fn written() -> Value {
                 "code": "board::record::invalid",
                 "fields": ["/title"],
                 "message": "the record for /lib/tasks/a fails its schema at \"/title\": 1 is not of type \"string\"",
-                "pointer": "/title",
-                "task": "/tasks/board-record-invalid-lr-task-v1.md"
+                "pointer": "/title"
             }, {
                 "code": "board::ref::dangling",
                 "fields": ["/see"],
                 "message": "/lib/tasks/a is degraded: nothing is at /x",
-                "pointer": "/see",
-                "task": null
+                "pointer": "/see"
             }]
         }]
     })

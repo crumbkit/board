@@ -13,13 +13,11 @@ pub(crate) fn held_span<T: PartialEq>(old: &[T], span: &[T]) -> bool {
 }
 
 /// What one part of gitleaks's input holds: a prepared file, by its index,
-/// the write's new paths and its commit message, or the new paths of a
-/// task the write files, by its index in the tasks scanned.
+/// or the write's new paths and its commit message.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::put) enum Holds {
     File(usize),
     Names,
-    Task(usize),
 }
 
 /// One part of gitleaks's input: what it holds, the line it starts on, its

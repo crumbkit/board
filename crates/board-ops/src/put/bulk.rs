@@ -14,7 +14,7 @@ impl Board {
     pub(crate) fn write_all(
         &self,
         lock: Lock,
-        prepared: &mut Vec<Prepared>,
+        prepared: &[Prepared],
         removed: &[Removal],
         message: &str,
     ) -> Result<PutReport, Failure> {

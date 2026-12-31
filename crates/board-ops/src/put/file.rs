@@ -66,16 +66,15 @@ impl Board {
         let schemas = &mut Schemas::refreshing();
         let prepared = self.prepare_file(&lock, &mut view, schemas, path, expect, bytes)?;
         let message = format!("{BINARY_NAME} put {path}");
-        let prepared = self.file_tasks(&lock, &mut view, schemas, vec![prepared], &[]);
-        let mut prepared = schemas.beside(&lock, &mut view, prepared)?;
-        self.write_all(lock, &mut prepared, &[], &message)
+        let prepared = schemas.beside(&lock, &mut view, vec![prepared])?;
+        self.write_all(lock, &prepared, &[], &message)
             .map_err(Failure::one)
     }
 
     /// Takes the lock, waiting up to [`LOCK_WAIT`], and stores `bytes`
     /// unchanged at the record file `path` names (`put --as-is`), only if
-    /// the file is what `expect` says. Nothing parses or checks the bytes,
-    /// no field is dropped and no task is filed: the write carries one
+    /// the file is what `expect` says. Nothing parses or checks the bytes
+    /// and no field is dropped: the write carries one
     /// `board::put::unchecked` warning. An object with a `$type` is a
     /// record and is refused, and the credential scan, the lock, the size
     /// limit, `.board/` and the plugin gate apply as to any put. Like a
@@ -113,7 +112,7 @@ impl Board {
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let prepared = self.prepare_as_is(&mut view, path, expect, bytes)?;
         let message = format!("{BINARY_NAME} put {path}");
-        self.write_all(lock, &mut vec![prepared], &[], &message)
+        self.write_all(lock, &[prepared], &[], &message)
             .map_err(Failure::one)
     }
 
@@ -147,7 +146,7 @@ impl Board {
             json: value.is_some(),
             kept: None,
         };
-        let warning = self.warned(unchecked, &target.path, None)?;
+        let warning = self.warned(unchecked, &target.path)?;
         let admitted = Admitted {
             value: value.unwrap_or(Value::Null),
             pointer: false,
@@ -162,7 +161,6 @@ impl Board {
             admitted,
             drops: Drops::default(),
             warnings: vec![warning],
-            filed: None,
         })
     }
 
@@ -243,7 +241,7 @@ impl Board {
                 path: path.clone(),
                 offset,
             };
-            warnings.push(self.warned(error, &target.path, None)?);
+            warnings.push(self.warned(error, &target.path)?);
         }
         // Read from where the file lands, as `check` reads it, and not from
         // a path through a link.
@@ -260,9 +258,7 @@ impl Board {
             match self.markdown_record(schemas, bytes) {
                 Some(Ok(record)) => admitted = record,
                 Some(Err(record)) => {
-                    let record_type = (frontmatter(bytes).ok().flatten())
-                        .and_then(|value| value.get("$type")?.as_str()?.parse().ok());
-                    warnings.push(self.warned(refused(record), &target.path, record_type)?);
+                    warnings.push(self.warned(refused(record), &target.path)?);
                 }
                 None => {}
             }
@@ -280,7 +276,6 @@ impl Board {
             admitted,
             drops: Drops::default(),
             warnings,
-            filed: None,
         })
     }
 

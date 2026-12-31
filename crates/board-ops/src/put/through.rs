@@ -33,14 +33,11 @@ pub(crate) enum Sent<'a> {
 }
 
 /// What the mounted board wrote: each item with the line it came from and
-/// the blob at the pin, then each task and refreshed schema the put filed
-/// with the blob it replaced, the commit they are in and the commit
-/// message.
+/// the blob at the pin, the commit they are in and the commit message.
 struct Mounted<'a> {
     prepared: Vec<Prepared>,
     crossed: Vec<&'a Crossing>,
     pinned: Vec<Option<ObjectId>>,
-    filed: Vec<Option<ObjectId>>,
     commit: ObjectId,
     message: String,
 }
@@ -100,10 +97,9 @@ impl Board {
         // judged by the mounted board's `refuse` list alone, as the rest of
         // the put is.
         mounted.writing.clone_from(&self.writing);
-        // Its warnings name each record and task by its path from this
-        // board's root, as a strict put's refusal names the record.
+        // Its warnings name each record by its path from this board's
+        // root, as a strict put's refusal names the record.
         mounted.writing.through = Some(ShownThrough {
-            mount: mount.clone(),
             paths: (crossings.iter())
                 .map(|crossing| (crossing.inside.path.clone(), crossing.path.clone()))
                 .collect(),
@@ -141,15 +137,14 @@ impl Board {
         let resolve =
             &mut |path: &LogicalPath| repositories.resolve_in(repositories.root(), new, path);
         let root = &mut repositories.root().reader();
-        let (items, filed) = written.prepared.split_at(written.crossed.len());
+        let (items, _) = written.prepared.split_at(written.crossed.len());
         let crossed = written.crossed.iter().zip(items);
         let dropped = (crossed.clone())
             .flat_map(|(crossing, item)| item.drops.at(&crossing.path))
             .collect();
-        // Each record at the path the caller gave, then each task the put
-        // filed beside them at its path from this board's root. The
-        // schemas the mounted board refreshed are left out of the report,
-        // as Board 0.2.0 leaves them out.
+        // Each record at the path the caller gave. The schemas the mounted
+        // board refreshed are left out of the report, as Board 0.2.0 leaves
+        // them out.
         let crossed = crossed
             .zip(written.pinned)
             .map(|((crossing, item), previous)| {
@@ -162,13 +157,8 @@ impl Board {
                     previous,
                 )
             });
-        let tasks = filed_tasks(filed, written.filed);
-        let beside = tasks.iter().map(|&(item, previous)| {
-            let shown = (mount.beneath(&item.path)).unwrap_or_else(|_| item.path.clone());
-            (item, shown, &item.path, &item.target.path, previous)
-        });
-        let mut writes = Vec::with_capacity(written.prepared.len());
-        for (item, shown, landed, file, previous) in crossed.chain(beside) {
+        let mut writes = Vec::with_capacity(items.len());
+        for (item, shown, landed, file, previous) in crossed {
             let blob = mounted.repository().blob_id(&item.canonical);
             let location = (view.as_mut()).and_then(|view| view.resolve(&shown).ok());
             let location = location.unwrap_or_else(|| Location {
@@ -191,11 +181,6 @@ impl Board {
                 temporary: None,
             });
         }
-        // A task's path is shown as its warnings show it.
-        self.show_tasks(
-            &mut writes[items.len()..],
-            tasks.iter().map(|&(item, _)| item),
-        );
         // A `--bulk` reason the trailer cannot hold is left off the commit,
         // and its warning goes on the first write, as in a put made there.
         if let (Some(warning), Some(first)) = (&mounted.writing.bulk_warning, writes.first_mut()) {
@@ -300,68 +285,23 @@ impl Board {
                 failures.remove(0).1
             });
         }
-        // The tasks and refreshed schemas follow the items that cross,
-        // which `crossed` pairs with by position. The tasks are filed even
-        // when the records are already committed, as a put made directly
-        // in this board files them whether or not its records change.
-        prepared = self.file_tasks(&lock, &mut view, &mut schemas, prepared, &[]);
-        let unchanged = self.unchanged(head, &prepared[crossed.len()..])?;
-        let (commit, filed) = if let (true, Some(unchanged)) = (committed, unchanged) {
-            (head, unchanged)
+        // The refreshed schemas follow the items that cross, which
+        // `crossed` pairs with by position.
+        let commit = if committed {
+            head
         } else {
             prepared = schemas.beside(&lock, &mut view, prepared)?;
-            let report =
-                (self.write_all(lock, &mut prepared, &[], &message)).map_err(Failure::one)?;
-            let filed = (report.writes.iter().skip(crossed.len()))
-                .map(|written| written.previous)
-                .collect();
-            (report.commit.unwrap_or(head), filed)
+            let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
+            report.commit.unwrap_or(head)
         };
         Ok(Mounted {
             prepared,
             crossed,
             pinned,
-            filed,
             commit,
             message,
         })
     }
-}
-
-impl Board {
-    /// The blob of each of `tasks` when HEAD, at `head`, and the working
-    /// tree already hold every one as it would be written, or `None`.
-    pub(super) fn unchanged(
-        &self,
-        head: ObjectId,
-        tasks: &[Prepared],
-    ) -> Result<Option<Vec<Option<ObjectId>>>, PutError> {
-        let mut blobs = Vec::with_capacity(tasks.len());
-        for task in tasks {
-            let [_, at_head, working] = (self.repository())
-                .held(head, head, &task.target.path)
-                .map_err(WriteError::from)?;
-            let blob = Some(self.repository().blob_id(&task.canonical));
-            if at_head != blob || working != blob {
-                return Ok(None);
-            }
-            blobs.push(blob);
-        }
-        Ok(Some(blobs))
-    }
-}
-
-/// Each task among `filed`, the items the mounted board wrote beside the
-/// records, with the blob it replaced from `previous`, which pairs with
-/// `filed` by position. An item is a task when it was filed for warnings,
-/// wherever it sits among the refreshed schemas.
-fn filed_tasks(
-    filed: &[Prepared],
-    previous: Vec<Option<ObjectId>>,
-) -> Vec<(&Prepared, Option<ObjectId>)> {
-    (filed.iter().zip(previous))
-        .filter(|(item, _)| item.filed.is_some())
-        .collect()
 }
 
 /// The crossing of each batch line in `numbers`, in their order.
@@ -380,71 +320,4 @@ fn refused(path: &LogicalPath, mount: &LogicalPath, why: Through) -> PutError {
         why: Box::new(why),
         inside: None,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use board_model::{Location, Object, ObjectId, Source};
-    use board_tree::Target;
-    use serde_json::Value;
-
-    use super::filed_tasks;
-    use crate::put::{Drops, Expect, Filed, Prepared};
-    use crate::verdict::Admitted;
-
-    /// An item the mounted board wrote at `path`, a task when `task`.
-    fn item(path: &str, task: bool) -> Prepared {
-        let blob = ObjectId::from_hex(&"ab".repeat(20)).unwrap();
-        Prepared {
-            path: path.parse().unwrap(),
-            expect: Expect::Any,
-            canonical: Vec::new(),
-            target: Target {
-                path: path.trim_start_matches('/').to_owned(),
-                location: Location {
-                    board: board_model::Board {
-                        repository: PathBuf::from("/mounted"),
-                        source: Source::Commit(blob),
-                    },
-                    path: path.trim_start_matches('/').to_owned(),
-                    object: Object::Blob(blob),
-                    pointers: Vec::new(),
-                    follow: None,
-                },
-            },
-            admitted: Admitted {
-                value: Value::Null,
-                pointer: false,
-                references: Vec::new(),
-            },
-            drops: Drops::default(),
-            warnings: Vec::new(),
-            filed: task.then(|| Filed {
-                shown: path.to_owned(),
-            }),
-        }
-    }
-
-    #[test]
-    fn the_tasks_a_mounted_put_filed_are_its_tasks_in_whatever_order_it_wrote_them() {
-        let filed = [
-            item("/.board/types/lr/schema/v1.schema.json", false),
-            item("/tasks/a.md", true),
-            item("/types/other.schema.json", false),
-            item("/tasks/b.md", true),
-        ];
-        let previous = [
-            None,
-            Some(ObjectId::from_hex(&"cd".repeat(20)).unwrap()),
-            None,
-            None,
-        ];
-        let tasks = filed_tasks(&filed, previous.to_vec());
-        let shown: Vec<_> = (tasks.iter())
-            .map(|(item, previous)| (item.path.as_str(), *previous))
-            .collect();
-        assert_eq!(shown, [("/tasks/a.md", previous[1]), ("/tasks/b.md", None)]);
-    }
 }

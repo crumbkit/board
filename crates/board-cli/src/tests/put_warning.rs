@@ -1,37 +1,27 @@
 //! What `board put` prints when it writes a record that fails its schema:
-//! the code, the fault as a refusal states it, and the task it filed,
-//! with no word that says the record was refused. A `--strict` put keeps
-//! the refusal's wording.
+//! the code and the fault as a refusal states it, with no word that says
+//! the record was refused. A `--strict` put keeps the refusal's wording.
 
 use board_scenario::{Item, Scenario};
 use serde_json::Value;
 
 use super::{board_with, json, text};
 
-/// The schema Board files warned writes' tasks with, as the tasks plugin
-/// ships it.
-const TASK_V3: &str = include_str!("../../../../plugins/tasks/types/tasks/task/v3.schema.json");
-
 /// The warning the plan shows for `/notes/<name>` missing its title.
 fn planned(name: &str) -> String {
     format!(
         "warning: board::record::invalid: the record for /notes/{name} fails its schema at its \
-         root: add \"title\" (task /tasks/board-record-invalid-demo-note-v1.md)\n"
+         root: add \"title\"\n"
     )
 }
 
-/// A board with a `demo/note/v1` schema that requires a title, and the task
-/// schema.
+/// A board with a `demo/note/v1` schema that requires a title.
 fn noted() -> Scenario {
     let scenario = Scenario::board();
     scenario
         .write(
             ".board/types/demo/note/v1.schema.json",
             Item::File(r#"{"type": "object", "required": ["title"]}"#),
-        )
-        .write(
-            ".board/types/tasks/task/v3.schema.json",
-            Item::File(TASK_V3),
         )
         .identified();
     scenario
@@ -47,15 +37,6 @@ fn warnings(stderr: &[u8]) -> String {
         .filter(|line| line.starts_with("warning: "))
         .flat_map(|line| [line, "\n"])
         .collect()
-}
-
-fn task(scenario: &Scenario) -> String {
-    std::fs::read_to_string(
-        scenario
-            .workdir()
-            .join("tasks/board-record-invalid-demo-note-v1.md"),
-    )
-    .unwrap()
 }
 
 #[test]
@@ -82,25 +63,15 @@ fn a_single_put_and_a_batch_put_warn_in_the_plans_words_and_no_warning_says_refu
         warnings(&bare.stderr),
         "warning: board::put::invalid: the record for /notes/bare: it has no $type\n"
     );
-    let task = task(&scenario);
     for said in [
         text(&single.stderr),
         text(&batched.stderr),
         text(&bare.stderr),
         document.to_string(),
-        (task.lines())
-            .filter(|line| line.starts_with("- `"))
-            .collect(),
     ] {
         assert!(!said.contains("refused"), "{said}");
     }
-    assert!(
-        task.contains(
-            "- `/notes/flour`: the record for /notes/flour fails its schema at its root: \
-             add \"title\""
-        ),
-        "{task}"
-    );
+    assert!(!scenario.workdir().join("tasks").exists());
 }
 
 #[test]
@@ -130,7 +101,7 @@ fn a_strict_put_keeps_the_refusals_words() {
 }
 
 /// A board whose `demo/closed/v1` schema allows no key but `title`, so a
-/// put names each other key in its warning, and the task schema.
+/// put names each other key in its warning.
 fn closed() -> Scenario {
     let scenario = Scenario::board();
     scenario
@@ -139,10 +110,6 @@ fn closed() -> Scenario {
             Item::File(
                 r#"{"type": "object", "properties": {"$type": {"type": "string"}, "title": {"type": "string"}}, "additionalProperties": false}"#,
             ),
-        )
-        .write(
-            ".board/types/tasks/task/v3.schema.json",
-            Item::File(TASK_V3),
         )
         .identified();
     scenario

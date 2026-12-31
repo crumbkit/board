@@ -198,7 +198,6 @@ fn each_document_board_types_writes_is_admitted_by_its_schema_and_one_lacking_a_
                     fields: vec!["/title".to_owned()],
                     message: "the record for /lib/tasks/a fails its schema".to_owned(),
                     pointer: Some("/title".to_owned()),
-                    task: Some("/tasks/board-record-invalid-lr-task-v1.md".to_owned()),
                 }],
             }],
         },

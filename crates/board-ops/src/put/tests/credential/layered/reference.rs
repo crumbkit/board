@@ -16,15 +16,14 @@ use crate::put::credential::{
 /// beside it; the reference takes time that grows with their square.
 pub(in crate::put) const REFERENCE_LINES: usize = 5_000;
 
-/// Checks that `found`, what the scan made of `files`, `names` and
-/// `tasks`, is what the reference makes of them: the same findings, files,
+/// Checks that `found`, what the scan made of `files` and `names`,
+/// is what the reference makes of them: the same findings, files,
 /// rules and lines, in the same order, and the same pointers, except that
 /// a key on a line still escaped after the last decode may show as `*`.
 pub(in crate::put) fn agrees(
     gitleaks: &Gitleaks,
     files: &[Scanning<'_>],
     names: &str,
-    tasks: &[String],
     found: &Result<Found, PutError>,
 ) {
     let lines: usize = (files.iter())
@@ -33,7 +32,7 @@ pub(in crate::put) fn agrees(
     if lines > REFERENCE_LINES {
         return;
     }
-    let reference = old_scan(gitleaks, files, names, tasks);
+    let reference = old_scan(gitleaks, files, names);
     match (found, &reference) {
         (Ok(found), Ok(reference)) => same(files, found, reference),
         (Err(found), Err(reference)) => assert_eq!(found.to_string(), reference.to_string()),
@@ -43,10 +42,6 @@ pub(in crate::put) fn agrees(
 
 /// Asserts that `found` agrees with `reference`, as [`agrees`] says.
 pub(in crate::put) fn same(files: &[Scanning<'_>], found: &Found, reference: &Found) {
-    assert_eq!(
-        found.1, reference.1,
-        "the tasks whose paths hold a credential"
-    );
     let shown = |found: &[(usize, Credential)]| {
         (found.iter())
             .map(|(at, found)| {
@@ -60,8 +55,8 @@ pub(in crate::put) fn same(files: &[Scanning<'_>], found: &Found, reference: &Fo
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(shown(&found.0), shown(&reference.0));
-    for ((at, found), (_, reference)) in found.0.iter().zip(&reference.0) {
+    assert_eq!(shown(found), shown(reference));
+    for ((at, found), (_, reference)) in found.iter().zip(reference) {
         if found.pointer == reference.pointer {
             continue;
         }
@@ -90,7 +85,6 @@ pub(in crate::put) fn old_scan(
     gitleaks: &Gitleaks,
     files: &[Scanning<'_>],
     names: &str,
-    tasks: &[String],
 ) -> Result<Found, PutError> {
     let mut input = Input::default();
     let mut unsettled: Vec<(usize, u64)> = Vec::new();
@@ -99,9 +93,6 @@ pub(in crate::put) fn old_scan(
         unsettled.extend(lines.into_iter().map(|line| (at, line)));
     }
     input.add(Holds::Names, names, None);
-    for (at, paths) in tasks.iter().enumerate() {
-        input.add(Holds::Task(at), paths, None);
-    }
     if input.parts.is_empty() {
         return Ok(Found::default());
     }
@@ -110,7 +101,6 @@ pub(in crate::put) fn old_scan(
     })?;
     let mut counted: Vec<(usize, String, u64, u64)> = Vec::new();
     let mut reported_spans: Vec<(usize, u64, u64)> = Vec::new();
-    let mut typed = Vec::new();
     for finding in reported {
         let Some(part) = input.part(finding.line) else {
             return Err(PutError::Unscanned {
@@ -131,10 +121,6 @@ pub(in crate::put) fn old_scan(
         let at = match part.holds {
             Holds::File(at) => at,
             Holds::Names => return Err(PutError::NamedCredential { rule: finding.rule }),
-            Holds::Task(at) => {
-                typed.push(at);
-                continue;
-            }
         };
         let counting = (at, finding.rule, line, last);
         if !counted.contains(&counting) {
@@ -170,7 +156,7 @@ pub(in crate::put) fn old_scan(
             (*at, credential)
         })
         .collect();
-    Ok((found, typed))
+    Ok(found)
 }
 
 /// The file at index `at` added to `input` as before this change.

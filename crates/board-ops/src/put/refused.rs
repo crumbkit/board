@@ -217,36 +217,30 @@ impl PutError {
     }
 }
 
-/// What a warning's message, or its task's entry, says of one refusal:
-/// with the command that lists the record's faults and with the same
-/// advice in words, and the record's path and the command, when it gives
-/// one.
+/// What a warning's message says of one refusal: with the command that
+/// lists the record's faults and with the same advice in words, and the
+/// record's path and the command, when it gives one.
 pub(super) struct Said {
     pub(super) with: String,
     pub(super) without: String,
-    pub(super) given: Option<[String; 2]>,
-    /// How many schema faults the record has; one for any other fault.
-    pub(super) faults: usize,
+    given: Option<[String; 2]>,
 }
 
 impl Said {
-    /// What `error` says, with a command that names the record by the
-    /// path `read` gives for it, or else by the path `error` names it by.
-    pub(super) fn of(error: &PutError, read: impl Fn(&LogicalPath) -> Option<LogicalPath>) -> Self {
-        let (given, faults) = match error {
-            PutError::Record { path, refused } => {
-                let path = read(path).unwrap_or_else(|| path.clone());
-                let given = listing(&path).map(|listing| [path.to_string(), listing]);
-                (given.filter(|_| faults(refused) > 1), faults(refused))
+    /// What `error` says, with the command that lists up to 8 faults when
+    /// it has several and its path is plain.
+    pub(super) fn of(error: &PutError) -> Self {
+        let given = match error {
+            PutError::Record { path, refused } if faults(refused) > 1 => {
+                listing(path).map(|listing| [path.to_string(), listing])
             }
-            _ => (None, 1),
+            _ => None,
         };
         let listing = given.as_ref().map(|[_, listing]| listing.as_str());
         Self {
             with: error.warning_text(listing),
             without: error.warning_text(None),
             given,
-            faults,
         }
     }
 

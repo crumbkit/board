@@ -15,13 +15,12 @@ use crate::board::Board;
 pub type Vars = BTreeMap<String, String>;
 
 /// A `--var` that names no placeholder of `folder`, the folder the type
-/// `record_type` declares, which the board that writes the record judges
+/// declares, which the board that writes the record judges
 /// at the folder it lands in there ([`Board::warn_unused`]).
 #[derive(Clone, Debug)]
 pub(crate) struct UnusedVar {
     pub(crate) var: String,
     pub(crate) folder: String,
-    pub(crate) record_type: RecordType,
 }
 
 impl UnusedVar {
@@ -47,13 +46,9 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        let (record_type, folder, unused) = self.declared_folder(vars, bytes)?;
+        let (_, folder, unused) = self.declared_folder(vars, bytes)?;
         let unused = match unused {
-            Some(PutError::VarUnused { var, folder }) => Some(UnusedVar {
-                var,
-                folder,
-                record_type,
-            }),
+            Some(PutError::VarUnused { var, folder }) => Some(UnusedVar { var, folder }),
             _ => None,
         };
         self.put_named_unused(&folder, bytes, wait, &mut drawn(), unused.as_ref())
@@ -70,8 +65,7 @@ impl Board {
         if let Some(unused) = unused {
             let file = prepared.target.path.as_str();
             let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
-            let record_type = Some(unused.record_type.clone());
-            let warning = self.warned(unused.refusal(), folder, record_type)?;
+            let warning = self.warned(unused.refusal(), folder)?;
             prepared.warnings.push(warning);
         }
         Ok(prepared)

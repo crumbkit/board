@@ -25,7 +25,7 @@ mod typing;
 
 pub use crate::app::{BINARY_NAME, DISPLAY_NAME};
 pub use crate::attachment::{ATTACHMENT_TYPE, Attachment, Digest, FieldHasher, media_type};
-pub use crate::code::{Code, several_faults};
+pub use crate::code::Code;
 pub use crate::conflict::{
     CONFLICT_TYPE, CONFLICTS_DIRECTORY, Conflict, ConflictKind, Side, Version,
 };

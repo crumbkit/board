@@ -133,7 +133,6 @@ impl Board {
             },
             drops: crate::put::Drops::default(),
             warnings: Vec::new(),
-            filed: None,
         })
     }
 }

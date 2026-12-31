@@ -205,18 +205,18 @@ fn the_scan_and_the_masker_agree_with_the_reference(at: usize) {
                 old: old.clone(),
             })
             .collect();
-        let found = scan(&gitleaks, &files, "", &[]).unwrap();
-        let reference = old_scan(&gitleaks, &files, "", &[]).unwrap();
+        let found = scan(&gitleaks, &files, "").unwrap();
+        let reference = old_scan(&gitleaks, &files, "").unwrap();
         same(&files, &found, &reference);
-        findings += found.0.len();
-        starred += (found.0.iter().zip(&reference.0))
+        findings += found.len();
+        starred += (found.iter().zip(&reference))
             .filter(|((_, found), (_, reference))| found.pointer != reference.pointer)
             .count();
         // The masker reads each text and each refusal; each withholding it
         // makes is checked against the reference in a test build.
         let mut shown: Vec<String> = texts.to_vec();
         shown.extend(
-            (found.0.iter())
+            (found.iter())
                 .map(|(_, found)| PutError::Credential(Box::new(found.clone())).to_string()),
         );
         gitleaks.redact(&mut shown).unwrap();

@@ -4,11 +4,10 @@
 commits there, and then the mount's pointer is rewritten to pin that
 commit. The mounted board puts with the root's settings, and judges each
 warning, a bad `--bulk` reason and an unused `--var` included, by its own
-`refuse` list alone, as a put made there is. Its report, warnings and tasks
+`refuse` list alone, as a put made there is. Its report and warnings
 name each path from the root, as its refusals do. It reports each record
-and each task it wrote there, and leaves out the schemas the mounted board
-refreshed. A task it files lists the record by its path in the mounted
-board. `put --file` and `put --as-is` refuse a path
+it wrote there, and leaves out the schemas the mounted board refreshed.
+`put --file` and `put --as-is` refuse a path
 through a mount with `board::put::through_mount`. A batch line writing in another board than its
 first line's is `board::put::through_mount`.
 
@@ -147,7 +146,7 @@ says how.
 # Warnings
 
 A check whose class warns does not refuse a write: the put writes, returns
-the warning in `warnings`, prints `warning: <code>: <message> (task <path>)`
+the warning in `warnings`, prints `warning: <code>: <message>`
 on stderr, and exits 0. [errors.md](errors.md) gives each code's class.
 These checks warn:
 
@@ -167,16 +166,12 @@ These checks warn:
   reason no trailer can hold, left off the commit (`board::put::bulk_reason`);
 - every `put --as-is` (`board::put::unchecked`), below.
 
-`board::put::var_unused`, `board::put::bulk_reason`, `board::put::invalid`
-and `board::put::unchecked` file no task: the first two change nothing
-stored, and the last two are data files that no record type governs.
-
 `board::put::var_unused` is matched against a `refuse` entry's `paths` by
 the folder the record lands in, and `board::put::bulk_reason` only by an
 entry with no `paths`, each in the list of the board that writes.
 
 Each still refuses under `.board/`, and for a record whose `$type` a put's
-drops would remove. A warning and its task entry show a credential as `*`,
+drops would remove. A warning shows a credential as `*`,
 as a refusal does. On stderr a warning writes each control character in its
 text as its escape, such as `\n` for a line feed, as a refusal does, so a
 key quoted from a record stays on the warning's one line.
@@ -190,9 +185,8 @@ record's path holds nothing but ASCII letters and digits, `.`, `_`, `-` and
 the path and the command unchanged; otherwise the warning says in words to
 pass what `board get` prints for the record to `board put` at the same path
 with `--strict --json`. Through a mount, the command names the record by
-its path in the caller's board. The task the put files ends with the same
-advice. The command reads the stored record and saves nothing while a fault
-remains.
+its path in the caller's board. The command reads the stored record and
+saves nothing while a fault remains.
 
 A plugin call beside a missing or different copy of a schema the plugin
 ships runs and warns (`board::plugin::schema_missing`,
@@ -201,7 +195,7 @@ ships runs and warns (`board::plugin::schema_missing`,
 ## Storing a file unchecked
 
 `board put <path> --as-is` stores stdin's bytes unchanged at the record
-file `<path>.json`. Board parses nothing, drops no field and files no task,
+file `<path>.json`. Board parses nothing and drops no field,
 and the put warns with `board::put::unchecked`, saying the file was stored
 unchecked. When the bytes are not JSON, the warning adds that `board check`
 reports the file degraded (`board::json::parse`) until a put replaces it or
@@ -213,13 +207,6 @@ credential scan, the lock, `--expect`, the size limit and the plugin gate
 apply as to any put, and a path under `.board/` is refused. `--as-is`
 conflicts with `--strict`, `--file`, `--batch` and `--new`. A strict put
 and a `refuse` entry for `board::put::unchecked` refuse it.
-
-## Tasks
-
-Each warned write that files a task files one `tasks/task/v3` at
-`/tasks/board-<area>-<reason>-<type>.md` in the same commit, when the board
-holds that schema; [tasks.md](writes/tasks.md) says what it lists and when
-it is left out.
 
 ## Making a check refuse
 

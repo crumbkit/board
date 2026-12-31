@@ -53,16 +53,14 @@ pub struct Write {
 }
 
 /// What a check found wrong with a written file: its code, what failed,
-/// the JSON pointers of the fields that failed and the first of them or
-/// `null`, and the path of the task the write filed or extended, or `null`
-/// when it filed none.
+/// and the JSON pointers of the fields that failed and the first of them
+/// or `null`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WriteWarning {
     pub code: String,
     pub fields: Vec<String>,
     pub message: String,
     pub pointer: Option<String>,
-    pub task: Option<String>,
 }
 
 /// A field a put dropped: the logical path of the record, the field's JSON
