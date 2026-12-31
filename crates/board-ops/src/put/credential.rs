@@ -239,7 +239,7 @@ impl Board {
     /// held in another order, counts.
     ///
     /// A board with no [`Credentials`] scans nothing: every write path that
-    /// opens a board must call [`Board::scan_with`] or [`Board::scan_like`]
+    /// opens a board must call [`Board::scan_with`]
     /// before it writes, or its writes commit unscanned. Nothing enforces
     /// that today; a board that refuses to write until it is given a scan,
     /// or told explicitly to write unscanned, would, but it needs every
@@ -390,13 +390,5 @@ impl Board {
     pub fn scan_with(&mut self, credentials: Credentials) {
         self.asker.credentials = Some(credentials.clone());
         self.credentials = Some(credentials);
-    }
-
-    /// Scans this board's writes as `other` scans its own, as a board a
-    /// plugin's host opens elsewhere does.
-    pub(crate) fn scan_like(&mut self, other: &Self) {
-        if let Some(credentials) = &other.credentials {
-            self.scan_with(credentials.clone());
-        }
     }
 }

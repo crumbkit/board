@@ -1,29 +1,23 @@
 # Beyond the called board
 
 This file holds detail for docs/plugins/built-in.md. It says what a built-in
-plugin's `Host` offers beyond the board it was called in. Each method runs
-the code path of the `board` command a process plugin would run, so the
-checks, refusals and codes are the same.
+plugin's `Host` offers beyond reading and writing the called board directly.
 
 - `call(target, input)` runs another capability as the plugin's own
   `board call` does: one call deeper, so `board::plugin::too_deep` stops
   the same nesting, under the `BOARD_PLUGIN` it would set, with only the
   capability's declared `env` among the variables, and the called board's
   root as `caller`. Board chooses, checks and validates it as any call,
-  and a refusal comes back as `board call` prints it. A process plugin it
-  starts leads its own process group, as one `board call` starts does, and
-  counts in the call's `started`.
-- `board(elsewhere)` is a `Host` on the board that `board --personal`
-  (`Elsewhere::Personal`) or `board -C <directory>`
-  (`Elsewhere::Directory`, read against the called board's root) opens,
-  with the same refusals, as the same plugin at the same depth.
-- `sync(push, deadline)` syncs the host's board as `board sync` does, or
-  `board sync --no-push` without `push`. A plugin syncs a notes clone on
-  the host `board(Elsewhere::Directory(clone))` gives, as `board -C <clone>
-  sync` does. It waits for the board lock no longer than `board sync`, and
-  its fetches and pushes share what is left of `deadline`. git still
-  running when it passes is stopped, and the sync is
-  `board::sync::timeout`.
-- `mount_update(path, deadline)` moves a mount as `board mount update`
-  does, waiting for the lock no longer than `deadline` or that command;
-  past it, the update is `board::put::locked`.
+  and a refusal comes back as `board call` prints it. `call_traced` runs
+  the same call while tracing commits it causes with the calling starlark
+  plugin's `Board-Plugin:` trailer. A process plugin it starts leads its
+  own process group, as one `board call` starts does, and counts in the
+  call's `started`.
+- `elsewhere(path, plugin)` reports when `path` lies in another board that
+  this board reaches through a mount and that enables `plugin`, returning
+  that board's root and the path there (`board.get(..., folder = True)`
+  uses it to populate `board`). A host with no board of its own gives none.
+- `foreign()` plans and reads foreign refs through the board this host acts
+  on, as `board foreign` does, backing `board.foreign` and the `foreign`
+  fields on `board.get` and `board.refs`. A host with no board of its own
+  gives none.

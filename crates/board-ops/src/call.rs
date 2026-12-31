@@ -1,7 +1,7 @@
 //! `call` (docs/plugins.md, Calling a capability).
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
 
@@ -9,7 +9,7 @@ use board_plugin::{CallError, CallReport, Chosen, PluginFailure, Target};
 use serde_json::Value;
 
 use crate::Board;
-use crate::host::{HostBoard, Hosted, Memo, PluginError, Settings, Variables};
+use crate::host::{Hosted, Memo, PluginError, Settings, Variables};
 use crate::plugins::{Plugins, refresh_hint};
 use crate::refresh::Refreshed;
 
@@ -151,7 +151,7 @@ impl Board {
         let root = self.repository().path();
         let (warnings, written) = (RefCell::default(), RefCell::default());
         let host = Hosted {
-            board: HostBoard::Called(self),
+            board: self,
             settings: Settings {
                 now: SystemTime::now(),
                 day_start: (environment.day_start.as_ref())
@@ -159,7 +159,6 @@ impl Board {
                 utc_offset: environment.utc_offset,
                 caller: environment.caller.as_ref().map(PathBuf::from),
                 environment: Variables(board_plugin::passed(chosen, environment)?),
-                cache_home: plugins.cache.map(Path::to_path_buf),
             },
             // As `board call` sets `BOARD_PLUGIN`: the plugin already named,
             // else this one. A put refuses a name that does not parse.
@@ -175,7 +174,6 @@ impl Board {
                 known: plugins.known,
                 ..*plugins
             },
-            root,
             warnings: &warnings,
             written: &written,
             memo,

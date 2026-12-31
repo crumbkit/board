@@ -170,15 +170,5 @@
         "openWorldHint": false
       }
     }
-  ],
-  "programs": {
-    "capabilities": {
-      "program": "board",
-      "args": ["commands", "list", "call", "--json", "--all", "--fields", "path,effects"]
-    },
-    "query": {
-      "program": "board",
-      "args": ["query", "--json", "--all", {"name": "sql", "kind": "pattern", "pattern": "SELECT\\s[^;]*"}]
-    }
-  }
+  ]
 }

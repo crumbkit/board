@@ -36,10 +36,13 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
     index cache. `Limit::rows(n)` takes 1 to 10,000 rows; `Limit::ALL` every
     row. There is no byte budget.
   - `refs(paths, absent)` answers each path as `board refs` does, with no
-    fields or limit, and `get_each(paths)` reads each as `board get`
-    does. Each resolves every path in one snapshot of the working tree and
-    returns one answer per path, in order, so one path's refusal does not
-    stop the others. Neither has a byte budget.
+    fields or limit, `get_each(paths)` reads each as `board get` does, and
+    `log(path)` reads a path's commit history as `board log` does. Each
+    resolves paths in one snapshot of the working tree (or HEAD for `log`)
+    and `refs`/`get_each` return one answer per path in order, so one path's
+    refusal does not stop the others. None has a byte budget.
+  - `capabilities()` lists each enabled plugin's capabilities as
+    `("<plugin>.<capability>", read_only)` from each manifest's annotations.
   - `put(lines)` writes the lines of one `board put --batch`, as JSON
     values, as that command does under `BOARD_PLUGIN`: the same checks,
     `expect`, refusals and report, one commit or nothing. It is checked as
@@ -48,9 +51,9 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
     link or mount.
     `put_traced` writes them as `put` does, ending the commit's message
     in the `Board-Plugin:` trailer of starlark code.
-  - `call`, `board`, `sync` and `mount_update` act as the plugin's own
-    `board call`, `board --personal`, `board -C`, `board sync` and `board
-    mount update` do
+  - `call` and `call_traced` act as the plugin's own `board call` does,
+    `elsewhere` reports when a path lies in a mounted board that enables
+    the calling plugin, and `foreign` plans and reads foreign refs
     ([built-in/elsewhere.md](built-in/elsewhere.md)).
   - `warn(refusal)` says a walk over many records passed over a path. Board
     prints each distinct warning on stderr after the call, whether it
@@ -60,8 +63,7 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
     `utc_offset`, the local clock's seconds east of UTC, which board-cli
     reads from `TZ` or the system with jiff. It also gives
     `environment`, the variables a program declared by the plugin sees, the
-    capability's `env` among them, and `cache_home`, `XDG_CACHE_HOME` when
-    it is absolute, else `~/.cache`. A built-in plugin reads no environment
+    capability's `env` among them. A built-in plugin reads no environment
     of its own.
   - `caller_remote()` reads the `origin` of the git repository holding
     `caller`, as `git remote get-url origin` there gives it, from git's
@@ -69,9 +71,8 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
     without a caller or a repository, `Url`, or `Unread` with why the
     repository gave none.
   - `run(process)` starts a program; `run_hiding`, which implementors
-    override, starts one without some variables; `places` names a
-    directory's mounts and `board_root` the board's own; and `cached` and
-    `cache` keep a small value by content hash
+    override, starts one without some variables; `run_each_hiding` runs up
+    to 8 at a time; and `board_root` gives the board's repository path
     ([built-in/running.md](built-in/running.md)).
 - `board_ops::agent` starts a clean-context model agent, the argv a person
   names in a variable, through `Host::run_hiding` in an empty directory. An

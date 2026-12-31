@@ -3,11 +3,9 @@
 
 use std::cell::RefCell;
 use std::ffi::OsString;
-use std::ops::Deref;
-use std::path::Path;
 use std::rc::Rc;
 
-use board_model::{Fields, LogicalPath, PluginName, Refusal};
+use board_model::{PluginName, Refusal};
 use board_plugin::{CallReport, Target};
 use serde_json::Value;
 
@@ -21,7 +19,7 @@ use super::Memo;
 
 /// The host a built-in plugin sees during one call.
 pub(crate) struct Hosted<'a> {
-    pub(crate) board: HostBoard<'a>,
+    pub(crate) board: &'a Board,
     pub(crate) settings: Settings,
     /// The plugin a put is checked as, or the `BOARD_PLUGIN` that names
     /// none.
@@ -30,35 +28,14 @@ pub(crate) struct Hosted<'a> {
     /// cache and known boards, and the environment
     /// `Environment::nested` gives it.
     pub(crate) plugins: Plugins<'a>,
-    /// Where a process plugin's `board` runs: the called board's root.
-    pub(crate) root: &'a Path,
-    /// What [`crate::Host::warn`] was told, one line each, without repeats. A host
-    /// [`crate::Host::board`] opens adds to the same list.
+    /// What [`crate::Host::warn`] was told, one line each, without repeats.
     pub(crate) warnings: &'a RefCell<Vec<String>>,
     /// The lines of `warnings` a put gave, each added without the check for
-    /// repeats, so a caller adds each of them again. A host
-    /// [`crate::Host::board`] opens adds to the same list.
+    /// repeats, so a caller adds each of them again.
     pub(crate) written: &'a RefCell<Vec<String>>,
-    /// The snapshots this call's reads share: with its caller when its capability
-    /// is read-only, and with the host that opened it on the same board.
+    /// The snapshots this call's reads share with its caller when its
+    /// capability is read-only.
     pub(crate) memo: Rc<Memo>,
-}
-
-/// The board a host acts on: the called one, or one it opened.
-pub(crate) enum HostBoard<'a> {
-    Called(&'a Board),
-    Opened(Box<Board>),
-}
-
-impl Deref for HostBoard<'_> {
-    type Target = Board;
-
-    fn deref(&self) -> &Board {
-        match self {
-            Self::Called(board) => board,
-            Self::Opened(board) => board,
-        }
-    }
 }
 
 impl Hosted<'_> {
@@ -145,18 +122,6 @@ impl Hosted<'_> {
     pub(super) fn plugin(&self) -> Result<PluginName, PutError> {
         (self.plugin.clone()).map_err(|text| PutError::BadPlugin { text })
     }
-}
-
-/// The logical path of each of `places`, or the refusal of the first whose
-/// path is too long to be one, so a caller never mistakes a dropped place
-/// for no place.
-pub(super) fn prefixes(places: &[board_tree::Place]) -> Result<Vec<LogicalPath>, Box<Refusal>> {
-    (places.iter())
-        .map(|place| {
-            (place.prefix())
-                .map_err(|error| Box::new(Refusal::new(error.code(), &error, &Fields::default())))
-        })
-        .collect()
 }
 
 pub(super) fn opened(error: &OpenError) -> Refusal {

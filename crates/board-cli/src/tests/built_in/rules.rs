@@ -4,11 +4,9 @@
 
 use super::*;
 
-/// A board that enables rules, whose plugin runs the built `board`.
+/// A board that enables rules.
 fn board() -> Fixture {
-    let mut board = Fixture::enabling(&["rules"]);
-    board.runs_board = true;
-    board
+    Fixture::enabling(&["rules"])
 }
 
 /// A `rules/rule/v2` record with `requirement` and `fields`.
@@ -325,6 +323,51 @@ fn a_mounted_boards_rule_matches_its_patterns_and_references_from_its_own_root()
     ] {
         assert_eq!(applying(&board, elsewhere), Vec::<String>::new());
     }
+}
+
+/// Protected paths such as `.board/*`, `/effects/*`, and a mounted board's
+/// `.board/*` or `effects/*` still match rules without failing plugin reach.
+#[test]
+fn protected_paths_match_rules_without_failing_plugin_reach() {
+    let board = board();
+    board
+        .write(
+            "rules/root_board.json",
+            &rule("Keep config.", &json!({"paths": [".board/*"]})),
+        )
+        .write(
+            "rules/sub_board.json",
+            &rule(
+                "Keep sub config.",
+                &json!({"paths": ["repos/sub/.board/*"]}),
+            ),
+        )
+        .write(
+            "rules/effects.json",
+            &rule("Watch effects.", &json!({"paths": ["effects/*"]})),
+        )
+        .write(
+            "rules/sub_effects.json",
+            &rule(
+                "Watch sub effects.",
+                &json!({"paths": ["repos/sub/effects/*"]}),
+            ),
+        );
+    let (repository, commit) = super::repository(&["rules"], &[]);
+    mount(&board, "repos/sub.json", &repository, commit);
+    assert_eq!(
+        applying(&board, "/.board/board.json"),
+        ["/rules/root_board"]
+    );
+    assert_eq!(
+        applying(&board, "/repos/sub/.board/board.json"),
+        ["/rules/sub_board"]
+    );
+    assert_eq!(applying(&board, "/effects/pending/a"), ["/rules/effects"]);
+    assert_eq!(
+        applying(&board, "/repos/sub/effects/a"),
+        ["/rules/sub_effects"]
+    );
 }
 
 /// The repository's own board holds a copy of each schema the plugin

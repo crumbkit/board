@@ -2,14 +2,14 @@
 //! runs it, as a built-in plugin's call sees one.
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
 
 use board_model::{PluginName, Refusal};
 use board_plugin::{CallError, Environment, VariableName};
 
-use crate::host::{HostBoard, Hosted, Settings, Variables};
+use crate::host::{Hosted, Settings, Variables};
 use crate::plugins::{CallFailed, Plugins};
 use crate::{Board, Host};
 
@@ -48,7 +48,7 @@ impl Board {
         let warnings = RefCell::default();
         let written = RefCell::default();
         let host = Hosted {
-            board: HostBoard::Called(self),
+            board: self,
             settings: Settings {
                 now: SystemTime::now(),
                 day_start: (environment.day_start.as_ref())
@@ -58,7 +58,6 @@ impl Board {
                 environment: Variables(
                     board_plugin::passed_as(&pass, name, environment).map_err(refused)?,
                 ),
-                cache_home: plugins.cache.map(Path::to_path_buf),
             },
             plugin: Ok(name.clone()),
             plugins: Plugins {
@@ -66,7 +65,6 @@ impl Board {
                 known: plugins.known,
                 ..*plugins
             },
-            root,
             warnings: &warnings,
             written: &written,
             memo: Rc::default(),

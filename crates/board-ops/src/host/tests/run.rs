@@ -1,12 +1,7 @@
 //! What `Host` gives every implementor: `run` is `run_hiding` hiding
-//! nothing, `run_hiding` drops only the variables it names, and a board's
-//! `places` names each mount of a directory or refuses one it cannot name.
+//! nothing, and `run_hiding` drops only the variables it names.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
-
-use board_model::ObjectId;
-use board_tree::{Matched, Place};
 
 use super::*;
 
@@ -43,20 +38,6 @@ impl Host for Recording {
         unreachable!("this host runs processes only")
     }
 
-    fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
-        unreachable!("this host runs processes only")
-    }
-
-    fn sync(&self, _: bool, _: std::time::Duration) -> Result<crate::Synced, crate::SyncError> {
-        unreachable!("this host syncs nothing")
-    }
-    fn mount_update(
-        &self,
-        _: &board_model::LogicalPath,
-        _: std::time::Duration,
-    ) -> Result<crate::MountUpdateReport, crate::MountError> {
-        unreachable!("this host updates no mount")
-    }
     fn settings(&self) -> &Settings {
         &self.settings
     }
@@ -83,7 +64,6 @@ fn settings(variables: &[(&str, &str)]) -> Settings {
                 .map(|(name, value)| ((*name).to_owned(), OsString::from(value)))
                 .collect(),
         ),
-        cache_home: None,
     }
 }
 
@@ -176,72 +156,6 @@ fn hiding() -> Fixture {
             }))
         }),
     )
-}
-
-/// `fixture` answering with the logical path of each place `places` gives
-/// for `directory`, or with its refusal's code.
-fn placing(directory: PathBuf) -> Fixture {
-    answering(
-        "fixture",
-        Box::new(move |host| {
-            let places = match host.places(&directory) {
-                Ok(places) => json!(places.iter().map(LogicalPath::as_str).collect::<Vec<_>>()),
-                Err(refusal) => json!(refusal.code.as_str()),
-            };
-            Ok(json!({"count": 0, "places": places}))
-        }),
-    )
-}
-
-/// A committed repository, and the commit.
-fn library() -> (Scenario, ObjectId) {
-    let library = Scenario::new();
-    let commit = library.commit(&[("notes/a.md", "a\n")]);
-    (library, commit)
-}
-
-#[test]
-fn a_boards_places_name_each_mount_of_a_directory_and_none_of_another() {
-    let (library, commit) = library();
-    let other = Scenario::new();
-    let scenario = super::board(&[("fixture", true)], &["fixture"], Holds::Same);
-    let mount = json!({
-        "$type": "board/mount/v1",
-        "repo": library.path(),
-        "follow": "main",
-        "commit": commit.to_string(),
-    });
-    scenario.write("vendor/lib.json", Item::File(&mount.to_string()));
-    for (directory, places) in [
-        (library.workdir().to_path_buf(), json!(["/vendor/lib"])),
-        (other.workdir().to_path_buf(), json!([])),
-    ] {
-        let mut board = open(&scenario);
-        board.build_in(built(vec![placing(directory)]));
-        let output = call_base(&board, &Plugins::default()).unwrap().output;
-        assert_eq!(output["places"], places);
-    }
-}
-
-#[test]
-fn a_place_too_long_to_be_a_logical_path_is_refused_and_its_shorter_twin_is_named() {
-    let long = |segments: usize| -> LogicalPath {
-        format!("/{}", vec!["a".repeat(200); segments].join("/"))
-            .parse()
-            .unwrap()
-    };
-    let place = |within: LogicalPath| Place {
-        mount: long(10),
-        pointer: String::new(),
-        within,
-        matched: Matched::Mount,
-        choice: board_tree::Choice::Standing,
-    };
-    let short = place("/notes".parse().unwrap());
-    let refused = prefixes(&[short.clone(), place(long(11))]).unwrap_err();
-    assert_eq!(refused.code.as_str(), "board::path::malformed");
-    let named = prefixes(&[short]).unwrap();
-    assert_eq!(named, [format!("{}/notes", long(10)).parse().unwrap()]);
 }
 
 /// The variables a plugin's environment holds show their names in debug

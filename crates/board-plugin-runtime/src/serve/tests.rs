@@ -4,7 +4,9 @@
 use serde_json::json;
 
 use super::*;
+use crate::Reach;
 
+mod inspect;
 mod loads;
 mod markdown;
 mod programs;
@@ -29,6 +31,46 @@ impl Serve for Memory {
                 "degraded": null, "body": {"summary": "a"}
             })),
             Ask::Get { .. } => Ok(Value::Null),
+            Ask::Locate { path, .. } if path == "/link/to-effect" => Ok(json!({
+                "display": "/effects/secret", "path": "effects/secret.json",
+                "repository": "/repo", "mounts": 0, "exists": true,
+            })),
+            Ask::Locate { path, .. } if path == "/broken/x" => Err(Refusal {
+                code: "board::mount::commit_missing".to_owned(),
+                message: "commit missing".to_owned(),
+                hint: Some("sync it".to_owned()),
+                ..Refusal::default()
+            }),
+            Ask::Locate { path, missing } => Ok(json!({
+                "display": path, "path": path.trim_start_matches('/'),
+                "repository": "/repo", "mounts": 0, "exists": !missing,
+            })),
+            Ask::Entries { text, .. } => Ok(json!([
+                {"path": "/.board/board", "file": ".board/board.json", "size": 10},
+                {"path": "/effects/a", "file": "effects/a.json", "size": 10},
+                {"path": "/orders/b", "file": "orders/b.json", "size": 10},
+                {"path": "/repos/sub/.board/board", "file": ".board/board.json", "size": 10},
+                {"path": "/repos/sub/effects/c", "file": "effects/c.json", "size": 10},
+                {"path": "/repos/sub/orders/d", "file": "orders/d.json", "size": 10},
+                {"path": "/projects/a/handoff.md", "file": "projects/a/handoff.md", "size": 12, "text": if text { json!("# Hi\n") } else { Value::Null }},
+                {"path": "/repos/sub/notes/ok.md", "file": "notes/ok.md", "size": 5},
+            ])),
+            Ask::Log { path } if path == "/link/to-effect" => Ok(json!({
+                "path": "/effects/secret", "entries": [{"blob": "aa"}], "complete": true,
+            })),
+            Ask::Log { path } if path == "/missing" => Err(Refusal {
+                code: "board::path::not_found".to_owned(),
+                message: "not found".to_owned(),
+                hint: None,
+                ..Refusal::default()
+            }),
+            Ask::Log { path } => Ok(json!({
+                "path": path, "entries": [{"blob": "0123"}], "complete": true,
+            })),
+            Ask::Capabilities => Ok(json!({
+                "lint.handoffs": {"read_only": true},
+                "projects.new": {"read_only": false},
+            })),
             Ask::Refs { path } => Ok(json!({"path": path, "refs": []})),
             Ask::Call { target, .. } if target == "tasks.missing" => Err(Refusal {
                 code: "board::call::unknown".to_owned(),

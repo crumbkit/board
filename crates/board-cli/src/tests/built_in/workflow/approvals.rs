@@ -24,8 +24,7 @@ fn policed() -> String {
 /// workflow, a change on /tasks/fix-the-sync.md, its plan and a decision
 /// that holds the owner's words.
 fn approving() -> Fixture {
-    let mut board = Fixture::enabling(&["tasks", "workflow", "plans"]);
-    board.runs_board = true;
+    let board = Fixture::enabling(&["tasks", "workflow", "plans"]);
     board
         .write("workflows/development.json", &policed())
         .write("tasks/fix-the-sync.md", &task("Fix the sync", ""))

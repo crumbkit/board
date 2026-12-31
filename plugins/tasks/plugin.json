@@ -2473,19 +2473,6 @@
     }
   ],
   "programs": {
-    "get": {
-      "program": "board",
-      "args": [
-        "get",
-        "--json",
-        "--fields",
-        "location",
-        {
-          "name": "path",
-          "kind": "path"
-        }
-      ]
-    },
     "sync": {
       "program": "board",
       "args": [

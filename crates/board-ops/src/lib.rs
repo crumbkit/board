@@ -54,7 +54,7 @@ pub use crate::enable::{EnableError, EnableReport, Kept};
 pub use crate::guard::{Asker, EffectError};
 pub use crate::history::{At, LogReport};
 pub use crate::host::{
-    BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Run, Settings, Variables, literal,
+    BuiltIn, Host, Limit, Origin, Plugin, PluginError, Run, Settings, Variables, literal,
 };
 pub use crate::id::board_id_at;
 pub use crate::index::{RefreshError, Refreshed};

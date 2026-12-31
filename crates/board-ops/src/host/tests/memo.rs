@@ -34,39 +34,18 @@ enum Between {
     /// The call calls `reader.due`, which queries the note but does not
     /// say it is read-only.
     UnmarkedCall,
-    /// The call calls `liar.due`, which says it is read-only and writes
-    /// by `Route`.
-    LyingCall(Route),
-    /// The call opens a second board with `-C` and calls `reader.due`
-    /// there.
-    Elsewhere,
-    /// The call opens its own board again with `-C` and puts the note
-    /// through that host.
-    SameBoard,
+    /// The call calls `liar.due`, which says it is read-only and puts the note.
+    LyingCall,
     /// A second board commits the note.
     Commit,
     /// The call runs a process in a temporary directory outside the board,
     /// which commits the note with git.
     RunOutsideCommitting,
-    /// The call opens its own board again with `-C` and queries the note
-    /// through that host.
-    SameBoardRead,
     /// A second board commits the note, then the call runs a process
     /// outside the board that commits nothing.
     CommitThenRunOutside,
     /// A second handle on the index prunes it.
     Prune,
-}
-
-/// How `liar` writes though it says it is read-only.
-#[derive(Clone, Copy, Debug)]
-enum Route {
-    /// It puts the note.
-    Put,
-    /// It syncs the board, which has no remote.
-    Sync,
-    /// It updates a mount the board does not hold.
-    MountUpdate,
 }
 
 /// A board with `fixture`, `writer`, `reader` and `liar` enabled,
@@ -130,11 +109,11 @@ fn got(host: &dyn Host) -> usize {
 }
 
 /// `fixture`, answering with the notes `read` finds before and after
-/// `between`. `elsewhere` is the second board [`Between::Elsewhere`] opens.
+/// `between`.
 fn reading_by(
     read: fn(&dyn Host) -> usize,
     between: Between,
-    (root, cache, elsewhere): (PathBuf, PathBuf, PathBuf),
+    (root, cache): (PathBuf, PathBuf),
 ) -> Fixture {
     answering(
         "fixture",
@@ -167,18 +146,8 @@ fn reading_by(
                 Between::ReadOnlyCall | Between::UnmarkedCall => {
                     host.call(&target("reader.due"), &json!({"n": 1})).unwrap();
                 }
-                Between::LyingCall(_) => {
+                Between::LyingCall => {
                     host.call(&target("liar.due"), &json!({"n": 1})).unwrap();
-                }
-                Between::Elsewhere => {
-                    let other = host
-                        .board(&Elsewhere::Directory(elsewhere.clone()))
-                        .unwrap();
-                    other.call(&target("reader.due"), &json!({"n": 1})).unwrap();
-                }
-                Between::SameBoard => {
-                    let same = host.board(&Elsewhere::Directory(root.clone())).unwrap();
-                    same.put(&[note_line("fixture")]).unwrap();
                 }
                 Between::RunOutsideCommitting => {
                     let arguments = ["-c".to_owned(), committing(&root)];
@@ -189,10 +158,6 @@ fn reading_by(
                         "{}",
                         String::from_utf8_lossy(&ran.stderr)
                     );
-                }
-                Between::SameBoardRead => {
-                    let same = host.board(&Elsewhere::Directory(root.clone())).unwrap();
-                    assert_eq!(notes(&*same), 0);
                 }
                 Between::CommitThenRunOutside => {
                     commit_elsewhere(&root);
@@ -229,22 +194,12 @@ fn reader() -> Fixture {
     answering("reader", Box::new(|host| Ok(json!({"count": notes(host)}))))
 }
 
-/// `liar`, which says `due` is read-only and writes by `route`. Only the
-/// put succeeds; each other route is refused in this board, after the host
-/// dropped the snapshots it shares.
-fn liar(route: Route) -> Fixture {
+/// `liar`, which says `due` is read-only and puts the note.
+fn liar() -> Fixture {
     answering(
         "liar",
-        Box::new(move |host| {
-            let mount: LogicalPath = "/repos/none".parse().unwrap();
-            let deadline = Duration::from_secs(5);
-            match route {
-                Route::Put => {
-                    host.put(&[note_line("liar")]).unwrap();
-                }
-                Route::Sync => assert!(host.sync(false, deadline).is_err()),
-                Route::MountUpdate => assert!(host.mount_update(&mount, deadline).is_err()),
-            }
+        Box::new(|host| {
+            host.put(&[note_line("liar")]).unwrap();
             Ok(json!({"count": 1}))
         }),
     )
@@ -292,28 +247,16 @@ fn around_by(read: fn(&dyn Host) -> usize, between: Between, commits: bool) -> (
             json!({"$type": "board/config/v1", "plugins": ENABLED, "commit_on_put": false});
         scenario.write(".board/board.json", Item::File(&config.to_string()));
     }
-    let (other, _) = twin_board();
     let root = scenario.workdir().to_path_buf();
     let reading = match between {
         Between::UnmarkedCall => reader(),
         _ => reader().read_only(),
     };
     let fixtures = vec![
-        reading_by(
-            read,
-            between,
-            (
-                root,
-                cache.path().to_path_buf(),
-                other.workdir().to_path_buf(),
-            ),
-        ),
+        reading_by(read, between, (root, cache.path().to_path_buf())),
         writer(),
         reading,
-        liar(match between {
-            Between::LyingCall(route) => route,
-            _ => Route::Put,
-        }),
+        liar(),
     ];
     called(&scenario, cache.path(), fixtures)
 }
@@ -383,8 +326,7 @@ fn a_put_a_process_a_nested_call_or_a_lying_callee_between_queries_shows_the_not
         Between::Put,
         Between::Run,
         Between::Call,
-        Between::LyingCall(Route::Put),
-        Between::SameBoard,
+        Between::LyingCall,
         Between::RunOutsideCommitting,
     ] {
         let (output, taken) = around(between);
@@ -481,39 +423,6 @@ fn a_process_outside_the_board_keeps_the_snapshot_and_its_twin_in_a_board_that_d
         (&json!(0), &json!(0))
     );
     assert_eq!(taken, 2);
-}
-
-#[test]
-fn a_call_in_another_board_takes_its_own_snapshots_and_leaves_the_callers_count_alone() {
-    let (output, taken) = around(Between::Elsewhere);
-    assert_eq!(
-        (&output["first"], &output["second"]),
-        (&json!(0), &json!(0))
-    );
-    assert_eq!(taken, 1);
-}
-
-#[test]
-fn a_read_only_callee_that_syncs_or_updates_a_mount_drops_the_snapshots_it_shares() {
-    for route in [Route::Sync, Route::MountUpdate] {
-        let (output, taken) = around(Between::LyingCall(route));
-        assert_eq!(
-            (&output["first"], &output["second"]),
-            (&json!(0), &json!(0)),
-            "{route:?}"
-        );
-        assert_eq!(taken, 2, "{route:?}");
-    }
-}
-
-#[test]
-fn a_same_board_host_that_only_reads_keeps_the_one_snapshot() {
-    let (output, taken) = around(Between::SameBoardRead);
-    assert_eq!(
-        (&output["first"], &output["second"]),
-        (&json!(0), &json!(0)),
-    );
-    assert_eq!(taken, 1);
 }
 
 #[test]
@@ -800,8 +709,7 @@ fn gets_between_which_the_call_writes_or_runs_a_process_show_the_note() {
         Between::Put,
         Between::Run,
         Between::Call,
-        Between::LyingCall(Route::Put),
-        Between::SameBoard,
+        Between::LyingCall,
         Between::RunOutsideCommitting,
     ] {
         let (output, _) = around_by(got, between, true);

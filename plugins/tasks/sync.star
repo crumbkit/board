@@ -85,7 +85,12 @@ def sync(input):
         # A mount never moves back from a commit that this computer lacks,
         # which another one wrote, so it moves once the clone holds that one.
         if at in behind:
-            code = code or ran(programs.get, path = at + "/notes-repo")
+            if code == None:
+                found_repo, err = board.locate(at + "/notes-repo")
+                if err != None:
+                    code = err["code"]
+                elif found_repo == None:
+                    code = "board::path::not_found"
             pinned = ran(programs.pin, mount = at) if code == None else None
         else:
             # Commits that only the clone holds still reach this board when

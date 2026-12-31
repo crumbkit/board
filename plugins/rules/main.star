@@ -13,14 +13,6 @@ DANGLING = "board::ref::"
 # How to close the obligation at a path.
 CLOSE = "Once the work this obligation names is committed, delete it with `board rm %s -m '<message naming the work>'`; merging the work does not clear it."
 
-def _report(program, path):
-    """The JSON document that `program`, a command of the running Board,
-    prints for `path`."""
-    out, err = board.run(program, path = path)
-    if err != None:
-        refuse("rules::path::not_resolved", "Board cannot find the file %s names: %s" % (path, err["message"]), err["hint"], fields = {"path": path})
-    return json.decode(out["stdout"] or "{}")
-
 def _last(path):
     return path.rpartition("/")[2]
 
@@ -35,21 +27,45 @@ def _spelled(at, written):
         return [path, path + ".json"]
     return [path]
 
+def _protected(path):
+    """Whether `path` is out of a plugin's reach: a `.board`, `.` or `..`
+    segment, `/effects` or `/orders`, or `<mount>/effects` or
+    `<mount>/orders` for any mount."""
+    segments = [segment.lower() for segment in path.split("/") if segment]
+    for segment in segments:
+        if segment in (".", "..", ".board"):
+            return True
+    if segments and segments[0] in ("effects", "orders"):
+        return True
+    if "effects" not in segments and "orders" not in segments:
+        return False
+    for row in board.records(type = "board/mount/v1"):
+        if row["body"] != None:
+            continue
+        root = [segment.lower() for segment in row["path"].split("/") if segment]
+        if root and len(segments) > len(root) and segments[:len(root)] == root and segments[len(root)] in ("effects", "orders"):
+            return True
+    return False
+
 def _names(asked):
     """The paths, in each spelling, of the file that `asked` names through
-    any link or mount, or that a file written there would have. `get` reads
-    no index, so it costs far less than `refs`, which answers for what `get`
-    does not read: a path with nothing there yet, a folder and a file over
-    Board's size limit."""
+    any link or mount, or that a file written there would have. `locate`
+    reads no index when the file exists, and with `missing = True` answers
+    for what `get` does not read: a path with nothing there yet, a folder
+    and a file over Board's size limit."""
+    if _protected(asked):
+        return _spelled({"display": asked, "path": asked}, False)
     for path in [asked] + ([asked.removesuffix(".json")] if asked.endswith(".json") else []):
-        for found in _report(programs.get, path).get("data", []):
-            return _spelled(found["location"], True)
-    report = _report(programs.refs, asked)
-    for found in report.get("data", []):
-        return _spelled(found["missing"] or found["location"], found["missing"] == None)
-    for failure in report.get("failures", []):
-        if failure["code"] != "board::path::not_found":
-            refuse("rules::path::not_resolved", failure["message"], "run `board refs --missing %s` for how to repair it" % (board.quote(asked) or "<path>"), fields = {"path": asked, "code": failure["code"]})
+        if _protected(path):
+            continue
+        found, _ = board.locate(path)
+        if found != None:
+            return _spelled(found, True)
+    found, err = board.locate(asked, missing = True)
+    if found != None:
+        return _spelled(found, found["exists"])
+    if err != None:
+        refuse("rules::path::not_resolved", err["message"], "run `board refs --missing %s` for how to repair it" % (board.quote(asked) or "<path>"), fields = {"path": asked, "code": err["code"]})
     return _spelled({"display": asked, "path": asked}, False)
 
 def _root(row):

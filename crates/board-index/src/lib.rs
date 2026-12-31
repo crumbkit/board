@@ -17,7 +17,6 @@ mod sets;
 mod slots;
 mod state;
 mod store;
-mod values;
 mod worktree;
 
 pub use crate::decisions::KeptRow;
@@ -35,7 +34,6 @@ pub use crate::state::{
 pub use crate::store::{
     BlobFact, Decided, RefFact, Resolved, ValidationFact, View, Writer, source_name,
 };
-pub use crate::values::{cache, cached};
 pub use crate::worktree::{StoredFacts, Worktree};
 pub use crumbkit_durable::Mode;
 
