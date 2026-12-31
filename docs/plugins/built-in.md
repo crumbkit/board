@@ -36,10 +36,13 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
     index cache. `Limit::rows(n)` takes 1 to 10,000 rows; `Limit::ALL` every
     row. There is no byte budget.
   - `refs(paths, absent)` answers each path as `board refs` does, with no
-    fields or limit, and `get_each(paths)` reads each as `board get`
-    does. Each resolves every path in one snapshot of the working tree and
-    returns one answer per path, in order, so one path's refusal does not
-    stop the others. Neither has a byte budget.
+    fields or limit, `get_each(paths)` reads each as `board get` does, and
+    `log(path)` reads a path's commit history as `board log` does. Each
+    resolves paths in one snapshot of the working tree (or HEAD for `log`)
+    and `refs`/`get_each` return one answer per path in order, so one path's
+    refusal does not stop the others. None has a byte budget.
+  - `capabilities()` lists each enabled plugin's capabilities as
+    `("<plugin>.<capability>", read_only)` from each manifest's annotations.
   - `put(lines)` writes the lines of one `board put --batch`, as JSON
     values, as that command does under `BOARD_PLUGIN`: the same checks,
     `expect`, refusals and report, one commit or nothing. It is checked as
