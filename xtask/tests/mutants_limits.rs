@@ -345,11 +345,10 @@ fn a_failure_followed_by_collateral_kills_stays_caught() {
     assert_eq!(read(dir.path(), "timeout.txt"), "");
 }
 
-/// Runs `bin/mutants-memory summary` on the samples `samples` and returns
-/// its lines with each line's time left out. It fails the test when the
-/// script runs for 30 s, because a script without the mode waits for a
-/// systemd scope.
-fn summary(samples: &str) -> Vec<String> {
+/// Runs `bin/mutants-memory summary` on the samples `samples`. It fails the
+/// test when the script runs for 30 s, because a script without the mode
+/// waits for a systemd scope.
+fn run_summary(samples: &str) -> Output {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("samples.log"), samples).unwrap();
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bin/mutants-memory");
@@ -357,6 +356,7 @@ fn summary(samples: &str) -> Vec<String> {
         .args(["summary", "samples.log"])
         .current_dir(dir.path())
         .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     let started = std::time::Instant::now();
@@ -367,7 +367,13 @@ fn summary(samples: &str) -> Vec<String> {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let output = child.wait_with_output().unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// The lines `bin/mutants-memory summary` prints for `samples`, with each
+/// line's time left out.
+fn summary(samples: &str) -> Vec<String> {
+    let output = run_summary(samples);
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout)
         .unwrap()
@@ -398,4 +404,20 @@ fn an_out_of_memory_kill_seen_as_the_next_log_opens_is_charged_to_the_mutant_tha
             "lowest_avail_mib=6000",
         ]
     );
+}
+
+#[test]
+fn a_line_that_is_not_a_sample_fails_the_summary_and_is_printed() {
+    let good = "2026-12-31T14:00:04Z mutant=b.log mem_mib=2000 build=1 oom_kill=1 avail_mib=12000 apport=0\n";
+    for stray in [
+        "bin/mutants-memory: line 99: /sys/fs/cgroup/system.slice/x.scope/cgroup.procs: No such file or directory",
+        "2026-12-31T14:00:05Z mutant=b.log mem_mib=3200 build=1 oom_kill= avail_mib=11000 apport=0",
+    ] {
+        let output = run_summary(&format!("{good}{stray}\n{good}"));
+        assert!(!output.status.success(), "{stray}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(stray),
+            "{stray}: {output:?}"
+        );
+    }
 }
