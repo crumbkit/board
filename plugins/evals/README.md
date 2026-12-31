@@ -111,16 +111,10 @@ the pin. The put commits in the repository and moves the pin.
 
 ## Enabling
 
-Board has the plugin built in, so nothing is installed. Install the `runs`
-plugin first, as its README says, then:
+Both `runs` and `evals` are built into Board, so nothing is installed:
 
     board plugin enable runs
     board plugin enable evals
-
-An older install at `${XDG_DATA_HOME:-$HOME/.local/share}/board/plugins/evals`
-makes `call` and `plugin enable` fail with `board::plugin::duplicate`.
-Remove it; it is usually a symlink to a checkout, so remove the link, not the
-checkout.
 
 `board plugin enable evals` writes the eval schema to `.board/types/evals/`
 and names the plugin in `.board/board.json`. The type stays at v1 and changes

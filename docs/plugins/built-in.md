@@ -22,7 +22,7 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
     type without a compiling schema is `board::plugin::bad_manifest`.
   - `call(host, capability, input)` returns the output, or a `PluginError`
     with `code`, `message`, `fields` and `hint`, as `board/error/v1` holds
-    them. The hint becomes the refusal's `hint`, as a process plugin's does.
+    them. The hint becomes the refusal's `hint`.
   - `starlark()` gives the plugin's shipped starlark code as a `Shipped`:
     its source, the summary `board plugin copy` writes, the function for
     each capability, the plugin's own types and the attribute of each
@@ -59,8 +59,8 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
     `caller`, from `BOARD_DAY_START` and `BOARD_CALLER_DIR`, and
     `utc_offset`, the local clock's seconds east of UTC, which board-cli
     reads from `TZ` or the system with jiff. It also gives
-    `environment`, the variables a process plugin offering the capability
-    would see, its `env` among them, and `cache_home`, `XDG_CACHE_HOME` when
+    `environment`, the variables a program declared by the plugin sees, the
+    capability's `env` among them, and `cache_home`, `XDG_CACHE_HOME` when
     it is absolute, else `~/.cache`. A built-in plugin reads no environment
     of its own.
   - `caller_remote()` reads the `origin` of the git repository holding
@@ -82,20 +82,17 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
 
 ## Registration
 
-`Board::build_in` takes a static list of plugins. A built-in plugin is
-offered before installed ones and is listed, found and enabled as an
-installed one is; a board enables it by name. An installed plugin with
-the same name is `board::plugin::duplicate` for `call` and `plugin enable`;
-`plugin list` names its directory and `plugin find` leaves the plugin out.
+`Board::build_in` takes a static list of plugins. Built-in plugins are the
+only plugins `plugin list` and `plugin find` expose; a board enables them by
+name.
 
 ## Calling
 
 `board call` chooses a plugin, checks the board's copies of its schemas,
-and validates input and output the same way for both kinds, with the same
-codes. A built-in plugin runs in Board's process, so it has no time or size
-limit and never gives `not_started`, `failed`, `timeout` or `too_large`.
-Its capability's `timeout` is not enforced; each process it runs has its
-own deadline. It must not panic: a panic ends Board's run instead of
-refusing the call. Its refusal carries an empty `stderr`. The `plugin.call`
-phase of a run's trace includes the queries it makes and the processes it
-runs, and `started` counts none of those processes.
+and validates input and output. A built-in plugin runs in Board's process as
+Starlark code (see [starlark.md](starlark.md) for its evaluation limits and
+the `run_deadline` and `program_timeout` codes for declared programs). It
+must not panic: a panic ends Board's run instead of refusing the call. Its
+refusal carries an empty `stderr`. The `plugin.call` phase of a run's trace
+includes the queries it makes and the processes it runs, and `started` counts
+none of those processes.

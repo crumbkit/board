@@ -18,9 +18,15 @@ use serde_json::{Value, json};
 /// text and stdin.
 const PLANTED: &str = "s3cr3t-PLANTED";
 
-/// A board enabling the process plugin `chores`, whose `due` and `wait`
-/// capabilities take a string flag `before`, and a data directory that
-/// holds the plugin, a scratch home and a scratch state directory.
+/// A Markdown file and its git blob id, used as a `review.run` subject so
+/// the signal tests need no checkout.
+const SUBJECT_TEXT: &str = "# Note\n";
+const SUBJECT_BLOB: &str = "0e30879d1d1526c8586a1648a941c0588a3668a2";
+const APPROVE: &str = r#"{"verdict": "approve", "findings": []}"#;
+
+/// A board enabling built-in Starlark plugins (`runs` and `evals`, or
+/// `review` for the signal tests), and a data directory holding a scratch
+/// home and a scratch state directory.
 struct Fixture {
     board: Scenario,
     data: Scenario,
@@ -28,47 +34,47 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::enabling(&["runs", "evals"])
+    }
+
+    fn enabling(plugins: &[&str]) -> Self {
         let board = Scenario::new();
         board.write(
             ".board/board.json",
-            Item::File(&json!({"$type": "board/config/v1", "plugins": ["chores"]}).to_string()),
+            Item::File(&json!({"$type": "board/config/v1", "commit_on_put": false}).to_string()),
         );
         let data = Scenario::new();
-        let capability = |name: &str| {
-            json!({
-                "name": name,
-                "description": "",
-                "inputSchema": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {"before": {"type": "string"}}
-                },
-                "outputSchema": {"type": "object"}
-            })
-        };
-        let manifest = json!({
-            "$type": "board/plugin-manifest/v1",
-            "name": "chores",
-            "version": "1.0.0",
-            "description": "",
-            "run": ["sh", "./run"],
-            "capabilities": [capability("due"), capability("wait")]
+        data.write("home/.keep", Item::File(""));
+        let fixture = Self { board, data };
+        for plugin in plugins {
+            let output = fixture.run(
+                &["plugin", "enable", plugin],
+                &[("BOARD_USAGE_LOG", Path::new("off"))],
+                "",
+            );
+            assert!(
+                output.status.success(),
+                "enable {plugin}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        fixture
+    }
+
+    /// A board enabling `review` with a subject brief at `/reviews/r/brief`,
+    /// so `review.run` runs `BOARD_REVIEW_AGENT` without a checkout.
+    fn with_review() -> Self {
+        let fixture = Self::enabling(&["review"]);
+        let brief = json!({
+            "$type": "review/brief/v1",
+            "focus": "Check the note.",
+            "subject": {"record": "/notes/doc.md", "blob": SUBJECT_BLOB},
         });
-        // `wait` writes its pid and sleeps until it is stopped.
-        let script = r#"#!/bin/sh
-request=$(cat)
-case $request in
-  *'"capability": "wait"'*) sh -c 'echo $$ > program.pid; exec sleep 60' ;;
-esac
-printf '%s' '{"$type": "board/call-result/v1", "output": {}}'
-"#;
-        data.write(
-            "board/plugins/chores/plugin.json",
-            Item::File(&manifest.to_string()),
-        )
-        .write("board/plugins/chores/run", Item::File(script))
-        .write("home/.keep", Item::File(""));
-        Self { board, data }
+        fixture
+            .board
+            .write("notes/doc.md", Item::File(SUBJECT_TEXT))
+            .write("reviews/r/brief.json", Item::File(&brief.to_string()));
+        fixture
     }
 
     fn state(&self) -> PathBuf {
@@ -157,11 +163,11 @@ fn a_run_writes_one_line_with_its_command_ms_caller_and_exit() {
 #[test]
 fn board_call_records_the_capability_below_call() {
     let fixture = Fixture::new();
-    let output = fixture.run(&["call", "chores.due", "--before", "x"], &[], "");
+    let output = fixture.run(&["call", "evals.about", "--subject", "x"], &[], "");
     assert!(output.status.success(), "{output:?}");
     let line = only(&fixture, &output);
-    assert_eq!(line["command"], "call chores.due");
-    assert_eq!(line["flags"], json!(["--before"]));
+    assert_eq!(line["command"], "call evals.about");
+    assert_eq!(line["flags"], json!(["--subject"]));
     assert_eq!(line.get("alias"), None, "{line}");
     assert_eq!(line["exit"], 0);
 }
@@ -169,10 +175,10 @@ fn board_call_records_the_capability_below_call() {
 #[test]
 fn the_short_form_records_the_same_command_marked_alias() {
     let fixture = Fixture::new();
-    let output = fixture.run(&["chores", "due", "--before", "x"], &[], "");
+    let output = fixture.run(&["evals", "about", "--subject", "x"], &[], "");
     assert!(output.status.success(), "{output:?}");
     let line = only(&fixture, &output);
-    assert_eq!(line["command"], "call chores.due");
+    assert_eq!(line["command"], "call evals.about");
     assert_eq!(line["alias"], true);
     assert_eq!(line["exit"], 0);
 }
@@ -284,37 +290,16 @@ fn part<T>(runs: Vec<T>, index: usize) -> Vec<T> {
         .collect()
 }
 
-/// The planted run that lasts until Board's 30-second limit on a plugin
-/// call ends it, because the fixture's `wait` capability sleeps until it is
-/// stopped. It runs in a test of its own, so that no part waits for it.
-const WAITS_FOR_THE_CALL_LIMIT: [&str; 3] = ["call", "chores.wait", "--before=PLANTED"];
-
-/// `runs` divided into the runs that are `WAITS_FOR_THE_CALL_LIMIT` and the
-/// rest, each in the order of `runs`.
-fn waiting(runs: Vec<Vec<String>>) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
-    (runs.into_iter()).partition(|run| run == &WAITS_FOR_THE_CALL_LIMIT)
-}
-
 #[test]
-fn the_waiting_run_and_the_parts_of_the_planted_places_together_hold_each_place_once() {
-    let waits: Vec<String> = WAITS_FOR_THE_CALL_LIMIT.map(str::to_owned).to_vec();
+fn the_parts_of_the_planted_places_together_hold_each_place_once() {
     for length in 0..=3 * PARTS + 1 {
-        for at in 0..=length {
-            let mut whole: Vec<Vec<String>> = (0..length).map(|n| vec![n.to_string()]).collect();
-            whole.insert(at, waits.clone());
-            let (waiting, rest) = waiting(whole.clone());
-            assert_eq!(
-                waiting,
-                [WAITS_FOR_THE_CALL_LIMIT],
-                "{length} runs, waiting at {at}"
-            );
-            let mut together: Vec<Vec<String>> = (waiting.into_iter())
-                .chain((0..PARTS).flat_map(|index| part(rest.clone(), index)))
-                .collect();
-            together.sort_unstable();
-            whole.sort_unstable();
-            assert_eq!(together, whole, "{length} runs, waiting at {at}");
-        }
+        let mut whole: Vec<Vec<String>> = (0..length).map(|n| vec![n.to_string()]).collect();
+        let mut together: Vec<Vec<String>> = (0..PARTS)
+            .flat_map(|index| part(whole.clone(), index))
+            .collect();
+        together.sort_unstable();
+        whole.sort_unstable();
+        assert_eq!(together, whole, "{length} runs");
     }
 }
 
@@ -340,22 +325,14 @@ fn no_line_holds_a_planted_value(fixture: &Fixture, runs: &[(Vec<String>, &str)]
     assert!(!text.contains(scratch), "{text}");
 }
 
-/// Checks part `index` of the runs of `each_place_planted` other than
-/// `WAITS_FOR_THE_CALL_LIMIT`, in a fixture of its own.
+/// Checks part `index` of the runs of `each_place_planted`, in a fixture of
+/// its own.
 fn no_line_holds_a_value_planted_in_part(index: usize) {
     let fixture = Fixture::new();
-    let (_, rest) = waiting(each_place_planted(&fixture));
-    let runs: Vec<(Vec<String>, &str)> =
-        part(rest, index).into_iter().map(|run| (run, "")).collect();
-    no_line_holds_a_planted_value(&fixture, &runs);
-}
-
-#[test]
-fn no_line_holds_a_value_planted_in_a_call_that_waits_for_the_plugin_call_limit() {
-    let fixture = Fixture::new();
-    let (waits, _) = waiting(each_place_planted(&fixture));
-    assert_eq!(waits, [WAITS_FOR_THE_CALL_LIMIT], "the planted places");
-    let runs: Vec<(Vec<String>, &str)> = waits.into_iter().map(|run| (run, "")).collect();
+    let runs: Vec<(Vec<String>, &str)> = part(each_place_planted(&fixture), index)
+        .into_iter()
+        .map(|run| (run, ""))
+        .collect();
     no_line_holds_a_planted_value(&fixture, &runs);
 }
 
@@ -396,8 +373,8 @@ fn no_line_holds_a_value_the_caller_typed() {
         (&["ls", &format!("/{PLANTED}")], ""),
         (&["-C", elsewhere, "ls", "/"], ""),
         (&["search", PLANTED], ""),
-        (&["call", "chores.due", "--before", PLANTED], ""),
-        (&["chores", "due", "--before", PLANTED], ""),
+        (&["call", "evals.about", "--subject", PLANTED], ""),
+        (&["evals", "about", "--subject", PLANTED], ""),
         (&["put", &path, "--json"], &record),
         (&["get", &path], ""),
     ];
@@ -413,7 +390,7 @@ fn no_line_holds_a_value_the_caller_typed() {
     let flagged = each_place_planted(&fixture);
     for covered in [
         &["self", "usage", "--since=PLANTED"][..],
-        &["call", "chores.due", "--before=PLANTED"],
+        &["call", "evals.about", "--subject=PLANTED"],
         &["get", "PLANTED"],
         &["mount", "PLANTED-subcommand"],
         &["ls", "--PLANTED-flag=PLANTED"],
@@ -426,8 +403,8 @@ fn no_line_holds_a_value_the_caller_typed() {
     no_line_holds_a_planted_value(&fixture, &runs);
 }
 
-/// The pid that `chores.wait` wrote, once the whole line is there. It fails
-/// if `board` exits first.
+/// The pid that the `review.run` agent wrote, once the whole line is there.
+/// It fails if `board` exits first.
 fn written_pid(path: &Path, board: &mut Child) -> String {
     loop {
         let exited = board.try_wait().unwrap();
@@ -445,19 +422,30 @@ fn written_pid(path: &Path, board: &mut Child) -> String {
     }
 }
 
+/// A `BOARD_REVIEW_AGENT` argv whose child writes its pid to `pid_file`,
+/// sleeps until stopped, and then approves the brief.
+fn waiting_agent(pid_file: &Path) -> String {
+    let script = format!(
+        "cat > /dev/null\nsh -c 'echo $$ > \"{}\"; exec sleep 60'\nprintf '%s' '{APPROVE}'\n",
+        pid_file.display()
+    );
+    json!(["sh", "-c", script]).to_string()
+}
+
 #[test]
 fn a_run_ended_by_sigterm_writes_an_interrupted_line() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_review();
+    let pid = fixture.data.workdir().join("program.pid");
+    let agent = waiting_agent(&pid);
     let mut child = fixture
-        .command(&["call", "chores.wait"], &[])
+        .command(
+            &["call", "review.run", "--brief", "/reviews/r/brief"],
+            &[("BOARD_REVIEW_AGENT", Path::new(&agent))],
+        )
         .process_group(0)
         .spawn()
         .unwrap();
     drop(child.stdin.take());
-    let pid = fixture
-        .data
-        .workdir()
-        .join("board/plugins/chores/program.pid");
     written_pid(&pid, &mut child);
     let killed = Command::new("kill")
         .args(["-s", "TERM", &child.id().to_string()])
@@ -467,7 +455,7 @@ fn a_run_ended_by_sigterm_writes_an_interrupted_line() {
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.signal(), Some(15), "{output:?}");
     let line = only(&fixture, &output);
-    assert_eq!(line["command"], "call chores.wait");
+    assert_eq!(line["command"], "call review.run");
     assert_eq!(line["interrupted"], true, "{line}");
 }
 
@@ -491,17 +479,13 @@ fn under_nohup(command: &Command) -> Command {
     nohup
 }
 
-/// Sends SIGHUP to `board call chores.wait` once the plugin runs. When
-/// board is still running 300 ms later, it stops the plugin so the call
-/// finishes. It returns board's output.
-fn hang_up_during_a_call(fixture: &Fixture, mut command: Command) -> Output {
+/// Sends SIGHUP to `board call review.run` once its agent runs. When board
+/// is still running 300 ms later, it stops the sleeping child so the agent
+/// finishes and approves. It returns board's output.
+fn hang_up_during_a_call(pid: &Path, mut command: Command) -> Output {
     let mut child = command.process_group(0).spawn().unwrap();
     drop(child.stdin.take());
-    let pid = fixture
-        .data
-        .workdir()
-        .join("board/plugins/chores/program.pid");
-    let program = written_pid(&pid, &mut child);
+    let program = written_pid(pid, &mut child);
     let hung_up = Command::new("kill")
         .args(["-s", "HUP", &child.id().to_string()])
         .status()
@@ -521,18 +505,28 @@ fn hang_up_during_a_call(fixture: &Fixture, mut command: Command) -> Output {
 #[test]
 fn a_run_started_under_nohup_survives_sighup_and_writes_its_line() {
     // The twin: without nohup, SIGHUP ends board and its line says so.
-    let plain = Fixture::new();
-    let command = plain.command(&["call", "chores.wait"], &[]);
-    let output = hang_up_during_a_call(&plain, command);
+    let plain = Fixture::with_review();
+    let plain_pid = plain.data.workdir().join("program.pid");
+    let plain_agent = waiting_agent(&plain_pid);
+    let command = plain.command(
+        &["call", "review.run", "--brief", "/reviews/r/brief"],
+        &[("BOARD_REVIEW_AGENT", Path::new(&plain_agent))],
+    );
+    let output = hang_up_during_a_call(&plain_pid, command);
     assert_eq!(output.status.signal(), Some(1), "{output:?}");
     assert_eq!(only(&plain, &output)["interrupted"], true);
 
-    let fixture = Fixture::new();
-    let command = under_nohup(&fixture.command(&["call", "chores.wait"], &[]));
-    let output = hang_up_during_a_call(&fixture, command);
+    let fixture = Fixture::with_review();
+    let pid = fixture.data.workdir().join("program.pid");
+    let agent = waiting_agent(&pid);
+    let command = under_nohup(&fixture.command(
+        &["call", "review.run", "--brief", "/reviews/r/brief"],
+        &[("BOARD_REVIEW_AGENT", Path::new(&agent))],
+    ));
+    let output = hang_up_during_a_call(&pid, command);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let line = only(&fixture, &output);
-    assert_eq!(line["command"], "call chores.wait");
+    assert_eq!(line["command"], "call review.run");
     assert_eq!(line["exit"], 0, "{line}");
     assert_eq!(line.get("interrupted"), None, "{line}");
 }
