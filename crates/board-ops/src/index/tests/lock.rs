@@ -2,6 +2,7 @@
 //! (docs/architecture/index.md, A busy index): a board that git tracks
 //! many files of waits long, because indexing it again in memory costs more.
 
+use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -38,38 +39,57 @@ fn tracked() -> (Scenario, tempfile::TempDir) {
     (scenario, cache)
 }
 
+/// How long the other connection holds the lock.
+#[derive(Clone, Copy)]
+enum Hold {
+    /// For a fixed time, so the snapshot can get the lock after it.
+    For(Duration),
+    /// Until the snapshot has returned, so however long the machine pauses
+    /// the snapshot, the lock is still held when it tries again.
+    UntilItReturns,
+}
+
 /// Holds the write lock of `board`'s index in `cache` from another
-/// connection for `hold`, on a thread that then commits. Returns once the
-/// lock is held.
-fn hold_lock(board: &Board, cache: &std::path::Path, hold: Duration) -> JoinHandle<()> {
+/// connection as `hold` says, on a thread that then commits. Returns once
+/// the lock is held, with the sender that tells the thread the snapshot has
+/// returned; dropping it tells the thread the same.
+fn hold_lock(board: &Board, cache: &std::path::Path, hold: Hold) -> (Sender<()>, JoinHandle<()>) {
     let writer = Index::open(Some(cache), board.repository().path())
         .unwrap()
         .write()
         .unwrap();
-    std::thread::spawn(move || {
-        std::thread::sleep(hold);
+    let (returned, on_return) = mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        match hold {
+            Hold::For(hold) => std::thread::sleep(hold),
+            // An error means the sender was dropped: the snapshot panicked.
+            Hold::UntilItReturns => on_return.recv().unwrap_or(()),
+        }
         writer.decide(Vec::new()).unwrap();
-    })
+    });
+    (returned, holder)
 }
 
 /// A snapshot of `scenario`'s board after one task changed, while another
-/// connection holds the lock for `hold`, waiting as `wait` says. Returns the
-/// snapshot's report and how long it took.
+/// connection holds the lock as `hold` says, waiting as `wait` says.
+/// Returns the snapshot's report and how long it took.
 fn locked(
     scenario: &Scenario,
     cache: &std::path::Path,
-    hold: Duration,
+    hold: Hold,
     wait: LockWait,
 ) -> (crate::CheckReport, Duration) {
     scenario.write("tasks/new.json", Item::Fresh(&task("")));
     let mut board = open(scenario);
     board.lock_wait = wait;
     let index = board.index(Some(cache)).unwrap();
-    let released = hold_lock(&board, cache, hold);
+    let (returned, holder) = hold_lock(&board, cache, hold);
     let started = Instant::now();
     let report = board.snapshot(index, None, Need::REPORT).unwrap().report;
     let took = started.elapsed();
-    released.join().unwrap();
+    // A holder that holds for a fixed time has stopped listening.
+    returned.send(()).unwrap_or(());
+    holder.join().unwrap();
     (report, took)
 }
 
@@ -90,7 +110,7 @@ fn a_board_at_the_gate_waits_past_the_short_wait_and_decides_only_what_changed_i
     let (report, took) = locked(
         &scenario,
         cache.path(),
-        hold,
+        Hold::For(hold),
         waiting(TRACKED, Duration::from_secs(20)),
     );
     assert_eq!(report.memory, None, "it answered from the file");
@@ -102,16 +122,20 @@ fn a_board_at_the_gate_waits_past_the_short_wait_and_decides_only_what_changed_i
 #[test]
 fn a_board_below_the_gate_waits_only_the_short_wait_and_falls_back_to_memory() {
     let (scenario, cache) = tracked();
+    let long = Duration::from_secs(20);
     let (report, took) = locked(
         &scenario,
         cache.path(),
-        Duration::from_millis(1500),
-        waiting(TRACKED + 1, Duration::from_secs(20)),
+        Hold::UntilItReturns,
+        waiting(TRACKED + 1, long),
     );
     assert_eq!(report.memory, Some(Fallback::Busy));
+    // Waiting the long wait would take at least `long`, however long the
+    // lock was held.
+    assert!(took < long, "it gave up before the long wait: {took:?}");
     assert!(
-        took < Duration::from_millis(1500),
-        "it gave up early: {took:?}"
+        took >= Duration::from_millis(200),
+        "it waited the short wait: {took:?}"
     );
     assert!(report.work.hashed > 1, "it indexed the whole board again");
 }
@@ -123,7 +147,7 @@ fn a_long_wait_that_runs_out_falls_back_to_memory() {
     let (report, took) = locked(
         &scenario,
         cache.path(),
-        Duration::from_secs(2),
+        Hold::UntilItReturns,
         waiting(TRACKED, long),
     );
     assert_eq!(report.memory, Some(Fallback::Busy));
