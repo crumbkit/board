@@ -360,6 +360,45 @@ jobs:
           tool: cargo-deny@0.20.2,cargo-shear@1.14.0
       - run: cargo deny check
       - run: cargo shear
+      # A pull request that changes a file .github/owner-paths names needs
+      # the owner's approval, so its body must hold one line
+      # `Owner-answer: <id>`. The step reads the pull request live, so a
+      # rerun after the body is edited sees the new body and base. It reads
+      # the list and bin/owner-answer as the base commit holds them, so a
+      # pull request cannot loosen the check that judges it; only a fetched
+      # base without bin/owner-answer runs the checkout's copy. A failed read
+      # or fetch fails the step. GitHub serves a public repository's pull
+      # request and files to the job's read-only token.
+      # xtask/tests/owner_answer.rs runs this shell.
+      - name: owner answer
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          dir=$RUNNER_TEMP/owner-answer
+          mkdir -p "$dir"
+          unreadable() {
+            echo "owner_answer_unreadable: $1 Rerun this job." >&2
+            exit 1
+          }
+          gh api "repos/$REPO/pulls/$NUMBER" > "$dir/pull.json" || unreadable "GitHub did not return the pull request."
+          gh api --paginate "repos/$REPO/pulls/$NUMBER/files?per_page=100" > "$dir/files.json" || unreadable "GitHub did not return the pull request's files."
+          base=$(jq -er '.base.sha | strings | select(test("^[0-9a-f]{40}$"))' "$dir/pull.json") || unreadable "GitHub's answer names no base commit."
+          git fetch --quiet --depth 1 origin "$base" || unreadable "git could not fetch the base commit $base."
+          script=bin/owner-answer
+          if git cat-file -e "$base:bin/owner-answer" 2> /dev/null; then
+            git show "$base:bin/owner-answer" > "$dir/owner-answer"
+            chmod +x "$dir/owner-answer"
+            script=$dir/owner-answer
+          fi
+          if git cat-file -e "$base:.github/owner-paths" 2> /dev/null; then
+            git show "$base:.github/owner-paths" > "$dir/owner-paths"
+            "$script" "$dir/pull.json" "$dir/files.json" "$dir/owner-paths"
+          else
+            "$script" "$dir/pull.json" "$dir/files.json"
+          fi
 
   # Static analysis of these workflows.
   zizmor:

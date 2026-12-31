@@ -1,0 +1,17 @@
+# The files a pull request changes only with the owner's approval: Board's
+# lint gate, its dependency gate, the one module that reads the environment,
+# and this check. ci.yml's `owner answer` step reads this list as the pull
+# request's base holds it, and bin/owner-answer fails a pull request that
+# changes a file here unless its body holds one line `Owner-answer: <id>`.
+#
+# A line that starts with / names one path from the repository's root. Any
+# other line names a file name that matches in every folder, the root
+# included. Blank lines and lines that start with # are left out.
+clippy.toml
+.clippy.toml
+/deny.toml
+/.deny.toml
+/.cargo/deny.toml
+/crates/board-cli/src/config.rs
+/.github/owner-paths
+/bin/owner-answer
