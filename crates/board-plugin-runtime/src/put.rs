@@ -5,7 +5,8 @@
 
 use board_model::{frontmatter, render_frontmatter};
 use serde_json::{Map, Value as Json, json};
-use starlark::values::Value;
+use starlark::values::none::NoneOr;
+use starlark::values::{Heap, Value};
 
 use crate::board::{json_of, misused};
 use crate::serve::{Bridge, Ended, Refusal};
@@ -13,12 +14,14 @@ use crate::serve::{Bridge, Ended, Refusal};
 /// The batch line that writes `record`, `text` or both at `path`, or the
 /// run's end when the call is misused, the frontmatter does not parse, or
 /// the reach check refuses the write.
-pub(crate) fn line(
-    bridge: &Bridge,
+pub(crate) fn line<'v>(
+    bridge: &Bridge<'_>,
+    heap: Heap<'v>,
     path: &str,
-    record: Option<Value>,
-    text: Option<&str>,
+    record: NoneOr<Value<'v>>,
+    text: NoneOr<&str>,
 ) -> starlark::Result<Json> {
+    let (record, text) = (record.into_option(), text.into_option());
     let markdown = std::path::Path::new(path)
         .extension()
         .is_some_and(|extension| extension == "md");
@@ -28,7 +31,7 @@ pub(crate) fn line(
         )));
     }
     let record = match record {
-        Some(record) => Some(typed(json_of(record, "the record to put")?)?),
+        Some(record) => Some(typed(json_of(record, heap, "the record to put")?)?),
         None => None,
     };
     match (record, text) {

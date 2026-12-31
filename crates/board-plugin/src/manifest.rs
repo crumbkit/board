@@ -9,7 +9,8 @@ use std::time::Duration;
 
 pub use board_model::MANIFEST_TYPE;
 use board_model::{
-    CapabilityName, Code, JsonError, PluginCode, PluginName, RecordType, parse_json,
+    CapabilityName, Code, JsonError, PluginCode, PluginName, RecordType, StrictValue,
+    deserialize_json_map, parse_json,
 };
 use board_validate::{Schema, SchemaError};
 use serde::{Deserialize, Serialize};
@@ -18,11 +19,8 @@ use serde_json::{Map, Value};
 mod programs;
 pub use programs::{Declaration, Filled, InputError, Kind, ProgramName, Programs, Runs};
 
-/// Board's own variables, which it sets for every plugin. A capability's
-/// `env` may name none of them. Every plugin also inherits each tool's
-/// usage-log switch, such as `TREW_USAGE_LOG` (`call::switch`), which is not
-/// listed here: `env` may name one, and Board still passes it once, so
-/// naming it is harmless and unnecessary.
+/// Board's own variables, which it sets for every plugin (`env` may name none).
+/// Tool usage-log switches (`call::switch`) are also inherited once.
 pub(crate) const PASSED: [&str; 18] = [
     "PATH",
     "HOME",
@@ -233,7 +231,7 @@ struct RawManifest {
     removed: Vec<Removed>,
     #[serde(default)]
     run: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_json_map")]
     metadata: Map<String, Value>,
     #[serde(default)]
     types: Vec<RecordType>,
@@ -331,11 +329,11 @@ struct RawCapability {
     #[serde(default)]
     title: Option<String>,
     description: String,
-    input_schema: Value,
-    output_schema: Value,
+    input_schema: StrictValue,
+    output_schema: StrictValue,
     #[serde(default)]
     annotations: Option<Annotations>,
-    #[serde(default, rename = "_meta")]
+    #[serde(default, rename = "_meta", deserialize_with = "deserialize_json_map")]
     meta: Map<String, Value>,
     #[serde(default)]
     timeout: Option<Timeout>,
@@ -548,8 +546,8 @@ impl Manifest {
             let writes = writes_of(&capability.name, &capability.meta, &raw.types)?;
             capabilities.push(Capability {
                 writes,
-                input: checked(capability.input_schema, Side::Input)?,
-                output: checked(capability.output_schema, Side::Output)?,
+                input: checked(capability.input_schema.0, Side::Input)?,
+                output: checked(capability.output_schema.0, Side::Output)?,
                 name: capability.name,
                 title: capability.title,
                 description: capability.description,

@@ -90,7 +90,6 @@ clock skips falls at the jump, and one it repeats at its first instant.
 
 | Limit | Value | Refusal |
 | --- | --- | --- |
-| heap, through the cap patch | 64 MiB | `board::plugin::run_memory` |
 | evaluation, not counting the time the host takes to answer a builtin | 2 s, raised by the `timeout` in the capability's manifest to at most 30 s | `run_deadline` |
 | the whole call, the host's answers and programs included, checked as each answer returns; a starlark call that `board.call` reaches shares what is left of it | 30 s, or the capability's `timeout` up to an hour | `run_deadline` |
 | source | 256 KiB | `code_invalid` |
@@ -102,23 +101,17 @@ clock skips falls at the jump, and one it repeats at its first instant.
 | nested calls | 8, as for every plugin | `board::plugin::too_deep` |
 
 These limits stop honest mistakes, such as a loop over a huge range, a
-list grown without end, a scan of the whole board, a loop of cheap host
-asks or a write loop that never stops. They are not a security boundary.
-The heap cap counts starlark's heap and the buffers the cap patch checks,
-not every Rust buffer a builtin uses: `json.decode` builds the whole
-`serde_json::Value` tree in Rust, up to about 16 bytes for each byte of
-text, before the heap counts it, and `split`, `sorted` and `reversed` build
-Rust vectors first. Code written to break the limits, such as
-`list(range(2147483647))`, can still crash the one board command that runs
-it; review before install is the guard.
+scan of the whole board, a loop of cheap host asks or a write loop that
+never stops. They are not a security boundary: code written to break them,
+such as `list(range(2147483647))`, can still exhaust memory and crash the
+one board command that runs it; review before install is the guard.
 
 Board counts the levels of a value it converts to JSON before it descends
 into each one, the limit serde_json applies when `json.decode` reads JSON,
 so such a value nested too deep is refused instead of overflowing the
 stack. Starlark's own `str`, `repr`, `print`, `%`, `format`, `json.encode`
 and hashing do not count levels, so a value nested a few hundred levels deep
-can still overflow the stack there. An input too large for the heap cap is
-`run_memory`.
+can still overflow the stack there.
 
 The ceiling is checked whenever the host returns an answer, so a call ends
 once the answer that passes it returns. A starlark capability that

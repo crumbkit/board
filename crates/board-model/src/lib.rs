@@ -39,7 +39,10 @@ pub use crate::frontmatter::{
 };
 pub use crate::glob::glob;
 pub use crate::id::{BOARD_ID_KEY, BoardId, BoardIdError};
-pub use crate::json::{Canonical, JsonError, canonical_json, parse_json};
+pub use crate::json::{
+    Canonical, JsonError, StrictValue, canonical_json, deserialize_json_map,
+    deserialize_json_value, parse_json, parse_json_lenient,
+};
 pub use crate::location::{Board, Location, Object, ObjectId, Source};
 pub use crate::markdown::{FencedLine, TEXT_BYTES, Text, fenced_lines, links, reached, text};
 pub use crate::name::{CapabilityName, NameError, PluginCode, PluginCodeError, PluginName};

@@ -36,9 +36,6 @@ pub(super) fn starlark(code: Code) -> &'static str {
         Code::PluginCodeExists => {
             "edit the board's copy, or remove /plugins/<name>/ and copy it again with board plugin copy"
         }
-        Code::PluginRunMemory => {
-            "the plugin's starlark code used more than its 64 MiB heap; narrow its input or read fewer records"
-        }
         Code::PluginRunDeadline => {
             "the plugin's starlark code ran past its deadline, up to 30 seconds of evaluation, or its whole call past its ceiling, counting the host's answers and the programs it ran, which is 30 seconds unless its capability's timeout sets up to an hour; narrow its input or ask the host fewer times, or raise its capability's timeout"
         }

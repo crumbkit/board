@@ -29,8 +29,12 @@ pub struct PluginRecord {
     #[serde(default)]
     pub writes: Vec<String>,
     /// Who wrote it.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "opt_value")]
     pub by: Option<Value>,
+}
+
+fn opt_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Option::<board_model::StrictValue>::deserialize(d).map(|opt| opt.map(|v| v.0))
 }
 
 /// One capability a board's own plugin offers, which the function
@@ -41,8 +45,10 @@ pub struct Capability {
     pub name: String,
     pub description: String,
     /// The JSON Schema its input must pass.
+    #[serde(deserialize_with = "board_model::deserialize_json_map")]
     pub input: Map<String, Value>,
     /// The JSON Schema its output must pass.
+    #[serde(deserialize_with = "board_model::deserialize_json_map")]
     pub output: Map<String, Value>,
     /// Whether it writes nothing.
     pub read_only: bool,

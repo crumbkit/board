@@ -261,3 +261,33 @@ fn commented_json_still_refuses_what_strict_json_refuses() {
     assert!(commented("{} // x").is_ok());
     assert_eq!(commented("{} /"), Err(Code::JsonParse));
 }
+
+#[test]
+fn serde_json_private_number_key_stays_an_object_and_round_trips() {
+    for raw in [
+        r#"{"$serde_json::private::Number": "42"}"#,
+        r#"{"$serde_json::private::Number": "hello"}"#,
+        r#"{"$serde_json::private::Number": "9007199254740993.0"}"#,
+        r#"{"$serde_json::private::Number": "1", "y": 2}"#,
+    ] {
+        let value = parse_json(raw.as_bytes()).unwrap_or_else(|e| panic!("{raw}: {e}"));
+        assert!(value.is_object(), "{raw} -> {value:?}");
+        let canonical = canonical_json(&value);
+        let again = parse_json(canonical.as_bytes()).unwrap();
+        assert_eq!(again, value, "{raw}");
+        assert_eq!(canonical_json(&again), canonical, "{raw}");
+    }
+}
+
+#[test]
+fn an_out_of_range_number_is_a_parse_error_and_beats_a_duplicate_key() {
+    assert_eq!(code(b"1e999"), Code::JsonParse);
+    assert_eq!(code(br#"{"a": 1, "a": 2, "b": 1e999}"#), Code::JsonParse);
+}
+
+#[test]
+fn negative_zero_keeps_its_sign_as_a_float() {
+    let value = parse_json(b"-0").unwrap();
+    assert_eq!(canonical_json(&value).as_str(), "-0.0\n");
+    assert_eq!(parse_json(b"-0.0").unwrap(), value);
+}

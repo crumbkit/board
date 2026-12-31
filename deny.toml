@@ -4,15 +4,15 @@ all-features = true
 [advisories]
 # An exception names the advisory id and why it does not apply.
 ignore = [
-    # The four below come only from the vendored starlark 0.14.3, which only
+    # The four below come only from upstream starlark 0.14.3, which only
     # board-plugin-runtime depends on. Each advisory says its crate is
-    # unmaintained; none reports a vulnerability. Each exception ends when a
-    # starlark release Board vendors drops the crate, or when RustSec reports
-    # a vulnerability in it. The owner chose these exceptions.
-    { id = "RUSTSEC-2023-0089", reason = "atomic-polyfill is unmaintained; starlark's heapless pulls it only on targets without native atomics, which Board does not build for; ends when vendored starlark drops pagable or a vulnerability is reported" },
-    { id = "RUSTSEC-2024-0388", reason = "derivative is an unmaintained build-time derive macro used by starlark; no derivative code runs in Board; ends when vendored starlark drops it or a vulnerability is reported" },
-    { id = "RUSTSEC-2025-0057", reason = "fxhash is unmaintained; starlark_map uses it for the values of a plugin's starlark code, bounded by the per-call heap and deadline limits; ends when vendored starlark drops it or a vulnerability is reported" },
-    { id = "RUSTSEC-2024-0436", reason = "paste is an unmaintained build-time macro used by starlark; no paste code runs in Board; ends when vendored starlark drops it or a vulnerability is reported" },
+    # unmaintained; none reports a vulnerability. Each exception ends when an
+    # upstream starlark release drops the crate, or when RustSec reports a
+    # vulnerability in it. The owner chose these exceptions.
+    { id = "RUSTSEC-2023-0089", reason = "atomic-polyfill is unmaintained; starlark's heapless pulls it only on targets without native atomics, which Board does not build for; ends when upstream starlark drops pagable or a vulnerability is reported" },
+    { id = "RUSTSEC-2024-0388", reason = "derivative is an unmaintained build-time derive macro used by starlark; no derivative code runs in Board; ends when upstream starlark drops it or a vulnerability is reported" },
+    { id = "RUSTSEC-2025-0057", reason = "fxhash is unmaintained; starlark_map uses it for the values of a plugin's starlark code, bounded by the per-call deadline and output limits; ends when upstream starlark drops it or a vulnerability is reported" },
+    { id = "RUSTSEC-2024-0436", reason = "paste is an unmaintained build-time macro used by starlark; no paste code runs in Board; ends when upstream starlark drops it or a vulnerability is reported" },
 ]
 yanked = "deny"
 
@@ -27,22 +27,25 @@ deny = [
     { crate = "gix", wrappers = ["board-scenario", "board-tree"] },
     { crate = "rusqlite", wrappers = ["board-index"] },
     { crate = "jsonschema", wrappers = ["board-validate"] },
-    # Only board-plugin-runtime runs a plugin's starlark source, through the
-    # vendored starlark copy (STANDARDS.md 7).
+    # Only board-plugin-runtime runs a plugin's starlark source, through
+    # upstream starlark 0.14.3 (STANDARDS.md 7).
     { crate = "starlark", wrappers = ["board-plugin-runtime"] },
     # crumbkit reads the terminal width with rustix; Board never asks it to,
     # because it builds every sink with Sink::new over a buffer.
     # board-tree's tests check that a stopped sync leaves no process running;
     # board-index excludes the cache root from Time Machine on macOS.
     # crumbkit-process starts, signals and reaps every child Board runs.
-    { crate = "rustix", wrappers = ["board-index", "board-plugin", "board-tree", "crumbkit", "crumbkit-durable", "crumbkit-process", "gix-index", "tempfile"] },
+    # fd-lock enters through rustyline from upstream starlark's unused
+    # `starlark::read_line`.
+    { crate = "rustix", wrappers = ["board-index", "board-plugin", "board-tree", "crumbkit", "crumbkit-durable", "crumbkit-process", "fd-lock", "gix-index", "tempfile"] },
     # crumbkit-process's forward feature forwards stop signals to every
     # child group Board runs. crumbkit-usage writes a run's usage line when a
     # signal ends it, and on Unix Board hands that to the forwarder.
     { crate = "signal-hook", wrappers = ["crumbkit-process", "crumbkit-usage"] },
     # process-wrap, crumbkit-process's dependency on Windows only, runs a
-    # child in a job object.
-    { crate = "nix", wrappers = ["process-wrap"] },
+    # child in a job object. rustyline enters from upstream starlark's unused
+    # `starlark::read_line`.
+    { crate = "nix", wrappers = ["process-wrap", "rustyline"] },
     # board-plugin's process module runs plugin, signer and built-in children
     # and forwards signals through crumbkit-process; board-tree's transport
     # module runs git through it.
@@ -64,6 +67,11 @@ allow = ["Apache-2.0", "MIT", "MIT-0", "Unicode-3.0", "Zlib"]
 # encoding_rs (through gix-filter) is "(Apache-2.0 OR MIT) AND BSD-3-Clause".
 exceptions = [
     { crate = "encoding_rs", allow = ["BSD-3-Clause"] },
+    # Upstream starlark 0.14.3 pulls Inflector (build-time, via debugserver-types/schemafy)
+    # and clipboard-win/error-code (Windows-only, via rustyline).
+    { crate = "Inflector", allow = ["BSD-2-Clause"] },
+    { crate = "clipboard-win", allow = ["BSL-1.0"] },
+    { crate = "error-code", allow = ["BSL-1.0"] },
 ]
 confidence-threshold = 0.9
 

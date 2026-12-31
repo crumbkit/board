@@ -13,8 +13,6 @@ pub const MAX_CEILING: Duration = Duration::from_secs(3600);
 /// ceiling through [`Limits::with_timeout`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Bytes the Starlark heap and the buffers the cap patch checks may hold.
-    pub heap_bytes: usize,
     /// How long evaluation may run, the module and the function together.
     pub deadline: Duration,
     /// How long the whole call may take, the host's answers to the
@@ -36,7 +34,6 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            heap_bytes: 64 << 20,
             deadline: Duration::from_secs(2),
             wall: MAX_DEADLINE,
             source_bytes: 256 << 10,

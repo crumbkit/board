@@ -1,33 +1,36 @@
-//! What one run may spend beyond the heap the cap patch charges: the
-//! evaluation deadline, the ceiling on the whole call, and the depth of a
-//! value Board converts to JSON.
+//! What one run may spend: the evaluation deadline, the ceiling on the
+//! whole call, and the depth of a value Board converts to JSON.
 //!
 //! [`Runtime::run`](crate::Runtime::run) installs a [`Budget`] on the thread
-//! that evaluates, as the cap patch keeps its byte count per thread. The
+//! that evaluates. The
 //! deadline counts only time spent evaluating: [`paused`] stops the clock
 //! while the host answers an ask, since a nested call that commits can take
 //! longer than the whole evaluation. The ceiling counts the host's answers
 //! too, so code that asks the host many cheap times still ends.
 //!
-//! [`measure`] counts the levels of a value's lists, dicts, tuples and
-//! structs before it descends into each one, and refuses a value nested
-//! more than [`MAX_DEPTH`] levels, so neither the measure nor the
-//! conversion that follows it can overflow the stack. It walks only the
+//! [`converted`] walks a value's lists, dicts, tuples, sets and structs on
+//! an explicit stack and refuses a value nested more than [`MAX_DEPTH`]
+//! levels, so conversion never overflows the call stack. It walks only the
 //! values Board converts; starlark's own `str`, `repr`, `json.encode` and
 //! hashing still recurse without a limit.
 
 use std::cell::{Cell, RefCell};
-use std::io;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use starlark::values::Value;
+use serde_json::{Map, Value as Json};
+use starlark::values::dict::DictRef;
+use starlark::values::list::ListRef;
+use starlark::values::set::SetRef;
+use starlark::values::structs::StructRef;
+use starlark::values::tuple::TupleRef;
+use starlark::values::{Heap, UnpackValue, Value};
 
 use crate::limits::Limits;
 
-/// The most levels of lists, dicts, tuples and structs a value Board writes
-/// as JSON may nest, the limit `serde_json` applies when it reads JSON, as
-/// `json.decode` does.
+/// The most levels of lists, dicts, tuples, sets and structs a value Board
+/// writes as JSON may nest, the limit `serde_json` applies when it reads
+/// JSON, as `json.decode` does.
 pub(crate) const MAX_DEPTH: usize = 128;
 
 /// Which of the run's clocks ran out.
@@ -39,7 +42,7 @@ pub(crate) enum Late {
     Wall,
 }
 
-/// The run's deadline clock, its ceiling, and whether [`measure`] refused
+/// The run's deadline clock, its ceiling, and whether [`converted`] refused
 /// one of its values as too deep.
 #[derive(Debug)]
 pub(crate) struct Budget {
@@ -51,7 +54,7 @@ pub(crate) struct Budget {
     /// When the clock last started, or none while it is paused.
     since: Cell<Option<Instant>>,
     late: Cell<Option<Late>>,
-    /// Whether [`measure`] refused a value, which the run reports in place
+    /// Whether [`converted`] refused a value, which the run reports in place
     /// of the error that stopped the evaluator.
     deep: Cell<bool>,
 }
@@ -125,7 +128,7 @@ impl Budget {
         self.late.get()
     }
 
-    /// Whether [`measure`] refused one of the run's values as too deep.
+    /// Whether [`converted`] refused one of the run's values as too deep.
     pub(crate) fn deep(&self) -> bool {
         self.deep.get()
     }
@@ -193,65 +196,69 @@ pub(crate) struct Deep {
     pub(crate) limit: usize,
 }
 
-/// A serde formatter that writes nothing and refuses to open a list or
-/// dict more than [`MAX_DEPTH`] levels deep, so the serializer never
-/// recurses past it. serde opens each level before it serializes what the
-/// level holds.
-struct Depth<'a> {
-    levels: usize,
-    deep: &'a Cell<bool>,
+/// A container being converted iteratively to JSON.
+enum Frame<'v> {
+    Array(Vec<Value<'v>>, Vec<Json>),
+    Object(Vec<(String, Value<'v>)>, Map<String, Json>, Option<String>),
 }
 
-impl Depth<'_> {
-    fn open(&mut self) -> io::Result<()> {
-        self.levels += 1;
-        if self.levels > MAX_DEPTH {
-            self.deep.set(true);
-            return Err(io::Error::other("the value nests too deep"));
-        }
-        Ok(())
-    }
-
-    fn close(&mut self) {
-        self.levels -= 1;
-    }
+fn array_frame(mut pending: Vec<Value<'_>>) -> Either<'_> {
+    pending.reverse();
+    let items = Vec::with_capacity(pending.len());
+    Either::Frame(Frame::Array(pending, items))
 }
 
-impl serde_json::ser::Formatter for Depth<'_> {
-    fn begin_array<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
-        self.open()
-    }
-
-    fn end_array<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
-        self.close();
-        Ok(())
-    }
-
-    fn begin_object<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
-        self.open()
-    }
-
-    fn end_object<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
-        self.close();
-        Ok(())
-    }
+fn object_frame(mut pending: Vec<(String, Value<'_>)>) -> Either<'_> {
+    pending.reverse();
+    Either::Frame(Frame::Object(pending, Map::new(), None))
 }
 
-/// Refuses `value` when it nests more than [`MAX_DEPTH`] levels, checked
-/// before each level is entered, and remembers the refusal in the thread's
-/// budget. A value JSON cannot hold, such as a function, passes; the
-/// caller's conversion then says why.
-pub(crate) fn measure(value: Value) -> Result<(), Deep> {
-    let deep = Cell::new(false);
-    let formatter = Depth {
-        levels: 0,
-        deep: &deep,
-    };
-    let mut serializer = serde_json::Serializer::with_formatter(io::sink(), formatter);
-    // Only the depth matters here; any other error is the conversion's to
-    // report.
-    let _ = serde::Serialize::serialize(&value, &mut serializer);
-    if !deep.get() {
+/// Converts a non-container leaf or opens a container frame, refusing
+/// containers nested past [`MAX_DEPTH`] before allocating their entries.
+fn step<'v>(
+    value: Value<'v>,
+    heap: Heap<'v>,
+    depth: usize,
+) -> Result<Result<Either<'v>, String>, Deep> {
+    if let Some(list) = ListRef::from_value(value) {
+        check_depth(depth)?;
+        return Ok(Ok(array_frame(list.iter().collect())));
+    }
+    if let Some(tuple) = TupleRef::from_value(value) {
+        check_depth(depth)?;
+        return Ok(Ok(array_frame(tuple.iter().collect())));
+    }
+    if SetRef::unpack_value_opt(value).is_some() {
+        check_depth(depth)?;
+        return Ok(value
+            .iterate(heap)
+            .map(|iter| array_frame(iter.collect()))
+            .map_err(|error| error.to_string()));
+    }
+    if let Some(dict) = DictRef::from_value(value) {
+        check_depth(depth)?;
+        let entries: Result<Vec<_>, String> = dict
+            .iter()
+            .map(|(k, v)| match k.unpack_str() {
+                Some(key) => Ok((key.to_owned(), v)),
+                None => Err("key must be a string".to_owned()),
+            })
+            .collect();
+        return Ok(entries.map(object_frame));
+    }
+    if let Some(s) = StructRef::from_value(value) {
+        check_depth(depth)?;
+        let entries = s.iter().map(|(k, v)| (k.as_str().to_owned(), v)).collect();
+        return Ok(Ok(object_frame(entries)));
+    }
+    Ok(value
+        .to_json_value()
+        .map(Either::Leaf)
+        .map_err(|error| error.to_string()))
+}
+
+fn check_depth(depth: usize) -> Result<(), Deep> {
+    if depth < MAX_DEPTH {
         return Ok(());
     }
     CURRENT.with(|current| {
@@ -262,18 +269,66 @@ pub(crate) fn measure(value: Value) -> Result<(), Deep> {
     Err(Deep { limit: MAX_DEPTH })
 }
 
-/// `value` as a JSON value, measured first, so the conversion cannot
-/// overflow the stack. `Err` is the depth refusal, and `Ok(Err(text))` says
-/// why JSON cannot hold the value, such as a function. Every conversion of
-/// a run's value to JSON goes through here.
-pub(crate) fn converted(value: Value) -> Result<Result<serde_json::Value, String>, Deep> {
-    measure(value)?;
-    Ok(value.to_json_value().map_err(|error| error.to_string()))
+enum Either<'v> {
+    Leaf(Json),
+    Frame(Frame<'v>),
+}
+
+/// `value` as a JSON value, walked iteratively so deeply nested values
+/// cannot overflow the stack. `Err` is the depth refusal, and `Ok(Err(text))`
+/// says why JSON cannot hold the value, such as a function.
+pub(crate) fn converted<'v>(
+    value: Value<'v>,
+    heap: Heap<'v>,
+) -> Result<Result<Json, String>, Deep> {
+    let mut stack: Vec<Frame<'v>> = Vec::new();
+    let mut current = match step(value, heap, 0)? {
+        Ok(Either::Leaf(json)) => return Ok(Ok(json)),
+        Ok(Either::Frame(frame)) => {
+            stack.push(frame);
+            None
+        }
+        Err(error) => return Ok(Err(error)),
+    };
+    loop {
+        if let Some(done) = current.take() {
+            match stack.last_mut() {
+                Some(Frame::Array(_, items)) => items.push(done),
+                Some(Frame::Object(_, members, key)) => {
+                    members.insert(key.take().expect("object frame holds key"), done);
+                }
+                None => return Ok(Ok(done)),
+            }
+        }
+        let next = match stack.last_mut() {
+            Some(Frame::Array(pending, _)) => pending.pop(),
+            Some(Frame::Object(pending, _, key)) => pending.pop().map(|(k, v)| {
+                *key = Some(k);
+                v
+            }),
+            None => continue,
+        };
+        let Some(next) = next else {
+            current = match stack.pop().expect("just matched last_mut") {
+                Frame::Array(_, items) => Some(Json::Array(items)),
+                Frame::Object(_, members, _) => Some(Json::Object(members)),
+            };
+            continue;
+        };
+        match step(next, heap, stack.len())? {
+            Ok(Either::Leaf(json)) => current = Some(json),
+            Ok(Either::Frame(frame)) => stack.push(frame),
+            Err(error) => return Ok(Err(error)),
+        }
+    }
 }
 
 /// [`converted`] for a builtin, whose refusal ends the run.
-pub(crate) fn json_value(value: Value) -> starlark::Result<Result<serde_json::Value, String>> {
-    converted(value).map_err(starlark::Error::new_other)
+pub(crate) fn json_value<'v>(
+    value: Value<'v>,
+    heap: Heap<'v>,
+) -> starlark::Result<Result<Json, String>> {
+    converted(value, heap).map_err(starlark::Error::new_other)
 }
 
 #[cfg(test)]

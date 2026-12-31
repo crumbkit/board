@@ -1,28 +1,19 @@
 //! Running a plugin against a board: the `board` builtins ask the host
 //! for records and calls, and queue writes for the host to commit once the
-//! function returns.
-//!
-//! The run's host state must be `'static` (the trim patch's `HostState`,
-//! since this crate forbids unsafe code), so it cannot borrow the host. The
-//! run therefore evaluates on a scoped worker thread whose host state owns
-//! two channels, and the calling thread answers each [`Ask`] through
-//! [`Serve`] until the run ends. Only JSON values cross between the threads.
+//! function returns. The run evaluates directly on the calling thread,
+//! borrowing `host` through [`Bridge`].
 
 use std::cell::{Cell, RefCell};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::{Duration, Instant};
 
-use board_model::Code;
 use serde_json::Value;
-use starlark::any::HostState;
+use starlark::any::ProvidesStaticType;
 
 use crate::limits::Limits;
 use crate::program::Program;
 use crate::reach::{Reach, ReachError};
 use crate::run::{RunError, Runtime};
-
-/// The stack the worker thread evaluates on, as large as a main thread's.
-const WORKER_STACK: usize = 8 << 20;
 
 thread_local! {
     /// When the outermost run being served on this thread must end. The
@@ -221,22 +212,33 @@ impl Ended {
     }
 }
 
-/// The run's host state: the setup, the channels to the host, and what the
+/// The run's host state: the setup, the host it asks, and what the
 /// builtins counted and queued.
-#[derive(Debug)]
-pub(crate) struct Bridge {
+pub(crate) struct Bridge<'a> {
     pub(crate) setup: Setup,
     /// The attribute of each program the plugin declares.
     pub(crate) programs: Vec<String>,
     host_data_limit: usize,
     writes_limit: usize,
-    asks: Sender<Ask>,
-    answers: Receiver<Result<Value, Refusal>>,
+    host: RefCell<&'a mut dyn Serve>,
     host_data: Cell<usize>,
     pub(crate) writes: RefCell<Vec<Value>>,
     /// Why a builtin ended the run, which replaces the error the builtin
     /// returned to stop the evaluator.
     ended: RefCell<Option<Ended>>,
+    /// True while `host.answer` is running, so a panic in the host
+    /// propagates rather than turning into `RunError::Failed`.
+    in_host: Cell<bool>,
+}
+
+#[expect(
+    unsafe_code,
+    reason = "ProvidesStaticType is an unsafe trait so Bridge can borrow the host on the calling thread"
+)]
+// SAFETY: replacing `'a` with `'static` gives `Bridge<'static>`, which is the
+// same type with its lifetime lifted to `'static` and holds no other lifetimes.
+unsafe impl<'a> ProvidesStaticType<'a> for Bridge<'a> {
+    type StaticType = Bridge<'static>;
 }
 
 /// A builtin ended the run; the reason is in the bridge.
@@ -250,7 +252,7 @@ pub(crate) struct Stop(String);
 #[error("the plugin ran past its deadline or its ceiling")]
 struct Late;
 
-impl Bridge {
+impl Bridge<'_> {
     /// Ends the run with `ended`, returning the error that stops the
     /// evaluator.
     pub(crate) fn end(&self, ended: Ended) -> starlark::Error {
@@ -285,19 +287,14 @@ impl Bridge {
     /// The host's answer to `ask`, counted as host data. Board's refusal
     /// is returned as the error.
     pub(crate) fn ask(&self, ask: Ask) -> starlark::Result<Result<Value, Refusal>> {
-        let gone = || {
-            self.end(Ended::Refused(Refusal {
-                code: Code::PluginRunFailed.as_str().to_owned(),
-                message: "the host stopped answering the plugin".to_owned(),
-                ..Refusal::default()
-            }))
-        };
         let answer = {
             // The host's time answering, such as a nested call that
             // commits, does not count against the evaluation deadline.
             let _paused = crate::budget::paused();
-            self.asks.send(ask).map_err(|_| gone())?;
-            self.answers.recv().map_err(|_| gone())?
+            self.in_host.set(true);
+            let answer = self.host.borrow_mut().answer(ask);
+            self.in_host.set(false);
+            answer
         };
         // The ceiling counts the host's time, so a run that asks many
         // times ends here once it passes.
@@ -354,59 +351,44 @@ impl Runtime {
             wall: left,
             ..limits.clone()
         };
-        let (asks, asked) = channel::<Ask>();
-        let (answer, answers) = channel::<Result<Value, Refusal>>();
-        std::thread::scope(|scope| {
-            let worker = std::thread::Builder::new()
-                .name("board-plugin".to_owned())
-                .stack_size(WORKER_STACK)
-                .spawn_scoped(scope, move || {
-                    let bridge = HostState(Bridge {
-                        setup,
-                        programs: program.programs().to_vec(),
-                        host_data_limit: limits.host_data_bytes,
-                        writes_limit: limits.queued_writes,
-                        asks,
-                        answers,
-                        host_data: Cell::new(input_bytes),
-                        writes: RefCell::default(),
-                        ended: RefCell::default(),
-                    });
-                    let returned = self.run(program, function, input, &bridge, limits);
-                    let HostState(bridge) = bridge;
-                    let ended = bridge.ended.into_inner();
-                    match (returned, ended) {
-                        (Ok(returned), None) => Ok(Finished {
-                            output: returned.output,
-                            printed: returned.printed,
-                            writes: bridge.writes.into_inner(),
-                        }),
-                        (Err(error), Some(ended)) => Err(at(ended, error.line())),
-                        (_, Some(ended)) => Err(ended),
-                        (Err(error), None) => Err(Ended::Run(error)),
-                    }
-                });
-            let worker = match worker {
-                Ok(worker) => worker,
-                Err(error) => {
-                    return Err(Ended::Run(RunError::Failed {
-                        message: format!("the plugin's thread did not start: {error}"),
-                        line: None,
-                    }));
-                }
-            };
-            for ask in asked {
-                if answer.send(host.answer(ask)).is_err() {
-                    break;
+        let bridge = Bridge {
+            setup,
+            programs: program.programs().to_vec(),
+            host_data_limit: limits.host_data_bytes,
+            writes_limit: limits.queued_writes,
+            host: RefCell::new(host),
+            host_data: Cell::new(input_bytes),
+            writes: RefCell::default(),
+            ended: RefCell::default(),
+            in_host: Cell::new(false),
+        };
+        let ran = catch_unwind(AssertUnwindSafe(|| {
+            self.run(program, function, input, &bridge, limits)
+        }));
+        match ran {
+            Ok(returned) => {
+                let ended = bridge.ended.into_inner();
+                match (returned, ended) {
+                    (Ok(returned), None) => Ok(Finished {
+                        output: returned.output,
+                        printed: returned.printed,
+                        writes: bridge.writes.into_inner(),
+                    }),
+                    (Err(error), Some(ended)) => Err(at(ended, error.line())),
+                    (_, Some(ended)) => Err(ended),
+                    (Err(error), None) => Err(Ended::Run(error)),
                 }
             }
-            worker.join().unwrap_or_else(|_| {
+            Err(payload) => {
+                if bridge.in_host.get() {
+                    resume_unwind(payload);
+                }
                 Err(Ended::Run(RunError::Failed {
-                    message: "the plugin's thread panicked".to_owned(),
+                    message: "the plugin's evaluation panicked".to_owned(),
                     line: None,
                 }))
-            })
-        })
+            }
+        }
     }
 }
 

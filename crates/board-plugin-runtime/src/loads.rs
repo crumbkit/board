@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use starlark::any::HostState;
+use starlark::any::AnyLifetime;
 use starlark::environment::{FrozenModule, Globals, Module};
 use starlark::eval::{Evaluator, FileLoader};
 use starlark::syntax::{AstModule, Dialect};
@@ -16,7 +16,7 @@ use starlark::values::structs::AllocStruct;
 use crate::budget::Budget;
 use crate::limits::Limits;
 use crate::program::{CodeError, Program};
-use crate::run::{Printed, RunError, charged, refused};
+use crate::run::{Printed, RunError, refused};
 
 /// The dialect every module parses in: the Starlark standard, `load`
 /// included.
@@ -184,17 +184,20 @@ struct Unread {
 
 /// What evaluating a module needs beside it: the program, the builtins,
 /// the host state, the print handler, the limits and the budget.
-pub(crate) struct Evaluation<'a, T: 'static> {
+pub(crate) struct Evaluation<'a, 'h, T: AnyLifetime<'h>> {
     pub(crate) program: &'a Program,
     pub(crate) globals: &'a Globals,
-    pub(crate) host: &'a HostState<T>,
+    pub(crate) host: &'a T,
     pub(crate) printed: &'a Printed,
     pub(crate) limits: &'a Limits,
     pub(crate) budget: &'a Budget,
+    pub(crate) _host: std::marker::PhantomData<&'h T>,
 }
 
 /// Each sibling of the program, evaluated dependencies first and frozen.
-pub(crate) fn frozen<T: 'static>(run: &Evaluation<'_, T>) -> Result<Frozen, RunError> {
+pub(crate) fn frozen<'h, T: AnyLifetime<'h>>(
+    run: &Evaluation<'_, 'h, T>,
+) -> Result<Frozen, RunError> {
     let mut frozen = Frozen::default();
     for sibling in run.program.siblings() {
         let module = Module::with_temp_heap(|module| {
@@ -223,9 +226,9 @@ pub(crate) fn frozen<T: 'static>(run: &Evaluation<'_, T>) -> Result<Frozen, RunE
 /// check, the loader of the frozen siblings, and the call stack of
 /// `limits.stack_frames`, so code runs the same in `main.star` and in a
 /// sibling.
-pub(crate) fn prepare<'a, T: 'static>(
-    eval: &mut Evaluator<'_, 'a, '_>,
-    run: &'a Evaluation<'a, T>,
+pub(crate) fn prepare<'a, 'h, T: AnyLifetime<'h>>(
+    eval: &mut Evaluator<'_, 'a, 'h>,
+    run: &'a Evaluation<'a, 'h, T>,
     loader: &'a Frozen,
 ) -> Result<(), RunError> {
     eval.extra = Some(run.host);
@@ -244,19 +247,19 @@ pub(crate) fn prepare<'a, T: 'static>(
 /// its attribute, and with static typechecking on, so a function naming an
 /// undeclared program fails here. A failure that no limit explains is the
 /// module failing to load, `board::plugin::code_invalid` at its line.
-pub(crate) fn evaluate<'v, T: 'static>(
+pub(crate) fn evaluate<'v, 'h, T: AnyLifetime<'h>>(
     module: &Module<'v>,
-    eval: &mut Evaluator<'v, '_, '_>,
-    run: &Evaluation<'_, T>,
+    eval: &mut Evaluator<'v, '_, 'h>,
+    run: &Evaluation<'_, 'h, T>,
     (name, ast): (&str, AstModule),
 ) -> Result<(), RunError> {
     let declared = (run.program.programs().iter()).map(|name| (name.as_str(), name.as_str()));
-    let programs = charged(run.limits, || module.heap().alloc(AllocStruct(declared)))?;
+    let programs = module.heap().alloc(AllocStruct(declared));
     module.set("programs", programs);
     eval.enable_static_typechecking(true);
     match eval.eval_module(ast, run.globals) {
         Ok(_) => Ok(()),
-        Err(error) => match refused(&error, run.limits, run.budget) {
+        Err(error) => match refused(&error, run.budget) {
             RunError::Failed { message, line } => Err(RunError::Code(CodeError::Load {
                 name: name.to_owned(),
                 line,

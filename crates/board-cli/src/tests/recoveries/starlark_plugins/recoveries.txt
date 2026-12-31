@@ -26,10 +26,6 @@ board plugin run --name undeclared --capability go
   run board get /plugins/undeclared/plugin
     exits 0
 
-board plugin run --name heavy --capability go
-  fails with board::plugin::run_memory
-  hint
-
 board plugin run --name looping --capability go
   fails with board::plugin::run_deadline
   hint

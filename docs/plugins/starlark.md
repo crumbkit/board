@@ -189,7 +189,6 @@ refused after the call, the called capability's commit stays.
 | `board plugin run --name <name> --capability <c> [--input '<json>']` | runs a board's own plugin, with the input `{}` when left out, or a board's copy of a built-in plugin's code; a copy runs only while the board enables the plugin it customises, as `board call` refuses a plugin it does not enable, checks its input and output against that plugin's schemas, runs within the capability's timeout and runs no programs, and the plugins it calls run their shipped code, which may run the programs their manifests declare, so `commands list` gives its effects as destructive and running a program; a copy that customises a plugin shipping no starlark code is `code_invalid`, as `plugin check` refuses it |
 
 [starlark/builtins.md](starlark/builtins.md) lists the builtins and the
-limits of a call, [starlark/lifecycle.md](starlark/lifecycle.md) the states
-of a run and of the review before a plugin is written, with their crash
-points, and [starlark/upkeep.md](starlark/upkeep.md) how the vendored
-interpreter is kept current.
+limits of a call, and [starlark/lifecycle.md](starlark/lifecycle.md) the
+states of a run and of the review before a plugin is written, with their
+crash points.

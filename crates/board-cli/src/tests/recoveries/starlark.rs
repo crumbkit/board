@@ -7,7 +7,7 @@
 use super::*;
 
 /// Each plugin's name and the body of its one function `go`.
-const PLUGINS: [(&str, &str); 10] = [
+const PLUGINS: [(&str, &str); 9] = [
     ("fine", "    return {}"),
     ("broken", "    return {"),
     ("failing", "    fail('stopped')"),
@@ -19,10 +19,6 @@ const PLUGINS: [(&str, &str); 10] = [
     (
         "undeclared",
         "    board.put('/notes/n', {'$type': 'lr/note/v1'})\n    return {}",
-    ),
-    (
-        "heavy",
-        "    s = 'x' * (200 << 20)\n    return {'n': len(s)}",
     ),
     (
         "looping",
@@ -65,7 +61,6 @@ pub(super) fn starlark_plugins(starts: &mut Starts) {
         (Code::PluginRunOutput, run("output"), run("fine")),
         (Code::PluginProtected, run("protecting"), run("fine")),
         (Code::PluginUndeclaredWrite, run("undeclared"), run("fine")),
-        (Code::PluginRunMemory, run("heavy"), run("fine")),
         (Code::PluginRunDeadline, run("looping"), run("fine")),
         (Code::PluginRunWrites, run("writing"), run("fine")),
         (Code::PluginRunDepth, run("deep"), run("fine")),

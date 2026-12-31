@@ -400,24 +400,6 @@ fn a_write_past_the_queue_limit_ends_the_run_and_the_limit_itself_is_admitted() 
 }
 
 #[test]
-fn a_run_after_a_memory_refusal_through_serve_passes() {
-    let limits = Limits {
-        heap_bytes: 8 << 20,
-        ..Limits::default()
-    };
-    let grow = "def f(input):\n    return {'n': len([i for i in range(10000000)])}\n";
-    assert_eq!(
-        serve(grow, &limits).0.unwrap_err().code(),
-        "board::plugin::run_memory"
-    );
-    let source = "def f(input):\n    return {'a': board.get('/schedules/a')['path']}\n";
-    assert_eq!(
-        serve(source, &limits).0.unwrap().output,
-        json!({"a": "/schedules/a"})
-    );
-}
-
-#[test]
 fn missing_names_each_function_the_code_does_not_define() {
     let limits = Limits::default();
     let program = Program::parse(
@@ -788,4 +770,33 @@ fn a_panic_inside_a_builtin_is_refused_as_failed_and_writes_nothing() {
     assert!(ended.to_string().contains("panicked"), "{ended}");
     let finished = run("x = 1").expect("the same code without the panic runs");
     assert_eq!(finished.writes.len(), 1);
+}
+
+struct PanickingHost;
+
+impl Serve for PanickingHost {
+    fn answer(&mut self, _ask: Ask) -> Result<Value, Refusal> {
+        panic!("a host bug")
+    }
+}
+
+#[test]
+fn a_panic_inside_the_host_propagates_out_of_serve() {
+    let limits = Limits::default();
+    let program = Program::parse(
+        "code.star",
+        "def f(input):\n    board.get('/schedules/a')\n    return {}\n",
+        &limits,
+    )
+    .expect("parses");
+    let mut host = PanickingHost;
+    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        Runtime::board().serve(&program, "f", &json!({}), setup(), &limits, &mut host)
+    }))
+    .expect_err("the host panic propagates");
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    assert_eq!(message, Some("a host bug"));
 }
