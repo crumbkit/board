@@ -19,17 +19,18 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value as Json};
-use starlark::values::Value;
 use starlark::values::dict::DictRef;
 use starlark::values::list::ListRef;
+use starlark::values::set::SetRef;
 use starlark::values::structs::StructRef;
 use starlark::values::tuple::TupleRef;
+use starlark::values::{Heap, UnpackValue, Value};
 
 use crate::limits::Limits;
 
-/// The most levels of lists, dicts, tuples and structs a value Board writes
-/// as JSON may nest, the limit `serde_json` applies when it reads JSON, as
-/// `json.decode` does.
+/// The most levels of lists, dicts, tuples, sets and structs a value Board
+/// writes as JSON may nest, the limit `serde_json` applies when it reads
+/// JSON, as `json.decode` does.
 pub(crate) const MAX_DEPTH: usize = 128;
 
 /// Which of the run's clocks ran out.
@@ -201,39 +202,54 @@ enum Frame<'v> {
     Object(Vec<(String, Value<'v>)>, Map<String, Json>, Option<String>),
 }
 
+fn array_frame(mut pending: Vec<Value<'_>>) -> Either<'_> {
+    pending.reverse();
+    let items = Vec::with_capacity(pending.len());
+    Either::Frame(Frame::Array(pending, items))
+}
+
+fn object_frame(mut pending: Vec<(String, Value<'_>)>) -> Either<'_> {
+    pending.reverse();
+    Either::Frame(Frame::Object(pending, Map::new(), None))
+}
+
 /// Converts a non-container leaf or opens a container frame, refusing
-/// containers nested past [`MAX_DEPTH`].
-fn step<'v>(value: Value<'v>, depth: usize) -> Result<Result<Either<'v>, String>, Deep> {
-    let items: Option<Vec<Value<'v>>> = ListRef::from_value(value)
-        .map(|list| list.iter().collect())
-        .or_else(|| TupleRef::from_value(value).map(|tuple| tuple.iter().collect()));
-    if let Some(mut pending) = items {
+/// containers nested past [`MAX_DEPTH`] before allocating their entries.
+fn step<'v>(
+    value: Value<'v>,
+    heap: Heap<'v>,
+    depth: usize,
+) -> Result<Result<Either<'v>, String>, Deep> {
+    if let Some(list) = ListRef::from_value(value) {
         check_depth(depth)?;
-        pending.reverse();
-        let items = Vec::with_capacity(pending.len());
-        return Ok(Ok(Either::Frame(Frame::Array(pending, items))));
+        return Ok(Ok(array_frame(list.iter().collect())));
     }
-    let object: Option<Result<Vec<(String, Value<'v>)>, String>> = DictRef::from_value(value)
-        .map(|dict| {
-            dict.iter()
-                .map(|(k, v)| match k.unpack_str() {
-                    Some(key) => Ok((key.to_owned(), v)),
-                    None => Err("key must be a string".to_owned()),
-                })
-                .collect()
-        })
-        .or_else(|| {
-            StructRef::from_value(value)
-                .map(|s| Ok(s.iter().map(|(k, v)| (k.as_str().to_owned(), v)).collect()))
-        });
-    if let Some(entries) = object {
+    if let Some(tuple) = TupleRef::from_value(value) {
         check_depth(depth)?;
-        let mut pending = match entries {
-            Ok(pending) => pending,
-            Err(error) => return Ok(Err(error)),
-        };
-        pending.reverse();
-        return Ok(Ok(Either::Frame(Frame::Object(pending, Map::new(), None))));
+        return Ok(Ok(array_frame(tuple.iter().collect())));
+    }
+    if SetRef::unpack_value_opt(value).is_some() {
+        check_depth(depth)?;
+        return Ok(value
+            .iterate(heap)
+            .map(|iter| array_frame(iter.collect()))
+            .map_err(|error| error.to_string()));
+    }
+    if let Some(dict) = DictRef::from_value(value) {
+        check_depth(depth)?;
+        let entries: Result<Vec<_>, String> = dict
+            .iter()
+            .map(|(k, v)| match k.unpack_str() {
+                Some(key) => Ok((key.to_owned(), v)),
+                None => Err("key must be a string".to_owned()),
+            })
+            .collect();
+        return Ok(entries.map(object_frame));
+    }
+    if let Some(s) = StructRef::from_value(value) {
+        check_depth(depth)?;
+        let entries = s.iter().map(|(k, v)| (k.as_str().to_owned(), v)).collect();
+        return Ok(Ok(object_frame(entries)));
     }
     Ok(value
         .to_json_value()
@@ -261,9 +277,12 @@ enum Either<'v> {
 /// `value` as a JSON value, walked iteratively so deeply nested values
 /// cannot overflow the stack. `Err` is the depth refusal, and `Ok(Err(text))`
 /// says why JSON cannot hold the value, such as a function.
-pub(crate) fn converted(value: Value<'_>) -> Result<Result<Json, String>, Deep> {
-    let mut stack: Vec<Frame<'_>> = Vec::new();
-    let mut current = match step(value, 0)? {
+pub(crate) fn converted<'v>(
+    value: Value<'v>,
+    heap: Heap<'v>,
+) -> Result<Result<Json, String>, Deep> {
+    let mut stack: Vec<Frame<'v>> = Vec::new();
+    let mut current = match step(value, heap, 0)? {
         Ok(Either::Leaf(json)) => return Ok(Ok(json)),
         Ok(Either::Frame(frame)) => {
             stack.push(frame);
@@ -296,7 +315,7 @@ pub(crate) fn converted(value: Value<'_>) -> Result<Result<Json, String>, Deep> 
             };
             continue;
         };
-        match step(next, stack.len())? {
+        match step(next, heap, stack.len())? {
             Ok(Either::Leaf(json)) => current = Some(json),
             Ok(Either::Frame(frame)) => stack.push(frame),
             Err(error) => return Ok(Err(error)),
@@ -305,8 +324,11 @@ pub(crate) fn converted(value: Value<'_>) -> Result<Result<Json, String>, Deep> 
 }
 
 /// [`converted`] for a builtin, whose refusal ends the run.
-pub(crate) fn json_value(value: Value) -> starlark::Result<Result<Json, String>> {
-    converted(value).map_err(starlark::Error::new_other)
+pub(crate) fn json_value<'v>(
+    value: Value<'v>,
+    heap: Heap<'v>,
+) -> starlark::Result<Result<Json, String>> {
+    converted(value, heap).map_err(starlark::Error::new_other)
 }
 
 #[cfg(test)]

@@ -206,7 +206,7 @@ impl Runtime {
                 let returned = eval
                     .eval_function(callable, &[argument], &[])
                     .map_err(|error| refused(&error, budget))?;
-                output(returned, limits)
+                output(returned, module.heap(), limits)
             })?;
         Ok(Returned { output, printed })
     }
@@ -264,8 +264,12 @@ impl starlark::PrintHandler for Printed {
 }
 
 /// The function's returned value as JSON, refused on depth or output limits.
-fn output(returned: starlark::values::Value, limits: &Limits) -> Result<Value, RunError> {
-    let output = match crate::budget::converted(returned) {
+fn output<'v>(
+    returned: starlark::values::Value<'v>,
+    heap: starlark::values::Heap<'v>,
+    limits: &Limits,
+) -> Result<Value, RunError> {
+    let output = match crate::budget::converted(returned, heap) {
         Ok(Ok(output)) => output,
         Ok(Err(error)) => {
             return Err(RunError::Failed {

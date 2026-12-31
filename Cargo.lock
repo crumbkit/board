@@ -314,9 +314,7 @@ version = "0.0.0"
 dependencies = [
  "board-model",
  "croner",
- "serde",
  "serde_json",
- "sha2",
  "starlark",
  "thiserror",
 ]

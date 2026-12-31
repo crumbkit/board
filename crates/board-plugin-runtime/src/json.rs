@@ -27,7 +27,7 @@ fn json(builder: &mut GlobalsBuilder) {
         default: Option<Value<'v>>,
         heap: Heap<'v>,
     ) -> starlark::Result<Value<'v>> {
-        match (serde_json::from_str::<serde_json::Value>(x), default) {
+        match (board_model::parse_json_lenient(x), default) {
             (Ok(value), _) => Ok(heap.alloc(value)),
             (Err(_), Some(default)) => Ok(default),
             (Err(error), None) => Err(starlark::Error::new_other(error)),

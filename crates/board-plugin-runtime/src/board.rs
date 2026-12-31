@@ -14,9 +14,9 @@ use starlark::collections::SmallMap;
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
-use starlark::values::Value;
 use starlark::values::list::{AllocList, UnpackList};
 use starlark::values::none::{NoneOr, NoneType};
+use starlark::values::{Heap, Value};
 
 use crate::run::host;
 use crate::serve::{Ask, Bridge, Dangling, Ended, Folder, Refusal};
@@ -46,8 +46,8 @@ pub(crate) fn misused(text: String) -> starlark::Error {
 /// A Starlark value as JSON, or the run's failure saying what `what` held.
 /// Its depth is measured first, so a value nested too deep ends the run
 /// before Board converts it.
-pub(crate) fn json_of(value: Value, what: &str) -> starlark::Result<Json> {
-    crate::budget::json_value(value)?
+pub(crate) fn json_of<'v>(value: Value<'v>, heap: Heap<'v>, what: &str) -> starlark::Result<Json> {
+    crate::budget::json_value(value, heap)?
         .map_err(|error| misused(format!("{what} cannot be JSON: {error}")))
 }
 
@@ -105,18 +105,14 @@ fn board(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge<'_>>(eval)?;
-        let (r#type, under, glob) = (
-            r#type.into_option(),
-            under.into_option(),
-            glob.into_option(),
-        );
+        let under = under.into_option();
         if let Some(under) = under {
             (bridge.setup.reach.read(under)).map_err(|error| bridge.reach(&error))?;
         }
         let ask = Ask::Records {
-            record_type: r#type.map(str::to_owned),
+            record_type: r#type.into_option().map(str::to_owned),
             under: under.map(str::to_owned),
-            glob: glob.map(str::to_owned),
+            glob: glob.into_option().map(str::to_owned),
             paths: paths.into_option().map(|paths| paths.items),
         };
         let records = answered(bridge, bridge.ask(ask)?)?;
@@ -164,7 +160,7 @@ fn board(builder: &mut GlobalsBuilder) {
         let path = if let Some(path) = record.unpack_str() {
             path.to_owned()
         } else {
-            let record = json_of(record, "the record to resolve")?;
+            let record = json_of(record, eval.heap(), "the record to resolve")?;
             (record["path"].as_str())
                 .map(str::to_owned)
                 .ok_or_else(|| {
@@ -195,7 +191,7 @@ fn board(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
         let bridge = host::<Bridge<'_>>(eval)?;
-        let mut line = crate::put::line(bridge, path, record.into_option(), text.into_option())?;
+        let mut line = crate::put::line(bridge, eval.heap(), path, record, text)?;
         if let Some(expect) = expect.into_option() {
             line["expect"] = json!(expect);
         }
@@ -264,7 +260,7 @@ fn board(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge<'_>>(eval)?;
-        let input = json_of(input, "the call's input")?;
+        let input = json_of(input, eval.heap(), "the call's input")?;
         let answer = bridge.ask(Ask::Call {
             target: target.to_owned(),
             input,
@@ -295,7 +291,8 @@ fn board(builder: &mut GlobalsBuilder) {
         let declared = declared(bridge, program, "board.run")?;
         let mut filled = serde_json::Map::new();
         for (name, value) in arguments {
-            filled.insert(name.to_owned(), json_of(value, "a program's placeholder")?);
+            let value = json_of(value, eval.heap(), "a program's placeholder")?;
+            filled.insert(name.to_owned(), value);
         }
         let ask = Ask::Run {
             program: declared,
@@ -321,7 +318,7 @@ fn board(builder: &mut GlobalsBuilder) {
         let declared = declared(bridge, program, "board.run_each")?;
         let mut each = Vec::with_capacity(inputs.items.len());
         for input in inputs.items {
-            match json_of(input, "a program's placeholders")? {
+            match json_of(input, eval.heap(), "a program's placeholders")? {
                 Json::Object(placeholders) => each.push(placeholders),
                 _ => {
                     return Err(misused(
@@ -392,7 +389,7 @@ fn refusing(builder: &mut GlobalsBuilder) {
         let bridge = host::<Bridge<'_>>(eval)?;
         let fields = match fields.into_option() {
             None => serde_json::Map::new(),
-            Some(fields) => match json_of(fields, "refuse's fields")? {
+            Some(fields) => match json_of(fields, eval.heap(), "refuse's fields")? {
                 Json::Object(fields) => fields,
                 _ => return Err(misused("refuse takes its fields as a dict".to_owned())),
             },

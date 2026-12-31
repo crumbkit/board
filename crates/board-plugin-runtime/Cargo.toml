@@ -10,18 +10,14 @@ rust-version.workspace = true
 [dependencies]
 board-model.workspace = true
 croner.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 starlark.workspace = true
 thiserror.workspace = true
 
-[dev-dependencies]
-sha2.workspace = true
-
 # Keeps every workspace lint except `unsafe_code = "deny"` (in place of
-# `"forbid"`), solely so `Bridge` can `#[derive(ProvidesStaticType)]` with an
-# item-level `#[expect(unsafe_code)]` and borrow the host on the calling thread
-# (STANDARDS.md 11).
+# `"forbid"`), solely for `Bridge`'s manual `unsafe impl ProvidesStaticType`
+# with an item-level `#[expect(unsafe_code)]` so it can borrow the host on the
+# calling thread (STANDARDS.md 11).
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

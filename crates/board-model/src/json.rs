@@ -2,13 +2,13 @@
 //! (docs/architecture.md, Records; STANDARDS.md 3).
 
 use std::cell::RefCell;
-use std::fmt;
 
-use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::code::Code;
 use crate::pointer::MAX_RECORD_BYTES;
+
+mod strict;
 
 /// Parses `bytes` as one JSON document. The first failure wins, in this
 /// order: too large, not UTF-8, git conflict markers, not JSON (a byte-order
@@ -22,23 +22,25 @@ pub fn parse_json(bytes: &[u8]) -> Result<Value, JsonError> {
     if let Some(line) = conflict_marker(text) {
         return Err(JsonError::MergeConflict { line });
     }
-    serde_json::from_str::<IgnoredAny>(text).map_err(|source| JsonError::Parse { source })?;
     let duplicate = RefCell::new(None);
-    let mut deserializer = serde_json::Deserializer::from_str(text);
-    Strict {
-        duplicate: &duplicate,
+    let value = strict::deserialize(text, Some(&duplicate))
+        .map_err(|source| JsonError::Parse { source })?;
+    if let Some(key) = duplicate.into_inner() {
+        return Err(JsonError::DuplicateKey { key });
     }
-    .deserialize(&mut deserializer)
-    .map_err(|source| match duplicate.take() {
-        Some(key) => JsonError::DuplicateKey { key },
-        None => JsonError::Parse { source },
-    })
-    .and_then(|value| match lossy_number(text) {
-        Some(lexeme) => Err(JsonError::LossyNumber {
+    if let Some(lexeme) = lossy_number(text) {
+        return Err(JsonError::LossyNumber {
             lexeme: lexeme.to_owned(),
-        }),
-        None => Ok(value),
-    })
+        });
+    }
+    Ok(value)
+}
+
+/// Parses `text` as one JSON value without size, duplicate-key or
+/// exact-number limits, while normalising numbers to finite `i64`/`u64`/`f64`
+/// and keeping real `"$serde_json::private::Number"` keys as object entries.
+pub fn parse_json_lenient(text: &str) -> Result<Value, serde_json::Error> {
+    strict::deserialize(text, None)
 }
 
 /// Parses `bytes` as [`parse_json`] does once `//` and `/* */` comments, and
@@ -260,102 +262,6 @@ fn conflict_marker(text: &str) -> Option<usize> {
             || line == "======="
     };
     text.lines().position(is_marker).map(|index| index + 1)
-}
-
-/// Builds a [`Value`] like `serde_json` does, but refuses a key that an
-/// object already holds, recording it in `duplicate`.
-#[derive(Clone, Copy)]
-struct Strict<'a> {
-    duplicate: &'a RefCell<Option<String>>,
-}
-
-impl<'de> DeserializeSeed<'de> for Strict<'_> {
-    type Value = Value;
-
-    fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
-        deserializer.deserialize_any(self)
-    }
-}
-
-impl<'de> Visitor<'de> for Strict<'_> {
-    type Value = Value;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a JSON value")
-    }
-
-    fn visit_bool<E>(self, value: bool) -> Result<Value, E> {
-        Ok(Value::Bool(value))
-    }
-    fn visit_i64<E>(self, value: i64) -> Result<Value, E> {
-        Ok(Value::from(value))
-    }
-    fn visit_u64<E>(self, value: u64) -> Result<Value, E> {
-        Ok(Value::from(value))
-    }
-    fn visit_f64<E>(self, value: f64) -> Result<Value, E> {
-        Ok(Value::from(value))
-    }
-
-    fn visit_str<E>(self, value: &str) -> Result<Value, E> {
-        Ok(Value::String(value.to_owned()))
-    }
-    fn visit_string<E>(self, value: String) -> Result<Value, E> {
-        Ok(Value::String(value))
-    }
-    fn visit_unit<E>(self) -> Result<Value, E> {
-        Ok(Value::Null)
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
-        let mut items = Vec::new();
-        while let Some(item) = seq.next_element_seed(self)? {
-            items.push(item);
-        }
-        Ok(Value::Array(items))
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
-        let mut object = Map::new();
-        let insert = |object: &mut Map<String, Value>, key: String, value: Value| {
-            if object.contains_key(&key) {
-                *self.duplicate.borrow_mut() = Some(key);
-                return Err(de::Error::custom("duplicate key"));
-            }
-            object.insert(key, value);
-            Ok(())
-        };
-        while let Some(key) = map.next_key::<String>()? {
-            let value = map.next_value_seed(self)?;
-            if object.is_empty()
-                && key == "$serde_json::private::Number"
-                && let Value::String(raw) = &value
-            {
-                let Some(next) = map.next_key::<String>()? else {
-                    return parse_number(raw)
-                        .ok_or_else(|| de::Error::custom("number out of range"));
-                };
-                object.insert(key, value);
-                insert(&mut object, next, map.next_value_seed(self)?)?;
-                continue;
-            }
-            insert(&mut object, key, value)?;
-        }
-        Ok(Value::Object(object))
-    }
-}
-
-/// Normalises a JSON number lexeme so `arbitrary_precision` keeps canonical equality and output.
-fn parse_number(raw: &str) -> Option<Value> {
-    (raw.parse::<i64>().map(Value::from))
-        .or_else(|_| raw.parse::<u64>().map(Value::from))
-        .ok()
-        .or_else(|| {
-            raw.parse::<f64>()
-                .ok()
-                .and_then(serde_json::Number::from_f64)
-                .map(Value::Number)
-        })
 }
 
 /// Bytes that are not one strict JSON document.

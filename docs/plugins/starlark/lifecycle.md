@@ -15,14 +15,14 @@ One run is one capability call that a plugin's starlark code serves.
 | --- | --- | --- | --- | --- |
 | chosen | Board picked the shipped source for a call, or the board's plugin or copy at `/plugins/<name>/plugin` for `board plugin run` | board-ops `starlark` | a call of the capability | load |
 | loaded | The source (at most 256 KiB) is parsed on the caller's thread and the globals frozen; the thread's deadline clock is reset, and the call's 30 s ceiling is set, or the caller's ceiling when it is earlier | board-plugin-runtime | parse succeeds | evaluation starts, or `board::plugin::code_invalid` |
-| evaluating | The function runs; builtins read through the call's snapshot and queue writes after the reach check (protected paths, declared writes); the 2 s deadline clock pauses while the host answers, and the 30 s ceiling counts the whole call; `budget::measure` counts a value's levels as Board converts it | board-plugin-runtime | evaluation starts | return, error, deadline, ceiling or a value deeper than 128 levels |
+| evaluating | The function runs; builtins read through the call's snapshot and queue writes after the reach check (protected paths, declared writes); the 2 s deadline clock pauses while the host answers, and the 30 s ceiling counts the whole call; `budget::converted` counts a value's levels as Board converts it | board-plugin-runtime | evaluation starts | return, error, deadline, ceiling or a value deeper than 128 levels |
 | refused | A Starlark error, a cap (the ceiling as `run_deadline`, a deep value as `run_depth`), a reach refusal or the code's own `refuse` | board-plugin-runtime | any failure while evaluating | the queued writes and the heap are dropped and the call reports the code |
 | returned | The function returned; its JSON is within the 16 MiB output limit | board-plugin-runtime | return | the output schema check |
 | committing | The queued writes go to `Host::put_traced` as one batch whose commit ends `Board-Plugin: <name>@<blob>`, the code blob over `main.star` and every module it loads | board-ops put | the output schema admits the output and a write is queued | commit or put refusal |
 | committed | One commit holds every queued write | board-tree | the commit succeeds | final |
 | nothing written | The output schema or put refused, such as for a stale expect | board-ops | a refusal | final; the call reports the code |
 
-Events: the capability call, each builtin call, each host answer (where the ceiling is checked), return, each deadline check, and each level `budget::measure` descends.
+Events: the capability call, each builtin call, each host answer (where the ceiling is checked), return, each deadline check, and each level `budget::converted` descends.
 
 The caps a run meets are the 2 s evaluation deadline (raised by a capability's `timeout` to at most 30 s), 256 KiB of source, 200 call frames, 32 MiB of host data, 1,000 queued writes, 16 MiB of output, a nested-call depth of 8, a 30 s ceiling on the whole call shared by its nested starlark calls, and 128 levels of nesting in a value Board converts to JSON. They stop honest mistakes such as a loop over a huge range. They are not a security boundary: code written to break them can still crash the one board command that runs it.
 

@@ -353,3 +353,46 @@ fn a_siblings_top_level_gets_the_same_200_frames_as_main_stars_and_past_them_is_
     let error = run_with_sibling(main, &deep_top_level(500)).expect_err("500 frames is too deep");
     assert!(error.to_string().contains("stack"), "{error}");
 }
+
+#[test]
+fn a_set_holding_tuples_nested_past_128_levels_is_refused_as_too_deep() {
+    let nested_set = |wraps: usize| {
+        format!(
+            "def f(input):\n    x = (1,)\n    for i in range({wraps}):\n        x = tuple([x])\n    return {{'s': set([x])}}\n"
+        )
+    };
+    // Outer dict (depth 0) -> set (depth 1) -> 127 nested tuples (depths 2..=128).
+    let error = run(&nested_set(126), &Limits::default()).expect_err("129 levels is too deep");
+    assert!(
+        matches!(error, RunError::Depth { limit: 128, .. }),
+        "{error}"
+    );
+    assert_eq!(error.code().as_str(), "board::plugin::run_depth");
+    // 125 wraps give 126 nested tuples (depths 2..=127), within the 128-level limit.
+    let ok = run(&nested_set(125), &Limits::default()).expect("128 levels returns");
+    assert!(ok["s"].is_array());
+}
+
+#[test]
+fn json_decode_refuses_out_of_range_numbers_and_keeps_private_number_keys() {
+    let with_default = "def f(input):\n    return {'v': json.decode('1e999', None)}\n";
+    assert_eq!(
+        run(with_default, &Limits::default()),
+        Ok(json!({"v": null}))
+    );
+    let without_default = "def f(input):\n    return {'v': json.decode('1e999')}\n";
+    let error = run(without_default, &Limits::default()).expect_err("1e999 fails without default");
+    assert_eq!(
+        error.code().as_str(),
+        "board::plugin::run_failed",
+        "{error}"
+    );
+    let spoof = r#"
+def f(input):
+    return {'v': json.decode('{"$serde_json::private::Number":"1"}')}
+"#;
+    assert_eq!(
+        run(spoof, &Limits::default()),
+        Ok(json!({"v": {"$serde_json::private::Number": "1"}}))
+    );
+}

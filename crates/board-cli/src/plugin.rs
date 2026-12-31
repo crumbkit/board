@@ -148,7 +148,7 @@ fn run_code(
     printer: Printer,
     (name, capability, input): (PluginName, CapabilityName, String),
 ) -> Output {
-    let Ok(input @ Value::Object(_)) = serde_json::from_str::<Value>(&input) else {
+    let Ok(input @ Value::Object(_)) = board_model::parse_json(input.as_bytes()) else {
         let message = format!("--input {input} is not a JSON object");
         let refusal = Refusal::new(Code::PluginBadInput, message, &Fields::default());
         return render::refused(printer, refusal);

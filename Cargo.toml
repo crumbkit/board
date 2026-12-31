@@ -190,6 +190,12 @@ opt-level = 2
 [profile.dev.package.rusqlite]
 opt-level = 2
 
+# Dev test runs (such as the 17 MiB output recovery and the rules glob proptest)
+# hit Starlark deadlines at opt-level = 0 on 4-core CI runners; starlark_syntax
+# stays unoptimised.
+[profile.dev.package.starlark]
+opt-level = 2
+
 # BASE-59 of crumbkit/rust-standards: development and test builds keep line
 # tables for the workspace's own code and no debug information for
 # dependencies, which makes test builds faster and target/ smaller. A debugger

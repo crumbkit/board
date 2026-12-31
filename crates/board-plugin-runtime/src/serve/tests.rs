@@ -771,3 +771,32 @@ fn a_panic_inside_a_builtin_is_refused_as_failed_and_writes_nothing() {
     let finished = run("x = 1").expect("the same code without the panic runs");
     assert_eq!(finished.writes.len(), 1);
 }
+
+struct PanickingHost;
+
+impl Serve for PanickingHost {
+    fn answer(&mut self, _ask: Ask) -> Result<Value, Refusal> {
+        panic!("a host bug")
+    }
+}
+
+#[test]
+fn a_panic_inside_the_host_propagates_out_of_serve() {
+    let limits = Limits::default();
+    let program = Program::parse(
+        "code.star",
+        "def f(input):\n    board.get('/schedules/a')\n    return {}\n",
+        &limits,
+    )
+    .expect("parses");
+    let mut host = PanickingHost;
+    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        Runtime::board().serve(&program, "f", &json!({}), setup(), &limits, &mut host)
+    }))
+    .expect_err("the host panic propagates");
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    assert_eq!(message, Some("a host bug"));
+}
