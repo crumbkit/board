@@ -1358,3 +1358,11 @@ fn a_credential_warning_override_no_longer_than_the_default_is_refused() {
     assert!(limit_refused(&config, problem));
     assert!(!limit_refused(&written, problem));
 }
+
+// Temporary: this test hangs on purpose to show the 90 s limit in CI. A
+// revert removes it before review.
+#[test]
+fn a_test_that_waits_on_a_child_that_never_ends_is_stopped_at_the_limit() {
+    let status = std::process::Command::new("sleep").arg("3600").status();
+    assert!(status.is_ok());
+}
