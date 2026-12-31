@@ -350,16 +350,20 @@ jobs:
       # bin/mutants-memory logs each mutant's memory, and bin/mutants-kills
       # then fails the shard on a killed build and moves a mutant whose tests
       # were killed without an out-of-memory kill to timeout.txt.
+      # When the memory summary fails, the step still copies the memory log
+      # into mutants.out/ for the artifact and runs bin/mutants-kills, and
+      # fails after them.
       - if: steps.diff.outputs.changed == 'true'
         run: |
           cargo mutants --list --in-diff changes.diff --exclude 'crates/board-scenario/**' --sharding round-robin --shard "${SHARD}/12"
           ulimit -c 0
           bin/mutants-memory sample mutants-crate &
-          status=0
+          status=0 memory=0
           sudo systemd-run --scope --quiet --unit=mutants-crate -p MemoryMax=10G -p MemorySwapMax=0 -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME" "NEXTEST_PROFILE=$NEXTEST_PROFILE" "CARGO_PROFILE_DEV_DEBUG=$CARGO_PROFILE_DEV_DEBUG" CARGO_TERM_COLOR=always cargo mutants --in-diff changes.diff --test-tool nextest --test-workspace=false --exclude 'crates/board-scenario/**' --baseline=skip --timeout "$TIMEOUT" --sharding round-robin --shard "${SHARD}/12" --caught --unviable || status=$?
-          bin/mutants-memory finish mutants-crate
+          bin/mutants-memory finish mutants-crate || memory=$?
           mkdir -p mutants.out && cp -R memory mutants.out/
           bin/mutants-kills mutants.out memory/per-mutant.txt
+          [ "$memory" = 0 ]
           [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$status" = 3 ]
         env:
           SHARD: ${{ matrix.shard }}
@@ -491,11 +495,12 @@ jobs:
           cargo mutants --list --in-diff changes.diff --exclude 'crates/board-scenario/**' --iterate --shard "${SHARD}/${TOTAL}"
           ulimit -c 0
           bin/mutants-memory sample mutants-workspace &
-          status=0
+          status=0 memory=0
           sudo systemd-run --scope --quiet --unit=mutants-workspace -p MemoryMax=10G -p MemorySwapMax=0 -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME" "NEXTEST_PROFILE=$NEXTEST_PROFILE" "CARGO_PROFILE_DEV_DEBUG=$CARGO_PROFILE_DEV_DEBUG" CARGO_TERM_COLOR=always cargo mutants --iterate --in-diff changes.diff --test-tool nextest --test-workspace=true --exclude 'crates/board-scenario/**' --minimum-test-timeout 1800 --shard "${SHARD}/${TOTAL}" --caught --unviable || status=$?
-          bin/mutants-memory finish mutants-workspace
+          bin/mutants-memory finish mutants-workspace || memory=$?
           mkdir -p mutants.out && cp -R memory mutants.out/
           bin/mutants-kills mutants.out memory/per-mutant.txt
+          [ "$memory" = 0 ]
           [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$status" = 3 ]
         env:
           BASE: ${{ needs.base.outputs.base }}

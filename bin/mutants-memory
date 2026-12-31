@@ -75,7 +75,7 @@ if [ "$mode" = finish ]; then
   fi
   status=0
   [ -f memory/samples.log ] && { "$0" summary memory/samples.log >> memory/per-mutant.txt || status=1; }
-  [ -s memory/sampler.err ] && echo "::warning::the sampler wrote errors: $(cat memory/sampler.err)"
+  [ -s memory/sampler.err ] && echo "::warning::the sampler wrote errors to memory/sampler.err:" && cat memory/sampler.err
   echo "::group::memory of each mutant"
   cat memory/per-mutant.txt
   echo "::endgroup::"

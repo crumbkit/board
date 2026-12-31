@@ -138,6 +138,15 @@ fn both_passes_list_their_mutants_log_memory_and_check_kills_before_the_upload()
                 && kills < upload,
             "{name}: {lines:#?}"
         );
+        // A failed memory summary still leaves the samples that explain it
+        // in the artifact: the step copies them first and fails after.
+        assert!(
+            lines[finish].ends_with("|| memory=$?"),
+            "{name} stops before the memory log is copied: {}",
+            lines[finish]
+        );
+        let fails = position(&lines, name, r#"[ "$memory" = 0 ]"#);
+        assert!(kills < fails && fails < upload, "{name}: {lines:#?}");
     }
 }
 
