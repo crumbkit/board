@@ -6,7 +6,9 @@
 #
 # A line that starts with / names one path from the repository's root. Any
 # other line names a file name that matches in every folder, the root
-# included. Blank lines and lines that start with # are left out.
+# included, and holds no slash; a line with a slash that does not start with
+# one fails the check. Names and paths match in any case. Blank lines and
+# lines that start with # are left out.
 clippy.toml
 .clippy.toml
 /deny.toml

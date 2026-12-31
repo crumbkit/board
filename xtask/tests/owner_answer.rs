@@ -260,6 +260,50 @@ fn the_list_reads_a_bare_name_in_any_folder_and_a_slash_from_the_root_only() {
     }
 }
 
+/// A list line with a slash that does not start with one would match no
+/// file, so the list is refused rather than read as naming nothing. The
+/// repository's own list must pass, or a pull request that breaks it fails
+/// its tests before it can become the base of every later check.
+#[test]
+fn a_list_line_with_a_slash_not_at_its_start_is_refused_and_a_rooted_one_admitted() {
+    let unrooted = "lints.toml\ncrates/x/clippy.toml\n";
+    for name in ["crates/x/clippy.toml", "README.md"] {
+        let output = check(None, &[(name, None)], Some(unrooted));
+        refused(&output, "owner_answer_bad_list");
+        assert!(
+            stderr(&output).contains("crates/x/clippy.toml"),
+            "{output:?}"
+        );
+    }
+    let rooted = "lints.toml\n/crates/x/clippy.toml\n";
+    refused(
+        &check(None, &[("crates/x/clippy.toml", None)], Some(rooted)),
+        "owner_answer_missing",
+    );
+    admitted(&check(None, &[("README.md", None)], Some(rooted)));
+    admitted(&check(None, &[("README.md", None)], Some(&list())));
+}
+
+/// A Mac's file system ignores case, so clippy there reads `Clippy.toml` as
+/// `clippy.toml`; the list matches names and paths in any case.
+#[test]
+fn an_owner_path_in_another_case_is_refused_and_another_file_admitted() {
+    for name in [
+        "crates/x/Clippy.toml",
+        "CLIPPY.TOML",
+        "DENY.toml",
+        "Crates/Board-Cli/Src/Config.rs",
+    ] {
+        let output = check(None, &[(name, None)], Some(&list()));
+        refused(&output, "owner_answer_missing");
+        assert!(stderr(&output).contains(name), "{output:?}");
+        admitted(&check(Some(&answered("")), &[(name, None)], Some(&list())));
+    }
+    for name in ["crates/x/Clippy.toml.bak", "x/DENY.toml"] {
+        admitted(&check(None, &[(name, None)], Some(&list())));
+    }
+}
+
 #[test]
 fn an_unreadable_input_fails_closed_and_a_whole_one_is_judged() {
     let files = page(&[("README.md", None)]);
