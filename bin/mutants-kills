@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Checks one mutants pass for kills that cargo-mutants misreads. STANDARDS.md 21.
+#
+#   bin/mutants-kills <mutants.out> <per-mutant.txt>
+#
+# <per-mutant.txt> is the memory log bin/mutants-memory writes, one line per
+# mutant naming its log file and the out-of-memory kills of its build and
+# its tests.
+#
+# A caught mutant is judged by the first failing test in its log, because
+# nextest's mutants profile stops the other tests after it. When that test
+# was killed by SIGKILL and its tests saw no out-of-memory kill, or when it
+# timed out, the mutant moves from caught.txt to timeout.txt and is printed.
+#
+# An unviable mutant whose build ended with signal 9, or saw an
+# out-of-memory kill, is printed, removed from unviable.txt and fails the
+# script, so a pass that folds unviable.txt into its caught list never
+# counts it.
+set -euo pipefail
+
+out=$1
+memory=$2
+status=0
+[ -f "$memory" ] || memory=/dev/null
+
+# The out-of-memory kills of phase $2 for the log file $1.
+ooms() {
+  awk -v name="mutant=$1" -v key="$2_oom_kill=" '
+    $2 == name { for (i = 3; i <= NF; i++) if (index($i, key) == 1) n = substr($i, length(key) + 1) }
+    END { print n + 0 }' "$memory"
+}
+
+# Whether the file $2 holds the line $1.
+holds() { awk -v line="$1" '$0 == line { found = 1 } END { exit !found }' "$2"; }
+
+# Removes the line $1 from the file $2.
+drop() { awk -v line="$1" '$0 != line' "$2" > "$2.tmp" && mv "$2.tmp" "$2"; }
+
+# The log $1 after its mutation diff, without colour.
+commands() {
+  sed $'s/\x1b\\[[0-9;]*m//g' "$1" |
+    awk 'NR > 2 && /^\*\*\* / && $0 != "*** mutation diff:" { on = 1 } on'
+}
+
+touch "$out/caught.txt" "$out/unviable.txt" "$out/timeout.txt"
+for log in "$out"/log/*.log; do
+  [ -e "$log" ] || continue
+  mutant=$(sed -n '2s/^\*\*\* //p' "$log")
+  file=$(basename "$log")
+  if holds "$mutant" "$out/unviable.txt"; then
+    if commands "$log" | awk '/signal:? 9([^0-9]|$)/ { f = 1 } END { exit !f }' || [ "$(ooms "$file" build)" != 0 ]; then
+      drop "$mutant" "$out/unviable.txt"
+      echo "::error::the build of this mutant was killed, so it is not unviable: $mutant"
+      status=1
+    fi
+  elif holds "$mutant" "$out/caught.txt"; then
+    first=$(commands "$log" | awk '!first && $1 ~ /^(FAIL|TIMEOUT|ABORT|SIG[A-Z]+)$/ && $2 ~ /^\[/ { first = $1 } END { print first }')
+    why=
+    [ "$first" = TIMEOUT ] && why="its first failing test timed out"
+    [ "$first" = SIGKILL ] && [ "$(ooms "$file" test)" = 0 ] &&
+      why="its first failing test was killed with no out-of-memory kill"
+    if [ -n "$why" ]; then
+      drop "$mutant" "$out/caught.txt"
+      echo "$mutant" >> "$out/timeout.txt"
+      echo "::warning::moved to timeout.txt, because $why: $mutant"
+    fi
+  fi
+done
+exit "$status"
