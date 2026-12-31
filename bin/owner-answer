@@ -43,17 +43,20 @@ listed=$(jq -n '[inputs[] | .filename | strings] | length' "$files" 2> /dev/null
 
 # A list line that starts with / names one path from the repository's root;
 # any other line names a file name that matches in every folder, the root
-# included, and holds no slash. Blank lines and lines that start with # are
-# left out. Names and paths match in any case, because a Mac's file system
-# ignores case. A line with a slash that does not start with one would match
-# no file, so it fails the check, whatever the pull request changes.
+# included. Each line that is not blank and does not start with # is a path
+# from the root, /seg/seg..., or a bare file name, made of letters, digits,
+# '.', '_' and '-', with no '.' or '..' segment; a CR before the line's end
+# is left out. Any other line would match no file, or not the one it seems
+# to name, so it fails the check, whatever the pull request changes. Names
+# and paths match in any case, because a Mac's file system ignores case.
 bad=$(jq -nr --rawfile list "$list" '
   $list | split("\n") | map(sub("\r$"; ""))
-  | map(select(length > 0 and (startswith("#") | not) and (startswith("/") | not) and contains("/")))
-  | .[0] // "" | explode | map(if . < 32 or . == 127 then 63 else . end) | implode') ||
+  | map(select(length > 0 and (startswith("#") | not))
+    | select((test("\\A(/[A-Za-z0-9._-]+)+\\z") or test("\\A[A-Za-z0-9._-]+\\z")) and (ltrimstr("/") | split("/") | all(. != "." and . != "..")) | not))
+  | .[0] // "" | if . == "" then . else tojson end') ||
   unreadable "The base's .github/owner-paths could not be read."
 if [ -n "$bad" ]; then
-  echo "owner_answer_bad_list: the base's .github/owner-paths has the line $bad, which holds a slash but does not start with one, so it would match no file. Start the line with / to name a path from the root, or keep only its file name to match it in every folder." >&2
+  echo "owner_answer_bad_list: the base's .github/owner-paths has the line $bad, which is neither a path from the root such as /deny.toml nor a file name such as clippy.toml made of letters, digits, '.', '_' and '-', so it would match no file, or not the one it seems to name. Rewrite the line in one of those forms." >&2
   exit 1
 fi
 # The first match, sorted, with control characters shown as ?, and the count.

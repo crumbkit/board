@@ -4,11 +4,13 @@
 # request's base holds it, and bin/owner-answer fails a pull request that
 # changes a file here unless its body holds one line `Owner-answer: <id>`.
 #
-# A line that starts with / names one path from the repository's root. Any
-# other line names a file name that matches in every folder, the root
-# included, and holds no slash; a line with a slash that does not start with
-# one fails the check. Names and paths match in any case. Blank lines and
-# lines that start with # are left out.
+# A line that starts with / names one path from the repository's root, such
+# as /deny.toml. Any other line names a file name that matches in every
+# folder, the root included, such as clippy.toml. Each line is made of
+# letters, digits, '.', '_' and '-' and slashes between them, with no space,
+# no '.' or '..' segment and no empty segment; any other line fails the
+# check. Names and paths match in any case. Blank lines and lines that start
+# with # are left out.
 clippy.toml
 .clippy.toml
 /deny.toml

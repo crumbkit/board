@@ -304,6 +304,42 @@ fn an_owner_path_in_another_case_is_refused_and_another_file_admitted() {
     }
 }
 
+/// Every list line that is not blank or a comment is a path from the root,
+/// `/seg/seg...`, or a bare file name, made of letters, digits, `.`, `_` and
+/// `-`, with no `.` or `..` segment. Any other line would match no file, or
+/// not the file it seems to name, so the list is refused.
+#[test]
+fn a_list_line_outside_the_strict_pattern_is_refused_and_a_strict_one_admitted() {
+    for line in [
+        " clippy.toml",
+        "clippy.toml ",
+        "clippy.toml\t",
+        "\t/deny.toml",
+        "/crates/../deny.toml",
+        "/crates//deny.toml",
+        "/deny.toml/",
+        "/./deny.toml",
+        "..",
+        "/",
+        "clippy toml",
+        "clippy*.toml",
+        " # a comment after a space",
+    ] {
+        let unstrict = format!("lints.toml\n{line}\n");
+        let output = check(None, &[("README.md", None)], Some(&unstrict));
+        refused(&output, "owner_answer_bad_list");
+    }
+    let strict =
+        "# a comment, with spaces\r\n\r\nlints.toml\r\n.clippy.toml\n/crates/x_y/deny-2.toml\n";
+    admitted(&check(None, &[("README.md", None)], Some(strict)));
+    for name in ["lints.toml", "a/.clippy.toml", "crates/x_y/deny-2.toml"] {
+        refused(
+            &check(None, &[(name, None)], Some(strict)),
+            "owner_answer_missing",
+        );
+    }
+}
+
 #[test]
 fn an_unreadable_input_fails_closed_and_a_whole_one_is_judged() {
     let files = page(&[("README.md", None)]);
