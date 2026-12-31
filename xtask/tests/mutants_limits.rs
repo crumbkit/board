@@ -3,12 +3,13 @@
 //! memory limit and no swap, so a mutant that allocates without end fails
 //! alone and leaves the runner alive. They stop Ubuntu's crash reporter
 //! first, because each test that aborts on purpose otherwise starts an
-//! `apport` process outside the scope, and a wave of them used up a
-//! runner's memory. `bin/mutants-kills` then reads each mutant's log and the
-//! memory log `bin/mutants-memory` wrote: a build the kernel killed fails the
-//! shard, and a test run killed without an out-of-memory kill is a timeout,
-//! not a catch. These tests read slow.yml and drive `bin/mutants-kills` with
-//! fixture files.
+//! `apport` process outside the scope, and a wave of them would use up a
+//! runner's memory within minutes. `bin/mutants-memory summary` turns the
+//! scope's samples into one memory line per mutant, and `bin/mutants-kills`
+//! then reads each mutant's log and that line: a build the kernel killed
+//! fails the shard, and a test run killed without an out-of-memory kill is a
+//! timeout, not a catch. These tests read slow.yml and drive both scripts
+//! with fixture files.
 #![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 #![expect(
     clippy::unwrap_used,
@@ -115,8 +116,13 @@ fn both_passes_list_their_mutants_log_memory_and_check_kills_before_the_upload()
         let sample = position(&lines, name, "bin/mutants-memory sample ");
         let run = position(&lines, name, "sudo systemd-run");
         let finish = position(&lines, name, "bin/mutants-memory finish ");
-        // The artifact holds mutants.out/ alone, so the memory log goes in it.
-        let copy = position(&lines, name, "cp -R memory mutants.out/");
+        // The artifact holds mutants.out/ alone, so the memory log goes in it,
+        // and a shard with no mutants may have no mutants.out/ to copy into.
+        let copy = position(
+            &lines,
+            name,
+            "mkdir -p mutants.out && cp -R memory mutants.out/",
+        );
         let kills = position(
             &lines,
             name,
@@ -337,4 +343,59 @@ fn a_failure_followed_by_collateral_kills_stays_caught() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(read(dir.path(), "caught.txt"), format!("{CAUGHT}\n"));
     assert_eq!(read(dir.path(), "timeout.txt"), "");
+}
+
+/// Runs `bin/mutants-memory summary` on the samples `samples` and returns
+/// its lines with each line's time left out. It fails the test when the
+/// script runs for 30 s, because a script without the mode waits for a
+/// systemd scope.
+fn summary(samples: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("samples.log"), samples).unwrap();
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bin/mutants-memory");
+    let mut child = std::process::Command::new(script)
+        .args(["summary", "samples.log"])
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > std::time::Duration::from_secs(30) {
+            child.kill().unwrap();
+            panic!("bin/mutants-memory summary ran for 30 s");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            line.split_once(' ')
+                .map_or(line, |(_, rest)| rest)
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn an_out_of_memory_kill_seen_as_the_next_log_opens_is_charged_to_the_mutant_that_ran() {
+    let samples = "\
+2026-12-31T14:00:01Z mutant=setup mem_mib=200 build=0 oom_kill=0 avail_mib=14000 apport=0
+2026-12-31T14:00:02Z mutant=a.log mem_mib=3000 build=1 oom_kill=0 avail_mib=13000 apport=0
+2026-12-31T14:00:03Z mutant=a.log mem_mib=9000 build=0 oom_kill=0 avail_mib=6000 apport=0
+2026-12-31T14:00:04Z mutant=b.log mem_mib=2000 build=1 oom_kill=1 avail_mib=12000 apport=0
+2026-12-31T14:00:05Z mutant=b.log mem_mib=3100 build=1 oom_kill=1 avail_mib=11000 apport=0
+";
+    assert_eq!(
+        summary(samples),
+        [
+            "mutant=setup build_peak_mib=0 test_peak_mib=200 build_oom_kill=0 test_oom_kill=0 lowest_avail_mib=14000",
+            "mutant=a.log build_peak_mib=3000 test_peak_mib=9000 build_oom_kill=0 test_oom_kill=1 lowest_avail_mib=6000",
+            "mutant=b.log build_peak_mib=3100 test_peak_mib=0 build_oom_kill=0 test_oom_kill=0 lowest_avail_mib=11000",
+            "lowest_avail_mib=6000",
+        ]
+    );
 }

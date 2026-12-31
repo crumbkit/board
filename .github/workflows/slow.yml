@@ -323,10 +323,11 @@ jobs:
           BASE: ${{ needs.base.outputs.base }}
       # Each test that aborts on purpose makes the kernel start Ubuntu's
       # crash reporter, apport, outside the scope below, and a wave of them
-      # used up a runner's memory in run 52954871097. Stopping apport.service
-      # sets the core pattern back to a plain file, and the core limit of 0
-      # then writes nothing. The kernel ignores that limit for a pattern that
-      # pipes to a program, so such a pattern fails the job.
+      # would use up a runner's memory within minutes, as measured on one
+      # shard. Stopping apport.service sets the core pattern back to a plain
+      # file, and the core limit of 0 then writes nothing. The kernel ignores
+      # that limit for a pattern that pipes to a program, so such a pattern
+      # fails the job.
       - if: steps.diff.outputs.changed == 'true'
         run: |
           sudo systemctl stop apport.service
@@ -357,7 +358,7 @@ jobs:
           status=0
           sudo systemd-run --scope --quiet --unit=mutants-crate -p MemoryMax=10G -p MemorySwapMax=0 -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME" "NEXTEST_PROFILE=$NEXTEST_PROFILE" "CARGO_PROFILE_DEV_DEBUG=$CARGO_PROFILE_DEV_DEBUG" CARGO_TERM_COLOR=always cargo mutants --in-diff changes.diff --test-tool nextest --test-workspace=false --exclude 'crates/board-scenario/**' --baseline=skip --timeout "$TIMEOUT" --sharding round-robin --shard "${SHARD}/12" --caught --unviable || status=$?
           bin/mutants-memory finish mutants-crate
-          cp -R memory mutants.out/
+          mkdir -p mutants.out && cp -R memory mutants.out/
           bin/mutants-kills mutants.out memory/per-mutant.txt
           [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$status" = 3 ]
         env:
@@ -493,7 +494,7 @@ jobs:
           status=0
           sudo systemd-run --scope --quiet --unit=mutants-workspace -p MemoryMax=10G -p MemorySwapMax=0 -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME" "NEXTEST_PROFILE=$NEXTEST_PROFILE" "CARGO_PROFILE_DEV_DEBUG=$CARGO_PROFILE_DEV_DEBUG" CARGO_TERM_COLOR=always cargo mutants --iterate --in-diff changes.diff --test-tool nextest --test-workspace=true --exclude 'crates/board-scenario/**' --minimum-test-timeout 1800 --shard "${SHARD}/${TOTAL}" --caught --unviable || status=$?
           bin/mutants-memory finish mutants-workspace
-          cp -R memory mutants.out/
+          mkdir -p mutants.out && cp -R memory mutants.out/
           bin/mutants-kills mutants.out memory/per-mutant.txt
           [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$status" = 3 ]
         env:
