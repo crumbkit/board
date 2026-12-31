@@ -321,14 +321,49 @@ jobs:
           if [ -s changes.diff ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
         env:
           BASE: ${{ needs.base.outputs.base }}
+      # Each test that aborts on purpose makes the kernel start Ubuntu's
+      # crash reporter, apport, outside the scope below, and a wave of them
+      # would use up a runner's memory within minutes, as measured on one
+      # shard. Stopping apport.service sets the core pattern back to a plain
+      # file, and the core limit of 0 then writes nothing. The kernel ignores
+      # that limit for a pattern that pipes to a program, so such a pattern
+      # fails the job.
+      - if: steps.diff.outputs.changed == 'true'
+        run: |
+          sudo systemctl stop apport.service
+          pattern=$(cat /proc/sys/kernel/core_pattern)
+          echo "core pattern: $pattern"
+          case $pattern in
+            "|"*) echo "::error::the core pattern still pipes to a program"; exit 1 ;;
+          esac
       # Without debug info each mutant rebuilds faster. A panic in a mutant's
       # log still names its file and line; only backtrace frames lose them.
       # Exit code 2 means a mutant was missed and 3 that one timed out. The
       # second pass tests both again, so neither fails this one.
+      # cargo-mutants runs in a systemd scope that holds the build and every
+      # test process, limited to 10 GiB of the runner's 16 with no swap.
+      # OOMPolicy=continue keeps the scope running after an out-of-memory
+      # kill, where a scope's default stops it, so a mutant that allocates
+      # without end has only its own process killed and the rest run. The
+      # shard lists its mutants first, and --caught --unviable print every
+      # result, so a lost runner's log still names the mutant that ran.
+      # bin/mutants-memory logs each mutant's memory, and bin/mutants-kills
+      # then fails the shard on a killed build and moves a mutant whose tests
+      # were killed without an out-of-memory kill to timeout.txt.
+      # When the memory summary fails, the step still copies the memory log
+      # into mutants.out/ for the artifact and runs bin/mutants-kills, and
+      # fails after them.
       - if: steps.diff.outputs.changed == 'true'
         run: |
-          status=0
-          cargo mutants --in-diff changes.diff --test-tool nextest --test-workspace=false --exclude 'crates/board-scenario/**' --baseline=skip --timeout "$TIMEOUT" --sharding round-robin --shard "${SHARD}/12" || status=$?
+          cargo mutants --list --in-diff changes.diff --exclude 'crates/board-scenario/**' --sharding round-robin --shard "${SHARD}/12"
+          ulimit -c 0
+          bin/mutants-memory sample mutants-crate &
+          status=0 memory=0
+          sudo systemd-run --scope --quiet --unit=mutants-crate -p MemoryMax=10G -p MemorySwapMax=0 -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME" "NEXTEST_PROFILE=$NEXTEST_PROFILE" "CARGO_PROFILE_DEV_DEBUG=$CARGO_PROFILE_DEV_DEBUG" CARGO_TERM_COLOR=always cargo mutants --in-diff changes.diff --test-tool nextest --test-workspace=false --exclude 'crates/board-scenario/**' --baseline=skip --timeout "$TIMEOUT" --sharding round-robin --shard "${SHARD}/12" --caught --unviable || status=$?
+          bin/mutants-memory finish mutants-crate || memory=$?
+          mkdir -p mutants.out && cp -R memory mutants.out/
+          bin/mutants-kills mutants.out memory/per-mutant.txt
+          [ "$memory" = 0 ]
           [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$status" = 3 ]
         env:
           SHARD: ${{ matrix.shard }}
@@ -431,6 +466,16 @@ jobs:
         with:
           name: mutants-misses-caught
           path: mutants.out
+      # Each test that aborts on purpose would make the kernel start Ubuntu's
+      # crash reporter outside the scope, as in mutants-crate, so this pass
+      # stops it the same way.
+      - run: |
+          sudo systemctl stop apport.service
+          pattern=$(cat /proc/sys/kernel/core_pattern)
+          echo "core pattern: $pattern"
+          case $pattern in
+            "|"*) echo "::error::the core pattern still pipes to a program"; exit 1 ;;
+          esac
       # Without debug info each mutant rebuilds faster. A panic in a mutant's
       # log still names its file and line; only backtrace frames lose them.
       # The baseline runs only the mutated crates' tests, which for a plugin
@@ -443,10 +488,19 @@ jobs:
       # makes a test hang is caught then and never waits for the floor.
       # Exit code 2 means a mutant was missed and 3 that one timed out. The
       # missed-mutants job lists both, so neither fails this one.
+      # The scope, the memory log and the kill checks are those of
+      # mutants-crate.
       - run: |
           git diff --end-of-options "$BASE...HEAD" -- '*.rs' > changes.diff
-          status=0
-          cargo mutants --iterate --in-diff changes.diff --test-tool nextest --test-workspace=true --exclude 'crates/board-scenario/**' --minimum-test-timeout 1800 --shard "${SHARD}/${TOTAL}" || status=$?
+          cargo mutants --list --in-diff changes.diff --exclude 'crates/board-scenario/**' --iterate --shard "${SHARD}/${TOTAL}"
+          ulimit -c 0
+          bin/mutants-memory sample mutants-workspace &
+          status=0 memory=0
+          sudo systemd-run --scope --quiet --unit=mutants-workspace -p MemoryMax=10G -p MemorySwapMax=0 -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME" "NEXTEST_PROFILE=$NEXTEST_PROFILE" "CARGO_PROFILE_DEV_DEBUG=$CARGO_PROFILE_DEV_DEBUG" CARGO_TERM_COLOR=always cargo mutants --iterate --in-diff changes.diff --test-tool nextest --test-workspace=true --exclude 'crates/board-scenario/**' --minimum-test-timeout 1800 --shard "${SHARD}/${TOTAL}" --caught --unviable || status=$?
+          bin/mutants-memory finish mutants-workspace || memory=$?
+          mkdir -p mutants.out && cp -R memory mutants.out/
+          bin/mutants-kills mutants.out memory/per-mutant.txt
+          [ "$memory" = 0 ]
           [ "$status" = 0 ] || [ "$status" = 2 ] || [ "$status" = 3 ]
         env:
           BASE: ${{ needs.base.outputs.base }}

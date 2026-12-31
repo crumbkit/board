@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Logs the memory of a mutants pass that runs in a systemd scope. STANDARDS.md 21.
+#
+#   bin/mutants-memory sample <unit>      run in the background before the scope starts
+#   bin/mutants-memory finish <unit>      run after cargo-mutants exits
+#   bin/mutants-memory summary <samples>  print one line per mutant
+#
+# `sample` first prints the scope's OOMPolicy to the job's log and to
+# memory/per-mutant.txt. Then it logs, each second until the scope
+# <unit>.scope is gone, the mutant whose log cargo-mutants wrote last, the
+# scope's memory, whether a compiler, linker or build script runs in it,
+# its out-of-memory kills so far, the machine's MemAvailable and the number
+# of apport processes, to memory/samples.log. A sample whose read failed is
+# skipped, and errors go to memory/sampler.err.
+#
+# `finish` waits up to two minutes for `sample` to end. A process a test
+# started in its own group keeps the scope alive after cargo-mutants exits,
+# so it then lists what is left in the scope and stops it. It appends the
+# summary to memory/per-mutant.txt and prints that file.
+#
+# `summary` prints, for each mutant in the samples, its build peak, test
+# peak, out-of-memory kills in each phase and lowest MemAvailable, then the
+# pass's lowest MemAvailable. A line that is not in the sample format fails
+# it and is printed, and `finish` then fails too. A rise in the kills
+# between two samples belongs to the mutant and phase of the earlier
+# sample, because the kernel killed a process of the mutant running then.
+set -u
+
+mode=$1
+
+if [ "$mode" = summary ]; then
+  awk '
+    $0 !~ /^[0-9TZ:-]+ mutant=[^ ]+ mem_mib=[0-9]+ build=[01] oom_kill=[0-9]+ avail_mib=[0-9]+ apport=[0-9]+$/ {
+      printf "%s line %d is not a sample: %s\n", FILENAME, NR, $0 > "/dev/stderr"; bad = 1; exit 1
+    }
+    { delete f; for (i = 2; i <= NF; i++) { split($i, kv, "="); f[kv[1]] = kv[2] } }
+    NR > 1 { if (build) bo[last] += f["oom_kill"] - oom; else to[last] += f["oom_kill"] - oom }
+    {
+      m = f["mutant"]
+      if (!(m in seen)) { seen[m] = 1; order[++n] = m; low[m] = f["avail_mib"] }
+      if (f["build"]) { if (f["mem_mib"] > bp[m]) bp[m] = f["mem_mib"] }
+      else if (f["mem_mib"] > tp[m]) tp[m] = f["mem_mib"]
+      if (f["avail_mib"] < low[m]) low[m] = f["avail_mib"]
+      if (NR == 1 || f["avail_mib"] < lowest) lowest = f["avail_mib"]
+      at[m] = $1; last = m; build = f["build"]; oom = f["oom_kill"]
+    }
+    END {
+      if (bad) exit 1
+      for (i = 1; i <= n; i++) {
+        m = order[i]
+        printf "%s mutant=%s build_peak_mib=%d test_peak_mib=%d build_oom_kill=%d test_oom_kill=%d lowest_avail_mib=%d\n",
+          at[m], m, bp[m], tp[m], bo[m], to[m], low[m]
+      }
+      if (n) printf "pass lowest_avail_mib=%d\n", lowest
+    }' "$2"
+  exit
+fi
+
+unit=$2.scope
+mkdir -p memory
+
+if [ "$mode" = finish ]; then
+  pid=$(cat memory/sampler.pid 2>/dev/null || true)
+  # Waits up to $1 seconds for the sampler to end.
+  await() { for _ in $(seq "$1"); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done; }
+  await 120
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "::group::left in the scope two minutes after cargo-mutants exited"
+    cg=$(systemctl show -p ControlGroup --value "$unit")
+    [ -n "$cg" ] && ps -o pid,pgid,rss,etime,comm -p "$(paste -sd, "/sys/fs/cgroup$cg/cgroup.procs")"
+    echo "::endgroup::"
+    kill -TERM "$pid"
+    await 10
+    sudo systemctl stop "$unit"
+  fi
+  status=0
+  [ -f memory/samples.log ] && { "$0" summary memory/samples.log >> memory/per-mutant.txt || status=1; }
+  [ -s memory/sampler.err ] && echo "::warning::the sampler wrote errors to memory/sampler.err:" && cat memory/sampler.err
+  echo "::group::memory of each mutant"
+  cat memory/per-mutant.txt
+  echo "::endgroup::"
+  exit "$status"
+fi
+
+echo $$ > memory/sampler.pid
+# The job's log stays open as descriptor 3, and errors go apart from the
+# samples, which `summary` reads strictly.
+exec 3>&1 > memory/samples.log 2> memory/sampler.err
+cg=
+for _ in $(seq 600); do
+  cg=$(systemctl show -p ControlGroup --value "$unit" 2>/dev/null)
+  [ -n "$cg" ] && [ -d "/sys/fs/cgroup$cg" ] && break
+  cg=
+  sleep 1
+done
+[ -n "$cg" ] || { echo "no scope $unit"; exit 1; }
+systemctl show -p OOMPolicy "$unit" | tee -a memory/per-mutant.txt >&3
+cg=/sys/fs/cgroup$cg
+
+while [ -d "$cg" ]; do
+  current=$(cat "$cg/memory.current" 2>/dev/null) || break
+  oom=$(awk '$1 == "oom_kill" { print $2 }' "$cg/memory.events" 2>/dev/null)
+  procs=$(cat "$cg/cgroup.procs" 2>/dev/null)
+  # A read that failed, as when the scope ends between reads, skips the sample.
+  [ -n "$oom" ] && [ -n "$procs" ] || { sleep 1; continue; }
+  building=0
+  for pid in $procs; do
+    case $(cat "/proc/$pid/comm" 2>/dev/null) in
+      rustc | cc | c++ | gcc | collect2 | ld | ld.* | lld | rust-lld | build-script-*) building=1; break ;;
+    esac
+  done
+  # The running mutant's log is the one written last. cargo-mutants names
+  # its logs with no spaces or newlines.
+  # shellcheck disable=SC2012
+  mutant=$(ls -t mutants.out/log 2>/dev/null | head -n 1)
+  available=$(awk '$1 == "MemAvailable:" { print int($2 / 1024) }' /proc/meminfo)
+  printf '%s mutant=%s mem_mib=%s build=%s oom_kill=%s avail_mib=%s apport=%s\n' "$(date -u +%FT%TZ)" \
+    "${mutant:-setup}" "$(( current / 1048576 ))" "$building" "$oom" "$available" "$(pgrep -cx apport)"
+  sleep 1
+done
