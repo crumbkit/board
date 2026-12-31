@@ -481,23 +481,77 @@ pub(crate) struct Fixture {
     pub(crate) runs_board: bool,
 }
 
-impl Fixture {
-    /// A board that enables each of `plugins` with `board plugin enable`.
-    pub(crate) fn enabling(plugins: &[&str]) -> Self {
-        let board = Scenario::new();
+/// Writes the schemas shipped by `plugins` (stamped with this build's
+/// release) and `.board/board.json` directly onto a fresh uncommitted board,
+/// matching `board plugin enable` byte-for-byte without spawning or locking.
+fn enable_direct(board: &Scenario, plugins: &[&str]) {
+    if plugins.is_empty() {
         let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
         board.write(".board/board.json", Item::File(config));
-        let fixture = Self {
+        return;
+    }
+    let mut enabled: Vec<board_model::PluginName> = Vec::new();
+    for plugin in plugins {
+        let name: board_model::PluginName = plugin.parse().unwrap();
+        let built = (board_plugins::BUILT_IN.0.iter())
+            .find(|built| {
+                let manifest = built.manifest();
+                manifest.name == name || manifest.former_names.contains(&name)
+            })
+            .unwrap_or_else(|| panic!("no built-in plugin named {plugin}"));
+        let manifest = built.manifest();
+        for (record_type, mut schema) in built.schemas() {
+            if let Some(object) = schema.as_object_mut() {
+                object.insert(
+                    "x-board-release".to_owned(),
+                    Value::String(env!("CARGO_PKG_VERSION").to_owned()),
+                );
+            }
+            let canonical = board_model::canonical_json(&schema);
+            board.write(&record_type.schema_path(), Item::File(canonical.as_str()));
+        }
+        match manifest.enabling(&enabled) {
+            None => enabled.push(name),
+            Some(entry) if *entry != name && manifest.name == name => {
+                let former = |one: &board_model::PluginName| manifest.former_names.contains(one);
+                if let Some(first) = enabled.iter().position(former) {
+                    enabled = enabled
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(at, one)| {
+                            if at == first {
+                                Some(name.clone())
+                            } else {
+                                (!former(&one)).then_some(one)
+                            }
+                        })
+                        .collect();
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    let config = json!({
+        "$type": "board/config/v1",
+        "commit_on_put": false,
+        "plugins": enabled,
+    });
+    let canonical = board_model::canonical_json(&config);
+    board.write(".board/board.json", Item::File(canonical.as_str()));
+}
+
+impl Fixture {
+    /// A board that enables each of `plugins` directly onto a fresh
+    /// uncommitted tree, matching `board plugin enable` byte-for-byte.
+    pub(crate) fn enabling(plugins: &[&str]) -> Self {
+        let board = Scenario::new();
+        enable_direct(&board, plugins);
+        Self {
             board,
             cache: tempfile::tempdir().unwrap(),
             path: PATH.to_owned(),
             runs_board: false,
-        };
-        for plugin in plugins {
-            let enabled = fixture.run(&["plugin", "enable", plugin]);
-            assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
         }
-        fixture
     }
 
     pub(crate) fn write(&self, path: &str, text: &str) -> &Self {
@@ -809,14 +863,15 @@ pub(crate) struct Personal {
 impl Personal {
     /// The personal board, enabling each of `plugins`.
     pub(crate) fn enabling(plugins: &[&str]) -> Self {
+        let board = Scenario::new();
+        enable_direct(&board, plugins);
         let personal = Self {
-            board: uncommitted(),
+            board,
             xdg: Scenario::new(),
             cache: tempfile::tempdir().unwrap(),
         };
         let known = json!({"personal": personal.board.path()}).to_string();
         personal.xdg.write("board/config.json", Item::File(&known));
-        personal.enable(personal.board.workdir(), plugins);
         personal
     }
 
