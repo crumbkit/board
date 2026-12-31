@@ -248,7 +248,7 @@ is not a whole number, with `board::plugin::too_deep`.
 Each plugin that the board Board runs as enables is also a command:
 `board tasks available` runs exactly what `board call tasks.available` runs,
 and prints the same way. A manifest's `"alias": "t"` adds a second word, so
-`board t available` runs `board call tasks.available`. A mounted board's
+board t available runs `board call tasks.available`. A mounted board's
 plugins provide none. A built-in plugin's name runs as `board call` even when
 not enabled, so its refusal shows. `board -h` names up to six plugins;
 `board tasks -h` lists capabilities.
