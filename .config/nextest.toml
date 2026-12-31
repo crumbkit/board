@@ -3,6 +3,19 @@
 [profile.default]
 retries = 0
 fail-fast = false
+# A test still running after 90 seconds is stopped and fails, and nextest's
+# TIMEOUT line names it. Without a limit a hung test runs until GitHub cancels
+# the shard at its 20-minute limit, which keeps no log: on 28 December 2026
+# shard 1/6 of run 52295222598 ended that way, and nobody could say which test
+# hung. The slowest test without a limit of its own sleeps 40 seconds by
+# design (plugin_starlark's call with a 120 s timeout, 40.18 to 40.34 s in ci
+# runs 52524640221 and 52861682149 and on macOS in slow.yml run 52286786537),
+# and the slowest that works the processor took 30.58 s, so 90 s is more than
+# twice either. nextest prints a SLOW line only past 45 s, which no test
+# reaches today. The overrides below that set a longer limit beat this one,
+# and the mutants profile keeps its own. nextest stops the test's process
+# group, so a child that a test started in a group of its own can outlive it.
+slow-timeout = { period = "45s", terminate-after = 2 }
 
 # The kill test waits on a FIFO. If a change to put left nothing to open the
 # FIFO's other end, the test would wait forever, so nextest stops it and fails

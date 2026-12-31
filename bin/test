@@ -25,6 +25,11 @@ config=$(mktemp -d)
 # ones the gate checks.
 probe=$(mktemp -d)
 trap 'rm -rf "$inherited" "$state" "$config" "$probe"' EXIT
+# mise keeps its record of which configs the developer trusts in its state
+# directory. With both XDG directories empty a mise shim, such as the jq
+# that bin/gate-results runs, refuses the developer's config and exits 1,
+# so mise keeps reading the developer's own state directory.
+export MISE_STATE_DIR="${MISE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/mise}"
 export XDG_CONFIG_HOME="$config"
 # Git reads no developer config: an empty global file and no system file,
 # so a global setting such as core.hooksPath cannot replace a test's hooks.

@@ -1215,3 +1215,124 @@ fn a_floor_gate_matrix_that_cancels_the_other_gates_on_a_failure_is_refused() {
     assert!(floor_refused(&workflow, problem));
     assert!(!floor_refused(&written, problem));
 }
+
+/// The default `slow-timeout` line of `.config/nextest.toml`.
+const DEFAULT_LIMIT: &str = r#"slow-timeout = { period = "45s", terminate-after = 2 }"#;
+
+/// The tests that keep a longer limit of their own, each named by a part of
+/// its override's filter.
+const LONGER: &[&str] = &["binary_id(board-cli::kill)", "examples::parts::"];
+
+fn nextest() -> std::io::Result<String> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.config/nextest.toml");
+    std::fs::read_to_string(path)
+}
+
+/// The seconds a `slow-timeout` table lets a test run before nextest stops
+/// it, its period times `terminate-after`, or `None` when the value is not a
+/// table with both, or its period is not whole seconds or minutes.
+fn allowed(limit: Option<&toml::Value>) -> Option<u64> {
+    let limit = limit?.as_table()?;
+    let period = limit.get("period")?.as_str()?;
+    let seconds = match period.strip_suffix('m') {
+        Some(minutes) => minutes.parse::<u64>().ok()? * 60,
+        None => period.strip_suffix('s')?.parse().ok()?,
+    };
+    let after = u64::try_from(limit.get("terminate-after")?.as_integer()?).ok()?;
+    Some(seconds * after)
+}
+
+/// What is wrong with the limits in `config`, the text of
+/// `.config/nextest.toml`. The default profile must stop and fail a hung
+/// test, so a shard fails with its log kept; the tests in `LONGER` must keep
+/// a longer limit than the default; and the mutants profile must keep its
+/// own limit.
+fn limit_problems(config: &str) -> Vec<String> {
+    let config: toml::Table = match config.parse() {
+        Ok(config) => config,
+        Err(error) => return vec![format!("the file does not parse: {error}")],
+    };
+    let profile = |name: &str| {
+        config
+            .get("profile")
+            .and_then(|profiles| profiles.get(name))
+            .and_then(toml::Value::as_table)
+    };
+    let mut problems = Vec::new();
+    let default = profile("default");
+    let limit = default.and_then(|profile| profile.get("slow-timeout"));
+    let Some(seconds) = allowed(limit) else {
+        problems.push(
+            "the default profile sets no `slow-timeout` table with a period and `terminate-after`"
+                .to_owned(),
+        );
+        return problems;
+    };
+    let overrides = default
+        .and_then(|profile| profile.get("overrides"))
+        .and_then(toml::Value::as_array);
+    for name in LONGER {
+        let found = overrides.into_iter().flatten().find(|each| {
+            each.get("filter")
+                .and_then(toml::Value::as_str)
+                .is_some_and(|filter| filter.contains(name))
+        });
+        match found.and_then(|each| allowed(each.get("slow-timeout"))) {
+            Some(longer) if longer > seconds => {}
+            _ => problems.push(format!(
+                "the override for `{name}` allows no longer than the default {seconds} s"
+            )),
+        }
+    }
+    if allowed(profile("mutants").and_then(|profile| profile.get("slow-timeout"))).is_none() {
+        problems.push("the mutants profile sets no `slow-timeout` of its own".to_owned());
+    }
+    problems
+}
+
+fn limit_refused(config: &str, problem: &str) -> bool {
+    limit_problems(config)
+        .iter()
+        .any(|each| each.contains(problem))
+}
+
+#[test]
+fn nextest_toml_as_written_stops_a_hung_test_and_keeps_the_longer_limits() {
+    assert_eq!(limit_problems(&nextest().unwrap()), Vec::<String>::new());
+}
+
+#[test]
+fn a_default_profile_without_a_limit_or_without_terminate_after_is_refused() {
+    let written = nextest().unwrap();
+    let problem = "the default profile sets no `slow-timeout` table";
+    for with in [
+        "",
+        r#"slow-timeout = "45s""#,
+        r#"slow-timeout = { period = "45s" }"#,
+    ] {
+        let config = edited(&written, DEFAULT_LIMIT, with);
+        assert!(limit_refused(&config, problem), "{with:?}");
+    }
+    assert!(!limit_refused(&written, problem));
+}
+
+#[test]
+fn a_default_limit_as_long_as_the_kill_test_s_is_refused() {
+    let written = nextest().unwrap();
+    let problem = "the override for `binary_id(board-cli::kill)` allows no longer";
+    let longer = r#"slow-timeout = { period = "60s", terminate-after = 2 }"#;
+    assert!(limit_refused(
+        &edited(&written, DEFAULT_LIMIT, longer),
+        problem
+    ));
+    assert!(!limit_refused(&written, problem));
+}
+
+#[test]
+fn a_mutants_profile_without_its_own_limit_is_refused() {
+    let written = nextest().unwrap();
+    let problem = "the mutants profile sets no `slow-timeout`";
+    let own = r#"slow-timeout = { period = "30s", terminate-after = 2 }"#;
+    assert!(limit_refused(&edited(&written, own, ""), problem));
+    assert!(!limit_refused(&written, problem));
+}
