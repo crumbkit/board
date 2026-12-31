@@ -69,7 +69,7 @@ impl Schema {
     /// sorted order.
     fn named(&self, keyword: &str) -> Vec<String> {
         let parent = keyword.rsplit_once('/').map_or("", |(parent, _)| parent);
-        let properties = (self.document.pointer(parent))
+        let properties = (self.document().pointer(parent))
             .and_then(|schema| schema.get("properties"))
             .and_then(Value::as_object);
         let mut named: Vec<String> =
@@ -87,7 +87,7 @@ impl Schema {
     /// branch's one local `$ref` followed.
     pub(crate) fn named_within(&self, keyword: &str) -> (Vec<&String>, usize) {
         let parent = keyword.rsplit_once('/').map_or("", |(parent, _)| parent);
-        let Some(schema) = self.document.pointer(parent) else {
+        let Some(schema) = self.document().pointer(parent) else {
             return (Vec::new(), 0);
         };
         let mut objects = vec![schema];

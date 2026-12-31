@@ -12,11 +12,13 @@ mod unexpected;
 use board_model::{Code, Fields, RecordType, SchemaFault};
 use jsonschema::{Draft, PatternOptions, ValidationError, Validator, error::ValidationErrorKind};
 use serde_json::{Map, Value};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-pub use crate::faults::{Fault, Faults, MAX_FAULTS, MAX_REFUSAL, place};
-pub use crate::references::Reference;
-pub use crate::unexpected::Unexpected;
+pub use crate::{
+    faults::{Fault, Faults, MAX_FAULTS, MAX_REFUSAL, place},
+    references::Reference,
+    unexpected::Unexpected,
+};
 
 /// The only draft Board reads.
 const DRAFT_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
@@ -34,13 +36,14 @@ fn check_draft(document: &Value) -> Result<(), SchemaError> {
     }
 }
 
-/// A compiled schema.
+/// A compiled schema; clones share its compiled validator and smallest input.
+#[derive(Clone, Debug)]
+pub struct Schema(Arc<Inner>);
+
 #[derive(Debug)]
-pub struct Schema {
+struct Inner {
     document: Value,
     validator: OnceLock<Validator>,
-    /// The smallest input, built on the first call of
-    /// [`Schema::smallest`], which only a refusal makes.
     smallest: OnceLock<Option<Value>>,
 }
 
@@ -56,13 +59,8 @@ impl Schema {
         Self::build(document)
     }
 
-    /// Compiles the schema of a document Board itself prints, such as a
-    /// report. It must be JSON Schema 2020-12. The checks that keep a
-    /// record schema searchable for references are skipped, since Board
-    /// never searches such a document for references; one exceeds the
-    /// expansion limit when it nests a definition in itself, as the failure
-    /// document's `related` does. Use [`Schema::compile`] for any schema
-    /// read from a board.
+    /// Compiles a document schema (JSON Schema 2020-12), skipping reference
+    /// search checks. Use [`Schema::compile`] for schemas read from a board.
     pub fn compile_document(document: Value) -> Result<Self, SchemaError> {
         check_draft(&document)?;
         Self::build(document)
@@ -82,28 +80,32 @@ impl Schema {
                 source: Box::new(source),
             })?;
         let schema = Self::later(document)?;
-        schema.validator.get_or_init(|| validator);
+        schema.0.validator.get_or_init(|| validator);
         Ok(schema)
     }
 
     /// A schema built into Board, checked and compiled as [`Schema::compile`] does at first use.
     /// One that fails those checks panics then, so Board's tests compile every built-in schema.
     pub fn later(document: Value) -> Result<Self, SchemaError> {
-        Ok(Self {
+        let (validator, smallest) = (OnceLock::new(), OnceLock::new());
+        Ok(Self(Arc::new(Inner {
             document,
-            validator: OnceLock::new(),
-            smallest: OnceLock::new(),
-        })
+            validator,
+            smallest,
+        })))
     }
 
     fn validator(&self) -> &Validator {
-        let compiled = || Self::compile(self.document.clone()).expect("tests compile it");
-        (self.validator).get_or_init(|| compiled().validator.into_inner().expect("compiled"))
+        self.0.validator.get_or_init(|| {
+            let compiled = Self::compile(self.0.document.clone()).expect("tests compile it");
+            let inner = Arc::into_inner(compiled.0).expect("unique");
+            inner.validator.into_inner().expect("compiled")
+        })
     }
 
     /// The schema as written.
     pub fn document(&self) -> &Value {
-        &self.document
+        &self.0.document
     }
 
     /// Checks `record` against the schema. Of every failure, the one at the
@@ -133,12 +135,8 @@ impl Schema {
         }
     }
 
-    /// Checks `record` as [`Schema::validate`] does, and when it fails,
-    /// lists up to [`MAX_FAULTS`] of its faults in instance-location
-    /// order, each with the sentence that says how to fix it, for a refusal
-    /// of a record or an input the caller wrote. A malformed reference at
-    /// the first location is its own refusal, as `validate` makes it. A
-    /// record that passes costs no more than `validate`.
+    /// Checks `record` as [`Schema::validate`] does, listing up to [`MAX_FAULTS`]
+    /// faults in pointer order on failure.
     pub fn listed(&self, record: &Value) -> Result<(), RecordError> {
         let Some((first, faults)) = self.faults(self.validator().iter_errors(record)) else {
             return Ok(());
@@ -167,7 +165,7 @@ impl Schema {
     /// The references `record` makes, in document order. Call it on a record
     /// that validates.
     pub fn references(&self, record: &Value) -> Vec<Reference> {
-        references::collect(&self.document, record)
+        references::collect(&self.0.document, record)
     }
 }
 
@@ -197,13 +195,7 @@ pub enum SchemaError {
 
 impl SchemaError {
     pub fn code(&self) -> Code {
-        match self {
-            Self::Draft { .. }
-            | Self::BoardType { .. }
-            | Self::TooComplex
-            | Self::HiddenReference { .. }
-            | Self::Compile { .. } => Code::SchemaInvalid,
-        }
+        Code::SchemaInvalid
     }
 }
 

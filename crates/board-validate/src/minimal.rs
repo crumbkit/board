@@ -64,7 +64,7 @@ impl Schema {
     /// `<What the task is, in a line.>`, which may itself fail a `pattern` or
     /// a `format` that the caller must fill in.
     pub fn smallest(&self) -> Option<&Value> {
-        self.smallest.get_or_init(|| self.walked().0).as_ref()
+        self.0.smallest.get_or_init(|| self.walked().0).as_ref()
     }
 
     /// The smallest input, as [`Schema::smallest`] gives it, and how many
@@ -76,7 +76,7 @@ impl Schema {
             nesting: Cell::new(0),
             printed: Cell::new(0),
         };
-        let built = walk.of(&self.document, None, None, &mut Vec::new());
+        let built = walk.of(&self.0.document, None, None, &mut Vec::new());
         let built = built.filter(|built| self.fails_only_on_placeholders(built));
         (built, walk.visits.get())
     }
@@ -182,7 +182,8 @@ impl<'s> Smallest<'s> {
             if reference.len() > MAX_REF || refs.contains(&reference) {
                 return None;
             }
-            let target = self.schema.document.pointer(reference.strip_prefix('#')?)?;
+            let doc = self.schema.document();
+            let target = doc.pointer(reference.strip_prefix('#')?)?;
             refs.push(reference);
             let found = self.of(target, name, outer, refs);
             refs.pop();

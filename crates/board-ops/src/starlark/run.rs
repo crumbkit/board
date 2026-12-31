@@ -5,22 +5,19 @@
 use board_model::{Code, Fields, ObjectId, PluginCode, PluginName, Refusal, RefusalCode};
 use board_plugin::Programs;
 use board_plugin_runtime::{Ended, Limits, Reach, RunError, Runtime, Setup, function_name};
+use board_validate::Schema;
 use serde_json::{Map, Value, json};
 
 use super::load::{Loaded, Parsed, Shipped, holds_copy, refused, shipped_code, unrun_copy};
 use super::served::Served;
 use crate::{Host, PluginError};
 
-/// What the caller of a run asks of it beside its input: the capability's
-/// `timeout` from its manifest, which sets the evaluation deadline and the
-/// call's ceiling as [`Limits::with_timeout`] does, the output schema the
-/// returned value must pass before anything the run queued is committed,
-/// and the programs the plugin's manifest declares, which `board.run`
-/// starts.
+/// The per-call options from a capability's manifest: timeout, output schema,
+/// and declared programs for `board.run`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Offered<'a> {
     pub timeout: Option<std::time::Duration>,
-    pub output: Option<&'a Value>,
+    pub output: Option<&'a Schema>,
     pub programs: Option<&'a Programs>,
 }
 
@@ -70,13 +67,8 @@ fn clock(host: &dyn Host) -> Value {
     })
 }
 
-/// `ended` as Board's refusal, or as the plugin's own when the code
-/// refused with a code under its name. A code under another name is
-/// `board::plugin::bad_output`, keeping the code in `fields.code`, since a
-/// plugin refuses only with its own codes. `blob` is the code blob of the
-/// parsed code, which the `Board-Plugin:` trailer names; a parse refusal
-/// has none, since the modules `main.star` loads are unknown until it
-/// parses.
+/// `ended` as Board's refusal, or the plugin's own when it refused under its
+/// own namespace; `blob` is the parsed code manifest's blob.
 fn ended(code: &Loaded, blob: Option<&ObjectId>, ended: &Ended) -> Refusal {
     let mut fields = Map::new();
     let plugin = code.name.parse::<PluginName>().ok();
@@ -180,13 +172,8 @@ fn parse(host: &dyn Host, code: &Loaded, limits: &Limits) -> Result<Parsed, Box<
         .map_err(|error| Box::new(ended(code, None, &Ended::Run(error.into()))))
 }
 
-/// Runs `code`'s `function` with `input`, and commits what it queued in
-/// one put whose commit names the plugin and the blob of its code manifest
-/// (docs/plugins/starlark.md, Writes). It writes only the types
-/// [`super::writes`] gives, and its own `/plugins/<name>/data/`. Each line
-/// it printed is a warning. The output is checked against `offered`'s
-/// schema before the commit, so an output the schema refuses leaves nothing
-/// written.
+/// Runs `code`'s `function` with `input`, validating output against `offered`
+/// before committing queued writes in one traced put.
 pub fn run(
     host: &dyn Host,
     (code, shipped): (&Loaded, &[&Shipped]),
@@ -222,42 +209,47 @@ fn run_parsed(
         programs: offered.programs,
     };
     let function = function_name(function);
-    let finished = (Runtime::board().serve(
-        &parsed.program,
-        &function,
-        input,
-        setup,
-        limits,
-        &mut served,
-    ))
-    .map_err(|error| Box::new(ended(code, Some(&parsed.blob), &error)))?;
+    let finished = Runtime::shared_board()
+        .serve(
+            &parsed.program,
+            &function,
+            input,
+            setup,
+            limits,
+            &mut served,
+        )
+        .map_err(|error| Box::new(ended(code, Some(&parsed.blob), &error)))?;
     for line in &finished.printed {
-        let message = format!("the plugin {} printed: {line}", code.name);
-        warn(host, Code::PluginPrinted, message);
+        warn(
+            host,
+            Code::PluginPrinted,
+            format!("the plugin {} printed: {line}", code.name),
+        );
     }
     if let Some(schema) = offered.output {
-        super::commands::admitted(schema, &finished.output, Code::PluginBadOutput, "output")?;
+        schema.validate(&finished.output).map_err(|error| {
+            let msg = format!("the output is refused by its schema: {error}");
+            Box::new(refused(Code::PluginBadOutput, msg, &[], None))
+        })?;
     }
     if !finished.writes.is_empty() {
-        let name: PluginName = (code.name.parse()).map_err(|_| {
+        let name: PluginName = code.name.parse().map_err(|_| {
+            let msg = format!(
+                "{} is not a plugin name, so its writes cannot be traced",
+                code.name
+            );
+            let hint = Some("name a plugin by a slug, such as tasks");
             Box::new(refused(
                 Code::PluginCodeInvalid,
-                format!(
-                    "{} is not a plugin name, so its writes cannot be traced",
-                    code.name
-                ),
+                msg,
                 &[("name", json!(code.name))],
-                Some("name a plugin by a slug, such as tasks"),
+                hint,
             ))
         })?;
         let report = (host.put_traced(&finished.writes, &name, &parsed.blob))
             .map_err(|error| Box::new(writes_refused(error.refusal())))?;
-        for warning in report.writes.iter().flat_map(|written| &written.warnings) {
-            host.warn_written(&Refusal::new(
-                warning.code,
-                warning.message.clone(),
-                &warning.fields,
-            ));
+        for w in report.writes.iter().flat_map(|written| &written.warnings) {
+            host.warn_written(&Refusal::new(w.code, w.message.clone(), &w.fields));
         }
     }
     Ok(Ran {
@@ -309,13 +301,8 @@ fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
     }
 }
 
-/// Runs `shipped`'s capability `capability` with `input` from the shipped
-/// source. When the board holds its own copy of the plugin's code at
-/// `/plugins/<name>/`, it warns that the copy did not run and how to see
-/// who added it; nothing a board holds runs here, whoever
-/// started the call. A built-in plugin whose [`crate::Plugin::starlark`]
-/// gives `shipped` calls this from its `call`, with the capability's
-/// `timeout` and output schema from its manifest in `offered`.
+/// Runs `shipped`'s capability `capability` from shipped source, warning if
+/// the board holds an unrun copy at `/plugins/<name>/`.
 pub fn run_shipped(
     host: &dyn Host,
     shipped: &Shipped,

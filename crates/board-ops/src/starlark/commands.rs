@@ -1,7 +1,7 @@
 //! `board plugin list`'s blobs, and `board plugin copy`, `check` and `run`
 //! (docs/plugins/starlark.md, Commands).
 
-use board_model::{Code, ObjectId, PluginName, Refusal};
+use board_model::{Code, PluginName, Refusal};
 use board_plugin::{CallError, Target};
 use board_plugin_runtime::{CodeError, Limits, Runtime, function_name};
 use serde_json::{Value, json};
@@ -173,37 +173,38 @@ fn unparsed(name: &str, error: &CodeError) -> Refusal {
     refused(error.code(), error.to_string(), &fields, None)
 }
 
-/// `value` checked against `schema`, or refused with `code`. A refused
-/// input, which the caller wrote, lists each of its faults, in text on
-/// lines of their own and in JSON under `faults`, then the smallest
-/// input its schema admits; a plugin's refused output names its first.
-pub(super) fn admitted(
-    schema: &Value,
-    value: &Value,
+fn compile_schema(
+    schema: &serde_json::Map<String, Value>,
     code: Code,
     what: &str,
+) -> Result<board_validate::Schema, Box<Refusal>> {
+    board_validate::Schema::compile(Value::Object(schema.clone())).map_err(|error| {
+        Box::new(refused(
+            code,
+            format!("the {what} schema does not compile: {error}"),
+            &[],
+            None,
+        ))
+    })
+}
+
+/// `value` checked against `schema`, or refused with `PluginBadInput`.
+fn admitted_input(
+    schema: &serde_json::Map<String, Value>,
+    value: &Value,
 ) -> Result<(), Box<Refusal>> {
-    let fail = |why: String, fields: &[(&str, Value)]| -> Refusal {
-        refused(code, format!("the {what} {why}"), fields, None)
-    };
-    let compiled = board_validate::Schema::compile(schema.clone())
-        .map_err(|error| Box::new(fail(format!("schema does not compile: {error}"), &[])))?;
-    if code != Code::PluginBadInput {
-        return (compiled.validate(value))
-            .map_err(|error| Box::new(fail(format!("is refused by its schema: {error}"), &[])));
-    }
+    let compiled = compile_schema(schema, Code::PluginBadInput, "input")?;
     compiled.listed(value).map_err(|error| {
         let error = error.with_smallest(&compiled);
         let fields = error.fields().json();
-        let named: Vec<(&str, Value)> = (fields.iter())
-            .map(|(name, value)| (name.as_str(), value.clone()))
+        let named: Vec<(&str, Value)> = fields
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.clone()))
             .collect();
         let (first, rest) = error.lines();
-        let refusal = fail(format!("is refused by its schema: {error}"), &named);
-        Box::new(refusal.with_lines(
-            format!("the {what} is refused by its schema: {first}"),
-            rest,
-        ))
+        let msg = format!("the input is refused by its schema: {error}");
+        let refusal = refused(Code::PluginBadInput, msg, &named, None);
+        Box::new(refusal.with_lines(format!("the input is refused by its schema: {first}"), rest))
     })
 }
 
@@ -213,11 +214,6 @@ impl Board {
         (self.built_in.0.iter())
             .filter_map(|plugin| plugin.starlark())
             .collect()
-    }
-
-    /// The blob git gives `bytes` in this board.
-    fn blob_of(&self, bytes: &[u8]) -> ObjectId {
-        self.repository().blob_id(bytes)
     }
 
     /// Each plugin with starlark code: the board's own and its copies, then
@@ -236,29 +232,24 @@ impl Board {
                 let name = (logical.strip_prefix("/plugins/"))
                     .and_then(|rest| rest.strip_suffix("/plugin"))
                     .unwrap_or_default();
-                rows.push(match in_board_as(host, name, &built_in) {
-                    Ok(Some(copy)) => {
-                        let parsed = super::load::program(host, &copy, &Limits::default());
-                        let (blob, problem) = match parsed {
-                            Ok(parsed) => (Some(parsed.blob.to_string()), None),
-                            Err(error) => (None, Some(Box::new(unparsed(name, &error)))),
-                        };
-                        StarlarkPlugin {
-                            name: name.to_owned(),
-                            origin: Origin::Board,
-                            blob,
-                            customises: copy.record.customises,
-                            problem,
-                        }
-                    }
-                    Ok(None) => continue,
-                    Err(problem) => StarlarkPlugin {
-                        name: name.to_owned(),
-                        origin: Origin::Board,
-                        blob: None,
-                        customises: None,
-                        problem: Some(problem),
+                let (blob, customises, problem) = match in_board_as(host, name, &built_in) {
+                    Ok(Some(copy)) => match super::load::program(host, &copy, &Limits::default()) {
+                        Ok(p) => (Some(p.blob.to_string()), copy.record.customises, None),
+                        Err(e) => (
+                            None,
+                            copy.record.customises,
+                            Some(Box::new(unparsed(name, &e))),
+                        ),
                     },
+                    Ok(None) => continue,
+                    Err(problem) => (None, None, Some(problem)),
+                };
+                rows.push(StarlarkPlugin {
+                    name: name.to_owned(),
+                    origin: Origin::Board,
+                    blob,
+                    customises,
+                    problem,
                 });
             }
             Ok::<_, Box<Refusal>>(rows)
@@ -266,11 +257,12 @@ impl Board {
         let mut rows = self.hosting(plugins, &lister(), listing)?.returned?;
         for each in &shipped {
             if !rows.iter().any(|row| row.name == each.plugin) {
+                let blob =
+                    super::load::shipped_blob(each, &|bytes| self.repository().blob_id(bytes));
                 rows.push(StarlarkPlugin {
                     name: each.plugin.to_owned(),
                     origin: Origin::Shipped,
-                    blob: super::load::shipped_blob(each, &|bytes| self.blob_of(bytes))
-                        .map(|blob| blob.to_string()),
+                    blob: blob.map(|blob| blob.to_string()),
                     customises: Some(each.plugin.to_owned()),
                     problem: None,
                 });
@@ -296,13 +288,11 @@ impl Board {
             } else {
                 names.join(", ")
             };
-            return Err(refused(
-                Code::PluginCodeMissing,
-                format!("Board ships no starlark code for {name}; it ships it for {shipping}"),
-                &[("name", json!(name))],
-                None,
-            )
-            .into());
+            let msg =
+                format!("Board ships no starlark code for {name}; it ships it for {shipping}");
+            return Err(
+                refused(Code::PluginCodeMissing, msg, &[("name", json!(name))], None).into(),
+            );
         };
         let (record, source) = (record_path(name.as_str()), source_path(name.as_str()));
         let mut lines = vec![
@@ -313,18 +303,17 @@ impl Board {
             let at = module_path(name.as_str(), file);
             lines.push(json!({"path": at, "expect": "none", "text": text}));
         }
-        let paths: Vec<&str> = (lines.iter())
+        let paths: Vec<&str> = lines
+            .iter()
             .filter_map(|line| line["path"].as_str())
             .collect();
-        let held = self.hosting(plugins, name, |host| held_any(host, &paths))?;
-        if let Some(path) = held.returned? {
-            return Err(refused(
-                Code::PluginCodeExists,
-                format!("this board already holds {path}, which the copy of {name} writes"),
-                &[("name", json!(name)), ("path", json!(path))],
-                None,
-            )
-            .into());
+        if let Some(path) = self
+            .hosting(plugins, name, |host| held_any(host, &paths))?
+            .returned?
+        {
+            let msg = format!("this board already holds {path}, which the copy of {name} writes");
+            let fields = [("name", json!(name)), ("path", json!(path))];
+            return Err(refused(Code::PluginCodeExists, msg, &fields, None).into());
         }
         let text = lines
             .iter()
@@ -369,7 +358,7 @@ impl Board {
                 .map(|parsed| parsed.program)
                 .map_err(|error| refusal(error.code(), error.to_string(), error.line()))?;
             let names: Vec<&str> = wanted.iter().map(String::as_str).collect();
-            let missing = (Runtime::board().missing(&program, &names, &limits))
+            let missing = (Runtime::shared_board().missing(&program, &names, &limits))
                 .map_err(|error| invalid(error.to_string(), error.line()))?;
             if !missing.is_empty() {
                 let message = format!("{name} defines no function {}", missing.join(", "));
@@ -419,11 +408,8 @@ impl Board {
                         ),
                     )
                 })?;
-            let (input_schema, output_schema) = (
-                Value::Object(offered.input.clone()),
-                Value::Object(offered.output.clone()),
-            );
-            admitted(&input_schema, input, Code::PluginBadInput, "input")?;
+            admitted_input(&offered.input, input)?;
+            let output_schema = compile_schema(&offered.output, Code::PluginBadOutput, "output")?;
             let checks = super::Offered {
                 output: Some(&output_schema),
                 ..super::Offered::default()
@@ -497,7 +483,7 @@ impl Board {
         let offered = chosen.capability();
         let checks = super::Offered {
             timeout: offered.timeout,
-            output: Some(offered.output.document()),
+            output: Some(&offered.output),
             programs: None,
         };
         let ran = super::run(host, (code, shipped), (capability, input), checks)?;

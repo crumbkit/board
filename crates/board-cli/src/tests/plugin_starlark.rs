@@ -154,7 +154,7 @@ impl Plugin for Sweep {
         let found = (manifest.capabilities.iter()).find(|offered| offered.name == *capability);
         let offered = Offered {
             timeout: found.and_then(|offered| offered.timeout),
-            output: found.map(|offered| offered.output.document()),
+            output: found.map(|offered| &offered.output),
             programs: None,
         };
         run_shipped(host, &SWEEP, (capability.as_str(), &input), offered)

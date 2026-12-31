@@ -32,12 +32,14 @@ fn features() -> Result<BTreeMap<String, Feature>, String> {
     Ok((features.iter())
         .map(|(name, listed)| {
             let empty = listed.as_array().is_some_and(Vec::is_empty);
-            let feature = if empty {
-                Feature::Folder
-            } else {
-                Feature::Crate
-            };
-            (name.clone(), feature)
+            (
+                name.clone(),
+                if empty {
+                    Feature::Folder
+                } else {
+                    Feature::Crate
+                },
+            )
         })
         .collect())
 }
@@ -61,7 +63,9 @@ fn main() {
     }
     let out = std::env::var_os("OUT_DIR").map_or_default(PathBuf::from);
     let written = out.join("folders.rs");
-    if let Err(error) = std::fs::write(&written, generated.source) {
+    if std::fs::read_to_string(&written).ok().as_deref() != Some(generated.source.as_str())
+        && let Err(error) = std::fs::write(&written, generated.source)
+    {
         println!("cargo::error=cannot write {}: {error}", written.display());
     }
 }
