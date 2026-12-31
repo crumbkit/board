@@ -17,6 +17,8 @@ use crate::{Absent, Host, Limit, literal};
 
 mod inspect;
 pub(crate) use inspect::BARE_SESSION_VARIABLE;
+#[cfg(test)]
+pub(crate) use inspect::{EntriesQuery, entries_sql};
 
 /// Answers a plugin's asks through `host`. A call the code makes is
 /// traced as `traced`'s plugin and the blob of its code manifest, when its
@@ -111,7 +113,7 @@ pub(crate) fn records_sql(
 
 /// Whether `folder`, without its trailing `/`, is the board's root,
 /// `/repos` or one whole mount at `/repos/<name>`.
-fn holds_many(folder: &str) -> bool {
+pub(super) fn holds_many(folder: &str) -> bool {
     match folder.strip_prefix("/repos") {
         Some("") => true,
         Some(rest) => rest
@@ -348,7 +350,17 @@ impl Serve for Served<'_> {
                 folder,
             } => self.get(&path, dangling, folder),
             Ask::Locate { path, missing } => self.locate(&path, missing),
-            Ask::Query { sql } => self.query(&sql),
+            Ask::Entries {
+                under,
+                glob,
+                recursive,
+                text,
+            } => self.entries(&inspect::EntriesQuery {
+                under: under.as_deref(),
+                glob: glob.as_deref(),
+                recursive,
+                text,
+            }),
             Ask::Log { path } => self.log(&path),
             Ask::Capabilities => Ok(self.capabilities()),
             Ask::Context => Ok(inspect::context(self.host)),

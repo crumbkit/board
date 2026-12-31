@@ -24,8 +24,7 @@ defences below go further, but these are known limits, not guarantees:
 Every write that reaches `Board::write_all` is checked for credentials
 before `stage_commit`, so no git object holds a credential Board refused.
 This covers `board put`, `put --file`, `put --batch`, a put through a
-mount, a built-in plugin's `Host::put` and a put through a board that
-`Host::board` opens. A `put --file` that goes
+mount, and a built-in plugin's `Host::put`. A `put --file` that goes
 to the board's store as an attachment, because it is over 1 MiB or is
 not UTF-8, sends its bytes to the same scan before they reach the store,
 and any finding refuses it, so nothing is stored. The command line always turns the check on. A run
@@ -300,7 +299,7 @@ These gaps are known and not closed by this scan.
 - A `Board` opened in code without `Board::scan_with` commits unscanned,
   and nothing enforces the call. Every production writer the reviews
   traced scans: the command line, the asker's personal board, the timing
-  recorder, `Host::board` and `Board::open_like`. A future writer that
+  recorder and `Board::open_like`. A future writer that
   forgets the call would write unscanned without a warning.
 
 ## Storing a credential on purpose

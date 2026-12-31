@@ -1,12 +1,14 @@
-//! Native read-only host answers for `board.locate`, `board.query`,
+//! Native read-only host answers for `board.locate`, `board.entries`,
 //! `board.log`, `board.capabilities` and `board.context`.
+
+use std::fmt::Write as _;
 
 use board_model::{Code, Location, LogicalPath};
 use board_plugin_runtime::Refusal;
 use serde_json::{Value, json};
 
-use super::{Served, logical, refusal};
-use crate::{Absent, Host, Limit};
+use super::{Served, holds_many, logical, refusal};
+use crate::{Absent, Host, Limit, literal};
 
 /// The variables that may name the calling session by its `local_` id, in
 /// the order read.
@@ -24,6 +26,49 @@ fn located_value(display: &LogicalPath, path: &str, location: &Location, exists:
         "mounts": location.pointers.len(),
         "exists": exists,
     })
+}
+
+/// Filter and projection for [`entries_sql`] and [`Served::entries`].
+pub(crate) struct EntriesQuery<'a> {
+    pub(crate) under: Option<&'a str>,
+    pub(crate) glob: Option<&'a str>,
+    pub(crate) recursive: bool,
+    pub(crate) text: bool,
+}
+
+/// The SQL that selects indexed entries for `board.entries`, in path order.
+pub(crate) fn entries_sql(query: &EntriesQuery<'_>) -> String {
+    let mut sql = if query.text {
+        "SELECT e.logical, e.path, e.size, t.body FROM entries e \
+         LEFT JOIN texts t ON t.blob = e.blob WHERE e.logical IS NOT NULL"
+            .to_owned()
+    } else {
+        "SELECT e.logical, e.path, e.size FROM entries e WHERE e.logical IS NOT NULL".to_owned()
+    };
+    if let Some(under) = query.under {
+        let folder = under.trim_end_matches('/');
+        let within = format!("e.logical GLOB {}", literal(&format!("{folder}/*")));
+        if holds_many(folder) {
+            let _ = write!(sql, " AND {within}");
+        } else {
+            let _ = write!(sql, " AND likelihood({within}, 0.0001)");
+        }
+        if !query.recursive {
+            let _ = write!(
+                sql,
+                " AND e.logical NOT GLOB {}",
+                literal(&format!("{folder}/*/*"))
+            );
+            if folder.is_empty() {
+                sql.push_str(" AND instr(e.path, '/') = 0");
+            }
+        }
+    }
+    if let Some(glob) = query.glob {
+        let _ = write!(sql, " AND e.logical GLOB {}", literal(glob));
+    }
+    sql.push_str(" ORDER BY e.logical");
+    sql
 }
 
 impl Served<'_> {
@@ -75,12 +120,39 @@ impl Served<'_> {
         }
     }
 
-    /// Runs read-only SQL `sql` against the board index, returning its rows.
-    pub(super) fn query(&self, sql: &str) -> Result<Value, Refusal> {
+    /// Indexed entries under `query.under`, matching `query.glob`, returning
+    /// `{path, file, size}` (plus `text` when `query.text` is set).
+    pub(super) fn entries(&self, query: &EntriesQuery<'_>) -> Result<Value, Refusal> {
+        let sql = entries_sql(query);
         let report =
-            (self.host.query(sql, Limit::ALL)).map_err(|error| refusal(&error.refusal()))?;
+            (self.host.query(&sql, Limit::ALL)).map_err(|error| refusal(&error.refusal()))?;
         Ok(Value::Array(
-            report.rows.into_iter().map(Value::Array).collect(),
+            report
+                .rows
+                .into_iter()
+                .map(|row| {
+                    let mut map = serde_json::Map::new();
+                    map.insert(
+                        "path".to_owned(),
+                        row.first().cloned().unwrap_or(Value::Null),
+                    );
+                    map.insert(
+                        "file".to_owned(),
+                        row.get(1).cloned().unwrap_or(Value::Null),
+                    );
+                    map.insert(
+                        "size".to_owned(),
+                        row.get(2).cloned().unwrap_or(Value::Null),
+                    );
+                    if query.text {
+                        map.insert(
+                            "text".to_owned(),
+                            row.get(3).cloned().unwrap_or(Value::Null),
+                        );
+                    }
+                    Value::Object(map)
+                })
+                .collect(),
         ))
     }
 

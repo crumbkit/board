@@ -55,9 +55,16 @@ pub enum Ask {
     /// with `{display, path, repository, mounts, exists}`, or null when
     /// nothing is there.
     Locate { path: String, missing: bool },
-    /// `board.query`: one read-only SQL statement over the index. Answered
-    /// with an array of row arrays.
-    Query { sql: String },
+    /// `board.entries`: indexed entries under `under` (recursively unless
+    /// `recursive` is false), whose logical path matches the SQLite GLOB
+    /// `glob`, each one given. Answered with an array of `{path, file, size}`
+    /// in path order, plus `text` when `text` is set.
+    Entries {
+        under: Option<String>,
+        glob: Option<String>,
+        recursive: bool,
+        text: bool,
+    },
     /// `board.log`: commits that changed `path`, newest first, from HEAD.
     /// Answered with `{path, entries: [{blob}], complete}`.
     Log { path: String },

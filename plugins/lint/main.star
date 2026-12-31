@@ -1,8 +1,8 @@
 # The lint plugin (README.md): lint.run calls each lint a lint/lint/v1
 # record under /lints/ names and lists its findings; lint.handoffs and
 # lint.root-files are lints. Nothing here writes, and no finding refuses
-# anything: lint.run calls only a capability whose effects `board commands
-# list` gives as read-only, which no capability that runs a program is.
+# anything: lint.run calls only a capability that `board.capabilities()`
+# lists as read-only, which no capability that runs a program is.
 
 LINT_TYPE = "lint/lint/v1"
 
@@ -105,17 +105,10 @@ def handoffs(input):
     glob = input.get("glob", "/projects/*/handoff.md")
     max_bytes = input.get("max_bytes", 8000)
     dated = input.get("dated_headings", 3)
-    sql = " ".join([
-        "SELECT e.logical, e.size, t.body FROM entries e",
-        "LEFT JOIN texts t ON t.blob = e.blob",
-        "WHERE e.logical GLOB '%s' ORDER BY e.logical" % glob.replace("'", "''"),
-    ])
-    rows, error = board.query(sql)
-    if error != None:
-        refuse("lint::query::failed", "board query refused lint.handoffs' SQL: %s: %s" % (error["code"], error["message"]))
+    rows = board.entries(glob = glob, text = True)
     findings = []
     for row in rows:
-        path, size, text = row[0], row[1], row[2]
+        path, size, text = row["path"], row["size"], row["text"]
         if size == None:
             findings.append({"path": path, "says": UNKNOWN_SIZE})
             continue
@@ -170,23 +163,15 @@ def _thousands(number):
     groups.insert(0, digits)
     return ",".join(groups)
 
-ROOT_FILES_SQL = " ".join([
-    "SELECT logical, path FROM entries",
-    "WHERE logical GLOB '/*' AND logical NOT GLOB '/*/*' AND instr(path, '/') = 0",
-    "ORDER BY logical",
-])
-
 def root_files(input):
     """Each file directly at the board root whose file name `allow` does
     not name. The index lists a record by its logical path, without its
     extension, so the name compared is its file name."""
     allowed = {name: True for name in input["allow"]}
-    rows, error = board.query(ROOT_FILES_SQL)
-    if error != None:
-        refuse("lint::query::failed", "board query refused lint.root-files' SQL: %s: %s" % (error["code"], error["message"]))
+    rows = board.entries(under = "/", recursive = False)
     findings = []
     for row in rows:
-        logical, name = row[0], row[1]
+        logical, name = row["path"], row["file"]
         if name not in allowed:
             findings.append({
                 "path": logical,

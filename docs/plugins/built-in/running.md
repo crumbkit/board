@@ -1,8 +1,7 @@
-# Running programs and caching values
+# Running programs
 
 This file holds detail for docs/plugins/built-in.md. It says how a built-in
-plugin's `Host` starts a program, places a directory in the board and
-keeps a small value between calls.
+plugin's `Host` starts programs and names the board's repository path.
 
 - `run(process)` starts a program, such as git, gh or an agent, through
   board-plugin's process module, with `environment` and nothing else, so
@@ -25,18 +24,9 @@ keeps a small value between calls.
   other variables are kept. `run` is `run_hiding` hiding nothing, so a
   `Host` that starts processes its own way, such as a test's recording
   host, overrides `run_hiding` alone and serves both.
-- `places(directory)` gives the logical path of `directory` at each mount
-  of the board whose repository holds it, as `board refs <directory>`
-  names it. It refuses with `board::path::malformed` when one of those
-  paths would be too long to be a logical path, so a caller never takes a
-  dropped place for no place. A host with no board, such as a test's,
-  finds none.
+- `run_each_hiding(runs, hidden)` runs each process in `runs` as
+  `run_hiding` does and returns their results in order; Board's own host
+  runs up to 8 at a time on scoped threads, each under its own deadline.
 - `board_root()` gives the repository path of the board the host acts on,
   the path `board refs /` gives as `location.board.repository`, without
   taking a snapshot. Only Board's own host names one; any other gives none.
-- `cached(place, digest)` and `cache(place, digest, value)` read and
-  write a small value under `place`, plain names under the cache home
-  such as `board-rules/judged`, in a file named by the hex of
-  `digest`, a content hash the plugin derives from what the value
-  answers. board-index owns the files. Deleting them loses only the time
-  to compute the values again.

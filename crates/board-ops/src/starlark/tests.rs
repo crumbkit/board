@@ -177,3 +177,40 @@ fn a_records_row_names_the_mount_of_its_board_and_a_row_reached_another_way_name
     );
     assert_eq!(row("/crew/d", "projects/team/d.json"), Value::Null);
 }
+
+#[test]
+fn entries_sql_quotes_filters_and_restricts_non_recursive_root_files() {
+    assert_eq!(
+        served::entries_sql(&served::EntriesQuery {
+            under: Some("/"),
+            glob: None,
+            recursive: false,
+            text: false,
+        }),
+        "SELECT e.logical, e.path, e.size FROM entries e WHERE e.logical IS NOT NULL \
+         AND e.logical GLOB '/*' AND e.logical NOT GLOB '/*/*' AND instr(e.path, '/') = 0 \
+         ORDER BY e.logical"
+    );
+    assert_eq!(
+        served::entries_sql(&served::EntriesQuery {
+            under: None,
+            glob: Some("/projects/o'neil/*"),
+            recursive: true,
+            text: true,
+        }),
+        "SELECT e.logical, e.path, e.size, t.body FROM entries e \
+         LEFT JOIN texts t ON t.blob = e.blob WHERE e.logical IS NOT NULL \
+         AND e.logical GLOB '/projects/o''neil/*' ORDER BY e.logical"
+    );
+    assert_eq!(
+        served::entries_sql(&served::EntriesQuery {
+            under: Some("/docs/"),
+            glob: None,
+            recursive: false,
+            text: false,
+        }),
+        "SELECT e.logical, e.path, e.size FROM entries e WHERE e.logical IS NOT NULL \
+         AND likelihood(e.logical GLOB '/docs/*', 0.0001) AND e.logical NOT GLOB '/docs/*/*' \
+         ORDER BY e.logical"
+    );
+}

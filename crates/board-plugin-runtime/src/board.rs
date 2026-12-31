@@ -62,7 +62,7 @@ fn answered(bridge: &Bridge<'_>, answer: Result<Json, Refusal>) -> starlark::Res
 }
 
 /// Each record whose path a plugin never reaches is dropped.
-fn reachable(bridge: &Bridge<'_>, records: Json) -> Json {
+pub(super) fn reachable(bridge: &Bridge<'_>, records: Json) -> Json {
     match records {
         Json::Array(rows) => Json::Array(
             rows.into_iter()

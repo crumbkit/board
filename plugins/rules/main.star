@@ -27,13 +27,37 @@ def _spelled(at, written):
         return [path, path + ".json"]
     return [path]
 
+def _protected(path):
+    """Whether `path` is out of a plugin's reach: a `.board`, `.` or `..`
+    segment, `/effects` or `/orders`, or `<mount>/effects` or
+    `<mount>/orders` for any mount."""
+    segments = [segment.lower() for segment in path.split("/") if segment]
+    for segment in segments:
+        if segment in (".", "..", ".board"):
+            return True
+    if segments and segments[0] in ("effects", "orders"):
+        return True
+    if "effects" not in segments and "orders" not in segments:
+        return False
+    for row in board.records(type = "board/mount/v1"):
+        if row["body"] != None:
+            continue
+        root = [segment.lower() for segment in row["path"].split("/") if segment]
+        if root and len(segments) > len(root) and segments[:len(root)] == root and segments[len(root)] in ("effects", "orders"):
+            return True
+    return False
+
 def _names(asked):
     """The paths, in each spelling, of the file that `asked` names through
     any link or mount, or that a file written there would have. `locate`
     reads no index when the file exists, and with `missing = True` answers
     for what `get` does not read: a path with nothing there yet, a folder
     and a file over Board's size limit."""
+    if _protected(asked):
+        return _spelled({"display": asked, "path": asked}, False)
     for path in [asked] + ([asked.removesuffix(".json")] if asked.endswith(".json") else []):
+        if _protected(path):
+            continue
         found, _ = board.locate(path)
         if found != None:
             return _spelled(found, True)

@@ -1,13 +1,14 @@
 //! Read-only inspection builtins on the `board` namespace: `locate`,
-//! `query`, `log` and `capabilities`.
+//! `entries`, `log` and `capabilities`.
 
 use serde_json::{Value as Json, json};
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::values::Value;
+use starlark::values::none::NoneOr;
 
-use super::{answered, frozen};
+use super::{answered, frozen, reachable};
 use crate::run::host;
 use crate::serve::{Ask, Bridge, Refusal};
 
@@ -50,18 +51,30 @@ pub(super) fn builtins(builder: &mut GlobalsBuilder) {
         Ok(pair(eval, answer))
     }
 
-    /// Runs read-only SQL `sql` against the board index, returning
-    /// `(rows, None)` where each row is a list of values, or `(None, error)`.
-    fn query<'v>(
-        #[starlark(require = pos)] sql: &str,
+    /// Indexed entries under the folder `under` (recursively unless
+    /// `recursive = False`), whose logical path matches the SQLite GLOB
+    /// `glob`, in path order. Each has `path`, `file` and `size`, plus
+    /// `text` when `text = True`.
+    fn entries<'v>(
+        #[starlark(require = named, default = NoneOr::None)] under: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] glob: NoneOr<&str>,
+        #[starlark(require = named, default = true)] recursive: bool,
+        #[starlark(require = named, default = false)] text: bool,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge<'_>>(eval)?;
-        (bridge.setup.reach.read("/")).map_err(|error| bridge.reach(&error))?;
-        let answer = bridge.ask(Ask::Query {
-            sql: sql.to_owned(),
-        })?;
-        Ok(pair(eval, answer))
+        let under = under.into_option();
+        if let Some(under) = under {
+            (bridge.setup.reach.read(under)).map_err(|error| bridge.reach(&error))?;
+        }
+        let ask = Ask::Entries {
+            under: under.map(str::to_owned),
+            glob: glob.into_option().map(str::to_owned),
+            recursive,
+            text,
+        };
+        let entries = answered(bridge, bridge.ask(ask)?)?;
+        Ok(frozen(eval, &reachable(bridge, entries)))
     }
 
     /// The commits that changed `path`, newest first, walked from `HEAD`:

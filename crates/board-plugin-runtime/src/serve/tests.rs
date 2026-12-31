@@ -45,13 +45,16 @@ impl Serve for Memory {
                 "display": path, "path": path.trim_start_matches('/'),
                 "repository": "/repo", "mounts": 0, "exists": !missing,
             })),
-            Ask::Query { sql } if sql.starts_with("BAD") => Err(Refusal {
-                code: "board::query::syntax".to_owned(),
-                message: "bad sql".to_owned(),
-                hint: None,
-                ..Refusal::default()
-            }),
-            Ask::Query { sql } => Ok(json!([[sql]])),
+            Ask::Entries { text, .. } => Ok(json!([
+                {"path": "/.board/board", "file": ".board/board.json", "size": 10},
+                {"path": "/effects/a", "file": "effects/a.json", "size": 10},
+                {"path": "/orders/b", "file": "orders/b.json", "size": 10},
+                {"path": "/repos/sub/.board/board", "file": ".board/board.json", "size": 10},
+                {"path": "/repos/sub/effects/c", "file": "effects/c.json", "size": 10},
+                {"path": "/repos/sub/orders/d", "file": "orders/d.json", "size": 10},
+                {"path": "/projects/a/handoff.md", "file": "projects/a/handoff.md", "size": 12, "text": if text { json!("# Hi\n") } else { Value::Null }},
+                {"path": "/repos/sub/notes/ok.md", "file": "notes/ok.md", "size": 5},
+            ])),
             Ask::Log { path } if path == "/link/to-effect" => Ok(json!({
                 "path": "/effects/secret", "entries": [{"blob": "aa"}], "complete": true,
             })),
