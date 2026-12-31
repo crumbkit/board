@@ -187,11 +187,6 @@ names the plugin in `.board/board.json`. The types stay at v1 and change in
 place while the plugin has one user; after such a change, run
 `board plugin enable runs` again.
 
-An older install at `${XDG_DATA_HOME:-$HOME/.local/share}/board/plugins/runs`
-makes `call` and `plugin enable` fail with `board::plugin::duplicate`.
-Remove it; it is usually a symlink to a checkout, so remove the link, not the
-checkout.
-
 ## Developing
 
 The plugin is the folder `plugins/runs/`, which Board builds in.

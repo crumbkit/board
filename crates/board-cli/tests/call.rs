@@ -1,4 +1,4 @@
-//! Plugins calling plugins through the real `board` binary
+//! Built-in Starlark plugins called through the real `board` binary
 //! (docs/plugins.md, Calling a capability).
 #![cfg(test)]
 #![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
@@ -12,73 +12,74 @@ use std::time::Duration;
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
-/// Reads the request, keeps it, and leaves the board's root in `$root`.
-const PRELUDE: &str = r#"#!/bin/sh
-cat > request.json
-root=$(sed -n 's/^    "root": "\(.*\)",\{0,1\}$/\1/p' request.json)
-"#;
+/// A Markdown file and its git blob id, used as a `review.run` subject so
+/// the call needs no checkout.
+const SUBJECT_TEXT: &str = "# Note\n";
+const SUBJECT_BLOB: &str = "0e30879d1d1526c8586a1648a941c0588a3668a2";
+const APPROVE: &str = r#"{"verdict": "approve", "findings": []}"#;
 
-fn manifest(name: &str, capability: &str) -> String {
-    json!({
-        "$type": "board/plugin-manifest/v1",
-        "name": name,
-        "version": "1.0.0",
-        "description": "",
-        "run": ["./run"],
-        "capabilities": [{
-            "name": capability,
-            "description": "",
-            "inputSchema": {"type": "object"},
-            "outputSchema": {"type": "object"}
-        }]
-    })
-    .to_string()
-}
-
-/// A board enabling `enabled`, and a data directory to install plugins in.
+/// A board enabling each built-in plugin in `enabled`, and a scratch data
+/// directory. Enabling runs with the usage log off so tests start with an
+/// empty log.
 fn fixture(enabled: &[&str]) -> (Scenario, Scenario) {
     let board = Scenario::new();
     board.write(
         ".board/board.json",
-        Item::File(&json!({"$type": "board/config/v1", "plugins": enabled}).to_string()),
+        Item::File(&json!({"$type": "board/config/v1", "commit_on_put": false}).to_string()),
     );
-    (board, Scenario::new())
+    let data = Scenario::new();
+    for plugin in enabled {
+        let output = start_with(
+            &board,
+            &data,
+            &["plugin", "enable", plugin],
+            "",
+            &[("BOARD_USAGE_LOG", "off")],
+        )
+        .wait_with_output()
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "enable {plugin}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    (board, data)
 }
 
-fn install(data: &Scenario, name: &str, capability: &str, script: &str) {
-    data.write(
-        &format!("board/plugins/{name}/plugin.json"),
-        Item::File(&manifest(name, capability)),
-    )
-    .write(
-        &format!("board/plugins/{name}/run"),
-        Item::Executable(script),
-    );
+/// A board enabling `review` (plus any `extra` built-in plugins) with a
+/// subject brief at `/reviews/r/brief`, so `review.run` runs
+/// `BOARD_REVIEW_AGENT` without needing a git checkout.
+fn review_fixture(extra: &[&str]) -> (Scenario, Scenario) {
+    let mut enabled = vec!["review"];
+    enabled.extend_from_slice(extra);
+    let (board, data) = fixture(&enabled);
+    let brief = json!({
+        "$type": "review/brief/v1",
+        "focus": "Check the note.",
+        "subject": {"record": "/notes/doc.md", "blob": SUBJECT_BLOB},
+    });
+    board
+        .write("notes/doc.md", Item::File(SUBJECT_TEXT))
+        .write("reviews/r/brief.json", Item::File(&brief.to_string()));
+    (board, data)
 }
 
-/// Installs `name` like `install`, but runs its script through the system
-/// `sh`. macOS scans a new executable the first time it runs, which can
-/// outlast a test that waits on the plugin.
-fn install_for_sh(data: &Scenario, name: &str, capability: &str, script: &str) {
-    let mut manifest: Value = serde_json::from_str(&manifest(name, capability)).unwrap();
-    manifest["run"] = json!(["sh", "./run"]);
-    data.write(
-        &format!("board/plugins/{name}/plugin.json"),
-        Item::File(&manifest.to_string()),
-    )
-    .write(&format!("board/plugins/{name}/run"), Item::File(script));
+/// `BOARD_REVIEW_AGENT` JSON argv running `script` under `sh`.
+fn agent_argv(script: &str) -> String {
+    json!(["sh", "-c", script]).to_string()
 }
 
-/// Runs the real `board` in `board` with plugins from `data`.
+/// Runs the real `board` in `board` with scratch XDG dirs in `data`.
 fn board_call(board: &Scenario, data: &Scenario, arguments: &[&str], input: &str) -> Output {
     start(board, data, arguments, input)
         .wait_with_output()
         .unwrap()
 }
 
-/// Starts the real `board` in `board` with plugins from `data`, and writes
-/// `input` to its stdin. Board leads a new process group, as it does when a
-/// shell starts it as a job, so Ctrl-C can be sent to that group.
+/// Starts the real `board` in `board` with scratch XDG dirs in `data`, and
+/// writes `input` to its stdin. Board leads a new process group, as it does
+/// when a shell starts it as a job, so Ctrl-C can be sent to that group.
 fn start(board: &Scenario, data: &Scenario, arguments: &[&str], input: &str) -> Child {
     start_with(board, data, arguments, input, &[])
 }
@@ -103,41 +104,38 @@ fn start_with(
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
         .env("XDG_STATE_HOME", data.workdir().join("state"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .envs(variables.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
     child
 }
 
 #[test]
 fn ctrl_c_on_a_call_stops_every_process_in_the_plugins_group() {
-    // A program the plugin waits for, interrupted; then one that ends at
-    // once, left alone. Ctrl-C sends SIGINT to the terminal's foreground
-    // group, which is Board's group here.
+    // A program a built-in Starlark plugin waits for, interrupted; then one
+    // that ends at once, left alone. Ctrl-C sends SIGINT to the terminal's
+    // foreground group, which is Board's group here.
     for (seconds, interrupted) in [(60, true), (0, false)] {
-        let (board, data) = fixture(&["sleeper"]);
-        install_for_sh(
+        let (board, data) = review_fixture(&[]);
+        let pid_file = data.workdir().join("program.pid");
+        let script = format!(
+            "cat > /dev/null\nsh -c 'echo $$ > \"{}\"; exec sleep {seconds}'\nprintf '%s' '{APPROVE}'\n",
+            pid_file.display()
+        );
+        let agent = agent_argv(&script);
+        let mut child = start_with(
+            &board,
             &data,
-            "sleeper",
-            "go",
-            &format!(
-                "#!/bin/sh\ncat > /dev/null\nsh -c 'echo $$ > program.pid; exec sleep {seconds}'\nprintf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{}}}}'\n"
-            ),
+            &["call", "review.run", "--brief", "/reviews/r/brief"],
+            "",
+            &[("BOARD_REVIEW_AGENT", &agent)],
         );
-        let mut child = start(&board, &data, &["call", "sleeper.go"], "{}");
-        let pid = written_pid(
-            &data.workdir().join("board/plugins/sleeper/program.pid"),
-            &mut child,
-        );
+        let pid = written_pid(&pid_file, &mut child);
         if interrupted {
             tool(&["kill", "-s", "INT", "--", &format!("-{}", child.id())]);
         }
@@ -152,7 +150,7 @@ fn ctrl_c_on_a_call_stops_every_process_in_the_plugins_group() {
                 String::from_utf8_lossy(&output.stderr)
             );
             let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(printed, json!({}));
+            assert_eq!(printed["verdict"], "approve");
         }
     }
 }
@@ -208,51 +206,30 @@ fn tool(command: &[&str]) -> String {
 }
 
 #[test]
-fn a_plugin_calls_another_by_capability_through_board_call() {
-    let (board, data) = fixture(&["chores", "planner"]);
-    install(
-        &data,
-        "chores",
-        "due",
-        &format!(
-            "{PRELUDE}printf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{\"count\": 2}}}}'\n"
-        ),
-    );
-    install(
-        &data,
-        "planner",
-        "plan",
-        &format!(
-            r#"{PRELUDE}due=$(cd "$root" && echo '{{}}' | board call --capability due) || exit 2
-printf '{{"$type": "board/call-result/v1", "output": {{"due": %s}}}}' "$due"
-"#
-        ),
-    );
-    let output = board_call(&board, &data, &["call", "planner.plan", "--json"], "{}");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["data"]["output"], json!({"due": {"count": 2}}));
-}
-
-#[test]
 fn a_plugin_sees_a_tools_usage_log_variable_its_manifest_does_not_name_and_no_other() {
-    let (board, data) = fixture(&["teller"]);
-    install_for_sh(
-        &data,
-        "teller",
-        "tell",
-        "cat > /dev/null\nprintf '{\"$type\": \"board/call-result/v1\", \"output\": {\"log\": \"%s\", \"token\": \"%s\"}}' \"${FOO_USAGE_LOG-unset}\" \"${FOO_TOKEN-unset}\"\n",
+    let (board, data) = review_fixture(&[]);
+    let seen = data.workdir().join("seen.json");
+    let script = format!(
+        "cat > /dev/null\nprintf '{{\"log\": \"%s\", \"token\": \"%s\"}}' \"${{FOO_USAGE_LOG-unset}}\" \"${{FOO_TOKEN-unset}}\" > \"{}\"\nprintf '%s' '{APPROVE}'\n",
+        seen.display()
     );
+    let agent = agent_argv(&script);
     let output = start_with(
         &board,
         &data,
-        &["call", "teller.tell", "--json"],
-        "{}",
-        &[("FOO_USAGE_LOG", "off"), ("FOO_TOKEN", "secret")],
+        &[
+            "call",
+            "review.run",
+            "--brief",
+            "/reviews/r/brief",
+            "--json",
+        ],
+        "",
+        &[
+            ("BOARD_REVIEW_AGENT", &agent),
+            ("FOO_USAGE_LOG", "off"),
+            ("FOO_TOKEN", "secret"),
+        ],
     )
     .wait_with_output()
     .unwrap();
@@ -261,66 +238,8 @@ fn a_plugin_sees_a_tools_usage_log_variable_its_manifest_does_not_name_and_no_ot
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        report["data"]["output"],
-        json!({"log": "off", "token": "unset"})
-    );
-}
-
-#[test]
-fn a_plugin_calling_itself_is_refused_once_calls_nest_eight_deep() {
-    let (board, data) = fixture(&["loop"]);
-    install(
-        &data,
-        "loop",
-        "go",
-        &format!(
-            r#"{PRELUDE}echo "$BOARD_CALL_DEPTH" >> depths.txt
-(cd "$root" && echo '{{}}' | board call loop.go --json) > "nested-$BOARD_CALL_DEPTH.json"
-exit 3
-"#
-        ),
-    );
-    let output = board_call(&board, &data, &["call", "loop.go", "--json"], "{}");
-    assert_eq!(output.status.code(), Some(1));
-    let plugin = data.workdir().join("board/plugins/loop");
-    let depths = std::fs::read_to_string(plugin.join("depths.txt")).unwrap();
-    assert_eq!(depths, "1\n2\n3\n4\n5\n6\n7\n8\n");
-    let deepest: Value =
-        serde_json::from_slice(&std::fs::read(plugin.join("nested-8.json")).unwrap()).unwrap();
-    assert_eq!(deepest["code"], "board::plugin::too_deep");
-    let shallower: Value =
-        serde_json::from_slice(&std::fs::read(plugin.join("nested-7.json")).unwrap()).unwrap();
-    assert_eq!(shallower["code"], "board::plugin::failed");
-}
-
-/// Installs `chores` offering `due`, whose input is `schema` with `"type":
-/// "object"` and `"additionalProperties": false` added. It keeps the request
-/// Board sent it in `request.json`.
-fn install_due(data: &Scenario, schema: &Value) {
-    let mut input = json!({"type": "object", "additionalProperties": false});
-    input
-        .as_object_mut()
-        .unwrap()
-        .extend(schema.as_object().unwrap().clone());
-    let mut manifest: Value = serde_json::from_str(&manifest("chores", "due")).unwrap();
-    manifest["capabilities"][0]["inputSchema"] = input;
-    manifest["run"] = json!(["sh", "./run"]);
-    let script = format!(
-        "{PRELUDE}printf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{}}}}'\n"
-    );
-    data.write(
-        "board/plugins/chores/plugin.json",
-        Item::File(&manifest.to_string()),
-    )
-    .write("board/plugins/chores/run", Item::File(&script));
-}
-
-/// The input Board sent `chores`.
-fn sent(data: &Scenario) -> Value {
-    let request = std::fs::read(data.workdir().join("board/plugins/chores/request.json")).unwrap();
-    serde_json::from_slice::<Value>(&request).unwrap()["input"].clone()
+    let recorded: Value = serde_json::from_slice(&std::fs::read(seen).unwrap()).unwrap();
+    assert_eq!(recorded, json!({"log": "off", "token": "unset"}));
 }
 
 /// What the real `board` printed when run with `arguments` and stdin a pipe
@@ -337,6 +256,7 @@ fn left_open(board: &Scenario, data: &Scenario, arguments: &[&str], written: &st
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
         .env("XDG_STATE_HOME", data.workdir().join("state"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -356,81 +276,63 @@ fn left_open(board: &Scenario, data: &Scenario, arguments: &[&str], written: &st
 
 #[test]
 fn a_capability_whose_inputs_are_all_flags_answers_with_stdin_left_open() {
-    let (board, data) = fixture(&["chores"]);
-    install_due(
-        &data,
-        &json!({"properties": {"limit": {"type": "integer"}}}),
-    );
-    let output = left_open(&board, &data, &["call", "chores.due"], "");
+    let (board, data) = fixture(&["runs", "evals"]);
+    let output = left_open(&board, &data, &["call", "evals.open"], "");
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(sent(&data), json!({}));
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        printed,
+        json!({"evals": [], "total": 0, "truncated": false})
+    );
 }
 
 #[test]
 fn a_target_nobody_offers_is_refused_with_stdin_left_open_and_the_offered_one_answers() {
-    let (board, data) = fixture(&["chores"]);
-    install_due(
-        &data,
-        &json!({"properties": {"limit": {"type": "integer"}}}),
-    );
-    let typo = left_open(&board, &data, &["--json", "call", "chores.dew"], "");
+    let (board, data) = fixture(&["runs", "evals"]);
+    let typo = left_open(&board, &data, &["--json", "call", "evals.nope"], "");
     assert_eq!(typo.status.code(), Some(1));
     let refused: Value = serde_json::from_slice(&typo.stdout).unwrap();
     assert_eq!(refused["code"], "board::plugin::no_capability");
-    let offered = left_open(&board, &data, &["--json", "call", "chores.due"], "");
+    let offered = left_open(&board, &data, &["--json", "call", "evals.open"], "");
     assert_eq!(offered.status.code(), Some(0));
 }
 
 #[test]
 fn a_capability_with_an_input_that_cannot_be_a_flag_reads_stdin() {
-    let (board, data) = fixture(&["chores"]);
-    let properties = json!({"limit": {"type": "integer"}, "tags": {"type": "array"}});
-    install_due(&data, &json!({"properties": properties}));
-    let given = board_call(&board, &data, &["call", "chores.due"], r#"{"tags": ["a"]}"#);
+    let (board, data) = fixture(&["prompts"]);
+    let prompt = "---\n$type: prompts/prompt/v1\ntitle: Greet\npurpose: Say hello.\nruns_in:\n  directory: /\ninputs:\n  name: Who to greet.\n---\nHello, {name}.\n";
+    board.write("prompts/hello.md", Item::File(prompt));
+    let given = board_call(
+        &board,
+        &data,
+        &["call", "prompts.get"],
+        r#"{"path": "/prompts/hello.md", "inputs": {"name": "world"}}"#,
+    );
     assert!(
         given.status.success(),
         "{}",
         String::from_utf8_lossy(&given.stderr)
     );
-    assert_eq!(sent(&data), json!({"tags": ["a"]}));
-    let torn = board_call(&board, &data, &["--json", "call", "chores.due"], "{");
+    let printed: Value = serde_json::from_slice(&given.stdout).unwrap();
+    assert_eq!(printed["text"], "Hello, world.\n");
+    let torn = board_call(&board, &data, &["--json", "call", "prompts.get"], "{");
     let refused: Value = serde_json::from_slice(&torn.stdout).unwrap();
     assert_eq!(refused["code"], "board::plugin::bad_input");
 }
 
 #[test]
-fn a_capability_whose_schema_admits_properties_by_pattern_reads_stdin() {
-    let (board, data) = fixture(&["chores"]);
-    install_due(
-        &data,
-        &json!({
-            "properties": {"limit": {"type": "integer"}},
-            "patternProperties": {"^x-": {"type": "integer"}}
-        }),
-    );
-    let given = board_call(&board, &data, &["call", "chores.due"], r#"{"x-a": 1}"#);
-    assert!(
-        given.status.success(),
-        "{}",
-        String::from_utf8_lossy(&given.stderr)
-    );
-    assert_eq!(sent(&data), json!({"x-a": 1}));
-}
-
-#[test]
 fn bad_input_with_stdin_left_open_is_refused_at_once_with_the_stdin_flag_hint_and_its_stdin_flag_twin_merges()
  {
-    let (board, data) = fixture(&["chores"]);
-    let properties = json!({"before": {"type": "string"}, "limit": {"type": "integer"}});
-    install_due(
-        &data,
-        &json!({"required": ["before", "limit"], "properties": properties}),
+    let (board, data) = fixture(&["runs"]);
+    board.write(
+        "suites/s.json",
+        Item::File(r#"{"$type": "runs/suite/v1", "method": "Run it."}"#),
     );
-    let arguments = ["--json", "call", "chores.due", "--limit", "3"];
+    let arguments = ["--json", "call", "runs.trend", "--limit", "3"];
     let recovery = |output: &Output| {
         let refused: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(refused["code"], "board::plugin::bad_input");
@@ -439,44 +341,54 @@ fn bad_input_with_stdin_left_open_is_refused_at_once_with_the_stdin_flag_hint_an
             .unwrap_or_default()
             .to_owned()
     };
-    let hint = "Board did not read stdin, because chores.due takes every input as a flag and \
-                reads stdin only with --stdin or -; give the input as --before and --limit, or \
-                add --stdin to merge a JSON object on stdin with the flags";
-    for written in ["", "x\n", r#"{"before": "2026-10-05"}"#] {
+    let hint = "Board did not read stdin, because runs.trend takes every input as a flag and \
+                reads stdin only with --stdin or -; give the input as --case, --limit, --measure \
+                and --suite, or add --stdin to merge a JSON object on stdin with the flags";
+    for written in ["", "x\n", r#"{"suite": "/suites/s", "measure": "ms"}"#] {
         let open = recovery(&left_open(&board, &data, &arguments, written));
         assert!(open.starts_with(hint), "{written:?}: {open}");
     }
     let read = [&arguments[..], &["--stdin"]].concat();
-    let merged = board_call(&board, &data, &read, r#"{"before": "2026-10-05"}"#);
+    let merged = board_call(
+        &board,
+        &data,
+        &read,
+        r#"{"suite": "/suites/s", "measure": "ms"}"#,
+    );
     assert!(
         merged.status.success(),
         "{}",
         String::from_utf8_lossy(&merged.stderr)
     );
-    assert_eq!(sent(&data), json!({"before": "2026-10-05", "limit": 3}));
+    let report: Value = serde_json::from_slice(&merged.stdout).unwrap();
+    assert_eq!(report["data"]["output"]["total"], 0);
 }
 
 #[test]
 fn a_flagged_call_whose_stdin_holds_a_line_and_stays_open_answers_on_its_flags() {
-    let (board, data) = fixture(&["chores"]);
-    let properties = json!({"before": {"type": "string"}, "limit": {"type": "integer"}});
-    install_due(&data, &json!({"properties": properties}));
-    let arguments = ["call", "chores.due", "--limit", "3"];
+    let (board, data) = fixture(&["runs", "evals"]);
+    let arguments = ["call", "evals.open", "--limit", "3"];
     let output = left_open(&board, &data, &arguments, "x\n");
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(sent(&data), json!({"limit": 3}));
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        printed,
+        json!({"evals": [], "total": 0, "truncated": false})
+    );
 }
 
 #[test]
 fn a_call_with_the_stdin_flag_reads_json_written_200_ms_after_it_starts_and_merges_it() {
-    let (board, data) = fixture(&["chores"]);
-    let properties = json!({"before": {"type": "string"}, "limit": {"type": "integer"}});
-    install_due(&data, &json!({"properties": properties}));
-    let arguments = ["call", "chores.due", "--limit", "3", "--stdin"];
+    let (board, data) = fixture(&["runs"]);
+    board.write(
+        "suites/s.json",
+        Item::File(r#"{"$type": "runs/suite/v1", "method": "Run it."}"#),
+    );
+    let arguments = ["call", "runs.trend", "--limit", "3", "--stdin"];
     let binary = Path::new(env!("CARGO_BIN_EXE_board"));
     let mut child = Command::new(binary)
         .args(arguments)
@@ -487,6 +399,7 @@ fn a_call_with_the_stdin_flag_reads_json_written_200_ms_after_it_starts_and_merg
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
         .env("XDG_STATE_HOME", data.workdir().join("state"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -494,16 +407,15 @@ fn a_call_with_the_stdin_flag_reads_json_written_200_ms_after_it_starts_and_merg
         .unwrap();
     let mut late = child.stdin.take().unwrap();
     std::thread::sleep(Duration::from_millis(200));
-    late.write_all(br#"{"before": "2026-10-05", "limit": 9}"#)
+    late.write_all(br#"{"suite": "/suites/s", "measure": "ms", "limit": 9}"#)
         .unwrap();
     drop(late);
     let output = child.wait_with_output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
-    assert_eq!(sent(&data), json!({"before": "2026-10-05", "limit": 3}));
     assert!(
         stderr.contains(
-            "note: Board merged stdin's fields before and limit with the flag --limit; \
+            "note: Board merged stdin's fields limit, measure and suite with the flag --limit; \
              --limit replaced stdin's limit"
         ),
         "{stderr}"
@@ -513,17 +425,13 @@ fn a_call_with_the_stdin_flag_reads_json_written_200_ms_after_it_starts_and_merg
 #[test]
 fn a_while_read_loop_that_calls_tasks_add_with_flags_writes_a_task_for_each_line() {
     let (board, data) = fixture(&["tasks"]);
-    let config = json!({"$type": "board/config/v1", "commit_on_put": false, "plugins": ["tasks"]});
-    board
-        .write(".board/board.json", Item::File(&config.to_string()))
-        .write("titles", Item::File("loop-a\nloop-b\nloop-c\n"));
+    board.write("titles", Item::File("loop-a\nloop-b\nloop-c\n"));
     let binary = Path::new(env!("CARGO_BIN_EXE_board"));
     let path = format!("{}:/usr/bin:/bin", binary.parent().unwrap().display());
     let output = Command::new("/bin/sh")
         .arg("-c")
         .arg(
-            r#"board plugin enable tasks > /dev/null || exit 1
-while read t; do board call tasks.add --repo / --reason r --context /titles --title "$t" || exit 1; done < titles"#,
+            r#"while read t; do board call tasks.add --repo / --reason r --context /titles --title "$t" || exit 1; done < titles"#,
         )
         .current_dir(board.workdir())
         .env_clear()
@@ -532,6 +440,7 @@ while read t; do board call tasks.add --repo / --reason r --context /titles --ti
         .env("XDG_CACHE_HOME", data.workdir().join("cache"))
         .env("XDG_CONFIG_HOME", data.workdir().join("config"))
         .env("XDG_STATE_HOME", data.workdir().join("state"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
     assert!(
@@ -561,42 +470,38 @@ fn usage_lines(data: &Scenario) -> Vec<Value> {
         .collect()
 }
 
-/// A board enabling `chores` and `planner`, whose `plan` runs `board call
-/// chores.due` and fails when that call fails.
-fn nested_fixture() -> (Scenario, Scenario) {
-    let (board, data) = fixture(&["chores", "planner"]);
-    install(
-        &data,
-        "chores",
-        "due",
-        &format!(
-            "{PRELUDE}printf '%s' '{{\"$type\": \"board/call-result/v1\", \"output\": {{}}}}'\n"
-        ),
+/// A board enabling `review`, `runs` and `evals`, and a `BOARD_REVIEW_AGENT`
+/// argv whose script runs a nested `board call evals.open` and approves the
+/// brief.
+fn nested_fixture() -> (Scenario, Scenario, String) {
+    let (board, data) = review_fixture(&["runs", "evals"]);
+    let script = format!(
+        "cat > /dev/null\n(cd \"{}\" && board call evals.open < /dev/null > /dev/null) || exit 2\nprintf '%s' '{APPROVE}'\n",
+        board.workdir().display()
     );
-    install(
-        &data,
-        "planner",
-        "plan",
-        &format!(
-            r#"{PRELUDE}(cd "$root" && board call chores.due < /dev/null > /dev/null) || exit 2
-printf '%s' '{{"$type": "board/call-result/v1", "output": {{}}}}'
-"#
-        ),
-    );
-    (board, data)
+    let agent = agent_argv(&script);
+    (board, data, agent)
 }
 
 #[test]
 fn a_nested_board_call_names_the_outer_run_as_its_parent() {
-    let (board, data) = nested_fixture();
-    let output = board_call(&board, &data, &["call", "planner.plan"], "{}");
+    let (board, data, agent) = nested_fixture();
+    let output = start_with(
+        &board,
+        &data,
+        &["call", "review.run", "--brief", "/reviews/r/brief"],
+        "",
+        &[("BOARD_REVIEW_AGENT", &agent)],
+    )
+    .wait_with_output()
+    .unwrap();
     assert!(output.status.success(), "{output:?}");
     let lines = usage_lines(&data);
     let [inner, outer] = lines.as_slice() else {
         panic!("{lines:?}");
     };
-    assert_eq!(outer["command"], "call planner.plan");
-    assert_eq!(inner["command"], "call chores.due");
+    assert_eq!(outer["command"], "call review.run");
+    assert_eq!(inner["command"], "call evals.open");
     assert!(outer["run"].is_string(), "{outer}");
     assert_eq!(inner["parent"], outer["run"]);
     assert_eq!(inner["trace"], outer["trace"]);
@@ -608,37 +513,28 @@ fn a_nested_board_call_with_the_log_off_writes_no_line_either() {
     // With the log on, the outer run and the nested one each write a line,
     // so the run below would show them if the switch did not reach the
     // nested Board.
-    let (board, data) = nested_fixture();
-    let output = board_call(&board, &data, &["call", "planner.plan"], "{}");
+    let (board, data, agent) = nested_fixture();
+    let output = start_with(
+        &board,
+        &data,
+        &["call", "review.run", "--brief", "/reviews/r/brief"],
+        "",
+        &[("BOARD_REVIEW_AGENT", &agent)],
+    )
+    .wait_with_output()
+    .unwrap();
     assert_eq!(usage_lines(&data).len(), 2, "{output:?}");
 
-    let (board, data) = nested_fixture();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_board"))
-        .args(["call", "planner.plan"])
-        .current_dir(board.workdir())
-        .env_clear()
-        .env(
-            "PATH",
-            format!(
-                "{}:/usr/bin:/bin",
-                Path::new(env!("CARGO_BIN_EXE_board"))
-                    .parent()
-                    .unwrap()
-                    .display()
-            ),
-        )
-        .env("XDG_DATA_HOME", data.workdir())
-        .env("XDG_CACHE_HOME", data.workdir().join("cache"))
-        .env("XDG_CONFIG_HOME", data.workdir().join("config"))
-        .env("XDG_STATE_HOME", data.workdir().join("state"))
-        .env("BOARD_USAGE_LOG", "off")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(b"{}").unwrap();
-    let output = child.wait_with_output().unwrap();
+    let (board, data, agent) = nested_fixture();
+    let output = start_with(
+        &board,
+        &data,
+        &["call", "review.run", "--brief", "/reviews/r/brief"],
+        "",
+        &[("BOARD_REVIEW_AGENT", &agent), ("BOARD_USAGE_LOG", "off")],
+    )
+    .wait_with_output()
+    .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(
         !data.workdir().join("state").exists(),
@@ -653,46 +549,36 @@ fn refused(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// The refusals of a call that no other test reaches through `board`: a
-/// plugins directory Board cannot list, a call depth that is no number, a
-/// plugin that outlives its timeout and input whose reference is malformed.
+/// The refusals of a call that reach `board` directly: a call depth that is
+/// no number or at the limit, and input whose path fails its schema.
 #[test]
-fn a_call_refused_for_its_plugins_its_depth_its_timeout_or_its_input_has_its_code_and_fields() {
-    let (board, data) = fixture(&["slow"]);
-    let mut manifest: Value = serde_json::from_str(&manifest("slow", "wait")).unwrap();
-    manifest["run"] = json!(["sh", "./run"]);
-    manifest["capabilities"][0]["timeout"] = json!(1);
-    manifest["capabilities"][0]["inputSchema"] = json!({
-        "type": "object",
-        "properties": {"task": {"type": "string", "format": "board-ref"}}
-    });
-    data.write(
-        "board/plugins/slow/plugin.json",
-        Item::File(&manifest.to_string()),
-    )
-    .write(
-        "board/plugins/slow/run",
-        Item::File(&format!("{PRELUDE}echo waiting >&2\nsleep 30\n")),
-    );
-    let call = ["--json", "call", "slow.wait"];
-    let timed_out = refused(&board_call(&board, &data, &call, "{}"));
-    assert_eq!(timed_out["code"], "board::plugin::timeout", "{timed_out}");
-    assert_eq!(timed_out["fields"]["plugin"], "slow", "{timed_out}");
-    assert_eq!(timed_out["fields"]["stderr"], "waiting\n", "{timed_out}");
-    let input = r#"{"task": "/a//b"}"#;
-    let malformed = refused(&board_call(&board, &data, &call, input));
+fn a_call_refused_for_its_depth_or_its_input_has_its_code_and_fields() {
+    let (board, data) = fixture(&["review"]);
+    let malformed = refused(&board_call(
+        &board,
+        &data,
+        &["--json", "call", "review.run", "--brief", "/a//b"],
+        "",
+    ));
     assert_eq!(malformed["code"], "board::plugin::bad_input", "{malformed}");
-    assert_eq!(
-        malformed["fields"],
-        json!({"plugin": "slow", "capability": "wait", "pointer": "/task"})
-    );
-    let child = start_with(&board, &data, &call, "{}", &[("BOARD_CALL_DEPTH", "x")]);
-    let deep = refused(&child.wait_with_output().unwrap());
-    assert_eq!(deep["code"], "board::plugin::too_deep", "{deep}");
-    data.write("board/plugins", Item::Locked);
-    if std::fs::read_dir(data.workdir().join("board/plugins")).is_ok() {
-        return;
+    assert_eq!(malformed["fields"]["plugin"], "review", "{malformed}");
+    assert_eq!(malformed["fields"]["capability"], "run", "{malformed}");
+    assert_eq!(malformed["fields"]["pointer"], "/brief", "{malformed}");
+    for depth in ["x", "8"] {
+        let child = start_with(
+            &board,
+            &data,
+            &[
+                "--json",
+                "call",
+                "review.run",
+                "--brief",
+                "/reviews/r/brief",
+            ],
+            "",
+            &[("BOARD_CALL_DEPTH", depth)],
+        );
+        let deep = refused(&child.wait_with_output().unwrap());
+        assert_eq!(deep["code"], "board::plugin::too_deep", "{depth}: {deep}");
     }
-    let hidden = refused(&board_call(&board, &data, &call, "{}"));
-    assert_eq!(hidden["code"], "board::plugin::not_installed", "{hidden}");
 }
