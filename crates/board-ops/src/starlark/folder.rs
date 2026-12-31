@@ -36,7 +36,7 @@ impl<K: Eq + Hash, V: Clone> Cache<K, V> {
     }
 }
 
-type SliceKey = (usize, usize);
+pub(super) type SliceKey = (usize, usize);
 type Schemas = Arc<[(RecordType, Value)]>;
 static MANIFESTS: Cache<SliceKey, Arc<Manifest>> = Cache::new();
 static SCHEMAS: Cache<SliceKey, Schemas> = Cache::new();

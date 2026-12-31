@@ -91,8 +91,8 @@ pub(crate) fn program(
 }
 
 type ShippedFiles = Option<Arc<[(&'static str, &'static str)]>>;
-static SHIPPED_FILES: super::folder::Cache<(usize, usize, usize), ShippedFiles> =
-    super::folder::Cache::new();
+type ShippedKey = (super::folder::SliceKey, super::folder::SliceKey);
+static SHIPPED_FILES: super::folder::Cache<ShippedKey, ShippedFiles> = super::folder::Cache::new();
 
 /// The blob of `shipped`'s code manifest under `blob_id`, or none on parse failure.
 pub(crate) fn shipped_blob(
@@ -100,9 +100,8 @@ pub(crate) fn shipped_blob(
     blob_id: &dyn Fn(&[u8]) -> ObjectId,
 ) -> Option<ObjectId> {
     let key = (
-        shipped.source.as_ptr() as usize,
-        shipped.modules.as_ptr() as usize,
-        shipped.modules.len(),
+        (shipped.source.as_ptr() as usize, shipped.source.len()),
+        (shipped.modules.as_ptr() as usize, shipped.modules.len()),
     );
     let files = SHIPPED_FILES.get_or_init(key, || {
         let mut files = vec![("main.star", shipped.source)];

@@ -96,8 +96,13 @@ fn main() {
         let head = path("logs/HEAD")
             .filter(|log| Path::new(log).exists())
             .or_else(|| path("HEAD"));
-        for watched in head.into_iter().chain(SOURCE.map(|p| format!("../../{p}"))) {
-            println!("cargo::rerun-if-changed={watched}");
+        if let Some(head) = head {
+            println!("cargo::rerun-if-changed={head}");
+        }
+    }
+    if release || given.as_deref().is_some_and(|v| !v.is_empty()) {
+        for path in SOURCE {
+            println!("cargo::rerun-if-changed=../../{path}");
         }
     }
     embed_skills();
