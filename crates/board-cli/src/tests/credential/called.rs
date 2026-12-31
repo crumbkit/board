@@ -4,101 +4,114 @@
 //! stderr and in `--json`'s `warnings`.
 
 use std::ffi::OsString;
+use std::path::Path;
 
+use board_model::BINARY_NAME;
 use board_scenario::credentials::gitlab_trigger;
 use board_scenario::{Item, Scenario};
 
-use super::super::{board_environment, text};
+use super::super::{Ran, built_in_plugins, context_in, run, stub_plugin, text};
 use super::gitleaks;
 
-/// A board whose HEAD enables a plugin named `name`, installed in the
-/// plugins directory of the second scenario, which ships `<name>/n/v1`
-/// and offers `hi`.
-fn enabling(name: &str) -> (Scenario, Scenario) {
+fn run_built_in(
+    directory: &Path,
+    built_in: board_ops::BuiltIn,
+    environment: board_plugin::Environment,
+    arguments: &[&str],
+    stdin: &[u8],
+) -> crate::report::Output {
+    let context = crate::config::Context {
+        cache: Some(directory.join("../cache")),
+        built_in,
+        environment,
+        ..context_in(directory)
+    };
+    let arguments = std::iter::once(BINARY_NAME)
+        .chain(arguments.iter().copied())
+        .map(OsString::from);
+    run(arguments, &context, &mut &stdin[..], &mut Ran::default())
+}
+
+/// A board whose HEAD enables a built-in plugin named `name` that ships
+/// `<name>/n/v1` and offers `hi`.
+fn enabling(name: &str, check: bool) -> (Scenario, board_ops::BuiltIn) {
     let board = Scenario::board();
     let config = format!(r#"{{"$type": "board/config/v1", "plugins": ["{name}"]}}"#);
     board.write(".board/board.json", Item::File(&config));
     board.commit(&[(".board/board.json", config.as_str())]);
     board.identified();
-    let manifest = format!(
-        r#"{{"$type": "board/plugin-manifest/v1", "name": "{name}", "version": "0.1.0",
-        "description": "", "run": ["sh", "./run"], "types": ["{name}/n/v1"],
-        "capabilities": [{{"name": "hi", "description": "",
-        "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object"}}}}]}}"#
+    let mut manifest: serde_json::Value = serde_json::json!({
+        "$type": "board/plugin-manifest/v1",
+        "name": name,
+        "version": "0.1.0",
+        "description": "",
+        "types": [format!("{name}/n/v1")],
+        "capabilities": [{
+            "name": "hi",
+            "description": "",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object"},
+        }],
+    });
+    if check {
+        manifest["capabilities"][0]["annotations"] = serde_json::json!({"readOnlyHint": true});
+        manifest["check"] = serde_json::json!({"capability": "hi", "codes": {}, "types": []});
+    }
+    let ty = format!("{name}/n/v1");
+    let output = if check {
+        serde_json::json!({"findings": []})
+    } else {
+        serde_json::json!({})
+    };
+    let plugin = stub_plugin(
+        &manifest.to_string(),
+        &[(ty.as_str(), r#"{"type": "object"}"#)],
+        move |_, _, _| Ok(output.clone()),
     );
-    let data = Scenario::new();
-    data.write(&format!("plugins/{name}/plugin.json"), Item::File(&manifest))
-        .write(
-            &format!("plugins/{name}/types/{name}/n/v1.schema.json"),
-            Item::File(r#"{"type": "object"}"#),
-        )
-        .write(
-            &format!("plugins/{name}/run"),
-            Item::File(
-                "#!/bin/sh\ncat > /dev/null\nprintf '%s' '{\"$type\": \"board/call-result/v1\", \"output\": {}}'\n",
-            ),
-        );
-    (board, data)
+    (board, built_in_plugins(vec![plugin]))
 }
 
 #[test]
 fn a_plugin_calls_schema_warnings_show_a_credential_in_the_plugins_name_as_board_0_2_0_shows_it() {
     let name = gitlab_trigger();
-    let (board, data) = enabling(&name);
+    let (board, built_in) = enabling(&name, false);
     let schema = format!(".board/types/{name}/n/v1.schema.json");
     let target = format!("{name}.hi");
-    // The board lacks the schema, then holds a different copy.
-    for (code, held) in [
-        ("board::plugin::schema_missing", None),
-        (
-            "board::plugin::schema_differs",
-            Some(r#"{"type": "array"}"#),
-        ),
-    ] {
-        if let Some(held) = held {
-            board.write(&schema, Item::File(held));
-        }
-        for arguments in [&["call", &target][..], &["--json", "call", &target][..]] {
-            let environment = board_plugin::Environment {
-                gitleaks: Some(gitleaks()),
-                path: Some(OsString::from("/usr/bin:/bin")),
-                ..board_plugin::Environment::default()
-            };
-            let ran = board_environment(
-                board.workdir(),
-                Some(&board.workdir().join("../cache")),
-                Some(&data.workdir().join("plugins")),
-                environment,
-                arguments,
-                b"{}",
-            );
-            let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
-            assert_eq!(ran.code, 0, "{code} {arguments:?}: {stdout}{stderr}");
-            // The report names the plugin it called, as a call of a plugin
-            // whose schemas the board holds does; its warnings do not.
-            let warned = if arguments[0] == "--json" {
-                let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-                report["data"]["warnings"].to_string()
-            } else {
-                stderr.clone()
-            };
+    // A schema stamped by a newer release is kept on call and warns.
+    board.write(
+        &schema,
+        Item::File(r#"{"type": "array", "x-board-release": "99.0.0"}"#),
+    );
+    let code = "board::plugin::schema_newer";
+    for arguments in [&["call", &target][..], &["--json", "call", &target][..]] {
+        let environment = board_plugin::Environment {
+            gitleaks: Some(gitleaks()),
+            path: Some(OsString::from("/usr/bin:/bin")),
+            ..board_plugin::Environment::default()
+        };
+        let ran = run_built_in(board.workdir(), built_in, environment, arguments, b"{}");
+        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+        assert_eq!(ran.code, 0, "{code} {arguments:?}: {stdout}{stderr}");
+        let warned = if arguments[0] == "--json" {
+            let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+            report["data"]["warnings"].to_string()
+        } else {
+            stderr.clone()
+        };
+        assert!(
+            !warned.contains(&name) && !stderr.contains(&name),
+            "{code} {arguments:?}: {stdout}{stderr}"
+        );
+        for shown in [
+            code,
+            "the *plugin",
+            " *n/v1 ",
+            " .board/types/*n/v1.schema.json",
+        ] {
             assert!(
-                !warned.contains(&name) && !stderr.contains(&name),
-                "{code} {arguments:?}: {stdout}{stderr}"
+                warned.contains(shown),
+                "{code} {arguments:?} {shown}: {stdout}{stderr}"
             );
-            // Board 0.2.0 refused the same call naming the plugin `*`, its
-            // type `*n/v1` and the schema `.board/types/*n/v1.schema.json`.
-            for shown in [
-                code,
-                "the *plugin",
-                " *n/v1 ",
-                " .board/types/*n/v1.schema.json",
-            ] {
-                assert!(
-                    warned.contains(shown),
-                    "{code} {arguments:?} {shown}: {stdout}{stderr}"
-                );
-            }
         }
     }
 }
@@ -106,38 +119,22 @@ fn a_plugin_calls_schema_warnings_show_a_credential_in_the_plugins_name_as_board
 #[test]
 fn a_check_s_schema_warning_shows_a_credential_in_the_plugins_name_as_a_star() {
     let name = gitlab_trigger();
-    let (board, data) = enabling(&name);
-    let at = format!("plugins/{name}/plugin.json");
-    let read = std::fs::read(data.workdir().join(&at)).unwrap();
-    let mut manifest: serde_json::Value = serde_json::from_slice(&read).unwrap();
-    manifest["capabilities"][0]["annotations"] = serde_json::json!({"readOnlyHint": true});
-    manifest["check"] = serde_json::json!({"capability": "hi", "codes": {}, "types": []});
-    data.write(&at, Item::File(&manifest.to_string())).write(
-        &format!("plugins/{name}/run"),
-        Item::File(
-            "#!/bin/sh\ncat > /dev/null\nprintf '%s' '{\"$type\": \"board/call-result/v1\", \"output\": {\"findings\": []}}'\n",
-        ),
-    );
+    let (board, built_in) = enabling(&name, true);
     for arguments in [&["check"][..], &["--json", "check"][..]] {
         let environment = board_plugin::Environment {
             gitleaks: Some(gitleaks()),
             path: Some(OsString::from("/usr/bin:/bin")),
             ..board_plugin::Environment::default()
         };
-        let ran = board_environment(
-            board.workdir(),
-            Some(&board.workdir().join("../cache")),
-            Some(&data.workdir().join("plugins")),
-            environment,
-            arguments,
-            b"",
-        );
-        let stderr = text(&ran.stderr);
-        assert_eq!(ran.code, 0, "{}{stderr}", text(&ran.stdout));
+        let ran = run_built_in(board.workdir(), built_in, environment, arguments, b"");
+        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
+        assert_eq!(ran.code, 1, "{stdout}{stderr}");
         assert!(
-            stderr.contains("warning: board::plugin::schema_missing: the board has no *")
+            stdout.contains("board::plugin::schema_missing")
+                && stdout.contains(".board/types/*n/v1.schema.json")
+                && !stdout.contains(&name)
                 && !stderr.contains(&name),
-            "{stderr}"
+            "{stdout}{stderr}"
         );
     }
 }
@@ -152,23 +149,17 @@ fn a_needs_missing_warning_of_plugin_list_shows_a_credential_in_the_needed_plugi
     board.commit(&[(".board/board.json", config)]);
     let manifest = format!(
         r#"{{"$type": "board/plugin-manifest/v1", "name": "journal", "version": "0.1.0",
-        "description": "", "run": ["./run"], "needs": ["{name}"]}}"#
+        "description": "", "needs": ["{name}"]}}"#
     );
-    let data = Scenario::new();
-    data.write("plugins/journal/plugin.json", Item::File(&manifest));
+    let built_in = built_in_plugins(vec![stub_plugin(&manifest, &[], |_, _, _| {
+        Ok(serde_json::json!({}))
+    })]);
     for arguments in [&["plugin", "list"][..], &["--json", "plugin", "list"][..]] {
         let environment = board_plugin::Environment {
             gitleaks: Some(gitleaks()),
             ..board_plugin::Environment::default()
         };
-        let ran = board_environment(
-            board.workdir(),
-            Some(&board.workdir().join("../cache")),
-            Some(&data.workdir().join("plugins")),
-            environment,
-            arguments,
-            b"",
-        );
+        let ran = run_built_in(board.workdir(), built_in, environment, arguments, b"");
         let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
         assert_eq!(ran.code, 0, "{arguments:?}: {stdout}{stderr}");
         assert!(
