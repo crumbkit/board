@@ -10,11 +10,14 @@ fail-fast = false
 # hung. The slowest test without a limit of its own sleeps 40 seconds by
 # design (plugin_starlark's call with a 120 s timeout, 40.18 to 40.34 s in ci
 # runs 52524640221 and 52861682149 and on macOS in slow.yml run 52286786537),
-# and the slowest that works the processor took 30.58 s, so 90 s is more than
-# twice either. nextest prints a SLOW line only past 45 s, which no test
-# reaches today. The overrides below that set a longer limit beat this one,
-# and the mutants profile keeps its own. nextest stops the test's process
-# group, so a child that a test started in a group of its own can outlive it.
+# and in CI the slowest that works the processor took 30.58 s, so 90 s is more
+# than twice either there. A full local run on the owner's Mac with four test
+# threads on 31 December 2026 was slower: a credential warning test took
+# 66.3 s and others 55.2 and 45.7 s, and a shells test took 51.1 s, so
+# nextest printed SLOW lines past 45 s for those four. The overrides below
+# that set a longer limit beat this one, and the mutants profile keeps its
+# own. nextest stops the test's process group, so a child that a test started
+# in a group of its own can outlive it.
 slow-timeout = { period = "45s", terminate-after = 2 }
 
 # The kill test waits on a FIFO. If a change to put left nothing to open the
@@ -30,6 +33,14 @@ slow-timeout = { period = "60s", terminate-after = 2 }
 [[profile.default.overrides]]
 filter = 'binary_id(board-cli::bin/board) & test(/^tests::built_in::boundary::examples::parts::/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
+
+# The credential warning tests run the real gitleaks over many credential
+# shapes. They take about 30 seconds in CI, but up to 66.3 seconds in a full
+# local run on the owner's Mac on 31 December 2026, too close to the default
+# 90 s, so they get two minutes.
+[[profile.default.overrides]]
+filter = '(package(board-ops) & test(/^put::tests::credential::warned::/)) | (binary_id(board-cli::bin/board) & test(/^tests::credential::warned::/))'
+slow-timeout = { period = "60s", terminate-after = 2 }
 
 # The hint-walk tests, one for each part of the starts, start first in their
 # shard, as the override below says, and run each step under crumbkit-test's

@@ -1221,7 +1221,11 @@ const DEFAULT_LIMIT: &str = r#"slow-timeout = { period = "45s", terminate-after 
 
 /// The tests that keep a longer limit of their own, each named by a part of
 /// its override's filter.
-const LONGER: &[&str] = &["binary_id(board-cli::kill)", "examples::parts::"];
+const LONGER: &[&str] = &[
+    "binary_id(board-cli::kill)",
+    "examples::parts::",
+    "credential::warned::",
+];
 
 fn nextest() -> std::io::Result<String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.config/nextest.toml");
@@ -1334,5 +1338,23 @@ fn a_mutants_profile_without_its_own_limit_is_refused() {
     let problem = "the mutants profile sets no `slow-timeout`";
     let own = r#"slow-timeout = { period = "30s", terminate-after = 2 }"#;
     assert!(limit_refused(&edited(&written, own, ""), problem));
+    assert!(!limit_refused(&written, problem));
+}
+
+#[test]
+fn a_credential_warning_override_no_longer_than_the_default_is_refused() {
+    let written = nextest().unwrap();
+    let problem = "the override for `credential::warned::` allows no longer";
+    let own = r"filter = '(package(board-ops) & test(/^put::tests::credential::warned::/)) | (binary_id(board-cli::bin/board) & test(/^tests::credential::warned::/))'";
+    let shorter = r#"slow-timeout = { period = "45s", terminate-after = 2 }"#;
+    let config = edited(&written, own, "");
+    assert!(limit_refused(&config, problem));
+    let config = written.replacen(
+        &format!("{own}\nslow-timeout = {{ period = \"60s\", terminate-after = 2 }}"),
+        &format!("{own}\n{shorter}"),
+        1,
+    );
+    assert_ne!(config, written);
+    assert!(limit_refused(&config, problem));
     assert!(!limit_refused(&written, problem));
 }
