@@ -12,7 +12,7 @@ use board_scenario::credentials::{gitlab_trigger, shapes};
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
-use super::super::built_in::ran_in_built;
+use super::super::ran_in_built;
 use super::{gitleaks, scanned, text};
 
 /// A type whose `n` is an integer.

@@ -5,7 +5,7 @@
 use clap::CommandFactory as _;
 
 use super::*;
-use crate::run::Cli;
+use board_cli::run::Cli;
 
 /// The flags a program adds before `--` when it runs a command for a
 /// person: a JSON document, every field of every row, and no question.
@@ -101,10 +101,10 @@ fn line(path: &str, options: &[&str], flags: &[&str], words: &[&str]) -> Vec<OsS
 fn parses(arguments: Vec<OsString>) -> Result<(), String> {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let sink = &mut crumbkit::Sink::new(&mut stdout, &mut stderr);
-    let parsed = crumbkit::try_parse_to::<crate::graft::Parsed>(
+    let parsed = crumbkit::try_parse_to::<board_cli::graft::Parsed>(
         sink,
         Cli::command(),
-        &crate::render::TOOL,
+        &board_cli::render::TOOL,
         arguments,
     );
     match parsed {
@@ -171,7 +171,8 @@ fn commands_list_runs_outside_a_board_and_lists_every_command_with_its_effects()
     assert_eq!(effect("board put"), (false, true));
     assert_eq!(effect("board rm"), (false, true));
     assert_eq!(effect("board call"), (false, true));
-    let grouped = (crate::render::GOALS.goals().iter()).flat_map(crumbkit::help::Goal::commands);
+    let grouped =
+        (board_cli::render::GOALS.goals().iter()).flat_map(crumbkit::help::Goal::commands);
     let mut grouped: Vec<&str> = grouped.copied().collect();
     grouped.sort_unstable();
     let mut roots: Vec<&str> = (rows.iter())
@@ -186,7 +187,7 @@ fn commands_list_runs_outside_a_board_and_lists_every_command_with_its_effects()
 fn root_help_lists_the_commands_under_their_goals() {
     let outside = Scenario::new();
     let help = text(&board_in(outside.workdir(), &["-h"]).stdout);
-    for goal in crate::render::GOALS.goals() {
+    for goal in board_cli::render::GOALS.goals() {
         assert!(help.contains(&format!("\n{}\n", goal.heading())), "{help}");
     }
 }
@@ -204,7 +205,7 @@ fn the_root_row_of_commands_list_names_its_goal_headings_and_a_group_without_goa
             )
         })
         .collect();
-    let expected: Vec<(&str, Vec<&str>)> = (crate::render::GOALS.goals().iter())
+    let expected: Vec<(&str, Vec<&str>)> = (board_cli::render::GOALS.goals().iter())
         .map(|goal| (goal.heading(), goal.commands().to_vec()))
         .collect();
     assert_eq!(goals, expected);
@@ -351,7 +352,7 @@ fn schemas_show_prints_outside_a_board_the_schema_plugin_enable_writes_for_a_plu
 #[test]
 fn board_s_schemas_show_document_has_crumbkit_s_schema() {
     assert_eq!(
-        crumbkit::schemas::document_schema(crate::describe::SHOWN),
+        crumbkit::schemas::document_schema(board_cli::describe::SHOWN),
         crumbkit::schemas::document_schema(crumbkit::schemas::SCHEMAS_SHOW)
     );
 }
@@ -362,7 +363,7 @@ fn board_s_schemas_show_document_has_crumbkit_s_schema() {
 fn board_s_schemas_show_row_and_crumbkit_s_share_one_definition() {
     let mut generator = schemars::SchemaGenerator::default();
     let crumbkit = generator.subschema_for::<crumbkit::schemas::SchemaShowRow>();
-    let board = generator.subschema_for::<crate::describe::Shown>();
+    let board = generator.subschema_for::<board_cli::describe::Shown>();
     assert_eq!(board, crumbkit);
     let names: Vec<_> = generator.definitions().keys().collect();
     assert_eq!(names, ["SchemaShowRow"]);
@@ -683,7 +684,7 @@ fn a_built_in_plugin_capability_row_stays_read_only() {
 fn board_plugin_run_declares_that_it_runs_a_program() {
     let board = Scenario::new();
     let arguments = ["commands", "list", "plugin", "--json", "--full", "--all"];
-    let (output, _) = super::built_in::built_in(board.workdir(), None, &arguments);
+    let (output, _) = super::built_in(board.workdir(), None, &arguments);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let rows = json(&output)["data"].as_array().unwrap().clone();
     assert_eq!(
@@ -797,13 +798,13 @@ fn each_capability_rows_command_line_parses_with_the_flags_a_program_adds() {
     for row in &rows {
         let path = row["path"].as_str().unwrap().trim_start_matches("board ");
         let arguments = line(path, &[], &ADDED, &[]);
-        let found = crate::graft::find(&arguments, plugins);
+        let found = board_cli::graft::find(&arguments, plugins);
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let sink = &mut crumbkit::Sink::new(&mut stdout, &mut stderr);
-        let parsed = crumbkit::try_parse_to::<crate::graft::Parsed>(
+        let parsed = crumbkit::try_parse_to::<board_cli::graft::Parsed>(
             sink,
-            crate::graft::command(found.as_slice(), Cli::command()),
-            &crate::graft::tool(found.as_slice()),
+            board_cli::graft::command(found.as_slice(), Cli::command()),
+            &board_cli::graft::tool(found.as_slice()),
             arguments,
         );
         assert!(parsed.is_ok(), "{path}: {}{}", text(&stdout), text(&stderr));

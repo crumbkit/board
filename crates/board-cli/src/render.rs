@@ -23,15 +23,15 @@ use serde_json::{Map, Value, json};
 use crate::report::Output;
 use kit::{Flagged, Refused, Said, Whole};
 pub(crate) use kit::{Note, warning_line};
-pub(crate) use kit::{Printer, TOOL};
+pub use kit::{Printer, TOOL};
 
 mod findings;
 mod foreign;
 mod get;
-mod kit;
+pub(crate) mod kit;
 mod log;
 mod page;
-pub(crate) mod plugins;
+pub mod plugins;
 mod put;
 mod query;
 mod refs;
@@ -40,14 +40,14 @@ mod summary;
 
 use findings::{FINDINGS, finding_row};
 pub(crate) use foreign::{foreign_add, foreign_list, foreign_seen};
-pub(crate) use get::{GET_HELP, get};
+pub use get::{GET_HELP, get};
 pub(crate) use log::{LOG_HELP, log};
 use page::Shown;
 pub(crate) use plugins::{CALL_REPORT, PRINTS, call, plugin_find, plugin_list};
 pub(crate) use put::{mount_add, put};
 use put::{put_data, put_text};
-pub(crate) use query::{QUERY_EXAMPLES, query};
-pub(crate) use refs::{REFS_HELP, refs};
+pub use query::{QUERY_EXAMPLES, query};
+pub use refs::{REFS_HELP, refs};
 pub(crate) use starlark::{plugin_check, plugin_copy, plugin_run};
 
 /// `board --help` after its commands: the commands a newcomer runs first.
@@ -124,7 +124,7 @@ const CHANGES: Effects = Effects::destructive();
 
 /// The root's commands under the goal each serves, in the order its help
 /// lists them.
-pub(crate) const GOALS: Group = Group::new(
+pub const GOALS: Group = Group::new(
     &[],
     &[
         Goal::new("These commands make and check a board", &["init", "check"]),
@@ -157,7 +157,7 @@ pub(crate) const GOALS: Group = Group::new(
 
 /// The bytes of stdout one run prints before crumbkit cuts a listing or
 /// leaves the remaining paths of `get` or `refs` out.
-pub(crate) const BUDGET: usize = 64 << 20;
+pub const BUDGET: usize = 64 << 20;
 
 /// A command whose answer is a few lines of text, and a `data` object.
 pub(crate) type Answer = Prose<Said, Refused>;
@@ -398,7 +398,7 @@ fn detail_fields(detail: &Detail) -> Map<String, Value> {
 /// compact JSON array, its brackets and the comma or line feed after it,
 /// and each value with the comma after it. crumbkit cuts the rows exactly;
 /// this only stops the index fetching rows that cannot print.
-pub(crate) fn rows_budget(bytes: usize) -> Budget {
+pub fn rows_budget(bytes: usize) -> Budget {
     Budget {
         bytes,
         row: 3,
@@ -621,7 +621,7 @@ pub(crate) fn sync(printer: Printer, report: &Synced) -> Output {
 }
 
 /// A refusal of a run that has no answer of its own to print.
-pub(crate) fn refused(printer: Printer, refusal: Refusal) -> Output {
+pub fn refused(printer: Printer, refusal: Refusal) -> Output {
     printer.print(INIT, Err(refusal))
 }
 

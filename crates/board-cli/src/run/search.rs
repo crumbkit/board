@@ -213,7 +213,7 @@ pub(crate) fn search(
 
 /// What to try when a search reads for longer than the index allows,
 /// besides reading the filters.
-pub(crate) const TIMEOUT_HINT: &str = "add a filter such as type:task or from:erin, or use a longer or less common word, so fewer records match";
+pub const TIMEOUT_HINT: &str = "add a filter such as type:task or from:erin, or use a longer or less common word, so fewer records match";
 
 /// The step that lists the filters a search can use.
 fn listing_filters() -> Next {
@@ -223,7 +223,7 @@ fn listing_filters() -> Next {
 /// `refusal` with a search's recovery in place of `board query`'s when the
 /// search ran longer than the index allows, which a person fixes by
 /// narrowing the search rather than its SQL.
-pub(crate) fn unanswered(refusal: Refusal) -> Refusal {
+pub fn unanswered(refusal: Refusal) -> Refusal {
     if refusal.code == RefusalCode::Board(Code::QueryTimeout) {
         refusal.with_steps(vec![Next::Hint(TIMEOUT_HINT.to_owned()), listing_filters()])
     } else {

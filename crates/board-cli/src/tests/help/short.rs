@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use super::super::built_in::built_in;
+use super::super::built_in;
 use super::*;
 
 /// What `board <arguments>` printed on stdout, run with the built-in

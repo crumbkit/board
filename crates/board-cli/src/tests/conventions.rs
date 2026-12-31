@@ -8,7 +8,7 @@ use clap::CommandFactory;
 use crumbkit_test::{Allow, Check, Examples, Rule, Suite};
 
 use super::help::{BUDGETS, binary};
-use crate::run::Cli;
+use board_cli::run::Cli;
 
 /// Why a write that commits takes no `--yes`: it asks no question, and git
 /// keeps the commit that a revert undoes.
@@ -78,7 +78,7 @@ const WHOLE: &str = "an agent that asks for --json gets every field without need
 /// board or an output directory run from the tests that build one.
 fn suite() -> Suite<'static> {
     let binary: &'static str = binary().leak();
-    Suite::new(|| (Cli::command(), crate::render::TOOL))
+    Suite::new(|| (Cli::command(), board_cli::render::TOOL))
         .allow(ALLOW)
         .verbs(VERBS)
         .budgets(BUDGETS)
@@ -102,7 +102,7 @@ crumbkit_test::conventions!(suite());
 /// passes a tree that mounts none of them, so the test first finds each.
 #[test]
 fn the_self_commands_are_mounted_at_their_fixed_paths() {
-    let tool = crate::render::TOOL;
+    let tool = board_cli::render::TOOL;
     let mounted: Vec<String> = (tool.get_help().get_leaves().iter())
         .map(|leaf| leaf.path().join(" "))
         .collect();

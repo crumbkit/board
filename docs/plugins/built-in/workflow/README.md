@@ -40,7 +40,7 @@ what each records and offers.
   no questions.
 - The plugin declares the former names `changes` and `github` and ships
   their schemas byte for byte, which
-  `crates/board-cli/src/tests/built_in/workflow.rs` checks against digests
+  `crates/board-cli/tests/built_in_boundary/workflow.rs` checks against digests
   taken before the Rust plugins were removed.
 - A call of a capability that `changes` or `github` offered before 0.2.0 and
   the plugin does not, such as `github.push` or `changes.round`, is

@@ -37,7 +37,7 @@ fn noted() -> Scenario {
     scenario
 }
 
-fn put(scenario: &Scenario, arguments: &[&str], stdin: &str) -> crate::report::Output {
+fn put(scenario: &Scenario, arguments: &[&str], stdin: &str) -> board_cli::report::Output {
     board_with(scenario.workdir(), None, arguments, stdin.as_bytes())
 }
 

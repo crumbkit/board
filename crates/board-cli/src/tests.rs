@@ -10,12 +10,12 @@ use board_scenario::seed::{Exhibit, NOT_CHECKED, NOT_REPRODUCED, Seed, mount_of}
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
-use crate::config::Context;
-use crate::report::Output;
+use board_cli::RunContext as Context;
+use board_cli::report::Output;
 
 /// What a test run recorded: the logical path it started in and the trace
 /// of the board it opened.
-pub(crate) type Ran = crate::run::Traced;
+pub(crate) type Ran = board_cli::run::Traced;
 
 /// Runs `arguments` as the binary does, and records in `ran` what the run
 /// recorded.
@@ -26,7 +26,7 @@ pub(crate) fn run(
     ran: &mut Ran,
 ) -> Output {
     *ran = Ran::default();
-    crate::run::run_traced(arguments, context, stdin, ran)
+    board_cli::run_traced(arguments, context, stdin, ran)
 }
 
 const CONFIG: &str = r#"{"$type": "board/config/v1"}"#;
@@ -302,21 +302,6 @@ fn answer(output: &Output) -> Value {
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
-}
-
-/// The steps of a JSON failure, its recovery and then each alternative,
-/// written as text: a hint as its advice and a run as ``run `<call>` ``,
-/// joined with `; `.
-fn steps_text(failure: &Value) -> String {
-    let alternatives = failure["alternatives"].as_array().into_iter().flatten();
-    let steps = std::iter::once(&failure["recovery"]).chain(alternatives);
-    let texts: Vec<String> = steps
-        .filter_map(|step| match step["kind"].as_str()? {
-            "run" => Some(format!("run `{}`", step["call"].as_str()?)),
-            _ => step["text"].as_str().map(str::to_owned),
-        })
-        .collect();
-    texts.join("; ")
 }
 
 /// The hint line of a text error.
@@ -2666,9 +2651,59 @@ fn committing() -> Scenario {
     scenario
 }
 
+/// Runs `board` in `directory` with `built_in` as the plugins built into Board.
+pub(crate) fn ran_in_built(
+    directory: &Path,
+    data: Option<&Scenario>,
+    cache: Option<&Path>,
+    environment: board_plugin::Environment,
+    arguments: &[&str],
+    stdin: &[u8],
+    built_in: board_ops::BuiltIn,
+) -> (Output, Ran) {
+    let context = Context {
+        start: directory.to_path_buf(),
+        home: None,
+        cache: cache.map(Path::to_path_buf),
+        plugins: data.map(|data| data.workdir().join("plugins")),
+        boards: None,
+        environment,
+        terminal: false,
+        shows_person: false,
+        built_in,
+    };
+    let arguments = std::iter::once(BINARY_NAME)
+        .chain(arguments.iter().copied())
+        .map(OsString::from);
+    let mut ran = Ran::default();
+    let output = run(arguments, &context, &mut &stdin[..], &mut ran);
+    (output, ran)
+}
+
+/// Runs `board` in `directory` with the binary's built-in plugins and those
+/// installed in `data`, if any, and returns what the run recorded.
+pub(crate) fn built_in(
+    directory: &Path,
+    data: Option<&Scenario>,
+    arguments: &[&str],
+) -> (Output, Ran) {
+    let environment = board_plugin::Environment {
+        path: Some("/usr/bin:/bin".into()),
+        ..board_plugin::Environment::default()
+    };
+    ran_in_built(
+        directory,
+        data,
+        None,
+        environment,
+        arguments,
+        b"",
+        board_plugins::BUILT_IN,
+    )
+}
+
 mod aliases;
 mod board_id;
-mod built_in;
 mod check_mounted;
 mod cli;
 mod consistency;
@@ -2708,7 +2743,7 @@ mod types;
 fn the_note_on_building_the_index_groups_the_tracked_count_in_threes() {
     let printed: Vec<String> = [999, 7_000, 55_194, 1_000_000]
         .into_iter()
-        .map(crate::report::grouped)
+        .map(board_cli::report::grouped)
         .collect();
     assert_eq!(printed, ["999", "7,000", "55,194", "1,000,000"]);
 }

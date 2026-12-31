@@ -138,7 +138,7 @@ and `types/evals/eval/v1.schema.json` is the eval schema. The manifest
 `needs` the runs plugin, whose suites and runs an eval names.
 
 The tests of the plugin through the binary are in
-`crates/board-cli/src/tests/built_in/evals.rs`, which runs the same
+`crates/board-cli/tests/built_in_review/evals.rs`, which runs the same
 commands in process.
 
 `informs` is the choice an eval informs, in words. `decision` is the path of

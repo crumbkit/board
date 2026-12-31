@@ -50,7 +50,7 @@ use foreign::ForeignCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
-pub(crate) use traced::Traced;
+pub use traced::Traced;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -59,7 +59,7 @@ pub(crate) use traced::Traced;
     about = format!("{DISPLAY_NAME}: a fast, validated view of a git tree."),
     after_help = render::ROOT_EXAMPLES,
 )]
-pub(crate) struct Cli {
+pub struct Cli {
     /// Run as if Board started in this directory, as `git -C` does.
     #[arg(short = 'C', value_name = "DIR", value_hint = clap::ValueHint::DirPath, value_parser = clap::builder::OsStringValueParser::new())]
     directories: Vec<OsString>,
@@ -106,8 +106,7 @@ pub(crate) type Page = crumbkit::Page<DEFAULT_LIMIT, MAX_LIMIT>;
 pub(crate) use board_ops::Prefix;
 pub(crate) use putting::{Putting, credentials};
 pub(crate) use search::SEARCH;
-#[cfg(test)]
-pub(crate) use search::{TIMEOUT_HINT, unanswered};
+pub use search::{TIMEOUT_HINT, unanswered};
 
 /// A path argument as typed: absolute, or relative to the run's prefix.
 #[derive(Clone, Debug)]

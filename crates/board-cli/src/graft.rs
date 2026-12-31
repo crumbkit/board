@@ -32,7 +32,7 @@ use short::{Short, short};
 /// The target a command line names after `call`, and the description, the
 /// flags and the help on stdin of the capability an installed plugin offers
 /// under that name.
-pub(crate) struct Grafted {
+pub struct Grafted {
     name: String,
     offered: Option<(String, Vec<Flag>, String, Effects)>,
     /// Whether an input property can go only on stdin.
@@ -43,7 +43,7 @@ pub(crate) struct Grafted {
 
 /// The long flags that a grafted command takes for itself, which no input
 /// property can be.
-pub(crate) const RESERVED_FLAGS: &[&str] = &[
+pub const RESERVED_FLAGS: &[&str] = &[
     "capability",
     "fields",
     "full",
@@ -139,12 +139,12 @@ struct Element(Option<Value>);
 
 /// A grafted command's target, its flags, and whether `--stdin` or `-`
 /// asked it to read stdin beside them.
-pub(crate) type Called = (Target, Map<String, Value>, bool);
+pub type Called = (Target, Map<String, Value>, bool);
 
 /// A parsed command line, with the target and flags of a grafted command.
-pub(crate) struct Parsed {
-    pub(crate) cli: Cli,
-    pub(crate) grafted: Option<Called>,
+pub struct Parsed {
+    pub cli: Cli,
+    pub grafted: Option<Called>,
 }
 
 impl FromArgMatches for Parsed {
@@ -245,7 +245,7 @@ pub(crate) fn resolve(
 
 /// The `<plugin>.<capability>` that `arguments` name after `call`, from the
 /// plugins `built_in`.
-pub(crate) fn find(arguments: &[OsString], built_in: BuiltIn) -> Option<Grafted> {
+pub fn find(arguments: &[OsString], built_in: BuiltIn) -> Option<Grafted> {
     found(arguments, built_in, false)
 }
 
@@ -655,7 +655,7 @@ fn join(found: Option<&Grafted>, command: &Command, arguments: &mut Vec<OsString
 /// Board's command tree, with each of `grafted` below `call`. A target
 /// that no installed plugin offers takes any words, help among them, so
 /// the run reaches Board's refusal of the target.
-pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
+pub fn command(grafted: &[Grafted], root: Command) -> Command {
     if grafted.is_empty() {
         return root;
     }
@@ -717,7 +717,7 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
 
 /// Board's tool record, with a leaf for each of `grafted` that prints a call
 /// report, with the effects its capability's hints declare.
-pub(crate) fn tool(grafted: &[Grafted]) -> Tool {
+pub fn tool(grafted: &[Grafted]) -> Tool {
     if grafted.is_empty() {
         return TOOL;
     }

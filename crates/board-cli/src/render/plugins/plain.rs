@@ -11,7 +11,7 @@ const NAMED: [&str; 4] = ["title", "question", "name", "line"];
 /// null not at all, an empty list or object as `key: none`, a list as
 /// `key (n):` and a line per item, and an object as `key:` and its fields.
 /// An output with nothing to show prints `{}`, as a pipe shows it.
-pub(crate) fn plain(output: &Value) -> String {
+pub fn plain(output: &Value) -> String {
     let mut lines = Vec::new();
     match output {
         Value::Object(map) => match map.get("line") {

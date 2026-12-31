@@ -32,7 +32,7 @@ Then wire it in:
 
 ## Tests
 
-`crates/board-cli/src/tests/built_in/<name>.rs` calls each capability
+`crates/board-cli/tests/built_in_*/<name>.rs` calls each capability
 through the binary on a `board_scenario` board, and shows that it answers
 the same from a warm index as from a cold one (STANDARDS.md 19). It splits
 into `<name>/` beside it when it passes the line limit. The help goldens

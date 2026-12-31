@@ -7,12 +7,12 @@ use crate::render::warning_line;
 /// What one run prints, and its exit code: 0 done, 1 failed, 2 the command
 /// line was refused.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Output {
-    pub(crate) stdout: Vec<u8>,
-    pub(crate) stderr: Vec<u8>,
-    pub(crate) code: u8,
+pub struct Output {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub code: u8,
     /// The code of the error reported, if one was.
-    pub(crate) error: Option<String>,
+    pub error: Option<String>,
 }
 
 impl Output {
@@ -63,7 +63,7 @@ pub(crate) fn building(tracked: u32) {
 }
 
 /// `count` with a comma between each group of three digits, such as 55,194.
-pub(crate) fn grouped(count: u32) -> String {
+pub fn grouped(count: u32) -> String {
     let digits = count.to_string();
     let mut text = String::new();
     for (at, digit) in digits.char_indices() {

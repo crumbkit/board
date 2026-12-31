@@ -78,7 +78,7 @@ fn ran(
     cache: Option<&std::path::Path>,
     line: &[String],
     stdin: &str,
-) -> crate::report::Output {
+) -> board_cli::report::Output {
     let arguments: Vec<&str> = line.iter().map(String::as_str).collect();
     match cache {
         None => scanned(directory, program, None, &arguments, stdin.as_bytes()),
@@ -106,7 +106,7 @@ fn assert_unshown(
     failure: &str,
     values: &[String],
     line: &[String],
-    output: &crate::report::Output,
+    output: &board_cli::report::Output,
     why: &dyn Fn(&str) -> bool,
 ) {
     let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));

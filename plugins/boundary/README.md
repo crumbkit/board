@@ -84,6 +84,6 @@ each match and quotes none of them.
 The folder holds `plugin.json`, the record schema under `types/`,
 `main.star`, `SKILL.md` and `examples/`. board-plugins' build script embeds
 it when the `boundary` feature is on (docs/plugins/starlark.md). The tests
-are in `crates/board-cli/src/tests/built_in/boundary.rs`, and
+are in `crates/board-cli/tests/built_in_boundary/boundary.rs`, and
 `boundary/examples.rs` beside it runs both scripts with the real `board`,
 rg and jq. They need rg, jq and perl on `PATH`.

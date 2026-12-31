@@ -8,8 +8,8 @@ use board_tree::GitError;
 use serde_json::Value;
 
 use super::{answers, board, board_cached, board_with, json, text};
-use crate::render::{self, Printer};
-use crate::report::Output;
+use board_cli::render::{self, Printer};
+use board_cli::report::Output;
 
 /// The one answer in a `board get --json` run of one path.
 pub(super) fn got(output: &Output) -> Value {

@@ -10,7 +10,7 @@ use super::notes;
 use crate::report::Output;
 
 /// `board query -h`'s tables, budget and examples.
-pub(crate) const QUERY_EXAMPLES: &str = "\
+pub const QUERY_EXAMPLES: &str = "\
 Tables and views:
   entries   one row per entry: source, path, logical, blob, size, kind, type,
             status, code, change, role, schema, id
@@ -28,7 +28,7 @@ Examples:
   board query 'SELECT name FROM sqlite_master'";
 
 /// `query`'s rows: as text, the columns, then one JSON array per row.
-pub(crate) fn query(printer: Printer, report: &QueryReport) -> Output {
+pub fn query(printer: Printer, report: &QueryReport) -> Output {
     let rows: Vec<Whole> = report
         .rows
         .iter()

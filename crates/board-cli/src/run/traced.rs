@@ -4,7 +4,7 @@
 /// the board it opened, or of the plugin manifests `board commands` and
 /// `board schemas` read.
 #[derive(Debug, Default)]
-pub(crate) struct Traced {
-    pub(crate) prefix: Option<String>,
-    pub(crate) trace: board_ops::Trace,
+pub struct Traced {
+    pub prefix: Option<String>,
+    pub trace: board_ops::Trace,
 }
