@@ -12,10 +12,7 @@ use crate::run::host;
 use crate::serve::{Ask, Bridge, Refusal};
 
 /// `(value, None)` or `(None, {code, message, hint})` frozen on `eval`.
-pub(super) fn pair<'v>(
-    eval: &Evaluator<'v, '_, '_>,
-    answer: Result<Json, Refusal>,
-) -> Value<'v> {
+pub(super) fn pair<'v>(eval: &Evaluator<'v, '_, '_>, answer: Result<Json, Refusal>) -> Value<'v> {
     let pair = match answer {
         Ok(value) => json!([value, null]),
         Err(refusal) => json!([

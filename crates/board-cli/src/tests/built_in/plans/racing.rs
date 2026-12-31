@@ -5,13 +5,11 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
 
 use board_model::{CapabilityName, PluginName, RecordType};
 use board_ops::{
-    Absent, BuiltIn, Elsewhere, GetReport, Host, Limit, MountError, MountUpdateReport, Plugin,
-    PluginError, PutError, PutReport, QueryError, QueryReport, ReadError, RefsError, RefsReport,
-    Settings, Shipped, SyncError, Synced,
+    Absent, BuiltIn, GetReport, Host, Limit, Plugin, PluginError, PutError, PutReport, QueryError,
+    QueryReport, ReadError, RefsError, RefsReport, Settings, Shipped,
 };
 use board_plugin::{CallReport, Manifest, Target};
 
@@ -140,25 +138,6 @@ impl Host for Between<'_> {
         input: &Value,
     ) -> Result<CallReport, Box<board_model::Refusal>> {
         self.0.call(target, input)
-    }
-
-    fn board(
-        &self,
-        elsewhere: &Elsewhere,
-    ) -> Result<Box<dyn Host + '_>, Box<board_model::Refusal>> {
-        self.0.board(elsewhere)
-    }
-
-    fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {
-        self.0.sync(push, deadline)
-    }
-
-    fn mount_update(
-        &self,
-        path: &LogicalPath,
-        deadline: Duration,
-    ) -> Result<MountUpdateReport, MountError> {
-        self.0.mount_update(path, deadline)
     }
 
     fn settings(&self) -> &Settings {

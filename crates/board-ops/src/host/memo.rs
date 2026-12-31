@@ -93,17 +93,6 @@ impl Memo {
         *self.0.borrow_mut() = Kept::default();
     }
 
-    /// The snapshots of a host opened on `opened` from one acting on
-    /// `called` with `memo`: the same ones when both are one board, so a
-    /// put through either drops them, else new ones.
-    pub(crate) fn opened(memo: &Rc<Self>, called: &Board, opened: &Board) -> Rc<Self> {
-        if opened.repository().path() == called.repository().path() {
-            Rc::clone(memo)
-        } else {
-            Rc::default()
-        }
-    }
-
     /// Records HEAD before something runs that may commit to the board and
     /// shows HEAD any put it made, so the next read compares HEAD with it.
     /// The earliest record stands until a read compares it.

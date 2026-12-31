@@ -41,9 +41,6 @@ pub struct Settings {
     /// The variables a process plugin offering the capability would see,
     /// its `env` among them, which `Host::run` gives a process it starts.
     pub environment: Variables,
-    /// Where the person's caches go: `XDG_CACHE_HOME` when it is absolute,
-    /// else `~/.cache`; none when neither is known.
-    pub cache_home: Option<PathBuf>,
 }
 
 // Board's host runs `board.run_each`'s programs on scoped threads that
@@ -104,12 +101,4 @@ impl Settings {
             .collect();
         board_plugin::child::run(&process, &environment)
     }
-}
-
-/// `place` under the settings' cache home, when there is one and `place`
-/// is relative names only, none of them `.` or `..`.
-pub(super) fn cache_place(settings: &Settings, place: &str) -> Option<PathBuf> {
-    let plain = !place.is_empty()
-        && (place.split('/')).all(|name| !name.is_empty() && name != "." && name != "..");
-    plain.then(|| settings.cache_home.as_ref().map(|home| home.join(place)))?
 }

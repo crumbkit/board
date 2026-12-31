@@ -2,23 +2,19 @@
 //! (docs/plugins/built-in.md).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use board_model::{CapabilityName, Fields, LogicalPath, ObjectId, PluginName, RecordType, Refusal};
+use board_model::{CapabilityName, LogicalPath, ObjectId, PluginName, RecordType, Refusal};
 use board_plugin::child::{Exited, ProcessError};
 use board_plugin::{CallReport, Manifest, Target};
 pub use board_tree::Origin;
 use serde_json::Value;
 
 use crate::history::{At, LogReport};
-use crate::known;
-use crate::mount::{MountError, MountUpdateReport};
 use crate::plugins::PluginState;
 use crate::put::{PutError, PutReport};
 use crate::query::{QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
 use crate::refs::{Absent, RefsError, RefsReport};
-use crate::sync::{SyncError, Synced};
 
 mod built_in;
 mod error;
@@ -28,11 +24,10 @@ mod memo;
 mod settings;
 pub use built_in::BuiltIn;
 pub use error::PluginError;
-pub(crate) use hosted::{HostBoard, Hosted};
-use hosted::{opened, prefixes};
+pub(crate) use hosted::Hosted;
+use hosted::opened;
 pub use limit::{Limit, literal};
 pub(crate) use memo::Memo;
-use settings::cache_place;
 pub use settings::{Run, Settings, Variables};
 
 /// How many programs [`Host::run_each_hiding`] runs at a time on Board's
@@ -137,66 +132,11 @@ pub trait Host {
     ) -> Result<CallReport, Box<Refusal>> {
         self.call(target, input)
     }
-    /// The board that `board --personal` or `board -C <directory>` opens
-    /// when the plugin runs it, as the same plugin at the same depth. It
-    /// reads each of its mounts at its pin and may write, even when this
-    /// run reads a mount at a checkout, because `--checkout` names a mount
-    /// of the board this run opened and no other.
-    fn board(&self, elsewhere: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>>;
-    /// Syncs this host's board as `board sync` does, or as `board sync
-    /// --no-push` without `push`, within `deadline`: it waits for the board
-    /// lock no longer than `board sync` does, and git still fetching or
-    /// pushing when the deadline passes is stopped, which is
-    /// `board::sync::timeout`. A plugin syncs a notes clone on the host
-    /// [`Host::board`] gives for the clone's directory, as `board -C <clone>
-    /// sync` does.
-    fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError>;
-    /// As [`Host::sync`], but a sync of the same clone already running is
-    /// waited for up to `wait` before this one is refused as
-    /// `board::sync::busy`. A host with no such lock ignores `wait`.
-    fn sync_waiting(
-        &self,
-        push: bool,
-        deadline: Duration,
-        _wait: Duration,
-    ) -> Result<Synced, SyncError> {
-        self.sync(push, deadline)
-    }
-    /// As [`Host::sync_waiting`], but without `push` a clone fetched less
-    /// than `within` ago, whose HEAD holds what that fetch brought, is not
-    /// fetched again, as [`crate::Board::sync_unless_fetched`] does. The default
-    /// always syncs, for a host with no clone of its own.
-    fn sync_unless_fetched(
-        &self,
-        push: bool,
-        _within: Duration,
-        deadline: Duration,
-        wait: Duration,
-    ) -> Result<Synced, SyncError> {
-        self.sync_waiting(push, deadline, wait)
-    }
-    /// Moves the mount at `path` to the commit its `follow` names, as
-    /// `board mount update` does, waiting for the board lock no longer than
-    /// `deadline` or that command, whichever is shorter; past it, the update
-    /// is `board::put::locked`.
-    fn mount_update(
-        &self,
-        path: &LogicalPath,
-        deadline: Duration,
-    ) -> Result<MountUpdateReport, MountError>;
     fn settings(&self) -> &Settings;
     /// The repository path of the board this host acts on, as `board refs /`
     /// gives it, read without a snapshot. A test's host names none.
     fn board_root(&self) -> Option<&Path> {
         None
-    }
-    /// The id in this host's board's settings (docs/architecture/records/board-id.md).
-    fn board_id(&self) -> Option<board_model::BoardId> {
-        self.board_root().and_then(|root| self.board_id_at(root))
-    }
-    /// The id in the settings of the board whose root is `root`, if any.
-    fn board_id_at(&self, root: &Path) -> Option<board_model::BoardId> {
-        crate::board_id_at(root)
     }
     /// Says that a walk passed over a path for what `refusal` names. Each
     /// distinct warning is printed once after the call, beside its output
@@ -208,13 +148,6 @@ pub trait Host {
     /// `board put` prints them.
     fn warn_written(&self, refusal: &Refusal) {
         self.warn(refusal);
-    }
-    /// The checkout of a mounted repository the run started in, when Board
-    /// found the board through that mount and reads it at its pin, as
-    /// [`crate::Board::started_in`] gives it. A host with no such checkout, such
-    /// as one [`Host::board`] opened, has none.
-    fn started_in(&self) -> Option<crate::StartedIn> {
-        None
     }
     /// The `origin` of the git repository holding the caller's directory,
     /// as `git remote get-url origin` there gives it, read from git's
@@ -267,29 +200,6 @@ pub trait Host {
     fn gitleaks(&self) -> Option<String> {
         Some(crate::gitleaks::TRUSTED.to_owned())
     }
-    /// The logical path of `directory` at each mount of this board whose
-    /// repository holds it, or else whose repository has its repository's
-    /// origin, as `board refs <directory>` would name it, or
-    /// `board::path::malformed` when one of them is too long to be a logical
-    /// path. A host with no board of its own, such as a test's, finds none.
-    fn places(&self, _directory: &Path) -> Result<Vec<LogicalPath>, Box<Refusal>> {
-        Ok(Vec::new())
-    }
-    /// The value cached under `digest` in `place`, a directory under the
-    /// cache home such as `board-rules/judged`, or none when there is
-    /// none, it cannot be read, or the cache home is unknown.
-    fn cached(&self, place: &str, digest: &[u8]) -> Option<Vec<u8>> {
-        board_index::cached(&cache_place(self.settings(), place)?, digest)
-    }
-    /// Caches `value` under `digest` in `place`. Deleting the cache loses
-    /// nothing but the time to compute the value again. With no cache home,
-    /// or a `place` that is not plain relative names, nothing is cached.
-    fn cache(&self, place: &str, digest: &[u8], value: &[u8]) -> std::io::Result<()> {
-        match cache_place(self.settings(), place) {
-            Some(directory) => board_index::cache(&directory, digest, value),
-            None => Ok(()),
-        }
-    }
     /// Where `path` is when it lies in another board that enables `plugin`
     /// and that this board reaches through a mount: that board's root, as
     /// `board -C` takes it, and `path` as that board names it. A host with
@@ -305,16 +215,6 @@ pub trait Host {
     }
 }
 
-/// Another board a built-in plugin acts on, as its own `board` opens it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Elsewhere {
-    /// `--personal`: the personal board the known boards file names.
-    Personal,
-    /// `-C <directory>`: the board holding the directory, read against
-    /// the called board's root, or the one known board that mounts it.
-    Directory(PathBuf),
-}
-
 /// `refusal` as the one line a warning prints: its code, what it says and
 /// its hint.
 pub(crate) fn warning_line(refusal: &Refusal) -> String {
@@ -324,7 +224,7 @@ pub(crate) fn warning_line(refusal: &Refusal) -> String {
 
 impl Host for Hosted<'_> {
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {
-        (self.memo).query(&self.board, self.plugins.cache, sql, limit.0)
+        (self.memo).query(self.board, self.plugins.cache, sql, limit.0)
     }
 
     fn refs(
@@ -333,14 +233,14 @@ impl Host for Hosted<'_> {
         absent: Absent,
         fields: &[String],
     ) -> Result<Vec<Result<RefsReport, RefsError>>, RefsError> {
-        (self.memo).refs(&self.board, self.plugins.cache, paths, absent, fields)
+        (self.memo).refs(self.board, self.plugins.cache, paths, absent, fields)
     }
 
     fn get_each(
         &self,
         paths: &[LogicalPath],
     ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError> {
-        self.memo.get_each(&self.board, paths)
+        self.memo.get_each(self.board, paths)
     }
 
     fn log(&self, path: &LogicalPath) -> Result<LogReport, ReadError> {
@@ -365,12 +265,6 @@ impl Host for Hosted<'_> {
             }
         }
         listed
-    }
-
-    fn places(&self, directory: &Path) -> Result<Vec<LogicalPath>, Box<Refusal>> {
-        let places = (self.board.places(directory, self.plugins.cache))
-            .map_err(|error| Box::new(Refusal::new(error.code(), &error, &Fields::default())))?;
-        prefixes(&places)
     }
 
     /// Opens the board again as the plugin, as a put through a mount opens
@@ -436,68 +330,6 @@ impl Host for Hosted<'_> {
         self.add_written(warning_line(refusal));
     }
 
-    fn board(&self, elsewhere: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
-        let home = self.board.repositories().home();
-        let known = self.plugins.known.cloned().unwrap_or_default();
-        let start = match elsewhere {
-            Elsewhere::Personal => known.personal(home)?,
-            Elsewhere::Directory(directory) => {
-                known::entered(self.root, &[directory.as_os_str().to_owned()])?
-            }
-        };
-        let built_in = self.board.built_in;
-        let (mut board, _) = known::open(&start, home, self.plugins.cache, || Ok(known), built_in)?;
-        board.built_by(self.board.build);
-        board.running_as(self.board.running.clone());
-        board.scan_like(&self.board);
-        let memo = Memo::opened(&self.memo, &self.board, &board);
-        Ok(Box::new(Hosted {
-            board: HostBoard::Opened(Box::new(board)),
-            settings: self.settings.clone(),
-            plugin: self.plugin.clone(),
-            plugins: self.plugins.clone(),
-            root: self.root,
-            warnings: self.warnings,
-            written: self.written,
-            memo,
-        }))
-    }
-
-    fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {
-        self.memo.forget();
-        self.board.sync(push, deadline)
-    }
-
-    fn sync_waiting(
-        &self,
-        push: bool,
-        deadline: Duration,
-        wait: Duration,
-    ) -> Result<Synced, SyncError> {
-        self.memo.forget();
-        self.board.sync_waiting(push, deadline, wait)
-    }
-
-    fn sync_unless_fetched(
-        &self,
-        push: bool,
-        within: Duration,
-        deadline: Duration,
-        wait: Duration,
-    ) -> Result<Synced, SyncError> {
-        self.memo.forget();
-        (self.board).sync_unless_fetched(push, within, deadline, wait)
-    }
-
-    fn mount_update(
-        &self,
-        path: &LogicalPath,
-        deadline: Duration,
-    ) -> Result<MountUpdateReport, MountError> {
-        self.memo.forget();
-        self.board.mount_update(path, deadline)
-    }
-
     fn elsewhere(&self, path: &LogicalPath, plugin: &str) -> Option<(PathBuf, LogicalPath)> {
         self.board.elsewhere(path, plugin)
     }
@@ -515,7 +347,7 @@ impl Host for Hosted<'_> {
     }
 
     fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {
-        (self.memo).forget_running(&self.board, run.directory);
+        (self.memo).forget_running(self.board, run.directory);
         self.settings.run_hidden(run, hidden)
     }
 
@@ -528,7 +360,7 @@ impl Host for Hosted<'_> {
         hidden: &[&str],
     ) -> Vec<Result<Exited, ProcessError>> {
         for run in runs {
-            (self.memo).forget_running(&self.board, run.directory);
+            (self.memo).forget_running(self.board, run.directory);
         }
         let settings = &self.settings;
         let mut exited = Vec::with_capacity(runs.len());
@@ -550,13 +382,6 @@ impl Host for Hosted<'_> {
     fn gitleaks(&self) -> Option<String> {
         let program = self.plugins.environment.gitleaks.as_ref()?;
         Some(program.to_string_lossy().into_owned())
-    }
-
-    fn started_in(&self) -> Option<crate::StartedIn> {
-        match &self.board {
-            HostBoard::Called(board) => board.started_in(),
-            HostBoard::Opened(_) => None,
-        }
     }
 }
 

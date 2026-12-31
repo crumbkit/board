@@ -433,7 +433,7 @@ fn lint_declares_no_external_programs() {
         board_validate::Schema::compile,
     )
     .unwrap();
-    assert!(manifest.programs.attributes().is_empty());
+    assert_eq!(manifest.programs.attributes(), Vec::<&str>::new());
 }
 
 /// A glob holding `;` stays inside the quoted SQL string literal, so

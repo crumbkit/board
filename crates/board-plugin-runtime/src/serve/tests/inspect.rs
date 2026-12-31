@@ -8,13 +8,13 @@ use super::*;
 #[test]
 fn locate_returns_location_or_error_and_checks_reach_on_both_asked_and_display() {
     let result = output(
-        r#"
+        r"
 def f(_):
     ok, err = board.locate('/docs/a.md')
     miss, err2 = board.locate('/docs/new.md', missing = True)
     none, failed = board.locate('/broken/x')
     return {'ok': ok, 'err': err, 'miss': miss, 'err2': err2, 'none': none, 'failed': failed}
-"#,
+",
     );
     assert_eq!(result["ok"]["display"], "/docs/a.md");
     assert_eq!(result["ok"]["exists"], true);
@@ -29,27 +29,21 @@ def f(_):
         "def f(_):\n    return board.locate('/effects/a')\n",
         &Limits::default(),
     );
-    assert_eq!(
-        ended.unwrap_err().code(),
-        Code::PluginProtected.as_str()
-    );
-    assert!(asked.is_empty());
+    assert_eq!(ended.unwrap_err().code(), Code::PluginProtected.as_str());
+    assert_eq!(asked, []);
 
     // Link resolving to a protected display path also ends the run.
     let (ended, _) = serve(
         "def f(_):\n    return board.locate('/link/to-effect')\n",
         &Limits::default(),
     );
-    assert_eq!(
-        ended.unwrap_err().code(),
-        Code::PluginProtected.as_str()
-    );
+    assert_eq!(ended.unwrap_err().code(), Code::PluginProtected.as_str());
 }
 
 #[test]
 fn query_log_and_capabilities_return_answers_or_errors_and_check_reach() {
     let result = output(
-        r#"
+        r"
 def f(_):
     rows, qerr = board.query('SELECT 1')
     bad_rows, bad_err = board.query('BAD SQL')
@@ -63,7 +57,7 @@ def f(_):
         'no_hist': no_hist, 'missing_err': missing_err,
         'caps': caps,
     }
-"#,
+",
     );
     assert_eq!(result["rows"], json!([["SELECT 1"]]));
     assert_eq!(result["qerr"], Value::Null);

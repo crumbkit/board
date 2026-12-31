@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use board_model::{Code, ObjectId, RefusalCode};
+use board_model::{Code, Fields, ObjectId, RefusalCode};
 use board_plugin::{CallReport, Environment, Target};
 use board_scenario::{Item, Scenario};
 use serde_json::{Map, json};
@@ -809,7 +809,6 @@ impl Caller {
             utc_offset: 0,
             caller: caller.map(std::path::Path::to_path_buf),
             environment: Variables::default(),
-            cache_home: None,
         })
     }
 }
@@ -834,19 +833,6 @@ impl Host for Caller {
     }
     fn call(&self, _: &Target, _: &Value) -> Result<CallReport, Box<Refusal>> {
         unreachable!("caller_remote calls no plugin")
-    }
-    fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
-        unreachable!("caller_remote opens no board")
-    }
-    fn sync(&self, _: bool, _: std::time::Duration) -> Result<crate::Synced, crate::SyncError> {
-        unreachable!("this host syncs nothing")
-    }
-    fn mount_update(
-        &self,
-        _: &board_model::LogicalPath,
-        _: std::time::Duration,
-    ) -> Result<crate::MountUpdateReport, crate::MountError> {
-        unreachable!("this host updates no mount")
     }
     fn settings(&self) -> &Settings {
         &self.0
@@ -884,34 +870,12 @@ fn a_caller_repository_without_origin_says_why_as_git_would_and_its_twin_with_on
     assert_eq!(remote(&originated), url);
 }
 
-#[test]
-fn a_cache_place_is_plain_names_under_the_cache_home_and_none_without_one() {
-    let mut settings = Settings {
-        now: UNIX_EPOCH,
-        day_start: None,
-        utc_offset: 0,
-        caller: None,
-        environment: Variables::default(),
-        cache_home: Some(std::path::PathBuf::from("/cache")),
-    };
-    assert_eq!(
-        cache_place(&settings, "board-rules/judged"),
-        Some(std::path::PathBuf::from("/cache/board-rules/judged"))
-    );
-    for place in ["", "/abs", "a/../b", "a//b", "./a", "a/"] {
-        assert_eq!(cache_place(&settings, place), None, "{place}");
-    }
-    settings.cache_home = None;
-    assert_eq!(cache_place(&settings, "board-rules/judged"), None);
-}
-
 mod call;
 mod memo;
 mod put;
 mod query;
 mod run;
 mod served;
-mod sync;
 mod typing;
 
 /// A board enabling `outer` and `inner`, whose puts do not commit, that
@@ -1148,41 +1112,4 @@ fn a_call_that_is_refused_keeps_its_warnings_and_one_that_answers_reports_them()
         Ok(json!({"count": 0}))
     }));
     assert!(answered.unwrap().warnings[0].contains("/m cannot be opened"));
-}
-
-#[test]
-fn a_warning_given_on_a_board_the_host_opened_reaches_the_call() {
-    let elsewhere = Scenario::board();
-    let directory = elsewhere.workdir().to_path_buf();
-    let report = warned(Box::new(move |host| {
-        let opened = host
-            .board(&Elsewhere::Directory(directory.clone()))
-            .unwrap();
-        opened.warn(&warning());
-        Ok(json!({"count": 0}))
-    }));
-    assert_eq!(report.unwrap().warnings.len(), 1);
-}
-
-#[test]
-fn a_built_in_reads_its_boards_id_and_another_boards_and_none_where_a_board_holds_none() {
-    let held = "01h8xgjwbwbkphmq0aqfj1kzy6";
-    let scenario = board(&[("fixture", true)], &["fixture"], Holds::Same);
-    let config = json!({"$type": "board/config/v1", "plugins": ["fixture"], "min_board": {"board_id": held}});
-    scenario.write(".board/board.json", Item::File(&config.to_string()));
-    let other = board(&[], &[], Holds::Same);
-    let root = other.workdir().to_path_buf();
-    let mut board = open(&scenario);
-    board.build_in(built(vec![answering(
-        "fixture",
-        Box::new(move |host| {
-            let own = host.board_id().map(|id| id.to_string());
-            let other = host.board_id_at(&root).map(|id| id.to_string());
-            Ok(json!({"count": 0, "own": own, "other": other}))
-        }),
-    )]));
-    assert_eq!(
-        call_base(&board, &Plugins::default()).unwrap().output,
-        json!({"count": 0, "own": held, "other": null})
-    );
 }
