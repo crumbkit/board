@@ -19,7 +19,7 @@ pub struct Written {
     /// binding that does not fit its view.
     pub degraded: Option<(Code, Detail)>,
     /// What a check found wrong with the record or file, which the put
-    /// wrote anyway, each with the task it filed.
+    /// wrote anyway.
     pub warnings: Vec<Warning>,
     /// The `repo` of a mount written under a temporary directory.
     pub temporary: Option<String>,

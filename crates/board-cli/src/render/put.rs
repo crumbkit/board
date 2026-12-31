@@ -47,11 +47,7 @@ pub(crate) fn mount_add(printer: Printer, mount: &Mount, report: &PutReport) -> 
 fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<String>) -> Output {
     let warned = (report.writes.iter())
         .flat_map(|written| &written.warnings)
-        .map(|warning| {
-            let task =
-                (warning.task.as_ref()).map_or_else(String::new, |task| format!(" (task {task})"));
-            Note::warning(&format!("{}: {}{task}", warning.code, warning.message))
-        });
+        .map(|warning| Note::warning(&format!("{}: {}", warning.code, warning.message)));
     let notes = (report.writes.iter()).filter_map(|written| {
         let (code, detail) = written.degraded.as_ref()?;
         let (display, why) = (&written.display, detail_text(detail));
@@ -135,7 +131,6 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
                 fields: warning.fields.pointer.iter().cloned().collect(),
                 message: warning.message.clone(),
                 pointer: warning.fields.pointer.clone(),
-                task: warning.task.as_ref().map(ToString::to_string),
             })
             .chain(
                 (written.degraded.as_ref()).map(|(code, detail)| board_types::WriteWarning {
@@ -147,7 +142,6 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
                         detail_text(detail)
                     ),
                     pointer: detail.pointer.clone(),
-                    task: None,
                 }),
             )
             .collect(),

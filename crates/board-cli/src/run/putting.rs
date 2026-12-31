@@ -68,16 +68,16 @@ pub(crate) struct Putting {
 pub(crate) struct Checking {
     /// Drop no field, and refuse what a check would otherwise write with a warning.
     ///
-    /// Without it, a field the record's schema does not name is dropped with a warning, and a record that fails its schema or has none is written with a warning and a task. Valid JSON with no `$type` is written with a warning and no task.
+    /// Without it, a field the record's schema does not name is dropped with a warning, and a record that fails its schema, has none, or is valid JSON with no `$type` is written with a warning.
     #[arg(long)]
     pub(crate) strict: bool,
     /// Store stdin unchecked at PATH plus .json
     ///
     /// For a data file that is not a record. Board parses nothing, keeps every byte and field, and
-    /// files no task, and the put warns with `board::put::unchecked`. Bytes that are not JSON make
-    /// `board check` report the file degraded. An object with a `$type` is a record and is
-    /// refused. The credential scan, the lock and the size limit still apply, nothing under
-    /// `.board/` is stored, and a path through a mount is refused.
+    /// the put warns with `board::put::unchecked`. Bytes that are not JSON make `board check`
+    /// report the file degraded. An object with a `$type` is a record and is refused. The
+    /// credential scan, the lock and the size limit still apply, nothing under `.board/` is
+    /// stored, and a path through a mount is refused.
     #[arg(long, conflicts_with_all = ["strict", "file", "batch", "new"])]
     pub(crate) as_is: bool,
 }

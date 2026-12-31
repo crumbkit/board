@@ -42,7 +42,7 @@ fn least_time(gitleaks: &Gitleaks, lines: usize) -> (Vec<(usize, Credential)>, D
     let mut found = Vec::new();
     for _ in 0..3 {
         let started = Instant::now();
-        (found, _) = scan(gitleaks, &files, "", &[]).unwrap();
+        found = scan(gitleaks, &files, "").unwrap();
         least = least.min(started.elapsed());
         assert_eq!(found.len(), lines);
     }

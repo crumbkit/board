@@ -142,7 +142,7 @@ fn the_invalid_config_hint_offers_a_min_board_object_with_the_keys_it_may_hold_a
 }
 
 #[test]
-fn a_refusal_that_lists_several_faults_says_to_change_each_and_a_task_gives_the_listing_command() {
+fn a_refusal_that_lists_several_faults_says_to_change_each() {
     let fault = |pointer: &str| crate::SchemaFault {
         pointer: pointer.to_owned(),
         fix: "give a string".to_owned(),
@@ -163,14 +163,5 @@ fn a_refusal_that_lists_several_faults_says_to_change_each_and_a_task_gives_the_
     assert_eq!(
         Code::RecordInvalid.hint(&several),
         "change each value the message lists so the record satisfies its schema in `.board/types/`"
-    );
-    // The owner's text 2, word for word.
-    assert_eq!(
-        several_faults(Some("`board get /n/a | board put /n/a --strict --json`")),
-        "change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, run `board get /n/a | board put /n/a --strict --json`, which saves nothing while a fault remains"
-    );
-    assert_eq!(
-        several_faults(None),
-        "change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, pass what `board get` prints for the record to `board put` at the same path with `--strict --json`, which saves nothing while a fault remains"
     );
 }

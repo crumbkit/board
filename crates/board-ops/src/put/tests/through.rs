@@ -1207,9 +1207,6 @@ fn a_new_record_through_a_mount_draws_again_past_a_name_the_pin_holds() {
     assert_eq!(pinned(&scenario), library.head().unwrap().id.to_string());
 }
 
-/// The schema Board files warned writes' tasks with.
-const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
-
 /// One put, made at `/notes/...` in a board or at `/vendor/notes/...` from
 /// the board that mounts it: a record, a record at another path, a batch
 /// line holding `field`, or a record put in the folder its type declares
@@ -1230,8 +1227,8 @@ struct Set {
 }
 
 /// One warning as a put reports it: its code, its message, the refusal a
-/// strict put gives in its place, the path its fields name and its task.
-type Warned = (Code, String, String, Option<String>, Option<String>);
+/// strict put gives in its place, and the path its fields name.
+type Warned = (Code, String, String, Option<String>);
 
 /// What a put gave: the display path of each file it wrote, which the text
 /// report prints as `wrote` lines, and each warning; or the code of its
@@ -1285,7 +1282,6 @@ fn outcome(result: Result<PutReport, PutError>, library: &Scenario) -> Outcome {
                             .path
                             .as_ref()
                             .map(|path| drawn(path.as_str())),
-                        warning.task.as_ref().map(ToString::to_string),
                     )
                 })
                 .collect();
@@ -1310,7 +1306,7 @@ fn drawn(text: &str) -> String {
 
 /// What the caller of a put through the mount at `/vendor` must see when
 /// the same put made directly in the mounted board gives `direct`: each
-/// path it shows, in a message, a refusal, a field, a task or a `wrote`
+/// path it shows, in a message, a refusal, a field or a `wrote`
 /// line, named from the caller's board.
 fn through_vendor(direct: &Outcome) -> Outcome {
     let prefixed = |path: &str| format!("/vendor{path}");
@@ -1323,13 +1319,12 @@ fn through_vendor(direct: &Outcome) -> Outcome {
     let warned = (direct.0.as_ref()).map(|(wrote, warnings)| {
         let wrote = wrote.iter().map(|path| prefixed(path)).collect();
         let warnings = (warnings.iter())
-            .map(|(code, message, refusal, path, task)| {
+            .map(|(code, message, refusal, path)| {
                 (
                     *code,
                     shown(message, path.as_deref()),
                     shown(refusal, path.as_deref()),
                     path.as_deref().map(prefixed),
-                    task.as_deref().map(prefixed),
                 )
             })
             .collect();
@@ -1343,14 +1338,10 @@ fn through_vendor(direct: &Outcome) -> Outcome {
 const NOTE: &str = r#"{"type": "object", "x-board-folder": "/notes/"}"#;
 const VENDOR_NOTE: &str = r#"{"type": "object", "x-board-folder": "/vendor/notes/"}"#;
 
-/// A library holding the task schema, the note type and `config`, if
-/// given, and its HEAD.
-fn tasked_library(config: Option<&str>) -> (Scenario, ObjectId) {
+/// A library holding the note type and `config`, if given, and its HEAD.
+fn noted_library(config: Option<&str>) -> (Scenario, ObjectId) {
     let (library, _) = library();
-    let mut files = vec![
-        (".board/types/tasks/task/v3.schema.json", TASK_V3),
-        (".board/types/lr/note/v1.schema.json", NOTE),
-    ];
+    let mut files = vec![(".board/types/lr/note/v1.schema.json", NOTE)];
     files.extend(config.map(|config| (".board/board.json", config)));
     let commit = commit_in(&library, &files);
     (library, commit)
@@ -1481,7 +1472,7 @@ fn a_put_through_a_mount_shows_the_caller_the_warnings_writes_and_refusals_of_th
             root,
             expected,
         } = case;
-        let (library, _) = tasked_library(config);
+        let (library, _) = noted_library(config);
         let direct = made(&mut open(&library), set, "", put);
         let direct = outcome(direct, &library);
         let code = (direct.0.as_ref())
@@ -1492,19 +1483,7 @@ fn a_put_through_a_mount_shows_the_caller_the_warnings_writes_and_refusals_of_th
             expected.map(Some),
             "{put:?} {set:?} {config:?}: {direct:?}"
         );
-        if let Ok((wrote, warnings)) = &direct.0 {
-            // An unused `--var`, a bad `--bulk` reason and valid JSON with
-            // no `$type` file no task; every other warning files one, which
-            // the put reports writing.
-            for (code, .., task) in warnings {
-                let filed = code.files_task();
-                assert_eq!(task.is_some(), filed, "{put:?}: {warnings:?}");
-                if let Some(task) = task {
-                    assert!(wrote.contains(task), "{put:?}: {wrote:?} {task}");
-                }
-            }
-        }
-        let (library, commit) = tasked_library(config);
+        let (library, commit) = noted_library(config);
         let scenario = mounting_with(&library, commit, root);
         let mut board = open(&scenario);
         let through = made(&mut board, set, "/vendor", put);
@@ -1514,129 +1493,28 @@ fn a_put_through_a_mount_shows_the_caller_the_warnings_writes_and_refusals_of_th
             through_vendor(&direct),
             "{put:?} {set:?} {config:?} {root:?}"
         );
-        // Each task a warning names is, from the caller's board, the task
-        // that lists the record.
-        if let Ok((_, warnings)) = &through.0 {
-            for (.., path, task) in warnings {
-                let (Some(task), Some(path)) = (task, path) else {
-                    continue;
-                };
-                let listed = path.trim_start_matches("/vendor");
-                let held = board.get(&super::path(task)).unwrap();
-                let text = String::from_utf8(held.bytes).unwrap();
-                assert!(text.contains(&format!("- `{listed}`: ")), "{task}: {text}");
-            }
-        }
     }
 }
 
+/// A warned put through a mount made again, with its record already
+/// committed in the mounted board, writes and commits nothing.
 #[test]
-fn a_warned_put_made_again_through_a_mount_names_its_task_as_the_same_put_made_again_directly() {
-    let invalid = Made::Record(r#"{"$type": "lr/task/v1"}"#);
-    let plain = Set {
-        strict: false,
-        bulk: None,
-    };
-    let (library, _) = tasked_library(None);
-    made(&mut open(&library), plain, "", invalid).unwrap();
-    let direct = outcome(made(&mut open(&library), plain, "", invalid), &library);
-    let Ok((_, warnings)) = &direct.0 else {
-        panic!("{direct:?}");
-    };
-    assert!(warnings[0].4.is_some(), "a direct put names its task again");
-    let (library, commit) = tasked_library(None);
-    let scenario = mounting_with(&library, commit, None);
-    made(&mut open(&scenario), plain, "/vendor", invalid).unwrap();
-    let through = made(&mut open(&scenario), plain, "/vendor", invalid);
-    let through = outcome(through, &library);
-    assert_eq!(through.0, through_vendor(&direct).0);
-}
-
-/// A warned put through a mount made again, with its record and its task
-/// already committed in the mounted board, writes and commits nothing,
-/// and reports the task's blob as the one it found there.
-#[test]
-fn a_warned_put_through_a_mount_made_again_commits_nothing_and_reports_the_task_it_found() {
+fn a_warned_put_through_a_mount_made_again_commits_nothing() {
     let invalid = r#"{"$type": "lr/task/v1"}"#;
-    let task = "/vendor/tasks/board-record-invalid-lr-task-v1.md";
-    let (library, commit) = tasked_library(None);
+    let (library, commit) = noted_library(None);
     let scenario = mounting_with(&library, commit, None);
     put(&scenario, "/vendor/notes/a", Expect::Any, invalid).unwrap();
     let (head, pin) = (library.head().unwrap().id, pinned(&scenario));
     let again = put(&scenario, "/vendor/notes/a", Expect::Any, invalid).unwrap();
     assert_eq!(library.head().unwrap().id, head);
     assert_eq!(pinned(&scenario), pin);
-    let filed = (again.writes.iter())
-        .find(|written| written.display.as_str() == task)
-        .unwrap_or_else(|| panic!("{again:?}"));
-    assert_eq!(filed.previous, Some(filed.blob));
+    assert_eq!(again.writes.len(), 1);
+    assert_eq!(again.writes[0].warnings[0].code, Code::RecordInvalid);
     assert_clean(&library);
 }
 
-/// What a warning adds after its task's path when the put left the task
-/// alone, word for word as the owner approved it.
-const NOT_UPDATED: &str = "was not updated because it has uncommitted edits; commit or discard them, then run the put again";
-
-/// A person saves the mounted board's task after a batch through the mount
-/// has written its records and before the put reads the task again, at the
-/// test-only point [`crate::put::seam::before_task`].
-#[test]
-fn a_note_saved_to_a_mounted_boards_task_while_a_batch_through_the_mount_writes_its_records_stays_and_the_task_is_not_filed()
- {
-    let invalid = r#"{"$type": "lr/task/v1"}"#;
-    let task = "tasks/board-record-invalid-lr-task-v1.md";
-    let (library, _) = tasked_library(None);
-    put(&library, "/notes/a", Expect::Any, invalid).unwrap();
-    let head = library.head().unwrap();
-    let committed = String::from_utf8(head.files[task].clone()).unwrap();
-    let scenario = mounting_with(&library, head.id, None);
-    let mut lines = batch_line("/vendor/notes/b", "record", invalid);
-    for at in 0..300 {
-        let note = r#"{"$type": "lr/note/v1"}"#;
-        lines += &batch_line(&format!("/vendor/notes/v{at}"), "record", note);
-    }
-    let noted = format!("{committed}A note saved while the batch wrote its records.\n");
-    let (seen, text) = (std::rc::Rc::new(std::cell::Cell::new(false)), noted.clone());
-    let saw = seen.clone();
-    let _unset = crate::put::seam::before_task_runs(move |file| {
-        saw.set(true);
-        save(file, &text);
-    });
-    let report = put_batch(&scenario, &lines).unwrap();
-    assert!(seen.get(), "the person saved the task during the put");
-    assert_eq!(
-        std::fs::read_to_string(library.workdir().join(task)).unwrap(),
-        noted,
-        "the mounted board's working file keeps the note"
-    );
-    let warning = &report.writes[0].warnings[0];
-    assert_eq!(warning.task, None, "{}", warning.message);
-    let said = format!("; the task /vendor/{task} {NOT_UPDATED}");
-    assert!(warning.message.ends_with(&said), "{}", warning.message);
-    let shown = format!("/vendor/{task}");
-    assert!(
-        (report.writes.iter()).all(|written| written.display.as_str() != shown),
-        "the put reports no write of the task"
-    );
-    let after = library.head().unwrap();
-    assert!(after.files.contains_key("notes/v299.json"));
-    assert_eq!(
-        after.files[task],
-        committed.as_bytes(),
-        "the commit holds the task as it was committed"
-    );
-    assert_eq!(library.index()[task], library.blob(&committed));
-    assert_eq!(pinned(&scenario), after.id.to_string());
-}
-
-/// Replaces the file at `file` with `text`, as a person's editor saves it.
-fn save(file: &std::path::Path, text: &str) {
-    std::fs::write(file, text).unwrap();
-}
-
 /// A warned put through a mount of a record with two faults gives the
-/// command that lists them with the record's path in the caller's board,
-/// in the warning and in the task the mounted board files.
+/// command that lists them with the record's path in the caller's board.
 #[test]
 fn a_warned_put_through_a_mount_names_the_record_in_its_listing_command_as_the_caller_reads_it() {
     let two = Made::Record(r#"{"$type": "lr/task/v1", "title": 1, "see": 2}"#);
@@ -1644,7 +1522,7 @@ fn a_warned_put_through_a_mount_names_the_record_in_its_listing_command_as_the_c
         strict: false,
         bulk: None,
     };
-    let (library, commit) = tasked_library(None);
+    let (library, commit) = noted_library(None);
     let scenario = mounting_with(&library, commit, None);
     let mut board = open(&scenario);
     let report = made(&mut board, plain, "/vendor", two).unwrap();
@@ -1656,17 +1534,6 @@ fn a_warned_put_through_a_mount_names_the_record_in_its_listing_command_as_the_c
         )),
         "{}",
         warning.message
-    );
-    let task = warning.task.as_ref().unwrap();
-    let held = String::from_utf8(board.get(&path(task)).unwrap().bytes).unwrap();
-    assert!(
-        held.contains("- `/notes/a`: the record for /notes/a fails"),
-        "{held}"
-    );
-    assert!(held.contains(&format!("run \"{command}\")")), "{held}");
-    assert!(
-        held.contains(&format!("run `{command}`, which saves nothing")),
-        "{held}"
     );
     // Its twin with one fault gives no command.
     let one = Made::Record(r#"{"$type": "lr/task/v1", "title": 1}"#);
@@ -1701,55 +1568,4 @@ fn a_strict_put_through_a_mount_of_a_built_in_manifest_without_run_is_written_an
         library.head().unwrap().files["plugins/p/plugin.json"],
         canonical(&manifest)
     );
-}
-
-/// A task the mounted board would write at `file` with `text`.
-fn task_at(file: &str, text: &str) -> crate::put::Prepared {
-    let blob = ObjectId::from_hex(&"ab".repeat(20)).unwrap();
-    crate::put::Prepared {
-        path: format!("/{file}").parse().unwrap(),
-        expect: Expect::Any,
-        canonical: text.as_bytes().to_vec(),
-        target: board_tree::Target {
-            path: file.to_owned(),
-            location: board_model::Location {
-                board: board_model::Board {
-                    repository: std::path::PathBuf::from("/mounted"),
-                    source: Source::Commit(blob),
-                },
-                path: file.to_owned(),
-                object: board_model::Object::Blob(blob),
-                pointers: Vec::new(),
-                follow: None,
-            },
-        },
-        admitted: crate::verdict::Admitted {
-            value: serde_json::Value::Null,
-            pointer: false,
-            references: Vec::new(),
-        },
-        drops: crate::put::Drops::default(),
-        warnings: Vec::new(),
-        filed: None,
-    }
-}
-
-/// The mounted board finds its tasks unchanged only when HEAD and the
-/// working tree both hold each one as it would be written; when either
-/// holds a task otherwise, it finds none unchanged.
-#[test]
-fn tasks_are_unchanged_only_when_head_and_the_working_tree_both_hold_them_as_written() {
-    let (library, _) = library();
-    let (file, text) = ("tasks/a.md", "a task\n");
-    let head = commit_in(&library, &[(file, text)]);
-    let board = open(&library);
-    let blob = board.repository().blob_id(text.as_bytes());
-    let tasks = [task_at(file, text)];
-    let unchanged = |head| board.unchanged(head, &tasks).unwrap();
-    assert_eq!(unchanged(head), Some(vec![Some(blob)]));
-    library.write(file, Item::File("edited\n"));
-    assert_eq!(unchanged(head), None, "the working tree differs");
-    let other = commit_in(&library, &[(file, "other\n")]);
-    library.write(file, Item::File(text));
-    assert_eq!(unchanged(other), None, "HEAD differs");
 }

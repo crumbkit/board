@@ -265,22 +265,8 @@ fn a_warned_put_counts_the_other_faults_and_its_command_lists_them_and_writes_no
         "{warning}"
     );
     assert!(
-        warning.contains(&format!(
-            "{} (task /tasks/board-record-invalid-lr-job-v1.md)",
-            text_one("2 more faults", "/jobs/a")
-        )),
+        warning.ends_with(&text_one("2 more faults", "/jobs/a")),
         "{warning}"
-    );
-    // The task says how to list the faults in the owner's text 2.
-    let task = std::fs::read_to_string(
-        (scenario.workdir()).join("tasks/board-record-invalid-lr-job-v1.md"),
-    )
-    .unwrap();
-    assert!(
-        task.contains(
-            "To fix each: change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, run `board get /jobs/a | board put /jobs/a --strict --json`, which saves nothing while a fault remains. "
-        ),
-        "{task}"
     );
     // The command, run as printed, lists every fault and writes nothing.
     let head = scenario.head().map(|head| head.id);

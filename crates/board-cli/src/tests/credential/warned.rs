@@ -8,7 +8,7 @@
 use board_model::{CapabilityName, RecordType, canonical_json, parse_json};
 use board_ops::{BuiltIn, Host, Offered, Plugin, PluginError, Shipped, run_shipped};
 use board_plugin::Manifest;
-use board_scenario::credentials::{gitlab_trigger, shapes};
+use board_scenario::credentials::shapes;
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
@@ -119,56 +119,6 @@ fn a_strict_refusal_and_a_warning_show_a_key_right_after_an_escaped_control_char
     }
 }
 
-/// The schema Board files warned writes' tasks with.
-const TASK_V3: &str = include_str!("../../../../../plugins/tasks/types/tasks/task/v3.schema.json");
-
-#[test]
-fn a_warnings_task_path_on_stderr_and_in_json_shows_a_credential_in_the_record_type_as_a_star() {
-    let token = gitlab_trigger();
-    let scenario = Scenario::board();
-    let held = format!(r#"{{"$type":"{token}/x/v1","n":1}}"#);
-    let held = canonical_json(&parse_json(held.as_bytes()).unwrap()).into_bytes();
-    let held = String::from_utf8(held).unwrap();
-    let task = format!("tasks/board-record-unknown-type-{token}-x-v1.md");
-    let files = [
-        (".board/types/tasks/task/v3.schema.json", TASK_V3),
-        ("notes/a.json", held.as_str()),
-        (
-            task.as_str(),
-            "---\n$type: \"tasks/task/v3\"\ntitle: \"t\"\nstatus: \"open\"\n---\n",
-        ),
-    ];
-    for (at, text) in files {
-        scenario.write(at, Item::File(text));
-    }
-    scenario.commit(&files);
-    scenario.identified();
-    for arguments in [&["put", "/notes/a"][..], &["--json", "put", "/notes/a"][..]] {
-        let ran = scanned(
-            scenario.workdir(),
-            gitleaks(),
-            None,
-            arguments,
-            held.as_bytes(),
-        );
-        let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
-        assert_eq!(ran.code, 0, "{arguments:?}: {stdout}{stderr}");
-        assert!(
-            !stdout.contains(&token) && !stderr.contains(&token),
-            "{arguments:?}: {stdout}{stderr}"
-        );
-        let warned = if arguments[0] == "--json" {
-            &stdout
-        } else {
-            &stderr
-        };
-        assert!(
-            warned.contains("board-record-unknown-type-*"),
-            "{arguments:?}: {stdout}{stderr}"
-        );
-    }
-}
-
 #[test]
 fn a_key_a_json_pointer_escapes_is_shown_as_a_star_in_a_warning_and_a_strict_refusal_in_text_and_json()
  {
@@ -222,66 +172,6 @@ fn a_key_a_json_pointer_escapes_is_shown_as_a_star_in_a_warning_and_a_strict_ref
             !stdout.contains(&tail) && !stderr.contains(&tail),
             "{arguments:?}: {stdout}{stderr}"
         );
-    }
-}
-
-/// Board 0.2.0's refusal of a put of a record whose `$type`, which names
-/// no schema, holds a GitLab trigger token, on stderr and in `--json`.
-const REFUSED_IN_0_2_0: &str = "error: the record for /notes/a is refused: no schema for *x/v1 at .board/types/*x/v1.schema.json
-  help:  add the type's schema at `.board/types/*x/v1.schema.json`, or fix `$type`
-  code:  board::record::unknown_type
-";
-const REFUSED_IN_0_2_0_JSON: &str = r#"{"schema":"board/failure/v1","code":"board::record::unknown_type","message":"the record for /notes/a is refused: no schema for *x/v1 at .board/types/*x/v1.schema.json","fields":{"path":"/notes/a","schema":".board/types/*x/v1.schema.json"},"recovery":{"kind":"hint","text":"add the type's schema at `.board/types/*x/v1.schema.json`, or fix `$type`"}}
-"#;
-
-#[test]
-fn a_put_whose_new_task_path_would_hold_a_credential_from_the_record_type_is_refused_byte_for_byte_as_in_board_0_2_0()
- {
-    let token = gitlab_trigger();
-    let sent = format!(r#"{{"$type":"{token}/x/v1","n":1}}"#);
-    let canonical = canonical_json(&parse_json(sent.as_bytes()).unwrap()).into_bytes();
-    let canonical = String::from_utf8(canonical).unwrap();
-    // HEAD holds the record as the put writes it, so the scan of the
-    // record finds nothing new; holds it on one line, so the put adds the
-    // line that holds the token; or does not hold it.
-    for (case, held) in [Some(canonical.as_str()), Some(sent.as_str()), None]
-        .into_iter()
-        .enumerate()
-    {
-        let scenario = Scenario::board();
-        let mut files = vec![(".board/types/tasks/task/v3.schema.json", TASK_V3)];
-        files.extend(held.map(|held| ("notes/a.json", held)));
-        for (at, text) in &files {
-            scenario.write(at, Item::File(text));
-        }
-        scenario.commit(&files);
-        scenario.identified();
-        for (arguments, stdout, stderr) in [
-            (&["put", "/notes/a"][..], "", REFUSED_IN_0_2_0),
-            (
-                &["--json", "put", "/notes/a"][..],
-                REFUSED_IN_0_2_0_JSON,
-                "",
-            ),
-        ] {
-            let ran = scanned(
-                scenario.workdir(),
-                gitleaks(),
-                None,
-                arguments,
-                sent.as_bytes(),
-            );
-            assert_eq!(
-                (
-                    ran.code,
-                    text(&ran.stdout).as_str(),
-                    text(&ran.stderr).as_str()
-                ),
-                (1, stdout, stderr),
-                "case {case} {arguments:?}"
-            );
-        }
-        assert!(!scenario.workdir().join("tasks").exists());
     }
 }
 
@@ -369,7 +259,6 @@ fn a_warning_whose_scan_exits_wrongly_shows_each_text_as_a_star_and_the_put_stil
                         "fields": ["*"],
                         "message": "*",
                         "pointer": "*",
-                        "task": null,
                     }]),
                     "{shape}"
                 );

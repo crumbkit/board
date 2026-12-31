@@ -28,21 +28,6 @@ impl Code {
     }
 }
 
-/// The hint in the task a warned put files for a stored record with
-/// several schema faults, where nothing lists them: `listing` is the
-/// command that does, as a Markdown code span, or `None` when the record's
-/// path is not plain enough to print in a command, and the hint says in
-/// words what to run.
-pub fn several_faults(listing: Option<&str>) -> String {
-    let how = listing.map_or_else(
-        || "pass what `board get` prints for the record to `board put` at the same path with `--strict --json`".to_owned(),
-        |listing| format!("run {listing}"),
-    );
-    format!(
-        "change the record to satisfy its schema in `.board/types/`; to list up to 8 of its faults, {how}, which saves nothing while a fault remains"
-    )
-}
-
 /// The hint for a path that names nothing: the entries nearest it in its
 /// deepest ancestor that resolves, when any is near, else that ancestor's
 /// listing.

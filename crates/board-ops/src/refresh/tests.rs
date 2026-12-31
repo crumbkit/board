@@ -645,15 +645,9 @@ fn mounting_stale_with(more: &[(&str, &str)]) -> (Scenario, Scenario, board_mode
     (scenario, library, commit)
 }
 
-/// The task schema as the tasks plugin ships it, so a warned put files
-/// its task.
-const TASK_V3: &str = include_str!("../../../../plugins/tasks/types/tasks/task/v3.schema.json");
-
 #[test]
-fn a_batch_through_a_mount_that_warns_reports_what_board_0_2_0_reports_for_its_records_and_each_warnings_task()
- {
-    let (scenario, library, _) =
-        mounting_stale_with(&[(".board/types/tasks/task/v3.schema.json", TASK_V3)]);
+fn a_batch_through_a_mount_that_warns_reports_only_its_records_and_carries_its_warning() {
+    let (scenario, library, _) = mounting_stale();
     let batch = format!(
         "{}\n{}\n",
         json!({"path": "/vendor/notes/a", "record": {"$type": NOTE, "due": "soon"}}),
@@ -667,18 +661,10 @@ fn a_batch_through_a_mount_that_warns_reports_what_board_0_2_0_reports_for_its_r
     let shown: Vec<String> = (report.writes.iter())
         .map(|written| written.display.to_string())
         .collect();
-    let tasks: Vec<String> = (report.writes.iter())
-        .flat_map(|written| &written.warnings)
-        .filter_map(|warning| warning.task.as_ref().map(ToString::to_string))
-        .collect();
-    assert_eq!(tasks.len(), 1, "{shown:?}");
-    // Board 0.2.0 reports the records of a batch through a mount and not
-    // the schemas the mounted board refreshed; the only line added is the
-    // task the warning names.
-    assert_eq!(
-        shown,
-        ["/vendor/notes/a", "/vendor/notes/b", tasks[0].as_str()]
-    );
+    assert_eq!(shown, ["/vendor/notes/a", "/vendor/notes/b"]);
+    assert_eq!(report.writes[0].warnings, []);
+    assert_eq!(report.writes[1].warnings.len(), 1);
+    assert_eq!(report.writes[1].warnings[0].code, Code::RecordInvalid);
     let mounted = library.head().unwrap();
     let written: Value = serde_json::from_slice(&mounted.files[NOTE_COPY]).unwrap();
     assert_eq!(unstamped(written), shipped(ADDS_DUE));

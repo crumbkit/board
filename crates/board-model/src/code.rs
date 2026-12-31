@@ -3,7 +3,6 @@
 use std::fmt;
 
 mod hint;
-pub use hint::several_faults;
 
 /// Declares `Code` and `ALL` in one order, with each code's spelling.
 macro_rules! codes {
@@ -180,17 +179,6 @@ impl Code {
     /// The code spelled `text`.
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|code| code.as_str() == text)
-    }
-
-    /// Whether a put that warns with this code files a task for it. An
-    /// unused `--var` and a `--bulk` reason no trailer holds change nothing
-    /// stored, and valid JSON with no `$type` and a file `put --as-is`
-    /// stored are data files that no record type governs, so they file none.
-    pub const fn files_task(self) -> bool {
-        !matches!(
-            self,
-            Self::PutVarUnused | Self::PutBulkReason | Self::PutInvalid | Self::PutUnchecked
-        )
     }
 }
 

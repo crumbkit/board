@@ -1,6 +1,6 @@
 //! Each row of the shared table of credential shapes shows as `*` in the
-//! warning of a put, a batch line and a declared put, in the strict
-//! refusal of the same put and in the entry of the task the put files.
+//! warning of a put, a batch line and a declared put, and in the strict
+//! refusal of the same put.
 
 use std::ops::Range;
 
@@ -9,7 +9,7 @@ use board_scenario::credentials::shapes;
 use board_tree::LOCK_WAIT;
 use serde_json::json;
 
-use super::{TASK, holding, masked};
+use super::{holding, masked};
 use crate::put::tests::credential::{path, scanned};
 use crate::put::{Expect, Vars};
 
@@ -39,10 +39,6 @@ fn every_warning_and_task_entry_shows_each_shape_as_a_star(part: Range<usize>) {
         let warning = &report.writes[0].warnings[0];
         assert!(masked(&value, warning), "{shape}: {warning:?}");
         assert!(!refused.to_string().contains(&value), "{shape}: {refused}");
-        let task = std::fs::read_to_string(scenario.workdir().join(TASK))
-            .unwrap_or_else(|error| panic!("{shape}: the task is filed: {error}"));
-        assert!(!task.contains(&value), "{shape}: {task}");
-        assert!(task.contains("- `/notes/a`: "), "{shape}: {task}");
         let line = json!({"path": "/notes/a", "record": parse_json(held.as_bytes()).unwrap()})
             .to_string()
             + "\n";

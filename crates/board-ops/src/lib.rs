@@ -74,7 +74,7 @@ pub use crate::plugins::{
 pub use crate::put::{
     Bulk, Credential, Credentials, Dropped, Expect, KeptRefusal, MAX_BATCH_LINES, MAX_LISTED,
     Named, PluginTrailer, PutError, PutReport, Redacted, Referrer, Referrers, Refused, Removed,
-    Removing, TASK_TYPE, Unmatched, Vars, Warning, Written, folder_text, try_shown_output,
+    Removing, Unmatched, Vars, Warning, Written, folder_text, try_shown_output,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};

@@ -44,8 +44,8 @@ pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
 pub(crate) use schemas::Schemas;
 pub use trailer::PluginTrailer;
-pub(crate) use warn::{Filed, ShownThrough};
-pub use warn::{TASK_TYPE, Warning};
+pub(crate) use warn::ShownThrough;
+pub use warn::Warning;
 
 // owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
 /// What a put expects to find where it writes.
@@ -72,8 +72,6 @@ pub(crate) struct Prepared {
     pub(crate) drops: Drops,
     /// What a check found wrong with what is written anyway.
     pub(crate) warnings: Vec<Warning>,
-    /// For a task the put files for its warnings, what it is filed for.
-    pub(crate) filed: Option<Filed>,
 }
 
 /// A working-tree file a put removes, only if it still holds `blob`.
@@ -163,9 +161,8 @@ impl Board {
         };
         let prepared = self.warn_unused(prepared, unused)?;
         let message = format!("{BINARY_NAME} put {path}");
-        let prepared = self.file_tasks(&lock, &mut view, &mut schemas, vec![prepared], &[]);
-        let mut prepared = schemas.beside(&lock, &mut view, prepared)?;
-        self.write_all(lock, &mut prepared, &[], &message)
+        let prepared = schemas.beside(&lock, &mut view, vec![prepared])?;
+        self.write_all(lock, &prepared, &[], &message)
             .map_err(Failure::one)
     }
 
@@ -219,9 +216,7 @@ impl Board {
                 let Ok(value) = parse_json(&applied.bytes) else {
                     return Err(error);
                 };
-                let record_type = (value.get("$type").and_then(serde_json::Value::as_str))
-                    .and_then(|text| text.parse().ok());
-                warnings.push(self.warned(error, &target.path, record_type)?);
+                warnings.push(self.warned(error, &target.path)?);
                 Admitted {
                     value,
                     pointer: false,
@@ -245,7 +240,6 @@ impl Board {
             admitted,
             drops: applied.drops,
             warnings,
-            filed: None,
         })
     }
 
@@ -276,7 +270,7 @@ impl Board {
     pub(crate) fn write_judged(
         &self,
         lock: Lock,
-        prepared: &mut Vec<Prepared>,
+        prepared: &[Prepared],
         removed: &[Removal],
         message: &str,
     ) -> Result<PutReport, Failure> {
@@ -315,8 +309,6 @@ impl Board {
             .map_err(Failure::Lines)?;
         let scan = self.scan_credentials(prepared, &self.marked(message));
         Self::refuse_found(scan.map_err(Failure::Error)?)?;
-        // A person may save a task during the scan, which can take seconds.
-        self.leave_moved_tasks(prepared, &mut previous);
         for (item, previous) in prepared.iter().zip(previous) {
             let blob = repository.blob_id(&item.canonical);
             let location = Location {
@@ -340,7 +332,7 @@ impl Board {
             first.warnings.push(warning.clone());
         }
         let message = &self.marked(message);
-        let commit = self.commit_put(&lock, seen, message, (prepared, removed), &mut writes)?;
+        let commit = self.commit_put(&lock, seen, message, (prepared, removed), &writes)?;
         drop(lock);
         let mut view = self.repositories().snapshot().map_err(ResolveError::Git);
         let root = &mut self.repositories().root().reader();
@@ -353,7 +345,6 @@ impl Board {
                 Err(error) => Self::unresolvable(item, error),
             };
         }
-        self.show_tasks(&mut writes, prepared.iter());
         let removed = removed.iter().map(Removal::removed).collect();
         let dropped = (prepared.iter().zip(&writes))
             .flat_map(|(item, written)| item.drops.at(&written.display))

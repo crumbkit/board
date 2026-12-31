@@ -1547,7 +1547,6 @@ fn put_notes_a_write_it_leaves_degraded_and_its_clean_twin_has_no_note() {
             "fields": ["/project"],
             "message": "/tasks/b is written but degraded: holds a reference at \"/project\": nothing is at /nowhere",
             "pointer": "/project",
-            "task": null,
         }])
     );
     let report = json(&run(&["put", "/tasks/a", "--json"], "/projects/p"));
