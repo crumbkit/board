@@ -1796,13 +1796,35 @@ fn workflow_resolve_handles_non_record_mount_paths_strict_tiers_and_scoped_overl
 
 #[test]
 fn workflow_resolve_ignores_eval_fixtures_and_prefers_workflows_dir() {
-    let board = Board::new(&["workflow"]);
+    let board = Fixture::enabling(&["tasks", "workflow"]);
+    let (repo, repo_commit) = super::repository(
+        &["tasks", "workflow"],
+        &[
+            ("skills/eval/SKILL.md", "# Mounted Eval\n".to_owned()),
+            ("skills/real/SKILL.md", "# Mounted Real\n".to_owned()),
+            (
+                "evals/trial/evidence/old.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Mounted Eval Fixture", "default": true, "skill": "/skills/eval/SKILL.md"}"#
+                    .to_owned(),
+            ),
+            (
+                "workflows/repo-default.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Repo Default", "default": true, "skill": "/skills/real/SKILL.md"}"#
+                    .to_owned(),
+            ),
+        ],
+    );
     board
         .write("skills/real/SKILL.md", "# Real\n")
         .write("skills/eval/SKILL.md", "# Eval\n")
+        .write("repos/foo.json", &mount(&repo, repo_commit))
         .write(
-            "evals/my-eval/evidence/old.json",
-            r#"{"$type": "workflow/workflow/v1", "title": "Old Eval Fixture", "default": true, "applies_to": ["/repos/foo"], "skill": "/skills/eval/SKILL.md"}"#,
+            "evals/my-eval/evidence/default.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Eval Default Fixture", "default": true, "skill": "/skills/eval/SKILL.md"}"#,
+        )
+        .write(
+            "evals/my-eval/evidence/scoped.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Eval Scoped Fixture", "applies_to": ["/repos/foo"], "skill": "/skills/eval/SKILL.md"}"#,
         )
         .write(
             "custom/a-stray.json",
@@ -1814,9 +1836,16 @@ fn workflow_resolve_ignores_eval_fixtures_and_prefers_workflows_dir() {
         )
         .write("tasks/work.md", &task("Work", ""));
 
-    // Eval fixtures under /evals/ must never hijack resolution, and canonical
-    // /workflows/ records must beat stray workflow records elsewhere.
+    // Personal default: eval default fixture under /evals/ is ignored and
+    // canonical /workflows/change beats earlier-sorting /custom/a-stray.
     let resolved = board.call("workflow.resolve", &["--for", "/tasks/work.md"]);
     assert_eq!(resolved["workflow"], "/workflows/change");
     assert_eq!(resolved["source_layer"], "default");
+
+    // Mounted repo: both personal /evals/.../scoped.json (applies_to /repos/foo)
+    // and mounted /repos/foo/evals/.../old.json are ignored, resolving the
+    // mounted repo's canonical /repos/foo/workflows/repo-default.
+    let mounted = board.call("workflow.resolve", &["--for", "/repos/foo"]);
+    assert_eq!(mounted["workflow"], "/repos/foo/workflows/repo-default");
+    assert_eq!(mounted["source_layer"], "repo");
 }

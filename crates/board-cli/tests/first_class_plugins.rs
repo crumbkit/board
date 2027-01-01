@@ -10,7 +10,7 @@ use std::path::Path;
 use board_cli::{RunContext, Traced, report::Output, run_traced};
 use board_ops::{BuiltIn, PLUGINS_DIR_VARIABLE};
 use board_plugin::Environment;
-use board_scenario::Scenario;
+use board_scenario::{Item, Scenario, seed::mount_of};
 use serde_json::{Value, json};
 
 fn write_file(path: &Path, text: &str) {
@@ -346,35 +346,14 @@ fn real_projects_plugin_runs_end_to_end_as_user_global_plugin() {
 #[test]
 fn board_locate_exposes_mounted_commit_and_null_in_worktree() {
     let mounted = Scenario::board();
-    mounted.write_and_commit("README.md", "# Mounted\n", "add readme");
-    let commit = String::from_utf8(
-        std::process::Command::new("git")
-            .args([
-                "-C",
-                &mounted.workdir().to_string_lossy(),
-                "rev-parse",
-                "HEAD",
-            ])
-            .output()
-            .unwrap()
-            .stdout,
-    )
-    .unwrap();
-    let commit = commit.trim().to_owned();
+    let commit = mounted.commit(&[("README.md", "# Mounted\n")]);
+    let commit_hex = commit.to_string();
 
     let root = Scenario::board();
     root.identified();
-    root.write_and_commit(
-        "repos/mounted.json",
-        &json!({
-            "$type": "board/mount/v1",
-            "repo": mounted.workdir().to_string_lossy(),
-            "commit": commit,
-        })
-        .to_string(),
-        "mount repo",
-    );
-    root.write_and_commit("notes/local.md", "# Local\n", "add local");
+    let mount_json = mount_of(&mounted.workdir().to_string_lossy(), commit);
+    root.write("repos/mounted.json", Item::File(&mount_json))
+        .write("notes/local.md", Item::File("# Local\n"));
 
     let user_dir = tempfile::tempdir().unwrap();
     write_file(
@@ -415,6 +394,6 @@ fn board_locate_exposes_mounted_commit_and_null_in_worktree() {
         &["probe", "run", "--json"],
     ));
     assert_eq!(out["data"]["output"]["local_commit"], Value::Null);
-    assert_eq!(out["data"]["output"]["mount_commit"], json!(commit));
-    assert_eq!(out["data"]["output"]["missing_commit"], json!(commit));
+    assert_eq!(out["data"]["output"]["mount_commit"], json!(commit_hex));
+    assert_eq!(out["data"]["output"]["missing_commit"], json!(commit_hex));
 }
