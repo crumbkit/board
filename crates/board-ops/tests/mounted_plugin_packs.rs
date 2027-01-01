@@ -512,4 +512,423 @@ fn working_tree_plugin_path_works_and_refuses_symlinks() {
         err.refusal().code.as_str(),
         Code::PluginBadManifest.as_str()
     );
+
+    // Stray symlink (top-level and nested) inside a working-tree pack plugin is refused.
+    let stray_dir = scenario.workdir().join("shared-plugins/wt-stray");
+    write_file(
+        &stray_dir.join("plugin.json"),
+        &minimal_manifest("wt-stray", "run"),
+    );
+    write_file(&stray_dir.join("main.star"), "def run(i): return {}\n");
+    symlink(&secret, stray_dir.join("escape")).unwrap();
+
+    let nested_stray = scenario.workdir().join("shared-plugins/wt-nested-stray");
+    write_file(
+        &nested_stray.join("plugin.json"),
+        &minimal_manifest("wt-nested-stray", "run"),
+    );
+    write_file(&nested_stray.join("main.star"), "def run(i): return {}\n");
+    std::fs::create_dir_all(nested_stray.join("sub")).unwrap();
+    symlink(&secret, nested_stray.join("sub/escape")).unwrap();
+
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{
+                "$type": "board/config/v1",
+                "plugins": ["wt-ok", "wt-sym", "wt-stray", "wt-nested-stray"],
+                "plugin_paths": ["/shared-plugins"]
+            }"#,
+        ),
+    );
+    let board = Board::open(scenario.workdir(), None).unwrap();
+    for refused in ["wt-stray", "wt-nested-stray"] {
+        let err = board
+            .call(
+                &format!("{refused}.run").parse().unwrap(),
+                b"{}",
+                &call_env(),
+            )
+            .unwrap_err();
+        assert_eq!(
+            err.refusal().code.as_str(),
+            Code::PluginBadManifest.as_str(),
+            "{refused}: {}",
+            err.refusal().message
+        );
+    }
+}
+
+fn degraded_entries(report: &board_ops::CheckReport) -> Vec<(Option<&str>, &str, Code)> {
+    report
+        .entries
+        .iter()
+        .filter_map(|entry| match entry.status {
+            board_tree::Status::Degraded(code) => Some((
+                entry.logical.as_ref().map(board_model::LogicalPath::as_str),
+                entry.path.as_str(),
+                code,
+            )),
+            board_tree::Status::Ok => None,
+        })
+        .collect()
+}
+
+#[test]
+fn link_to_mount_passes_check_and_retargeting_invalidates_kept_decisions() {
+    let pack = Scenario::new();
+    let commit = pack.commit(&[
+        (".board/board.json", r#"{"$type": "board/config/v1"}"#),
+        (
+            "packs-a/alpha/plugin.json",
+            &minimal_manifest("alpha", "hi"),
+        ),
+        (
+            "packs-a/alpha/main.star",
+            "def hi(i): return {\"from\": \"a\"}\n",
+        ),
+        ("packs-b/beta/plugin.json", &minimal_manifest("beta", "hi")),
+        (
+            "packs-b/beta/main.star",
+            "def hi(i): return {\"from\": \"b\"}\n",
+        ),
+    ]);
+
+    let scenario = Scenario::board();
+    scenario.write(
+        "repos/pack.json",
+        Item::File(&mount_of(&pack.path(), commit)),
+    );
+    scenario.write(
+        "links/pack.json",
+        Item::File(r#"{"$type": "board/mount/v1", "path": "/repos/pack/packs-a"}"#),
+    );
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{
+                "$type": "board/config/v1",
+                "plugins": ["alpha"],
+                "plugin_paths": ["/links/pack"]
+            }"#,
+        ),
+    );
+
+    let cache = tempfile::tempdir().unwrap();
+    let mut board = Board::open(scenario.workdir(), None).unwrap();
+    board.built_by("test-v1");
+    assert_eq!(
+        board
+            .call(&"alpha.hi".parse().unwrap(), b"{}", &call_env())
+            .unwrap()
+            .output,
+        json!({"from": "a"})
+    );
+    let report_a = board.check(None, Some(cache.path())).unwrap();
+    let bad_a: Vec<&str> = degraded_entries(&report_a)
+        .into_iter()
+        .map(|(_, path, _)| path)
+        .collect();
+    assert!(
+        !bad_a.contains(&"packs-a/alpha/plugin.json"),
+        "linked packs-a/alpha must pass check: {bad_a:?}"
+    );
+    assert!(
+        bad_a.contains(&"packs-b/beta/plugin.json"),
+        "unlinked packs-b/beta must stay degraded: {bad_a:?}"
+    );
+
+    // Retarget the link to packs-b; kept index decisions for the mounted source
+    // must invalidate and flip which manifest is admitted.
+    scenario.write(
+        "links/pack.json",
+        Item::File(r#"{"$type": "board/mount/v1", "path": "/repos/pack/packs-b"}"#),
+    );
+    let mut board = Board::open(scenario.workdir(), None).unwrap();
+    board.built_by("test-v1");
+    let report_b = board.check(None, Some(cache.path())).unwrap();
+    let bad_b: Vec<&str> = degraded_entries(&report_b)
+        .into_iter()
+        .map(|(_, path, _)| path)
+        .collect();
+    assert!(
+        bad_b.contains(&"packs-a/alpha/plugin.json"),
+        "packs-a/alpha must become degraded after link retarget: {bad_b:?}"
+    );
+    assert!(
+        !bad_b.contains(&"packs-b/beta/plugin.json"),
+        "packs-b/beta must pass check after link retarget: {bad_b:?}"
+    );
+}
+
+#[test]
+fn nested_mount_plugin_path_does_not_loosen_outer_mount_checks() {
+    let inner = Scenario::new();
+    let inner_commit = inner.commit(&[
+        (".board/board.json", r#"{"$type": "board/config/v1"}"#),
+        ("packs/good/plugin.json", &minimal_manifest("good", "hi")),
+        ("packs/good/main.star", "def hi(i): return {\"ok\": True}\n"),
+    ]);
+
+    let outer = Scenario::new();
+    let inner_mount = mount_of(&inner.path(), inner_commit);
+    let outer_commit = outer.commit(&[
+        (".board/board.json", r#"{"$type": "board/config/v1"}"#),
+        ("repos/inner.json", &inner_mount),
+        ("packs/stray/plugin.json", &minimal_manifest("stray", "hi")),
+        ("packs/stray/main.star", "def hi(i): return {}\n"),
+    ]);
+
+    let scenario = Scenario::board();
+    scenario.write(
+        "repos/outer.json",
+        Item::File(&mount_of(&outer.path(), outer_commit)),
+    );
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{
+                "$type": "board/config/v1",
+                "plugins": ["good"],
+                "plugin_paths": ["/repos/outer/repos/inner/packs"]
+            }"#,
+        ),
+    );
+
+    let board = Board::open(scenario.workdir(), None).unwrap();
+    assert_eq!(
+        board
+            .call(&"good.hi".parse().unwrap(), b"{}", &call_env())
+            .unwrap()
+            .output,
+        json!({"ok": true})
+    );
+    let report = board.check(None, None).unwrap();
+    let degraded = degraded_entries(&report);
+    assert!(
+        !degraded
+            .iter()
+            .any(|(logical, _, _)| *logical == Some("/repos/outer/repos/inner/packs/good/plugin")),
+        "inner pack manifest must pass check: {degraded:?}"
+    );
+    assert!(
+        degraded.iter().any(|(logical, _, code)| {
+            *logical == Some("/repos/outer/packs/stray/plugin") && *code == Code::PluginBadManifest
+        }),
+        "outer mount stray manifest must NOT be admitted by nested mount plugin_paths: {degraded:?}"
+    );
+}
+
+#[test]
+fn link_bypasses_to_root_dot_board_and_plugins_are_rejected() {
+    let scenario = Scenario::board();
+    // 1. A plugin directly under `/` reached via link-to-root.
+    let root_plug = scenario.workdir().join("root-plug");
+    write_file(
+        &root_plug.join("plugin.json"),
+        &minimal_manifest("root-plug", "hi"),
+    );
+    write_file(&root_plug.join("main.star"), "def hi(i): return {}\n");
+
+    // 2. A plugin under `.board/` reached via link-to-.board.
+    let board_plug = scenario.workdir().join(".board/hidden-plug");
+    write_file(
+        &board_plug.join("plugin.json"),
+        &minimal_manifest("hidden-plug", "hi"),
+    );
+    write_file(&board_plug.join("main.star"), "def hi(i): return {}\n");
+
+    // 3. A lone `plugins/lone/plugin.json` (no main.star) reached via link-to-plugins.
+    let lone_plug = scenario.workdir().join("plugins/lone");
+    write_file(
+        &lone_plug.join("plugin.json"),
+        &minimal_manifest("lone", "hi"),
+    );
+
+    // 4. Symlinked `plugin.json` inside a working-tree pack directory.
+    let real_manifest = scenario.workdir().join("real-manifest.json");
+    write_file(&real_manifest, &minimal_manifest("sym-json", "hi"));
+    let sym_pack = scenario.workdir().join("shared-plugins/sym-json");
+    std::fs::create_dir_all(&sym_pack).unwrap();
+    symlink(&real_manifest, sym_pack.join("plugin.json")).unwrap();
+    write_file(&sym_pack.join("main.star"), "def hi(i): return {}\n");
+
+    scenario.write(
+        "links/root.json",
+        Item::File(r#"{"$type": "board/mount/v1", "path": "/"}"#),
+    );
+    scenario.write(
+        "links/dotboard.json",
+        Item::File(r#"{"$type": "board/mount/v1", "path": "/.board"}"#),
+    );
+    scenario.write(
+        "links/plugins.json",
+        Item::File(r#"{"$type": "board/mount/v1", "path": "/plugins"}"#),
+    );
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{
+                "$type": "board/config/v1",
+                "plugin_paths": [
+                    "/links/root",
+                    "/links/dotboard",
+                    "/links/plugins",
+                    "/plugins",
+                    "/shared-plugins"
+                ]
+            }"#,
+        ),
+    );
+
+    let board = Board::open(scenario.workdir(), None).unwrap();
+    let listed = board.plugin_list();
+    for forbidden in ["root-plug", "hidden-plug", "lone"] {
+        assert!(
+            !listed.plugins.iter().any(|p| p.name == forbidden),
+            "{forbidden} must be ignored by plugin_list"
+        );
+    }
+
+    let report = board.check(None, None).unwrap();
+    let degraded: Vec<(&str, Code)> = degraded_entries(&report)
+        .into_iter()
+        .map(|(_, path, code)| (path, code))
+        .collect();
+    assert!(
+        degraded.contains(&("root-plug/plugin.json", Code::PluginBadManifest)),
+        "root-plug/plugin.json must not be admitted via link to '/': {degraded:?}"
+    );
+    assert!(
+        degraded.contains(&("plugins/lone/plugin.json", Code::PluginBadManifest)),
+        "lone plugins/lone/plugin.json must not be admitted via /plugins pack path: {degraded:?}"
+    );
+    assert!(
+        degraded
+            .iter()
+            .any(|(path, _)| *path == "shared-plugins/sym-json/plugin.json"),
+        "symlinked plugin.json must not be admitted by board check: {degraded:?}"
+    );
+}
+
+#[test]
+fn oversized_starlark_files_in_mounted_packs_are_refused_at_256_kib() {
+    let over_limit = format!("# {}\ndef run(i): return {{}}\n", "a".repeat(256 << 10));
+    assert!(over_limit.len() > (256 << 10));
+
+    // Pinned git commit pack with oversized main.star and oversized sibling helper.star.
+    let pack = Scenario::new();
+    let commit = pack.commit(&[
+        (
+            "plugins/big-main/plugin.json",
+            &minimal_manifest("big-main", "run"),
+        ),
+        ("plugins/big-main/main.star", &over_limit),
+        (
+            "plugins/big-sib/plugin.json",
+            &minimal_manifest("big-sib", "run"),
+        ),
+        ("plugins/big-sib/main.star", "def run(i): return {}\n"),
+        ("plugins/big-sib/helper.star", &over_limit),
+    ]);
+
+    let scenario = Scenario::board();
+    scenario.write(
+        "repos/pack.json",
+        Item::File(&mount_of(&pack.path(), commit)),
+    );
+    // Working-tree pack with oversized main.star.
+    let wt_big = scenario.workdir().join("wt-pack/wt-big");
+    write_file(
+        &wt_big.join("plugin.json"),
+        &minimal_manifest("wt-big", "run"),
+    );
+    write_file(&wt_big.join("main.star"), &over_limit);
+
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{
+                "$type": "board/config/v1",
+                "plugins": ["big-main", "big-sib", "wt-big"],
+                "plugin_paths": ["/repos/pack/plugins", "/wt-pack"]
+            }"#,
+        ),
+    );
+
+    let board = Board::open(scenario.workdir(), None).unwrap();
+    for name in ["big-main", "big-sib", "wt-big"] {
+        let err = board
+            .call(&format!("{name}.run").parse().unwrap(), b"{}", &call_env())
+            .unwrap_err();
+        assert_eq!(
+            err.refusal().code.as_str(),
+            Code::PluginBadManifest.as_str(),
+            "{name}: {}",
+            err.refusal().message
+        );
+        assert!(
+            err.refusal().message.contains("262144 byte limit"),
+            "expected 256 KiB limit message for {name}, got: {}",
+            err.refusal().message
+        );
+    }
+}
+
+#[test]
+fn git_pack_rejects_symlink_in_non_utf8_dir_and_fails_closed_on_deep_tree() {
+    let pack = Scenario::new();
+    let non_utf8_manifest = minimal_manifest("nonutf8-sym", "run");
+    let deep_manifest = minimal_manifest("too-deep", "run");
+    let deep_path = format!("plugins/too-deep/{}/leaf.txt", vec!["d"; 34].join("/"));
+    let items: Vec<(&[u8], Item<'_>)> = vec![
+        (
+            b"plugins/nonutf8-sym/plugin.json",
+            Item::File(&non_utf8_manifest),
+        ),
+        (
+            b"plugins/nonutf8-sym/main.star",
+            Item::File("def run(i): return {}\n"),
+        ),
+        (
+            b"plugins/nonutf8-sym/\xff/escape",
+            Item::Symlink("/etc/passwd"),
+        ),
+        (b"plugins/too-deep/plugin.json", Item::File(&deep_manifest)),
+        (
+            b"plugins/too-deep/main.star",
+            Item::File("def run(i): return {}\n"),
+        ),
+        (deep_path.as_bytes(), Item::File("deep")),
+    ];
+    let commit = pack.commit_items(&items);
+
+    let scenario = Scenario::board();
+    scenario.write(
+        "repos/pack.json",
+        Item::File(&mount_of(&pack.path(), commit)),
+    );
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{
+                "$type": "board/config/v1",
+                "plugins": ["nonutf8-sym", "too-deep"],
+                "plugin_paths": ["/repos/pack/plugins"]
+            }"#,
+        ),
+    );
+
+    let board = Board::open(scenario.workdir(), None).unwrap();
+    for name in ["nonutf8-sym", "too-deep"] {
+        let err = board
+            .call(&format!("{name}.run").parse().unwrap(), b"{}", &call_env())
+            .unwrap_err();
+        assert_eq!(
+            err.refusal().code.as_str(),
+            Code::PluginBadManifest.as_str(),
+            "{name}: {}",
+            err.refusal().message
+        );
+    }
 }

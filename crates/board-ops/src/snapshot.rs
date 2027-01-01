@@ -844,7 +844,7 @@ impl Cache for Indexing<'_> {
         self.work.walked += 1;
         let mount = route.as_str();
         let mut kept = Kept::new(self.board.built_in_names().to_vec())
-            .with_pack_prefixes(self.board.pack_prefixes(Some(mount)));
+            .with_pack_prefixes(self.board.pack_prefixes(repository.path(), source));
         let types = self
             .board
             .types_listed(repository, source, Some(mount), entries);

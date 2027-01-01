@@ -326,3 +326,70 @@ fn mounted_plugin_pack_under_custom_folder_passes_board_check() {
     ));
     assert_eq!(checked["data"], json!([]));
 }
+
+#[test]
+fn mounted_plugin_pack_alias_respects_board_flag_from_mounted_checkout() {
+    let (_pack, scenario, _manifest, _note_schema) = setup_teamcheck_pack();
+    let enabled = run_cli(
+        scenario.workdir(),
+        BuiltIn::default(),
+        &["plugin", "enable", "teamcheck", "--json"],
+    );
+    assert_eq!(enabled.code, 0);
+
+    // Mount a sibling repo in BOTH `scenario` and `other_board` so `--board`
+    // is required to disambiguate when running from `sub`.
+    let sub = Scenario::new();
+    let sub_commit = sub.commit(&[("readme.md", "hi")]);
+    scenario.write(
+        "repos/sub.json",
+        Item::File(&mount_of(&sub.path(), sub_commit)),
+    );
+    let other_board = Scenario::board();
+    other_board.write(
+        "repos/sub.json",
+        Item::File(&mount_of(&sub.path(), sub_commit)),
+    );
+
+    let cfg_dir = tempfile::tempdir().unwrap();
+    let boards_file = cfg_dir.path().join("config.json");
+    std::fs::write(
+        &boards_file,
+        json!({"boards": [scenario.path(), other_board.path()]}).to_string(),
+    )
+    .unwrap();
+
+    let context = RunContext {
+        start: sub.workdir().to_path_buf(),
+        home: None,
+        cache: None,
+        plugins: None,
+        boards: Some(boards_file),
+        environment: Environment {
+            path: Some("/usr/bin:/bin".into()),
+            ..Environment::default()
+        },
+        terminal: true,
+        shows_person: false,
+        built_in: BuiltIn::default(),
+    };
+    let args = [
+        "board",
+        "--board",
+        &scenario.path(),
+        "teamcheck",
+        "greet",
+        "--who",
+        "eve",
+        "--json",
+    ];
+    let mut stdin: &[u8] = b"";
+    let output = run_traced(
+        args.into_iter().map(OsString::from),
+        &context,
+        &mut stdin,
+        &mut Traced::default(),
+    );
+    let out = json_out(&output);
+    assert_eq!(out["data"]["output"], json!({"message": "pinned-v1:eve"}));
+}

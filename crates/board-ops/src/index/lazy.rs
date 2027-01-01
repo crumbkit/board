@@ -116,8 +116,8 @@ impl Board {
     pub(crate) fn refresh_lazy(&self, writer: &Writer) -> Result<Refresh, RefreshError> {
         let _timed = self.timed("index.refresh");
         let mut work = Refreshed::default();
-        let mut kept =
-            Kept::new(self.built_in_names().to_vec()).with_pack_prefixes(self.pack_prefixes(None));
+        let mut kept = Kept::new(self.built_in_names().to_vec())
+            .with_pack_prefixes(self.pack_prefixes(self.repository().path(), &Source::WorkingTree));
         let (entries, listings) = self.walk(writer, &mut work, &mut kept)?;
         let warm = work.hashed == 0 && !writer.wrote()?;
         let (facts, facts_loaded) = if warm {

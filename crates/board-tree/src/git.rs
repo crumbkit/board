@@ -496,7 +496,7 @@ impl Repository {
             };
             let name = match std::str::from_utf8(entry.filename) {
                 Ok(name) => name.to_owned(),
-                Err(_) if kind == TreeEntryKind::Symlink => {
+                Err(_) if matches!(kind, TreeEntryKind::Symlink | TreeEntryKind::Directory(_)) => {
                     String::from_utf8_lossy(entry.filename).into_owned()
                 }
                 Err(_) => continue,

@@ -10,13 +10,22 @@
 //!   `board-tree`, never touching any working tree on disk, and refuses any
 //!   git symlink entry (`0o120000`) inside the plugin directory.
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read as _};
 use std::path::{Component, Path, PathBuf};
 
 use board_model::{MAX_RECORD_BYTES, ObjectId};
 use board_tree::{Repository, TreeEntryKind};
 
 use super::dynamic::{FolderError, FolderSource};
+
+/// Maximum bytes read for a Starlark source file (`main.star` or sibling
+/// `*.star`), matching `board_plugin_runtime::Limits::default().source_bytes`.
+const MAX_STARLARK_BYTES: usize = 256 << 10;
+
+/// Fail-closed recursion limits for recursive symlink scans inside plugin
+/// folders.
+const MAX_SCAN_DEPTH: usize = 32;
+const MAX_SCAN_ENTRIES: usize = 2048;
 
 /// File-reading interface shared by filesystem ([`Confined`]) and pinned
 /// git-tree ([`GitFolder`]) plugin loaders.
@@ -174,34 +183,66 @@ impl Confined {
         Ok(self.check_file(rel)?.is_some())
     }
 
-    /// Reads raw bytes from the confined file at `rel`, or `Ok(None)` when absent.
-    pub(super) fn read_bytes(&self, rel: &Path) -> Result<Option<Vec<u8>>, FolderError> {
+    /// Reads up to `max_bytes` from the confined file at `rel`, checking
+    /// file metadata size before reading and capping the stream at
+    /// `max_bytes + 1` bytes. Returns `Ok(None)` when absent.
+    fn read_limited(&self, rel: &Path, max_bytes: usize) -> Result<Option<Vec<u8>>, FolderError> {
         let Some(path) = self.check_file(rel)? else {
             return Ok(None);
         };
-        std::fs::read(&path)
-            .map(Some)
+        let file = std::fs::File::open(&path).map_err(|error| FolderError::Read {
+            path: path.display().to_string(),
+            why: error.to_string(),
+        })?;
+        let meta = file.metadata().map_err(|error| FolderError::Read {
+            path: path.display().to_string(),
+            why: error.to_string(),
+        })?;
+        if meta.len() > max_bytes as u64 {
+            return Err(FolderError::Read {
+                path: path.display().to_string(),
+                why: format!("exceeds {max_bytes} byte limit"),
+            });
+        }
+        let mut bytes = Vec::new();
+        file.take(max_bytes as u64 + 1)
+            .read_to_end(&mut bytes)
             .map_err(|error| FolderError::Read {
                 path: path.display().to_string(),
                 why: error.to_string(),
-            })
+            })?;
+        if bytes.len() > max_bytes {
+            return Err(FolderError::Read {
+                path: path.display().to_string(),
+                why: format!("exceeds {max_bytes} byte limit"),
+            });
+        }
+        Ok(Some(bytes))
     }
 
-    /// Reads UTF-8 text from the confined file at `rel`, or `Ok(None)` when absent.
+    /// Reads raw bytes (up to [`MAX_RECORD_BYTES`]) from the confined file at
+    /// `rel`, or `Ok(None)` when absent.
+    pub(super) fn read_bytes(&self, rel: &Path) -> Result<Option<Vec<u8>>, FolderError> {
+        self.read_limited(rel, MAX_RECORD_BYTES)
+    }
+
+    /// Reads UTF-8 Starlark source (up to [`MAX_STARLARK_BYTES`]) from the
+    /// confined file at `rel`, or `Ok(None)` when absent.
     pub(super) fn read_string(&self, rel: &Path) -> Result<Option<String>, FolderError> {
-        let Some(path) = self.check_file(rel)? else {
+        let Some(bytes) = self.read_limited(rel, MAX_STARLARK_BYTES)? else {
             return Ok(None);
         };
-        std::fs::read_to_string(&path)
+        String::from_utf8(bytes)
             .map(Some)
             .map_err(|error| FolderError::Read {
-                path: path.display().to_string(),
+                path: self.root.join(rel).display().to_string(),
                 why: error.to_string(),
             })
     }
 
     /// Reads all sibling `*.star` modules (excluding `main.star`) in sorted name
-    /// order, enforcing symlink confinement on every entry.
+    /// order, enforcing symlink confinement and [`MAX_STARLARK_BYTES`] on every
+    /// entry.
     pub(super) fn sibling_stars(&self) -> Result<Vec<(String, String)>, FolderError> {
         let mut names: Vec<String> = std::fs::read_dir(&self.root)
             .into_iter()
@@ -222,6 +263,58 @@ impl Confined {
         }
         Ok(modules)
     }
+
+    /// Recursively scans a working-tree [`FolderSource::MountedPack`] plugin
+    /// folder and fails closed on any symlink or when depth/entry limits are
+    /// exceeded, matching [`GitFolder::reject_symlinks`].
+    fn reject_symlinks(&self) -> Result<(), FolderError> {
+        if self.source != FolderSource::MountedPack {
+            return Ok(());
+        }
+        let mut stack = vec![(self.root.clone(), 0usize)];
+        let mut seen = 0usize;
+        while let Some((dir, depth)) = stack.pop() {
+            let entries = std::fs::read_dir(&dir).map_err(|error| FolderError::Read {
+                path: dir.display().to_string(),
+                why: error.to_string(),
+            })?;
+            for entry in entries {
+                let entry = entry.map_err(|error| FolderError::Read {
+                    path: dir.display().to_string(),
+                    why: error.to_string(),
+                })?;
+                seen += 1;
+                if seen > MAX_SCAN_ENTRIES {
+                    return Err(FolderError::Read {
+                        path: dir.display().to_string(),
+                        why: format!("plugin folder exceeds {MAX_SCAN_ENTRIES} entries"),
+                    });
+                }
+                let path = entry.path();
+                let ft = entry.file_type().map_err(|error| FolderError::Read {
+                    path: path.display().to_string(),
+                    why: error.to_string(),
+                })?;
+                if ft.is_symlink() {
+                    return Err(FolderError::Symlink {
+                        path: path.display().to_string(),
+                    });
+                }
+                if ft.is_dir() {
+                    if depth >= MAX_SCAN_DEPTH {
+                        return Err(FolderError::Read {
+                            path: path.display().to_string(),
+                            why: format!(
+                                "plugin folder exceeds {MAX_SCAN_DEPTH} levels of subdirectories"
+                            ),
+                        });
+                    }
+                    stack.push((path, depth + 1));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl FolderReader for Confined {
@@ -239,6 +332,10 @@ impl FolderReader for Confined {
 
     fn sibling_stars(&self) -> Result<Vec<(String, String)>, FolderError> {
         Self::sibling_stars(self)
+    }
+
+    fn reject_symlinks(&self) -> Result<(), FolderError> {
+        Self::reject_symlinks(self)
     }
 }
 
@@ -308,12 +405,17 @@ impl<'r> GitFolder<'r> {
         Ok(None)
     }
 
-    fn read_blob(&self, blob: ObjectId, rel: &str) -> Result<Vec<u8>, FolderError> {
-        match self.repo.read_git_blob(blob, MAX_RECORD_BYTES) {
+    fn read_blob(
+        &self,
+        blob: ObjectId,
+        rel: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, FolderError> {
+        match self.repo.read_git_blob(blob, max_bytes) {
             Ok(Some(bytes)) => Ok(bytes),
             Ok(None) => Err(FolderError::Read {
                 path: self.display(rel),
-                why: format!("exceeds {MAX_RECORD_BYTES} byte limit"),
+                why: format!("exceeds {max_bytes} byte limit"),
             }),
             Err(error) => Err(FolderError::Read {
                 path: self.display(rel),
@@ -332,17 +434,20 @@ impl FolderReader for GitFolder<'_> {
         let Some(blob) = self.lookup(rel)? else {
             return Ok(None);
         };
-        self.read_blob(blob, &rel.to_string_lossy()).map(Some)
+        self.read_blob(blob, &rel.to_string_lossy(), MAX_RECORD_BYTES)
+            .map(Some)
     }
 
     fn read_string(&self, rel: &Path) -> Result<Option<String>, FolderError> {
-        let Some(bytes) = self.read_bytes(rel)? else {
+        let Some(blob) = self.lookup(rel)? else {
             return Ok(None);
         };
+        let rel_str = rel.to_string_lossy();
+        let bytes = self.read_blob(blob, &rel_str, MAX_STARLARK_BYTES)?;
         String::from_utf8(bytes)
             .map(Some)
             .map_err(|error| FolderError::Read {
-                path: self.display(&rel.to_string_lossy()),
+                path: self.display(&rel_str),
                 why: error.to_string(),
             })
     }
@@ -374,7 +479,7 @@ impl FolderReader for GitFolder<'_> {
                     });
                 }
                 TreeEntryKind::File(blob) => {
-                    let bytes = self.read_blob(blob, &entry.name)?;
+                    let bytes = self.read_blob(blob, &entry.name, MAX_STARLARK_BYTES)?;
                     let text = String::from_utf8(bytes).map_err(|error| FolderError::Read {
                         path: self.display(&entry.name),
                         why: error.to_string(),
@@ -388,8 +493,6 @@ impl FolderReader for GitFolder<'_> {
     }
 
     fn reject_symlinks(&self) -> Result<(), FolderError> {
-        const MAX_DEPTH: usize = 32;
-        const MAX_ENTRIES: usize = 2048;
         let mut stack = vec![(self.tree, String::new(), 0usize)];
         let mut seen = 0usize;
         while let Some((tree, prefix, depth)) = stack.pop() {
@@ -402,6 +505,12 @@ impl FolderReader for GitFolder<'_> {
                 })?;
             for entry in entries {
                 seen += 1;
+                if seen > MAX_SCAN_ENTRIES {
+                    return Err(FolderError::Read {
+                        path: self.display(&prefix),
+                        why: format!("plugin folder exceeds {MAX_SCAN_ENTRIES} entries"),
+                    });
+                }
                 let rel = if prefix.is_empty() {
                     entry.name
                 } else {
@@ -413,7 +522,15 @@ impl FolderReader for GitFolder<'_> {
                             path: self.display(&rel),
                         });
                     }
-                    TreeEntryKind::Directory(child) if depth < MAX_DEPTH && seen < MAX_ENTRIES => {
+                    TreeEntryKind::Directory(child) => {
+                        if depth >= MAX_SCAN_DEPTH {
+                            return Err(FolderError::Read {
+                                path: self.display(&rel),
+                                why: format!(
+                                    "plugin folder exceeds {MAX_SCAN_DEPTH} levels of subdirectories"
+                                ),
+                            });
+                        }
                         stack.push((child, rel, depth + 1));
                     }
                     _ => {}

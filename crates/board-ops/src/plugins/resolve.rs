@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use board_model::{CapabilityName, LogicalPath, Object, ObjectId, PluginName, RecordType, Source};
+use board_model::{CapabilityName, LogicalPath, ObjectId, PluginName, RecordType, Source};
 use board_plugin::{Environment, Installed, Manifest};
 use board_plugin_runtime::CodeError;
 use board_tree::{Repository, TreeEntryKind};
@@ -62,7 +62,7 @@ pub(crate) struct RefusedFolder {
     pub(crate) error: String,
 }
 
-/// One plugin resolved across the three layers.
+/// One plugin resolved across the four layers.
 #[derive(Clone)]
 pub(crate) enum ResolvedPlugin {
     BuiltIn(&'static dyn Plugin),
@@ -444,12 +444,9 @@ impl Board {
     /// paths with strict symlink confinement.
     fn scan_mounted_packs(&self, found: &mut BTreeMap<PluginName, ResolvedPlugin>) {
         for pack_path in &self.config().plugin_paths {
-            let Ok(location) = self.repositories().resolve(&Source::WorkingTree, pack_path) else {
+            let Some(location) = self.resolve_pack_path(pack_path) else {
                 continue;
             };
-            if location.object != Object::Directory {
-                continue;
-            }
             match location.board.source {
                 Source::Commit(commit) => {
                     let Ok(repo) = self.repositories().repository(&location.board) else {

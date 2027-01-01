@@ -8,7 +8,7 @@
 //! clap refuses the first word as no command of its own, and before the
 //! parse only when the words ask for help, so that `board -h` lists them.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
 use board_model::{Code, Fields, Next, PluginName, Refusal, RefusalCode};
 use board_ops::MountsAt;
@@ -220,6 +220,11 @@ fn read(
         .flatten())
     .map_or_default(|values| values.cloned().collect());
     let personal = matches.get_flag("personal");
+    let through = matches
+        .try_get_one::<OsString>("through")
+        .ok()
+        .flatten()
+        .cloned();
     let first = matches.subcommand();
     if first.is_some_and(|(word, _)| word != HELP && commands.iter().any(|c| c == word)) {
         return (None, Some(Vec::new()), None);
@@ -229,7 +234,7 @@ fn read(
         let alias = alias.to_owned();
         Some(External { at, alias, rest })
     });
-    let (enabled_list, known) = enabled(context, &directories, personal, mode);
+    let (enabled_list, known) = enabled(context, &directories, personal, through.as_deref(), mode);
     (external, enabled_list, known)
 }
 
@@ -328,6 +333,7 @@ fn enabled(
     context: &Context,
     directories: &[OsString],
     personal: bool,
+    through: Option<&OsStr>,
     mode: ReadMode,
 ) -> (Option<Vec<Manifest>>, Option<Vec<PluginName>>) {
     let base = if personal {
@@ -338,7 +344,8 @@ fn enabled(
     let Some(start) = base.and_then(|base| entered(&base, directories).ok()) else {
         return (Some(Vec::new()), None);
     };
-    match context.open(&start, MountsAt::Pins) {
+    let through = through.map(|root| context.start.join(root));
+    match context.open_through(&start, MountsAt::Pins, through.as_deref()) {
         Ok((mut board, _)) => {
             board.build_in(context.built_in.0);
             board.with_user_plugins(crate::graft::user_plugins(context));

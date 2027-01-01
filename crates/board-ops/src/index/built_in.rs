@@ -29,12 +29,12 @@ pub(super) fn admit(
     reader: &mut Reader<'_>,
     source: &Source,
 ) {
-    let has_main = |name: &str| {
-        let main_path = format!("plugins/{name}/main.star");
+    let is_real_file = |target: &str| {
         entries
             .iter()
-            .any(|entry| entry.path == main_path && entry.link.is_none() && entry.blob.is_some())
+            .any(|entry| entry.path == target && entry.link.is_none() && entry.blob.is_some())
     };
+    let has_main = |name: &str| is_real_file(&format!("plugins/{name}/main.star"));
     for (path, indexed) in facts.iter_mut() {
         let fact = &mut indexed.fact;
         let manifest = (fact.record_type.as_ref()).is_some_and(|t| t.as_str() == MANIFEST_TYPE);
@@ -47,7 +47,8 @@ pub(super) fn admit(
                 kept.pack_prefixes
                     .iter()
                     .find_map(|prefix| plugin_name_under(path, prefix))
-            });
+            })
+            .filter(|_| is_real_file(path));
         if kept.built_in.is_empty() && local.is_none() {
             continue;
         }

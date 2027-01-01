@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use board_model::{Code, LogicalPath, Object, ObjectId, PluginName, Source, Types};
+use board_model::{Code, Location, LogicalPath, Object, ObjectId, PluginName, Source, Types};
 use board_tree::{Checkout, Repositories, Repository, ResolveError, latest};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -595,48 +595,75 @@ impl Board {
             for path in &self.config.plugin_paths {
                 decider.push('\0');
                 decider.push_str(path.as_str());
+                match self.resolve_pack_path(path) {
+                    Some(location) => {
+                        decider.push_str("=resolved\0");
+                        decider.push_str(&location.board.repository.to_string_lossy());
+                        decider.push('\0');
+                        match location.board.source {
+                            Source::WorkingTree => decider.push_str("wt"),
+                            Source::Commit(commit) => {
+                                decider.push_str("commit:");
+                                decider.push_str(&commit.to_string());
+                            }
+                        }
+                        decider.push('\0');
+                        decider.push_str(&location.path);
+                    }
+                    None => decider.push_str("=absent"),
+                }
             }
         }
         decider
     }
 
-    /// Relative directory prefixes (empty or ending with `/`) within the root
-    /// board (`mount == None`) or a mounted repository (`mount == Some(route)`)
-    /// configured via `plugin_paths`, so `board check` admits valid plugin pack
-    /// manifests there.
-    pub(crate) fn pack_prefixes(&self, mount: Option<&str>) -> Vec<String> {
+    /// Resolves a configured `plugin_paths` entry from the root working tree,
+    /// returning `None` unless it lands on a directory outside `.board`, never
+    /// on the root board's own `/` directory, and never on the root board's
+    /// `/plugins` directory (which is already Layer 1 board-local).
+    pub(crate) fn resolve_pack_path(&self, pack_path: &LogicalPath) -> Option<Location> {
+        let location = self
+            .repositories
+            .resolve(&Source::WorkingTree, pack_path)
+            .ok()?;
+        if location.object != Object::Directory {
+            return None;
+        }
+        if location
+            .path
+            .split('/')
+            .any(|segment| segment.eq_ignore_ascii_case(".board"))
+        {
+            return None;
+        }
+        let trimmed = location.path.trim_end_matches('/');
+        if location.board.source == Source::WorkingTree
+            && (trimmed.is_empty() || trimmed.eq_ignore_ascii_case("plugins"))
+        {
+            return None;
+        }
+        Some(location)
+    }
+
+    /// Relative directory prefixes (empty or ending with `/`) within
+    /// `(repository, source)` configured via `plugin_paths`, so `board check`
+    /// admits valid plugin pack manifests there.
+    pub(crate) fn pack_prefixes(&self, repository: &Path, source: &Source) -> Vec<String> {
         let mut prefixes = Vec::new();
         for pack in &self.config.plugin_paths {
-            let prefix = match mount {
-                None => self
-                    .repositories
-                    .resolve(&Source::WorkingTree, pack)
-                    .ok()
-                    .filter(|location| {
-                        location.board.source == Source::WorkingTree
-                            && location.object == Object::Directory
-                    })
-                    .map(|location| {
-                        if location.path.is_empty() {
-                            String::new()
-                        } else {
-                            format!("{}/", location.path)
-                        }
-                    }),
-                Some(route) => {
-                    if pack.as_str() == route {
-                        Some(String::new())
-                    } else {
-                        pack.as_str()
-                            .strip_prefix(route)
-                            .and_then(|rest| rest.strip_prefix('/'))
-                            .map(|rest| format!("{rest}/"))
-                    }
-                }
+            let Some(location) = self.resolve_pack_path(pack) else {
+                continue;
             };
-            if let Some(prefix) = prefix
-                && !prefixes.contains(&prefix)
-            {
+            if location.board.source != *source || location.board.repository != repository {
+                continue;
+            }
+            let trimmed = location.path.trim_end_matches('/');
+            let prefix = if trimmed.is_empty() {
+                String::new()
+            } else {
+                format!("{trimmed}/")
+            };
+            if !prefixes.contains(&prefix) {
                 prefixes.push(prefix);
             }
         }
