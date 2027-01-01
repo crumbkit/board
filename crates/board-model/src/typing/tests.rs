@@ -183,3 +183,55 @@ fn an_item_with_an_unknown_field_is_refused() {
         serde_json::from_value::<Types>(json!([{"paths": ["*"], "type": "lr/a/v1", "x": 1}]));
     assert!(refused.unwrap_err().to_string().contains('x'));
 }
+
+#[test]
+fn under_items_do_not_match_root_and_overlay_mounted_types_in_layer_order() {
+    let root = types(json!([
+        {"under": "/repos/*", "paths": ["docs/adr/*.md"], "type": "lr/adr/v1"},
+        {"under": "/repos/foo", "paths": ["AGENTS.md"], "type": "lr/rule/v1"},
+        {"paths": ["notes/*.md"], "type": "lr/note/v1"},
+    ]));
+    assert!(root.has_mounted());
+    assert!(!adr().has_mounted());
+    assert_ne!(root.mounted_signature(), "");
+    assert_eq!(adr().mounted_signature(), "");
+    // Root `of` ignores `under` items.
+    assert_eq!(root.of("docs/adr/001.md"), None);
+    assert_eq!(root.of("AGENTS.md"), None);
+    assert_eq!(
+        root.of("notes/a.md").map(RecordType::as_str),
+        Some("lr/note/v1")
+    );
+
+    // Overlay matches only matching mounts.
+    let foo = root.overlay_for_mount("/repos/foo");
+    assert_eq!(
+        foo.of("docs/adr/001.md").map(RecordType::as_str),
+        Some("lr/adr/v1")
+    );
+    assert_eq!(
+        foo.of("AGENTS.md").map(RecordType::as_str),
+        Some("lr/rule/v1")
+    );
+    let bar = root.overlay_for_mount("/repos/bar");
+    assert_eq!(
+        bar.of("docs/adr/001.md").map(RecordType::as_str),
+        Some("lr/adr/v1")
+    );
+    assert_eq!(bar.of("AGENTS.md"), None);
+
+    // Layer 1 (root `under`) overrides Layer 2 (mounted repo's own `types`).
+    let own = types(json!([
+        {"paths": ["docs/adr/*.md"], "type": "team/doc/v1"},
+        {"paths": ["rfc/*.md"], "type": "team/rfc/v1"},
+    ]));
+    let merged = root.merged_for_mount("/repos/foo", &own);
+    assert_eq!(
+        merged.of("docs/adr/001.md").map(RecordType::as_str),
+        Some("lr/adr/v1")
+    );
+    assert_eq!(
+        merged.of("rfc/01.md").map(RecordType::as_str),
+        Some("team/rfc/v1")
+    );
+}

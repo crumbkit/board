@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use board_model::{Code, Digest, FieldHasher, ObjectId, Source};
+use board_model::{Code, Digest, FieldHasher, LogicalPath, ObjectId, Source};
 
 use super::{Cache, Crossing, Held, Reached, held, read_mounts, walk};
 use crate::git::Repository;
@@ -102,7 +102,7 @@ impl Repositories {
         &self,
         cache: &mut C,
         (build, keeping): (&str, bool),
-        (commit, root, repository): (ObjectId, ObjectId, &Path),
+        (commit, root, repository, route): (ObjectId, ObjectId, &Path, &LogicalPath),
     ) -> Result<Listing<C::Facts>, C::Error> {
         let scan = scan(build, root);
         let mut objects = None;
@@ -126,7 +126,7 @@ impl Repositories {
             }
         }
         let opened = self.open_at(repository)?;
-        let (entries, facts, absent) = walk(&opened, commit, root, cache)?;
+        let (entries, facts, absent) = walk(&opened, commit, root, route, cache)?;
         let mut held = held(&entries, &|path| C::is_pointer(&facts, path));
         let (unread, _) = read_mounts(&opened, &Source::Commit(commit), &mut held);
         let objects = objects.filter(|_| absent);

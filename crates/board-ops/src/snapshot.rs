@@ -709,12 +709,16 @@ impl Cache for Indexing<'_> {
         &mut self,
         repository: &Repository,
         source: &Source,
+        route: &LogicalPath,
         entries: &[Entry],
     ) -> Result<Facts, RefreshError> {
         // Each walk asks for its facts once.
         self.work.walked += 1;
         let mut kept = Kept::new(self.board.built_in_names().to_vec());
-        let types = self.board.types_listed(repository, source, entries);
+        let mount = route.as_str();
+        let types = self
+            .board
+            .types_listed(repository, source, Some(mount), entries);
         let mut facts = facts(
             self.writer,
             (repository, source, &types),
@@ -722,7 +726,17 @@ impl Cache for Indexing<'_> {
             self.work,
             &mut kept,
         )?;
-        validated(self.writer, repository, source, &mut facts, kept, self.work)?;
+        let overlay = self.board.config().types.overlay_for_mount(mount);
+        let fallback = (!overlay.is_empty()).then_some((self.board.repository(), &overlay));
+        validated(
+            self.writer,
+            repository,
+            source,
+            &mut facts,
+            kept,
+            fallback,
+            self.work,
+        )?;
         Ok(facts)
     }
 

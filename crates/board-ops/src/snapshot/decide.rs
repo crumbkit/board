@@ -139,10 +139,11 @@ impl Decisions {
         let fact = decide.facts.get(&entry.path);
         let role = Role::of(&entry.path);
         let typed = fact.and_then(|indexed| indexed.reading.typed.clone());
-        let plain = decide.plain();
+        let plain = decide.plain() && typed.is_none();
         let kind = match (role, fact) {
             (None, _) | (Some(Role::Markdown), None) => Kind::File,
-            // A typed file of a repository that is no board is no record.
+            // A typed file of a repository that is no board is no record
+            // unless the root board's `under` overlay typed it.
             (Some(role), Some(fact)) if plain && fact.fact.kind == Kind::Record => match role {
                 Role::Markdown => Kind::File,
                 _ => Kind::Json,
@@ -152,7 +153,7 @@ impl Decisions {
         };
         let wanted = fact.filter(|_| !plain).and_then(schema_type);
         let schema =
-            wanted.map(|record_type| (record_type, decide.found(&record_type.schema_path())));
+            wanted.map(|record_type| (record_type, decide.schema_for(&entry.path, record_type)));
         let judged = match entry.status {
             Status::Degraded(code) => Ok(Some((code, symlink(entry, code)))),
             // Only a path too long under its mount point fails here.
@@ -294,7 +295,7 @@ impl Decide<'_> {
             };
             return Ok(Ok(Some((Code::RepoUnreadable, Some(detail)))));
         };
-        if self.plain() && fact.fact.kind != Kind::Pointer {
+        if self.plain() && fact.reading.typed.is_none() && fact.fact.kind != Kind::Pointer {
             // Follows the links for `refs`, which reports each one.
             self.links(entry, &fact.fact.links, reached);
             return Ok(Ok(None));
@@ -531,6 +532,42 @@ impl Decide<'_> {
         Ok(Ok(tally.first().map(|(code, detail)| (code, Some(detail)))))
     }
 
+    /// The schema blob for `record_type` at `entry_path`: from this source,
+    /// falling back to the root board's schema when a mounted source lacks it
+    /// and the root board's `under` overlay gave the entry that type.
+    fn schema_for(
+        &self,
+        entry_path: &str,
+        record_type: &RecordType,
+    ) -> Result<ObjectId, SchemaFound> {
+        let path = record_type.schema_path();
+        match self.found(&path) {
+            Err(SchemaFound::Missing) => {
+                let Some(mounted) = self.mounted else {
+                    return Err(SchemaFound::Missing);
+                };
+                let overlay = self
+                    .board
+                    .config()
+                    .types
+                    .overlay_for_mount(mounted.route.as_str());
+                if overlay.of(entry_path) != Some(record_type) {
+                    return Err(SchemaFound::Missing);
+                }
+                let Ok(blob) = self.board.repository().working_blob(&path) else {
+                    return Err(SchemaFound::Missing);
+                };
+                let reading = board_model::Reading::untyped(Role::Schema);
+                match self.writer.blob(blob, &reading) {
+                    Ok(Some(fact)) if fact.code.is_none() => Ok(blob),
+                    Ok(Some(_)) => Err(SchemaFound::Unusable),
+                    _ => Err(SchemaFound::Unreadable),
+                }
+            }
+            other => other,
+        }
+    }
+
     /// The blob of the usable schema at `path`, or what is there instead:
     /// a file the walk listed with no fact, or a degraded directory above
     /// it, could not be read.
@@ -648,7 +685,14 @@ impl Decide<'_> {
         let Object::Blob(blob) = location.object else {
             return Ok(None);
         };
-        let types = self.board.types_of(&location.board);
+        let mount = match (self.mounted, location.mounts().pop()) {
+            (Some(mounted), Some(inner)) => mounted.display(&inner),
+            (Some(mounted), None) => Some(mounted.route.clone()),
+            (None, inner) => inner,
+        };
+        let types = self
+            .board
+            .types_at(&location.board, mount.as_ref().map(LogicalPath::as_str));
         let Some(reading) = types.reading(&location.path) else {
             return Ok(None);
         };

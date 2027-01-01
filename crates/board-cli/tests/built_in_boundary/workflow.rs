@@ -1339,7 +1339,7 @@ const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
     (
         "rules",
         "rules/rule/v2",
-        "582e0b020f8660fdbbbf7ac33f3b9a62da1433950343e6383d7c5519ffc47239",
+        "2e77b7bf0aaeddccbca86f6389e8cca633f8067c57822ec18f3a0db2476b345f",
     ),
     (
         "rules",
@@ -1552,4 +1552,281 @@ fn a_brief_leaves_a_link_value_that_starts_with_a_dash_as_its_placeholder() {
             );
         }
     }
+}
+
+#[test]
+fn skill_only_workflow_starts_without_workflow_flag_and_renders_skill_in_brief() {
+    let board = Fixture::enabling(&["tasks", "workflow"]);
+    board
+        .write(
+            "skills/work/SKILL.md",
+            "# Work Skill\n\nImplement {task} in {change} at step {step}.\n",
+        )
+        .write(
+            "workflows/default.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Default Work", "skill": "/skills/work/SKILL.md", "default": true}"#,
+        )
+        .write("tasks/ship-it.md", &task("Ship it", ""));
+
+    assert_eq!(
+        board.checked("/workflows/"),
+        BTreeMap::from([("/workflows/default".to_owned(), None)])
+    );
+
+    let resolved = board.call("workflow.resolve", &["--for", "/tasks/ship-it.md"]);
+    assert_eq!(resolved["workflow"], "/workflows/default");
+    assert_eq!(resolved["source_layer"], "default");
+    assert_eq!(resolved["overridden"], Value::Null);
+    assert_eq!(
+        resolved["steps"],
+        json!([{
+            "name": "run",
+            "actor": "agent",
+            "skill": "/skills/work/SKILL.md",
+            "has_brief": false,
+        }])
+    );
+
+    let started = board.call("workflow.start", &["--task", "/tasks/ship-it.md"]);
+    assert_eq!(
+        started,
+        json!({"change": "/changes/ship-it", "step": "run", "actor": "agent"})
+    );
+    let brief = board.call("workflow.brief", &["--change", "/changes/ship-it"]);
+    let text = brief["brief"].as_str().unwrap();
+    assert!(text.contains("Skill: /skills/work/SKILL.md"), "{text}");
+    assert!(
+        text.contains("Implement /tasks/ship-it.md in /changes/ship-it at step run."),
+        "{text}"
+    );
+
+    // Missing skill file refuses cleanly with workflow::brief::no_skill.
+    board
+        .write(
+            "workflows/broken.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Broken", "skill": "/skills/missing/SKILL.md"}"#,
+        )
+        .write("tasks/other.md", &task("Other", ""));
+    board.call(
+        "workflow.start",
+        &[
+            "--task",
+            "/tasks/other.md",
+            "--workflow",
+            "/workflows/broken",
+        ],
+    );
+    let refused = board.refusal("workflow.brief", &["--change", "/changes/other"]);
+    assert_eq!(refused["code"], "workflow::brief::no_skill", "{refused}");
+}
+
+#[test]
+fn workflow_resolve_and_start_follow_three_layer_overlay_precedence() {
+    let board = Fixture::enabling(&["tasks", "workflow"]);
+    // Refuse when nothing matches.
+    board.write("tasks/alone.md", &task("Alone", ""));
+    let none = board.refusal("workflow.resolve", &["--for", "/tasks/alone.md"]);
+    assert_eq!(none["code"], "workflow::resolve::none", "{none}");
+
+    let (repo, commit) = super::repository(
+        &["workflow"],
+        &[
+            (
+                "skills/repo/SKILL.md",
+                "# Repo Skill\nRun repo build for {task}.\n".to_owned(),
+            ),
+            (
+                "workflows/repo-wf.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Repo Default", "skill": "/skills/repo/SKILL.md", "default": true}"#
+                    .to_owned(),
+            ),
+        ],
+    );
+    mount(&board, "repos/foo.json", &repo, commit);
+    board
+        .write(
+            "tasks/foo-task.md",
+            &task("Fix foo", "context: \"/repos/foo\"\n"),
+        )
+        .write("skills/personal/SKILL.md", "# Personal Skill\n")
+        .write("skills/overlay/SKILL.md", "# Overlay Skill\n");
+
+    // Layer 3: mounted repo default workflow matches mount and task referencing it.
+    let layer3 = board.call("workflow.resolve", &["--for", "/repos/foo"]);
+    assert_eq!(layer3["workflow"], "/repos/foo/workflows/repo-wf");
+    assert_eq!(layer3["source_layer"], "repo");
+    assert_eq!(layer3["overridden"], Value::Null);
+    let task_layer3 = board.call("workflow.resolve", &["--for", "/tasks/foo-task.md"]);
+    assert_eq!(task_layer3["workflow"], "/repos/foo/workflows/repo-wf");
+    assert_eq!(task_layer3["source_layer"], "repo");
+
+    // Layer 2: personal workflow with applies_to beats repo workflow.
+    board.write(
+        "workflows/personal-foo.json",
+        r#"{"$type": "workflow/workflow/v1", "title": "Personal Foo", "applies_to": ["/repos/foo"], "skill": "/skills/personal/SKILL.md"}"#,
+    );
+    let layer2 = board.call("workflow.resolve", &["--for", "/repos/foo"]);
+    assert_eq!(layer2["workflow"], "/workflows/personal-foo");
+    assert_eq!(layer2["source_layer"], "personal");
+    assert_eq!(layer2["overridden"], Value::Null);
+
+    // Layer 1: personal-overlay with `overrides` (inheriting scope!) beats personal & repo.
+    board.write(
+        "workflows/overlay-foo.json",
+        r#"{"$type": "workflow/workflow/v1", "title": "Overlay Foo", "overrides": "/repos/foo/workflows/repo-wf", "skill": "/skills/overlay/SKILL.md"}"#,
+    );
+    let layer1 = board.call("workflow.resolve", &["--for", "/repos/foo"]);
+    assert_eq!(layer1["workflow"], "/workflows/overlay-foo");
+    assert_eq!(layer1["source_layer"], "personal-overlay");
+    assert_eq!(layer1["overridden"], "/repos/foo/workflows/repo-wf");
+
+    // `workflow start --task` without `--workflow` auto-resolves to the personal overlay.
+    let started = board.call("workflow.start", &["--task", "/tasks/foo-task.md"]);
+    assert_eq!(started["change"], "/changes/fix-foo");
+    assert_eq!(
+        change(&board, "fix-foo")["workflow"],
+        "/workflows/overlay-foo"
+    );
+    let brief = board.call("workflow.brief", &["--change", "/changes/fix-foo"]);
+    assert!(
+        brief["brief"]
+            .as_str()
+            .unwrap()
+            .contains("Skill: /skills/overlay/SKILL.md"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn workflow_specifying_both_top_level_skill_and_steps_is_rejected() {
+    let board = Fixture::enabling(&["workflow"]);
+    board
+        .write("skills/work/SKILL.md", "# Work Skill\n")
+        .write(
+            "workflows/both.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Both", "skill": "/skills/work/SKILL.md", "steps": [{"name": "build", "actor": "agent", "brief": "Do it."}]}"#,
+        )
+        .write(
+            "workflows/step-both.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Step Both", "steps": [{"name": "build", "actor": "agent", "skill": "/skills/work/SKILL.md", "brief": "Extra brief."}]}"#,
+        );
+
+    let checked = board.checked("/workflows/");
+    assert_eq!(
+        checked.get("/workflows/both").and_then(Option::as_deref),
+        Some("board::record::invalid"),
+        "{checked:?}"
+    );
+    assert_eq!(
+        checked.get("/workflows/step-both"),
+        Some(&None),
+        "{checked:?}"
+    );
+}
+
+#[test]
+fn workflow_resolve_handles_non_record_mount_paths_strict_tiers_and_scoped_overlays() {
+    let board = Fixture::enabling(&["tasks", "workflow"]);
+    let (bar_repo, bar_commit) = super::repository(
+        &["tasks", "workflow"],
+        &[
+            ("skills/bar/SKILL.md", "# Bar Skill\n".to_owned()),
+            (
+                "workflows/bar-wf.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Bar Default", "skill": "/skills/bar/SKILL.md", "default": true}"#
+                    .to_owned(),
+            ),
+            ("tasks/dep.md", task("Bar Dep", "")),
+        ],
+    );
+    let (foo_repo, foo_commit) = super::repository(
+        &["tasks", "workflow"],
+        &[
+            ("bar/readme.md", "# Bar area\n".to_owned()),
+            ("docs/guide.md", "# Guide\n".to_owned()),
+            ("skills/foo/SKILL.md", "# Foo Skill\n".to_owned()),
+            ("skills/docs/SKILL.md", "# Foo Docs Skill\n".to_owned()),
+            (
+                "workflows/a-bar-wf.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Foo Bar Area", "applies_to": ["/bar"], "skill": "/skills/foo/SKILL.md"}"#
+                    .to_owned(),
+            ),
+            (
+                "workflows/default-wf.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Foo Default", "skill": "/skills/foo/SKILL.md", "default": true}"#
+                    .to_owned(),
+            ),
+            (
+                "workflows/docs-wf.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Foo Docs", "applies_to": ["/docs"], "skill": "/skills/docs/SKILL.md"}"#
+                    .to_owned(),
+            ),
+            ("tasks/work.md", task("Foo Work", "refs: [\"/bar\"]\n")),
+        ],
+    );
+    mount(&board, "repos/bar.json", &bar_repo, bar_commit);
+    mount(&board, "repos/foo.json", &foo_repo, foo_commit);
+    board
+        .write("skills/personal/SKILL.md", "# Personal\n")
+        .write("skills/overlay-default/SKILL.md", "# Overlay Default\n")
+        .write("skills/overlay-docs/SKILL.md", "# Overlay Docs\n")
+        .write(
+            "tasks/ctx-task.md",
+            &task(
+                "Context Task",
+                "context: [\"/repos/foo\"]\nafter: [\"/repos/bar/tasks/dep.md\"]\nrefs: [\"/repos/bar\"]\n",
+            ),
+        )
+        .write(
+            "tasks/after-only.md",
+            &task("After Only", "after: [\"/repos/bar/tasks/dep.md\"]\n"),
+        );
+
+    // f2b: task inside /repos/foo with outgoing ref to earlier-sorting /bar area still resolves /repos/foo's default-wf, not a-bar-wf.
+    let foo_task = board.call("workflow.resolve", &["--for", "/repos/foo/tasks/work.md"]);
+    assert_eq!(foo_task["workflow"], "/repos/foo/workflows/default-wf");
+    assert_eq!(foo_task["source_layer"], "repo");
+
+    // f2b: root task with explicit `context: ["/repos/foo"]` and `after`/`refs` to earlier-sorting /repos/bar resolves /repos/foo.
+    let ctx_task = board.call("workflow.resolve", &["--for", "/tasks/ctx-task.md"]);
+    assert_eq!(ctx_task["workflow"], "/repos/foo/workflows/default-wf");
+    assert_eq!(ctx_task["source_layer"], "repo");
+
+    // f2b: outgoing `after` dependency alone never hijacks resolution.
+    let after_only = board.refusal("workflow.resolve", &["--for", "/tasks/after-only.md"]);
+    assert_eq!(
+        after_only["code"], "workflow::resolve::none",
+        "{after_only}"
+    );
+
+    // f2a: non-record folder & file under mount pick Layer 2 personal `applies_to: ["/repos/foo"]` over Layer 3 repo `default: true`.
+    board.write(
+        "workflows/personal-foo.json",
+        r#"{"$type": "workflow/workflow/v1", "title": "Personal Foo", "applies_to": ["/repos/foo"], "skill": "/skills/personal/SKILL.md"}"#,
+    );
+    for path in ["/repos/foo/docs", "/repos/foo/docs/guide.md"] {
+        let resolved = board.call("workflow.resolve", &["--for", path]);
+        assert_eq!(resolved["workflow"], "/workflows/personal-foo", "{path}");
+        assert_eq!(resolved["source_layer"], "personal", "{path}");
+    }
+
+    // f3: scoped overlay (`z-docs-overlay`) beats earlier-sorting default overlay (`a-default-overlay`).
+    board
+        .write(
+            "workflows/a-default-overlay.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Default Overlay", "overrides": "/repos/foo/workflows/default-wf", "skill": "/skills/overlay-default/SKILL.md"}"#,
+        )
+        .write(
+            "workflows/z-docs-overlay.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Docs Overlay", "overrides": "/repos/foo/workflows/docs-wf", "skill": "/skills/overlay-docs/SKILL.md"}"#,
+        );
+    let scoped = board.call("workflow.resolve", &["--for", "/repos/foo/docs"]);
+    assert_eq!(scoped["workflow"], "/workflows/z-docs-overlay");
+    assert_eq!(scoped["source_layer"], "personal-overlay");
+    assert_eq!(scoped["overridden"], "/repos/foo/workflows/docs-wf");
+
+    let fallback = board.call("workflow.resolve", &["--for", "/repos/foo"]);
+    assert_eq!(fallback["workflow"], "/workflows/a-default-overlay");
+    assert_eq!(fallback["source_layer"], "personal-overlay");
+    assert_eq!(fallback["overridden"], "/repos/foo/workflows/default-wf");
 }

@@ -93,10 +93,18 @@ def _applies(row, rule, asked, names):
                 return True
     return False
 
+def _target(path):
+    """Resolves a personal-board `overrides` path to the rule's display path."""
+    for candidate in [path] + ([path.removesuffix(".json")] if path.endswith(".json") else []):
+        found, _ = board.locate(candidate)
+        if found != None:
+            return found["display"]
+    return path
+
 def for_path(input):
     asked = input["path"]
     names = _names(asked)
-    rules = []
+    valid = []
     warnings = []
     for row in board.records(type = RULE_TYPES):
         rule = row["body"]
@@ -110,7 +118,32 @@ def for_path(input):
                 "message": "the pattern %r opens a [ set that no ] closes, so it matches nothing; the rule is left out" % malformed[0],
             })
             continue
-        if _applies(row, rule, asked, names):
+        valid.append(row)
+    by_path = {row["path"]: row for row in valid}
+    suppressed = {}
+    targets = {}
+    for row in valid:
+        rule = row["body"]
+        if row["board"] == "/" and rule.get("overrides") != None:
+            target = _target(rule["overrides"])
+            suppressed[target] = True
+            targets[row["path"]] = target
+    rules = []
+    for row in valid:
+        rule = row["body"]
+        if row["path"] in suppressed:
+            continue
+        if rule.get("waive", False):
+            continue
+        if row["board"] == "/" and rule.get("overrides") != None:
+            if rule.get("paths") != None or rule.get("applies_to") != None:
+                matched = _applies(row, rule, asked, names)
+            else:
+                target = by_path.get(targets[row["path"]])
+                matched = target != None and _applies(target, target["body"], asked, names)
+        else:
+            matched = rule.get("requirement") != None and _applies(row, rule, asked, names)
+        if matched:
             owed = rule.get("kind") == "obligation"
             owed_by = rule.get("owed_by")
             rules.append({

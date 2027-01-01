@@ -468,13 +468,17 @@ pub(crate) fn facts(
 
 /// Adds to `facts` what checking each record of `source` in `repository`
 /// against its schema found, validating each pair the index does not hold
-/// yet, and counts the schemas `kept` compiled.
+/// yet, and counts the schemas `kept` compiled. When `fallback` names the
+/// root repository and its matching `under` overlay, records typed by that
+/// overlay fall back to the root board's schema when the mounted source has
+/// none.
 pub(crate) fn validated(
     writer: &Writer,
     repository: &Repository,
     source: &Source,
     facts: &mut Facts,
     mut kept: Kept,
+    fallback: Option<(&Repository, &Types)>,
     work: &mut Refreshed,
 ) -> Result<(), RefreshError> {
     let reader = &mut repository.reader();
@@ -484,6 +488,7 @@ pub(crate) fn validated(
         source,
         facts,
         (&mut kept, &|_| true),
+        fallback,
         &mut work.validated,
     )?;
     work.compiled += kept.compiled;
@@ -520,6 +525,7 @@ impl<'r> Validating<'r> {
             source,
             facts,
             (&mut self.kept, which),
+            None,
             validated,
         )
     }
@@ -545,17 +551,27 @@ fn validate_all(
     source: &Source,
     facts: &mut Facts,
     (kept, which): (&mut Kept, &dyn Fn(&str) -> bool),
+    fallback: Option<(&Repository, &Types)>,
     validated: &mut usize,
 ) -> Result<(), RefreshError> {
-    let mut schemas: HashMap<RecordType, Option<(String, ObjectId)>> = HashMap::new();
+    let mut schemas: HashMap<RecordType, Option<(String, ObjectId, bool)>> = HashMap::new();
     for record_type in facts.values().filter_map(schema_type) {
         if !schemas.contains_key(record_type) {
             let path = record_type.schema_path();
-            let schema = schema_of(facts, &path).map(|blob| (path, blob));
+            let schema = match schema_of(facts, &path) {
+                Some(blob) => Some((path, blob, false)),
+                None if !facts.contains_key(&path) => match fallback {
+                    Some((root, overlay)) if overlay.has_type(record_type) => {
+                        root_schema(writer, root, kept, &path)?.map(|blob| (path, blob, true))
+                    }
+                    _ => None,
+                },
+                None => None,
+            };
             schemas.insert(record_type.clone(), schema);
         }
     }
-    let mut records: Vec<(&String, &mut Indexed, &(String, ObjectId))> = (facts.iter_mut())
+    let mut records: Vec<(&String, &mut Indexed, &(String, ObjectId, bool))> = (facts.iter_mut())
         .filter(|(path, _)| which(path))
         .filter_map(|(path, record)| {
             let schema = schema_type(record)
@@ -566,10 +582,10 @@ fn validate_all(
         .collect();
     records.sort_unstable_by_key(|(_, record, _)| record.blob);
     let pairs: Vec<(ObjectId, ObjectId)> = (records.iter())
-        .map(|(_, record, (_, schema))| (record.blob, *schema))
+        .map(|(_, record, (_, schema, _))| (record.blob, *schema))
         .collect();
     let mut held = writer.validations(&pairs)?;
-    for (path, record, (schema_path, schema)) in records {
+    for (path, record, (schema_path, schema, from_root)) in records {
         let schema = *schema;
         // Two paths may hold one blob, so a pair read or validated once
         // serves each.
@@ -578,7 +594,14 @@ fn validate_all(
             continue;
         }
         if !kept.schemas.contains_key(&schema) {
-            let compiled = match reader.read(source, schema_path, schema) {
+            let read = match (from_root, fallback) {
+                (true, Some((root, _))) => {
+                    root.reader()
+                        .read(&Source::WorkingTree, schema_path, schema)
+                }
+                _ => reader.read(source, schema_path, schema),
+            };
+            let compiled = match read {
                 Ok(Some(contents)) => {
                     let classified = Role::Schema.classify(Some(&contents.bytes));
                     let (judged, compiled) = judged(&classified);
@@ -603,6 +626,35 @@ fn validate_all(
         record.validation = Some(validation);
     }
     Ok(())
+}
+
+/// The blob of a usable schema at `path` in `root`'s working tree, indexing
+/// it when the index does not hold it yet.
+fn root_schema(
+    writer: &Writer,
+    root: &Repository,
+    kept: &mut Kept,
+    path: &str,
+) -> Result<Option<ObjectId>, RefreshError> {
+    let Ok(blob) = root.working_blob(path) else {
+        return Ok(None);
+    };
+    let reading = Reading::untyped(Role::Schema);
+    let fact = if let Some(fact) = kept.facts.get(&(blob, reading.clone())) {
+        fact.clone()
+    } else if let Some(fact) = kept.indexed(writer, blob, &reading)? {
+        fact
+    } else {
+        let Ok(Some(contents)) = latest(root.reader().read(&Source::WorkingTree, path, blob))
+        else {
+            return Ok(None);
+        };
+        if contents.blob != blob {
+            return Ok(None);
+        }
+        kept.index(writer, blob, reading, Some(&contents.bytes))?
+    };
+    Ok(fact.code.is_none().then_some(blob))
 }
 
 /// The type of a record that is checked against its schema: one that
