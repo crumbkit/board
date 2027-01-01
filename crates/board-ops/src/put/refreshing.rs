@@ -119,7 +119,10 @@ impl Board {
         if self.stale(&schemas).is_empty() {
             return Vec::new();
         }
-        match self.plan(&plugin.manifest().name, &schemas) {
+        let Some(manifest) = plugin.manifest() else {
+            return Vec::new();
+        };
+        match self.plan(&manifest.name, &schemas) {
             Ok(Planned::Lines(lines)) => (lines.into_iter())
                 .map(|(line, compiled)| {
                     let record_type = line.record_type.clone();

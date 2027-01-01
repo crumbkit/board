@@ -288,10 +288,8 @@ pub(super) fn graft_target(
 /// Every capability of each plugin that `board` enables, and a note for
 /// each enabled plugin that is not built in.
 pub(crate) fn enabled(board: &Board) -> (Vec<Grafted>, Vec<String>) {
-    let mut notes = Vec::new();
-    let listed = board.plugin_list();
-    let mut grafted = Vec::new();
-    for entry in listed.plugins {
+    let (mut notes, mut grafted) = (Vec::new(), Vec::new());
+    for entry in board.plugin_list().plugins {
         match &entry.state {
             _ if !entry.enabled => {}
             PluginState::Installed(manifest) => {
@@ -305,8 +303,11 @@ pub(crate) fn enabled(board: &Board) -> (Vec<Grafted>, Vec<String>) {
                 Code::PluginNotInstalled,
                 entry.name
             )),
-            // A board's own plugin runs through `board plugin run`, and
-            // `plugin_list` lists none.
+            PluginState::Refused(reason) => notes.push(format!(
+                "{}: plugin {} was refused: {reason}",
+                Code::PluginBadManifest,
+                entry.name
+            )),
             PluginState::Starlark => {}
         }
     }

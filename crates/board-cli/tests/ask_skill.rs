@@ -150,6 +150,7 @@ fn the_batch_filter_keeps_only_questions_that_block_nothing_and_carry_a_recommen
         .env("XDG_CONFIG_HOME", home.workdir().join(".config"))
         .env("XDG_CACHE_HOME", home.workdir().join(".cache"))
         .env("XDG_STATE_HOME", home.workdir().join(".state"))
+        .env("BOARD_PLUGINS_DIR", "")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("the batch filter needs bash and jq");

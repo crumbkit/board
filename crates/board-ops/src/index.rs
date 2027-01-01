@@ -491,7 +491,7 @@ pub(crate) fn facts(
         };
         facts.insert(entry.path.clone(), indexed(blob, key.1, fact));
     }
-    built_in::admit(&mut facts, kept, reader, source);
+    built_in::admit(&mut facts, entries, kept, reader, source);
     Ok(facts)
 }
 

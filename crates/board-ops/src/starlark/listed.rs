@@ -25,16 +25,16 @@ pub(crate) fn resolved_codes(
 ) -> Vec<StarlarkPlugin> {
     let mut out = Vec::new();
     for plugin in resolved {
-        let manifest = plugin.manifest();
-        let name = manifest.name.to_string();
+        let name = plugin.name().to_string();
+        let origin = if plugin.is_board_local() {
+            Origin::Board
+        } else {
+            Origin::Shipped
+        };
         if let Some(error) = plugin.refused_error() {
             out.push(StarlarkPlugin {
                 name: name.clone(),
-                origin: if plugin.is_board_local() {
-                    Origin::Board
-                } else {
-                    Origin::Shipped
-                },
+                origin,
                 blob: None,
                 customises: None,
                 problem: Some(Box::new(refused(
@@ -46,20 +46,27 @@ pub(crate) fn resolved_codes(
             });
             continue;
         }
-        let Some(blob) = plugin.starlark_blob(blob_id) else {
+        let Some(blob_result) = plugin.starlark_blob(blob_id) else {
             continue;
         };
-        let origin = if plugin.is_board_local() {
-            Origin::Board
-        } else {
-            Origin::Shipped
+        let (blob, problem) = match blob_result {
+            Ok(blob) => (Some(blob.to_string()), None),
+            Err(error) => (
+                None,
+                Some(Box::new(refused(
+                    error.code(),
+                    error.to_string(),
+                    &[("name", json!(name)), ("line", json!(error.line()))],
+                    None,
+                ))),
+            ),
         };
         out.push(StarlarkPlugin {
             name: name.clone(),
             origin,
-            blob: Some(blob.to_string()),
+            blob,
             customises: (!plugin.is_board_local()).then_some(name),
-            problem: None,
+            problem,
         });
     }
     out
@@ -69,7 +76,8 @@ impl PluginListReport {
     /// Adds what `starlark_plugins` says of each plugin's starlark code:
     /// the blob of its code manifest on the plugin it belongs to, and an
     /// entry for each plugin the board holds that Board does not ship, in
-    /// name order.
+    /// name order. Never lets a legacy `/plugins/<name>/plugin` record mask
+    /// a refused folder manifest (`Code::PluginBadManifest`).
     pub fn coded(&mut self, starlark_plugins: Vec<StarlarkPlugin>) {
         for coded in starlark_plugins {
             let problem = (coded.problem.as_ref()).and_then(|refusal| match refusal.code {
@@ -85,7 +93,15 @@ impl PluginListReport {
                 .iter_mut()
                 .find(|plugin| plugin.name == coded.name)
             {
-                Some(plugin) => plugin.starlark = Some(starlark),
+                Some(plugin) => {
+                    let already_refused = matches!(plugin.state, PluginState::Refused(_))
+                        || (plugin.starlark.as_ref()).is_some_and(|existing| {
+                            existing.problem == Some(Code::PluginBadManifest)
+                        });
+                    if !already_refused {
+                        plugin.starlark = Some(starlark);
+                    }
+                }
                 None => self.plugins.push(PluginEntry {
                     name: coded.name,
                     enabled: false,

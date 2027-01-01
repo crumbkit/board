@@ -44,7 +44,8 @@ fn found_in(arguments: &[OsString], context: &Context, short: bool) -> Option<Gr
     Some(graft_target(name, manifest.as_ref(), &capability, short))
 }
 
-/// Resolves the board root for `arguments` (`-C` / `--personal`), if any.
+/// Resolves the board root for `arguments` (`-C` / `--personal` / `--board` /
+/// mounted-repo discovery), if any.
 fn board_root(arguments: &[OsString], context: &Context) -> Option<PathBuf> {
     let matches = crate::alias::loose(arguments)?;
     let directories: Vec<OsString> = (matches
@@ -58,5 +59,15 @@ fn board_root(arguments: &[OsString], context: &Context) -> Option<PathBuf> {
         context.start.clone()
     };
     let start = crate::run::entered(&base, &directories).ok()?;
-    board_tree::discover(&start)
+    let through = (matches.try_get_one::<OsString>("through").ok().flatten())
+        .map(|root| context.start.join(root));
+    if through.is_none()
+        && let Some(root) = board_tree::discover(&start)
+    {
+        return Some(root);
+    }
+    context
+        .open_through(&start, board_ops::MountsAt::Pins, through.as_deref())
+        .ok()
+        .map(|(board, _)| board.repository().path().to_path_buf())
 }

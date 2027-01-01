@@ -42,8 +42,17 @@ impl PluginListReport {
     /// its starlark code, in name order.
     pub fn unopened_with(built_in: BuiltIn, user_plugins_dir: Option<&Path>) -> Self {
         let resolved = resolve::resolve_plugins(None, user_plugins_dir, built_in);
-        let listed = (offered_of(&resolved).into_iter())
-            .map(|installed| entry(installed, false, Vec::new()))
+        let listed = (resolved.iter())
+            .map(|plugin| match plugin.manifest() {
+                Some(manifest) => PluginEntry {
+                    enabled: false,
+                    name: manifest.name.to_string(),
+                    state: PluginState::Installed(Box::new(manifest)),
+                    schemas: Vec::new(),
+                    starlark: None,
+                },
+                None => refused_entry(plugin, false),
+            })
             .collect();
         let mut report = Self { plugins: listed };
         report.coded(crate::starlark::resolved_codes(
@@ -121,10 +130,15 @@ pub enum PluginState {
     NotInstalled,
     /// A board's own plugin, which has starlark code and no manifest.
     Starlark,
+    /// A plugin folder whose manifest or contents Board refused.
+    Refused(String),
 }
 
 impl PluginEntry {
     pub fn code(&self) -> Option<Code> {
+        if matches!(self.state, PluginState::Refused(_)) {
+            return Some(Code::PluginBadManifest);
+        }
         if let Some(problem) = self.starlark.as_ref().and_then(|code| code.problem) {
             return Some(problem);
         }
@@ -132,6 +146,7 @@ impl PluginEntry {
             PluginState::Installed(_) => self.schemas.first().map(|problem| problem.code),
             PluginState::NotInstalled => Some(Code::PluginNotInstalled),
             PluginState::Starlark => None,
+            PluginState::Refused(_) => Some(Code::PluginBadManifest),
         }
     }
 }
@@ -177,15 +192,18 @@ pub struct Found {
     pub enabled: bool,
 }
 
-/// `installed` as `plugin list` lists it, with `enabled` and the
-/// `schemas` the board lacks or holds differently.
-fn entry(installed: Installed, enabled: bool, schemas: Vec<SchemaProblem>) -> PluginEntry {
+/// A refused plugin folder as `plugin list` lists it.
+fn refused_entry(plugin: &ResolvedPlugin, enabled: bool) -> PluginEntry {
+    let reason = plugin.refused_error().unwrap_or_default().to_owned();
     PluginEntry {
+        name: plugin.name().to_string(),
         enabled,
-        name: installed.manifest.name.to_string(),
-        state: PluginState::Installed(Box::new(installed.manifest)),
-        schemas,
-        starlark: None,
+        state: PluginState::Refused(reason),
+        schemas: Vec::new(),
+        starlark: Some(crate::starlark::Starlark {
+            blob: None,
+            problem: Some(Code::PluginBadManifest),
+        }),
     }
 }
 
@@ -205,7 +223,7 @@ fn found(
                     enabled: plugin.enabled,
                 })
             }
-            PluginState::NotInstalled | PluginState::Starlark => None,
+            PluginState::NotInstalled | PluginState::Starlark | PluginState::Refused(_) => None,
         })
         .collect();
     PluginFindReport { plugins: found }
@@ -244,26 +262,26 @@ impl Board {
     pub fn plugin_list(&self) -> PluginListReport {
         let resolved = self.resolved_plugins();
         let enabled = self.effective_enabled(&resolved);
-        let installed = offered_of(&resolved);
         let reader = &mut self.repository().reader();
-        let mut listed: Vec<PluginEntry> = installed
-            .into_iter()
-            .map(|installed| {
-                let refused = resolved[installed.index].refused_error().is_some();
-                let is_enabled = installed.manifest.enabling(&enabled).is_some();
-                let schemas = if is_enabled && !refused {
-                    self.problems(reader, &installed.schemas)
-                } else {
-                    Vec::new()
-                };
-                let mut row = entry(installed, is_enabled, schemas);
-                if refused {
-                    row.starlark = Some(crate::starlark::Starlark {
-                        blob: None,
-                        problem: Some(Code::PluginBadManifest),
-                    });
+        let mut listed: Vec<PluginEntry> = resolved
+            .iter()
+            .map(|plugin| match plugin.manifest() {
+                Some(manifest) => {
+                    let is_enabled = manifest.enabling(&enabled).is_some();
+                    let schemas = if is_enabled {
+                        self.problems(reader, &plugin.schemas())
+                    } else {
+                        Vec::new()
+                    };
+                    PluginEntry {
+                        enabled: is_enabled,
+                        name: manifest.name.to_string(),
+                        state: PluginState::Installed(Box::new(manifest)),
+                        schemas,
+                        starlark: None,
+                    }
                 }
-                row
+                None => refused_entry(plugin, self.config().plugins.contains(&plugin.name())),
             })
             .collect();
         // A former name an installed plugin lists is that plugin, not a missing one.

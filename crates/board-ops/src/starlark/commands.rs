@@ -258,8 +258,12 @@ impl Board {
         let coded =
             super::listed::resolved_codes(&resolved, &|bytes| self.repository().blob_id(bytes));
         for each in coded {
-            if !rows.iter().any(|row| row.name == each.name) {
-                rows.push(each);
+            match rows.iter().position(|row| row.name == each.name) {
+                Some(pos) if each.problem.is_some() && rows[pos].problem.is_none() => {
+                    rows[pos] = each;
+                }
+                Some(_) => {}
+                None => rows.push(each),
             }
         }
         rows.sort_by(|a, b| a.name.cmp(&b.name));

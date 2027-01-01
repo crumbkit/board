@@ -136,6 +136,31 @@ fn minimal_five_line_board_local_plugin_runs_via_alias_call_and_help() {
     );
     assert_eq!(root_help.code, 0);
     assert!(String::from_utf8_lossy(&root_help.stdout).contains("my-view"));
+
+    // `board check` exits 0 with 0 degraded entries on a board with a board-local plugin!
+    let checked = json_out(&run_cli(
+        scenario.workdir(),
+        BuiltIn::default(),
+        Environment::default(),
+        &["check", "--json"],
+    ));
+    assert_eq!(checked["data"], json!([]));
+
+    // A lone `plugin.json` without `main.star` remains degraded in `board check`.
+    write_file(
+        &scenario.workdir().join("plugins/lone/plugin.json"),
+        r#"{"$type": "board/plugin-manifest/v1", "name": "lone", "capabilities": [{"name": "x"}]}"#,
+    );
+    let check_lone = run_cli(
+        scenario.workdir(),
+        BuiltIn::default(),
+        Environment::default(),
+        &["check", "--json"],
+    );
+    assert_eq!(check_lone.code, 1);
+    let lone_json: Value = serde_json::from_slice(&check_lone.stdout).unwrap();
+    assert_eq!(lone_json["data"][0]["path"], "plugins/lone/plugin.json");
+    assert_eq!(lone_json["data"][0]["code"], "board::plugin::bad_manifest");
 }
 
 #[test]

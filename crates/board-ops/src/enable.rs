@@ -70,6 +70,14 @@ impl Board {
         // A former name enables the renamed plugin under the name given, which
         // a board's `plugins` reaches it by (docs/plugins/calling/commands.md).
         let resolved = self.resolved_plugins();
+        if let Some(reason) = (resolved.iter())
+            .find(|entry| entry.refused_name() == Some(name))
+            .and_then(|entry| entry.refused_error())
+        {
+            return Err(EnableError::BadPlugin {
+                reason: reason.to_owned(),
+            });
+        }
         let enabled = self.effective_enabled(&resolved);
         let named = |installed: &Installed| {
             installed.manifest.name == *name || installed.manifest.former_names.contains(name)
@@ -78,11 +86,6 @@ impl Board {
             (offered_of(&resolved).into_iter()).partition(named);
         let found = (found.into_iter().next())
             .ok_or_else(|| EnableError::NotInstalled { name: name.clone() })?;
-        if let Some(reason) = resolved[found.index].refused_error() {
-            return Err(EnableError::BadPlugin {
-                reason: reason.to_owned(),
-            });
-        }
         Self::alias_free(name, &found.manifest, commands, others, &enabled)?;
         let lock = self.repositories().lock(LOCK_WAIT)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;

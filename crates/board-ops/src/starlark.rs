@@ -5,6 +5,7 @@
 //! finds it, gives it a host, and commits what it queued.
 
 mod commands;
+mod confine;
 mod dynamic;
 mod folder;
 mod hosting;

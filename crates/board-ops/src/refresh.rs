@@ -175,10 +175,9 @@ impl Board {
         let enabled = self.effective_enabled(&resolved);
         let mut shipped = HashMap::new();
         for (index, plugin) in resolved.iter().enumerate() {
-            if plugin.refused_error().is_some() {
+            let Some(manifest) = plugin.manifest() else {
                 continue;
-            }
-            let manifest = plugin.manifest();
+            };
             if manifest.enabling(&enabled).is_some() {
                 for record_type in manifest.types {
                     shipped.entry(record_type).or_insert(index);

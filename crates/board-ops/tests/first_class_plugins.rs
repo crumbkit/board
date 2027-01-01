@@ -101,8 +101,13 @@ fn user_plugins_dir_follows_env_precedence_and_empty_disables() {
         Some(PathBuf::from("/xdg/board/plugins"))
     );
 
-    // Empty XDG_CONFIG_HOME falls back to HOME/.config/board/plugins.
+    // Empty or relative XDG_CONFIG_HOME falls back to HOME/.config/board/plugins.
     let env = env_with(&[], Some(""), Some("/home/u"));
+    assert_eq!(
+        user_plugins_dir(&env, None),
+        Some(PathBuf::from("/home/u/.config/board/plugins"))
+    );
+    let env = env_with(&[], Some("relative/xdg"), Some("/home/u"));
     assert_eq!(
         user_plugins_dir(&env, None),
         Some(PathBuf::from("/home/u/.config/board/plugins"))

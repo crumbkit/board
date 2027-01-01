@@ -25,7 +25,7 @@ pub use programs::{Declaration, Filled, InputError, Kind, ProgramName, Programs,
 
 /// Board's own variables, which it sets for every plugin (`env` may name none).
 /// Tool usage-log switches (`call::switch`) are also inherited once.
-pub(crate) const PASSED: [&str; 18] = [
+pub(crate) const PASSED: [&str; 19] = [
     "PATH",
     "HOME",
     "LANG",
@@ -40,6 +40,7 @@ pub(crate) const PASSED: [&str; 18] = [
     "BOARD_PLUGIN",
     "BOARD_BIN",
     "BOARD_CHECK",
+    "BOARD_PLUGINS_DIR",
     "XDG_STATE_HOME",
     "TRACEPARENT",
     "TRACESTATE",

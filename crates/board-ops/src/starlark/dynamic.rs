@@ -5,9 +5,11 @@ use std::path::Path;
 
 use board_model::{CapabilityName, ObjectId, PluginName, RecordType, parse_json};
 use board_plugin::{MANIFEST_FILE, MANIFEST_TYPE, Manifest};
+use board_plugin_runtime::CodeError;
 use board_validate::Schema;
 use serde_json::{Map, Value};
 
+use super::confine::Confined;
 use super::load::{Loaded, Origin, loaded_blob};
 use super::record::PluginRecord;
 use super::run::{Offered, run_loaded};
@@ -47,8 +49,24 @@ pub enum FolderError {
          move it to your user plugins directory to run external programs"
     )]
     BoardLocalPrograms { name: PluginName },
+    #[error(
+        "board-local plugin {name} at /plugins/{name}/plugin.json may not declare `former_names`"
+    )]
+    BoardLocalFormerNames { name: PluginName },
+    #[error(
+        "board-local plugin {name} at /plugins/{name}/plugin.json ships type {record_type}, \
+         which is outside its own namespace"
+    )]
+    BoardLocalForeignType {
+        name: PluginName,
+        record_type: RecordType,
+    },
     #[error("plugin.json in {directory:?} names {name}, which does not match its directory")]
     Directory { name: PluginName, directory: String },
+    #[error("the {name} plugin's plugin.json is invalid: {why}")]
+    Manifest { name: PluginName, why: String },
+    #[error("refusing symlink {path} in plugin folder")]
+    Symlink { path: String },
     #[error(
         "the {name} plugin lists type {record_type}, and types/{record_type}.schema.json is missing"
     )]
@@ -66,61 +84,107 @@ pub enum FolderError {
     Read { path: String, why: String },
 }
 
+/// Whether raw JSON `programs` declares any non-empty program entry.
+fn has_raw_programs(value: &Value) -> bool {
+    match value.get("programs") {
+        None | Some(Value::Null) => false,
+        Some(Value::Object(map)) => !map.is_empty(),
+        Some(_) => true,
+    }
+}
+
 /// Loads a Starlark plugin folder at `directory` whose folder name is
 /// `entry_name`, from `source`. Returns `Ok(None)` when `directory` has no
 /// Starlark folder `plugin.json` (for example, missing, non-manifest record
-/// such as `board/plugin/v1`, unparsed manifest, or a manifest with `run`).
+/// such as `board/plugin/v1`, lone `plugin.json` without `main.star` in a
+/// board, or a process-plugin manifest with non-empty `run`).
 pub(crate) fn load_folder(
     directory: &Path,
-    entry_name: &str,
+    entry_name: &PluginName,
     source: FolderSource,
-) -> Result<Option<DynamicFolder>, Box<(Manifest, FolderError)>> {
-    let manifest_path = directory.join(MANIFEST_FILE);
-    if !manifest_path.is_file() {
-        return Ok(None);
-    }
-    let Ok(bytes) = std::fs::read(&manifest_path) else {
+) -> Result<Option<DynamicFolder>, FolderError> {
+    let Some(confined) = Confined::open(directory, source)? else {
         return Ok(None);
     };
-    let Ok(value) = parse_json(&bytes) else {
+    let Some(bytes) = confined.read_bytes(Path::new(MANIFEST_FILE))? else {
         return Ok(None);
+    };
+    let has_main = confined.has_file(Path::new("main.star"))?;
+    // A lone `plugin.json` inside a board without `main.star` (such as
+    // manifest records stored in a board repo) is not a board-local Starlark
+    // folder plugin.
+    if source == FolderSource::BoardLocal && !has_main {
+        return Ok(None);
+    }
+    let value = match parse_json(&bytes) {
+        Ok(value) => value,
+        Err(error) => {
+            // A broken legacy `board/plugin/v1` copy (without the manifest
+            // type tag) stays out of dynamic folder resolution; any broken
+            // `board/plugin-manifest/v1` or user-global `plugin.json` refuses
+            // instead of falling through.
+            let is_manifest_text =
+                std::str::from_utf8(&bytes).is_ok_and(|text| text.contains(MANIFEST_TYPE));
+            if source == FolderSource::UserGlobal || is_manifest_text {
+                return Err(FolderError::Manifest {
+                    name: entry_name.clone(),
+                    why: error.to_string(),
+                });
+            }
+            return Ok(None);
+        }
     };
     if value.get("$type").and_then(Value::as_str) != Some(MANIFEST_TYPE) {
         return Ok(None);
     }
-    let Ok(manifest) = Manifest::built_in(value, Schema::compile) else {
+    if value
+        .get("run")
+        .and_then(Value::as_array)
+        .is_some_and(|run| !run.is_empty())
+    {
         return Ok(None);
-    };
+    }
+    if source == FolderSource::BoardLocal && has_raw_programs(&value) {
+        return Err(FolderError::BoardLocalPrograms {
+            name: entry_name.clone(),
+        });
+    }
+    let manifest =
+        Manifest::built_in(value, Schema::compile).map_err(|error| FolderError::Manifest {
+            name: entry_name.clone(),
+            why: error.to_string(),
+        })?;
     if !manifest.run.is_empty() {
         return Ok(None);
     }
-    // A lone `plugin.json` inside a board without `main.star` (such as
-    // manifest records stored in a board repo) is not a board-local Starlark
-    // folder plugin.
-    if source == FolderSource::BoardLocal && !directory.join("main.star").is_file() {
-        return Ok(None);
+    if manifest.name != *entry_name {
+        return Err(FolderError::Directory {
+            name: manifest.name,
+            directory: entry_name.to_string(),
+        });
     }
-    if manifest.name.as_str() != entry_name {
-        let error = FolderError::Directory {
-            name: manifest.name.clone(),
-            directory: entry_name.to_owned(),
-        };
-        return Err(Box::new((manifest, error)));
+    if source == FolderSource::BoardLocal {
+        if !manifest.programs.is_empty() {
+            return Err(FolderError::BoardLocalPrograms {
+                name: entry_name.clone(),
+            });
+        }
+        if !manifest.former_names.is_empty() {
+            return Err(FolderError::BoardLocalFormerNames {
+                name: entry_name.clone(),
+            });
+        }
+        if let Some(record_type) = (manifest.types.iter())
+            .find(|record_type| record_type.namespace() != manifest.name.as_str())
+        {
+            return Err(FolderError::BoardLocalForeignType {
+                name: entry_name.clone(),
+                record_type: record_type.clone(),
+            });
+        }
     }
-    if source == FolderSource::BoardLocal && !manifest.programs.is_empty() {
-        let error = FolderError::BoardLocalPrograms {
-            name: manifest.name.clone(),
-        };
-        return Err(Box::new((manifest, error)));
-    }
-    let schemas = match load_schemas(directory, &manifest) {
-        Ok(schemas) => schemas,
-        Err(error) => return Err(Box::new((manifest, error))),
-    };
-    let code = match load_code(directory) {
-        Ok(code) => code,
-        Err(error) => return Err(Box::new((manifest, error))),
-    };
+    let schemas = load_schemas(&confined, &manifest)?;
+    let code = load_code(&confined)?;
     Ok(Some(DynamicFolder {
         source,
         manifest,
@@ -129,26 +193,20 @@ pub(crate) fn load_folder(
     }))
 }
 
-/// Reads each schema declared in `manifest.types` from `directory/types/`.
+/// Reads each schema declared in `manifest.types` from `types/`.
 fn load_schemas(
-    directory: &Path,
+    confined: &Confined,
     manifest: &Manifest,
 ) -> Result<Vec<(RecordType, Value)>, FolderError> {
     let mut schemas = Vec::with_capacity(manifest.types.len());
     for record_type in &manifest.types {
-        let path = directory
-            .join("types")
-            .join(format!("{record_type}.schema.json"));
-        if !path.is_file() {
+        let rel = Path::new("types").join(format!("{record_type}.schema.json"));
+        let Some(bytes) = confined.read_bytes(&rel)? else {
             return Err(FolderError::SchemaMissing {
                 name: manifest.name.clone(),
                 record_type: record_type.clone(),
             });
-        }
-        let bytes = std::fs::read(&path).map_err(|error| FolderError::Read {
-            path: path.display().to_string(),
-            why: error.to_string(),
-        })?;
+        };
         let value = parse_json(&bytes).map_err(|error| FolderError::SchemaInvalid {
             name: manifest.name.clone(),
             record_type: record_type.clone(),
@@ -159,38 +217,12 @@ fn load_schemas(
     Ok(schemas)
 }
 
-/// Reads `main.star` (if present) and sibling `*.star` modules in `directory`.
-fn load_code(directory: &Path) -> Result<Option<DynamicCode>, FolderError> {
-    let main_path = directory.join("main.star");
-    if !main_path.is_file() {
+/// Reads `main.star` (if present) and sibling `*.star` modules from `confined`.
+fn load_code(confined: &Confined) -> Result<Option<DynamicCode>, FolderError> {
+    let Some(source) = confined.read_string(Path::new("main.star"))? else {
         return Ok(None);
-    }
-    let source = std::fs::read_to_string(&main_path).map_err(|error| FolderError::Read {
-        path: main_path.display().to_string(),
-        why: error.to_string(),
-    })?;
-    let mut sibling_paths: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(directory)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            if !path.is_file() || path.extension().is_none_or(|ext| ext != "star") {
-                return None;
-            }
-            let name = entry.file_name().to_str()?.to_owned();
-            (name != "main.star").then_some((name, path))
-        })
-        .collect();
-    sibling_paths.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut modules = Vec::with_capacity(sibling_paths.len());
-    for (name, path) in sibling_paths {
-        let text = std::fs::read_to_string(&path).map_err(|error| FolderError::Read {
-            path: path.display().to_string(),
-            why: error.to_string(),
-        })?;
-        modules.push((name, text));
-    }
+    };
+    let modules = confined.sibling_stars()?;
     Ok(Some(DynamicCode { source, modules }))
 }
 
@@ -257,11 +289,14 @@ impl DynamicFolder {
         )
     }
 
-    /// The blob of this folder's Starlark code manifest, or none when it has
-    /// no `main.star` or its code does not parse.
-    pub(crate) fn code_blob(&self, blob_id: &dyn Fn(&[u8]) -> ObjectId) -> Option<ObjectId> {
+    /// The blob of this folder's Starlark code manifest, `None` when it has
+    /// no `main.star`, or `Some(Err(..))` when its code does not parse.
+    pub(crate) fn code_blob(
+        &self,
+        blob_id: &dyn Fn(&[u8]) -> ObjectId,
+    ) -> Option<Result<ObjectId, CodeError>> {
         let code = self.loaded()?;
-        loaded_blob(&code, blob_id)
+        Some(loaded_blob(&code, blob_id))
     }
 
     /// `main.star` and each sibling module, for `check` cache keys.

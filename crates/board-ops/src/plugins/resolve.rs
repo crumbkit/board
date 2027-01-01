@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use board_model::{CapabilityName, ObjectId, PluginName, RecordType};
 use board_plugin::{Environment, Installed, Manifest};
+use board_plugin_runtime::CodeError;
 use serde_json::Value;
 
-use crate::starlark::{DynamicFolder, FolderSource, load_folder};
+use crate::starlark::{DynamicFolder, FolderError, FolderSource, load_folder};
 use crate::{Board, BuiltIn, Host, Plugin, PluginError};
 
 /// Environment variable overriding the user-global plugins directory.
@@ -21,7 +22,7 @@ pub const PLUGINS_DIR_VARIABLE: &str = "BOARD_PLUGINS_DIR";
 /// Resolves the user-global plugins directory from `environment` and optional
 /// fallback `home`:
 /// 1. `$BOARD_PLUGINS_DIR`: non-empty selects it; empty disables user-global plugins.
-/// 2. `$XDG_CONFIG_HOME/board/plugins` when `XDG_CONFIG_HOME` is non-empty.
+/// 2. `$XDG_CONFIG_HOME/board/plugins` when `XDG_CONFIG_HOME` is an absolute path.
 /// 3. `$HOME/.config/board/plugins` when `HOME` (or `home`) is non-empty.
 pub fn user_plugins_dir(environment: &Environment, home: Option<&Path>) -> Option<PathBuf> {
     if let Some(dir) = environment.inherited.get(PLUGINS_DIR_VARIABLE) {
@@ -36,9 +37,10 @@ pub fn user_plugins_dir(environment: &Environment, home: Option<&Path>) -> Optio
                 .get("XDG_CONFIG_HOME")
                 .map(OsString::as_os_str)
         })
-        .filter(|value| !value.is_empty())
+        .map(Path::new)
+        .filter(|path| path.is_absolute())
     {
-        return Some(PathBuf::from(xdg).join("board/plugins"));
+        return Some(xdg.join("board/plugins"));
     }
     let home_dir = environment
         .home
@@ -53,8 +55,8 @@ pub fn user_plugins_dir(environment: &Environment, home: Option<&Path>) -> Optio
 /// Details of a plugin folder that Board refused to load.
 #[derive(Clone)]
 pub(crate) struct RefusedFolder {
+    pub(crate) name: PluginName,
     pub(crate) source: FolderSource,
-    pub(crate) manifest: Manifest,
     pub(crate) error: String,
 }
 
@@ -70,17 +72,25 @@ impl std::fmt::Debug for ResolvedPlugin {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_tuple("ResolvedPlugin")
-            .field(&self.manifest().name)
+            .field(&self.name())
             .finish()
     }
 }
 
 impl ResolvedPlugin {
-    pub(crate) fn manifest(&self) -> Manifest {
+    pub(crate) fn name(&self) -> PluginName {
         match self {
-            Self::BuiltIn(plugin) => plugin.manifest(),
-            Self::Dynamic(folder) => folder.manifest.clone(),
-            Self::Refused(refused) => refused.manifest.clone(),
+            Self::BuiltIn(plugin) => plugin.manifest().name,
+            Self::Dynamic(folder) => folder.manifest.name.clone(),
+            Self::Refused(refused) => refused.name.clone(),
+        }
+    }
+
+    pub(crate) fn manifest(&self) -> Option<Manifest> {
+        match self {
+            Self::BuiltIn(plugin) => Some(plugin.manifest()),
+            Self::Dynamic(folder) => Some(folder.manifest.clone()),
+            Self::Refused(_) => None,
         }
     }
 
@@ -102,7 +112,7 @@ impl ResolvedPlugin {
             Self::BuiltIn(plugin) => plugin.call(host, capability, input),
             Self::Dynamic(folder) => folder.call(host, capability, &input),
             Self::Refused(refused) => Err(PluginError {
-                code: format!("{}::run::refused", refused.manifest.name),
+                code: format!("{}::run::refused", refused.name),
                 message: refused.error.clone(),
                 fields: serde_json::Map::new(),
                 hint: None,
@@ -118,6 +128,13 @@ impl ResolvedPlugin {
             self,
             Self::Refused(refused) if refused.source == FolderSource::BoardLocal
         )
+    }
+
+    pub(crate) fn refused_name(&self) -> Option<&PluginName> {
+        match self {
+            Self::Refused(refused) => Some(&refused.name),
+            Self::BuiltIn(_) | Self::Dynamic(_) => None,
+        }
     }
 
     pub(crate) fn refused_error(&self) -> Option<&str> {
@@ -143,53 +160,89 @@ impl ResolvedPlugin {
         }
     }
 
-    pub(crate) fn starlark_blob(&self, blob_id: &dyn Fn(&[u8]) -> ObjectId) -> Option<ObjectId> {
+    pub(crate) fn starlark_blob(
+        &self,
+        blob_id: &dyn Fn(&[u8]) -> ObjectId,
+    ) -> Option<Result<ObjectId, CodeError>> {
         match self {
             Self::BuiltIn(plugin) => plugin
                 .starlark()
-                .and_then(|shipped| crate::starlark::shipped_blob(shipped, blob_id)),
+                .and_then(|shipped| crate::starlark::shipped_blob(shipped, blob_id))
+                .map(Ok),
             Self::Dynamic(folder) => folder.code_blob(blob_id),
             Self::Refused(_) => None,
         }
     }
 }
 
-/// Scans `root` for plugin subdirectories, inserting each into `found` when
-/// no higher-precedence layer has already registered that plugin name.
+/// Scans `root` for plugin subdirectories, inserting each into `found` keyed by
+/// directory name when no higher-precedence layer has already registered it.
 fn scan_dir(root: &Path, source: FolderSource, found: &mut BTreeMap<PluginName, ResolvedPlugin>) {
-    if !root.is_dir() {
-        return;
+    match source {
+        FolderSource::BoardLocal => {
+            let Ok(meta) = std::fs::symlink_metadata(root) else {
+                return;
+            };
+            if !meta.file_type().is_dir() {
+                return;
+            }
+        }
+        FolderSource::UserGlobal => {
+            if !root.is_dir() {
+                return;
+            }
+        }
     }
-    let mut entries: Vec<(String, PathBuf)> = std::fs::read_dir(root)
+    let mut entries: Vec<(PluginName, PathBuf, bool)> = std::fs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
-            if !path.is_dir() {
-                return None;
+            let raw_name = entry.file_name().to_str()?.to_owned();
+            let plugin_name: PluginName = raw_name.parse().ok()?;
+            match source {
+                FolderSource::BoardLocal => {
+                    let ft = entry.file_type().ok()?;
+                    if ft.is_symlink() {
+                        Some((plugin_name, path, true))
+                    } else if ft.is_dir() {
+                        Some((plugin_name, path, false))
+                    } else {
+                        None
+                    }
+                }
+                FolderSource::UserGlobal => path.is_dir().then_some((plugin_name, path, false)),
             }
-            let name = entry.file_name().to_str()?.to_owned();
-            Some((name, path))
         })
         .collect();
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    for (entry_name, path) in entries {
+    entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+    for (entry_name, path, refused_symlink) in entries {
+        if refused_symlink {
+            let error = FolderError::Symlink {
+                path: path.display().to_string(),
+            };
+            found.entry(entry_name.clone()).or_insert_with(|| {
+                ResolvedPlugin::Refused(Arc::new(RefusedFolder {
+                    name: entry_name,
+                    source,
+                    error: error.to_string(),
+                }))
+            });
+            continue;
+        }
         match load_folder(&path, &entry_name, source) {
             Ok(Some(folder)) => {
-                let name = folder.manifest.name.clone();
                 found
-                    .entry(name)
+                    .entry(entry_name)
                     .or_insert_with(|| ResolvedPlugin::Dynamic(Arc::new(folder)));
             }
             Ok(None) => {}
-            Err(boxed) => {
-                let (manifest, error) = *boxed;
-                let name = manifest.name.clone();
-                found.entry(name).or_insert_with(|| {
+            Err(error) => {
+                found.entry(entry_name.clone()).or_insert_with(|| {
                     ResolvedPlugin::Refused(Arc::new(RefusedFolder {
+                        name: entry_name,
                         source,
-                        manifest,
                         error: error.to_string(),
                     }))
                 });
@@ -203,7 +256,7 @@ fn scan_dir(root: &Path, source: FolderSource, found: &mut BTreeMap<PluginName, 
 /// 2. User-global folders (`<user_dir>/<name>/`)
 /// 3. Built-in shipped plugins (`built_in`)
 ///
-/// Deduplicated by `manifest.name`, sorted by name.
+/// Deduplicated by plugin folder / built-in name, sorted by name.
 pub(crate) fn resolve_plugins(
     board_root: Option<&Path>,
     user_dir: Option<&Path>,
@@ -225,11 +278,14 @@ pub(crate) fn resolve_plugins(
     found.into_values().collect()
 }
 
-/// Converts `resolved` plugins into [`Installed`] entries whose `index`
-/// indexes `resolved`.
+/// Converts usable (non-refused) `resolved` plugins into [`Installed`] entries
+/// whose `index` indexes `resolved`.
 pub(crate) fn offered_of(resolved: &[ResolvedPlugin]) -> Vec<Installed> {
     (resolved.iter().enumerate())
-        .map(|(index, plugin)| board_plugin::built_in(index, plugin.manifest(), &plugin.schemas()))
+        .filter_map(|(index, plugin)| {
+            let manifest = plugin.manifest()?;
+            Some(board_plugin::built_in(index, manifest, &plugin.schemas()))
+        })
         .collect()
 }
 
@@ -242,7 +298,10 @@ pub fn resolve_manifest(
     plugin: &PluginName,
 ) -> Option<Manifest> {
     let resolved = resolve_plugins(board_root, user_dir, built_in);
-    let manifests: Vec<Manifest> = resolved.iter().map(ResolvedPlugin::manifest).collect();
+    let manifests: Vec<Manifest> = resolved
+        .iter()
+        .filter_map(ResolvedPlugin::manifest)
+        .collect();
     manifests
         .iter()
         .find(|manifest| manifest.name == *plugin)
@@ -254,18 +313,23 @@ pub fn resolve_manifest(
         .cloned()
 }
 
-/// Manifests of all user-global and built-in plugins in precedence order,
-/// for unopened help and alias fallback.
+/// Manifests of all usable user-global and built-in plugins in precedence
+/// order, for unopened help and alias fallback.
 pub fn available_manifests(user_dir: Option<&Path>, built_in: BuiltIn) -> Vec<Manifest> {
     resolve_plugins(None, user_dir, built_in)
         .iter()
-        .map(ResolvedPlugin::manifest)
+        .filter_map(ResolvedPlugin::manifest)
         .collect()
 }
 
-/// Record schemas shipped by user-global and built-in plugins in precedence order.
-pub fn available_schemas(user_dir: Option<&Path>, built_in: BuiltIn) -> Vec<(RecordType, Value)> {
-    resolve_plugins(None, user_dir, built_in)
+/// Record schemas shipped by board-local (when `board_root` is given),
+/// user-global, and built-in plugins in precedence order.
+pub fn available_schemas(
+    board_root: Option<&Path>,
+    user_dir: Option<&Path>,
+    built_in: BuiltIn,
+) -> Vec<(RecordType, Value)> {
+    resolve_plugins(board_root, user_dir, built_in)
         .iter()
         .flat_map(ResolvedPlugin::schemas)
         .collect()
@@ -288,12 +352,12 @@ impl Board {
     }
 
     /// The effective enabled plugin names: `.board/board.json`'s `plugins`
-    /// plus every board-local folder plugin (implicitly enabled).
+    /// plus every valid (non-refused) board-local folder plugin.
     pub(crate) fn effective_enabled(&self, resolved: &[ResolvedPlugin]) -> Vec<PluginName> {
         let mut enabled = self.config().plugins.clone();
         for plugin in resolved {
-            if plugin.is_board_local() {
-                let name = plugin.manifest().name;
+            if plugin.is_board_local() && plugin.refused_error().is_none() {
+                let name = plugin.name();
                 if !enabled.contains(&name) {
                     enabled.push(name);
                 }

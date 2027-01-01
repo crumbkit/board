@@ -492,15 +492,14 @@ fn describe(
     view: crumbkit::Run,
     traced: &mut Traced,
 ) -> Output {
-    let base = cli.personal.then(|| context.personal());
-    let base = base.unwrap_or_else(|| Ok(context.start.clone()));
-    let start = base.and_then(|base| entered(&base, &cli.directories));
-    let (tool, notes, view) = crate::describe::grafted(arguments, context, start, view, traced);
+    let target = (cli.personal, &cli.directories[..], cli.through.as_ref());
+    let (tool, notes, view, root) =
+        crate::describe::grafted(arguments, context, target, view, traced);
     let printer = Printer { view };
     match &cli.command {
         Command::Commands(command) => crate::describe::commands(printer, &tool, command, notes),
         Command::Schemas(command) => {
-            crate::describe::schemas(printer, &tool, command, notes, context)
+            crate::describe::schemas(printer, &tool, command, notes, context, root.as_deref())
         }
         _ => unreachable!("run passes only commands and schemas"),
     }

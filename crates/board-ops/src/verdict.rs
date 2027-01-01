@@ -2,10 +2,12 @@
 //! the record, decided once for the index and for `put`
 //! (docs/architecture.md, Records).
 
+use std::path::Path;
+
 use board_model::{
     ATTACHMENT_TYPE, Attachment, CONFLICT_TYPE, Classified, Code, Conflict, Content, FOREIGN_TYPE,
-    Fields, ForeignRecord, MANIFEST_TYPE, REPOSITORY_TYPE, Reading, RecordType, RepositoryError,
-    RepositoryRecord, is_config_type,
+    Fields, ForeignRecord, LogicalPath, MANIFEST_TYPE, REPOSITORY_TYPE, Reading, RecordType,
+    RepositoryError, RepositoryRecord, is_config_type,
 };
 use board_plugin::{Manifest, ManifestError};
 use board_tree::Refused;
@@ -123,6 +125,44 @@ pub(crate) fn built_in_manifest(value: &Value, built_in: &[String]) -> bool {
         && Manifest::built_in(value.clone(), Schema::compile).is_ok()
 }
 
+/// Whether `value` is a valid board-local folder manifest for the plugin
+/// folder `name`: `run` is omitted or empty, `programs` and `former_names`
+/// are empty, `manifest.name == name`, and every shipped type is in
+/// `manifest.name`'s own namespace.
+pub(crate) fn board_local_manifest(value: &Value, name: &str) -> bool {
+    let Ok(manifest) = Manifest::built_in(value.clone(), Schema::compile) else {
+        return false;
+    };
+    manifest.run.is_empty()
+        && manifest.name.as_str() == name
+        && manifest.programs.is_empty()
+        && manifest.former_names.is_empty()
+        && (manifest.types.iter())
+            .all(|record_type| record_type.namespace() == manifest.name.as_str())
+}
+
+/// Returns the plugin folder name when `path` is `/plugins/<name>/plugin` and
+/// the board at `root` holds a real (non-symlink) `plugins/<name>/main.star`.
+pub(crate) fn board_local_at<'a>(root: &Path, path: &'a LogicalPath) -> Option<&'a str> {
+    let rest = path.as_str().strip_prefix("/plugins/")?;
+    let name = rest.strip_suffix("/plugin")?;
+    if name.is_empty() || name.contains('/') {
+        return None;
+    }
+    let plugins_dir = root.join("plugins");
+    if !std::fs::symlink_metadata(&plugins_dir).is_ok_and(|meta| meta.file_type().is_dir()) {
+        return None;
+    }
+    let folder = plugins_dir.join(name);
+    if !std::fs::symlink_metadata(&folder).is_ok_and(|meta| meta.file_type().is_dir()) {
+        return None;
+    }
+    let main_star = folder.join("main.star");
+    std::fs::symlink_metadata(&main_star)
+        .is_ok_and(|meta| meta.file_type().is_file())
+        .then_some(name)
+}
+
 /// Judges a classified blob by its bytes alone: its classification's code,
 /// else a schema must compile, and Board's configuration and plugin
 /// manifests must read as their Rust types. A manifest must name a program
@@ -132,9 +172,19 @@ pub(crate) fn built_in_manifest(value: &Value, built_in: &[String]) -> bool {
 /// The index stores the code and the reason by blob, so a change to what
 /// this answers needs a new `INDEX_VERSION`. It stores what `judge`
 /// answers with no plugin built in, which the bytes alone decide, and
-/// [`crate::index::facts`] admits a built-in plugin's manifest when it
-/// reads the fact.
+/// [`crate::index::facts`] admits a built-in or board-local plugin's
+/// manifest when it reads the fact.
 pub(crate) fn judge(classified: &Classified, built_in: &[String]) -> Result<Option<Schema>, Fault> {
+    judge_with(classified, built_in, None)
+}
+
+/// [`judge`], also admitting a valid board-local folder manifest when `local`
+/// names its plugin folder (paired with `main.star`).
+pub(crate) fn judge_with(
+    classified: &Classified,
+    built_in: &[String],
+    local: Option<&str>,
+) -> Result<Option<Schema>, Fault> {
     if let Some(code) = classified.code {
         return Err(Fault::Code(code));
     }
@@ -150,7 +200,9 @@ pub(crate) fn judge(classified: &Classified, built_in: &[String]) -> Result<Opti
         } if record_type.as_str() == MANIFEST_TYPE => {
             // Any other plugin's manifest must name a program in `run`, as
             // installing it does.
-            if !built_in_manifest(value, built_in) {
+            let admitted = built_in_manifest(value, built_in)
+                || local.is_some_and(|name| board_local_manifest(value, name));
+            if !admitted {
                 Manifest::from_value(value.clone())?;
             }
             Ok(None)
@@ -199,12 +251,24 @@ pub(crate) struct Admitted {
 /// then a record of a user's type against the schema `find` gives for its
 /// type, listing each fault of a refused one ([`Schema::listed`]). Board's
 /// own types that pass `judge` need no schema.
+#[cfg(test)]
 pub(crate) fn record<'s>(
     classified: Classified,
     built_in: &[String],
     find: impl FnOnce(&RecordType) -> Result<&'s Schema, SchemaFound>,
 ) -> Result<Admitted, Fault> {
-    judge(&classified, built_in)?;
+    record_at(classified, built_in, None, find)
+}
+
+/// [`record`], also admitting a valid board-local folder manifest when `local`
+/// names its plugin folder (paired with `main.star`).
+pub(crate) fn record_at<'s>(
+    classified: Classified,
+    built_in: &[String],
+    local: Option<&str>,
+    find: impl FnOnce(&RecordType) -> Result<&'s Schema, SchemaFound>,
+) -> Result<Admitted, Fault> {
+    judge_with(&classified, built_in, local)?;
     let admitted = |value, pointer| Admitted {
         value,
         pointer,

@@ -39,15 +39,19 @@ impl Board {
     ) -> Result<CallReport, CallFailed> {
         plugins.environment.depth()?;
         let resolved = self.resolved_plugins();
-        let offered = offered_of(&resolved);
-        let enabled = self.effective_enabled(&resolved);
-        let chosen = board_plugin::choose(offered, &enabled, target)?;
-        if let Some(message) = resolved[chosen.index].refused_error() {
+        if let Target::Named { plugin, .. } = target
+            && let Some(message) = (resolved.iter())
+                .find(|entry| entry.refused_name() == Some(plugin))
+                .and_then(ResolvedPlugin::refused_error)
+        {
             return Err(CallFailed::BadPlugin {
-                plugin: chosen.manifest.name,
+                plugin: plugin.clone(),
                 message: message.to_owned(),
             });
         }
+        let offered = offered_of(&resolved);
+        let enabled = self.effective_enabled(&resolved);
+        let chosen = board_plugin::choose(offered, &enabled, target)?;
         let read_only = (chosen.capability().annotations.as_ref())
             .and_then(|annotations| annotations.read_only_hint)
             == Some(true);

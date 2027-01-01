@@ -176,7 +176,10 @@ impl Board {
     ) -> Result<Prepared, PutError> {
         let _timed = self.timed("put.validate");
         let applied = self.dropped(schemas, bytes);
-        let admitted = (self.check_record(schemas, &applied.bytes))
+        let local = verdict::board_local_at(self.repository().path(), path);
+        let find = move |t: &RecordType| { schemas }.schema(self, t);
+        let admitted = checked(&applied.bytes)
+            .and_then(|c| Ok(verdict::record_at(c, self.built_in_names(), local, find)?))
             .map_err(|refused| applied.refused(refused));
         let pointer = admitted.as_ref().is_ok_and(|admitted| admitted.pointer);
         let mut warnings = Vec::new();
@@ -328,9 +331,7 @@ impl Board {
         })
     }
 
-    /// Checks `bytes` as `check` checks a record, with its codes, and
-    /// returns what it admits. Input that is not one JSON object with a
-    /// `$type` is `put::invalid`.
+    /// Checks `bytes` as `check` checks a record; non-record JSON is `put::invalid`.
     pub(crate) fn check_record<'b>(
         &'b self,
         schemas: &mut Schemas<'b>,
@@ -339,16 +340,14 @@ impl Board {
         Ok(self.admit(schemas, checked(bytes)?)?)
     }
 
-    /// Judges `classified` as a record, against the schema of its type that
-    /// `schemas` reads once.
+    /// Judges `classified` as a record against its schema.
     pub(crate) fn admit<'b>(
         &'b self,
         schemas: &mut Schemas<'b>,
         classified: Classified,
     ) -> Result<Admitted, Fault> {
-        // Moving the borrow in makes this `FnOnce`, so it can lend the schema.
         let find = move |record_type: &RecordType| { schemas }.schema(self, record_type);
-        verdict::record(classified, self.built_in_names(), find)
+        verdict::record_at(classified, self.built_in_names(), None, find)
     }
 
     /// Reads and compiles the schema of `record_type` from the working tree.
