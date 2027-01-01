@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.0 (2027-01-01)
+
+### Other changes
+
+- Mounted repositories can share plugins: a board lists plugin folders inside
+  its mounted repositories under `plugin_paths` in its own
+  `.board/board.json`, and the plugins it enables from those folders load
+  (#822). A board's own plugins take precedence over the user's, then mounted
+  ones, then built-in ones. Board reads mounted plugins from the pinned
+  commit, under the same limits as a board's own plugins.
+- `workflow.resolve` ignores test records under `/evals/` and prefers
+  workflows under `/workflows/`, and `board.locate` reports a mounted
+  repository's commit (#819).
+- Internal cleanup with no change in behaviour (#821, #823, #824): one
+  gitleaks scanner instead of two, leftover code removed, and 12 crates merged
+  into 10.
+
 ## 0.9.0 (2027-01-01)
 
 ### Breaking
