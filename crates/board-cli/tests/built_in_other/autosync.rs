@@ -679,11 +679,13 @@ fn without_gitleaks_at_its_trusted_path_a_board_merges_and_pushes_nothing() {
     let output = mac.output_with(&["autosync", "run"], &path, &[], MACHINE);
     let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
     assert_eq!(output.code, 1, "{shown}");
-    // Board cannot scan what the failed run printed without gitleaks, so
-    // it prints the unshown refusal, naming the missing gitleaks, in place
-    // of the report, and keeps the exit code.
-    let missing = format!("no gitleaks is installed at {}", mac.gitleaks.display());
-    assert_eq!(unshown_reason(&output), Some(missing), "{shown}");
+    let report = json(&output);
+    assert_eq!(report["code"], "autosync::run::failed", "{report}");
+    let board = &report["fields"]["boards"][0];
+    assert_eq!(board["code"], "autosync::scan::scanner_missing", "{report}");
+    assert_eq!(board["outcome"], "scanner_missing", "{report}");
+    assert_eq!(board["merged"], true, "{report}");
+    assert_eq!(board["pushed"], false, "{report}");
     assert_eq!(shared.remote_head(), theirs);
     assert!(
         shared

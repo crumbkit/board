@@ -44,8 +44,8 @@ pub use crate::worktree::{
 };
 pub use crate::write::outside::{store_outside, write_outside};
 pub use crate::write::sync::{
-    ATTEMPTS, BeforePush, Conflicted, Guard, PinBasis, PinResolution, Pushing, SyncError, SyncMode,
-    Synced,
+    ATTEMPTS, BeforePush, Conflicted, Guard, OutgoingBlob, OutgoingCommit, OutgoingFile, PinBasis,
+    PinResolution, Pushing, SyncError, SyncMode, Synced,
 };
 pub use crate::write::{
     Executables, LOCK_WAIT, Lock, Removes, Staged, Target, WriteError, default_blob_id,

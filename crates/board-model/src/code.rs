@@ -125,6 +125,8 @@ codes! {
     SyncStaged => "board::sync::staged",
     SyncConflicted => "board::sync::conflicted",
     SyncHeld => "board::sync::held",
+    SyncCredential => "board::sync::credential",
+    SyncUnscanned => "board::sync::unscanned",
     RefsTargetChanged => "board::refs::target_changed",
     AttachmentMissing => "board::attachment::missing",
     AttachmentMismatch => "board::attachment::mismatch",
@@ -172,7 +174,6 @@ codes! {
     ForeignUnnamedBoard => "board::foreign::unnamed_board",
     ForeignTaken => "board::foreign::taken",
     CliUsage => "board::cli::usage",
-    RunUnshown => "board::run::unshown",
 }
 
 impl Code {

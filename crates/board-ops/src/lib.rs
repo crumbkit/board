@@ -73,8 +73,8 @@ pub use crate::plugins::{
 };
 pub use crate::put::{
     Bulk, Credential, Credentials, Dropped, Expect, KeptRefusal, MAX_BATCH_LINES, MAX_LISTED,
-    Named, PluginTrailer, PutError, PutReport, Redacted, Referrer, Referrers, Refused, Removed,
-    Removing, Unmatched, Vars, Warning, Written, folder_text, try_shown_output,
+    Named, PluginTrailer, PutError, PutReport, Referrer, Referrers, Refused, Removed, Removing,
+    Unmatched, Vars, Warning, Written, folder_text,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};
@@ -84,7 +84,10 @@ pub use crate::search::{
     Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, TITLE_CHARS, compile,
 };
 pub use crate::starlark::{Folder, Offered, Shipped, Starlark, run_shipped};
-pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, SyncMode, Synced};
+pub use crate::sync::{
+    BeforePush, Conflicted, CredentialLocation, Guard, Pushing, SyncCredential, SyncError,
+    SyncMode, Synced,
+};
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;
 pub use crate::verdict::{Fault, SchemaFound};

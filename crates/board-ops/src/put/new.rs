@@ -41,8 +41,7 @@ impl Board {
         let stale = |error: &PutError| matches!(error, PutError::Stale { .. });
         let put = || {
             let path = under(folder, draw)?;
-            (self.put_record(&path, Expect::Absent, bytes, wait, unused))
-                .map_err(|error| self.echoless(error))
+            self.put_record(&path, Expect::Absent, bytes, wait, unused)
         };
         match redrawing(put, stale) {
             Err(error) if stale(&error) => Err(taken(folder)),

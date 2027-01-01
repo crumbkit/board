@@ -9,14 +9,11 @@ use crate::board::Board;
 use crate::put::PutError;
 use crate::verdict::Admitted;
 
-/// Who writes, and how their writes are scanned for credentials.
+/// Who writes.
 #[derive(Clone, Debug, Default)]
 pub struct Asker {
     /// `BOARD_PLUGIN`: the plugin a Board runs inside, if any.
     pub plugin: Option<PluginName>,
-    /// How a board this one opens again scans its writes for credentials,
-    /// as this board scans its own.
-    pub credentials: Option<crate::put::Credentials>,
 }
 
 /// A plugin's write refused because only a person writes there.
@@ -133,10 +130,7 @@ fn owners(
 
 impl Board {
     /// Who writes, when a plugin does.
-    pub fn ask_as(&mut self, mut asker: Asker) {
-        if asker.credentials.is_none() {
-            asker.credentials.clone_from(&self.credentials);
-        }
+    pub fn ask_as(&mut self, asker: Asker) {
         self.asker = asker;
     }
 

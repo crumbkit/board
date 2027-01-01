@@ -55,7 +55,9 @@ pub(super) fn ask(
     context: &Context,
     command: &Command,
 ) -> Result<(), Box<Refusal>> {
-    if let Some(credentials) = credentials(context) {
+    if matches!(command, Command::Sync(_) | Command::Put(_))
+        && let Some(credentials) = credentials(context)
+    {
         board.scan_with(credentials);
     }
     if let Command::Put(Putting {

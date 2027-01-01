@@ -4,10 +4,11 @@
 //! while the merge is written.
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::io;
 use std::time::Duration;
 
-use board_model::{Code, ConflictKind, Fields, LogicalPath, ObjectId, Side};
+use board_model::{Code, ConflictKind, Fields, ObjectId, Side};
 use gix::bstr::BString;
 use gix::object::tree::EntryKind;
 
@@ -21,15 +22,20 @@ mod change;
 use change::{Change, File, IndexEntry};
 mod checkout;
 use checkout::{Recorded, Started};
+mod error;
 mod fresh;
 mod guard;
 use guard::OnConflict;
 mod integrate;
 mod merge;
+mod outgoing;
 mod refuse;
 
+pub use error::SyncError;
+use error::fields_at;
 pub use guard::{BeforePush, Guard, Pushing, SyncMode};
 pub use merge::{PinBasis, PinResolution};
+pub use outgoing::{OutgoingBlob, OutgoingCommit, OutgoingFile};
 
 /// How many times a sync fetches and pushes before it gives up.
 pub const ATTEMPTS: u32 = 3;
@@ -93,6 +99,28 @@ impl Integrated {
         self.failing.extend(next.failing);
         self.kept.extend(next.kept);
         self
+    }
+
+    fn into_synced(
+        self,
+        upstream: &Upstream,
+        fetched: ObjectId,
+        pushed: bool,
+        attempts: u32,
+    ) -> Synced {
+        Synced {
+            upstream: upstream.clone(),
+            fetched,
+            old: self.old,
+            new: self.new,
+            merged: self.merged,
+            conflicts: self.conflicts,
+            pins: self.pins,
+            failing: self.failing,
+            pushed,
+            attempts,
+            kept: self.kept,
+        }
     }
 }
 
@@ -170,9 +198,34 @@ impl Repository {
         &self,
         mode: SyncMode<'_, '_>,
         push: bool,
-        mut deadline: Deadline,
+        deadline: Deadline,
         wait: Duration,
     ) -> Result<Synced, SyncError> {
+        match self.sync_in_checking(
+            mode,
+            push,
+            deadline,
+            wait,
+            &mut |_| Ok::<(), Infallible>(()),
+        )? {
+            Ok(synced) => Ok(synced),
+            Err(never) => match never {},
+        }
+    }
+
+    /// As [`Self::sync_in`], running `check` right before every `git push`
+    /// (including first push to an empty remote and every retry after a
+    /// rejected push), after any [`Guard::before_push`], excluding `check`'s
+    /// elapsed time from `deadline`. Returning `Err` from `check` stops the
+    /// sync before pushing and returns `Ok(Err(error))`.
+    pub fn sync_in_checking<E>(
+        &self,
+        mode: SyncMode<'_, '_>,
+        push: bool,
+        mut deadline: Deadline,
+        wait: Duration,
+        check: &mut dyn FnMut(&Pushing) -> Result<(), E>,
+    ) -> Result<Result<Synced, E>, SyncError> {
         let (accept_rewrite, mut guard) = match mode {
             SyncMode::Plain => (false, None),
             SyncMode::AcceptRewrite => (true, None),
@@ -198,12 +251,23 @@ impl Repository {
                 transport::fetch(self.path(), &upstream, &ssh, maintenance, deadline)
             {
                 let head = self.start_branch(&upstream, previous, push, &ssh, deadline, failed)?;
-                Self::push_held(guard.as_deref_mut(), &mut deadline, None, head)?;
-                match transport::push(self.path(), &upstream, &head.to_string(), &ssh, deadline)? {
+                let pushing = Pushing {
+                    fetched: None,
+                    new: head,
+                };
+                match self.push_checked(
+                    &upstream,
+                    pushing,
+                    guard.as_deref_mut(),
+                    check,
+                    &ssh,
+                    &mut deadline,
+                )? {
+                    Err(refused) => return Ok(Err(refused)),
                     // The branch is HEAD now: fetch it, and integrate
                     // finds nothing to do.
-                    Pushed::Done => created = true,
-                    Pushed::Rejected(why) => {
+                    Ok(Pushed::Done) => created = true,
+                    Ok(Pushed::Rejected(why)) => {
                         reason = why;
                         continue;
                     }
@@ -237,26 +301,26 @@ impl Repository {
                 Some(before) => before.then(round),
                 None => round,
             };
-            let done = |pushed, total: Integrated| Synced {
-                upstream: upstream.clone(),
-                fetched,
-                old: total.old,
-                new,
-                merged: total.merged,
-                conflicts: total.conflicts,
-                pins: total.pins,
-                failing: total.failing,
-                pushed,
-                attempts,
-                kept: total.kept,
-            };
             if !push || new == fetched {
-                return Ok(done(created, total));
+                return Ok(Ok(total.into_synced(&upstream, fetched, created, attempts)));
             }
-            Self::push_held(guard.as_deref_mut(), &mut deadline, Some(fetched), new)?;
-            match transport::push(self.path(), &upstream, &new.to_string(), &ssh, deadline)? {
-                Pushed::Done => return Ok(done(true, total)),
-                Pushed::Rejected(why) => reason = why,
+            let pushing = Pushing {
+                fetched: Some(fetched),
+                new,
+            };
+            match self.push_checked(
+                &upstream,
+                pushing,
+                guard.as_deref_mut(),
+                check,
+                &ssh,
+                &mut deadline,
+            )? {
+                Err(refused) => return Ok(Err(refused)),
+                Ok(Pushed::Done) => {
+                    return Ok(Ok(total.into_synced(&upstream, fetched, true, attempts)));
+                }
+                Ok(Pushed::Rejected(why)) => reason = why,
             }
             summary = Some(total);
         }
@@ -264,6 +328,33 @@ impl Repository {
             attempts: ATTEMPTS,
             reason,
         })
+    }
+
+    /// Runs `guard` and `check` for `pushing`, then pushes `pushing.new`
+    /// leased to `pushing.fetched`.
+    fn push_checked<E>(
+        &self,
+        upstream: &Upstream,
+        pushing: Pushing,
+        guard: Option<&mut Guard<'_>>,
+        check: &mut dyn FnMut(&Pushing) -> Result<(), E>,
+        ssh: &Ssh,
+        deadline: &mut Deadline,
+    ) -> Result<Result<Pushed, E>, SyncError> {
+        if let Some(refused) =
+            Self::before_push(guard, check, deadline, pushing.fetched, pushing.new)?
+        {
+            return Ok(Err(refused));
+        }
+        let commit = pushing.new.to_string();
+        Ok(Ok(transport::push(
+            self.path(),
+            upstream,
+            &commit,
+            pushing.fetched,
+            ssh,
+            *deadline,
+        )?))
     }
 
     /// After a fetch that failed with `failed`, gives HEAD, to push to create
@@ -302,27 +393,32 @@ impl Repository {
         }
     }
 
-    /// Asks `guard`, when there is one, whether to push `new` over
-    /// `fetched`, and stops the sync with [`SyncError::Held`] when it says
-    /// hold. The time the guard takes moves `deadline` later.
-    fn push_held(
+    /// Asks `guard`, when there is one, and then `check` whether to push
+    /// `new` over `fetched`, moving `deadline` later by the time either
+    /// takes. A guard's [`BeforePush::Hold`] stops with [`SyncError::Held`];
+    /// an error from `check` stops before the push and returns `Ok(Some(e))`.
+    fn before_push<E>(
         guard: Option<&mut Guard<'_>>,
+        check: &mut dyn FnMut(&Pushing) -> Result<(), E>,
         deadline: &mut Deadline,
         fetched: Option<ObjectId>,
         new: ObjectId,
-    ) -> Result<(), SyncError> {
-        let Some(guard) = guard else {
-            return Ok(());
-        };
-        let asked = std::time::Instant::now();
-        let answer = (guard.before_push)(&Pushing { fetched, new });
-        // The guard's own work, such as a scan, has its own limit; the sync
-        // deadline covers git's fetches and pushes.
-        deadline.excluding(asked.elapsed());
-        match answer {
-            BeforePush::Push => Ok(()),
-            BeforePush::Hold => Err(SyncError::Held { new }),
+    ) -> Result<Option<E>, SyncError> {
+        let pushing = Pushing { fetched, new };
+        if let Some(guard) = guard {
+            let asked = std::time::Instant::now();
+            let answer = (guard.before_push)(&pushing);
+            // The guard's own work has its own limit; the sync deadline
+            // covers git's fetches and pushes.
+            deadline.excluding(asked.elapsed());
+            if answer == BeforePush::Hold {
+                return Err(SyncError::Held { new });
+            }
         }
+        let checked = std::time::Instant::now();
+        let outcome = check(&pushing);
+        deadline.excluding(checked.elapsed());
+        Ok(outcome.err())
     }
 
     /// Takes an exclusive file lock on `sync.lock` in the git directory, which
@@ -582,208 +678,5 @@ impl Written {
         self.start
             .as_ref()
             .is_some_and(|start| start.get(path) != self.target.get(path))
-    }
-}
-
-/// Fields naming the logical path of the file at `path`.
-fn fields_at(path: &str) -> Fields {
-    LogicalPath::of_physical(path).map_or_else(|_| Fields::default(), |path| Fields::at(&path))
-}
-
-/// `duration` in seconds for a message, to a tenth: `1 second`,
-/// `0.4 seconds`, `60 seconds`.
-fn seconds(duration: Duration) -> String {
-    let tenths = (duration.as_millis() + 50) / 100;
-    let text = if tenths.is_multiple_of(10) {
-        (tenths / 10).to_string()
-    } else {
-        format!("{}.{}", tenths / 10, tenths % 10)
-    };
-    let unit = if text == "1" { "second" } else { "seconds" };
-    format!("{text} {unit}")
-}
-
-/// A sync that stopped. The local commits stay where they are.
-#[derive(Debug, thiserror::Error)]
-pub enum SyncError {
-    #[error("{} follows no remote branch", branch.as_deref().unwrap_or("HEAD is detached, so it"))]
-    NoRemote { branch: Option<String> },
-    #[error("git could not be started")]
-    NotStarted {
-        #[source]
-        source: io::Error,
-    },
-    #[error("git could not {operation} {remote} ({status})")]
-    Failed {
-        operation: &'static str,
-        remote: String,
-        status: String,
-        stderr: Vec<u8>,
-    },
-    #[error(
-        "git did not {operation} {remote} in the {} the sync had left of its {}, so Board stopped it",
-        seconds(*left),
-        seconds(*deadline)
-    )]
-    TimedOut {
-        operation: &'static str,
-        remote: String,
-        /// What was left of the deadline when this git run started.
-        left: Duration,
-        deadline: Duration,
-    },
-    #[error(
-        "{path} {} here and changed on the remote",
-        if *staged { "has a change staged in git's index" } else { "is edited" }
-    )]
-    Edited {
-        path: String,
-        /// Whether the edit is in git's index, not in the file on disk.
-        staged: bool,
-    },
-    #[error("{path} cannot be written: {symlink} is a symlink")]
-    Symlink { path: String, symlink: String },
-    /// `path` is the physical path from the board's root.
-    #[error(
-        "{path} names git's own directory or leaves the working tree, so the sync did not move HEAD, the index or the working tree"
-    )]
-    InGit { path: String },
-    #[error("another sync of this clone is running; {} is held", lock.display())]
-    Busy { lock: std::path::PathBuf },
-    #[error("a git {operation} is in progress in this clone{}", unrestored_note(*unrestored))]
-    Merging {
-        operation: &'static str,
-        unrestored: bool,
-    },
-    #[error("this clone is {kind}, so the history a merge needs may be missing{}", unrestored_note(*unrestored))]
-    Shallow {
-        kind: &'static str,
-        unrestored: bool,
-    },
-    #[error(
-        "{remote}/{branch} is at {fetched}, which does not contain {previous}, the commit this clone fetched last time{}",
-        unrestored_note(*unrestored)
-    )]
-    Rewound {
-        remote: String,
-        branch: String,
-        previous: ObjectId,
-        fetched: ObjectId,
-        unrestored: bool,
-    },
-    #[error("{remote} has no branch {branch}{}", absent_note(*previous, *push))]
-    NoBranch {
-        remote: String,
-        branch: String,
-        /// The commit this clone fetched last, when the branch was deleted.
-        previous: Option<ObjectId>,
-        /// Whether the sync could push.
-        push: bool,
-    },
-    #[error("the remote refused the push {attempts} times, the last time with {reason}")]
-    GaveUp { attempts: u32, reason: String },
-    #[error("HEAD is on {}, not {expected}, so the guarded sync did not fetch", found.as_deref().unwrap_or("no branch"))]
-    OtherBranch {
-        expected: String,
-        found: Option<String>,
-    },
-    #[error("the index differs from HEAD at {}, so the guarded sync did not fetch", paths.join(", "))]
-    Staged { paths: Vec<String> },
-    #[error("the merge with {remote}/{branch} conflicts at {}, so HEAD, the index and the working tree did not move{}", paths.join(", "), unrestored_note(*unrestored))]
-    Conflicted {
-        remote: String,
-        branch: String,
-        paths: Vec<String>,
-        unrestored: bool,
-    },
-    #[error(
-        "the merge with {remote}/{branch} would change this board's id from {held} to {}, so HEAD, the index and the working tree did not move{}",
-        fetched.as_deref().unwrap_or("none"),
-        unrestored_note(*unrestored)
-    )]
-    BoardIdChanged {
-        remote: String,
-        branch: String,
-        /// The id this clone holds.
-        held: String,
-        /// The id the fetched commit holds, if any.
-        fetched: Option<String>,
-        unrestored: bool,
-    },
-    #[error("the push of {new} was held before it was sent; HEAD holds it unpushed")]
-    Held { new: ObjectId },
-    #[error(transparent)]
-    Write(#[from] WriteError),
-    #[error(transparent)]
-    Git(#[from] GitError),
-}
-
-/// Why a sync does not create a branch the remote lacks: this clone
-/// fetched it at `previous`, so it was deleted; the sync may not push; or
-/// HEAD has no commit.
-fn absent_note(previous: Option<ObjectId>, push: bool) -> String {
-    match previous {
-        Some(previous) => format!(
-            ", though this clone fetched it at {previous}, so it was deleted on the remote and Board does not create it again"
-        ),
-        None if !push => {
-            " yet, and a sync without push (`--no-push`) does not create it".to_owned()
-        }
-        None => " yet, and HEAD has no commit to start it with".to_owned(),
-    }
-}
-
-/// The sentence a refusal adds when the remote-tracking ref could not be
-/// put back where it was before the fetch.
-fn unrestored_note(unrestored: bool) -> &'static str {
-    if unrestored {
-        "; the remote-tracking ref could not be put back to its earlier commit, so a plain rerun will not refuse a rewritten remote, and a person who expected no rewrite should check the remote before syncing"
-    } else {
-        ""
-    }
-}
-
-impl SyncError {
-    pub fn code(&self) -> Code {
-        match self {
-            Self::NoRemote { .. } => Code::SyncNoRemote,
-            Self::NotStarted { .. } | Self::Failed { .. } => Code::SyncFailed,
-            Self::Edited { .. } => Code::SyncEdited,
-            Self::Symlink { .. } => Code::PutSymlink,
-            Self::InGit { .. } => Code::PathMalformed,
-            Self::Busy { .. } => Code::SyncBusy,
-            Self::GaveUp { .. } => Code::SyncGaveUp,
-            Self::Merging { .. } => Code::SyncMerging,
-            Self::Shallow { .. } => Code::SyncShallow,
-            Self::Rewound { .. } => Code::SyncRewound,
-            Self::NoBranch { .. } => Code::SyncNoBranch,
-            Self::OtherBranch { .. } => Code::SyncOtherBranch,
-            Self::Staged { .. } => Code::SyncStaged,
-            Self::Conflicted { .. } => Code::SyncConflicted,
-            Self::BoardIdChanged { .. } => Code::ConfigBoardIdChanged,
-            Self::Held { .. } => Code::SyncHeld,
-            Self::TimedOut { .. } => Code::SyncTimeout,
-            Self::Write(error) => error.code(),
-            Self::Git(error) => error.code(),
-        }
-    }
-
-    /// The logical path of the file at fault, when it has one.
-    pub fn fields(&self) -> Fields {
-        match self {
-            Self::Edited { path, .. } | Self::Symlink { path, .. } | Self::InGit { path } => {
-                fields_at(path)
-            }
-            Self::Write(error) => error.fields(),
-            _ => Fields::default(),
-        }
-    }
-
-    /// The end of git's stderr, for a run git refused.
-    pub fn stderr(&self) -> &[u8] {
-        match self {
-            Self::Failed { stderr, .. } => stderr,
-            _ => &[],
-        }
     }
 }

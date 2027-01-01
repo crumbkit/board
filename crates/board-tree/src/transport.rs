@@ -9,6 +9,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use board_model::ObjectId;
 use crumbkit_process::{Capture, Escalation, Outcome, RunError, RunOptions, Signal};
 
 use crate::write::sync::SyncError;
@@ -163,14 +164,31 @@ fn fetch_arguments(upstream: &Upstream) -> Vec<String> {
     .collect()
 }
 
-/// git's arguments for [`push`]: atomic, never forced.
-fn push_arguments(upstream: &Upstream, commit: &str) -> Vec<String> {
+/// git's arguments for [`push`]: atomic, no tags or submodules, leased to
+/// `expected` (empty on first push).
+fn push_arguments(upstream: &Upstream, commit: &str, expected: Option<ObjectId>) -> Vec<String> {
     let refspec = format!("{commit}:refs/heads/{}", upstream.branch);
-    ["push", "--atomic", "--porcelain", "--quiet", "--"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain([upstream.remote.clone(), refspec])
-        .collect()
+    let expected = expected.map_or_else(String::new, |id| id.to_string());
+    let lease = format!(
+        "--force-with-lease=refs/heads/{}:{expected}",
+        upstream.branch
+    );
+    [
+        "-c",
+        "push.followTags=false",
+        "-c",
+        "push.recurseSubmodules=no",
+        "push",
+        "--atomic",
+        "--porcelain",
+        "--quiet",
+        "--no-follow-tags",
+        "--no-recurse-submodules",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain([lease, "--".to_owned(), upstream.remote.clone(), refspec])
+    .collect()
 }
 
 /// Whether the remote answered that it has no branch `upstream.branch`:
@@ -188,15 +206,17 @@ pub(crate) fn lacks_branch(
     Ok(output.status.code() == Some(2))
 }
 
-/// Pushes `commit` in `workdir` to `upstream`'s branch, all or nothing.
+/// Pushes `commit` in `workdir` to `upstream`'s branch, all or nothing,
+/// leased to `expected` (`None` when creating the branch).
 pub(crate) fn push(
     workdir: &Path,
     upstream: &Upstream,
     commit: &str,
+    expected: Option<ObjectId>,
     ssh: &Ssh,
     deadline: Deadline,
 ) -> Result<Pushed, SyncError> {
-    let arguments = push_arguments(upstream, commit);
+    let arguments = push_arguments(upstream, commit, expected);
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let output = run(workdir, &arguments, "push", upstream, ssh, deadline)?;
     if output.status.success() {

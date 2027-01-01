@@ -936,3 +936,211 @@ fn a_fetch_whose_history_joins_only_a_hidden_ref_still_succeeds() {
         .unwrap();
     assert_eq!((synced.fetched, synced.new), (third, third), "{synced:?}");
 }
+
+fn git_in(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// If the remote branch is rewound to an ancestor between fetch and push,
+/// `--force-with-lease` rejects the push instead of fast-forwarding unscanned
+/// commits: `Plain` then refuses as `board::sync::rewound`, while
+/// `AcceptRewrite` re-integrates and re-checks the expanded commit range.
+#[test]
+fn a_remote_rewound_between_fetch_and_push_is_rejected_by_lease() {
+    let remote = Scenario::new();
+    remote.identified().accepting_pushes();
+    let first = remote.commit(&[("a.json", "1")]);
+    let second = remote.commit(&[("a.json", "1"), ("b.json", "2")]);
+
+    // Plain mode: rewind between fetch and push -> lease rejects -> retry sees rewound.
+    let clone = Scenario::clone_of(&remote);
+    clone.identified();
+    let third = clone.commit(&[("a.json", "1"), ("b.json", "2"), ("c.json", "3")]);
+    clone.track(third);
+    let mut seen: Vec<(Option<ObjectId>, ObjectId)> = Vec::new();
+    let err = clone
+        .open()
+        .sync_in_checking(
+            crate::SyncMode::Plain,
+            true,
+            Deadline::after(GIT_DEADLINE),
+            Duration::ZERO,
+            &mut |pushing| -> Result<(), std::convert::Infallible> {
+                seen.push((pushing.fetched, pushing.new));
+                if seen.len() == 1 {
+                    // Rewind remote back to `first`, an ancestor of `third`.
+                    git_in(
+                        remote.workdir(),
+                        &["update-ref", "refs/heads/main", &first.to_string()],
+                    );
+                }
+                Ok(())
+            },
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), Code::SyncRewound, "{err}");
+    assert_eq!(seen, vec![(Some(second), third)]);
+    assert_eq!(remote.head().unwrap().id, first);
+
+    // AcceptRewrite mode: rewind between fetch and push -> lease rejects ->
+    // retry re-fetches `first`, re-runs check over `(Some(first), third)`, and pushes.
+    let remote2 = Scenario::new();
+    remote2.identified().accepting_pushes();
+    let r_first = remote2.commit(&[("a.json", "1")]);
+    let r_second = remote2.commit(&[("a.json", "1"), ("b.json", "2")]);
+    let clone2 = Scenario::clone_of(&remote2);
+    clone2.identified();
+    let r_third = clone2.commit(&[("a.json", "1"), ("b.json", "2"), ("c.json", "3")]);
+    clone2.track(r_third);
+    let mut seen2: Vec<(Option<ObjectId>, ObjectId)> = Vec::new();
+    let synced = clone2
+        .open()
+        .sync_in_checking(
+            crate::SyncMode::AcceptRewrite,
+            true,
+            Deadline::after(GIT_DEADLINE),
+            Duration::ZERO,
+            &mut |pushing| -> Result<(), std::convert::Infallible> {
+                seen2.push((pushing.fetched, pushing.new));
+                if seen2.len() == 1 {
+                    git_in(
+                        remote2.workdir(),
+                        &["update-ref", "refs/heads/main", &r_first.to_string()],
+                    );
+                }
+                Ok(())
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(synced.pushed);
+    assert_eq!(synced.attempts, 2);
+    assert_eq!(
+        seen2,
+        vec![(Some(r_second), r_third), (Some(r_first), r_third)]
+    );
+    assert_eq!(remote2.head().unwrap().id, r_third);
+}
+
+/// Even when `push.followTags = true` is configured in the repository,
+/// `board sync` passes `-c push.followTags=false` and `--no-follow-tags` so
+/// annotated tags are never pushed.
+#[test]
+fn push_follow_tags_in_repo_config_does_not_push_annotated_tags() {
+    let remote = Scenario::new();
+    remote.identified().accepting_pushes();
+    remote.commit(&[("a.json", "1")]);
+    let clone = Scenario::clone_of(&remote);
+    clone.identified();
+    clone.write(
+        ".git/config",
+        Item::Appended("[push]\n\tfollowTags = true\n"),
+    );
+    let tip = clone.commit(&[("a.json", "1"), ("b.json", "2")]);
+    clone.track(tip);
+    git_in(clone.workdir(), &["tag", "-a", "v1", "-m", "annotated tag"]);
+    let synced = clone
+        .open()
+        .sync(true, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap();
+    assert!(synced.pushed);
+    assert_eq!(remote.head().unwrap().id, tip);
+    assert!(
+        git_in(remote.workdir(), &["tag", "-l"]).is_empty(),
+        "annotated tag must not be pushed"
+    );
+}
+
+/// `outgoing_commits` includes added and modified gitlink (submodule) entries
+/// with empty bytes so their paths are scanned, and skips unchanged gitlinks.
+#[test]
+fn outgoing_commits_includes_added_and_modified_gitlinks() {
+    let repo = Scenario::new();
+    repo.identified();
+    let base = repo.commit(&[("a.json", "1")]);
+    repo.track(base);
+
+    let sub_a = "1111111111111111111111111111111111111111";
+    let sub_b = "2222222222222222222222222222222222222222";
+    git_in(
+        repo.workdir(),
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{sub_a},deps/submod"),
+        ],
+    );
+    git_in(repo.workdir(), &["commit", "-q", "-m", "add submodule"]);
+    let added = ObjectId::from_hex(&git_in(repo.workdir(), &["rev-parse", "HEAD"])).unwrap();
+
+    // Unchanged commit touching another file should not re-emit deps/submod.
+    repo.write("b.json", Item::File("2"));
+    git_in(repo.workdir(), &["add", "b.json"]);
+    git_in(repo.workdir(), &["commit", "-q", "-m", "add b"]);
+    let untouched = ObjectId::from_hex(&git_in(repo.workdir(), &["rev-parse", "HEAD"])).unwrap();
+
+    // Modifying the gitlink commit OID re-emits deps/submod.
+    git_in(
+        repo.workdir(),
+        &[
+            "update-index",
+            "--cacheinfo",
+            &format!("160000,{sub_b},deps/submod"),
+        ],
+    );
+    git_in(repo.workdir(), &["commit", "-q", "-m", "bump submodule"]);
+    let bumped = ObjectId::from_hex(&git_in(repo.workdir(), &["rev-parse", "HEAD"])).unwrap();
+
+    let commits = repo
+        .open()
+        .outgoing_commits(&crate::Pushing {
+            fetched: Some(base),
+            new: bumped,
+        })
+        .unwrap();
+    assert_eq!(commits.len(), 3);
+    assert_eq!(commits[0].commit, added);
+    assert_eq!(commits[0].files.len(), 1);
+    assert_eq!(commits[0].files[0].path, "deps/submod");
+    assert!(matches!(
+        commits[0].files[0].blob,
+        crate::OutgoingBlob::Read {
+            ref bytes,
+            ref old,
+        } if bytes.is_empty() && old.is_empty()
+    ));
+
+    assert_eq!(commits[1].commit, untouched);
+    assert_eq!(
+        commits[1]
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["b.json"]
+    );
+
+    assert_eq!(commits[2].commit, bumped);
+    assert_eq!(
+        commits[2]
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["deps/submod"]
+    );
+}

@@ -67,17 +67,6 @@ struct Kept {
 }
 
 impl<'a> Applied<'a> {
-    /// Calls `each` on the pointer of each field dropped or kept, which
-    /// names a key of the input.
-    pub(crate) fn pointers(&mut self, each: &mut dyn FnMut(&mut String)) {
-        for dropped in &mut self.drops.fields {
-            each(&mut dropped.pointer);
-        }
-        for kept in &mut self.kept {
-            each(&mut kept.pointer);
-        }
-    }
-
     /// `bytes` as given, with nothing dropped.
     pub(crate) fn none(bytes: &'a [u8]) -> Self {
         Self {
@@ -147,10 +136,7 @@ impl<'a> Applied<'a> {
 
 /// Removes from `value` each field `schema` does not name, and returns
 /// them, and each field kept because it is one edit from a field the
-/// object lacks, which is most likely a misspelling of it. Each pointer
-/// names the key as it is; [`Board::dropped`] shows the spans gitleaks
-/// flags in them as `*`, so the warning and the refusal never echo a
-/// credential.
+/// object lacks, which is most likely a misspelling of it.
 fn dropped(schema: &Schema, value: &mut Value) -> (Vec<Field>, Vec<Kept>) {
     let (mut dropped, mut kept) = (Vec::new(), Vec::new());
     for field in schema.unexpected(value) {

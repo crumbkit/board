@@ -93,7 +93,6 @@ fn batch(
     let mut board = open(scenario);
     board.ask_as(Asker {
         plugin: plugin.map(|name| name.parse().unwrap()),
-        ..Asker::default()
     });
     let text = lines
         .iter()

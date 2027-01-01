@@ -142,10 +142,10 @@ impl Board {
             match self.remove_locked(asked, checked, wait)? {
                 Locked::Removed(report) => {
                     let softly = searched.map(|searched| searched.softly);
-                    return Ok(self.shown_report(PutReport {
+                    return Ok(PutReport {
                         referenced_softly: softly.unwrap_or_default(),
                         ..report
-                    }));
+                    });
                 }
                 Locked::Unchecked(_) if tries + 1 < SEARCHES => tries += 1,
                 Locked::Unchecked(changed) => return Err(changed),

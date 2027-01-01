@@ -421,8 +421,7 @@ impl Board {
                 output: ran.output,
             })
         };
-        let mut hosted = self.hosting(plugins, name, running)?;
-        self.shown_warnings(&mut hosted.warnings);
+        let hosted = self.hosting(plugins, name, running)?;
         Ok(Hosting {
             returned: hosted.returned?,
             warnings: hosted.warnings,

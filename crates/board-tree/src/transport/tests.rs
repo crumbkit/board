@@ -1,3 +1,5 @@
+use board_model::ObjectId;
+
 use super::{Upstream, fetch_arguments, push_arguments};
 
 fn upstream() -> Upstream {
@@ -9,23 +11,56 @@ fn upstream() -> Upstream {
 }
 
 #[test]
-fn a_push_is_atomic_and_never_forced() {
-    let arguments = push_arguments(&upstream(), "0123abc");
+fn a_push_is_atomic_leased_and_never_pushes_tags_or_submodules() {
+    let expected = ObjectId::from_hex("1111111111111111111111111111111111111111").unwrap();
+    let with_expected = push_arguments(&upstream(), "0123abc", Some(expected));
     assert_eq!(
-        arguments,
+        with_expected,
         [
+            "-c",
+            "push.followTags=false",
+            "-c",
+            "push.recurseSubmodules=no",
             "push",
             "--atomic",
             "--porcelain",
             "--quiet",
+            "--no-follow-tags",
+            "--no-recurse-submodules",
+            "--force-with-lease=refs/heads/main:1111111111111111111111111111111111111111",
             "--",
             "origin",
-            "0123abc:refs/heads/main"
+            "0123abc:refs/heads/main",
         ]
     );
-    for argument in &arguments {
-        assert!(!argument.starts_with('+'), "{argument}");
-        assert!(!["--force", "-f", "--force-with-lease", "--mirror"].contains(&argument.as_str()));
+    let initial = push_arguments(&upstream(), "0123abc", None);
+    assert_eq!(
+        initial,
+        [
+            "-c",
+            "push.followTags=false",
+            "-c",
+            "push.recurseSubmodules=no",
+            "push",
+            "--atomic",
+            "--porcelain",
+            "--quiet",
+            "--no-follow-tags",
+            "--no-recurse-submodules",
+            "--force-with-lease=refs/heads/main:",
+            "--",
+            "origin",
+            "0123abc:refs/heads/main",
+        ]
+    );
+    for arguments in [&with_expected, &initial] {
+        for argument in arguments {
+            assert!(!argument.starts_with('+'), "{argument}");
+            assert!(
+                !["--force", "-f", "--force-with-lease", "--mirror"].contains(&argument.as_str()),
+                "{argument}"
+            );
+        }
     }
 }
 

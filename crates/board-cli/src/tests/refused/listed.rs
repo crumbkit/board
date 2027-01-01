@@ -3,13 +3,11 @@
 //! and a warned put says how many more faults there are and the command
 //! that lists them.
 
-use std::ffi::OsString;
 use std::path::Path;
 
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
-use super::super::credential::gitleaks;
 use super::super::{board_environment, text};
 
 /// The schema of `lr/job/v1`: a closed object with a title, a status and
@@ -85,32 +83,20 @@ pub(super) fn jobs() -> Scenario {
     scenario
 }
 
-/// `board <arguments>` on `scenario` with `stdin`, scanned by the
-/// gitleaks at `program`: its exit code, stdout and stderr.
-fn run_with(
-    directory: &Path,
-    program: OsString,
-    arguments: &[&str],
-    stdin: &str,
-) -> (u8, String, String) {
+/// `board <arguments>` on `scenario` with `stdin`: its exit code, stdout and
+/// stderr.
+pub(super) fn run(scenario: &Scenario, arguments: &[&str], stdin: &str) -> (u8, String, String) {
+    let directory: &Path = scenario.workdir();
     let cache = directory.join("../cache");
-    let environment = board_plugin::Environment {
-        gitleaks: Some(program),
-        ..board_plugin::Environment::default()
-    };
     let ran = board_environment(
         directory,
         Some(&cache),
         None,
-        environment,
+        board_plugin::Environment::default(),
         arguments,
         stdin.as_bytes(),
     );
     (ran.code, text(&ran.stdout), text(&ran.stderr))
-}
-
-pub(super) fn run(scenario: &Scenario, arguments: &[&str], stdin: &str) -> (u8, String, String) {
-    run_with(scenario.workdir(), gitleaks(), arguments, stdin)
 }
 
 /// A job with three faults: a number for its title, a status its schema
@@ -220,24 +206,6 @@ fn a_property_name_holding_a_line_feed_a_backtick_or_a_format_character_prints_e
         assert!(lines[1].starts_with("  at its root: drop \""), "{stderr}");
         assert!(lines[2].starts_with("  at \"/title\": "), "{stderr}");
         assert!(!stderr.contains(['\u{202e}', '\u{1b}']), "{stderr}");
-    }
-}
-
-#[test]
-fn a_token_in_a_refused_value_prints_in_no_listed_fault_as_main_prints_it_in_none() {
-    let scenario = jobs();
-    let token = board_scenario::credentials::github();
-    let record = json!({"$type": "lr/job/v1", "title": 1, "status": token});
-    for json in [false, true] {
-        let mut arguments = vec!["put", "--strict", "/jobs/a"];
-        if json {
-            arguments.insert(0, "--json");
-        }
-        let (code, stdout, stderr) = run(&scenario, &arguments, &record.to_string());
-        assert_eq!(code, 1, "{stdout}{stderr}");
-        let shown = format!("{stdout}{stderr}");
-        assert!(!shown.contains(&token[4..]), "{shown}");
-        assert!(shown.contains("give a string"), "{shown}");
     }
 }
 
@@ -361,70 +329,3 @@ fn a_plugin_runs_refused_input_lists_each_fault_and_json_adds_them() {
     let (code, _, stderr) = run(&scenario, &fixed, "");
     assert_eq!(code, 0, "{stderr}");
 }
-
-/// A gitleaks that runs the real one and adds a line to `runs.log` beside
-/// it for each `stdin` scan, in its own scenario, and its path.
-fn counting_gitleaks() -> (Scenario, OsString) {
-    let counting = Scenario::new();
-    let log = counting.workdir().join("runs.log");
-    let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = stdin ]; then echo stdin >> '{}'; fi\nexec '{}' \"$@\"\n",
-        log.display(),
-        gitleaks().to_string_lossy()
-    );
-    counting
-        .write("gitleaks", Item::Executable(&script))
-        .write("runs.log", Item::File(""));
-    let program = counting.workdir().join("gitleaks").into_os_string();
-    (counting, program)
-}
-
-#[test]
-fn a_refusal_that_lists_faults_runs_gitleaks_as_often_as_main_does_for_the_same_input() {
-    let scenario = jobs();
-    let (counting, program) = counting_gitleaks();
-    let log = counting.workdir().join("runs.log");
-    let batch = format!(
-        "{}\n",
-        json!({"path": "/jobs/b", "record": serde_json::from_str::<Value>(THREE).unwrap()})
-    );
-    let input = r#"{"title": 42, "status": "doing", "priority": 1}"#;
-    let run_args = [
-        "plugin",
-        "run",
-        "--name",
-        "jobs",
-        "--capability",
-        "go",
-        "--input",
-        input,
-    ];
-    // The runs main 05e5f5af makes for each refusal, in text and in JSON.
-    for (arguments, stdin, main) in [
-        (&["put", "--strict", "/jobs/a"][..], THREE, MAIN_PUT),
-        (
-            &["put", "--strict", "--batch"][..],
-            batch.as_str(),
-            MAIN_BATCH,
-        ),
-        (&run_args[..], "", MAIN_RUN),
-    ] {
-        for json in [false, true] {
-            let mut all = arguments.to_vec();
-            if json {
-                all.insert(0, "--json");
-            }
-            let before = std::fs::read_to_string(&log).unwrap().lines().count();
-            let (code, stdout, stderr) = run_with(scenario.workdir(), program.clone(), &all, stdin);
-            assert_eq!(code, 1, "{all:?}: {stdout}{stderr}");
-            let after = std::fs::read_to_string(&log).unwrap().lines().count();
-            assert_eq!(after - before, main, "{all:?}: {stdout}{stderr}");
-        }
-    }
-}
-
-/// The gitleaks runs main 05e5f5af makes for a refused `put --strict`, a
-/// refused strict batch and a refused `plugin run` input of this module.
-const MAIN_PUT: usize = 4;
-const MAIN_BATCH: usize = 4;
-const MAIN_RUN: usize = 1;
