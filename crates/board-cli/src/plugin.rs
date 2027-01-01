@@ -295,11 +295,12 @@ pub(crate) fn unopened(
 ) -> Output {
     let unfound = refused.code == RefusalCode::Board(Code::ConfigNotFound);
     let built_in = context.built_in;
+    let user_dir = crate::graft::user_plugins(context);
     // The printer goes to the render, so whether it prints JSON is read first.
     let json = printer.json();
     let mut output = match command {
         PluginCommand::List { page } if unfound => {
-            let report = PluginListReport::unopened(built_in);
+            let report = PluginListReport::unopened_with(built_in, user_dir.as_deref());
             render::plugin_list(printer, &report, page)
         }
         PluginCommand::Find {
@@ -307,7 +308,12 @@ pub(crate) fn unopened(
             filters,
             page,
         } if unfound => {
-            let report = PluginFindReport::unopened(built_in, capability.as_ref(), filters);
+            let report = PluginFindReport::unopened_with(
+                built_in,
+                user_dir.as_deref(),
+                capability.as_ref(),
+                filters,
+            );
             render::plugin_find(printer, &report, page)
         }
         // Another refusal, or `enable`, which needs a board.

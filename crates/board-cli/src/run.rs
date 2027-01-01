@@ -361,7 +361,7 @@ fn parsed(
     if let Some((typed, root)) = again
         && matches!(&parsed, Err(Unparsed::Stopped(stop)) if stop.printed() == Printed::Help)
     {
-        found = graft::find_short(&typed, context.built_in);
+        found = graft::find_short_in(&typed, context);
         (stdout, stderr, *arguments) = (Vec::new(), Vec::new(), typed);
         parsed = parse(&mut stdout, &mut stderr, found.as_ref(), root, arguments);
     }
@@ -378,12 +378,10 @@ fn run_command(
     stdin: &mut dyn Read,
     traced: &mut Traced,
 ) -> Output {
-    // The one place the binary names its build: every board opened after
-    // this, by whatever code, gates its writes as it.
     board_ops::declare_build(crate::version::BUILD);
     let mut arguments: Vec<OsString> = arguments.into_iter().collect();
     let root = crate::alias::before(&mut arguments, context, Cli::command());
-    let found = graft::find(&arguments, context.built_in);
+    let found = graft::find_in(&arguments, context);
     let (found, mut stdout, mut stderr, parsed) = parsed(context, found, root, &mut arguments);
     if found.as_ref().is_some_and(graft::Grafted::built_short) {
         traced.trace.count("short.built", 1);
@@ -443,6 +441,7 @@ fn run_command(
         Err(refusal) => return unopened(&cli, context, printer, Some(*refusal)),
     };
     board.build_in(context.built_in.0);
+    board.with_user_plugins(graft::user_plugins(context));
     if let Err(refusal) = ask(&mut board, context, &cli.command) {
         return render::refused(printer, *refusal);
     }
@@ -501,7 +500,7 @@ fn describe(
     match &cli.command {
         Command::Commands(command) => crate::describe::commands(printer, &tool, command, notes),
         Command::Schemas(command) => {
-            crate::describe::schemas(printer, &tool, command, notes, context.built_in)
+            crate::describe::schemas(printer, &tool, command, notes, context)
         }
         _ => unreachable!("run passes only commands and schemas"),
     }

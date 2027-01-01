@@ -163,19 +163,29 @@ impl Board {
         Ok(Refreshed::Wrote)
     }
 
-    /// Each type an enabled built-in plugin ships, with its index.
-    pub(crate) fn shipped_types(&self) -> HashMap<RecordType, usize> {
-        let enabled = &self.config().plugins;
+    /// Each type an enabled plugin ships, with its index in the resolved plugin
+    /// list, and that resolved list.
+    pub(crate) fn shipped_types(
+        &self,
+    ) -> (
+        Vec<crate::plugins::ResolvedPlugin>,
+        HashMap<RecordType, usize>,
+    ) {
+        let resolved = self.resolved_plugins();
+        let enabled = self.effective_enabled(&resolved);
         let mut shipped = HashMap::new();
-        for (index, plugin) in self.built_in.0.iter().enumerate() {
+        for (index, plugin) in resolved.iter().enumerate() {
+            if plugin.refused_error().is_some() {
+                continue;
+            }
             let manifest = plugin.manifest();
-            if manifest.enabling(enabled).is_some() {
+            if manifest.enabling(&enabled).is_some() {
                 for record_type in manifest.types {
                     shipped.entry(record_type).or_insert(index);
                 }
             }
         }
-        shipped
+        (resolved, shipped)
     }
 
     /// The types among `schemas` whose copy in the board is absent or

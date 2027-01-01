@@ -34,11 +34,22 @@ impl PluginListReport {
     /// board opens: each with `enabled` false and its shipped starlark code,
     /// in name order.
     pub fn unopened(built_in: BuiltIn) -> Self {
-        let listed = (offered(built_in).into_iter())
+        Self::unopened_with(built_in, None)
+    }
+
+    /// The plugins available where no board opens: user-global plugins in
+    /// `user_plugins_dir` ahead of `built_in`, each with `enabled` false and
+    /// its starlark code, in name order.
+    pub fn unopened_with(built_in: BuiltIn, user_plugins_dir: Option<&Path>) -> Self {
+        let resolved = resolve::resolve_plugins(None, user_plugins_dir, built_in);
+        let listed = (offered_of(&resolved).into_iter())
             .map(|installed| entry(installed, false, Vec::new()))
             .collect();
         let mut report = Self { plugins: listed };
-        report.coded(crate::starlark::shipped_codes(built_in));
+        report.coded(crate::starlark::resolved_codes(
+            &resolved,
+            &board_tree::default_blob_id,
+        ));
         report
     }
 
@@ -141,7 +152,22 @@ impl PluginFindReport {
         capability: Option<&CapabilityName>,
         filters: &[MetaFilter],
     ) -> Self {
-        found(PluginListReport::unopened(built_in), capability, filters)
+        Self::unopened_with(built_in, None, capability, filters)
+    }
+
+    /// [`Self::unopened`], also including user-global plugins from
+    /// `user_plugins_dir`.
+    pub fn unopened_with(
+        built_in: BuiltIn,
+        user_plugins_dir: Option<&Path>,
+        capability: Option<&CapabilityName>,
+        filters: &[MetaFilter],
+    ) -> Self {
+        found(
+            PluginListReport::unopened_with(built_in, user_plugins_dir),
+            capability,
+            filters,
+        )
     }
 }
 
@@ -149,15 +175,6 @@ impl PluginFindReport {
 pub struct Found {
     pub manifest: Manifest,
     pub enabled: bool,
-}
-
-/// The plugins built into Board, in name order.
-pub(crate) fn offered(built_in: BuiltIn) -> Vec<Installed> {
-    let mut offered: Vec<Installed> = (built_in.0.iter().enumerate())
-        .map(|(index, plugin)| board_plugin::built_in(index, plugin.manifest(), &plugin.schemas()))
-        .collect();
-    offered.sort_by(|a, b| a.manifest.name.as_str().cmp(b.manifest.name.as_str()));
-    offered
 }
 
 /// `installed` as `plugin list` lists it, with `enabled` and the
@@ -215,35 +232,48 @@ pub(crate) fn refresh_hint(manifest: &Manifest) -> String {
 }
 
 impl Board {
-    /// The plugins built into this board's Board, in name order.
+    /// The plugins available to this board in 3-layer precedence order, as
+    /// [`Installed`] entries.
     pub(crate) fn offered(&self) -> Vec<Installed> {
-        offered(self.built_in)
+        offered_of(&self.resolved_plugins())
     }
 
-    /// The plugins built into Board, each marked enabled when the board
-    /// enables it, plus any enabled plugin that is not built in.
+    /// The plugins available to this board (board-local, user-global, and
+    /// built-in), each marked enabled when the board enables it (or it is
+    /// board-local), plus any enabled plugin that is not installed.
     pub fn plugin_list(&self) -> PluginListReport {
-        let enabled = &self.config().plugins;
-        let installed = self.offered();
+        let resolved = self.resolved_plugins();
+        let enabled = self.effective_enabled(&resolved);
+        let installed = offered_of(&resolved);
         let reader = &mut self.repository().reader();
         let mut listed: Vec<PluginEntry> = installed
             .into_iter()
             .map(|installed| {
-                let enabled = installed.manifest.enabling(enabled).is_some();
-                let schemas = if enabled {
+                let refused = resolved[installed.index].refused_error().is_some();
+                let is_enabled = installed.manifest.enabling(&enabled).is_some();
+                let schemas = if is_enabled && !refused {
                     self.problems(reader, &installed.schemas)
                 } else {
                     Vec::new()
                 };
-                entry(installed, enabled, schemas)
+                let mut row = entry(installed, is_enabled, schemas);
+                if refused {
+                    row.starlark = Some(crate::starlark::Starlark {
+                        blob: None,
+                        problem: Some(Code::PluginBadManifest),
+                    });
+                }
+                row
             })
             .collect();
-        // A former name a built-in plugin lists is that plugin, not a missing one.
+        // A former name an installed plugin lists is that plugin, not a missing one.
         let reached = |plugin: &PluginEntry, name: &PluginName| {
             plugin.name == name.as_str()
                 || matches!(&plugin.state, PluginState::Installed(manifest) if manifest.former_names.contains(name))
         };
-        let missing: Vec<&PluginName> = enabled
+        let missing: Vec<&PluginName> = self
+            .config()
+            .plugins
             .iter()
             .filter(|name| !listed.iter().any(|plugin| reached(plugin, name)))
             .collect();
@@ -325,5 +355,11 @@ impl Board {
 }
 
 mod needs;
+mod resolve;
+pub use resolve::{
+    PLUGINS_DIR_VARIABLE, available_manifests, available_schemas, resolve_manifest,
+    user_plugins_dir,
+};
+pub(crate) use resolve::{ResolvedPlugin, offered_of};
 #[cfg(test)]
 mod tests;

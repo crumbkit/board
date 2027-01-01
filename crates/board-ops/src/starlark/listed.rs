@@ -1,11 +1,11 @@
 //! What `board plugin list` shows of each plugin's starlark code.
 
-use board_model::Code;
+use board_model::{Code, ObjectId};
+use serde_json::json;
 
 use super::StarlarkPlugin;
-use super::load::Origin;
-use crate::BuiltIn;
-use crate::plugins::{PluginEntry, PluginListReport, PluginState};
+use super::load::{Origin, refused};
+use crate::plugins::{PluginEntry, PluginListReport, PluginState, ResolvedPlugin};
 
 /// A plugin's starlark code as `plugin list` shows it.
 #[derive(Debug)]
@@ -17,19 +17,52 @@ pub struct Starlark {
     pub problem: Option<Code>,
 }
 
-/// Each shipped plugin's starlark code, as a fresh board lists it.
-pub(crate) fn shipped_codes(built_in: BuiltIn) -> Vec<StarlarkPlugin> {
-    (built_in.0.iter())
-        .filter_map(|plugin| plugin.starlark())
-        .map(|shipped| StarlarkPlugin {
-            name: shipped.plugin.to_owned(),
-            origin: Origin::Shipped,
-            blob: super::load::shipped_blob(shipped, &board_tree::default_blob_id)
-                .map(|blob| blob.to_string()),
-            customises: Some(shipped.plugin.to_owned()),
+/// Each resolved plugin's starlark code (built-in, user-global, board-local,
+/// or refused folder), with blobs hashed by `blob_id`.
+pub(crate) fn resolved_codes(
+    resolved: &[ResolvedPlugin],
+    blob_id: &dyn Fn(&[u8]) -> ObjectId,
+) -> Vec<StarlarkPlugin> {
+    let mut out = Vec::new();
+    for plugin in resolved {
+        let manifest = plugin.manifest();
+        let name = manifest.name.to_string();
+        if let Some(error) = plugin.refused_error() {
+            out.push(StarlarkPlugin {
+                name: name.clone(),
+                origin: if plugin.is_board_local() {
+                    Origin::Board
+                } else {
+                    Origin::Shipped
+                },
+                blob: None,
+                customises: None,
+                problem: Some(Box::new(refused(
+                    Code::PluginBadManifest,
+                    error,
+                    &[("name", json!(name))],
+                    None,
+                ))),
+            });
+            continue;
+        }
+        let Some(blob) = plugin.starlark_blob(blob_id) else {
+            continue;
+        };
+        let origin = if plugin.is_board_local() {
+            Origin::Board
+        } else {
+            Origin::Shipped
+        };
+        out.push(StarlarkPlugin {
+            name: name.clone(),
+            origin,
+            blob: Some(blob.to_string()),
+            customises: (!plugin.is_board_local()).then_some(name),
             problem: None,
-        })
-        .collect()
+        });
+    }
+    out
 }
 
 impl PluginListReport {

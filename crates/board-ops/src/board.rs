@@ -121,11 +121,10 @@ pub struct Board {
     pub(crate) trace: RefCell<Trace>,
     pub(crate) asker: Asker,
     pub(crate) built_in: BuiltIn,
-    /// The names of the plugins in `built_in`, read from their manifests
-    /// once: see [`Board::built_in_names`].
+    pub(crate) user_plugins_dir: Option<PathBuf>,
+    /// The names of `built_in`, read once: see [`Board::built_in_names`].
     pub(crate) built_in_names: OnceCell<Vec<String>>,
-    /// What built the code that decides, which keys the decisions the index
-    /// keeps.
+    /// What built the code that decides, keying index decisions.
     pub(crate) build: &'static str,
     /// The Board this run is, which `min_board` is compared with.
     pub(crate) running: Running,
@@ -255,6 +254,7 @@ impl Board {
             trace: RefCell::default(),
             asker: Asker::default(),
             built_in: BuiltIn::default(),
+            user_plugins_dir: None,
             built_in_names: OnceCell::new(),
             build: "",
             running: crate::version::declared(),
@@ -270,15 +270,14 @@ impl Board {
         Ok(board)
     }
 
-    /// Opens the board at `start` as the Board this one is running as, so
-    /// that a board reached from this one, such as a mounted one or the
-    /// personal board, gates its writes the same way.
+    /// Opens the board at `start` as this one is running, preserving write gates.
     pub(crate) fn open_beside(&self, start: &Path) -> Result<Self, OpenError> {
         let home = self.repositories().home().map(Into::into);
         let mut board = Self::open(start, home)?;
         board.running_as(self.running.clone());
         board.cache.clone_from(&self.cache);
         board.credentials.clone_from(&self.credentials);
+        board.user_plugins_dir.clone_from(&self.user_plugins_dir);
         Ok(board)
     }
 

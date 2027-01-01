@@ -161,6 +161,11 @@ impl Declaration {
 pub struct Programs(BTreeMap<String, (CapabilityName, Declaration)>);
 
 impl Programs {
+    /// Whether the manifest declares no programs.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// The attribute of each declared program, in order.
     pub fn attributes(&self) -> Vec<&str> {
         self.0.keys().map(String::as_str).collect()

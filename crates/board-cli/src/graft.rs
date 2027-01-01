@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::io::Read;
 
-use board_model::{Code, LogicalPath};
+use board_model::{CapabilityName, Code, LogicalPath};
 use board_ops::{Board, BuiltIn, PluginState};
 use board_plugin::{Capability, Manifest, Target};
 use clap::builder::{BoolValueParser, PossibleValue, StringValueParser};
@@ -21,11 +21,13 @@ use crate::stdin::Input;
 
 mod effects;
 mod page;
+mod resolve;
 mod short;
 mod stdin;
 
 use effects::effects;
 pub(crate) use page::one_example;
+pub(crate) use resolve::{find_in, find_short_in, user_plugins};
 pub(crate) use short::short_only;
 use short::{Short, short};
 
@@ -243,33 +245,30 @@ pub(crate) fn resolve(
     }
 }
 
-/// The `<plugin>.<capability>` that `arguments` name after `call`, from the
-/// plugins `built_in`.
+/// The `<plugin>.<capability>` that `arguments` name after `call`, from `built_in`.
 pub fn find(arguments: &[OsString], built_in: BuiltIn) -> Option<Grafted> {
-    found(arguments, built_in, false)
-}
-
-/// The command [`find`] finds, with the short help that `-h` prints.
-pub(crate) fn find_short(arguments: &[OsString], built_in: BuiltIn) -> Option<Grafted> {
-    found(arguments, built_in, true)
-}
-
-/// The command [`find`] finds, with its short help when `short`.
-fn found(arguments: &[OsString], built_in: BuiltIn, short: bool) -> Option<Grafted> {
     let mut words = arguments.iter().filter_map(|word| word.to_str());
     words.position(|word| word == "call")?;
     let (name, plugin, capability) = words.find_map(|word| match word.parse() {
         Ok(Target::Named { plugin, capability }) => Some((word, plugin, capability)),
         _ => None,
     })?;
-    // A former name reaches the renamed plugin, as `call` does.
     let answers =
         |manifest: &Manifest| manifest.name == plugin || manifest.former_names.contains(&plugin);
     let manifest = (built_in.0.iter().map(|built| built.manifest())).find(answers);
+    Some(graft_target(name, manifest.as_ref(), &capability, false))
+}
+
+/// Builds a [`Grafted`] command for `name` from `manifest`'s `capability`.
+pub(super) fn graft_target(
+    name: &str,
+    manifest: Option<&Manifest>,
+    capability: &CapabilityName,
+    short: bool,
+) -> Grafted {
     let offered = (manifest.iter().flat_map(|manifest| &manifest.capabilities))
-        .find(|offered| offered.name == capability);
-    // Board refuses a target nobody offers, whatever its input.
-    Some(offered.map_or_else(
+        .find(|offered| offered.name == *capability);
+    offered.map_or_else(
         || Grafted {
             name: name.to_owned(),
             offered: None,
@@ -283,7 +282,7 @@ fn found(arguments: &[OsString], built_in: BuiltIn, short: bool) -> Option<Graft
             }
             grafted
         },
-    ))
+    )
 }
 
 /// Every capability of each plugin that `board` enables, and a note for

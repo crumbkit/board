@@ -36,6 +36,9 @@ pub enum CallFailed {
     /// A built-in plugin's schemas could not be refreshed.
     #[error(transparent)]
     Refresh(Box<RefreshFailed>),
+    /// A plugin folder whose manifest or contents Board refuses.
+    #[error("{message}")]
+    BadPlugin { plugin: PluginName, message: String },
     #[error(transparent)]
     Call {
         #[from]
@@ -70,6 +73,14 @@ impl CallFailed {
             }
             Self::Needed(needed) => needed.refusal(&self.to_string()),
             Self::Refresh(failed) => failed.refusal(),
+            Self::BadPlugin { plugin, .. } => Refusal::new(
+                board_model::Code::PluginBadManifest,
+                self,
+                &Fields {
+                    plugin: Some(plugin.clone()),
+                    ..Fields::default()
+                },
+            ),
             Self::Call { source } => source.refusal(),
         }
     }

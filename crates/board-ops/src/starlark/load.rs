@@ -125,6 +125,13 @@ pub(crate) fn shipped_blob(
     Some(blob_id(manifest.as_bytes()))
 }
 
+/// The blob of `code`'s code manifest under `blob_id`, or none on parse failure.
+pub(crate) fn loaded_blob(code: &Loaded, blob_id: &dyn Fn(&[u8]) -> ObjectId) -> Option<ObjectId> {
+    parsed(code, &Limits::default(), &mut |_| Ok(None), blob_id)
+        .ok()
+        .map(|parsed| parsed.blob)
+}
+
 /// `code` parsed, reading a board's copy's siblings with `beside`, and the
 /// blob of its code manifest: one line `<blob> <file>` for `main.star` and
 /// for each module it loads, directly or through another, in file-name

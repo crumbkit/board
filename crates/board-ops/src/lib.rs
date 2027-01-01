@@ -68,8 +68,9 @@ pub use crate::machine::{
 pub use crate::mount::{MountError, MountUpdateReport};
 pub use crate::notice::on_building;
 pub use crate::plugins::{
-    CallFailed, Found, PluginEntry, PluginFindReport, PluginListReport, PluginState, Plugins,
-    SchemaProblem,
+    CallFailed, Found, PLUGINS_DIR_VARIABLE, PluginEntry, PluginFindReport, PluginListReport,
+    PluginState, Plugins, SchemaProblem, available_manifests, available_schemas, resolve_manifest,
+    user_plugins_dir,
 };
 pub use crate::put::{
     Bulk, Credential, Credentials, Dropped, Expect, KeptRefusal, MAX_BATCH_LINES, MAX_LISTED,
@@ -83,7 +84,10 @@ pub use crate::refs::{Absent, Fielded, Incoming, Missing, Outgoing, RefsError, R
 pub use crate::search::{
     Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, TITLE_CHARS, compile,
 };
-pub use crate::starlark::{Folder, Offered, Shipped, Starlark, run_shipped};
+pub use crate::starlark::{
+    DynamicCode, DynamicFolder, Folder, FolderError, FolderSource, Offered, Shipped, Starlark,
+    run_shipped,
+};
 pub use crate::sync::{
     BeforePush, Conflicted, CredentialLocation, Guard, Pushing, SyncCredential, SyncError,
     SyncMode, Synced,

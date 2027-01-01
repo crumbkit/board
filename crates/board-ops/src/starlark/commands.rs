@@ -222,7 +222,6 @@ impl Board {
         &self,
         plugins: &Plugins<'_>,
     ) -> Result<Vec<StarlarkPlugin>, Box<Refusal>> {
-        let shipped = self.shipped();
         let built_in = self.built_in.names();
         let listing = |host: &dyn Host| {
             let report =
@@ -255,17 +254,12 @@ impl Board {
             Ok::<_, Box<Refusal>>(rows)
         };
         let mut rows = self.hosting(plugins, &lister(), listing)?.returned?;
-        for each in &shipped {
-            if !rows.iter().any(|row| row.name == each.plugin) {
-                let blob =
-                    super::load::shipped_blob(each, &|bytes| self.repository().blob_id(bytes));
-                rows.push(StarlarkPlugin {
-                    name: each.plugin.to_owned(),
-                    origin: Origin::Shipped,
-                    blob: blob.map(|blob| blob.to_string()),
-                    customises: Some(each.plugin.to_owned()),
-                    problem: None,
-                });
+        let resolved = self.resolved_plugins();
+        let coded =
+            super::listed::resolved_codes(&resolved, &|bytes| self.repository().blob_id(bytes));
+        for each in coded {
+            if !rows.iter().any(|row| row.name == each.name) {
+                rows.push(each);
             }
         }
         rows.sort_by(|a, b| a.name.cmp(&b.name));
