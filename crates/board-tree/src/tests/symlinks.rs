@@ -726,7 +726,7 @@ fn resolving_many_paths_through_one_chain_follows_it_once_in_one_commit() {
         assert_eq!(location.object, blob);
     }
     // One step for each text of the chain, and one for each `p` text.
-    assert_eq!(in_commit.chains.steps, chain + 100);
+    assert_eq!(in_commit.chain_steps(), chain + 100);
 }
 
 #[test]
@@ -921,7 +921,7 @@ fn reading_many_symlinks_into_one_chain_follows_the_chain_once_in_a_resolver_and
                 .unwrap();
             assert_eq!(read.unwrap().bytes, TARGET.as_bytes());
         }
-        [view.chains.steps, reader.chains.steps]
+        [view.chain_steps(), reader.chains.steps]
     };
     let (few, many) = (steps(5), steps(25));
     // Each further symlink costs its own name and the name `c0`.

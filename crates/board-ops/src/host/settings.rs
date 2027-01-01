@@ -6,7 +6,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use board_plugin::child::{Exited, Process, ProcessError};
+use board_plugin::process::{Exited, Process, ProcessError};
 
 /// A process a built-in plugin runs through [`Host::run`](super::Host::run):
 /// its program, found on the environment's `PATH`, its arguments, the
@@ -99,6 +99,6 @@ impl Settings {
                 (run.added.iter()).map(|(name, value)| ((*name).to_owned(), OsString::from(value))),
             )
             .collect();
-        board_plugin::child::run(&process, &environment)
+        board_plugin::process::run(&process, &environment)
     }
 }

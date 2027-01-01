@@ -6,16 +6,16 @@ use board_model::{Fields, LogicalPath};
 
 use super::PutError;
 use crate::board::Board;
-use crate::gitleaks::{DECODE_LIMIT, Gitleaks};
+use crate::gitleaks::{DECODE_LIMIT, Gitleaks, ScanInput};
 
-pub(in crate::put) mod input;
-mod layers;
-pub(crate) use input::held_span;
-use input::{Holds, Input};
+pub(crate) use crate::gitleaks::ESCAPE_DEPTH;
 
-/// The rule a finding names when a line is still escaped after
-/// [`crate::gitleaks::DECODE_LIMIT`] decodes, so no scan read it decoded.
-pub(crate) const ESCAPE_DEPTH: &str = "board-escape-depth";
+/// What one part of gitleaks's input holds: the attachment's bytes or its path.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::put) enum Holds {
+    File,
+    Names,
+}
 
 /// What to do about an attachment line still escaped after the last decode.
 pub(crate) const ESCAPE_DEPTH_HINT: &str = "write the file with fewer layers of escaping or shorten the run of backslashes on the line the message names; nothing was uploaded";
@@ -81,11 +81,6 @@ pub struct Credential {
     pub line: u64,
 }
 
-/// One attachment being scanned before upload to a store.
-pub(in crate::put) struct Scanning<'a> {
-    pub(in crate::put) bytes: &'a [u8],
-}
-
 /// Scans `bytes` and `path` of an attachment before uploading to the store.
 fn scan_attachment(
     gitleaks: &Gitleaks,
@@ -93,70 +88,35 @@ fn scan_attachment(
     file: &str,
     bytes: &[u8],
 ) -> Result<(), PutError> {
-    let mut input = Input::default();
-    let file_unsettled = input.add_file(&Scanning { bytes });
-    let path_unsettled = input.add_layered(Holds::Names, path.as_str());
-    let payload = if input.bytes.is_empty() {
-        b"\n".as_slice()
-    } else {
-        &input.bytes
+    let mut input = ScanInput::default();
+    let text = String::from_utf8_lossy(bytes).replace('\0', " ");
+    input.add_layered(Holds::File, &text, &[]);
+    input.add_layered(Holds::Names, path.as_str(), &[]);
+    let findings = input
+        .scan(gitleaks)
+        .map_err(|why| PutError::Unscanned { why })?;
+    let Some(chosen) = findings
+        .iter()
+        .find(|finding| finding.holds == Holds::Names)
+        .or_else(|| findings.first())
+    else {
+        return Ok(());
     };
-    let reported = (gitleaks.stdin(payload)).map_err(|why| PutError::Unscanned {
-        why: why.describe(),
-    })?;
-    let mut content_finding: Option<(String, u64)> = None;
-    for finding in reported {
-        let Some(part) = (!input.bytes.is_empty())
-            .then(|| input.part(finding.line))
-            .flatten()
-        else {
-            return Err(PutError::Unscanned {
-                why: format!(
-                    "gitleaks reported a finding on line {}, which is past what Board gave it",
-                    finding.line
-                ),
-            });
-        };
-        let line = finding.line - part.start + 1;
-        match part.holds {
-            Holds::Names => {
-                return Err(PutError::Credential(Box::new(Credential {
-                    path: LogicalPath::root(),
-                    file: String::new(),
-                    rule: finding.rule,
-                    line: 0,
-                })));
-            }
-            Holds::File => {
-                if content_finding.is_none() {
-                    content_finding = Some((finding.rule, line));
-                }
-            }
-        }
-    }
-    if !path_unsettled.is_empty() {
-        return Err(PutError::Credential(Box::new(Credential {
+    let found = match chosen.holds {
+        Holds::Names => Credential {
             path: LogicalPath::root(),
             file: String::new(),
-            rule: ESCAPE_DEPTH.to_owned(),
+            rule: chosen.rule.clone(),
             line: 0,
-        })));
-    }
-    let found = content_finding.or_else(|| {
-        file_unsettled
-            .into_iter()
-            .next()
-            .map(|line| (ESCAPE_DEPTH.to_owned(), line))
-    });
-    if let Some((rule, line)) = found {
-        return Err(PutError::Credential(Box::new(Credential {
+        },
+        Holds::File => Credential {
             path: path.clone(),
             file: file.to_owned(),
-            rule,
-            line,
-        })));
-    }
-    Ok(())
+            rule: chosen.rule.clone(),
+            line: chosen.line,
+        },
+    };
+    Err(PutError::Credential(Box::new(found)))
 }
 
 impl Board {

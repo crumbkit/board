@@ -21,7 +21,7 @@ fn manifest() -> Value {
 }
 
 fn parse(value: &Value) -> Result<Manifest, ManifestError> {
-    Manifest::parse("tasks", value.to_string().as_bytes())
+    Manifest::from_value(value.clone())
 }
 
 /// The manifest with `pointer` set to `value`.
@@ -62,19 +62,6 @@ fn metadata_and_capabilities_may_be_left_out() {
 }
 
 #[test]
-fn a_manifest_that_is_not_strict_json_is_refused() {
-    let text = manifest().to_string();
-    let duplicated = text.replacen('{', r#"{"name": "tasks", "#, 1);
-    assert!(matches!(
-        Manifest::parse("tasks", duplicated.as_bytes()).unwrap_err(),
-        ManifestError::Json {
-            source: JsonError::DuplicateKey { .. }
-        }
-    ));
-    assert!(Manifest::parse("tasks", text.as_bytes()).is_ok());
-}
-
-#[test]
 fn an_unknown_field_is_refused() {
     let mut value = manifest();
     value["colour"] = json!("blue");
@@ -93,20 +80,6 @@ fn an_unknown_field_is_refused() {
 fn a_manifest_of_another_type_is_refused() {
     let value = with("/$type", json!("board/plugin-manifest/v2"));
     assert!(matches!(refused(&value), ManifestError::Type { .. }));
-}
-
-#[test]
-fn a_name_other_than_its_directory_is_refused() {
-    assert!(matches!(
-        Manifest::parse("todo", manifest().to_string().as_bytes()).unwrap_err(),
-        ManifestError::Directory { .. }
-    ));
-    assert!(Manifest::parse("tasks", manifest().to_string().as_bytes()).is_ok());
-}
-
-#[test]
-fn checking_the_content_alone_ignores_the_directory() {
-    assert!(Manifest::from_value(manifest()).is_ok());
 }
 
 #[test]

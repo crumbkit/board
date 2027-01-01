@@ -706,7 +706,7 @@ impl Fixture {
             .chain(flags.iter().copied())
             .collect();
         let cache = (!cold).then(|| self.cache.path());
-        let (output, ran) = ran_in(
+        let (output, _) = ran_in(
             self.board.workdir(),
             None,
             cache,
@@ -720,7 +720,6 @@ impl Fixture {
             "{target} {flags:?}: {}",
             text(&output.stdout)
         );
-        assert_eq!(ran.trace.work.get("started"), Some(&0));
         let report = json(&output);
         assert_eq!(report["schema"], "board/call-report/v2", "{report}");
         report["data"]["output"].clone()

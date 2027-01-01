@@ -345,14 +345,12 @@ impl Tasks {
             built_in: board_plugins::BUILT_IN,
         };
         let mut ran = Ran::default();
-        let output = run(
+        run(
             every.iter().map(OsString::from),
             &context,
             &mut stdin.as_bytes(),
             &mut ran,
-        );
-        assert_eq!(ran.trace.work.get("started").copied().unwrap_or(0), 0);
-        output
+        )
     }
 
     /// `board --json call tasks.<capability> <flags>` from `caller`, in the

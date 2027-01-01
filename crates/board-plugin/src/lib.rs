@@ -2,11 +2,10 @@
 //! validators (docs/plugins.md).
 
 mod call;
-pub mod child;
 mod choose;
 mod former;
 mod manifest;
-mod process;
+pub mod process;
 pub mod shape;
 
 pub use crate::call::{
@@ -20,6 +19,5 @@ pub use crate::manifest::{
     ProgramName, Programs, Runs, Side, VariableName, VariableNameError, Version, VersionError,
     WRITES,
 };
-pub use crate::process::{Limits, Spawned};
 #[cfg(unix)]
 pub use crate::process::{clean_up_on_signals, start_usage_log};

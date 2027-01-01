@@ -1,6 +1,6 @@
 //! The one owner of child processes and of signal handling (STANDARDS.md 7):
-//! a plugin run with a deadline and bounded output (docs/plugins.md, Calling
-//! a capability), through crumbkit-process.
+//! a process a built-in plugin or scanner starts (such as git, gh, gitleaks
+//! or an agent) with a deadline and bounded output, through crumbkit-process.
 
 use std::ffi::OsString;
 use std::io;
@@ -15,6 +15,10 @@ use crumbkit_process::{
 
 /// How long a child has to exit after SIGTERM before Board kills it.
 const GRACE: Duration = Duration::from_secs(1);
+/// The most stdout Board reads.
+const STDOUT: usize = 16 * 1024 * 1024;
+/// How much of the end of stderr Board keeps.
+const STDERR: usize = 64 * 1024;
 
 /// Runs `cleanup` when Board gets SIGINT, SIGTERM or SIGHUP, whether or not
 /// a child runs: after the child groups, if any, are stopped and before
@@ -65,127 +69,125 @@ fn forward_signals() -> io::Result<()> {
     crumbkit_process::forward::install()
 }
 
-/// What one run of a plugin may take.
+/// A process to start: its program, found on the environment's `PATH`, its
+/// arguments, the directory it runs in, what it reads on stdin, and how
+/// long it may run.
 #[derive(Clone, Copy, Debug)]
-pub struct Limits {
-    pub time: Duration,
-    /// The most stdout Board reads.
-    pub stdout: usize,
-    /// How much of the end of stderr Board keeps.
-    pub stderr: usize,
+pub struct Process<'a> {
+    pub program: &'a str,
+    pub arguments: &'a [String],
+    pub directory: &'a Path,
+    pub input: &'a [u8],
+    pub deadline: Duration,
 }
 
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            time: Duration::from_secs(30),
-            stdout: 16 * 1024 * 1024,
-            stderr: 64 * 1024,
-        }
-    }
-}
-
-/// One plugin process Board started: when, and how long it took to write
-/// the first byte of its reply, if it wrote one.
+/// A process that exited: its exit code, `None` after a signal, and what it
+/// wrote. Stdout is whole; stderr keeps its last 64 KiB.
 #[derive(Debug)]
-pub struct Spawned {
-    pub at: Instant,
-    pub replied: Option<Duration>,
+pub struct Exited {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
 }
 
-/// A child that exited, with what Board kept of its output.
-#[derive(Debug)]
-pub(crate) struct Finished {
-    /// The exit code; `None` after a signal.
-    pub(crate) code: Option<i32>,
-    pub(crate) stdout: Vec<u8>,
-    pub(crate) stderr: Vec<u8>,
+/// A process that could not start, or was stopped.
+#[derive(Debug, thiserror::Error)]
+pub enum ProcessError {
+    #[error("{source}")]
+    NotStarted { source: io::Error },
+    /// It ran past its deadline, and its group was stopped.
+    #[error("it ran past its deadline and was stopped")]
+    Timeout { stderr: Vec<u8> },
+    /// It wrote more than 16 MiB to stdout, and its group was stopped.
+    #[error("it wrote more than {limit} bytes to stdout and was stopped")]
+    TooLarge { limit: usize, stderr: Vec<u8> },
 }
 
-/// A child Board could not start, or stopped. Each keeps the stderr read so
-/// far.
-#[derive(Debug)]
-pub(crate) enum Stopped {
-    Io(io::Error),
-    Timeout(Vec<u8>),
-    TooLarge(Vec<u8>),
+/// Runs `process` with only `environment`, as the leader of its own process
+/// group. Every process still in the group is killed when the process
+/// exits, even while one of them holds its output open, past its deadline,
+/// past 16 MiB of stdout, or when Board gets SIGINT, SIGTERM or SIGHUP. A
+/// process that left the group, as `setsid` does, is not killed, and a pipe
+/// it holds keeps the run for at most a second after the child exits, which
+/// can end the run up to a second past its deadline.
+pub fn run(
+    process: &Process<'_>,
+    environment: &[(String, OsString)],
+) -> Result<Exited, ProcessError> {
+    run_within(process, environment, STDOUT, STDERR)
 }
 
-/// Runs `program` with `arguments` in `directory` with only `environment`,
-/// writes `input` to its stdin, and reads its stdout and stderr until it
-/// exits. Past the deadline or the stdout bound, Board sends the child's
-/// process group SIGTERM, then SIGKILL up to [`GRACE`] later. Every process
-/// still in the child's group is killed when the child exits, and Board
-/// forwards SIGINT, SIGTERM and SIGHUP to the group: each group gets the
-/// signal and SIGCONT, then SIGKILL once every leader has exited or a
-/// second later. A process that left the group, as `setsid` does, is not
-/// killed, and a pipe it holds keeps the run for at most a second after the
-/// child exits, which can end the run up to a second past its deadline.
-/// Beside the result it returns the child it started, if it started one.
-pub(crate) fn run_alone(
-    program: &Path,
-    arguments: &[String],
-    directory: &Path,
-    environment: &[(&str, OsString)],
-    input: Vec<u8>,
-    limits: Limits,
-) -> (Option<Spawned>, Result<Finished, Stopped>) {
+/// [`run`], reading at most `stdout` bytes of stdout and keeping the last
+/// `stderr` bytes of stderr.
+fn run_within(
+    process: &Process<'_>,
+    environment: &[(String, OsString)],
+    stdout: usize,
+    stderr: usize,
+) -> Result<Exited, ProcessError> {
     #[cfg(unix)]
-    if let Err(error) = forward_signals() {
-        return (None, Err(Stopped::Io(error)));
+    if let Err(source) = forward_signals() {
+        return Err(ProcessError::NotStarted { source });
     }
-    let at = Instant::now();
     let settings = RunOptions::new()
-        .stdin(Input::Bytes(Zeroizing::new(input)))
-        .stdout(Capture::whole(limits.stdout))
-        .stderr(Capture::tail(limits.stderr))
-        .deadline(at + limits.time)
+        .stdin(Input::Bytes(Zeroizing::new(process.input.to_vec())))
+        .stdout(Capture::whole(stdout))
+        .stderr(Capture::tail(stderr))
+        .deadline(Instant::now() + process.deadline)
         .escalation(Escalation::default().step(Signal::Terminate, GRACE))
         .scope(crumbkit_process::Scope::Group);
-    let command = command(program, arguments, directory, environment);
+    let command = command(
+        Path::new(process.program),
+        process.arguments,
+        process.directory,
+        environment,
+    );
     let finished = match crumbkit_process::run(command, &settings) {
         Ok(finished) => finished,
-        Err(RunError::Start(error)) => return (None, Err(Stopped::Io(error))),
-        Err(error) => {
-            let error = match error {
-                RunError::Run(error) => error,
-                other => io::Error::other(other),
-            };
-            let spawned = Spawned { at, replied: None };
-            return (Some(spawned), Err(Stopped::Io(error)));
+        Err(RunError::Start(source) | RunError::Run(source)) => {
+            return Err(ProcessError::NotStarted { source });
         }
-    };
-    let spawned = Spawned {
-        at,
-        replied: finished.first_stdout(),
+        Err(other) => {
+            return Err(ProcessError::NotStarted {
+                source: io::Error::other(other),
+            });
+        }
     };
     let outcome = finished.outcome();
     // A child can exit before the reader sees its stdout pass the bound, so
     // the kept stdout decides, not only the exit.
     let too_large = finished.stdout().over_limit();
-    let (stdout, stderr) = finished.into_output();
-    let (stdout, stderr) = (stdout.into_bytes(), stderr.into_bytes());
-    let result = match outcome {
-        Outcome::Stopped(StopReason::OverLimit) => Err(Stopped::TooLarge(stderr)),
-        _ if too_large => Err(Stopped::TooLarge(stderr)),
-        Outcome::Ended(Status::Code(code)) => Ok(Finished {
+    let (captured_stdout, captured_stderr) = finished.into_output();
+    let (captured_stdout, captured_stderr) =
+        (captured_stdout.into_bytes(), captured_stderr.into_bytes());
+    match outcome {
+        Outcome::Stopped(StopReason::OverLimit) => Err(ProcessError::TooLarge {
+            limit: stdout,
+            stderr: captured_stderr,
+        }),
+        _ if too_large => Err(ProcessError::TooLarge {
+            limit: stdout,
+            stderr: captured_stderr,
+        }),
+        Outcome::Ended(Status::Code(code)) => Ok(Exited {
             code: Some(code),
-            stdout,
-            stderr,
+            stdout: captured_stdout,
+            stderr: captured_stderr,
         }),
-        Outcome::Ended(Status::Signal(_)) => Ok(Finished {
+        Outcome::Ended(Status::Signal(_)) => Ok(Exited {
             code: None,
-            stdout,
-            stderr,
+            stdout: captured_stdout,
+            stderr: captured_stderr,
         }),
-        Outcome::TimedOut => Err(Stopped::Timeout(stderr)),
+        Outcome::TimedOut => Err(ProcessError::Timeout {
+            stderr: captured_stderr,
+        }),
         // Board gives the run no cancel, so only a later crumbkit-process
         // can end it another way.
-        _ => Err(Stopped::Io(io::Error::other(
-            "the child ended in a way board does not know",
-        ))),
-    };
-    (Some(spawned), result)
+        _ => Err(ProcessError::NotStarted {
+            source: io::Error::other("the child ended in a way board does not know"),
+        }),
+    }
 }
 
 /// The command that starts `program` with `arguments` in `directory` with
@@ -198,7 +200,7 @@ fn command(
     program: &Path,
     arguments: &[String],
     directory: &Path,
-    environment: &[(&str, OsString)],
+    environment: &[(String, OsString)],
 ) -> Command {
     let mut command = Command::new(program);
     command

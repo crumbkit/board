@@ -11,8 +11,7 @@ pub use board_model::MANIFEST_TYPE;
 /// The file name of a plugin's manifest in its folder.
 pub const MANIFEST_FILE: &str = "plugin.json";
 use board_model::{
-    CapabilityName, Code, JsonError, PluginCode, PluginName, RecordType, StrictValue,
-    deserialize_json_map, parse_json,
+    CapabilityName, Code, PluginCode, PluginName, RecordType, StrictValue, deserialize_json_map,
 };
 use board_validate::{Schema, SchemaError};
 use serde::{Deserialize, Serialize};
@@ -483,19 +482,6 @@ fn writes_of(
 }
 
 impl Manifest {
-    /// Parses the manifest in the directory named `directory`.
-    pub fn parse(directory: &str, bytes: &[u8]) -> Result<Self, ManifestError> {
-        let value = parse_json(bytes).map_err(|source| ManifestError::Json { source })?;
-        let manifest = Self::from_value(value)?;
-        if manifest.name.as_str() != directory {
-            return Err(ManifestError::Directory {
-                name: manifest.name,
-                directory: directory.to_owned(),
-            });
-        }
-        Ok(manifest)
-    }
-
     /// Reads a parsed manifest by its content alone, wherever it is stored.
     pub fn from_value(value: Value) -> Result<Self, ManifestError> {
         let manifest = Self::built_in(value, Schema::compile)?;
@@ -643,14 +629,10 @@ impl fmt::Display for Side {
 /// A manifest Board refuses.
 #[derive(Debug, thiserror::Error)]
 pub enum ManifestError {
-    #[error("the manifest is not strict JSON: {source}")]
-    Json { source: JsonError },
     #[error("the manifest is not a plugin manifest: {source}")]
     Shape { source: serde_json::Error },
     #[error("the manifest has $type {found:?}, not {MANIFEST_TYPE}")]
     Type { found: String },
-    #[error("plugin.json names {name}, but its directory is {directory:?}")]
-    Directory { name: PluginName, directory: String },
     #[error(
         "the manifest names no program in `run`: name the program Board starts for this plugin in `run`, such as [\"bin/<name>\"]; only a plugin built into this Board may leave it out"
     )]

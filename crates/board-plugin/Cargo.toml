@@ -19,11 +19,11 @@ serde_json.workspace = true
 strsim.workspace = true
 thiserror.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-rustix.workspace = true
-
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix.workspace = true
 
 [lints]
 workspace = true

@@ -2,6 +2,7 @@
 //! links and mounts). Pointers are followed with POSIX symlink semantics.
 
 use std::collections::{HashSet, VecDeque};
+use std::marker::PhantomData;
 use std::path::Path;
 
 use board_model::{
@@ -91,11 +92,12 @@ impl Repositories {
         repository: &'r Repository,
         commit: ObjectId,
     ) -> Result<InCommit<'r>, GitError> {
-        Ok(InCommit {
+        let tree = repository.commit_tree(commit)?.sizing(Sizes::Symlinks);
+        Ok(TreeResolver {
             repositories: self,
-            tree: repository.commit_tree(commit)?.sizing(Sizes::Symlinks),
+            tree: TargetTree::Commit(tree, Chains::default()),
             pointers: Pointers::default(),
-            chains: Chains::default(),
+            mode: PhantomData,
         })
     }
 
@@ -114,11 +116,11 @@ impl Repositories {
         walked: Listings,
     ) -> Result<Resolver<'_, 'k>, GitError> {
         let tree = self.root().working_tree(Some(known))?.on_demand();
-        Ok(Resolver {
+        Ok(TreeResolver {
             repositories: self,
-            tree: tree.listed(walked),
+            tree: TargetTree::Working(Box::new(tree.listed(walked)), Chains::default()),
             pointers: Pointers::default(),
-            chains: Chains::default(),
+            mode: PhantomData,
         })
     }
 
@@ -134,11 +136,11 @@ impl Repositories {
     /// it, holds: what it listed, hashed and read as pointers.
     pub fn snapshot_from(&self, seen: Seen) -> Result<Resolver<'_, 'static>, GitError> {
         let tree = self.root().working_tree(None)?.on_demand();
-        Ok(Resolver {
+        Ok(TreeResolver {
             repositories: self,
-            tree: tree.listed(seen.listings),
+            tree: TargetTree::Working(Box::new(tree.listed(seen.listings)), seen.chains),
             pointers: seen.pointers,
-            chains: seen.chains,
+            mode: PhantomData,
         })
     }
 
@@ -407,14 +409,35 @@ impl Repositories {
     }
 }
 
+/// Marker for a [`TreeResolver`] over a working-tree snapshot ([`Resolver`]).
+#[derive(Debug)]
+pub struct Worktree;
+
+/// Marker for a [`TreeResolver`] over a single commit ([`InCommit`]).
+#[derive(Debug)]
+pub struct Commit;
+
+enum TargetTree<'r, 'k> {
+    Working(Box<WorkingTree<'r, 'k>>, Chains<std::path::PathBuf>),
+    Commit(CommitTree<'r>, Chains<ObjectId>),
+}
+
+/// Resolves paths in one tree: each directory is read once, and each symlink
+/// followed once, however many paths pass through it.
+pub struct TreeResolver<'r, 'k, Mode> {
+    repositories: &'r Repositories,
+    tree: TargetTree<'r, 'k>,
+    pointers: Pointers<'k>,
+    mode: PhantomData<Mode>,
+}
+
 /// Resolves paths in one snapshot of the working tree: each directory is
 /// listed once, however many paths pass through it.
-pub struct Resolver<'r, 'k> {
-    repositories: &'r Repositories,
-    tree: WorkingTree<'r, 'k>,
-    pointers: Pointers<'k>,
-    pub(crate) chains: Chains<std::path::PathBuf>,
-}
+pub type Resolver<'r, 'k> = TreeResolver<'r, 'k, Worktree>;
+
+/// Resolves paths in one commit: each directory is decoded once, and each
+/// symlink followed once, however many paths pass through it.
+pub type InCommit<'r> = TreeResolver<'r, 'r, Commit>;
 
 /// What a resolver of the working tree listed, hashed and read as
 /// pointers, which another resolver of the same snapshot starts from
@@ -426,19 +449,7 @@ pub struct Seen {
     chains: Chains<std::path::PathBuf>,
 }
 
-impl Resolver<'_, 'static> {
-    /// What this resolver listed, hashed and read as pointers.
-    #[must_use]
-    pub fn seen(self) -> Seen {
-        Seen {
-            listings: self.tree.listings(),
-            pointers: self.pointers,
-            chains: self.chains,
-        }
-    }
-}
-
-impl std::fmt::Debug for Resolver<'_, '_> {
+impl<Mode> std::fmt::Debug for TreeResolver<'_, '_, Mode> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Resolver")
@@ -447,7 +458,7 @@ impl std::fmt::Debug for Resolver<'_, '_> {
     }
 }
 
-impl<'k> Resolver<'_, 'k> {
+impl<'k, Mode> TreeResolver<'_, 'k, Mode> {
     /// This resolver, taking each blob in `plain` to hold no pointer
     /// without reading it, as an index's facts can tell.
     #[must_use]
@@ -465,22 +476,10 @@ impl<'k> Resolver<'_, 'k> {
         self
     }
 
-    pub(crate) fn repository(&self) -> &Repository {
-        self.repositories.root()
-    }
-
     /// How many files this resolver has read to learn what they hold as a
     /// pointer. Work-count tests read it.
     pub fn pointers_read(&self) -> usize {
         self.pointers.read
-    }
-
-    /// This resolver, recording into `reads` what each resolution reads of
-    /// the working tree ([`crate::reads`]).
-    #[must_use]
-    pub fn reading(mut self, reads: crate::reads::Reads) -> Self {
-        self.tree = self.tree.reading(reads);
-        self
     }
 
     /// Each mount its resolutions crossed or tried since the last call.
@@ -488,52 +487,41 @@ impl<'k> Resolver<'_, 'k> {
         std::mem::take(&mut self.pointers.crossed)
     }
 
-    /// Resolves `path` as [`Repositories::resolve`] does in the working
-    /// tree.
-    pub fn resolve(&mut self, path: &LogicalPath) -> Result<Location, ResolveError> {
-        self.repositories.resolve_tree(
-            &mut self.tree,
-            path,
-            true,
-            (&mut self.pointers, &mut self.chains),
-        )
-    }
-
-    /// The file at the `/`-separated `path` in `board`, whose blob was
-    /// `blob` when it was walked, as [`Reader::read`](crate::Reader::read)
-    /// reads it, with a symlink in this working tree followed through this
-    /// snapshot. A board in the working tree is the root repository's, as a
-    /// snapshot has only that one.
-    pub fn read(
+    fn resolve_with(
         &mut self,
-        board: &Board,
-        path: &str,
-        blob: ObjectId,
-    ) -> Result<Option<Contents>, GitError> {
-        if board.source != Source::WorkingTree {
-            return self
-                .repositories
-                .repository(board)?
-                .reader()
-                .read(&board.source, path, blob);
+        path: &LogicalPath,
+        follow_last: bool,
+    ) -> Result<Location, ResolveError> {
+        match &mut self.tree {
+            TargetTree::Working(tree, chains) => self.repositories.resolve_tree(
+                tree.as_mut(),
+                path,
+                follow_last,
+                (&mut self.pointers, chains),
+            ),
+            TargetTree::Commit(tree, chains) => self.repositories.resolve_tree(
+                tree,
+                path,
+                follow_last,
+                (&mut self.pointers, chains),
+            ),
         }
-        let root = self.repositories.root();
-        let snapshot = (&mut self.tree, &mut self.chains);
-        root.read_walked(move || Ok(snapshot), Path::new(path), Some(blob))
     }
 
-    /// Resolves `path` as [`Resolver::resolve`] does, except that a pointer
-    /// at the end is not followed, as `lstat` does not follow a symlink.
+    /// Resolves `path` in this tree, following every pointer on the way,
+    /// including one at the end.
+    pub fn resolve(&mut self, path: &LogicalPath) -> Result<Location, ResolveError> {
+        self.resolve_with(path, true)
+    }
+
+    /// Resolves `path` as [`TreeResolver::resolve`] does, except that a
+    /// pointer at the end is not followed, as `lstat` does not follow a
+    /// symlink.
     pub fn resolve_pointer(&mut self, path: &LogicalPath) -> Result<Location, ResolveError> {
-        self.repositories.resolve_tree(
-            &mut self.tree,
-            path,
-            false,
-            (&mut self.pointers, &mut self.chains),
-        )
+        self.resolve_with(path, false)
     }
 
-    /// Resolves `path` as [`Resolver::resolve`] does, except that a mount
+    /// Resolves `path` as [`TreeResolver::resolve`] does, except that a mount
     /// at the end that cannot be read is not followed: `path` then names
     /// the mount's own record, so a person can see what to repair. A path
     /// beneath that mount reads through it, and is refused as ever.
@@ -544,13 +532,68 @@ impl<'k> Resolver<'_, 'k> {
         }
     }
 
+    /// The file at the `/`-separated `path` in `board`, whose blob was
+    /// `blob`, as [`Reader::read`](crate::Reader::read) reads it; for a
+    /// working-tree snapshot, symlinks in the working tree are followed
+    /// through this snapshot.
+    pub fn read(
+        &mut self,
+        board: &Board,
+        path: &str,
+        blob: ObjectId,
+    ) -> Result<Option<Contents>, GitError> {
+        if board.source == Source::WorkingTree
+            && let TargetTree::Working(tree, chains) = &mut self.tree
+        {
+            let root = self.repositories.root();
+            let snapshot = (tree.as_mut(), chains);
+            return root.read_walked(move || Ok(snapshot), Path::new(path), Some(blob));
+        }
+        (self.repositories.repository(board)?.reader()).read(&board.source, path, blob)
+    }
+}
+
+impl Resolver<'_, 'static> {
+    /// What this resolver listed, hashed and read as pointers.
+    #[must_use]
+    pub fn seen(self) -> Seen {
+        let TargetTree::Working(tree, chains) = self.tree else {
+            unreachable!("Resolver always holds a WorkingTree");
+        };
+        Seen {
+            listings: tree.listings(),
+            pointers: self.pointers,
+            chains,
+        }
+    }
+}
+
+impl Resolver<'_, '_> {
+    pub(crate) fn repository(&self) -> &Repository {
+        self.repositories.root()
+    }
+
+    /// This resolver, recording into `reads` what each resolution reads of
+    /// the working tree ([`crate::reads`]).
+    #[must_use]
+    pub fn reading(mut self, reads: crate::reads::Reads) -> Self {
+        let TargetTree::Working(tree, chains) = self.tree else {
+            unreachable!("Resolver always holds a WorkingTree");
+        };
+        self.tree = TargetTree::Working(Box::new(tree.reading(reads)), chains);
+        self
+    }
+
     /// What [`crate::walk::planned_code`] gives `file` in this snapshot.
     pub(crate) fn planned_code(
         &mut self,
         file: &str,
         is_pointer: bool,
     ) -> Result<Option<crate::walk::Planned>, GitError> {
-        crate::walk::planned_code(&mut self.tree, file, is_pointer)
+        let TargetTree::Working(tree, _) = &mut self.tree else {
+            unreachable!("Resolver always holds a WorkingTree");
+        };
+        crate::walk::planned_code(tree.as_mut(), file, is_pointer)
     }
 
     /// The deepest ancestor of `path` that resolves, for a `path` that names
@@ -579,78 +622,13 @@ impl<'k> Resolver<'_, 'k> {
     }
 }
 
-/// Resolves paths in one commit: each directory is decoded once, and each
-/// symlink followed once, however many paths pass through it.
-#[derive(Debug)]
-pub struct InCommit<'r> {
-    repositories: &'r Repositories,
-    tree: CommitTree<'r>,
-    pointers: Pointers<'r>,
-    pub(crate) chains: Chains<ObjectId>,
-}
-
-impl<'r> InCommit<'r> {
-    /// This resolver, taking each blob in `plain` to hold no pointer
-    /// without reading it, as [`Resolver::knowing`] does.
-    #[must_use]
-    pub fn knowing(mut self, plain: &'r BlobSet) -> Self {
-        self.pointers = self.pointers.knowing(plain);
-        self
-    }
-
-    /// This resolver, whose refusal of a path that names nothing names no
-    /// entry near it, as [`Resolver::unranked`] does.
-    #[must_use]
-    pub fn unranked(mut self) -> Self {
-        self.pointers.unranked = true;
-        self
-    }
-
-    /// How many files this resolver has read to learn what they hold as a
-    /// pointer.
-    pub fn pointers_read(&self) -> usize {
-        self.pointers.read
-    }
-
-    /// Each mount its resolutions crossed or tried since the last call.
-    pub fn crossed(&mut self) -> Vec<crate::Crossing> {
-        std::mem::take(&mut self.pointers.crossed)
-    }
-
-    /// Resolves `path` in the commit.
-    pub fn resolve(&mut self, path: &LogicalPath) -> Result<Location, ResolveError> {
-        self.repositories.resolve_tree(
-            &mut self.tree,
-            path,
-            true,
-            (&mut self.pointers, &mut self.chains),
-        )
-    }
-
-    /// Resolves `path` as [`InCommit::resolve`] does, except that a mount
-    /// at the end that cannot be read is not followed, as
-    /// [`Resolver::resolve_record`] does in the working tree.
-    pub fn resolve_record(&mut self, path: &LogicalPath) -> Result<Location, ResolveError> {
-        match self.resolve(path) {
-            Err(error) if error.is_unread_mount(path) => self.repositories.resolve_tree(
-                &mut self.tree,
-                path,
-                false,
-                (&mut self.pointers, &mut self.chains),
-            ),
-            resolved => resolved,
+#[cfg(test)]
+impl<Mode> TreeResolver<'_, '_, Mode> {
+    pub(crate) fn chain_steps(&self) -> usize {
+        match &self.tree {
+            TargetTree::Working(_, chains) => chains.steps,
+            TargetTree::Commit(_, chains) => chains.steps,
         }
-    }
-
-    /// The file at the `/`-separated `path` in `board`, a commit of this
-    /// commit's repository or of one its mounts pin, whose blob is `blob`.
-    pub fn read(
-        &mut self,
-        board: &Board,
-        path: &str,
-        blob: ObjectId,
-    ) -> Result<Option<Contents>, GitError> {
-        (self.repositories.repository(board)?.reader()).read(&board.source, path, blob)
     }
 }
 

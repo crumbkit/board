@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use board_plugin::child::{Process, ProcessError};
+use board_plugin::process::{Process, ProcessError};
 
 /// The first gitleaks whose `stdin` numbers lines from the start of its
 /// input; 8.19 to 8.26 numbered each 10 KB chunk's lines from 1.
@@ -262,7 +262,7 @@ impl Gitleaks {
         directory: &Path,
         input: &[u8],
         deadline: Duration,
-    ) -> Result<board_plugin::child::Exited, ProcessError> {
+    ) -> Result<board_plugin::process::Exited, ProcessError> {
         let environment: Vec<(String, OsString)> = (self.environment.iter())
             .filter(|(name, _)| !HIDDEN.contains(&name.as_str()))
             .cloned()
@@ -274,7 +274,7 @@ impl Gitleaks {
             input,
             deadline,
         };
-        board_plugin::child::run(&process, &environment)
+        board_plugin::process::run(&process, &environment)
     }
 
     /// Scans `input` with `gitleaks stdin` and gitleaks's built-in rules,
@@ -335,6 +335,10 @@ impl Gitleaks {
     }
 }
 
+mod scan;
+#[cfg(test)]
+pub(crate) use scan::held_span;
+pub(crate) use scan::{ESCAPE_DEPTH, ScanInput};
 mod strings;
 pub(crate) use strings::{DECODE_LIMIT, Layers, decoded_layers, decoded_strings};
 

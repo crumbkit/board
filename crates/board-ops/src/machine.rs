@@ -86,7 +86,7 @@ pub fn machine_in(settings: &Settings) -> Option<String> {
 /// What `program` printed on stdout when `run` ran it, or none when it did
 /// not run, or when `succeeded` asks for a zero exit and it exited otherwise.
 pub fn printed_by(
-    run: &dyn Fn(&Run<'_>) -> Option<board_plugin::child::Exited>,
+    run: &dyn Fn(&Run<'_>) -> Option<board_plugin::process::Exited>,
     program: &str,
     arguments: &[&str],
     succeeded: bool,

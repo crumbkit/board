@@ -13,7 +13,8 @@ use serde_json::json;
 
 use super::{BASE, CONFIG, PROJECT, clone, git, path, remote, remote_commit};
 use crate::gitleaks::Gitleaks;
-use crate::sync::credential::{Holds, ScanInput};
+use crate::gitleaks::ScanInput;
+use crate::sync::credential::Holds;
 use crate::sync::{CredentialLocation, SyncError};
 use crate::{Board, Credentials, Expect};
 
