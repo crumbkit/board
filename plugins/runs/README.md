@@ -101,7 +101,17 @@ names a new run there.
 
 ## Capabilities
 
-Both capabilities count only the full runs of a clean revision: `scope` is
+`board runs record --suite /suites/board-tests` writes a new `runs/run/v1`
+under `<suite>/runs/<YYYYMMDDTHHMMZ>-<4-hex>` in one command (or from another
+Starlark plugin with `board.call("runs.record", {...})`). When no suite exists
+at `suite` and `create_suite` is `true` (the default), it creates a
+`runs/suite/v1` there in the same commit using `method`, `kind` and `subjects`;
+with `--create_suite false` it refuses with `runs::suite::not_found`, and if a
+non-suite record already lives at `suite` it refuses with
+`runs::record::not_a_suite`. It returns `path`, `suite`, `created_suite`,
+`outcome` (`pass` or `fail`), `passed`, `failed` and `skipped`.
+
+`runs.latest` and `runs.trend` count only the full runs of a clean revision: `scope` is
 `full` and `dirty` is false. Each reports how many runs of the suite it left
 out for being targeted, dirty or silent about `dirty` in `not_counted`, and in `unreadable` how many
 it left out because Board marks them degraded for anything but a broken

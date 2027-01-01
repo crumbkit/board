@@ -301,6 +301,68 @@
     },
     "type": "object"
   },
+  "evals.new": {
+    "additionalProperties": false,
+    "properties": {
+      "informs": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "mounts": {
+        "items": {
+          "format": "board-ref",
+          "type": "string",
+          "x-board-type": "board/mount/v1"
+        },
+        "type": "array"
+      },
+      "name": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "path": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "question": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "planned",
+          "running"
+        ],
+        "type": "string"
+      },
+      "subjects": {
+        "items": {
+          "pattern": "^([A-Za-z0-9-]+/[A-Za-z0-9._-]+|/\\S+)$",
+          "type": "string"
+        },
+        "minItems": 1,
+        "type": "array"
+      },
+      "suites": {
+        "items": {
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "written_by": {
+        "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "question",
+      "subjects"
+    ],
+    "type": "object"
+  },
   "evals.open": {
     "additionalProperties": false,
     "properties": {
@@ -1350,6 +1412,188 @@
       "suite": {
         "format": "board-path",
         "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "suite"
+    ],
+    "type": "object"
+  },
+  "runs.record": {
+    "$defs": {
+      "Result": {
+        "additionalProperties": false,
+        "properties": {
+          "case": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "format": "board-ref",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "measures": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "note": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "fail",
+              "error",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "task": {
+            "format": "board-ref",
+            "type": "string",
+            "x-board-type": [
+              "tasks/task/v2",
+              "tasks/task/v3"
+            ]
+          },
+          "trial": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case"
+        ],
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "agent": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$",
+        "type": "string"
+      },
+      "create_suite": {
+        "type": "boolean"
+      },
+      "dirty": {
+        "type": "boolean"
+      },
+      "finished": {
+        "format": "date-time",
+        "pattern": "Z$",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "compliance",
+          "benchmark",
+          "eval",
+          "test"
+        ],
+        "type": "string"
+      },
+      "measures": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        },
+        "type": "object"
+      },
+      "method": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "person": {
+        "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+        "type": "string"
+      },
+      "program": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "results": {
+        "items": {
+          "$ref": "#/$defs/Result"
+        },
+        "type": "array"
+      },
+      "scope": {
+        "enum": [
+          "full",
+          "targeted"
+        ],
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^local_[0-9a-f-]+$",
+        "type": "string"
+      },
+      "setup": {
+        "type": "string"
+      },
+      "started": {
+        "format": "date-time",
+        "pattern": "Z$",
+        "type": "string"
+      },
+      "subjects": {
+        "items": {
+          "pattern": "^([A-Za-z0-9-]+/[A-Za-z0-9._-]+|/\\S+)$",
+          "type": "string"
+        },
+        "minItems": 1,
+        "type": "array"
+      },
+      "suite": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "versions": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "written_by": {
+        "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
         "type": "string"
       }
     },

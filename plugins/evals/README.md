@@ -53,6 +53,13 @@ An eval is a file `/evals/<name>.json`. Its evidence sits beside it, in
 
 ## Capabilities
 
+`board evals new --question "Can gix resolve a ref faster than git2?" --subjects GitoxideLabs/gitoxide --subjects rust-lang/git2-rs`
+creates a new `evals/eval/v1` record at `/evals/<slug>` (derived from
+`question` or given with `--name`, or at an explicit `--path`) with starting
+status `planned` (or `running`), optional `mounts`, `suites`, `informs` and
+`written_by`, and refuses with `evals::new::exists` if a record is already
+there.
+
 `board evals about --subject gix` returns the evals that name that
 subject, whatever their status. `board evals about --mount /repos/board`
 returns the evals whose `mounts` include that exact path, and the

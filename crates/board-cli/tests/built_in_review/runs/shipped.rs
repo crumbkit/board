@@ -21,7 +21,7 @@ fn runs_offers_no_migrate_and_still_answers_latest() {
 }
 
 #[test]
-fn the_manifest_offers_latest_and_trend_which_only_read_and_describe_every_input() {
+fn the_manifest_offers_latest_trend_and_record_and_describes_every_input() {
     let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
     assert_eq!(
         (&manifest["name"], &manifest["version"], &manifest["types"]),
@@ -34,7 +34,17 @@ fn the_manifest_offers_latest_and_trend_which_only_read_and_describe_every_input
     let mut described = Vec::new();
     for capability in manifest["capabilities"].as_array().unwrap() {
         let name = capability["name"].as_str().unwrap();
-        assert_eq!(capability["annotations"]["readOnlyHint"], true, "{name}");
+        let read_only = name != "record";
+        assert_eq!(
+            capability["annotations"]["readOnlyHint"], read_only,
+            "{name}"
+        );
+        if name == "record" {
+            assert_eq!(
+                capability["_meta"]["writes"],
+                json!(["runs/suite/v1", "runs/run/v1"])
+            );
+        }
         assert_eq!(capability["timeout"], 30, "{name}");
         let input = &capability["inputSchema"];
         assert_eq!(input["additionalProperties"], false, "{name}");
@@ -56,7 +66,26 @@ fn the_manifest_offers_latest_and_trend_which_only_read_and_describe_every_input
             "trend.case",
             "trend.limit",
             "trend.measure",
-            "trend.suite"
+            "trend.suite",
+            "record.agent",
+            "record.create_suite",
+            "record.dirty",
+            "record.finished",
+            "record.kind",
+            "record.measures",
+            "record.method",
+            "record.person",
+            "record.program",
+            "record.results",
+            "record.scope",
+            "record.session",
+            "record.setup",
+            "record.started",
+            "record.subjects",
+            "record.suite",
+            "record.summary",
+            "record.versions",
+            "record.written_by",
         ]
     );
 }

@@ -251,6 +251,303 @@
       },
       "timeout": 30,
       "_meta": {}
+    },
+    {
+      "name": "record",
+      "description": "Record a standardized runs/run/v1 under <suite>/runs/, auto-creating a runs/suite/v1 at <suite> when missing unless create_suite is false.",
+      "inputSchema": {
+        "$defs": {
+          "Result": {
+            "additionalProperties": false,
+            "description": "One case's result in a run. A case with outcome fail, error or skipped must include a note.",
+            "properties": {
+              "case": {
+                "description": "The case identifier.",
+                "minLength": 1,
+                "type": "string",
+                "x-board-prose": true
+              },
+              "evidence": {
+                "description": "Paths to files in the board that back this result.",
+                "items": {
+                  "format": "board-ref",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "measures": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "x-board-prose": true
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Named measurements for this case.",
+                "type": "object"
+              },
+              "note": {
+                "description": "Why the case failed, erred or was skipped, or context for the result.",
+                "type": "string",
+                "x-board-prose": true
+              },
+              "outcome": {
+                "description": "The case outcome: pass, fail, error or skipped.",
+                "enum": [
+                  "pass",
+                  "fail",
+                  "error",
+                  "skipped"
+                ],
+                "type": "string"
+              },
+              "task": {
+                "description": "The task tracking this case.",
+                "format": "board-ref",
+                "type": "string",
+                "x-board-type": [
+                  "tasks/task/v2",
+                  "tasks/task/v3"
+                ]
+              },
+              "trial": {
+                "description": "The 1-based trial number for repeated trials of the same case.",
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "case"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The run to record under `suite`, and defaults used if a missing suite is created.",
+        "properties": {
+          "agent": {
+            "description": "The name the agent that ran the suite was given.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]*[^\\p{White_Space}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}])?$",
+            "type": "string"
+          },
+          "create_suite": {
+            "default": true,
+            "description": "Create a runs/suite/v1 at suite when none exists; false refuses with runs::suite::not_found.",
+            "type": "boolean"
+          },
+          "dirty": {
+            "default": false,
+            "description": "Whether the tree under test had uncommitted changes.",
+            "type": "boolean"
+          },
+          "finished": {
+            "description": "When the run finished, in UTC; started when left out.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The suite's kind when auto-creating a missing suite: compliance, benchmark, eval or test.",
+            "enum": [
+              "compliance",
+              "benchmark",
+              "eval",
+              "test"
+            ],
+            "type": "string"
+          },
+          "measures": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "x-board-prose": true
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Named measurements for the run as a whole.",
+            "type": "object"
+          },
+          "method": {
+            "description": "The method text when auto-creating a missing suite.",
+            "minLength": 1,
+            "type": "string",
+            "x-board-prose": true
+          },
+          "person": {
+            "description": "The person who ran the suite, such as ana.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          },
+          "program": {
+            "description": "The program that ran the suite, such as claude-code.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "results": {
+            "default": [],
+            "description": "Per-case results; failing, erred or skipped cases require a note.",
+            "items": {
+              "$ref": "#/$defs/Result"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "default": "full",
+            "description": "Whether every case ran (full) or only some (targeted).",
+            "enum": [
+              "full",
+              "targeted"
+            ],
+            "type": "string"
+          },
+          "session": {
+            "description": "The session that ran the suite, by its local_ id; defaults to BOARD_SESSION or Claude Code when set.",
+            "pattern": "^local_[0-9a-f-]+$",
+            "type": "string"
+          },
+          "setup": {
+            "description": "How the run was prepared, in words.",
+            "type": "string",
+            "x-board-prose": true
+          },
+          "started": {
+            "description": "When the run started, in UTC; the current time when left out.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "type": "string"
+          },
+          "subjects": {
+            "description": "What the suite tests when auto-creating a missing suite, each as owner/name or a board path.",
+            "items": {
+              "pattern": "^([A-Za-z0-9-]+/[A-Za-z0-9._-]+|/\\S+)$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "suite": {
+            "description": "The suite's logical path, such as /suites/board-compliance, here or in a mounted board.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "summary": {
+            "description": "What the run showed, in words.",
+            "type": "string",
+            "x-board-prose": true
+          },
+          "versions": {
+            "additionalProperties": {
+              "type": "string",
+              "x-board-prose": true
+            },
+            "description": "Versions of what was used, such as commits, models or libraries.",
+            "type": "object"
+          },
+          "written_by": {
+            "description": "The plugin and hook that wrote the run, such as runs/subagent-stop, when no agent or person wrote it.",
+            "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite"
+        ],
+        "title": "RecordInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The run recorded, whether its suite was auto-created, and its result counts.",
+        "properties": {
+          "created_suite": {
+            "description": "Whether a missing runs/suite/v1 was created at suite.",
+            "type": "boolean"
+          },
+          "failed": {
+            "description": "How many results had a fail, error or unknown outcome.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "outcome": {
+            "description": "fail when any result failed or erred, else pass.",
+            "enum": [
+              "pass",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "passed": {
+            "description": "How many results had outcome pass.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "The logical path of the created run.",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "How many results had outcome skipped.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "suite": {
+            "description": "The logical path of the suite.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "suite",
+          "created_suite",
+          "outcome",
+          "passed",
+          "failed",
+          "skipped"
+        ],
+        "title": "RecordOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "env": [
+        "BOARD_SESSION",
+        "CLAUDE_CODE_HOST_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID"
+      ],
+      "timeout": 30,
+      "_meta": {
+        "writes": [
+          "runs/suite/v1",
+          "runs/run/v1"
+        ]
+      }
     }
   ]
 }

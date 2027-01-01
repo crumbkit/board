@@ -1295,7 +1295,7 @@ fn skill_description() -> String {
 }
 
 #[test]
-fn the_shipped_manifest_offers_about_and_open_needs_runs_and_describes_the_plugin_as_its_skill_does()
+fn the_shipped_manifest_offers_about_open_and_new_needs_runs_and_describes_the_plugin_as_its_skill_does()
  {
     let manifest = manifest();
     assert_eq!(manifest["name"], "evals");
@@ -1304,15 +1304,23 @@ fn the_shipped_manifest_offers_about_and_open_needs_runs_and_describes_the_plugi
     let names: Vec<&str> = (manifest["capabilities"].as_array().unwrap().iter())
         .map(|capability| capability["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["about", "open"]);
+    assert_eq!(names, ["about", "open", "new"]);
     assert_eq!(manifest["description"], skill_description());
     for capability in manifest["capabilities"].as_array().unwrap() {
+        let cap_name = capability["name"].as_str().unwrap();
         let input = &capability["inputSchema"];
         for (name, property) in input["properties"].as_object().unwrap() {
             let description = property["description"].as_str().unwrap();
             assert!(description.ends_with('.'), "{name}: {description}");
         }
-        assert_eq!(capability["annotations"]["readOnlyHint"], true);
+        assert_eq!(
+            capability["annotations"]["readOnlyHint"],
+            cap_name != "new",
+            "{cap_name}"
+        );
+        if cap_name == "new" {
+            assert_eq!(capability["_meta"]["writes"], json!(["evals/eval/v1"]));
+        }
     }
 }
 
@@ -1383,4 +1391,117 @@ fn the_skill_works_in_a_board_with_no_mounts_and_gives_only_subjects_the_schema_
     for (path, code) in board.checked("/evals/") {
         assert_eq!(code, None, "{path}");
     }
+}
+
+#[test]
+fn new_creates_an_eval_with_name_or_auto_slug_or_explicit_path_and_refuses_duplicates() {
+    let board = board();
+    let (repo, commit) = evals_repository(&[]);
+    mount(&board, "repos/board.json", &repo, commit);
+    board.write("suites/gix-refs.json", &suite());
+
+    // Explicit name and all optional fields.
+    let named = board.call(
+        "evals.new",
+        &[
+            "--question",
+            "Can gix resolve a ref faster than git2?",
+            "--subjects",
+            "GitoxideLabs/gitoxide",
+            "--subjects",
+            "rust-lang/git2-rs",
+            "--name",
+            "gix-vs-git2",
+            "--status",
+            "running",
+            "--mounts",
+            "/repos/board",
+            "--suites",
+            "/suites/gix-refs",
+            "--informs",
+            "Which git library board-tree uses.",
+            "--written_by",
+            "runs/test-run",
+        ],
+    );
+    assert_eq!(
+        named,
+        json!({
+            "path": "/evals/gix-vs-git2",
+            "status": "running",
+            "subjects": ["GitoxideLabs/gitoxide", "rust-lang/git2-rs"],
+        })
+    );
+
+    // Auto-slugified from question (including capping at 48 chars).
+    let auto = board.call(
+        "evals.new",
+        &[
+            "--question",
+            "Does SQLite WAL mode improve concurrent read throughput on very large boards?",
+            "--subjects",
+            "crumbkit/board",
+        ],
+    );
+    let auto_path = auto["path"].as_str().unwrap();
+    assert_eq!(
+        auto_path,
+        "/evals/does-sqlite-wal-mode-improve-concurrent-read-thr"
+    );
+    assert_eq!(auto["status"], "planned");
+
+    // Explicit --path overrides /evals/<slug>.
+    let explicit = board.call(
+        "evals.new",
+        &[
+            "--question",
+            "Custom location?",
+            "--subjects",
+            "crumbkit/board",
+            "--path",
+            "/projects/custom-eval",
+        ],
+    );
+    assert_eq!(explicit["path"], "/projects/custom-eval");
+
+    // Duplicate path is refused without overwriting.
+    let dup = board.refusal(
+        "evals.new",
+        &[
+            "--question",
+            "Different question?",
+            "--subjects",
+            "crumbkit/board",
+            "--name",
+            "gix-vs-git2",
+        ],
+    );
+    assert_eq!(dup["code"], "evals::new::exists", "{dup}");
+    let stored: Value = serde_json::from_str(&board.read("evals/gix-vs-git2.json")).unwrap();
+    assert_eq!(
+        stored["question"],
+        "Can gix resolve a ref faster than git2?"
+    );
+
+    // Immediately found by `evals.open` and `evals.about`.
+    assert_eq!(
+        paths(&board, "open", &[]),
+        [
+            "/evals/does-sqlite-wal-mode-improve-concurrent-read-thr",
+            "/evals/gix-vs-git2",
+            "/projects/custom-eval",
+        ]
+    );
+    assert_eq!(
+        paths(&board, "about", &["--subject", "gitoxide"]),
+        ["/evals/gix-vs-git2"]
+    );
+    assert_eq!(
+        paths(&board, "about", &["--mount", "/repos/board"]),
+        ["/evals/gix-vs-git2"]
+    );
+
+    // `board check` passes with 0 schema/reference errors.
+    let checked = board.run(&["check"]);
+    assert_eq!(checked.code, 0, "{}", text(&checked.stdout));
 }

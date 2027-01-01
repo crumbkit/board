@@ -899,7 +899,7 @@ fn every_plugin_input_named_agent_is_an_agent_name() {
     let named = (inputs.iter())
         .filter(|(_, schema)| schema["properties"].get("agent").is_some())
         .count();
-    assert_eq!(named, 10, "the capabilities that take `agent`");
+    assert_eq!(named, 11, "the capabilities that take `agent`");
     let failures: Vec<String> = (inputs.iter())
         .flat_map(|(name, schema)| {
             (unnamed_agents(schema, &registry).into_iter()).map(move |at| format!("{name} {at}"))

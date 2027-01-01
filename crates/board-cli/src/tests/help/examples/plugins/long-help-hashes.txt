@@ -11,6 +11,7 @@ autosync.uninstall 2fb0a371a757d7ba
 boundary.check fae2874a0f162215
 evals.about a2f223b42e7b8a0c
 evals.open 6b4151015364977b
+evals.new 2cab8970fcbb2097
 handoff.write dea6db191fe95fd3
 handoff.show af72a27116a8779f
 handoff.list e131737c21d2199b
@@ -53,6 +54,7 @@ review.rounds 5b72f036455bd7fb
 rules.for-path dc8bc80e831cf7b3
 runs.latest 84f2357965d19f66
 runs.trend e7baaa5a9ff94cc8
+runs.record 167b5ea4adb803c6
 tasks.available d61b4a5d3890e206
 tasks.dated 7e551f7175ea48ed
 tasks.next f0cd3357e7078ba4
