@@ -134,7 +134,7 @@ fn needed_by_outside_utc_or_without_a_time_is_refused() {
 fn ordered_board() -> Fixture {
     let board = Fixture::enabling(&["plans", "changes"]);
     let change =
-        json!({"$type": "changes/change/v1", "title": "Work", "mount": "/", "phase": "build"});
+        json!({"$type": "changes/change/v2", "title": "Work", "mount": "/", "phase": "build"});
     let at =
         |day: u8, fields: &Value| question("open", &format!("2026-10-0{day}T09:00:00Z"), fields);
     board

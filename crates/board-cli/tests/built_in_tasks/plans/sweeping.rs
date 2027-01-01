@@ -11,7 +11,7 @@ fn swept_board() -> Fixture {
     let board = Fixture::enabling(&["plans", "changes"]);
     for phase in ["done", "dropped", "build"] {
         let change =
-            json!({"$type": "changes/change/v1", "title": "c", "mount": "/", "phase": phase});
+            json!({"$type": "changes/change/v2", "title": "c", "mount": "/", "phase": phase});
         board.write(&format!("changes/{phase}.json"), &change.to_string());
     }
     board
@@ -157,7 +157,7 @@ fn a_question_is_withdrawn_as_archived_only_when_every_asker_is_an_archived_sess
 fn a_question_blocking_live_work_stays_though_every_asker_is_an_archived_session() {
     let board = Fixture::enabling(&["plans", "changes", "tasks"]);
     let change =
-        json!({"$type": "changes/change/v1", "title": "c", "mount": "/", "phase": "build"});
+        json!({"$type": "changes/change/v2", "title": "c", "mount": "/", "phase": "build"});
     board
         .write("changes/build.json", &change.to_string())
         .write(

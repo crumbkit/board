@@ -6,7 +6,7 @@ use super::*;
 
 /// A change in `phase`.
 fn change(phase: &str) -> String {
-    json!({"$type": "changes/change/v1", "title": "Work", "mount": "/", "phase": phase}).to_string()
+    json!({"$type": "changes/change/v2", "title": "Work", "mount": "/", "phase": phase}).to_string()
 }
 
 /// The questions that `plans.open` marks critical.

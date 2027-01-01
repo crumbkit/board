@@ -39,9 +39,9 @@ what each records and offers.
   `plans.open` that fails, as in a board without the plans plugin, counts
   no questions.
 - The plugin declares the former names `changes` and `github` and ships
-  their schemas byte for byte, which
-  `crates/board-cli/tests/built_in_boundary/workflow.rs` checks against digests
-  taken before the Rust plugins were removed.
+  the active `changes/*` and `github/*` schemas, which
+  `crates/board-cli/tests/built_in_boundary/workflow.rs` checks against
+  committed digests.
 - A call of a capability that `changes` or `github` offered before 0.2.0 and
   the plugin does not, such as `github.push` or `changes.round`, is
   refused with `board::plugin::no_capability`. The message says it was

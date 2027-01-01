@@ -42,10 +42,6 @@ fn enabling_the_plugin_writes_every_schema_it_ships_unchanged() {
             ".board/types/rules/source/v1.schema.json",
             ".board/types/rules/group/v1.schema.json",
             ".board/types/rules/report/v3.schema.json",
-            ".board/types/rules/report/v2.schema.json",
-            ".board/types/rules/report/v1.schema.json",
-            ".board/types/controls/control/v1.schema.json",
-            ".board/types/controls/source/v1.schema.json",
         ]
     );
     for (path, _) in &shipped {

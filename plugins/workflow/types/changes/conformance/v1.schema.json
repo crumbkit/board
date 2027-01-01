@@ -76,10 +76,7 @@
       "description": "The change whose build was compared.",
       "format": "board-ref",
       "type": "string",
-      "x-board-type": [
-        "changes/change/v1",
-        "changes/change/v2"
-      ]
+      "x-board-type": "changes/change/v2"
     },
     "differences": {
       "description": "Each element of the version the build lacks or shows differently.",

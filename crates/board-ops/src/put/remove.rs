@@ -20,9 +20,9 @@ use crate::snapshot::Referenced;
 /// counts the rest.
 pub const MAX_LISTED: usize = 20;
 
-/// The record types whose `surfaced` list names a record without making rm
+/// The record type whose `surfaced` list names a record without making rm
 /// refuse to remove it.
-const SURFACING: [&str; 2] = ["changes/change/v1", "changes/change/v2"];
+const SURFACING: &str = "changes/change/v2";
 
 /// What `board rm` removes at a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -340,7 +340,7 @@ impl Board {
         let kind = record
             .as_ref()
             .and_then(|record| record.get("$type")?.as_str());
-        kind.is_some_and(|kind| SURFACING.contains(&kind))
+        kind == Some(SURFACING)
     }
 }
 

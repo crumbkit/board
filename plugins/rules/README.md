@@ -5,9 +5,8 @@ requirements on files as `rules/rule/v1` and `rules/rule/v2` records and
 looks up the rules that apply to one path. It checks nothing itself: a rule
 is a requirement a person or an agent reads before editing a file.
 
-Run `board plugin enable rules` in a board. This writes the schemas the
-plugin ships to `.board/types/`: every `rules/*` and `controls/*` schema the
-earlier rules plugin shipped, unchanged, so existing rules still validate.
+Run `board plugin enable rules` in a board. This writes the active `rules/*`
+schemas the plugin ships to `.board/types/` so existing rules validate.
 The plugin was once called `controls`, which it declares as a former name.
 
 ## A rule
