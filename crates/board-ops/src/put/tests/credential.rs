@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::Board;
 use crate::gitleaks::Gitleaks;
-use crate::put::credential::input::held_span;
+use crate::put::credential::input::{Holds, Input, held_span};
 use crate::put::{Credentials, Expect, PutError};
 
 const CONFIG: &str = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
@@ -295,4 +295,63 @@ fn a_large_file_that_takes_gitleaks_longer_than_the_least_deadline_is_stored_and
     assert_eq!(error.code(), Code::PutUnscanned, "{error}");
     assert!(error.to_string().contains("deadline of 1 s"), "{error}");
     assert!(!scenario.workdir().join("objects").exists());
+}
+
+#[test]
+fn a_store_upload_refuses_escaped_credential_and_escape_depth_in_path_without_echoing_it() {
+    let scenario = storing();
+    let board = scanned(&scenario);
+    let plain = large_markdown("export GH=none");
+
+    // Escaped GitHub token in attachment path: `\u0067hp_...`.
+    let token = secret();
+    let escaped_token = format!("\\u0067{}", &token[1..]);
+    let at = format!("/notes/{escaped_token}.md");
+    let error = board
+        .put_file(&path(&at), Expect::Any, plain.as_bytes())
+        .unwrap_err();
+    assert_eq!(error.code(), Code::PutCredential, "{error}");
+    assert!(error.fields().path.is_none(), "{:?}", error.fields());
+    let text = shown(&error);
+    assert!(!text.contains(&token), "{text}");
+    assert!(!text.contains(&escaped_token), "{text}");
+    assert!(!text.contains("/notes/"), "{text}");
+    assert!(text.contains("github-pat"), "{text}");
+    assert!(!scenario.workdir().join("objects").exists());
+
+    // Escape depth in attachment path (even when file bytes also hold a secret):
+    // path escape-depth is prioritized and never echoes the path or `/`.
+    let deep_segment = format!("x{}n", "\\".repeat(16));
+    let deep_path = format!("/notes/{deep_segment}.md");
+    let with_secret = large_markdown(&format!("export GH={token}"));
+    let error = board
+        .put_file(&path(&deep_path), Expect::Any, with_secret.as_bytes())
+        .unwrap_err();
+    assert_eq!(error.code(), Code::PutCredential, "{error}");
+    assert!(error.fields().path.is_none(), "{:?}", error.fields());
+    let text = shown(&error);
+    assert!(!text.contains(&deep_segment), "{text}");
+    assert!(!text.contains("/notes/"), "{text}");
+    assert!(!text.contains(&token), "{text}");
+    assert!(
+        error
+            .to_string()
+            .starts_with("the attachment's path holds text that is still escaped"),
+        "{error}"
+    );
+    assert!(!scenario.workdir().join("objects").exists());
+}
+
+#[test]
+fn attachment_input_separates_parts_with_a_neutral_line_outside_any_part() {
+    let mut input = Input::default();
+    input.add(Holds::File, "password =\n");
+    input.add(Holds::Names, "/notes/aB9xK2mQ7pR4vT8wZ1yC6nF3jL5hD0eS.md");
+    assert_eq!(
+        std::str::from_utf8(&input.bytes).unwrap(),
+        "password =\nboard\n/notes/aB9xK2mQ7pR4vT8wZ1yC6nF3jL5hD0eS.md\n"
+    );
+    assert!(matches!(input.part(1), Some(p) if p.holds == Holds::File && p.start == 1));
+    assert!(input.part(2).is_none());
+    assert!(matches!(input.part(3), Some(p) if p.holds == Holds::Names && p.start == 3));
 }

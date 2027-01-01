@@ -22,15 +22,21 @@ pub(crate) const ESCAPE_DEPTH_HINT: &str = "write the file with fewer layers of 
 
 /// What a [`PutError::Credential`] says for a refused attachment upload.
 pub(super) fn message(found: &Credential) -> String {
-    if found.rule == ESCAPE_DEPTH {
+    if found.line == 0 {
+        if found.rule == ESCAPE_DEPTH {
+            format!(
+                "the attachment's path holds text that is still escaped after Board decodes its escapes {DECODE_LIMIT} times, so nothing was uploaded"
+            )
+        } else {
+            format!(
+                "the attachment's path holds a credential that gitleaks's {} rule finds, so nothing was uploaded",
+                found.rule
+            )
+        }
+    } else if found.rule == ESCAPE_DEPTH {
         format!(
             "{} holds text on line {} that is still escaped after Board decodes its escapes {DECODE_LIMIT} times, so nothing was uploaded",
             found.path, found.line
-        )
-    } else if found.line == 0 {
-        format!(
-            "the attachment's path holds a credential that gitleaks's {} rule finds, so nothing was uploaded",
-            found.rule
         )
     } else {
         format!(
@@ -88,8 +94,8 @@ fn scan_attachment(
     bytes: &[u8],
 ) -> Result<(), PutError> {
     let mut input = Input::default();
-    let unsettled = input.add_file(&Scanning { bytes });
-    input.add(Holds::Names, path.as_str());
+    let file_unsettled = input.add_file(&Scanning { bytes });
+    let path_unsettled = input.add_layered(Holds::Names, path.as_str());
     let payload = if input.bytes.is_empty() {
         b"\n".as_slice()
     } else {
@@ -128,8 +134,16 @@ fn scan_attachment(
             }
         }
     }
+    if !path_unsettled.is_empty() {
+        return Err(PutError::Credential(Box::new(Credential {
+            path: LogicalPath::root(),
+            file: String::new(),
+            rule: ESCAPE_DEPTH.to_owned(),
+            line: 0,
+        })));
+    }
     let found = content_finding.or_else(|| {
-        unsettled
+        file_unsettled
             .into_iter()
             .next()
             .map(|line| (ESCAPE_DEPTH.to_owned(), line))

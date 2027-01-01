@@ -73,7 +73,7 @@ impl Board {
     /// the file is what `expect` says. Nothing parses or checks the bytes
     /// and no field is dropped: the write carries one
     /// `board::put::unchecked` warning. An object with a `$type` is a
-    /// record and is refused, and the credential scan, the lock, the size
+    /// record and is refused, and the lock, the size
     /// limit, `.board/` and the plugin gate apply as to any put. Like a
     /// file, it is never sent on through a mount.
     pub fn put_as_is(

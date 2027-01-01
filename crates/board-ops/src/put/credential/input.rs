@@ -1,6 +1,8 @@
 //! gitleaks's input for an attachment upload scan, and [`held_span`] shared
 //! with `board sync`'s pre-push scan.
 
+use crate::gitleaks::LEAD;
+
 /// Whether `old`, the lines a parent blob holds, holds `span` as consecutive
 /// lines in the same order. A finding is ignored only when a parent already
 /// held every line it spans, so a key whose lines a parent held apart, out
@@ -33,10 +35,15 @@ pub(in crate::put) struct Input {
 }
 
 impl Input {
-    /// Adds the whole of `text` as a part holding `holds`.
+    /// Adds the whole of `text` as a part holding `holds`, separated from
+    /// earlier parts by a neutral line ([`LEAD`]) outside any part.
     pub(in crate::put) fn add(&mut self, holds: Holds, text: &str) {
         if text.is_empty() {
             return;
+        }
+        if !self.bytes.is_empty() {
+            self.bytes.extend_from_slice(LEAD.as_bytes());
+            self.next = self.next.max(1) + 1;
         }
         let lines = u64::try_from(text.lines().count()).unwrap_or(u64::MAX);
         self.bytes.extend_from_slice(text.as_bytes());

@@ -100,6 +100,28 @@ impl Integrated {
         self.kept.extend(next.kept);
         self
     }
+
+    fn into_synced(
+        self,
+        upstream: &Upstream,
+        fetched: ObjectId,
+        pushed: bool,
+        attempts: u32,
+    ) -> Synced {
+        Synced {
+            upstream: upstream.clone(),
+            fetched,
+            old: self.old,
+            new: self.new,
+            merged: self.merged,
+            conflicts: self.conflicts,
+            pins: self.pins,
+            failing: self.failing,
+            pushed,
+            attempts,
+            kept: self.kept,
+        }
+    }
 }
 
 /// A tree's files by `/`-separated path, each with its object and kind.
@@ -229,16 +251,23 @@ impl Repository {
                 transport::fetch(self.path(), &upstream, &ssh, maintenance, deadline)
             {
                 let head = self.start_branch(&upstream, previous, push, &ssh, deadline, failed)?;
-                if let Some(refused) =
-                    Self::before_push(guard.as_deref_mut(), check, &mut deadline, None, head)?
-                {
-                    return Ok(Err(refused));
-                }
-                match transport::push(self.path(), &upstream, &head.to_string(), &ssh, deadline)? {
+                let pushing = Pushing {
+                    fetched: None,
+                    new: head,
+                };
+                match self.push_checked(
+                    &upstream,
+                    pushing,
+                    guard.as_deref_mut(),
+                    check,
+                    &ssh,
+                    &mut deadline,
+                )? {
+                    Err(refused) => return Ok(Err(refused)),
                     // The branch is HEAD now: fetch it, and integrate
                     // finds nothing to do.
-                    Pushed::Done => created = true,
-                    Pushed::Rejected(why) => {
+                    Ok(Pushed::Done) => created = true,
+                    Ok(Pushed::Rejected(why)) => {
                         reason = why;
                         continue;
                     }
@@ -272,34 +301,26 @@ impl Repository {
                 Some(before) => before.then(round),
                 None => round,
             };
-            let done = |pushed, total: Integrated| Synced {
-                upstream: upstream.clone(),
-                fetched,
-                old: total.old,
-                new,
-                merged: total.merged,
-                conflicts: total.conflicts,
-                pins: total.pins,
-                failing: total.failing,
-                pushed,
-                attempts,
-                kept: total.kept,
-            };
             if !push || new == fetched {
-                return Ok(Ok(done(created, total)));
+                return Ok(Ok(total.into_synced(&upstream, fetched, created, attempts)));
             }
-            if let Some(refused) = Self::before_push(
+            let pushing = Pushing {
+                fetched: Some(fetched),
+                new,
+            };
+            match self.push_checked(
+                &upstream,
+                pushing,
                 guard.as_deref_mut(),
                 check,
+                &ssh,
                 &mut deadline,
-                Some(fetched),
-                new,
             )? {
-                return Ok(Err(refused));
-            }
-            match transport::push(self.path(), &upstream, &new.to_string(), &ssh, deadline)? {
-                Pushed::Done => return Ok(Ok(done(true, total))),
-                Pushed::Rejected(why) => reason = why,
+                Err(refused) => return Ok(Err(refused)),
+                Ok(Pushed::Done) => {
+                    return Ok(Ok(total.into_synced(&upstream, fetched, true, attempts)));
+                }
+                Ok(Pushed::Rejected(why)) => reason = why,
             }
             summary = Some(total);
         }
@@ -307,6 +328,33 @@ impl Repository {
             attempts: ATTEMPTS,
             reason,
         })
+    }
+
+    /// Runs `guard` and `check` for `pushing`, then pushes `pushing.new`
+    /// leased to `pushing.fetched`.
+    fn push_checked<E>(
+        &self,
+        upstream: &Upstream,
+        pushing: Pushing,
+        guard: Option<&mut Guard<'_>>,
+        check: &mut dyn FnMut(&Pushing) -> Result<(), E>,
+        ssh: &Ssh,
+        deadline: &mut Deadline,
+    ) -> Result<Result<Pushed, E>, SyncError> {
+        if let Some(refused) =
+            Self::before_push(guard, check, deadline, pushing.fetched, pushing.new)?
+        {
+            return Ok(Err(refused));
+        }
+        let commit = pushing.new.to_string();
+        Ok(Ok(transport::push(
+            self.path(),
+            upstream,
+            &commit,
+            pushing.fetched,
+            ssh,
+            *deadline,
+        )?))
     }
 
     /// After a fetch that failed with `failed`, gives HEAD, to push to create

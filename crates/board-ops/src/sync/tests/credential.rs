@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::{BASE, CONFIG, PROJECT, clone, git, path, remote, remote_commit};
 use crate::gitleaks::Gitleaks;
+use crate::sync::credential::{Holds, ScanInput};
 use crate::sync::{CredentialLocation, SyncError};
 use crate::{Board, Credentials, Expect};
 
@@ -550,4 +551,289 @@ fn sync_with_clean_commit_ignores_config_file_in_board_working_tree() {
     assert_eq!(error.code(), Code::SyncCredential, "{error}");
     assert_eq!(remote.head().unwrap().id, before);
     let _ = CONFIG;
+}
+
+#[test]
+fn scan_input_separates_parts_so_multiline_rules_cannot_cross_parts_and_held_stays_accurate() {
+    let mut input = ScanInput::default();
+    input.add(Holds::Message { commit: 0 }, "api_key =", &[]);
+    input.add(
+        Holds::File { commit: 0, file: 0 },
+        "aB9xK2mQ7pR4vT8wZ1yC6nF3jL5hD0eS\nkept-1\nkept-2\n",
+        &["kept-1\nkept-2\n".to_owned()],
+    );
+    assert_eq!(
+        std::str::from_utf8(&input.bytes).unwrap(),
+        "api_key =\nboard\naB9xK2mQ7pR4vT8wZ1yC6nF3jL5hD0eS\nkept-1\nkept-2\n"
+    );
+    let first = input.part(1).unwrap();
+    assert_eq!(first.holds, Holds::Message { commit: 0 });
+    assert_eq!(first.start, 1);
+    assert!(
+        input.part(2).is_none(),
+        "separator line must not be in a part"
+    );
+    let second = input.part(3).unwrap();
+    assert_eq!(second.holds, Holds::File { commit: 0, file: 0 });
+    assert_eq!(second.start, 3);
+    // Lines 4..=5 in combined stream map to part-local lines 2..=3 ("kept-1", "kept-2").
+    assert!(second.held(2, 3));
+    assert!(!second.held(1, 2));
+    assert!(!second.held(3, 4));
+
+    // Real gitleaks must NOT report a cross-part generic-api-key match.
+    let scratch = Scenario::new();
+    let runner = credentials(&scratch, gitleaks(), Duration::from_secs(30)).gitleaks;
+    let reported = runner.stdin(&input.bytes).unwrap();
+    assert!(
+        reported.is_empty(),
+        "cross-part match reported: {reported:?}"
+    );
+}
+
+#[test]
+fn sync_catches_a_credential_in_an_added_submodule_gitlink_path() {
+    let remote = remote();
+    let before = remote.head().unwrap().id;
+    let a = clone(&remote);
+    let token = github();
+    let sub_path = format!("deps/{token}");
+    let sub_oid = "1111111111111111111111111111111111111111";
+    git(
+        a.workdir(),
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{sub_oid},{sub_path}"),
+        ],
+        "",
+    );
+    git(a.workdir(), &["commit", "-q", "-m", "add submodule"], "");
+    let error = scanning(&a)
+        .sync(true, board_tree::GIT_DEADLINE)
+        .unwrap_err();
+    assert_eq!(error.code(), Code::SyncCredential, "{error}");
+    assert!(matches!(
+        error,
+        SyncError::Credential(ref found) if found.location == CredentialLocation::Path
+    ));
+    let text = shown(&error);
+    assert!(!text.contains(&token), "{text}");
+    assert_eq!(remote.head().unwrap().id, before);
+}
+
+#[test]
+fn accept_rewrite_mode_refuses_credential_and_pushes_clean_commit() {
+    let remote = remote();
+    let initial = remote.head().unwrap().id;
+    let extra = remote_commit(&remote, &[("projects/old.json", PROJECT)]);
+    let a = clone(&remote);
+    let b = clone(&remote);
+    // Rewind the remote back to `initial` (dropping `extra`).
+    git(
+        remote.workdir(),
+        &["update-ref", "refs/heads/main", &initial.to_string()],
+        "",
+    );
+    assert_ne!(initial, extra);
+
+    // Clone `a` commits a secret: AcceptRewrite refuses to push it.
+    let token = github();
+    let record = json!({"$type": "lr/project/v1", "token": token}).to_string();
+    scanning(&a)
+        .put(&path("/projects/s"), Expect::Absent, record.as_bytes())
+        .unwrap();
+    let error = scanning(&a)
+        .sync_in(SyncMode::AcceptRewrite, true, board_tree::GIT_DEADLINE)
+        .unwrap_err();
+    assert_eq!(error.code(), Code::SyncCredential, "{error}");
+    assert!(!shown(&error).contains(&token));
+    assert_eq!(remote.head().unwrap().id, initial);
+
+    // Clone `b` commits a clean record: AcceptRewrite pushes cleanly.
+    let clean = scanning(&b)
+        .put(&path("/projects/c"), Expect::Absent, PROJECT.as_bytes())
+        .unwrap()
+        .commit
+        .unwrap();
+    let synced = scanning(&b)
+        .sync_in(SyncMode::AcceptRewrite, true, board_tree::GIT_DEADLINE)
+        .unwrap();
+    assert!(synced.pushed);
+    assert_eq!(remote.head().unwrap().id, clean);
+}
+
+#[test]
+fn sync_unless_fetched_scans_and_refuses_unpushed_secret_after_fresh_fetch() {
+    let remote = remote();
+    let before = remote.head().unwrap().id;
+    let a = clone(&remote);
+    // Fresh sync populates FETCH_HEAD right now.
+    let initial = scanning(&a).sync(true, board_tree::GIT_DEADLINE).unwrap();
+    assert!(!initial.pushed);
+
+    // Commit a secret locally while FETCH_HEAD is still fresh.
+    let token = github();
+    let record = json!({"$type": "lr/project/v1", "token": token}).to_string();
+    scanning(&a)
+        .put(&path("/projects/secret"), Expect::Absent, record.as_bytes())
+        .unwrap();
+
+    // Without push, fresh fetch skips work (0 attempts).
+    let skipped = scanning(&a)
+        .sync_unless_fetched(
+            false,
+            Duration::from_secs(60),
+            board_tree::GIT_DEADLINE,
+            Duration::ZERO,
+        )
+        .unwrap();
+    assert_eq!(skipped.attempts, 0);
+    assert!(!skipped.pushed);
+
+    // With push, unpushed commit MUST run full sync and credential scan, refusing!
+    let error = scanning(&a)
+        .sync_unless_fetched(
+            true,
+            Duration::from_secs(60),
+            board_tree::GIT_DEADLINE,
+            Duration::ZERO,
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), Code::SyncCredential, "{error}");
+    assert!(!shown(&error).contains(&token));
+    assert_eq!(remote.head().unwrap().id, before);
+}
+
+#[test]
+fn rejected_push_retry_rescans_the_second_rounds_merge_commit() {
+    let remote = remote();
+    let a = clone(&remote);
+    scanning(&a)
+        .put(&path("/projects/a"), Expect::Absent, PROJECT.as_bytes())
+        .unwrap();
+
+    let log_dir = tempfile::tempdir().unwrap();
+    let calls_log = log_dir.path().join("calls.log");
+    let round2_input = log_dir.path().join("round2.txt");
+    let real = gitleaks();
+    // Wrapper logs each stdin call, records stdin of call #2, and delegates to real gitleaks.
+    let wrapper_script = format!(
+        "#!/bin/sh\n\
+         case \"$1\" in version) exec '{real}' \"$@\" ;; esac\n\
+         n=0\n\
+         [ -f '{calls}' ] && n=$(wc -l < '{calls}' | tr -d ' ')\n\
+         n=$((n + 1))\n\
+         echo \"$n\" >> '{calls}'\n\
+         tmp=$(mktemp)\n\
+         cat > \"$tmp\"\n\
+         if [ \"$n\" -eq 2 ]; then cp \"$tmp\" '{r2}'; fi\n\
+         '{real}' \"$@\" < \"$tmp\"\n\
+         status=$?\n\
+         rm -f \"$tmp\"\n\
+         exit $status\n",
+        calls = calls_log.display(),
+        r2 = round2_input.display(),
+    );
+    let fake = Scenario::new();
+    fake.write("gitleaks", Item::Executable(&wrapper_script));
+    let program = fake
+        .workdir()
+        .join("gitleaks")
+        .to_string_lossy()
+        .into_owned();
+
+    let mut board = crate::tests::open(&a);
+    board.scan_with(credentials(&a, program, Duration::from_secs(30)));
+
+    let mut guard_calls = 0;
+    let mut remote_advanced = None;
+    let mut before_push = |_: &board_tree::Pushing| {
+        guard_calls += 1;
+        if guard_calls == 1 {
+            // Advance remote between round 1's fetch and push so round 1's push is rejected.
+            remote_advanced = Some(remote_commit(&remote, &[("projects/r.json", PROJECT)]));
+        }
+        BeforePush::Push
+    };
+    let mut guard = Guard {
+        branch: "main".to_owned(),
+        before_push: &mut before_push,
+    };
+    let synced = board
+        .sync_in(
+            SyncMode::Guarded(&mut guard),
+            true,
+            board_tree::GIT_DEADLINE,
+        )
+        .unwrap();
+    assert_eq!(guard_calls, 2);
+    assert_eq!(synced.attempts, 2);
+    assert!(synced.merged && synced.pushed);
+    assert_eq!(remote.head().unwrap().id, synced.new);
+    assert_ne!(Some(synced.new), remote_advanced);
+
+    let count = std::fs::read_to_string(&calls_log).unwrap().lines().count();
+    assert_eq!(count, 2, "gitleaks must run on both round 1 and round 2");
+    let round2_payload = std::fs::read_to_string(&round2_input).unwrap();
+    assert!(
+        round2_payload.contains("board sync: merge"),
+        "round 2 scan must include the merge commit message: {round2_payload}"
+    );
+}
+
+#[test]
+fn rejected_push_retry_refuses_to_push_when_second_rounds_scan_fails() {
+    let remote = remote();
+    let b = clone(&remote);
+    scanning(&b)
+        .put(&path("/projects/a"), Expect::Absent, PROJECT.as_bytes())
+        .unwrap();
+    let log_dir = tempfile::tempdir().unwrap();
+    let calls = log_dir.path().join("calls.log");
+    let real = gitleaks();
+    let fail_round2_script = format!(
+        "#!/bin/sh\n\
+         case \"$1\" in version) exec '{real}' \"$@\" ;; esac\n\
+         n=0\n\
+         [ -f '{calls}' ] && n=$(wc -l < '{calls}' | tr -d ' ')\n\
+         n=$((n + 1))\n\
+         echo \"$n\" >> '{calls}'\n\
+         if [ \"$n\" -ge 2 ]; then cat > /dev/null; exit 1; fi\n\
+         exec '{real}' \"$@\"\n",
+        calls = calls.display(),
+    );
+    let fake = Scenario::new();
+    fake.write("gitleaks", Item::Executable(&fail_round2_script));
+    let program = fake
+        .workdir()
+        .join("gitleaks")
+        .to_string_lossy()
+        .into_owned();
+    let mut board = crate::tests::open(&b);
+    board.scan_with(credentials(&b, program, Duration::from_secs(30)));
+    let mut guard_calls = 0;
+    let mut r_tip = None;
+    let mut before_push = |_: &board_tree::Pushing| {
+        guard_calls += 1;
+        if guard_calls == 1 {
+            r_tip = Some(remote_commit(&remote, &[("projects/r.json", PROJECT)]));
+        }
+        BeforePush::Push
+    };
+    let mut guard = Guard {
+        branch: "main".to_owned(),
+        before_push: &mut before_push,
+    };
+    let err = board
+        .sync_in(
+            SyncMode::Guarded(&mut guard),
+            true,
+            board_tree::GIT_DEADLINE,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), Code::SyncUnscanned, "{err}");
+    assert_eq!(guard_calls, 2);
+    assert_eq!(Some(remote.head().unwrap().id), r_tip);
 }

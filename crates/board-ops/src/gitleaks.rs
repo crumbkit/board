@@ -35,8 +35,8 @@ pub const MAX_REPORT: u64 = 8 * 1024 * 1024;
 /// The exit code gitleaks is told to give for a finding.
 pub const FOUND: i32 = 3;
 
-/// The gitleaks put trusts: the Homebrew binary at Homebrew's fixed
-/// prefix for this platform. Put never looks gitleaks up on `PATH`, so a
+/// The gitleaks Board trusts: the Homebrew binary at Homebrew's fixed
+/// prefix for this platform. Board never looks gitleaks up on `PATH`, so a
 /// program earlier on `PATH` that calls itself gitleaks is never run.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub const TRUSTED: &str = "/opt/homebrew/bin/gitleaks";
@@ -175,11 +175,11 @@ impl Unscanned {
     }
 }
 
-/// How put runs gitleaks: the program, the environment it runs in, the
+/// How Board runs gitleaks: the program, the environment it runs in, the
 /// directory its scratch directories go in, and how long a scan may take.
 #[derive(Clone, Debug)]
 pub struct Gitleaks {
-    /// The absolute path of the gitleaks put runs: [`TRUSTED`] on the
+    /// The absolute path of the gitleaks Board runs: [`TRUSTED`] on the
     /// command line, a scratch path in a test.
     pub program: String,
     /// The variables gitleaks sees; [`HIDDEN`] is dropped.
@@ -220,7 +220,8 @@ impl Gitleaks {
     }
 
     /// Runs `program` as [`Gitleaks::new`] does, for a run that knows no
-    /// cache folder, so every scan refuses and nothing is written unscanned.
+    /// cache folder, so every scan refuses and nothing is pushed or
+    /// uploaded unscanned.
     pub fn without_cache(
         program: String,
         environment: Vec<(String, OsString)>,
@@ -288,7 +289,7 @@ impl Gitleaks {
         let state = self.state.as_deref().ok_or(Unscanned::NoCache)?;
         let checked = Checked::new(input).ok_or(Unscanned::Unchecked)?;
         // A directory a killed scan left goes first. One newer than ten
-        // minutes may be another put's scan, so it stays; failing to remove
+        // minutes may be another scan, so it stays; failing to remove
         // one does not stop this scan.
         let _ = board_index::remove_scratch_older(state, SCRATCH, Duration::from_secs(600));
         let scratch = board_index::scratch_directory(state, SCRATCH).map_err(|_| {

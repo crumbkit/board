@@ -33,7 +33,7 @@
 //! window holds; a rule that allows only whitespace, not a backtick,
 //! across a blank line no longer matches across it; and the indented value
 //! after a blank line above is missed. docs/architecture/writes/credentials/scan.md
-//! lists these under Open cases.
+//! lists these under Threat model.
 
 use std::ops::Range;
 

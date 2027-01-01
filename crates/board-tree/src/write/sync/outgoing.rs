@@ -18,12 +18,12 @@ pub struct OutgoingCommit {
     pub commit: ObjectId,
     /// The commit object's raw message bytes, untouched by `i18n.logOutputEncoding`.
     pub message: Vec<u8>,
-    /// Every file or symlink added or modified by this commit (differing
-    /// from every parent's entry at the same path).
+    /// Every file, symlink, or gitlink added or modified by this commit
+    /// (differing from every parent's entry at the same path).
     pub files: Vec<OutgoingFile>,
 }
 
-/// One added or modified file (or symlink) in an outgoing commit.
+/// One added or modified file, symlink, or gitlink in an outgoing commit.
 #[derive(Debug)]
 pub struct OutgoingFile {
     /// The `/`-separated path in the repository tree.
@@ -57,7 +57,7 @@ impl Repository {
     /// Every commit reachable from `pushing.new` and not reachable from
     /// `pushing.fetched` (or every commit reachable from `pushing.new` when
     /// `pushing.fetched` is `None`), oldest first, each with its raw message
-    /// and every blob or symlink it added or modified.
+    /// and every blob, symlink, or gitlink it added or modified.
     pub fn outgoing_commits(&self, pushing: &Pushing) -> Result<Vec<OutgoingCommit>, SyncError> {
         if pushing.fetched == Some(pushing.new) {
             return Ok(Vec::new());
@@ -87,7 +87,7 @@ impl Repository {
                 }
             }
             let mut files = Vec::new();
-            self.diff_outgoing_trees("", tree, &parent_trees, &mut files)?;
+            self.diff_outgoing_trees(tree, parent_trees, &mut files)?;
             commits.push(OutgoingCommit {
                 commit: model_id(&info.id),
                 message,
@@ -99,82 +99,100 @@ impl Repository {
         Ok(commits)
     }
 
-    /// Recursively collects every blob or symlink beneath `new_tree` (at
-    /// `prefix`) whose `(oid, kind)` is not present at the same path in any
-    /// tree of `parent_trees`. Subtrees whose OID matches any parent's tree
-    /// OID at the same path are skipped without decoding.
+    /// Iteratively collects every blob, symlink, or gitlink beneath `root`
+    /// whose `(oid, kind)` is not present at the same path in any tree of
+    /// `parent_trees`. Subtrees whose OID matches any parent's tree OID at
+    /// the same path are skipped without decoding.
     fn diff_outgoing_trees(
         &self,
-        prefix: &str,
-        new_tree: gix::ObjectId,
-        parent_trees: &[gix::ObjectId],
+        root: gix::ObjectId,
+        parent_trees: Vec<gix::ObjectId>,
         out: &mut Vec<OutgoingFile>,
     ) -> Result<(), SyncError> {
-        if parent_trees.contains(&new_tree) {
-            return Ok(());
-        }
         let git = self.git();
-        let mut parent_maps: Vec<HashMap<BString, (gix::ObjectId, EntryKind)>> =
-            Vec::with_capacity(parent_trees.len());
-        for &parent_tree in parent_trees {
+        let mut stack: Vec<(String, gix::ObjectId, Vec<gix::ObjectId>)> =
+            vec![(String::new(), root, parent_trees)];
+        while let Some((prefix, new_tree, parent_trees)) = stack.pop() {
+            if parent_trees.contains(&new_tree) {
+                continue;
+            }
+            let mut parent_maps: Vec<HashMap<BString, (gix::ObjectId, EntryKind)>> =
+                Vec::with_capacity(parent_trees.len());
+            for parent_tree in parent_trees {
+                let tree = git
+                    .find_tree(parent_tree)
+                    .map_err(|source| self.unreadable(source))?;
+                let decoded = tree.decode().map_err(|source| self.unreadable(source))?;
+                let map = decoded
+                    .entries
+                    .into_iter()
+                    .map(|entry| {
+                        (
+                            BString::from(entry.filename),
+                            (entry.oid.to_owned(), entry.mode.kind()),
+                        )
+                    })
+                    .collect();
+                parent_maps.push(map);
+            }
             let tree = git
-                .find_tree(parent_tree)
+                .find_tree(new_tree)
                 .map_err(|source| self.unreadable(source))?;
             let decoded = tree.decode().map_err(|source| self.unreadable(source))?;
-            let map = decoded
-                .entries
-                .into_iter()
-                .map(|entry| {
-                    (
-                        BString::from(entry.filename),
-                        (entry.oid.to_owned(), entry.mode.kind()),
-                    )
-                })
-                .collect();
-            parent_maps.push(map);
-        }
-        let tree = git
-            .find_tree(new_tree)
-            .map_err(|source| self.unreadable(source))?;
-        let decoded = tree.decode().map_err(|source| self.unreadable(source))?;
-        for entry in decoded.entries {
-            let name = String::from_utf8_lossy(entry.filename);
-            let path = if prefix.is_empty() {
-                name.into_owned()
-            } else {
-                format!("{prefix}/{name}")
-            };
-            let kind = entry.mode.kind();
-            let oid = entry.oid.to_owned();
-            if kind == EntryKind::Tree {
-                let mut child_parents = Vec::new();
-                for map in &parent_maps {
-                    if let Some(&(parent_oid, EntryKind::Tree)) = map.get(entry.filename)
-                        && !child_parents.contains(&parent_oid)
-                    {
-                        child_parents.push(parent_oid);
+            let mut subtrees = Vec::new();
+            for entry in decoded.entries {
+                let name = String::from_utf8_lossy(entry.filename);
+                let path = if prefix.is_empty() {
+                    name.into_owned()
+                } else {
+                    format!("{prefix}/{name}")
+                };
+                let kind = entry.mode.kind();
+                let oid = entry.oid.to_owned();
+                if kind == EntryKind::Tree {
+                    let mut child_parents = Vec::new();
+                    for map in &parent_maps {
+                        if let Some(&(parent_oid, EntryKind::Tree)) = map.get(entry.filename)
+                            && !child_parents.contains(&parent_oid)
+                        {
+                            child_parents.push(parent_oid);
+                        }
                     }
-                }
-                self.diff_outgoing_trees(&path, oid, &child_parents, out)?;
-            } else if is_content_entry(kind) {
-                let unchanged = parent_maps
-                    .iter()
-                    .any(|map| map.get(entry.filename) == Some(&(oid, kind)));
-                if unchanged {
-                    continue;
-                }
-                let mut old_oids = Vec::new();
-                for map in &parent_maps {
-                    if let Some(&(parent_oid, parent_kind)) = map.get(entry.filename)
-                        && is_content_entry(parent_kind)
-                        && !old_oids.contains(&parent_oid)
-                    {
-                        old_oids.push(parent_oid);
+                    subtrees.push((path, oid, child_parents));
+                } else if kind == EntryKind::Commit {
+                    let unchanged = parent_maps
+                        .iter()
+                        .any(|map| map.get(entry.filename) == Some(&(oid, kind)));
+                    if !unchanged {
+                        out.push(OutgoingFile {
+                            path,
+                            blob: OutgoingBlob::Read {
+                                bytes: Vec::new(),
+                                old: Vec::new(),
+                            },
+                        });
                     }
+                } else if is_content_entry(kind) {
+                    let unchanged = parent_maps
+                        .iter()
+                        .any(|map| map.get(entry.filename) == Some(&(oid, kind)));
+                    if unchanged {
+                        continue;
+                    }
+                    let mut old_oids = Vec::new();
+                    for map in &parent_maps {
+                        if let Some(&(parent_oid, parent_kind)) = map.get(entry.filename)
+                            && is_content_entry(parent_kind)
+                            && !old_oids.contains(&parent_oid)
+                        {
+                            old_oids.push(parent_oid);
+                        }
+                    }
+                    let blob = self.read_outgoing_blob(oid, &old_oids)?;
+                    out.push(OutgoingFile { path, blob });
                 }
-                let blob = self.read_outgoing_blob(oid, &old_oids)?;
-                out.push(OutgoingFile { path, blob });
             }
+            stack.extend(subtrees.into_iter().rev());
         }
         Ok(())
     }

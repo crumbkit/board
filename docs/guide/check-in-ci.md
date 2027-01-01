@@ -5,9 +5,8 @@ so it works as a CI gate. This page sets it up for a repository that keeps
 its decisions in its own tree: a pull request that deletes or moves a file a
 decision names fails, and the log names the decision and the file.
 
-The workflow below runs on GitHub Actions. It installs pinned releases of
-Board and gitleaks, checks each archive's SHA-256, and runs
-`board check /decisions`.
+The workflow below runs on GitHub Actions. It installs a pinned release of
+Board, checks the archive's SHA-256, and runs `board check /decisions`.
 
 ## Set up the board
 
@@ -52,8 +51,6 @@ jobs:
     env:
       BOARD_VERSION: 0.6.0
       BOARD_SHA256: 2144327a27743e9ec845988a92a8a048af586302c032884ee4bfb35dbce91d41
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -66,36 +63,20 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           tar -xzf "$file" -C "$HOME/.local/bin" board
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Install gitleaks
-        run: |
-          file="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${file}"
-          echo "${GITLEAKS_SHA256}  ${file}" | sha256sum -c -
-          sudo mkdir -p /home/linuxbrew/.linuxbrew/bin
-          sudo tar -xzf "$file" -C /home/linuxbrew/.linuxbrew/bin gitleaks
       - name: Check the decisions
         run: board check /decisions
 ```
 
 The job reads the repository and nothing else, and needs no secret. It
-installs both tools from their release archives, and not with Homebrew, for
-two reasons:
+installs Board from its release archive, and not with Homebrew, for two
+reasons:
 
-- Each archive pins the version, and the sum in the workflow pins its exact
+- The archive pins the version, and the sum in the workflow pins its exact
   bytes, so a pull request's result changes only with a commit to the
   workflow. Homebrew installs whatever version the tap holds that day, so a
-  new release of either tool could fail a pull request that changed
-  nothing.
+  new release of Board could fail a pull request that changed nothing.
 - Homebrew is not on `PATH` on GitHub's Ubuntu runners, and it updates
   itself before it installs, which slows every run.
-
-Board needs gitleaks because it scans a failed command's output for
-credentials before it prints it, and on Linux it runs gitleaks only from
-`/home/linuxbrew/.linuxbrew/bin/gitleaks`, never from `PATH`. The runner has
-no gitleaks there, so without the `Install gitleaks` step a failing check
-prints only the `board::run::unshown` refusal, which says the credential
-scan could not finish, and not the decision or the file. The step
-uses `sudo` because that directory is outside the runner's home.
 
 ## When a pull request breaks a reference
 
@@ -129,14 +110,11 @@ reports, and change the step's `run` to `board check` once it prints
 
 ## Update the pinned release
 
-The workflow keeps the releases it names until you change them. To move
+The workflow keeps the release it names until you change it. To move
 Board to a newer release, set `BOARD_VERSION` to its version, and set
 `BOARD_SHA256` to the sum on the
 `board-<version>-x86_64-unknown-linux-gnu.tar.gz` line of that release's
-`SHA256SUMS`. To move gitleaks, set `GITLEAKS_VERSION` to its version, and
-set `GITLEAKS_SHA256` to the sum on the
-`gitleaks_<version>_linux_x64.tar.gz` line of that release's
-`gitleaks_<version>_checksums.txt`.
+`SHA256SUMS`.
 
 ## Make the check required
 

@@ -112,12 +112,9 @@ impl Board {
     /// `error`, a refusal of a write that lands at the physical `file`, as
     /// a warning, when its class warns and neither a strict put, the
     /// board's `refuse` list nor a `file` under `.board/` keeps it a
-    /// refusal; otherwise `error`. The
-    /// warning shows each span gitleaks finds a credential in as `*`, as
-    /// the refusal would (`Board::echoless`), so neither its message nor
-    /// its fields echo one. Through a mount it names
-    /// the record by its path from the caller's root, as
-    /// a strict put's refusal names the record.
+    /// refusal; otherwise `error`. Through a mount it names the record by
+    /// its path from the caller's root, as a strict put's refusal names the
+    /// record.
     pub(crate) fn warned(&self, error: PutError, file: &str) -> Result<Warning, PutError> {
         if !error.warns() {
             return Err(error);

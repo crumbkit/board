@@ -13,7 +13,7 @@ use board_tree::{OutgoingBlob, OutgoingCommit, Pushing};
 
 use super::SyncError;
 use crate::board::Board;
-use crate::gitleaks::{DECODE_LIMIT, Layers, decoded_layers, decoded_strings};
+use crate::gitleaks::{DECODE_LIMIT, LEAD, Layers, decoded_layers, decoded_strings};
 use crate::put::credential::{ESCAPE_DEPTH, held_span};
 
 /// A credential finding in an outgoing commit that stopped `board sync`
@@ -98,7 +98,7 @@ pub(super) fn fields(found: &SyncCredential) -> Fields {
 
 /// What one part of the combined `gitleaks stdin` input represents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Holds {
+pub(super) enum Holds {
     Path { commit: usize },
     Message { commit: usize },
     File { commit: usize, file: usize },
@@ -106,9 +106,9 @@ enum Holds {
 
 /// One scanned text part, its starting line (from 1), its lines, and the
 /// lines of each parent blob at the same path.
-struct Part {
-    holds: Holds,
-    start: u64,
+pub(super) struct Part {
+    pub(super) holds: Holds,
+    pub(super) start: u64,
     new: Vec<String>,
     olds: Vec<Vec<String>>,
 }
@@ -116,7 +116,7 @@ struct Part {
 impl Part {
     /// Whether any parent blob held lines `first..=last` (from 1)
     /// consecutively and in the same order.
-    fn held(&self, first: u64, last: u64) -> bool {
+    pub(super) fn held(&self, first: u64, last: u64) -> bool {
         let (Ok(first), Ok(last)) = (usize::try_from(first), usize::try_from(last)) else {
             return false;
         };
@@ -129,17 +129,21 @@ impl Part {
 
 /// Combined input for a single `gitleaks stdin` run across all outgoing commits.
 #[derive(Default)]
-struct ScanInput {
-    bytes: Vec<u8>,
+pub(super) struct ScanInput {
+    pub(super) bytes: Vec<u8>,
     parts: Vec<Part>,
     next: u64,
     unsettled: Vec<(Holds, u64)>,
 }
 
 impl ScanInput {
-    fn add(&mut self, holds: Holds, text: &str, olds: &[String]) {
+    pub(super) fn add(&mut self, holds: Holds, text: &str, olds: &[String]) {
         if text.is_empty() || olds.iter().any(|old| old.lines().eq(text.lines())) {
             return;
+        }
+        if !self.bytes.is_empty() {
+            self.bytes.extend_from_slice(LEAD.as_bytes());
+            self.next = self.next.max(1) + 1;
         }
         let new: Vec<String> = text.lines().map(str::to_owned).collect();
         let lines = u64::try_from(new.len()).unwrap_or(u64::MAX);
@@ -197,7 +201,7 @@ impl ScanInput {
         }
     }
 
-    fn part(&self, line: u64) -> Option<&Part> {
+    pub(super) fn part(&self, line: u64) -> Option<&Part> {
         self.parts.iter().find(|part| {
             let lines = u64::try_from(part.new.len()).unwrap_or(u64::MAX);
             (part.start..part.start.saturating_add(lines.max(1))).contains(&line)

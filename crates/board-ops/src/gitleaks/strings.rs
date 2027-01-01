@@ -1,6 +1,6 @@
 //! Each double-quoted JSON string of a text, decoded once, and each line
-//! of a text with its escapes decoded up to four times, for the scan and
-//! the masker (docs/architecture/writes/credentials/scan.md).
+//! of a text with its escapes decoded up to four times, for the credential
+//! scan (docs/architecture/writes/credentials/scan.md).
 
 /// `text` with the content of every double-quoted string that holds a
 /// backslash decoded once and padded with spaces after the decoded text to
@@ -18,9 +18,8 @@
 /// escapes, at a line break or at the end of the text, so an unterminated
 /// string is decoded too and every line keeps its place. Decoding never
 /// lengthens a string, and the padding goes after the decoded text, so a
-/// key that an escape splits is whole in the copy. A span found in the
-/// copy may sit anywhere in its string, so the caller cuts the whole
-/// string; every byte outside the strings keeps its place.
+/// key that an escape splits is whole in the copy, and every byte outside
+/// the strings keeps its place.
 pub(crate) fn decoded_strings(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
