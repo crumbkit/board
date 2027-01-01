@@ -1,5 +1,5 @@
-# The evals plugin (plugins/evals/README.md): the evals this board and its
-# mounted boards hold, by path. Both capabilities only read.
+# The evals plugin (plugins/evals/README.md): reads the evals this board and
+# its mounted boards hold, and creates new `evals/eval/v1` records.
 
 EVAL = "evals/eval/v1"
 
@@ -109,3 +109,44 @@ def open(input):
         return eval["status"] not in CLOSED
 
     return _listed(input.get("limit", MOST), unfinished)
+
+def _slug(text):
+    """A lowercase kebab-case slug derived from `text`, capped at 48 characters."""
+    chars = "".join([c if ("a" <= c and c <= "z") or ("0" <= c and c <= "9") else " " for c in text.lower().elems()])
+    return "-".join(chars.split())[:48].strip("-") or "eval"
+
+def new(input):
+    """Create a new `evals/eval/v1` record at `/evals/<slug>` or an explicit `path`."""
+    name = input.get("name")
+    explicit = input.get("path")
+    if name != None and explicit != None:
+        refuse(
+            "evals::new::both_name_and_path",
+            "cannot pass both name and path",
+            "pass --name for /evals/<name> or --path for an explicit location, not both",
+        )
+    if explicit != None:
+        if explicit == "/" or explicit.endswith("/") or explicit.endswith(".json") or explicit.endswith(".md"):
+            refuse(
+                "evals::new::bad_path",
+                "%s is not a valid eval path" % explicit,
+                "pass a logical path without .json, .md or a trailing / (such as /evals/my-eval)",
+                fields = {"path": explicit},
+            )
+        path = explicit
+    else:
+        path = "/evals/" + (name or _slug(input["question"]))
+    if board.get(path) != None:
+        refuse("evals::new::exists", "a record is already at %s" % path, "pass --name or --path with another location", fields = {"path": path})
+    status = input.get("status", "planned")
+    rec = {
+        "$type": EVAL,
+        "question": input["question"],
+        "subjects": input["subjects"],
+        "status": status,
+    }
+    for key in ("mounts", "suites", "informs", "written_by"):
+        if input.get(key):
+            rec[key] = input[key]
+    board.put(path, rec, expect = "none", strict = True)
+    return {"path": path, "status": status, "subjects": input["subjects"]}

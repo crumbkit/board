@@ -1,5 +1,5 @@
-# The runs plugin (plugins/runs/README.md): the full runs of a clean
-# revision of a suite, newest first. Both capabilities only read.
+# The runs plugin (plugins/runs/README.md): reads qualifying runs and records
+# new `runs/run/v1` (and missing `runs/suite/v1`) records.
 
 SUITE = "runs/suite/v1"
 RUN = "runs/run/v1"
@@ -157,3 +157,88 @@ def trend(input):
         truncated = len(points) > limit,
         without_measure = len(runs) - len(points),
     )
+
+def _new_path(folder, started, content):
+    """A free path `<folder><YYYYMMDDTHHMMZ>-<4-hex>`."""
+    minute = started[:16].upper().replace(" ", "T").replace("-", "").replace(":", "") + "Z-"
+    seed = hash(json.encode(content) + started)
+    for step in range(0x10000):
+        n = (seed + step) % 0x10000
+        digits = "".join(["0123456789abcdef"[(n >> s) & 15] for s in (12, 8, 4, 0)])
+        path = folder + minute + digits
+        if board.get(path) == None:
+            return path
+    return path
+
+def record(input):
+    """Record a `runs/run/v1` under `<suite>/runs/`, auto-creating the suite when missing."""
+    suite = input["suite"]
+    if suite == "/" or suite.endswith("/") or suite.endswith(".json") or suite.endswith(".md"):
+        refuse(
+            "runs::record::bad_suite",
+            "%s is not a valid suite path" % suite,
+            "pass a logical path without .json, .md or a trailing / (such as /suites/board-tests)",
+            fields = {"suite": suite},
+        )
+    loc, _ = board.locate(suite, missing = True)
+    suite_ref = suite
+    if loc != None and loc["mounts"] > 0:
+        if loc["path"] == "":
+            refuse(
+                "runs::record::bad_suite",
+                "%s is a mount root and cannot hold a suite record" % suite,
+                "pass a logical path inside the mount (such as %s/suites/ci)" % suite,
+                fields = {"suite": suite},
+            )
+        suite_ref = "/" + loc["path"].removesuffix(".json")
+    held = board.get(suite)
+    created_suite = False
+    if held == None:
+        if not input.get("create_suite", True):
+            refuse("runs::suite::not_found", "no runs/suite/v1 record is at %s; pass --create_suite true or create the suite first" % suite, fields = {"suite": suite})
+        suite_rec = {"$type": SUITE, "method": (input.get("method") or "").strip() or "recorded with board runs record"}
+        if input.get("kind") != None:
+            suite_rec["kind"] = input["kind"]
+        if input.get("subjects"):
+            suite_rec["subjects"] = input["subjects"]
+        board.put(suite, suite_rec, expect = "none", strict = True)
+        created_suite = True
+    elif held["type"] != SUITE:
+        refuse("runs::record::not_a_suite", "%s is %s, not %s" % (suite, held["type"] or "not a typed record", SUITE), fields = {"suite": suite})
+
+    started = input.get("started") or board.clock()["now"]
+    results = input.get("results", [])
+    rec = {
+        "$type": RUN,
+        "suite": suite_ref,
+        "started": started,
+        "finished": input.get("finished") or started,
+        "scope": input.get("scope", "full"),
+        "dirty": input.get("dirty", False),
+        "results": results,
+    }
+    by = {k: input[k] for k in ("session", "program", "agent", "person") if input.get(k) != None and input[k].strip() != ""}
+    if "session" not in by:
+        session = board.context()["session"]
+        if session != None:
+            by["session"] = session
+    if by:
+        rec["by"] = by
+    for key in ("measures", "versions", "setup", "summary", "written_by"):
+        if input.get(key) != None:
+            rec[key] = input[key]
+
+    path = _new_path(suite + "/runs/", started, rec)
+    board.put(path, rec, expect = "none", strict = True)
+    passed = len([r for r in results if r.get("outcome") == "pass"])
+    skipped = len([r for r in results if r.get("outcome") == "skipped"])
+    failed = len([r for r in results if r.get("outcome") not in [None, "pass", "skipped"]])
+    return {
+        "path": path,
+        "suite": suite,
+        "created_suite": created_suite,
+        "outcome": "fail" if failed else "pass",
+        "passed": passed,
+        "failed": failed,
+        "skipped": skipped,
+    }

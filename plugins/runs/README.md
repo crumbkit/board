@@ -101,7 +101,17 @@ names a new run there.
 
 ## Capabilities
 
-Both capabilities count only the full runs of a clean revision: `scope` is
+`board runs record --suite /suites/board-tests` writes a new `runs/run/v1`
+under `<suite>/runs/<YYYYMMDDTHHMMZ>-<4-hex>` in one command (or from another
+Starlark plugin with `board.call("runs.record", {...})`). When no suite exists
+at `suite` and `create_suite` is `true` (the default), it creates a
+`runs/suite/v1` there in the same commit using `method`, `kind` and `subjects`;
+with `--create_suite false` it refuses with `runs::suite::not_found`, and if a
+non-suite record already lives at `suite` it refuses with
+`runs::record::not_a_suite`. It returns `path`, `suite`, `created_suite`,
+`outcome` (`pass` or `fail`), `passed`, `failed` and `skipped`.
+
+`runs.latest` and `runs.trend` count only the full runs of a clean revision: `scope` is
 `full` and `dirty` is false. Each reports how many runs of the suite it left
 out for being targeted, dirty or silent about `dirty` in `not_counted`, and in `unreadable` how many
 it left out because Board marks them degraded for anything but a broken
@@ -135,7 +145,7 @@ A call's memory has no cap, so a very large suite can instead exhaust memory
 and end the command; archive its old runs. Flaky cases have no capability: query
 the `records` view with `json_each` over `$.results`.
 
-Both print `started` and `finished` with `T`, a fraction of a second only
+`runs.latest` and `runs.trend` print `started` and `finished` with `T`, a fraction of a second only
 when it is not zero and then to six digits, and `Z` for a zero offset. A
 mounted board's own schema may admit a run that the plugin cannot read: one
 whose `started` or `finished` is no RFC 3339 time, whose `results` are not a
@@ -192,7 +202,7 @@ place while the plugin has one user; after such a change, run
 
 The plugin is the folder `plugins/runs/`, which Board builds in.
 `plugin.json` is its manifest, with each capability's input and output
-schemas written as JSON. `main.star` holds `latest` and `trend` in Starlark,
+schemas written as JSON. `main.star` holds `latest`, `trend` and `record` in Starlark,
 and `types/` the two record schemas. The schemas keep the bytes the plugin
 has always shipped, so their properties carry titles; a test pins their git
 blobs, and a change to a schema on purpose changes its blob there.

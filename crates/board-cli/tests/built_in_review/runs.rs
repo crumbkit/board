@@ -9,6 +9,7 @@ use super::*;
 
 mod agreed;
 mod reading;
+mod record;
 mod sample_loop;
 mod shipped;
 

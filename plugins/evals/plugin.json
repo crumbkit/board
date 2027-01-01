@@ -244,6 +244,129 @@
         "openWorldHint": false
       },
       "_meta": {}
+    },
+    {
+      "name": "new",
+      "description": "Create a new evals/eval/v1 record at /evals/<slug> or at an explicit path, refusing to overwrite an existing record.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The eval to create, its subjects, and where to store it.",
+        "properties": {
+          "informs": {
+            "description": "The choice the eval informs, in words.",
+            "minLength": 1,
+            "type": "string",
+            "x-board-prose": true
+          },
+          "mounts": {
+            "description": "The mount of each repository the eval concerns, such as /repos/board.",
+            "items": {
+              "format": "board-ref",
+              "type": "string",
+              "x-board-type": "board/mount/v1"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The slug for /evals/<name>; derived from question when left out; do not combine with path.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "path": {
+            "description": "An explicit logical path for the eval, overriding /evals/<slug>; do not combine with name.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "question": {
+            "description": "The question the eval answers.",
+            "minLength": 1,
+            "type": "string",
+            "x-board-prose": true
+          },
+          "status": {
+            "default": "planned",
+            "description": "The eval's starting status: planned or running.",
+            "enum": [
+              "planned",
+              "running"
+            ],
+            "type": "string"
+          },
+          "subjects": {
+            "description": "What is tested, each as owner/name or a board path.",
+            "items": {
+              "pattern": "^([A-Za-z0-9-]+/[A-Za-z0-9._-]+|/\\S+)$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "suites": {
+            "description": "The suites that say how the eval is tested, such as /suites/gix-refs.",
+            "items": {
+              "format": "board-ref",
+              "type": "string",
+              "x-board-type": "runs/suite/v1"
+            },
+            "type": "array"
+          },
+          "written_by": {
+            "description": "The plugin and hook that wrote the eval, such as runs/test-run, when no agent or person wrote it.",
+            "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "subjects"
+        ],
+        "title": "NewInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The eval created.",
+        "properties": {
+          "path": {
+            "description": "The eval's logical path.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The eval's starting status.",
+            "enum": [
+              "planned",
+              "running"
+            ],
+            "type": "string"
+          },
+          "subjects": {
+            "description": "What the eval tests.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "subjects"
+        ],
+        "title": "NewOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "writes": [
+          "evals/eval/v1"
+        ]
+      }
     }
   ]
 }

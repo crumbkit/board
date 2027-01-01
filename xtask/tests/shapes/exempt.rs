@@ -195,7 +195,7 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 169] = [
 /// field's pointer in an input. Each entry must still be broken, so a fix
 /// removes its entry.
 #[rustfmt::skip]
-pub(super) const INPUTS: [(&str, &str, Kind, &str); 62] = [
+pub(super) const INPUTS: [(&str, &str, Kind, &str); 64] = [
     ("artifacts.import", "/listing/artifacts/-/updatedAt", Local, "a time as the Artifact tool's listing gives it, which need not end in Z"),
     ("artifacts.import", "/listing/artifacts/-/url", Local, "a claude.ai artifact link, narrower than the shared Url shape"),
     ("artifacts.list", "/account", Local, "a filter that matches the account an artifact record holds, as any text"),
@@ -209,6 +209,7 @@ pub(super) const INPUTS: [(&str, &str, Kind, &str); 62] = [
     ("boundary.check", "/to", Local, "a destination entry names where text goes, matched only by the boundary check"),
     ("evals.about", "/mount", UntilAdopted, "BoardPath, which refuses a mount without a leading `/`"),
     ("evals.about", "/subject", Local, "a subject or a bare name, which evals matches ignoring case"),
+    ("evals.new", "/written_by", UntilAdopted, "HookName (audit row 46)"),
     ("journeys.pin", "/id", Local, "a pin id made of a time and a short part, as journeys.record names runs"),
     ("journeys.pin", "/mask/-", Local, "a screenshot name and a role with a quoted name as <shot>=<role> \"<name>\", which only journeys.pin splits"),
     ("journeys.pin", "/platform", Local, "an operating system and architecture, a browser build and a viewport, which only journeys compare screenshots by"),
@@ -233,6 +234,7 @@ pub(super) const INPUTS: [(&str, &str, Kind, &str); 62] = [
     ("review.post", "/report", Local, "a review report's path, which only review names"),
     ("review.run", "/brief", Local, "a review brief's path, which only review names"),
     ("review.run", "/checkout", UntilAdopted, "HostPath, which also refuses `.` and `..` segments"),
+    ("runs.record", "/written_by", UntilAdopted, "HookName (audit row 49)"),
     ("runs.trend", "/case", Local, "a case id as a run records it, which runs leaves free"),
     ("runs.trend", "/measure", Local, "a measure name is any key a run records under measures, which runs leaves free"),
     ("tasks.add", "/defer", Local, "a date or a horizon word, which only tasks reads"),
