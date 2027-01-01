@@ -487,13 +487,13 @@ fn describe(
     traced: &mut Traced,
 ) -> Output {
     let target = (cli.personal, &cli.directories[..], cli.through.as_ref());
-    let (tool, notes, view, root) =
+    let (tool, notes, view, board) =
         crate::describe::grafted(arguments, context, target, view, traced);
     let printer = Printer { view };
     match &cli.command {
         Command::Commands(command) => crate::describe::commands(printer, &tool, command, notes),
         Command::Schemas(command) => {
-            crate::describe::schemas(printer, &tool, command, notes, context, root.as_deref())
+            crate::describe::schemas(printer, &tool, command, notes, context, board.as_deref())
         }
         _ => unreachable!("run passes only commands and schemas"),
     }

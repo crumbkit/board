@@ -1,15 +1,34 @@
-//! Symlink confinement for dynamic Starlark plugin folders:
-//! - [`FolderSource::BoardLocal`] strictly rejects symlinks on every path
-//!   component inside the board's `/plugins/<name>/` tree.
+//! Symlink confinement and pinned git-tree reads for dynamic Starlark plugin
+//! folders:
+//! - [`FolderSource::BoardLocal`] and [`FolderSource::MountedPack`] strictly
+//!   reject symlinks on every path component inside the plugin folder.
 //! - [`FolderSource::UserGlobal`] allows the user plugins root (e.g.
 //!   `~/.config/board/plugins -> ~/Code/dotfiles/board/plugins`) and the plugin
 //!   folder itself to be symlinks, then confines every read inside the plugin
 //!   folder's canonicalized root.
+//! - [`GitFolder`] reads files directly from a pinned git commit's tree via
+//!   `board-tree`, never touching any working tree on disk, and refuses any
+//!   git symlink entry (`0o120000`) inside the plugin directory.
 
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
+use board_model::{MAX_RECORD_BYTES, ObjectId};
+use board_tree::{Repository, TreeEntryKind};
+
 use super::dynamic::{FolderError, FolderSource};
+
+/// File-reading interface shared by filesystem ([`Confined`]) and pinned
+/// git-tree ([`GitFolder`]) plugin loaders.
+pub(super) trait FolderReader {
+    fn has_file(&self, rel: &Path) -> Result<bool, FolderError>;
+    fn read_bytes(&self, rel: &Path) -> Result<Option<Vec<u8>>, FolderError>;
+    fn read_string(&self, rel: &Path) -> Result<Option<String>, FolderError>;
+    fn sibling_stars(&self) -> Result<Vec<(String, String)>, FolderError>;
+    fn reject_symlinks(&self) -> Result<(), FolderError> {
+        Ok(())
+    }
+}
 
 /// A validated plugin folder root ready for confined file reads.
 pub(super) struct Confined {
@@ -26,7 +45,7 @@ impl Confined {
         source: FolderSource,
     ) -> Result<Option<Self>, FolderError> {
         match source {
-            FolderSource::BoardLocal => {
+            FolderSource::BoardLocal | FolderSource::MountedPack => {
                 let meta = match std::fs::symlink_metadata(directory) {
                     Ok(meta) => meta,
                     Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -99,7 +118,7 @@ impl Confined {
             };
             if meta.file_type().is_symlink() {
                 match self.source {
-                    FolderSource::BoardLocal => {
+                    FolderSource::BoardLocal | FolderSource::MountedPack => {
                         return Err(FolderError::Symlink {
                             path: current.display().to_string(),
                         });
@@ -127,7 +146,9 @@ impl Confined {
             return Ok(None);
         };
         match self.source {
-            FolderSource::BoardLocal => Ok(meta.file_type().is_file().then_some(current)),
+            FolderSource::BoardLocal | FolderSource::MountedPack => {
+                Ok(meta.file_type().is_file().then_some(current))
+            }
             FolderSource::UserGlobal => {
                 let root = self
                     .canonical_root
@@ -200,5 +221,205 @@ impl Confined {
             }
         }
         Ok(modules)
+    }
+}
+
+impl FolderReader for Confined {
+    fn has_file(&self, rel: &Path) -> Result<bool, FolderError> {
+        Self::has_file(self, rel)
+    }
+
+    fn read_bytes(&self, rel: &Path) -> Result<Option<Vec<u8>>, FolderError> {
+        Self::read_bytes(self, rel)
+    }
+
+    fn read_string(&self, rel: &Path) -> Result<Option<String>, FolderError> {
+        Self::read_string(self, rel)
+    }
+
+    fn sibling_stars(&self) -> Result<Vec<(String, String)>, FolderError> {
+        Self::sibling_stars(self)
+    }
+}
+
+/// Reads a plugin folder directly from a pinned git commit's tree object,
+/// never touching any working tree on disk and refusing every git symlink.
+pub(super) struct GitFolder<'r> {
+    repo: &'r Repository,
+    tree: ObjectId,
+    prefix: String,
+}
+
+impl<'r> GitFolder<'r> {
+    pub(super) fn new(repo: &'r Repository, tree: ObjectId, prefix: String) -> Self {
+        Self { repo, tree, prefix }
+    }
+
+    fn display(&self, rel: &str) -> String {
+        if rel.is_empty() {
+            self.prefix.clone()
+        } else {
+            format!("{}/{rel}", self.prefix)
+        }
+    }
+
+    /// Walks `rel` inside `self.tree`, refusing any non-normal component or
+    /// git symlink entry along the path.
+    fn lookup(&self, rel: &Path) -> Result<Option<ObjectId>, FolderError> {
+        let mut current = self.tree;
+        let mut built = String::new();
+        let mut parts = rel.components().peekable();
+        while let Some(component) = parts.next() {
+            let Component::Normal(part) = component else {
+                return Err(FolderError::Symlink {
+                    path: self.display(&rel.to_string_lossy()),
+                });
+            };
+            let Some(name) = part.to_str() else {
+                return Ok(None);
+            };
+            if !built.is_empty() {
+                built.push('/');
+            }
+            built.push_str(name);
+            let entries = self
+                .repo
+                .list_git_tree(current)
+                .map_err(|error| FolderError::Read {
+                    path: self.display(&built),
+                    why: error.to_string(),
+                })?;
+            let Some(entry) = entries.into_iter().find(|entry| entry.name == name) else {
+                return Ok(None);
+            };
+            match entry.kind {
+                TreeEntryKind::Symlink => {
+                    return Err(FolderError::Symlink {
+                        path: self.display(&built),
+                    });
+                }
+                TreeEntryKind::File(blob) if parts.peek().is_none() => return Ok(Some(blob)),
+                TreeEntryKind::Directory(next) if parts.peek().is_some() => current = next,
+                TreeEntryKind::File(_) | TreeEntryKind::Directory(_) | TreeEntryKind::Other => {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn read_blob(&self, blob: ObjectId, rel: &str) -> Result<Vec<u8>, FolderError> {
+        match self.repo.read_git_blob(blob, MAX_RECORD_BYTES) {
+            Ok(Some(bytes)) => Ok(bytes),
+            Ok(None) => Err(FolderError::Read {
+                path: self.display(rel),
+                why: format!("exceeds {MAX_RECORD_BYTES} byte limit"),
+            }),
+            Err(error) => Err(FolderError::Read {
+                path: self.display(rel),
+                why: error.to_string(),
+            }),
+        }
+    }
+}
+
+impl FolderReader for GitFolder<'_> {
+    fn has_file(&self, rel: &Path) -> Result<bool, FolderError> {
+        Ok(self.lookup(rel)?.is_some())
+    }
+
+    fn read_bytes(&self, rel: &Path) -> Result<Option<Vec<u8>>, FolderError> {
+        let Some(blob) = self.lookup(rel)? else {
+            return Ok(None);
+        };
+        self.read_blob(blob, &rel.to_string_lossy()).map(Some)
+    }
+
+    fn read_string(&self, rel: &Path) -> Result<Option<String>, FolderError> {
+        let Some(bytes) = self.read_bytes(rel)? else {
+            return Ok(None);
+        };
+        String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|error| FolderError::Read {
+                path: self.display(&rel.to_string_lossy()),
+                why: error.to_string(),
+            })
+    }
+
+    fn sibling_stars(&self) -> Result<Vec<(String, String)>, FolderError> {
+        let entries = self
+            .repo
+            .list_git_tree(self.tree)
+            .map_err(|error| FolderError::Read {
+                path: self.prefix.clone(),
+                why: error.to_string(),
+            })?;
+        let mut stars: Vec<_> = entries
+            .into_iter()
+            .filter(|entry| {
+                entry.name != "main.star"
+                    && Path::new(&entry.name)
+                        .extension()
+                        .is_some_and(|ext| ext == "star")
+            })
+            .collect();
+        stars.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut modules = Vec::with_capacity(stars.len());
+        for entry in stars {
+            match entry.kind {
+                TreeEntryKind::Symlink => {
+                    return Err(FolderError::Symlink {
+                        path: self.display(&entry.name),
+                    });
+                }
+                TreeEntryKind::File(blob) => {
+                    let bytes = self.read_blob(blob, &entry.name)?;
+                    let text = String::from_utf8(bytes).map_err(|error| FolderError::Read {
+                        path: self.display(&entry.name),
+                        why: error.to_string(),
+                    })?;
+                    modules.push((entry.name, text));
+                }
+                TreeEntryKind::Directory(_) | TreeEntryKind::Other => {}
+            }
+        }
+        Ok(modules)
+    }
+
+    fn reject_symlinks(&self) -> Result<(), FolderError> {
+        const MAX_DEPTH: usize = 32;
+        const MAX_ENTRIES: usize = 2048;
+        let mut stack = vec![(self.tree, String::new(), 0usize)];
+        let mut seen = 0usize;
+        while let Some((tree, prefix, depth)) = stack.pop() {
+            let entries = self
+                .repo
+                .list_git_tree(tree)
+                .map_err(|error| FolderError::Read {
+                    path: self.display(&prefix),
+                    why: error.to_string(),
+                })?;
+            for entry in entries {
+                seen += 1;
+                let rel = if prefix.is_empty() {
+                    entry.name
+                } else {
+                    format!("{prefix}/{}", entry.name)
+                };
+                match entry.kind {
+                    TreeEntryKind::Symlink => {
+                        return Err(FolderError::Symlink {
+                            path: self.display(&rel),
+                        });
+                    }
+                    TreeEntryKind::Directory(child) if depth < MAX_DEPTH && seen < MAX_ENTRIES => {
+                        stack.push((child, rel, depth + 1));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
     }
 }

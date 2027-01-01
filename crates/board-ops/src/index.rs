@@ -89,6 +89,10 @@ pub(crate) struct Kept {
     /// The names of the plugins built into the Board refreshing, whose
     /// manifests may leave `run` out, which [`facts`] admits.
     built_in: Vec<String>,
+    /// Relative directory prefixes (empty or ending with `/`) configured via
+    /// `plugin_paths` in this source, whose `<prefix><name>/plugin.json`
+    /// manifests [`facts`] admits.
+    pack_prefixes: Vec<String>,
 }
 
 impl std::fmt::Debug for Kept {
@@ -311,6 +315,12 @@ impl Kept {
             built_in,
             ..Self::default()
         }
+    }
+
+    /// Adds configured `plugin_paths` prefixes within this source.
+    pub(crate) fn with_pack_prefixes(mut self, pack_prefixes: Vec<String>) -> Self {
+        self.pack_prefixes = pack_prefixes;
+        self
     }
 
     /// Keeps what `parsed` says: its fact from the index when that holds

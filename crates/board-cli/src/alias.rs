@@ -10,7 +10,7 @@
 
 use std::ffi::OsString;
 
-use board_model::{Code, Fields, Next, Refusal, RefusalCode};
+use board_model::{Code, Fields, Next, PluginName, Refusal, RefusalCode};
 use board_ops::MountsAt;
 use board_plugin::Manifest;
 use clap::error::ErrorKind;
@@ -53,7 +53,7 @@ pub(crate) fn before(arguments: &mut Vec<OsString>, context: &Context, root: Com
     if arguments.len() > 1 && !arguments.iter().skip(1).any(helps) {
         return root;
     }
-    let (external, manifests) = read(arguments, context);
+    let (external, manifests, _) = read(arguments, context, ReadMode::EnabledOnly);
     let unopened = manifests.is_none();
     let manifests = match (&external, manifests) {
         (_, Some(manifests)) => manifests,
@@ -123,9 +123,10 @@ pub(crate) fn after(
     if refused.error()?.kind() != ErrorKind::InvalidSubcommand {
         return None;
     }
-    let (external, manifests) = read(arguments, context);
+    let (external, manifests, available) = read(arguments, context, ReadMode::WithKnown);
     let (external, manifests) = (external?, manifests.unwrap_or_default());
-    resolve(arguments, &external, &manifests).or_else(|| built_in(arguments, &external, context))
+    resolve(arguments, &external, &manifests)
+        .or_else(|| known_plugin(arguments, &external, available.as_deref(), context))
 }
 
 /// The manifest of the built-in plugin whose name or alias is
@@ -150,19 +151,29 @@ fn shipped(external: &External, context: &Context) -> Vec<Manifest> {
         .collect()
 }
 
-/// The `board call` line of a user-global or built-in plugin's name and capability when no
-/// enabled plugin took the word, as when no board opens or the board does
-/// not enable the plugin, so the call reports why it cannot run.
-fn built_in(arguments: &[OsString], external: &External, context: &Context) -> Option<Resolved> {
+/// The `board call` line of a known (board-local, user-global, mounted-pack,
+/// or built-in) plugin's name and capability when no enabled plugin took the
+/// word, as when no board opens, the board does not enable the plugin, or a
+/// plugin folder was refused, so the call reports why it cannot run.
+fn known_plugin(
+    arguments: &[OsString],
+    external: &External,
+    known: Option<&[PluginName]>,
+    context: &Context,
+) -> Option<Resolved> {
     if external.alias == HELP {
         return None;
     }
     let capability = external.rest.first()?.to_str()?;
-    let user_dir = crate::graft::user_plugins(context);
-    let manifests = board_ops::available_manifests(user_dir.as_deref(), context.built_in);
-    let named = manifests
-        .iter()
-        .any(|manifest| answers_to(manifest, &external.alias));
+    let named = if let Some(names) = known {
+        names.iter().any(|name| name.as_str() == external.alias)
+    } else {
+        let user_dir = crate::graft::user_plugins(context);
+        let manifests = board_ops::available_manifests(user_dir.as_deref(), context.built_in);
+        manifests
+            .iter()
+            .any(|manifest| answers_to(manifest, &external.alias))
+    };
     if !named || capability.starts_with('-') {
         return None;
     }
@@ -184,10 +195,24 @@ struct External {
 /// with every other root flag, and the manifest of each plugin that the
 /// board those flags lead to enables, or `None` when no board is found
 /// there. A first word that is a built-in command reads no manifest.
-fn read(arguments: &[OsString], context: &Context) -> (Option<External>, Option<Vec<Manifest>>) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadMode {
+    EnabledOnly,
+    WithKnown,
+}
+
+fn read(
+    arguments: &[OsString],
+    context: &Context,
+    mode: ReadMode,
+) -> (
+    Option<External>,
+    Option<Vec<Manifest>>,
+    Option<Vec<PluginName>>,
+) {
     let commands = commands();
     let Some(matches) = loose(arguments) else {
-        return (None, Some(Vec::new()));
+        return (None, Some(Vec::new()), None);
     };
     let directories: Vec<OsString> = (matches
         .try_get_many::<OsString>("directories")
@@ -197,14 +222,15 @@ fn read(arguments: &[OsString], context: &Context) -> (Option<External>, Option<
     let personal = matches.get_flag("personal");
     let first = matches.subcommand();
     if first.is_some_and(|(word, _)| word != HELP && commands.iter().any(|c| c == word)) {
-        return (None, Some(Vec::new()));
+        return (None, Some(Vec::new()), None);
     }
     let external = first.and_then(|(alias, words)| {
         let (at, rest) = placed(arguments, words)?;
         let alias = alias.to_owned();
         Some(External { at, alias, rest })
     });
-    (external, enabled(context, &directories, personal))
+    let (enabled_list, known) = enabled(context, &directories, personal, mode);
+    (external, enabled_list, known)
 }
 
 /// `arguments` read by Board's root with any first word admitted, or `None`
@@ -298,23 +324,29 @@ fn resolve(
 /// there refuses with `board::config::not_found`. Any other failure,
 /// including a personal board the known boards file cannot name, reads no
 /// manifest.
-fn enabled(context: &Context, directories: &[OsString], personal: bool) -> Option<Vec<Manifest>> {
+fn enabled(
+    context: &Context,
+    directories: &[OsString],
+    personal: bool,
+    mode: ReadMode,
+) -> (Option<Vec<Manifest>>, Option<Vec<PluginName>>) {
     let base = if personal {
         context.personal().ok()
     } else {
         Some(context.start.clone())
     };
     let Some(start) = base.and_then(|base| entered(&base, directories).ok()) else {
-        return Some(Vec::new());
+        return (Some(Vec::new()), None);
     };
     match context.open(&start, MountsAt::Pins) {
         Ok((mut board, _)) => {
             board.build_in(context.built_in.0);
             board.with_user_plugins(crate::graft::user_plugins(context));
-            Some(board.aliases())
+            let known = (mode == ReadMode::WithKnown).then(|| board.known_plugin_names());
+            (Some(board.aliases()), known)
         }
-        Err(refusal) if refusal.code == RefusalCode::Board(Code::ConfigNotFound) => None,
-        Err(_) => Some(Vec::new()),
+        Err(refusal) if refusal.code == RefusalCode::Board(Code::ConfigNotFound) => (None, None),
+        Err(_) => (Some(Vec::new()), None),
     }
 }
 

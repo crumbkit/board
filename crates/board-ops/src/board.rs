@@ -31,6 +31,12 @@ pub struct Config {
     pub commit_on_put: bool,
     #[serde(default)]
     pub plugins: Vec<PluginName>,
+    /// Logical board paths (such as `"/repos/team-plugins/plugins"`) whose
+    /// subdirectories provide shared Starlark plugin folders (mounted plugin
+    /// packs). Evaluated after board-local `/plugins/` and user-global plugins,
+    /// and ahead of built-in plugins.
+    #[serde(default)]
+    pub plugin_paths: Vec<LogicalPath>,
     /// Where bytes held outside the tree go (docs/architecture/attachments.md).
     #[serde(default)]
     pub store: Option<Store>,
@@ -94,8 +100,10 @@ impl Config {
     }
 
     /// The configuration a parsed `board/config` record holds. A plugin
-    /// enabled twice is refused, and so are a `refuse` list in a v1 record,
-    /// a `leave_out` list before v3 and a `leave_out` entry with no paths.
+    /// enabled twice is refused, and so are duplicate `plugin_paths`,
+    /// `plugin_paths` naming `/` or anything under `/.board`, a `refuse` list
+    /// in a v1 record, a `leave_out` list before v3 and a `leave_out` entry
+    /// with no paths.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
         let config = Self::deserialize(value).ok()?;
         let v3 = value["$type"] == board_model::CONFIG_V3_TYPE;
@@ -108,7 +116,22 @@ impl Config {
         let mut plugins: Vec<&PluginName> = config.plugins.iter().collect();
         plugins.sort();
         plugins.dedup();
-        (plugins.len() == config.plugins.len()).then_some(config)
+        if plugins.len() != config.plugins.len() {
+            return None;
+        }
+        let invalid_pack = |path: &LogicalPath| {
+            path.as_str() == "/"
+                || path
+                    .segments()
+                    .any(|segment| segment.eq_ignore_ascii_case(".board"))
+        };
+        if config.plugin_paths.iter().any(invalid_pack) {
+            return None;
+        }
+        let mut pack_paths: Vec<&LogicalPath> = config.plugin_paths.iter().collect();
+        pack_paths.sort();
+        pack_paths.dedup();
+        (pack_paths.len() == config.plugin_paths.len()).then_some(config)
     }
 }
 
@@ -567,7 +590,57 @@ impl Board {
                 }
             }
         }
+        if !self.config.plugin_paths.is_empty() {
+            decider.push_str("\0plugin_paths");
+            for path in &self.config.plugin_paths {
+                decider.push('\0');
+                decider.push_str(path.as_str());
+            }
+        }
         decider
+    }
+
+    /// Relative directory prefixes (empty or ending with `/`) within the root
+    /// board (`mount == None`) or a mounted repository (`mount == Some(route)`)
+    /// configured via `plugin_paths`, so `board check` admits valid plugin pack
+    /// manifests there.
+    pub(crate) fn pack_prefixes(&self, mount: Option<&str>) -> Vec<String> {
+        let mut prefixes = Vec::new();
+        for pack in &self.config.plugin_paths {
+            let prefix = match mount {
+                None => self
+                    .repositories
+                    .resolve(&Source::WorkingTree, pack)
+                    .ok()
+                    .filter(|location| {
+                        location.board.source == Source::WorkingTree
+                            && location.object == Object::Directory
+                    })
+                    .map(|location| {
+                        if location.path.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{}/", location.path)
+                        }
+                    }),
+                Some(route) => {
+                    if pack.as_str() == route {
+                        Some(String::new())
+                    } else {
+                        pack.as_str()
+                            .strip_prefix(route)
+                            .and_then(|rest| rest.strip_prefix('/'))
+                            .map(|rest| format!("{rest}/"))
+                    }
+                }
+            };
+            if let Some(prefix) = prefix
+                && !prefixes.contains(&prefix)
+            {
+                prefixes.push(prefix);
+            }
+        }
+        prefixes
     }
 
     /// The name of each plugin built into this Board. Each name comes from

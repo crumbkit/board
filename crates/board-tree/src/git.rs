@@ -418,15 +418,108 @@ impl Repository {
             .collect())
     }
 
-    /// The bytes of blob `id`, or `None` when it holds more than
-    /// [`MAX_RECORD_BYTES`]; the size is checked before the blob is loaded.
-    pub(crate) fn read_blob(&self, id: ObjectId) -> Result<Option<Vec<u8>>, GitError> {
+    /// Resolves `rel_path` (empty for root, or `/`-separated segments) inside
+    /// `commit`'s tree, without following any git symlink. Returns `Ok(None)`
+    /// when any segment is missing or an intermediate segment is not a tree,
+    /// and `Ok(Some(TreeEntryKind::Symlink))` if any segment on the path is a
+    /// git symlink.
+    pub fn commit_subtree(
+        &self,
+        commit: ObjectId,
+        rel_path: &str,
+    ) -> Result<Option<TreeEntryKind>, GitError> {
+        let found = self
+            .git
+            .find_commit(self.gix_id(commit)?)
+            .map_err(|error| self.missing(commit, error))?;
+        let root = model_id(
+            &found
+                .tree_id()
+                .map_err(|error| self.missing(commit, error))?,
+        );
+        if rel_path.is_empty() {
+            return Ok(Some(TreeEntryKind::Directory(root)));
+        }
+        let mut current = root;
+        let mut segments = rel_path.split('/').peekable();
+        while let Some(segment) = segments.next() {
+            let tree = self
+                .git
+                .find_tree(self.gix_id(current)?)
+                .map_err(|error| self.missing(current, error))?;
+            let decoded = tree
+                .decode()
+                .map_err(|error| self.missing(current, error))?;
+            self.reads.trees.fetch_add(1, Ordering::Relaxed);
+            let Some(entry) = decoded
+                .entries
+                .iter()
+                .find(|entry| entry.filename == segment.as_bytes())
+            else {
+                return Ok(None);
+            };
+            let id = model_id(entry.oid);
+            let kind = match entry.mode.kind() {
+                EntryKind::Tree => TreeEntryKind::Directory(id),
+                EntryKind::Blob | EntryKind::BlobExecutable => TreeEntryKind::File(id),
+                EntryKind::Link => return Ok(Some(TreeEntryKind::Symlink)),
+                EntryKind::Commit => TreeEntryKind::Other,
+            };
+            if segments.peek().is_none() {
+                return Ok(Some(kind));
+            }
+            let TreeEntryKind::Directory(next) = kind else {
+                return Ok(None);
+            };
+            current = next;
+        }
+        Ok(Some(TreeEntryKind::Directory(current)))
+    }
+
+    /// Lists immediate entries of git tree `tree` directly from the object
+    /// database, preserving git symlink entries so callers can refuse them.
+    pub fn list_git_tree(&self, tree: ObjectId) -> Result<Vec<TreeEntry>, GitError> {
+        let found = self
+            .git
+            .find_tree(self.gix_id(tree)?)
+            .map_err(|error| self.missing(tree, error))?;
+        let decoded = found.decode().map_err(|error| self.missing(tree, error))?;
+        self.reads.trees.fetch_add(1, Ordering::Relaxed);
+        let mut entries = Vec::with_capacity(decoded.entries.len());
+        for entry in decoded.entries {
+            let id = model_id(entry.oid);
+            let kind = match entry.mode.kind() {
+                EntryKind::Tree => TreeEntryKind::Directory(id),
+                EntryKind::Blob | EntryKind::BlobExecutable => TreeEntryKind::File(id),
+                EntryKind::Link => TreeEntryKind::Symlink,
+                EntryKind::Commit => TreeEntryKind::Other,
+            };
+            let name = match std::str::from_utf8(entry.filename) {
+                Ok(name) => name.to_owned(),
+                Err(_) if kind == TreeEntryKind::Symlink => {
+                    String::from_utf8_lossy(entry.filename).into_owned()
+                }
+                Err(_) => continue,
+            };
+            entries.push(TreeEntry { name, kind });
+        }
+        Ok(entries)
+    }
+
+    /// The bytes of blob `id`, or `None` when it holds more than `max_bytes`
+    /// (capped at [`MAX_RECORD_BYTES`]); the size is checked before loading.
+    pub fn read_git_blob(
+        &self,
+        id: ObjectId,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, GitError> {
+        let limit = max_bytes.min(MAX_RECORD_BYTES) as u64;
         let gix_id = self.gix_id(id)?;
         let header = self
             .git
             .find_header(gix_id)
             .map_err(|error| self.missing(id, error))?;
-        if header.size() > MAX_RECORD_BYTES as u64 {
+        if header.size() > limit {
             return Ok(None);
         }
         let blob = self
@@ -434,6 +527,12 @@ impl Repository {
             .find_blob(gix_id)
             .map_err(|error| self.missing(id, error))?;
         Ok(Some(blob.data.clone()))
+    }
+
+    /// The bytes of blob `id`, or `None` when it holds more than
+    /// [`MAX_RECORD_BYTES`]; the size is checked before the blob is loaded.
+    pub(crate) fn read_blob(&self, id: ObjectId) -> Result<Option<Vec<u8>>, GitError> {
+        self.read_git_blob(id, MAX_RECORD_BYTES)
     }
 
     pub(crate) fn gix_id(&self, id: ObjectId) -> Result<gix::ObjectId, GitError> {
@@ -535,6 +634,22 @@ pub(crate) fn model_id(id: &gix::oid) -> ObjectId {
                 .expect("a git object id that is not SHA-256 is SHA-1's 20 bytes"),
         ),
     }
+}
+
+/// One entry decoded directly from a git tree object.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeEntry {
+    pub name: String,
+    pub kind: TreeEntryKind,
+}
+
+/// What a git tree entry points to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeEntryKind {
+    Directory(ObjectId),
+    File(ObjectId),
+    Symlink,
+    Other,
 }
 
 /// A file's bytes and the blob they make.

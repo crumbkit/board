@@ -13,9 +13,28 @@ directory.
 
 ## Enabling
 
-A board enables built-in plugins by name in `.board/board.json`; a name that
+A board enables plugins by name in `.board/board.json`; a name that
 is not a plugin name, or one listed twice, makes it `board::config::invalid`.
-Board never runs a plugin from a mounted board's tree.
+Board resolves plugins in four layers, highest precedence first:
+
+1. **Board-local** (`/plugins/<name>/` inside the board repository), implicitly
+   enabled for that board.
+2. **User-global** (`$BOARD_PLUGINS_DIR`, `$XDG_CONFIG_HOME/board/plugins`, or
+   `$HOME/.config/board/plugins`).
+3. **Mounted plugin packs** — directories listed in `.board/board.json`'s
+   optional `plugin_paths` array (for example,
+   `["/repos/team-plugins/plugins"]`), evaluated in listed order. Each entry
+   must be a distinct logical path other than `/` and outside `/.board`. When a
+   pack path resolves inside a pinned git mount, Board reads plugin folders
+   directly from the pinned commit's tree (never the mounted repo's working
+   tree), guaranteeing pin immutability. Like board-local plugins, mounted pack
+   plugins may not declare `programs`, `former_names`, or foreign-namespace
+   `types`, and any symlink inside a pack plugin folder is refused. Mounted
+   pack plugins require explicit opt-in via `board plugin enable <name>` (or
+   listing `<name>` in `plugins`).
+4. **Built-in** plugins shipped in the `board` binary.
+
+Board never implicitly runs a plugin from a mounted board's tree.
 
 `board plugin enable <name>` makes one put, which `commit_on_put` commits:
 

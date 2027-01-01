@@ -1,18 +1,20 @@
-//! Three-layer plugin resolution: board-local folders (`/plugins/<name>/`),
+//! Four-layer plugin resolution: board-local folders (`/plugins/<name>/`),
 //! user-global folders (`$BOARD_PLUGINS_DIR`, `$XDG_CONFIG_HOME/board/plugins`,
-//! or `$HOME/.config/board/plugins`), and built-in shipped plugins.
+//! or `$HOME/.config/board/plugins`), mounted plugin packs configured via
+//! `plugin_paths` in `.board/board.json`, and built-in shipped plugins.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use board_model::{CapabilityName, ObjectId, PluginName, RecordType};
+use board_model::{CapabilityName, LogicalPath, Object, ObjectId, PluginName, RecordType, Source};
 use board_plugin::{Environment, Installed, Manifest};
 use board_plugin_runtime::CodeError;
+use board_tree::{Repository, TreeEntryKind};
 use serde_json::Value;
 
-use crate::starlark::{DynamicFolder, FolderError, FolderSource, load_folder};
+use crate::starlark::{DynamicFolder, FolderError, FolderSource, load_folder, load_git_folder};
 use crate::{Board, BuiltIn, Host, Plugin, PluginError};
 
 /// Environment variable overriding the user-global plugins directory.
@@ -179,7 +181,7 @@ impl ResolvedPlugin {
 /// directory name when no higher-precedence layer has already registered it.
 fn scan_dir(root: &Path, source: FolderSource, found: &mut BTreeMap<PluginName, ResolvedPlugin>) {
     match source {
-        FolderSource::BoardLocal => {
+        FolderSource::BoardLocal | FolderSource::MountedPack => {
             let Ok(meta) = std::fs::symlink_metadata(root) else {
                 return;
             };
@@ -202,7 +204,7 @@ fn scan_dir(root: &Path, source: FolderSource, found: &mut BTreeMap<PluginName, 
             let raw_name = entry.file_name().to_str()?.to_owned();
             let plugin_name: PluginName = raw_name.parse().ok()?;
             match source {
-                FolderSource::BoardLocal => {
+                FolderSource::BoardLocal | FolderSource::MountedPack => {
                     let ft = entry.file_type().ok()?;
                     if ft.is_symlink() {
                         Some((plugin_name, path, true))
@@ -218,35 +220,125 @@ fn scan_dir(root: &Path, source: FolderSource, found: &mut BTreeMap<PluginName, 
         .collect();
     entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
     for (entry_name, path, refused_symlink) in entries {
+        if found.contains_key(&entry_name) {
+            continue;
+        }
         if refused_symlink {
             let error = FolderError::Symlink {
                 path: path.display().to_string(),
             };
-            found.entry(entry_name.clone()).or_insert_with(|| {
+            found.insert(
+                entry_name.clone(),
                 ResolvedPlugin::Refused(Arc::new(RefusedFolder {
                     name: entry_name,
                     source,
                     error: error.to_string(),
-                }))
-            });
+                })),
+            );
             continue;
         }
         match load_folder(&path, &entry_name, source) {
             Ok(Some(folder)) => {
-                found
-                    .entry(entry_name)
-                    .or_insert_with(|| ResolvedPlugin::Dynamic(Arc::new(folder)));
+                found.insert(entry_name, ResolvedPlugin::Dynamic(Arc::new(folder)));
             }
             Ok(None) => {}
             Err(error) => {
-                found.entry(entry_name.clone()).or_insert_with(|| {
+                found.insert(
+                    entry_name.clone(),
                     ResolvedPlugin::Refused(Arc::new(RefusedFolder {
                         name: entry_name,
                         source,
                         error: error.to_string(),
-                    }))
-                });
+                    })),
+                );
             }
+        }
+    }
+}
+
+/// Resolves `rel` beneath `root` on disk, refusing any symlink component on
+/// the way. Returns `None` if missing, a symlink, or not a directory.
+fn confined_dir(root: &Path, rel: &str) -> Option<PathBuf> {
+    let mut current = root.to_path_buf();
+    if !rel.is_empty() {
+        for segment in rel.split('/') {
+            current.push(segment);
+            let meta = std::fs::symlink_metadata(&current).ok()?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return None;
+            }
+        }
+    }
+    let meta = std::fs::symlink_metadata(&current).ok()?;
+    meta.file_type().is_dir().then_some(current)
+}
+
+/// Scans `pack_tree` inside a pinned git commit of `repo`, inserting each
+/// plugin subdirectory into `found` when no higher-precedence layer has
+/// already registered it.
+fn scan_git_pack(
+    repo: &Repository,
+    pack_tree: ObjectId,
+    pack_path: &LogicalPath,
+    found: &mut BTreeMap<PluginName, ResolvedPlugin>,
+) {
+    let Ok(raw_entries) = repo.list_git_tree(pack_tree) else {
+        return;
+    };
+    let mut entries: Vec<(PluginName, TreeEntryKind)> = raw_entries
+        .into_iter()
+        .filter_map(|entry| {
+            let plugin_name: PluginName = entry.name.parse().ok()?;
+            matches!(
+                entry.kind,
+                TreeEntryKind::Directory(_) | TreeEntryKind::Symlink
+            )
+            .then_some((plugin_name, entry.kind))
+        })
+        .collect();
+    entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+    for (entry_name, kind) in entries {
+        if found.contains_key(&entry_name) {
+            continue;
+        }
+        let display_path = format!("{pack_path}/{entry_name}");
+        match kind {
+            TreeEntryKind::Symlink => {
+                let error = FolderError::Symlink { path: display_path };
+                found.insert(
+                    entry_name.clone(),
+                    ResolvedPlugin::Refused(Arc::new(RefusedFolder {
+                        name: entry_name,
+                        source: FolderSource::MountedPack,
+                        error: error.to_string(),
+                    })),
+                );
+            }
+            TreeEntryKind::Directory(plugin_tree) => {
+                match load_git_folder(
+                    repo,
+                    plugin_tree,
+                    &display_path,
+                    &entry_name,
+                    FolderSource::MountedPack,
+                ) {
+                    Ok(Some(folder)) => {
+                        found.insert(entry_name, ResolvedPlugin::Dynamic(Arc::new(folder)));
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        found.insert(
+                            entry_name.clone(),
+                            ResolvedPlugin::Refused(Arc::new(RefusedFolder {
+                                name: entry_name,
+                                source: FolderSource::MountedPack,
+                                error: error.to_string(),
+                            })),
+                        );
+                    }
+                }
+            }
+            TreeEntryKind::File(_) | TreeEntryKind::Other => {}
         }
     }
 }
@@ -289,15 +381,8 @@ pub(crate) fn offered_of(resolved: &[ResolvedPlugin]) -> Vec<Installed> {
         .collect()
 }
 
-/// Resolves the manifest for `plugin` (by name or former name) across all
-/// three layers for command grafting.
-pub fn resolve_manifest(
-    board_root: Option<&Path>,
-    user_dir: Option<&Path>,
-    built_in: BuiltIn,
-    plugin: &PluginName,
-) -> Option<Manifest> {
-    let resolved = resolve_plugins(board_root, user_dir, built_in);
+/// Finds the manifest for `plugin` (by name or former name) among `resolved`.
+fn find_manifest(resolved: &[ResolvedPlugin], plugin: &PluginName) -> Option<Manifest> {
     let manifests: Vec<Manifest> = resolved
         .iter()
         .filter_map(ResolvedPlugin::manifest)
@@ -311,6 +396,18 @@ pub fn resolve_manifest(
                 .find(|manifest| manifest.former_names.contains(plugin))
         })
         .cloned()
+}
+
+/// Resolves the manifest for `plugin` (by name or former name) across
+/// board-local, user-global, and built-in layers when no [`Board`] is open.
+pub fn resolve_manifest(
+    board_root: Option<&Path>,
+    user_dir: Option<&Path>,
+    built_in: BuiltIn,
+    plugin: &PluginName,
+) -> Option<Manifest> {
+    let resolved = resolve_plugins(board_root, user_dir, built_in);
+    find_manifest(&resolved, plugin)
 }
 
 /// Manifests of all usable user-global and built-in plugins in precedence
@@ -342,17 +439,96 @@ impl Board {
         self.user_plugins_dir = dir;
     }
 
-    /// Resolves all available plugins for this board in 3-layer precedence order.
+    /// Scans each configured `plugin_paths` entry in listed order, reading
+    /// pinned mounts directly from their git commit trees and working-tree
+    /// paths with strict symlink confinement.
+    fn scan_mounted_packs(&self, found: &mut BTreeMap<PluginName, ResolvedPlugin>) {
+        for pack_path in &self.config().plugin_paths {
+            let Ok(location) = self.repositories().resolve(&Source::WorkingTree, pack_path) else {
+                continue;
+            };
+            if location.object != Object::Directory {
+                continue;
+            }
+            match location.board.source {
+                Source::Commit(commit) => {
+                    let Ok(repo) = self.repositories().repository(&location.board) else {
+                        continue;
+                    };
+                    if let Ok(Some(TreeEntryKind::Directory(pack_tree))) =
+                        repo.commit_subtree(commit, &location.path)
+                    {
+                        scan_git_pack(&repo, pack_tree, pack_path, found);
+                    }
+                }
+                Source::WorkingTree => {
+                    if let Some(dir) = confined_dir(&location.board.repository, &location.path) {
+                        scan_dir(&dir, FolderSource::MountedPack, found);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Resolves all available plugins for this board in strict 4-layer
+    /// precedence order:
+    /// 1. Board-local folders (`<board_root>/plugins/<name>/`)
+    /// 2. User-global folders (`<user_dir>/<name>/`)
+    /// 3. Mounted plugin packs (`config.plugin_paths`, in listed order)
+    /// 4. Built-in shipped plugins (`self.built_in`)
     pub(crate) fn resolved_plugins(&self) -> Vec<ResolvedPlugin> {
-        resolve_plugins(
-            Some(self.repository().path()),
-            self.user_plugins_dir.as_deref(),
-            self.built_in,
-        )
+        let mut found = BTreeMap::new();
+        scan_dir(
+            &self.repository().path().join("plugins"),
+            FolderSource::BoardLocal,
+            &mut found,
+        );
+        if let Some(dir) = self.user_plugins_dir.as_deref() {
+            scan_dir(dir, FolderSource::UserGlobal, &mut found);
+        }
+        self.scan_mounted_packs(&mut found);
+        for plugin in self.built_in.0 {
+            let name = plugin.manifest().name;
+            found
+                .entry(name)
+                .or_insert(ResolvedPlugin::BuiltIn(*plugin));
+        }
+        found.into_values().collect()
+    }
+
+    /// Resolves the manifest for `plugin` (by name or former name) across all
+    /// four layers for this board, including mounted plugin packs.
+    pub fn resolve_manifest(&self, plugin: &PluginName) -> Option<Manifest> {
+        find_manifest(&self.resolved_plugins(), plugin)
+    }
+
+    /// Names (including former names) of all plugins resolved for this board
+    /// across all four layers, including refused folders so top-level plugin
+    /// invocations route to `board call` and surface why a plugin is disabled
+    /// or refused.
+    pub fn known_plugin_names(&self) -> Vec<PluginName> {
+        let mut names = Vec::new();
+        for plugin in self.resolved_plugins() {
+            names.push(plugin.name());
+            if let Some(manifest) = plugin.manifest() {
+                names.extend(manifest.former_names);
+            }
+        }
+        names
+    }
+
+    /// Record schemas shipped by all usable plugins available to this board
+    /// across all four layers, in precedence order.
+    pub fn available_schemas(&self) -> Vec<(RecordType, Value)> {
+        self.resolved_plugins()
+            .iter()
+            .flat_map(ResolvedPlugin::schemas)
+            .collect()
     }
 
     /// The effective enabled plugin names: `.board/board.json`'s `plugins`
-    /// plus every valid (non-refused) board-local folder plugin.
+    /// plus every valid (non-refused) board-local folder plugin. Mounted pack
+    /// plugins require explicit opt-in via `.board/board.json`'s `plugins`.
     pub(crate) fn effective_enabled(&self, resolved: &[ResolvedPlugin]) -> Vec<PluginName> {
         let mut enabled = self.config().plugins.clone();
         for plugin in resolved {
