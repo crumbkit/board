@@ -119,7 +119,7 @@ fn after_each_change_to_a_mounted_repositorys_stamp_a_warm_query_opens_it_again_
 }
 
 #[test]
-fn a_mount_whose_commit_is_lost_is_opened_every_run_and_answers_as_a_cold_one() {
+fn a_mount_whose_commit_is_lost_caches_its_negative_probe_and_answers_as_a_cold_one() {
     let (library, commit) = library();
     let scenario = board();
     scenario.write("lib.json", Item::File(&mount(&library.path(), commit)));
@@ -131,9 +131,8 @@ fn a_mount_whose_commit_is_lost_is_opened_every_run_and_answers_as_a_cold_one() 
         &format!(".git/objects/{}/{}", &hex[..2], &hex[2..]),
         Item::Deleted,
     );
-    for run in ["first", "second"] {
-        assert_eq!(opened(&scenario, cache.path()), 1, "{run}");
-    }
+    assert_eq!(opened(&scenario, cache.path()), 1, "first");
+    assert_eq!(opened(&scenario, cache.path()), 0, "second");
 }
 
 #[test]

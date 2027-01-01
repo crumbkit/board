@@ -139,13 +139,15 @@ impl Board {
         let snapshot = index
             .and_then(|index| self.snapshot(index, scope, Need::CHECK))
             .map_err(|source| ReadError::Check { source })?;
-        let checked: HashMap<(&Source, &str), (Kind, Status)> = snapshot
+        let mut checked: HashMap<(Source, String), (Kind, Status)> = snapshot
             .report
             .entries
             .iter()
             .map(|entry| {
-                let at = (&entry.source, entry.path.as_str());
-                (at, (entry.kind, entry.status))
+                (
+                    (entry.source.clone(), entry.path.clone()),
+                    (entry.kind, entry.status),
+                )
             })
             .collect();
         let repository = self
@@ -153,29 +155,23 @@ impl Board {
             .repository(&location.board)
             .map_err(|source| ReadError::Git { source })?;
         // The check walked each source its scope reaches. For a source it
-        // did not walk, ls walks only the listed directory, or the
-        // directory that holds a listed file.
+        // did not walk, ls reads its kept slot rows when available, else
+        // walks only the listed directory, or the directory holding a file.
         let walked = snapshot
             .walked
             .iter()
             .find(|(source, _)| *source == location.board.source);
-        let fallback;
-        let entries = if let Some((_, entries)) = walked {
-            entries
-        } else {
-            let scope = match location.object {
-                Object::Directory => location.path.as_str(),
-                Object::Blob(_) => location.path.rsplit_once('/').map_or("", |(up, _)| up),
-            };
-            fallback = repository
-                .walk_under(&location.board.source, scope)
-                .map_err(|source| ReadError::Git { source })?;
-            &fallback
-        };
         let prefix = if location.path.is_empty() {
             String::new()
         } else {
             format!("{}/", location.path)
+        };
+        let fallback;
+        let entries = if let Some((_, entries)) = walked {
+            entries
+        } else {
+            fallback = ls_fallback(&snapshot, &repository, &location, &prefix, &mut checked)?;
+            &fallback
         };
         let mut listed: BTreeMap<String, Listed> = BTreeMap::new();
         let reader = &mut repository.reader();
@@ -204,7 +200,7 @@ impl Board {
                 // A scoped check skips an entry whose path has no logical
                 // path, so `ls` gives it what its path and parsing say.
                 let (kind, status) = checked
-                    .get(&(&location.board.source, entry.path.as_str()))
+                    .get(&(location.board.source.clone(), entry.path.clone()))
                     .copied()
                     .unwrap_or_else(|| {
                         let read = (&location.board.source, &*types);
@@ -460,6 +456,59 @@ pub(crate) fn classify_entry(
             code: Some(code),
         },
     }
+}
+
+/// Lists entries for `ls` when `location`'s source was not walked: reads
+/// kept slot rows when available, else walks only `location`'s directory.
+fn ls_fallback(
+    snapshot: &crate::snapshot::Snapshot,
+    repository: &board_tree::Repository,
+    location: &Location,
+    prefix: &str,
+    checked: &mut HashMap<(Source, String), (Kind, Status)>,
+) -> Result<Vec<board_tree::Entry>, ReadError> {
+    if let Some((_, key, expected_slot_key)) =
+        (snapshot.kept.iter()).find(|(source, _, _)| *source == location.board.source)
+    {
+        let (start, end) = match location.object {
+            Object::Blob(_) => (location.path.as_str(), format!("{}\0", location.path)),
+            Object::Directory if prefix.is_empty() => ("", "\u{10ffff}".to_owned()),
+            Object::Directory => (prefix, format!("{}0", location.path)),
+        };
+        if let Some(rows) = snapshot
+            .decided
+            .kept_under(key, expected_slot_key.as_deref(), start, &end)
+            .map_err(|source| ReadError::Check {
+                source: source.into(),
+            })?
+        {
+            return Ok(rows
+                .into_iter()
+                .map(|(path, logical, kind, code)| {
+                    let status = code.map_or(Status::Ok, Status::Degraded);
+                    checked
+                        .entry((location.board.source.clone(), path.clone()))
+                        .or_insert((kind, status));
+                    board_tree::Entry {
+                        path,
+                        logical,
+                        blob: None,
+                        status,
+                        stat: None,
+                        size: None,
+                        link: None,
+                    }
+                })
+                .collect());
+        }
+    }
+    let scope = match location.object {
+        Object::Directory => location.path.as_str(),
+        Object::Blob(_) => location.path.rsplit_once('/').map_or("", |(up, _)| up),
+    };
+    repository
+        .walk_under(&location.board.source, scope)
+        .map_err(|source| ReadError::Git { source })
 }
 
 /// The display path of `location`, or the path asked for if it has none.

@@ -132,6 +132,18 @@ fn a_working_tree_slot_superseded_by_another_builds_loses_its_inputs_and_slot_ro
             reads: Vec::new(),
         };
         writer.put_inputs(&key(name), [&input]).unwrap();
+        writer
+            .put_fsmonitor(
+                &key(name),
+                &(
+                    "tok".to_owned(),
+                    "tree".to_owned(),
+                    None,
+                    "stamp".to_owned(),
+                    "build".to_owned(),
+                ),
+            )
+            .unwrap();
     }
     let index = writer.decide(Vec::new()).unwrap().index;
     let slots = |table: &str, column: &str| -> Vec<String> {
@@ -146,6 +158,29 @@ fn a_working_tree_slot_superseded_by_another_builds_loses_its_inputs_and_slot_ro
     newest.sort();
     assert_eq!(slots("slots", "slot"), newest);
     assert_eq!(slots("inputs", "slot"), newest);
+    assert_eq!(slots("fsmonitor", "slot"), newest);
+}
+
+#[test]
+fn prune_deletes_orphaned_fsmonitor_rows_without_a_slot_row() {
+    let index = Index::open(None, Path::new(ROOT)).unwrap();
+    let writer = index.write().unwrap();
+    let [kept_slot, orphan_slot] = [key("kept"), key("orphan")];
+    let state = (
+        "tok".to_owned(),
+        "tree".to_owned(),
+        None,
+        "stamp".to_owned(),
+        "build".to_owned(),
+    );
+    writer.put_fsmonitor(&kept_slot, &state).unwrap();
+    writer.put_fsmonitor(&orphan_slot, &state).unwrap();
+    writer
+        .reach(&Source::WorkingTree, Some(&kept_slot), None)
+        .unwrap();
+    writer.prune().unwrap();
+    assert!(writer.fsmonitor(&kept_slot).unwrap().is_some());
+    assert!(writer.fsmonitor(&orphan_slot).unwrap().is_none());
 }
 
 /// A reader that began reading before a writer superseded a set still

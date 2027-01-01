@@ -159,54 +159,107 @@ impl Writer {
         Ok(())
     }
 
-    /// What opening a mounted repository found, kept under `stamp`, or
-    /// `None` when the index holds none or cannot read it. A probe read is
-    /// one this run used, so a prune keeps it.
-    pub fn probe(&self, stamp: &Digest) -> Result<Option<Probed>, IndexError> {
-        type Row = (String, String, Option<String>, Option<String>);
-        let row: Option<Row> = self
+    /// Valid pointer entries kept under `slot`, read through `decided_pointer`.
+    pub fn slot_pointers(&self, slot: &Digest) -> Result<Vec<Held>, IndexError> {
+        let mut stmt = self.connection().prepare_cached(
+            "SELECT d.path, d.logical, d.blob, d.code FROM main.decided AS d \
+             JOIN main.blobs AS b ON b.blob = d.blob AND b.role = d.role AND b.typed = d.typed \
+             WHERE d.key = ?1 AND d.kind = 'pointer' AND b.code IS NULL ORDER BY d.path",
+        )?;
+        let mut out = Vec::new();
+        for row in stmt.query_map([slot.hex()], |r| {
+            let (p, l, b, c): (String, Option<String>, Option<String>, Option<String>) =
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+            let walk_degraded = c.as_deref().is_some_and(|text| {
+                matches!(
+                    Code::parse(text),
+                    None | Some(
+                        Code::PathShadowed
+                            | Code::PathCaseCollision
+                            | Code::PathMalformed
+                            | Code::RepoUnreadable
+                            | Code::RepoSubmodule
+                            | Code::SymlinkOutside
+                            | Code::SymlinkLoop
+                            | Code::SymlinkDangling
+                    )
+                )
+            });
+            let parsed = l
+                .and_then(|s| s.parse().ok())
+                .zip(b.and_then(|s| ObjectId::from_hex(&s)));
+            Ok((!walk_degraded)
+                .then_some(parsed)
+                .flatten()
+                .map(|(logical, blob)| Held {
+                    path: p,
+                    logical,
+                    blob,
+                    mount: None,
+                }))
+        })? {
+            out.extend(row?);
+        }
+        Ok(out)
+    }
+
+    /// What opening a mounted repository found, kept under `stamp`.
+    pub fn probe(&self, stamp: &Digest) -> Result<Option<Result<Probed, Code>>, IndexError> {
+        let sql = "SELECT path, root, common, origin, error_code FROM main.probes WHERE stamp = ?1";
+        let found = self
             .connection()
-            .prepare_cached("SELECT path, root, common, origin FROM main.probes WHERE stamp = ?1")?
-            .query_row([stamp.hex()], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            .prepare_cached(sql)?
+            .query_row([stamp.hex()], |r| {
+                let [p, rt, c, o, e]: [Option<String>; 5] =
+                    [r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?];
+                Ok(match (e, p, rt.and_then(|s| ObjectId::from_hex(&s))) {
+                    (Some(e), _, _) => Code::parse(&e).map(Err),
+                    (None, Some(p), Some(rt)) => Some(Ok(Probed {
+                        path: p.into(),
+                        root: rt,
+                        common: c.map(Into::into),
+                        origin: o,
+                    })),
+                    _ => None,
+                })
             })
-            .optional()?;
-        let Some((path, root, common, origin)) = row else {
-            return Ok(None);
-        };
-        let Some(root) = ObjectId::from_hex(&root) else {
-            return Ok(None);
-        };
-        self.used(stamp)?;
-        Ok(Some(Probed {
-            path: path.into(),
-            root,
-            common: common.map(Into::into),
-            origin,
-        }))
+            .optional()?
+            .flatten();
+        if found.is_some() {
+            self.used(stamp)?;
+        }
+        Ok(found)
     }
 
     /// Keeps `probed` under `stamp`. A path that is not UTF-8 is not kept.
-    pub fn put_probe(&self, stamp: &Digest, probed: &Probed) -> Result<(), IndexError> {
-        let (Some(path), common) = (probed.path.to_str(), probed.common.as_deref()) else {
-            return Ok(());
+    pub fn put_probe(
+        &self,
+        stamp: &Digest,
+        probed: &Result<Probed, Code>,
+    ) -> Result<(), IndexError> {
+        let sql = "INSERT OR REPLACE INTO main.probes (stamp, path, root, common, origin, error_code) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+        let (p, rt, c, o, e) = match probed {
+            Ok(p) => {
+                let common = p
+                    .common
+                    .as_deref()
+                    .map(|c| c.to_str().ok_or(()))
+                    .transpose();
+                let (Some(path), Ok(common)) = (p.path.to_str(), common) else {
+                    return Ok(());
+                };
+                (
+                    Some(path),
+                    Some(p.root.to_string()),
+                    common,
+                    p.origin.as_deref(),
+                    None,
+                )
+            }
+            Err(e) => (None, None, None, None, Some(e.as_str())),
         };
-        let common = match common.map(|common| common.to_str()) {
-            Some(None) => return Ok(()),
-            common => common.flatten(),
-        };
-        self.connection()
-            .prepare_cached(
-                "INSERT OR REPLACE INTO main.probes (stamp, path, root, common, origin)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?
-            .execute(params![
-                stamp.hex(),
-                path,
-                probed.root.to_string(),
-                common,
-                probed.origin
-            ])?;
+        let mut stmt = self.connection().prepare_cached(sql)?;
+        stmt.execute(params![stamp.hex(), p, rt, c, o, e])?;
         self.used(stamp)
     }
 

@@ -125,3 +125,153 @@ fn a_working_tree_row_keeps_its_change_and_a_mounted_row_reads_as_committed() {
         );
     }
 }
+
+#[test]
+fn kept_under_checks_prunes_slot_key_and_rejects_corrupt_rows() {
+    let cache = tempfile::tempdir().unwrap();
+    let key = board_model::Digest::of(b"slot");
+    let open = || Index::open(Some(cache.path()), Path::new(ROOT)).unwrap();
+    let writer = open().write().unwrap();
+    let entry = row("tasks/a", Some(Code::RefDangling));
+    writer
+        .put_decision(&key, Place::WorkingTree, [(&entry, None)])
+        .unwrap();
+    writer
+        .put_slot(
+            &key,
+            &Slot {
+                key: "tree-v1".to_owned(),
+                head: None,
+                directories: Vec::new(),
+                probes: Vec::new(),
+            },
+            false,
+        )
+        .unwrap();
+    let decided = writer.decide(Vec::new()).unwrap();
+
+    // Matching slot key and prune count returns rows.
+    let found = decided
+        .kept_under(&key, Some("tree-v1"), "tasks/", "tasks0")
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "tasks/a");
+    assert_eq!(found[0].2, Kind::Record);
+    assert_eq!(found[0].3, Some(Code::RefDangling));
+
+    // Mismatched slot key returns Ok(None) so callers fall back cleanly.
+    assert_eq!(
+        decided
+            .kept_under(&key, Some("tree-v2"), "tasks/", "tasks0")
+            .unwrap(),
+        None
+    );
+
+    // Concurrent slot update increments prunes and changes slots.key -> Ok(None).
+    let writer2 = open().write().unwrap();
+    writer2
+        .put_slot(
+            &key,
+            &Slot {
+                key: "tree-v2".to_owned(),
+                head: None,
+                directories: Vec::new(),
+                probes: Vec::new(),
+            },
+            true,
+        )
+        .unwrap();
+    writer2.decide(Vec::new()).unwrap();
+    assert_eq!(
+        decided
+            .kept_under(&key, Some("tree-v1"), "tasks/", "tasks0")
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        decided.kept_under(&key, None, "tasks/", "tasks0").unwrap(),
+        None
+    );
+
+    // Corrupt kind, code, or logical propagates IndexError::Unreadable.
+    for (column, bad) in [
+        ("logical", "no/slash"),
+        ("kind", "not-a-kind"),
+        ("code", "board::ref::bogus"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let w = Index::open(Some(dir.path()), Path::new(ROOT))
+            .unwrap()
+            .write()
+            .unwrap();
+        w.put_decision(&key, Place::WorkingTree, [(&entry, None)])
+            .unwrap();
+        let d = w.decide(Vec::new()).unwrap();
+        let file = Connection::open(location(dir.path(), Path::new(ROOT))).unwrap();
+        file.execute(&format!("UPDATE decided SET {column} = ?1"), [bad])
+            .unwrap();
+        drop(file);
+        let err = d.kept_under(&key, None, "tasks/", "tasks0").unwrap_err();
+        assert_eq!(err.code(), Code::IndexFailed, "{column}");
+    }
+}
+
+#[test]
+fn slot_pointers_excludes_all_walk_level_degradation_codes() {
+    let writer = Index::fall_back().unwrap().write().unwrap();
+    let slot = board_model::Digest::of(b"slot");
+    let reading = Reading::untyped(Role::Json);
+    writer
+        .put_blob(
+            blob(1),
+            &reading,
+            &BlobFact {
+                kind: Kind::Pointer,
+                record_type: None,
+                code: None,
+                reason: None,
+                links: Vec::new(),
+            },
+        )
+        .unwrap();
+    let pointer = |path: &str, code: Option<Code>| Resolved {
+        source: Source::WorkingTree,
+        path: path.to_owned(),
+        logical: Some(format!("/{path}").parse().unwrap()),
+        blob: Some(blob(1)),
+        size: Some(2),
+        role: Some(Role::Json),
+        typed: None,
+        schema: None,
+        kind: Kind::Pointer,
+        code,
+        change: board_model::Change::Committed,
+    };
+    let entries = [
+        pointer("ok", None),
+        pointer("mount_missing", Some(Code::MountRepoMissing)),
+        pointer("shadowed", Some(Code::PathShadowed)),
+        pointer("case_collision", Some(Code::PathCaseCollision)),
+        pointer("malformed", Some(Code::PathMalformed)),
+        pointer("unreadable", Some(Code::RepoUnreadable)),
+        pointer("submodule", Some(Code::RepoSubmodule)),
+        pointer("symlink_outside", Some(Code::SymlinkOutside)),
+        pointer("symlink_loop", Some(Code::SymlinkLoop)),
+        pointer("symlink_dangling", Some(Code::SymlinkDangling)),
+    ];
+    writer
+        .put_decision(
+            &slot,
+            Place::WorkingTree,
+            entries.iter().map(|entry| (entry, None)),
+        )
+        .unwrap();
+    let paths: Vec<String> = writer
+        .slot_pointers(&slot)
+        .unwrap()
+        .into_iter()
+        .map(|h| h.path)
+        .collect();
+    assert_eq!(paths, ["mount_missing", "ok"]);
+}

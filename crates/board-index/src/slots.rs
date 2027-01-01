@@ -33,6 +33,10 @@ pub struct Input {
     pub reads: Vec<String>,
 }
 
+/// The `git fsmonitor--daemon` state kept for one working-tree slot:
+/// `(token, slot_key, head, git_stamp, decision_build)`.
+pub type FsMonitorState = (String, String, Option<ObjectId>, String, String);
+
 /// Each of `names` ended by a zero byte.
 fn joined<'n>(names: impl IntoIterator<Item = &'n str>) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -175,6 +179,35 @@ impl Writer {
         self.connection()
             .prepare_cached("UPDATE main.decided SET change = ?3 WHERE key = ?1 AND path = ?2")?
             .execute(params![slot.hex(), path, change.as_str()])?;
+        Ok(())
+    }
+
+    /// The fsmonitor state kept for `slot`, if any.
+    pub fn fsmonitor(&self, slot: &Digest) -> Result<Option<FsMonitorState>, IndexError> {
+        let sql = "SELECT token, slot_key, head, git_stamp, decision_build FROM main.fsmonitor WHERE slot = ?1";
+        let mut stmt = self.connection().prepare_cached(sql)?;
+        let row = stmt.query_row([slot.hex()], |r| {
+            let h: Option<String> = r.get(2)?;
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                h.and_then(|s| ObjectId::from_hex(&s)),
+                r.get(3)?,
+                r.get(4)?,
+            ))
+        });
+        Ok(row.optional()?)
+    }
+
+    /// Stores `s` for `slot` when absent or changed.
+    pub fn put_fsmonitor(&self, slot: &Digest, s: &FsMonitorState) -> Result<(), IndexError> {
+        if self.fsmonitor(slot)?.as_ref() == Some(s) {
+            return Ok(());
+        }
+        let sql = "INSERT OR REPLACE INTO main.fsmonitor (slot, token, slot_key, head, git_stamp, decision_build) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+        let head = s.2.map(|h| h.to_string());
+        let p = params![slot.hex(), s.0, s.1, head, s.3, s.4];
+        self.connection().prepare_cached(sql)?.execute(p)?;
         Ok(())
     }
 }

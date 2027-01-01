@@ -40,8 +40,9 @@ fn symlink(entry: &Entry, code: Code) -> Option<Detail> {
     })
 }
 
-/// The key each mounted source not walked keeps its decision under.
-pub(crate) type Keys = Vec<(Source, Digest)>;
+/// The key each source not walked keeps its decision under, together with the
+/// expected `slots.key` when that source is the working-tree slot.
+pub(crate) type Keys = Vec<(Source, Digest, Option<String>)>;
 
 /// Which of a source's rows a scoped run reports, by an entry's physical
 /// path and its logical path from the root; `None` reports every row.
@@ -107,7 +108,7 @@ impl Decisions {
             return Ok(());
         }
         if *source != Source::WorkingTree {
-            self.keys.push((source.clone(), *key));
+            self.keys.push((source.clone(), *key, None));
         }
         for (path, reached) in writer.references(key, own)? {
             // Each row `keep` admits is named in `logical`.

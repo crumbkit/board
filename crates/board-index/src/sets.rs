@@ -63,6 +63,7 @@ impl Writer {
                 "DELETE FROM main.decided WHERE key = ?1",
                 "DELETE FROM main.resolutions WHERE key = ?1",
                 "DELETE FROM main.inputs WHERE slot = ?1",
+                "DELETE FROM main.fsmonitor WHERE slot = ?1",
                 "DELETE FROM main.slots WHERE slot = ?1",
                 "DELETE FROM main.sets WHERE key = ?1",
             ] {

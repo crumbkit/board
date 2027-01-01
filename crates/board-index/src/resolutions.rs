@@ -7,11 +7,12 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
-use board_model::{Board, Code, Digest, Location, LogicalPath, Object, ObjectId, Source};
-use rusqlite::params;
+use board_model::{Board, Code, Digest, Kind, Location, LogicalPath, Object, ObjectId, Source};
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::open::IndexError;
+use crate::schema::PRUNES;
 use crate::store::{Decided, Writer};
 
 /// One reference a record or Markdown file makes, and where it led.
@@ -92,6 +93,9 @@ impl Writer {
     }
 }
 
+/// One kept entry's path, logical path, kind and code, for `ls`.
+pub type KeptEntry = (String, Option<LogicalPath>, Kind, Option<Code>);
+
 impl Decided {
     /// The blob the decision kept under `key` holds for the entry at `path`:
     /// `None` when it keeps no such entry, which another process's prune
@@ -109,6 +113,72 @@ impl Decided {
         };
         let blob: Option<String> = row.get(0)?;
         Ok(Some(blob.and_then(|blob| ObjectId::from_hex(&blob))))
+    }
+
+    /// Kept rows under `key` with `start <= path < end`: `(path, logical, kind, code)`.
+    ///
+    /// Reads inside a read transaction after checking that no prune occurred
+    /// since this [`Decided`] committed and, when `expected_slot_key` is given,
+    /// that `slots.key` still matches it. Returns `Ok(None)` if either changed.
+    pub fn kept_under(
+        &self,
+        key: &Digest,
+        expected_slot_key: Option<&str>,
+        start: &str,
+        end: &str,
+    ) -> Result<Option<Vec<KeptEntry>>, IndexError> {
+        type Row = (String, Option<String>, String, Option<String>);
+        let conn = &self.index.connection;
+        let _tx = conn.unchecked_transaction()?;
+        let prunes: i64 = conn.query_row(PRUNES, [], |row| row.get(0))?;
+        if prunes != self.prunes {
+            return Ok(None);
+        }
+        let key_hex = key.hex();
+        if let Some(expected) = expected_slot_key {
+            let current: Option<String> = conn
+                .prepare_cached("SELECT key FROM main.slots WHERE slot = ?1")?
+                .query_row([&key_hex], |row| row.get(0))
+                .optional()?;
+            if current.as_deref() != Some(expected) {
+                return Ok(None);
+            }
+        }
+        let sql = "SELECT path, logical, kind, code FROM main.decided \
+             WHERE key = ?1 AND path >= ?2 AND path < ?3 ORDER BY path";
+        let rows = conn
+            .prepare_cached(sql)?
+            .query_map(params![key_hex, start, end], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<Vec<Row>, _>>()?;
+        let entries = rows
+            .into_iter()
+            .map(|(path, logical, kind, code)| {
+                let unreadable =
+                    |logical: &Option<LogicalPath>, column, value: &str| IndexError::Unreadable {
+                        path: path.clone(),
+                        logical: logical.clone(),
+                        column,
+                        value: value.to_owned(),
+                    };
+                let logical = match logical {
+                    Some(text) => {
+                        Some((text.parse()).map_err(|_| unreadable(&None, "logical", &text))?)
+                    }
+                    None => None,
+                };
+                let kind = Kind::parse(&kind).ok_or_else(|| unreadable(&logical, "kind", &kind))?;
+                let code = match code {
+                    Some(text) => Some(
+                        Code::parse(&text).ok_or_else(|| unreadable(&logical, "code", &text))?,
+                    ),
+                    None => None,
+                };
+                Ok((path, logical, kind, code))
+            })
+            .collect::<Result<Vec<_>, IndexError>>()?;
+        Ok(Some(entries))
     }
 }
 
