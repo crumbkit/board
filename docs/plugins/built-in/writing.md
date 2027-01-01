@@ -46,9 +46,10 @@ under `src/tests/help/examples/` list the plugin in `plugin list` and
 - Keep each capability's input, output, messages and codes where the
   Starlark host allows them, and list every one it drops in the pull
   request.
-- Measure the port on a scratch copy of a large board. A Starlark call has
-  a 64 MiB heap that frees nothing during the call, reads at most 32 MiB
-  from the host, and an overflow refuses the whole call.
+- Measure the port on a scratch copy of a large board. A Starlark call
+  frees nothing during the call and has no memory cap, so a huge value can
+  exhaust memory and end the command. It reads at most 32 MiB from the host,
+  and past that the whole call is refused.
 - Search the repository for the plugin's name and its old crate: CI steps,
   the timing bench, `xtask/tests/shapes.rs` and STANDARDS.md.
 - Say the net production lines for Rust and for Starlark in the pull

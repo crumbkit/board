@@ -154,10 +154,10 @@ in every commit.
   warns of a copy there with `board::plugin::customised`.
 
 - A secret no gitleaks rule matches is pushed.
-- Every board in a run shares one 64 MiB Starlark heap, whose overflow
-  would stop every round, so the run's scans of messages and paths share
-  one cap of 6,000,000: each character read counts 1 and each line scanned
-  64 more, about 9,000 short commits. A board whose scan would pass what is
+- Starlark frees nothing during a call, and a call's memory has no cap, so
+  every board in a run adds to one call's memory, and the run's scans of
+  messages and paths share one cap of 6,000,000 to bound it: each character
+  read counts 1 and each line scanned 64 more, about 9,000 short commits. A board whose scan would pass what is
   left stops with `autosync::scan::failed` and its own task, and later
   boards still sync. A board past the cap alone, such as a long history's
   first push, needs a scan and a push by hand.

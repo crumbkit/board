@@ -128,10 +128,11 @@ counts every point, `truncated` says whether the limit left some out, and
 Each capability reads the records under the suite's `runs/` directory with
 `board.records`, so a run stored elsewhere is not counted. It reads every
 run of the suite, the ones that do not count included, within the limits of
-one call (docs/plugins/starlark/builtins.md). A suite of 42,000 runs as
-short as the Claude Code mod writes fits the 64 MiB heap, and one of 50,000
-is refused with `runs::board::refused` and `board::plugin::run_memory` in
-`fields.code`; archive its old runs. Flaky cases have no capability: query
+one call (docs/plugins/starlark/builtins.md). Board hands a plugin at most
+32 MiB in one call, and a suite past that is refused with
+`runs::board::refused` and `board::plugin::run_host_data` in `fields.code`.
+A call's memory has no cap, so a very large suite can instead exhaust memory
+and end the command; archive its old runs. Flaky cases have no capability: query
 the `records` view with `json_each` over `$.results`.
 
 Both print `started` and `finished` with `T`, a fraction of a second only

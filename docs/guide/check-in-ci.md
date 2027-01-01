@@ -49,8 +49,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      BOARD_VERSION: 0.6.0
-      BOARD_SHA256: 2144327a27743e9ec845988a92a8a048af586302c032884ee4bfb35dbce91d41
+      BOARD_VERSION: 0.7.0
+      BOARD_SHA256: c75ce7673f017b3cf9386897a975f9c3192362fa2b15490a631671fe97b38f4d
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

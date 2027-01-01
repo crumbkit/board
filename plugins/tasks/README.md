@@ -175,8 +175,9 @@ named. `add` is refused with
 every task of the board and its mounts, also with `--repo`. Board hands a
 plugin at most 32 MiB, which about 40,000 tasks fill when two mounts hold one
 clone at different commits, and the call is then refused with
-`tasks::board::refused` and `board::plugin::run_host_data` or `run_memory` in
-`code`. Run it in the notes repo's clone instead, as `board -C <clone> tasks
+`tasks::board::refused` and `board::plugin::run_host_data` in `code`. A call's
+memory has no cap, so a very large board can instead exhaust memory and end
+the command. Run it in the notes repo's clone instead, as `board -C <clone> tasks
 available --repo /`. `tree` lists at most 63 levels; give the `--path` of a
 task further down.
 
