@@ -689,7 +689,7 @@ fn slot_key(scenario: &Scenario, cache: Option<&Path>, scope: Option<&str>) -> O
             scope.as_ref(),
         )?;
         let listed = (refresh.entries.as_slice(), &refresh.listings);
-        let slotted = board.slotted(writer, &mounts, listed, refresh.head)?;
+        let slotted = board.slotted(writer, &mounts, listed, refresh.head, false)?;
         Ok((slotted.map(|slotted| slotted.now.key), Vec::new()))
     })
     .unwrap();

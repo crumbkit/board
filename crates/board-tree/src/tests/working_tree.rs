@@ -617,12 +617,12 @@ type StoodIn<R> = (
 /// `boom`, which it answers with a caught panic's payload, as a listing
 /// thread whose `read` panicked would.
 fn list_or_panic<R>(
-    take: &std::sync::Mutex<std::sync::mpsc::Receiver<(PathBuf, ())>>,
+    take: &std::sync::Mutex<std::sync::mpsc::Receiver<(PathBuf, (), bool)>>,
     send: &std::sync::mpsc::Sender<StoodIn<R>>,
 ) {
     loop {
         let received = take.lock().unwrap().recv();
-        let Ok((directory, payload)) = received else {
+        let Ok((directory, payload, _)) = received else {
             return;
         };
         let listed = if directory == Path::new("boom") {

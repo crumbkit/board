@@ -25,10 +25,24 @@ def free(grown, path, clock):
     body = grown["tasks"][path]
     return not waited(grown, path) and not deferred(body, clock) and opened(body.get("from_hour"), clock)
 
+def _scoped_scan(name):
+    """When `--repo` names `/` or a known notes repo, scans only that repo."""
+    if name == None:
+        return None, None, None
+    at = name.rstrip("/") or "/"
+    if at == "/":
+        return scan(repo = "worktree"), {}, ["/"]
+    found = notes()
+    if at in found:
+        return scan(repo = found[at]["commit"], under = at), found, [at]
+    return None, None, None
+
 def available(input):
-    scanned = scan()
-    repos = listed(scanned)
-    roots = scope(repos, input.get("repo"), input.get("remote"))
+    scanned, repos, roots = _scoped_scan(input.get("repo"))
+    if scanned == None:
+        scanned = scan()
+        repos = listed(scanned)
+        roots = scope(repos, input.get("repo"), input.get("remote"))
     grown = grow(scanned, roots)
     tasks = grown["tasks"]
     clock = board.clock()
@@ -109,9 +123,16 @@ def tree(input):
             "give either --path <task> for one task's tree or --root true for every top-level tree, not both",
             fields = {"path": path, "root": input.get("root")},
         )
-    scanned = scan()
-    found = listed(scanned)
-    roots = scope(found, input.get("repo"), input.get("remote")) if every else [holder(found, path)]
+    if every:
+        scanned, found, roots = _scoped_scan(input.get("repo"))
+        if scanned == None:
+            scanned = scan()
+            found = listed(scanned)
+            roots = scope(found, input.get("repo"), input.get("remote"))
+    else:
+        scanned = scan()
+        found = listed(scanned)
+        roots = [holder(found, path)]
     grown = grow(scanned, roots)
     tasks = grown["tasks"]
     if not every and path not in tasks:

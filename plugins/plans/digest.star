@@ -1,7 +1,7 @@
 # The open questions in the order the owner reads them, each with what they
 # need to answer it.
 
-load("read.star", "ACTOR", "answers", "asked_here", "fields", "of_context", "project", "questions", "unanswered", "work", "works")
+load("read.star", "ACTOR", "asked_here", "fields", "of_context", "open_unanswered", "project", "work", "works")
 
 # The fields a question may hold as text or leave out, as `open` lists them.
 TEXTS = ["recommendation", "why", "blocks", "blocked_work", "note", "mount", "context_path"]
@@ -103,7 +103,7 @@ def readable(rows):
 def waits(context):
     """The questions of `context` that wait for the owner, how many of them
     cannot be read, and those another board's lead asks."""
-    mine, elsewhere = asked_here(of_context(unanswered(questions(), answers()), context), context)
+    mine, elsewhere = asked_here(of_context(open_unanswered(), context), context)
     found, unreadable = readable(mine)
     return found, unreadable, elsewhere
 

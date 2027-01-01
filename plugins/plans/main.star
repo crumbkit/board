@@ -10,7 +10,7 @@
 load("answer.star", "answer_path", "asked_at", "record_answer", "still_open", "withdrawn")
 load("ask.star", "file")
 load("digest.star", "digest", "line", "readable", "waits")
-load("read.star", "answers", "asked_here", "fields", "of_context", "questions", "sessions", "unanswered", "without_why")
+load("read.star", "asked_here", "fields", "of_context", "open_unanswered", "sessions", "without_why")
 load("sweep.star", "clear")
 load("write.star", "NO_AUTHOR", "author", "markdown", "new", "own_context", "resolved")
 
@@ -56,7 +56,7 @@ def stalled(found):
     return out["stalled"], False
 
 def waiting(input):
-    pending = unanswered(questions(), answers())
+    pending = open_unanswered()
     mine, elsewhere = asked_here(of_context(pending, input.get("context")), input.get("context"))
     found, unreadable = readable(mine)
     everyone = found if len(mine) == len(pending) else readable(pending)[0]

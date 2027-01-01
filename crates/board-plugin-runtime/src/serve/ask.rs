@@ -31,16 +31,19 @@ pub enum Folder {
 /// What the builtins ask the host while the plugin runs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
-    /// `board.records`: the records of `record_type`, under the folder
-    /// `under`, whose logical path matches the SQLite GLOB `glob` and is
-    /// one of `paths`, each one given. Answered with an array of `{path,
-    /// type, repo, degraded, body, blob}` in path order; `blob` is what
-    /// `board.put`'s `expect` takes.
+    /// `board.records`: the records of `record_type` (or any of `record_types`),
+    /// under the folder `under`, from `repo` (source), whose logical path
+    /// matches the SQLite GLOB `glob` and is one of `paths`, each one given.
+    /// Answered with an array of `{path, type, repo, degraded, body, blob}` in
+    /// path order; `blob` is what `board.put`'s `expect` takes.
     Records {
         record_type: Option<String>,
+        record_types: Option<Vec<String>>,
         under: Option<String>,
         glob: Option<String>,
         paths: Option<Vec<String>>,
+        repo: Option<String>,
+        fields: Option<Vec<String>>,
     },
     /// `board.get`: one record, answered as one element of `Records`, or
     /// null when nothing is at the path. `dangling` says how a symbolic

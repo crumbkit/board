@@ -52,6 +52,16 @@ fn split(bytes: &[u8]) -> Vec<String> {
 }
 
 impl Writer {
+    /// The hex key of the tree the slot `slot` holds, or `None` when the
+    /// index keeps none.
+    pub fn slot_key(&self, slot: &Digest) -> Result<Option<String>, IndexError> {
+        self.connection()
+            .prepare_cached("SELECT key FROM main.slots WHERE slot = ?1")?
+            .query_row([slot.hex()], |row| row.get(0))
+            .optional()
+            .map_err(IndexError::from)
+    }
+
     /// What the slot `slot` holds, or `None` when the index keeps none.
     pub fn slot(&self, slot: &Digest) -> Result<Option<Slot>, IndexError> {
         type Row = (String, Option<String>, Vec<u8>, Vec<u8>);

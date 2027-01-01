@@ -4,10 +4,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use board_index::{IndexError, Input, Place, Slot, Writer};
+use board_index::{Input, Place, Slot, Writer};
 use board_model::{Change, Digest, FieldHasher, LogicalPath, ObjectId, Source};
 use board_tree::reads::{ANY, changed};
-use board_tree::{Crossing, Entry, Listings, Status, TreeRow};
+use board_tree::{Crossing, Entry, Listings, Status};
+
+mod heads;
+use heads::head_changes;
+pub(super) use heads::{Flipped, Heads, change};
 
 use super::decide::Keep;
 use super::{Decisions, Facts, Mounts, Need, is_repo};
@@ -29,7 +33,9 @@ pub(super) struct Slotted {
     /// Each mount the working tree's decision may cross, because its key
     /// holds that mount's probe.
     pub(super) crossings: HashSet<Crossing>,
-    /// What the slot holds, when it holds anything.
+    /// Whether the slot already holds this run's tree.
+    held: bool,
+    /// What the slot holds, when it holds anything and details were loaded.
     pub(super) kept: Option<Slot>,
     /// What the slot holds once it keeps this run's decision.
     pub(super) now: Slot,
@@ -40,127 +46,8 @@ pub(super) struct Slotted {
 impl Slotted {
     /// Whether the slot holds this run's tree.
     pub(super) fn held(&self) -> bool {
-        self.kept
-            .as_ref()
-            .is_some_and(|kept| kept.key == self.now.key)
+        self.held
     }
-}
-
-/// The blob each path has in `HEAD`'s tree, read as a run needs it.
-pub(super) enum Heads<'w> {
-    /// Every file, listed at once.
-    Listed(HashMap<String, Option<ObjectId>>),
-    /// Read from the index's tree rows, one path at a time.
-    Trees {
-        writer: &'w Writer,
-        root: Option<ObjectId>,
-        rows: HashMap<ObjectId, HashMap<String, (u32, ObjectId)>>,
-    },
-}
-
-impl Heads<'_> {
-    /// Whether `HEAD`'s tree holds `own` at the `/`-separated `path`: a
-    /// file or symlink with that blob, or a submodule when `own` is `None`.
-    pub(super) fn holds(&mut self, path: &str, own: Option<ObjectId>) -> Result<bool, IndexError> {
-        let (writer, root, rows) = match self {
-            Self::Listed(files) => return Ok(files.get(path) == Some(&own)),
-            Self::Trees { writer, root, rows } => (writer, root, rows),
-        };
-        let Some(mut tree) = *root else {
-            return Ok(false);
-        };
-        let mut segments = path.split('/').peekable();
-        while let Some(segment) = segments.next() {
-            let Some((mode, object)) = named(writer, rows, tree)?.get(segment).copied() else {
-                return Ok(false);
-            };
-            match (mode == TreeRow::TREE_MODE, segments.peek().is_some()) {
-                (true, true) => tree = object,
-                (false, false) if mode == SUBMODULE_MODE => return Ok(own.is_none()),
-                (false, false) => return Ok(own == Some(object)),
-                _ => return Ok(false),
-            }
-        }
-        Ok(false)
-    }
-}
-
-/// Each path whose `change` a run sets again without deciding it.
-pub(super) type Flipped = Vec<(String, Change)>;
-
-/// git's mode for a submodule.
-const SUBMODULE_MODE: u32 = 0o160_000;
-
-/// The rows of `tree` by name, as the index's `files` names them, read once.
-fn named<'r>(
-    writer: &Writer,
-    rows: &'r mut HashMap<ObjectId, HashMap<String, (u32, ObjectId)>>,
-    tree: ObjectId,
-) -> Result<&'r HashMap<String, (u32, ObjectId)>, IndexError> {
-    Ok(match rows.entry(tree) {
-        std::collections::hash_map::Entry::Occupied(held) => held.into_mut(),
-        std::collections::hash_map::Entry::Vacant(vacant) => {
-            let read = writer.tree(tree)?.unwrap_or_default();
-            let by_name = (read.into_iter())
-                .map(|row| {
-                    let name = String::from_utf8_lossy(&row.name).into_owned();
-                    (name, (row.mode, row.object))
-                })
-                .collect();
-            vacant.insert(by_name)
-        }
-    })
-}
-
-/// Each `/`-separated path whose entry differs between the trees `old` and
-/// `new`, read from the index's tree rows, or `None` when it does not hold
-/// one of them.
-fn head_changes(
-    writer: &Writer,
-    (old, new): (Option<ObjectId>, Option<ObjectId>),
-) -> Result<Option<Vec<String>>, IndexError> {
-    let mut changes = Vec::new();
-    let mut pending = vec![(String::new(), old, new)];
-    while let Some((prefix, old, new)) = pending.pop() {
-        if old == new {
-            continue;
-        }
-        let mut sides = [HashMap::new(), HashMap::new()];
-        for (side, tree) in sides.iter_mut().zip([old, new]) {
-            let Some(tree) = tree else { continue };
-            let Some(rows) = writer.tree(tree)? else {
-                return Ok(None);
-            };
-            for row in rows {
-                let name = String::from_utf8_lossy(&row.name).into_owned();
-                side.insert(name, (row.mode, row.object));
-            }
-        }
-        let names: HashSet<&String> = sides[0].keys().chain(sides[1].keys()).collect();
-        for name in names {
-            let [before, after] = [&sides[0], &sides[1]].map(|side| side.get(name).copied());
-            if before == after {
-                continue;
-            }
-            let path = if prefix.is_empty() {
-                name.clone()
-            } else {
-                format!("{prefix}/{name}")
-            };
-            let tree = |side: Option<(u32, ObjectId)>| {
-                side.filter(|(mode, _)| *mode == TreeRow::TREE_MODE)
-                    .map(|(_, id)| id)
-            };
-            let [old_tree, new_tree] = [tree(before), tree(after)];
-            if old_tree.is_some() || new_tree.is_some() {
-                pending.push((path.clone(), old_tree, new_tree));
-            }
-            if old_tree.is_none() || new_tree.is_none() {
-                changes.push(path);
-            }
-        }
-    }
-    Ok(Some(changes))
 }
 
 /// The digest of `entry` as deciding reads it.
@@ -211,19 +98,18 @@ pub(super) struct Again {
 
 impl Board {
     /// The working tree's slot and what it holds, when its decision has a
-    /// key ([`Board::worktree_key`]).
+    /// key ([`Board::worktree_key`]). When `skip_held_details` is true and
+    /// the slot already holds this tree's key, skips decoding the stored
+    /// slot's directories and formatting the new ones.
     pub(super) fn slotted(
         &self,
         writer: &Writer,
         mounts: &Mounts,
         (entries, listings): (&[Entry], &Listings),
         head: Option<ObjectId>,
+        skip_held_details: bool,
     ) -> Result<Option<Slotted>, RefreshError> {
-        let seen = listings.seen_directories();
-        let Some((key, crossings)) = self.worktree_key(mounts, (entries, &seen), head) else {
-            return Ok(None);
-        };
-        let Some(probes) = mounts.worktree_probes() else {
+        let Some((key, crossings)) = self.worktree_key(mounts, (entries, listings), head) else {
             return Ok(None);
         };
         let root = self.repository().path().as_os_str().as_encoded_bytes();
@@ -232,6 +118,31 @@ impl Board {
         bytes.push(0);
         bytes.extend_from_slice(root);
         let slot = Digest::of(&bytes);
+        let key_hex = key.hex();
+        let board = board_model::Board {
+            repository: self.repository().path().to_path_buf(),
+            source: Source::WorkingTree,
+        };
+        let matched = writer.slot_key(&slot)?.as_deref() == Some(key_hex.as_str());
+        if matched && skip_held_details {
+            return Ok(Some(Slotted {
+                slot,
+                crossings,
+                held: true,
+                kept: None,
+                now: Slot {
+                    key: key_hex,
+                    head,
+                    directories: Vec::new(),
+                    probes: Vec::new(),
+                },
+                board,
+            }));
+        }
+        let Some(probes) = mounts.worktree_probes() else {
+            return Ok(None);
+        };
+        let seen = listings.seen_directories();
         let directories = (seen.into_iter())
             .map(|(path, submodule)| {
                 let kind = if submodule { "s:" } else { "d:" };
@@ -239,21 +150,20 @@ impl Board {
             })
             .collect();
         let now = Slot {
-            key: key.hex(),
+            key: key_hex,
             head,
             directories,
             probes: (probes.into_iter())
                 .map(|(path, probe)| (path, probe.hex()))
                 .collect(),
         };
-        let board = board_model::Board {
-            repository: self.repository().path().to_path_buf(),
-            source: Source::WorkingTree,
-        };
+        let kept = writer.slot(&slot)?;
+        let same_key = kept.as_ref().is_some_and(|kept| kept.key == now.key);
         Ok(Some(Slotted {
-            kept: writer.slot(&slot)?,
             slot,
             crossings,
+            held: same_key,
+            kept,
             now,
             board,
         }))
@@ -463,15 +373,4 @@ impl Board {
         }
         Ok(())
     }
-}
-
-/// Whether `entry` is committed: `HEAD` holds its own blob at its path.
-/// A symlink is committed when its own blob is.
-pub(super) fn change(heads: &mut Heads<'_>, entry: &Entry) -> Result<Change, IndexError> {
-    let own = entry.link.as_ref().map(|link| link.blob).or(entry.blob);
-    Ok(if heads.holds(&entry.path, own)? {
-        Change::Committed
-    } else {
-        Change::Uncommitted
-    })
 }

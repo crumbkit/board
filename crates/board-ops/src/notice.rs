@@ -4,8 +4,6 @@
 
 use std::sync::OnceLock;
 
-use board_index::StoredFacts;
-
 use crate::board::Board;
 
 /// What gives the note, with the count of tracked files.
@@ -25,15 +23,14 @@ fn building(empty: bool, tracked: impl FnOnce() -> u32) -> Option<u32> {
 }
 
 impl Board {
-    /// `stored`, the facts a refresh loaded, after giving the note when they
-    /// show that this run builds the index from nothing.
-    pub(crate) fn loaded(&self, stored: StoredFacts) -> StoredFacts {
+    /// Gives the note when `empty` shows that this run builds the index from
+    /// nothing.
+    pub(crate) fn notice_building(&self, empty: bool) {
         if let Some(sink) = SINK.get()
-            && let Some(count) = building(stored.is_empty(), || self.repository().tracked_files())
+            && let Some(count) = building(empty, || self.repository().tracked_files())
         {
             sink(count);
         }
-        stored
     }
 }
 
