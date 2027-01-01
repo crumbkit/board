@@ -268,12 +268,12 @@
             "type": "array"
           },
           "name": {
-            "description": "The slug for /evals/<name>; derived from question when left out.",
+            "description": "The slug for /evals/<name>; derived from question when left out; do not combine with path.",
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
             "type": "string"
           },
           "path": {
-            "description": "An explicit logical path for the eval, overriding /evals/<slug>.",
+            "description": "An explicit logical path for the eval, overriding /evals/<slug>; do not combine with name.",
             "format": "board-path",
             "pattern": "^/",
             "type": "string"
@@ -305,9 +305,9 @@
           "suites": {
             "description": "The suites that say how the eval is tested, such as /suites/gix-refs.",
             "items": {
-              "format": "board-path",
-              "pattern": "^/",
-              "type": "string"
+              "format": "board-ref",
+              "type": "string",
+              "x-board-type": "runs/suite/v1"
             },
             "type": "array"
           },

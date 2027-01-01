@@ -1,5 +1,5 @@
-//! What the shipped folder `plugins/runs/` holds: a manifest with two
-//! reading capabilities, and the two schemas with the bytes the plugin's
+//! What the shipped folder `plugins/runs/` holds: a manifest with `latest`,
+//! `trend`, and `record`, and the two schemas with the bytes the plugin's
 //! former crate shipped, so a board's stored copies still match.
 
 use super::*;

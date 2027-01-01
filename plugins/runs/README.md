@@ -145,7 +145,7 @@ A call's memory has no cap, so a very large suite can instead exhaust memory
 and end the command; archive its old runs. Flaky cases have no capability: query
 the `records` view with `json_each` over `$.results`.
 
-Both print `started` and `finished` with `T`, a fraction of a second only
+`runs.latest` and `runs.trend` print `started` and `finished` with `T`, a fraction of a second only
 when it is not zero and then to six digits, and `Z` for a zero offset. A
 mounted board's own schema may admit a run that the plugin cannot read: one
 whose `started` or `finished` is no RFC 3339 time, whose `results` are not a
@@ -202,7 +202,7 @@ place while the plugin has one user; after such a change, run
 
 The plugin is the folder `plugins/runs/`, which Board builds in.
 `plugin.json` is its manifest, with each capability's input and output
-schemas written as JSON. `main.star` holds `latest` and `trend` in Starlark,
+schemas written as JSON. `main.star` holds `latest`, `trend` and `record` in Starlark,
 and `types/` the two record schemas. The schemas keep the bytes the plugin
 has always shipped, so their properties carry titles; a test pins their git
 blobs, and a change to a schema on purpose changes its blob there.

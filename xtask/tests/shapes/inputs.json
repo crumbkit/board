@@ -346,9 +346,9 @@
       },
       "suites": {
         "items": {
-          "format": "board-path",
-          "pattern": "^/",
-          "type": "string"
+          "format": "board-ref",
+          "type": "string",
+          "x-board-type": "runs/suite/v1"
         },
         "type": "array"
       },

@@ -95,8 +95,8 @@ fn record_refuses_missing_suite_when_create_suite_is_false_and_refuses_non_suite
     assert_eq!(refused["code"], "runs::suite::not_found", "{refused}");
     assert!(!board.board.workdir().join("suites/missing.json").exists());
 
-    board.write("suites/notes.md", "# Notes\n");
-    let wrong = board.refusal("runs.record", &["--suite", "/suites/notes.md"]);
+    board.write("suites/other.json", r#"{"$type": "other/note/v1"}"#);
+    let wrong = board.refusal("runs.record", &["--suite", "/suites/other"]);
     assert_eq!(wrong["code"], "runs::record::not_a_suite", "{wrong}");
 }
 
@@ -259,4 +259,140 @@ def compliance(input):
 
     let checked = board.run(&["check"]);
     assert_eq!(checked.code, 0, "{}", text(&checked.stdout));
+}
+
+#[test]
+fn record_writes_mounted_boards_inner_suite_ref_and_passes_check_and_latest() {
+    let mounted = board();
+    let sym = std::process::Command::new("git")
+        .args(["symbolic-ref", "HEAD", "refs/heads/main"])
+        .current_dir(mounted.board.workdir())
+        .output()
+        .unwrap();
+    assert!(sym.status.success(), "{sym:?}");
+    mounted.write("suites/ci.json", &suite(&json!({})));
+    mounted.committing();
+
+    let parent = board();
+    mount(&parent, "boards/ci.json", &mounted.board, mounted.head());
+
+    // Mount root itself cannot hold a suite record.
+    let at_root = parent.refusal("runs.record", &["--suite", "/boards/ci"]);
+    assert_eq!(at_root["code"], "runs::record::bad_suite", "{at_root}");
+
+    // Record into an existing suite in the writable mounted board.
+    let recorded = record_stdin(
+        &parent,
+        &json!({
+            "suite": "/boards/ci/suites/ci",
+            "started": "2026-10-03T12:00:00Z",
+            "measures": {"tests": 10},
+            "results": [{"case": "unit", "outcome": "pass"}],
+        }),
+    );
+    assert_eq!(recorded["suite"], "/boards/ci/suites/ci");
+    assert_eq!(recorded["created_suite"], false);
+    let run_path = recorded["path"].as_str().unwrap();
+    assert!(
+        run_path.starts_with("/boards/ci/suites/ci/runs/20261003T1200Z-"),
+        "{run_path}"
+    );
+    let rel = run_path.strip_prefix("/boards/ci/").unwrap();
+    let stored: Value = serde_json::from_str(&mounted.read(&format!("{rel}.json"))).unwrap();
+    assert_eq!(stored["suite"], "/suites/ci");
+
+    // Also auto-create a new suite inside the writable mounted board.
+    let auto = record_stdin(
+        &parent,
+        &json!({
+            "suite": "/boards/ci/suites/nightly",
+            "kind": "test",
+            "method": "   ",
+            "started": "2026-10-04T08:00:00Z",
+            "results": [{"case": "smoke", "outcome": "pass"}],
+        }),
+    );
+    assert_eq!(auto["created_suite"], true);
+    let nightly_suite: Value = serde_json::from_str(&mounted.read("suites/nightly.json")).unwrap();
+    assert_eq!(nightly_suite["method"], "recorded with board runs record");
+    let nightly_rel = auto["path"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("/boards/ci/")
+        .unwrap();
+    let nightly_run: Value =
+        serde_json::from_str(&mounted.read(&format!("{nightly_rel}.json"))).unwrap();
+    assert_eq!(nightly_run["suite"], "/suites/nightly");
+
+    assert_eq!(
+        latest(&parent, "/boards/ci/suites/ci")["run"]["path"],
+        run_path
+    );
+    assert_eq!(
+        latest(&parent, "/boards/ci/suites/nightly")["run"]["path"],
+        auto["path"]
+    );
+
+    let checked = parent.run(&["check"]);
+    assert_eq!(checked.code, 0, "{}", text(&checked.stdout));
+    let mounted_checked = mounted.run(&["check"]);
+    assert_eq!(mounted_checked.code, 0, "{}", text(&mounted_checked.stdout));
+}
+
+#[test]
+fn record_leaves_no_orphan_suite_when_run_fails_strict_validation() {
+    let board = board();
+    let bad = board.run_with(
+        &["--json", "call", "runs.record", "--stdin"],
+        &json!({
+            "suite": "/suites/atomic-missing",
+            "create_suite": true,
+            "method": "Should not be left behind.",
+            "results": [{"case": "broken", "outcome": "fail"}],
+        })
+        .to_string(),
+    );
+    assert_eq!(bad.code, 1, "{}", text(&bad.stdout));
+    let refused = json(&bad);
+    assert_eq!(refused["code"], "runs::board::refused", "{refused}");
+    assert_eq!(
+        refused["fields"]["code"], "board::put::invalid",
+        "{refused}"
+    );
+    assert!(
+        !board
+            .board
+            .workdir()
+            .join("suites/atomic-missing.json")
+            .exists(),
+        "auto-created suite must not be left behind when the run put fails"
+    );
+}
+
+#[test]
+fn record_refuses_bad_suite_paths_via_stdin_and_trims_whitespace_method() {
+    let board = board();
+    for bad in ["/suites/foo.json", "/suites/foo.md", "/", "/suites/foo/"] {
+        let out = board.run_with(
+            &["--json", "call", "runs.record", "--stdin"],
+            &json!({"suite": bad}).to_string(),
+        );
+        assert_eq!(out.code, 1, "{bad}: {}", text(&out.stdout));
+        let refused = json(&out);
+        assert_eq!(
+            refused["code"], "runs::record::bad_suite",
+            "{bad}: {refused}"
+        );
+    }
+
+    let trimmed = record_stdin(
+        &board,
+        &json!({
+            "suite": "/suites/blank-method",
+            "method": " \t\n ",
+        }),
+    );
+    assert_eq!(trimmed["created_suite"], true);
+    let stored: Value = serde_json::from_str(&board.read("suites/blank-method.json")).unwrap();
+    assert_eq!(stored["method"], "recorded with board runs record");
 }

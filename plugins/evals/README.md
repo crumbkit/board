@@ -140,7 +140,7 @@ tests something. Link the directory into the agent's skills to install it:
 
 The plugin is the folder `plugins/evals/`, which Board builds in.
 `plugin.json` is its manifest, with each capability's input and output
-schemas written as JSON. `main.star` holds `about` and `open` in starlark,
+schemas written as JSON. `main.star` holds `about`, `open` and `new` in starlark,
 and `types/evals/eval/v1.schema.json` is the eval schema. The manifest
 `needs` the runs plugin, whose suites and runs an eval names.
 

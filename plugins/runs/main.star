@@ -166,24 +166,42 @@ def _new_path(folder, started, content):
         n = (seed + step) % 0x10000
         digits = "".join(["0123456789abcdef"[(n >> s) & 15] for s in (12, 8, 4, 0)])
         path = folder + minute + digits
-        if board.get(path) == None and board.get(path + ".json") == None:
+        if board.get(path) == None:
             return path
     return path
 
 def record(input):
     """Record a `runs/run/v1` under `<suite>/runs/`, auto-creating the suite when missing."""
     suite = input["suite"]
+    if suite == "/" or suite.endswith("/") or suite.endswith(".json") or suite.endswith(".md"):
+        refuse(
+            "runs::record::bad_suite",
+            "%s is not a valid suite path" % suite,
+            "pass a logical path without .json, .md or a trailing / (such as /suites/board-tests)",
+            fields = {"suite": suite},
+        )
+    loc, _ = board.locate(suite, missing = True)
+    suite_ref = suite
+    if loc != None and loc["mounts"] > 0:
+        if loc["path"] == "":
+            refuse(
+                "runs::record::bad_suite",
+                "%s is a mount root and cannot hold a suite record" % suite,
+                "pass a logical path inside the mount (such as %s/suites/ci)" % suite,
+                fields = {"suite": suite},
+            )
+        suite_ref = "/" + loc["path"].removesuffix(".json")
     held = board.get(suite)
     created_suite = False
     if held == None:
         if not input.get("create_suite", True):
             refuse("runs::suite::not_found", "no runs/suite/v1 record is at %s; pass --create_suite true or create the suite first" % suite, fields = {"suite": suite})
-        suite_rec = {"$type": SUITE, "method": input.get("method") or "recorded with board runs record"}
+        suite_rec = {"$type": SUITE, "method": (input.get("method") or "").strip() or "recorded with board runs record"}
         if input.get("kind") != None:
             suite_rec["kind"] = input["kind"]
         if input.get("subjects"):
             suite_rec["subjects"] = input["subjects"]
-        board.put(suite, suite_rec, expect = "none")
+        board.put(suite, suite_rec, expect = "none", strict = True)
         created_suite = True
     elif held["type"] != SUITE:
         refuse("runs::record::not_a_suite", "%s is %s, not %s" % (suite, held["type"] or "not a typed record", SUITE), fields = {"suite": suite})
@@ -192,7 +210,7 @@ def record(input):
     results = input.get("results", [])
     rec = {
         "$type": RUN,
-        "suite": suite,
+        "suite": suite_ref,
         "started": started,
         "finished": input.get("finished") or started,
         "scope": input.get("scope", "full"),

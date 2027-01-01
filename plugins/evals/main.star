@@ -117,8 +117,26 @@ def _slug(text):
 
 def new(input):
     """Create a new `evals/eval/v1` record at `/evals/<slug>` or an explicit `path`."""
-    path = input.get("path") or ("/evals/" + (input.get("name") or _slug(input["question"])))
-    if board.get(path) != None or board.get(path + ".json") != None:
+    name = input.get("name")
+    explicit = input.get("path")
+    if name != None and explicit != None:
+        refuse(
+            "evals::new::both_name_and_path",
+            "cannot pass both name and path",
+            "pass --name for /evals/<name> or --path for an explicit location, not both",
+        )
+    if explicit != None:
+        if explicit == "/" or explicit.endswith("/") or explicit.endswith(".json") or explicit.endswith(".md"):
+            refuse(
+                "evals::new::bad_path",
+                "%s is not a valid eval path" % explicit,
+                "pass a logical path without .json, .md or a trailing / (such as /evals/my-eval)",
+                fields = {"path": explicit},
+            )
+        path = explicit
+    else:
+        path = "/evals/" + (name or _slug(input["question"]))
+    if board.get(path) != None:
         refuse("evals::new::exists", "a record is already at %s" % path, "pass --name or --path with another location", fields = {"path": path})
     status = input.get("status", "planned")
     rec = {
@@ -130,5 +148,5 @@ def new(input):
     for key in ("mounts", "suites", "informs", "written_by"):
         if input.get(key):
             rec[key] = input[key]
-    board.put(path, rec, expect = "none")
+    board.put(path, rec, expect = "none", strict = True)
     return {"path": path, "status": status, "subjects": input["subjects"]}

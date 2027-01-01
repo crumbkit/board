@@ -1505,3 +1505,83 @@ fn new_creates_an_eval_with_name_or_auto_slug_or_explicit_path_and_refuses_dupli
     let checked = board.run(&["check"]);
     assert_eq!(checked.code, 0, "{}", text(&checked.stdout));
 }
+
+#[test]
+fn new_refuses_bad_paths_both_name_and_path_and_malformed_suites_and_falls_back_on_punctuation_question()
+ {
+    let board = board();
+
+    // Explicit paths ending in .json, .md, "/" or trailing "/" are refused.
+    for bad in ["/evals/foo.json", "/evals/foo.md", "/", "/evals/foo/"] {
+        let out = board.run_with(
+            &["--json", "call", "evals.new", "--stdin"],
+            &json!({
+                "question": "Bad path?",
+                "subjects": ["crumbkit/board"],
+                "path": bad,
+            })
+            .to_string(),
+        );
+        assert_eq!(out.code, 1, "{bad}: {}", text(&out.stdout));
+        let refused = json(&out);
+        assert_eq!(refused["code"], "evals::new::bad_path", "{bad}: {refused}");
+    }
+
+    // Passing both --name and --path is refused.
+    let both = board.refusal(
+        "evals.new",
+        &[
+            "--question",
+            "Both?",
+            "--subjects",
+            "crumbkit/board",
+            "--name",
+            "one",
+            "--path",
+            "/evals/two",
+        ],
+    );
+    assert_eq!(both["code"], "evals::new::both_name_and_path", "{both}");
+
+    // Malformed suites ref is strictly refused without writing a degraded file.
+    for bad_ref in ["not-a-ref", "/suites//bad"] {
+        let malformed = board.refusal(
+            "evals.new",
+            &[
+                "--question",
+                "Malformed suite?",
+                "--subjects",
+                "crumbkit/board",
+                "--name",
+                "bad-suite-ref",
+                "--suites",
+                bad_ref,
+            ],
+        );
+        assert_eq!(
+            malformed["code"], "board::plugin::bad_input",
+            "{bad_ref}: {malformed}"
+        );
+        assert_eq!(
+            malformed["fields"]["pointer"], "/suites/0",
+            "{bad_ref}: {malformed}"
+        );
+    }
+    assert!(
+        !board
+            .board
+            .workdir()
+            .join("evals/bad-suite-ref.json")
+            .exists(),
+        "malformed suites ref must not write a degraded file"
+    );
+
+    // Punctuation-only question falls back to /evals/eval.
+    let fallback = board.call(
+        "evals.new",
+        &["--question", "??? !!!", "--subjects", "crumbkit/board"],
+    );
+    assert_eq!(fallback["path"], "/evals/eval");
+    let checked = board.run(&["check"]);
+    assert_eq!(checked.code, 0, "{}", text(&checked.stdout));
+}
