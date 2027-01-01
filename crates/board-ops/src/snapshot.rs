@@ -842,8 +842,9 @@ impl Cache for Indexing<'_> {
     ) -> Result<Facts, RefreshError> {
         // Each walk asks for its facts once.
         self.work.walked += 1;
-        let mut kept = Kept::new(self.board.built_in_names().to_vec());
         let mount = route.as_str();
+        let mut kept = Kept::new(self.board.built_in_names().to_vec())
+            .with_pack_prefixes(self.board.pack_prefixes(repository.path(), source));
         let types = self
             .board
             .types_listed(repository, source, Some(mount), entries);

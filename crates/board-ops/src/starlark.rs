@@ -17,8 +17,8 @@ mod run;
 mod served;
 
 pub use commands::{CodeChecked, CodeRan, Copied, StarlarkPlugin};
-pub(crate) use dynamic::load_folder;
 pub use dynamic::{DynamicCode, DynamicFolder, FolderError, FolderSource};
+pub(crate) use dynamic::{load_folder, load_git_folder};
 pub use folder::Folder;
 pub use hosting::Hosting;
 pub use listed::Starlark;

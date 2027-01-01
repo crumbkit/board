@@ -250,15 +250,16 @@ pub(crate) fn refresh_hint(manifest: &Manifest) -> String {
 }
 
 impl Board {
-    /// The plugins available to this board in 3-layer precedence order, as
+    /// The plugins available to this board in 4-layer precedence order, as
     /// [`Installed`] entries.
     pub(crate) fn offered(&self) -> Vec<Installed> {
         offered_of(&self.resolved_plugins())
     }
 
-    /// The plugins available to this board (board-local, user-global, and
-    /// built-in), each marked enabled when the board enables it (or it is
-    /// board-local), plus any enabled plugin that is not installed.
+    /// The plugins available to this board (board-local, user-global, mounted
+    /// plugin packs, and built-in), each marked enabled when the board enables
+    /// it (or it is board-local), plus any enabled plugin that is not
+    /// installed.
     pub fn plugin_list(&self) -> PluginListReport {
         let resolved = self.resolved_plugins();
         let enabled = self.effective_enabled(&resolved);
