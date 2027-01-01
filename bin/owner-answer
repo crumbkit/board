@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Fails a pull request that changes a file .github/owner-paths names unless
+# its body holds exactly one line `Owner-answer: <id>`. STANDARDS.md 21.
+#
+#   bin/owner-answer <pull.json> <files.json> [<owner-paths>]
+#
+# pull.json is the pull request as GitHub's API returns it. files.json is its
+# file list as `gh api --paginate` prints it, one JSON array per page; a
+# renamed file counts under its old and its new name, and a list whose
+# length differs from the pull request's changed_files fails closed.
+# owner-paths is .github/owner-paths as the pull request's base holds it;
+# when the base has none, ci.yml leaves the argument out and every pull
+# request passes. A CR at the end of a body line is left out, and a null
+# body reads as empty. An id is printed only once it matches the form below. The texts are
+# data: jq parses them and no shell evaluates them. It needs jq.
+set -euo pipefail
+
+unreadable() {
+  echo "owner_answer_unreadable: $1 Rerun this job." >&2
+  exit 1
+}
+
+if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+  echo "usage: bin/owner-answer <pull.json> <files.json> [<owner-paths>]" >&2
+  exit 2
+fi
+pull=$1
+files=$2
+if [ $# -eq 2 ]; then
+  echo "owner-answer: the base has no .github/owner-paths, so no file needs the owner's approval."
+  exit 0
+fi
+list=$3
+[ -f "$list" ] && [ -r "$list" ] || unreadable "The base's .github/owner-paths could not be read."
+
+jq -e '(.body == null or (.body | type) == "string") and (.changed_files | type) == "number"' "$pull" > /dev/null 2>&1 ||
+  unreadable "GitHub's answer for the pull request has no body or file count."
+changed=$(jq -r '.changed_files' "$pull")
+listed=$(jq -n '[inputs[] | .filename | strings] | length' "$files" 2> /dev/null) ||
+  unreadable "GitHub's list of the pull request's files is not JSON."
+[ "$listed" = "$changed" ] ||
+  unreadable "GitHub listed $listed files, but the pull request changes $changed."
+
+# A list line that starts with / names one path from the repository's root;
+# any other line names a file name that matches in every folder, the root
+# included. Each line that is not blank and does not start with # is a path
+# from the root, /seg/seg..., or a bare file name, made of letters, digits,
+# '.', '_' and '-', with no '.' or '..' segment; a CR before the line's end
+# is left out. Any other line would match no file, or not the one it seems
+# to name, so it fails the check, whatever the pull request changes. Names
+# and paths match in any case, because a Mac's file system ignores case.
+bad=$(jq -nr --rawfile list "$list" '
+  $list | split("\n") | map(sub("\r$"; ""))
+  | map(select(length > 0 and (startswith("#") | not))
+    | select((test("\\A(/[A-Za-z0-9._-]+)+\\z") or test("\\A[A-Za-z0-9._-]+\\z")) and (ltrimstr("/") | split("/") | all(. != "." and . != "..")) | not))
+  | .[0] // "" | if . == "" then . else tojson end') ||
+  unreadable "The base's .github/owner-paths could not be read."
+if [ -n "$bad" ]; then
+  echo "owner_answer_bad_list: the base's .github/owner-paths has the line $bad, which is neither a path from the root such as /deny.toml nor a file name such as clippy.toml made of letters, digits, '.', '_' and '-', so it would match no file, or not the one it seems to name. Rewrite the line in one of those forms." >&2
+  exit 1
+fi
+# The first match, sorted, with control characters shown as ?, and the count.
+read -r matches first < <(jq -nr --rawfile list "$list" '
+  ($list | split("\n") | map(sub("\r$"; "")) | map(select(length > 0 and (startswith("#") | not)))) as $entries
+  | [inputs[] | .filename, (.previous_filename // empty) | strings]
+  | map(select(. as $path | $entries | any(
+      ascii_downcase as $entry | ($path | ascii_downcase) as $lower
+      | if ($entry | startswith("/")) then $lower == $entry[1:] else ($lower | split("/") | last) == $entry end)))
+  | unique
+  | "\(length) \(.[0] // "" | explode | map(if . < 32 or . == 127 then 63 else . end) | implode)"' "$files") || true
+[ -n "${matches:-}" ] || unreadable "The pull request's files could not be matched against the list."
+
+if [ "$matches" = 0 ]; then
+  echo "owner-answer: this pull request changes no file that .github/owner-paths names."
+  exit 0
+fi
+
+read -r count id < <(jq -r '
+  (.body // "") | split("\n") | map(rtrimstr("\r")) | map(select(startswith("Owner-answer:"))) as $lines
+  | ($lines[0] // "" | ltrimstr("Owner-answer: ")) as $id
+  | "\($lines | length) \(if ($lines[0] // "" | startswith("Owner-answer: ")) and ($id | test("\\A[0-9]{8}T[0-9]{4}Z-[0-9a-f]{4}\\z")) then $id else "-" end)"' "$pull") || true
+[ -n "${count:-}" ] || unreadable "The pull request's body could not be read."
+
+needs="this pull request changes $first, which needs the owner's approval"
+case $count in
+  0)
+    echo "owner_answer_missing: $needs. Add one line \`Owner-answer: <id>\` to the body, then rerun this job." >&2
+    exit 1
+    ;;
+  1) ;;
+  *)
+    echo "owner_answer_two_lines: $needs, and the body holds $count lines that start with Owner-answer:. Keep exactly one line \`Owner-answer: <id>\`, then rerun this job." >&2
+    exit 1
+    ;;
+esac
+if [ "$id" = - ]; then
+  echo "owner_answer_bad_id: $needs, and its Owner-answer line holds no id of the form 20260101T0000Z-0a1b. Write it as \`Owner-answer: <id>\`, then rerun this job." >&2
+  exit 1
+fi
+echo "owner-answer: this pull request changes $first, and its body names the owner's answer $id."
